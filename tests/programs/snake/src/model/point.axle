@@ -17,7 +17,7 @@ class Point {
     }
 
     /** Whether this point sits at `(ox, oy)`. */
-    fn at(ox : i32, oy : i32) : boolean {
+    fn at(ox : i32, oy : i32) : bool {
         return this.x == ox && this.y == oy;
     }
 }

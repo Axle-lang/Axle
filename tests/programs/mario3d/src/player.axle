@@ -23,8 +23,8 @@ class Player {
     y : f64,
     vx : f64,
     vy : f64,
-    onGround : boolean,
-    alive : boolean,
+    onGround : bool,
+    alive : bool,
     bonkCol : i32,
     bonkRow : i32,
 
@@ -129,7 +129,7 @@ class Player {
     }
 
     /** AABB overlap of the player box with world rect (rx, ry, rw, rh). */
-    fn overlapsRect(rx : f64, ry : f64, rw : f64, rh : f64) : boolean {
+    fn overlapsRect(rx : f64, ry : f64, rw : f64, rh : f64) : bool {
         return this.x < rx + rw && this.x + playerW > rx
             && this.y < ry + rh && this.y + playerH > ry;
     }

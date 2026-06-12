@@ -30,7 +30,7 @@ fn main() : void {
             let zx : f64 = 0.0;
             let zy : f64 = 0.0;
             let n : i32 = 0;
-            let escaped : boolean = false;
+            let escaped : bool = false;
             for (iter of 0..50) {
                 if (!escaped) {
                     let zx2 : f64 = zx * zx;

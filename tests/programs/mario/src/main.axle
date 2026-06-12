@@ -36,7 +36,7 @@ fn main() : void {
     hideCursor();
 
     let world : World = new World();
-    let running : boolean = true;
+    let running : bool = true;
 
     while (running) {
         render(world);

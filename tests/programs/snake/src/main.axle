@@ -28,7 +28,7 @@ fn main() : void {
     hideCursor();
 
     let game : Game = new Game();
-    let running : boolean = true;
+    let running : bool = true;
 
     while (running) {
         render(game);

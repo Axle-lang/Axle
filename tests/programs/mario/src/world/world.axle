@@ -202,7 +202,7 @@ class World {
                 this.enemies.ey[i] = this.enemies.ey[i] + this.enemies.evy[i];
                 let left2 : i32 = this.enemies.ex[i] / cell;
                 let right2 : i32 = (this.enemies.ex[i] + ew - 1) / cell;
-                let grounded : boolean = false;
+                let grounded : bool = false;
                 if (this.enemies.evy[i] > 0) {
                     let bottom : i32 = (this.enemies.ey[i] + eh - 1) / cell;
                     if (this.level.solidCol(bottom, left2, right2)) {
@@ -247,7 +247,7 @@ class World {
                 let er : i32 = el + ew - 1;
                 let et : i32 = this.enemies.ey[i];
                 let eb : i32 = et + eh - 1;
-                let apart : boolean = pr < el || pl > er || pb < et || pt > eb;
+                let apart : bool = pr < el || pl > er || pb < et || pt > eb;
                 if (!apart) {
                     if (this.player.vy > 0) {
                         this.enemies.live[i] = 0;

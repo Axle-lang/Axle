@@ -155,7 +155,7 @@ class World {
         if (this.keyDown(kb, SC_A) || this.keyDown(kb, SC_LEFT)) { dir = dir - 1.0; }
         this.player.accelerate(dir);
 
-        let jumpHeld : boolean = this.keyDown(kb, SC_SPACE)
+        let jumpHeld : bool = this.keyDown(kb, SC_SPACE)
             || this.keyDown(kb, SC_W) || this.keyDown(kb, SC_UP);
         if (jumpHeld) { this.jumpBuffer = jumpBufferFrames; }
         if (this.player.onGround) { this.coyote = coyoteFrames; }
@@ -186,7 +186,7 @@ class World {
         this.updateCamera();
     }
 
-    fn keyDown(kb : i64, sc : i32) : boolean {
+    fn keyDown(kb : i64, sc : i32) : bool {
         return readU8(kb, sc as i64) != 0;
     }
 

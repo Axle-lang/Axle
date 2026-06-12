@@ -53,7 +53,7 @@ fn asPtr(addr : i64) : ptr {
     unsafe { return addr as ptr; }
 }
 
-fn isNull(p : ptr) : boolean {
+fn isNull(p : ptr) : bool {
     unsafe { return (p as i64) == 0; }
 }
 

@@ -122,7 +122,7 @@ class StrMap {
         return 0 - 1;
     }
 
-    fn containsKey(key : string) : boolean {
+    fn containsKey(key : string) : bool {
         let h : i64 = hashString(key);
         let m : i32 = this.mask;
         let i : i32 = (h as i32) & m;

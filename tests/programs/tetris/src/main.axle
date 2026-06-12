@@ -34,7 +34,7 @@ fn main() : void {
     hideCursor();
 
     let game : Game = new Game();
-    let running : boolean = true;
+    let running : bool = true;
     let gravity : i32 = 0;
 
     while (running && !game.over) {
