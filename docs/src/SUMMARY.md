@@ -31,7 +31,8 @@
 
 # Concurrency
 
-- [Multithreading](./concurrency/multithreading.md)
+- [Multithreading and async](./concurrency/multithreading.md)
+- [Async I/O — sockets, files, HTTP](./concurrency/async-io.md)
 - [Concurrency primitives](./concurrency/concurrency-primitives.md)
 
 # Errors and exceptions

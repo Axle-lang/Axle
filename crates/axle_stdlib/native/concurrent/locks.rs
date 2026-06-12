@@ -66,6 +66,8 @@ fn __axle_stdlib_concurrent_ReentrantLock_isLocked(handle: i64) -> bool {
 // `parking_lot::RawRwLock` Rust-side. The Axle ABI is explicit
 // lock/unlock pairs; we use the raw API because Axle has no RAII.
 
+/// Registry handle for a `ReadWriteLock`. Wraps `parking_lot::RawRwLock`
+/// directly — callers take/release via explicit lock/unlock pairs.
 pub struct ReadWriteLockHandle(pub RawRwLock);
 
 #[axle_native]
@@ -145,6 +147,8 @@ fn __axle_stdlib_concurrent_ReadWriteLock_tryWriteLock(handle: i64) -> bool {
 // Semaphore
 // ============================================================================
 
+/// Counting permit pool. `acquire` blocks until a permit is available;
+/// `release` returns one. Backed by a `Mutex<i32>` count + `Condvar`.
 pub struct Semaphore {
     permits: Mutex<i32>,
     cvar: parking_lot::Condvar,

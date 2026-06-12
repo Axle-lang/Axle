@@ -620,7 +620,12 @@ methods that populate it), `check_hash_seed_before_use.sh` (freezes the
 hash-seed ordering invariant: `emit_hash_seed_init` stays in `main`'s
 prologue and no pre-main static initialiser is emitted, so no `hash_key`
 ever hashes against the zero key — the HashDoS guard at the codegen
-boundary).
+boundary), `check_windows_cross.sh` (the
+platform-bearing crates — `axle_runtime`, `axle_stdlib` — must
+`cargo check` for `x86_64-pc-windows-gnu`: every OS specific lives
+behind a single seam (`net/async_io_sys.rs`,
+`coro_scheduler::poll_fds`, …) and a unix-only import outside it
+must fail the gate, not break the other platform silently).
 
 This §11 table is the **authoritative** list of watchdogs (CONV-045);
 `CLAUDE.md` and `.claude/docs/overview/pipeline.md` reference it rather

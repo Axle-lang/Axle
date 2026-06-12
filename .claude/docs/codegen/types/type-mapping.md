@@ -19,8 +19,8 @@
 | `Tuple([T1, T2, ...])` | anonymous `StructType` |
 | `User(TypeId)` | registered `StructType` (Pass 0) |
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructType` |
-| `Future<T>` | `IntType(i64)` (handle ID) |
-| `AsyncFuture<T>` | `IntType(i64)` (distinct symbol from `Future<T>`) |
+| `Task<T>` | `IntType(i64)` (OS-thread handle ID — `t.join()` consumes it) |
+| `Future<T>` | `IntType(i64)` (coroutine handle ID — `await f` consumes it) |
 | `Function(sig)` | opaque `PointerType` (fn-pointer carrier) |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
@@ -42,6 +42,17 @@ The `i64` byte length lives in the 8 bytes immediately before the data
 `STRING_LEN_OFFSET` = −8), so `length` / `byteAt` / `as_str` are an O(1)
 header load rather than a `strlen` scan. The trailing NUL keeps the
 payload a valid C string for `printf %s` and libc.
+
+The header's **high bit** (`STRING_STATIC_LEN_TAG` = `1 << 63`) is an
+owned-vs-static discriminator. A **literal** global carries it set; a
+**heap** buffer from `alloc_string` leaves it clear. `axle_string_free`
+reads it and no-ops on a static buffer (`libc::free` on read-only data is
+UB); the length readers (`AxleString::len`, `axle_string_byte_len`) mask
+it off. This is what lets ownership analysis emit a free on **any**
+`string` value uniformly — a value read back from a field / array /
+parameter has lost its static-vs-owned origin, which no compile-time
+analysis recovers, so the distinction lives in the representation. Real
+byte lengths are `< 2^63`, so the bit is always free.
 
 The value is a single pointer — never a `{ ptr, len }` struct — so the
 Windows x64 by-value-aggregate ABI is never triggered (that ABI is why a

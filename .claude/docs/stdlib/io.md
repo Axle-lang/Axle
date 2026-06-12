@@ -2,6 +2,15 @@
 
 Class-based stream + file API. All stream classes implement `Closeable`.
 
+## Async free functions
+
+| fn | Signature | Throws |
+|---|---|---|
+| `readFileAsync(path)` | `(string) : Future<string>` | `IOException` |
+| `writeFileAsync(path, data)` | `(string, string) : Future<void>` | `IOException` |
+
+Both run the blocking filesystem call on an `Offload` worker thread (no readiness fd); the event loop stays free, and an error outcome is raised on the consuming thread at the `await`. See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) §"IO as futures".
+
 ## `class File implements Closeable`
 
 | Method | Signature | Throws |

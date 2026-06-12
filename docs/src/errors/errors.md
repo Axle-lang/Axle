@@ -78,7 +78,9 @@ The catalogue is organised by concern, not by phase:
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
 | `E0714`–`E0718` | SIMD vector method dispatch — unknown method, wrong arity, wrong arg type, literal lane mismatch, FMA on integer lanes |
+| `E0719`         | Wrong concurrency verb — `await` on a `Task<T>` (threads are joined) or `.join()` on a `Future<T>` (async machines are awaited) |
 | `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, optionally negated) |
+| `E0721`–`E0726` | Async structural gates — `await` in a loop / in `defer`-`try`-`synchronized`, `async fn main`, `spawn` of an async fn, arena use, async fn without any suspension point |
 | `W01xx`         | *(reserved)* warning channel — no warnings are emitted today                      |
 
 The full per-code catalogue is maintained alongside the compiler

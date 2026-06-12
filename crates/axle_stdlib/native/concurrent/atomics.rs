@@ -86,6 +86,8 @@ fn __axle_stdlib_concurrent_AtomicI32_addAndGet(handle: i64, delta: i32) -> i32 
 // AtomicI64
 // ============================================================================
 
+/// 64-bit atomic counter. Owned by the handle registry; `Sync` so
+/// `handles::with` can call its methods from any thread without extra wrapping.
 pub struct AtomicI64(StdAtomicI64);
 
 impl AtomicI64 {
@@ -134,6 +136,8 @@ fn __axle_stdlib_concurrent_AtomicI64_addAndGet(handle: i64, delta: i64) -> i64 
 // AtomicBoolean
 // ============================================================================
 
+/// Boolean atomic flag. Owned by the handle registry; `Sync` so
+/// `handles::with` can call its methods from any thread without extra wrapping.
 pub struct AtomicBoolean(StdAtomicBool);
 
 impl AtomicBoolean {

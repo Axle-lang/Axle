@@ -147,9 +147,9 @@ fn worker(cache : Shared<Cache>) : void throws InterruptedException {
 
 fn main() : i32 throws InterruptedException {
     let cache = new shared Cache();
-    let h : Future<void> = spawn worker(cache);
+    let h : Task<i32> = spawn worker(cache);
     do_other_work(cache);    // both threads hold a live ref
-    await h;
+    h.join();
     return 0;
 }                            // main and worker both released
                              // → refcount drops to 0 → free

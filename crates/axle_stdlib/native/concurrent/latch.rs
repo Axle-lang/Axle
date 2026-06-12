@@ -9,6 +9,8 @@ use parking_lot::Mutex;
 
 use crate::native::handles;
 
+/// Single-shot barrier: `count_down` decrements the counter; `wait_for`
+/// blocks until it reaches zero. Backed by a `Mutex<i32>` + `Condvar`.
 pub struct CountDownLatch {
     count: Mutex<i32>,
     cvar: parking_lot::Condvar,

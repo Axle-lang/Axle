@@ -11,6 +11,8 @@ use axle_stdlib_macros::axle_native;
 use crate::native::handles;
 use crate::native::net::timeout;
 
+/// Registry handle for an `InetAddress` — stores the resolved hostname
+/// and its dotted/colon IP string. Empty `address` signals an unresolved host.
 pub struct InetAddressHandle {
     pub host: String,
     pub address: String,

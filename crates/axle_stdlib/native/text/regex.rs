@@ -15,6 +15,8 @@ use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
 use regex::Regex;
 
+/// Registry handle for a compiled regex pattern. Wraps a `regex::Regex`
+/// directly; immutable after construction so it can be shared across matchers.
 pub struct PatternHandle(pub Regex);
 
 /// Mutable matcher iterator. Holds a borrowed pattern handle (by
@@ -22,6 +24,8 @@ pub struct PatternHandle(pub Regex);
 /// plus a snapshot of the input and the running cursor.
 pub struct MatcherHandle(pub Mutex<MatcherState>);
 
+/// Inner state of a `Matcher` — the pattern handle id, the input string,
+/// the running cursor and the bounds of the last successful match.
 pub struct MatcherState {
     pattern_handle: i64,
     input: String,
