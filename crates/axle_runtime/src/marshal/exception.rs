@@ -76,10 +76,10 @@ impl AxleException {
 
 mod last_raised {
     //! Thread-local mirror of the most recently raised native
-    //! exception. Stashing in a thread-local is a workaround for
-    //! the ZST design: the actual `*err` write is a no-op, so unit
-    //! tests can't read the kind/message back from the value
-    //! itself.
+    //! exception — the test-readback channel for `raise`. Since
+    //! `AxleException` is a ZST the `*err` write is a no-op, so the
+    //! only way a test inspects the raised kind/message is through
+    //! this slot.
     use std::cell::RefCell;
 
     thread_local! {

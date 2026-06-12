@@ -258,7 +258,17 @@ pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
     // SAFETY: `size > 0` (checked); the pool hands back a block of
     // exactly `size` bytes, recycling a thread-local parked one when
     // available and falling through to `std::alloc` otherwise.
-    crate::frame_pool::alloc(size as usize)
+    let p = crate::frame_pool::alloc(size as usize);
+    if p.is_null() {
+        // Codegen writes through this block immediately (the `__state`
+        // store), so a null would be an unconditional segfault. An
+        // allocator failure here is unrecoverable — abort
+        // deterministically, the same contract as `next_handle`'s
+        // overflow guard, rather than hand back a null.
+        eprintln!("Axle runtime: out of memory allocating a {size}-byte coroutine/spawn frame");
+        std::process::abort();
+    }
+    p
 }
 
 /// Pair of [`axle_spawn_args_alloc`]. `size` must match the original alloc.
