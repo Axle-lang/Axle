@@ -37,6 +37,7 @@ use crate::hir_codegen::concurrency::widen_value_to_i64;
 use crate::hir_codegen::functions;
 use crate::hir_codegen::optimization::lifetime;
 use crate::hir_codegen::ProgramCodegen;
+use axle_common::abi::{fn_name, symbol};
 use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
 
@@ -121,29 +122,57 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             ExitReason::Return { value } => value,
             ExitReason::TailExpr { value } => Some(value),
         };
-        match value {
+        let valued = match value {
             Some(v) => {
                 // A coroutine resume function returns through the
                 // uniform i64 machine ABI: widen the logical `T`
                 // value with the same conventions the spawn thunk
                 // uses (the pump narrows on the await side). Sema
                 // stamped the machine on `async_frame`.
-                let v = match self.async_resume_logical_ty() {
+                Some(match self.async_resume_logical_ty() {
                     Some(ty) => widen_value_to_i64(self, Some(v), &ty)?.into(),
                     None => v,
-                };
-                self.mcg.builder.build_return(Some(&v))?;
+                })
             }
-            None => match self.zero_for_promoted_return()? {
-                Some(zero) => {
-                    self.mcg.builder.build_return(Some(&zero))?;
-                }
-                None => {
-                    self.mcg.builder.build_return(None)?;
-                }
-            },
+            None => self.zero_for_promoted_return()?,
+        };
+        match valued {
+            Some(v) => self.emit_valued_terminator(v)?,
+            None => {
+                self.mcg.builder.build_return(None)?;
+            }
         }
         Ok(())
+    }
+
+    /// Emit `ret v` for ordinary functions; `call __axle_exit(v); unreachable`
+    /// for `main()`. The C-runtime exit sequence runs static destructors that
+    /// block indefinitely on Windows (parking_lot cleanup racing OS thread
+    /// teardown). `__axle_exit` calls `std::process::exit` → `ExitProcess`
+    /// directly, bypassing it.
+    fn emit_valued_terminator(&mut self, v: BasicValueEnum<'ctx>) -> Result<(), CodegenError> {
+        if self.current_fn_is_main() {
+            let i32_ty = self.context.i32_type();
+            let exit_fn_ty = self.context.void_type().fn_type(&[i32_ty.into()], false);
+            let exit_fn = self.declare_runtime_fn(symbol::EXIT, exit_fn_ty);
+            self.mcg.builder.build_call(exit_fn, &[v.into()], "")?;
+            self.mcg.builder.build_unreachable()?;
+        } else {
+            self.mcg.builder.build_return(Some(&v))?;
+        }
+        Ok(())
+    }
+
+    /// `true` when the current function is the program entry point
+    /// (`main`). Used to choose `__axle_exit` over `ret i32` so the
+    /// C-runtime exit sequence never runs (see inline comment above).
+    fn current_fn_is_main(&self) -> bool {
+        self.state
+            .bindings
+            .current_fn_id
+            .and_then(|fid| self.hir.functions.get(fid.0 as usize))
+            .map(|f| f.name == fn_name::MAIN)
+            .unwrap_or(false)
     }
 
     /// `Some(return_type)` when the current function is an async

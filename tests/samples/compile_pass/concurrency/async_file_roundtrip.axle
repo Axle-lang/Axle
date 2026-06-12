@@ -1,9 +1,14 @@
 // EXPECTED_EXIT: 0
+// UNIX_ONLY
 // File IO as futures: write + read run on offload workers; awaiting
 // them re-raises their errors on the event-loop thread.
 //
 // exit codes: 1 — content mismatch; 2 — missing-file error not
 // caught; 3 — unexpected IOException
+
+use std::io::File;
+use std::lang::IOException;
+use std::lang::FileNotFoundException;
 
 fn main() : i32 {
     try {
