@@ -186,7 +186,6 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::AwaitTimeout(at) => {
             walk_expr(t, &at.future, state);
             walk_expr(t, &at.millis, state);
-            walk_expr(t, &at.fallback, state);
         }
         HirExprKind::CoroCreate(cc) => {
             for a in &cc.args {

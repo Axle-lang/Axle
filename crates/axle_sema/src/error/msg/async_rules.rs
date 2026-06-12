@@ -41,7 +41,7 @@ impl SemanticError {
         async_without_await() = E0726,
         "`async fn` without a suspension point — the body never awaits",
         hint = "Either await something inside (`await f(...)`, \
-                `t.join()`, `fut.orElseTimeout(...)`, \
+                `t.join()`, `fut.timeout(...)`, \
                 `await asyncSleep(ms)`) or drop the `async` keyword — \
                 a never-suspending machine is a plain function paying \
                 frame and handle overhead for nothing."

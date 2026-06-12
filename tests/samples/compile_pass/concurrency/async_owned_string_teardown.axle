@@ -52,12 +52,15 @@ fn main() : i32 {
         total = total + 1;                                        // 41
     }
 
-    // Cancellation teardown: orElseTimeout cancels `never()` while its
-    // owned string is live; the cancel path frees it.
+    // Cancellation teardown: a timed-out `.timeout()` cancels `never()`
+    // while its owned string is live; the cancel path frees it.
     let n : Future<i32> = never();
-    let g : i32 = n.orElseTimeout(20, -1);
-    if (g != -1) { return 3; }
-    total = total + 1;                                            // 42
+    try {
+        let g : i32 = n.timeout(20);
+        return 3;
+    } catch e : TimeoutException {
+        total = total + 1;                                       // 42
+    }
 
     if (total != 42) { return 4; }
     return 0;

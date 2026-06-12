@@ -288,14 +288,15 @@ pub struct HirCoroCreate {
     pub args: Vec<HirExpr>,
 }
 
-/// `future.orElseTimeout(ms, fallback)` payload — drive the event
-/// loop until the future resolves (consume + yield its value) or
-/// the deadline hits (cancel the future, yield `fallback`).
+/// `future.timeout(ms)` payload — drive the event loop until the future
+/// resolves (consume + yield its value) or the deadline hits, in which
+/// case the future is cancelled and `TimeoutException` is thrown.
+/// Timeout is the async world's single error channel — caught by the
+/// same `try`/`catch` as any other async throw.
 #[derive(Debug, Clone)]
 pub struct HirAwaitTimeout {
     pub future: Box<HirExpr>,
     pub millis: Box<HirExpr>,
-    pub fallback: Box<HirExpr>,
 }
 
 /// `await future` payload — also minted by `task.join()`.

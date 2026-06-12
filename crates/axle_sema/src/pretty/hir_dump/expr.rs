@@ -211,10 +211,8 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         }
         HirExprKind::AwaitTimeout(at) => {
             write_expr(out, program, &at.future);
-            out.push_str(".orElseTimeout(");
+            out.push_str(".timeout(");
             write_expr(out, program, &at.millis);
-            out.push_str(", ");
-            write_expr(out, program, &at.fallback);
             out.push(')');
         }
         HirExprKind::CoroCreate(cc) => {

@@ -55,11 +55,11 @@ impl SemanticError {
     );
 
     def_error!(
-        or_else_timeout_arity(got: usize) = E0006,
-        "`orElseTimeout` takes exactly 2 arguments (timeout in ms, \
-         fallback value), got {got}",
-        hint = "Write `fut.orElseTimeout(500, fallbackValue)` — the \
-                fallback's type must match the Future's payload."
+        timeout_arity(got: usize) = E0006,
+        "`timeout` takes exactly 1 argument (timeout in ms), got {got}",
+        hint = "Write `fut.timeout(500)` — it yields the Future's value, \
+                or throws `TimeoutException` on expiry (catch it with \
+                `try`/`catch`)."
     );
 
     def_error!(

@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Exceptions woven through the async machinery: a throw that is caught at
 // the await site, a throw that a deadline cancels *before* it can fire, a
-// throw re-raised through `orElseTimeout`'s resolve path, and a throw that
+// throw re-raised through `.timeout()`'s resolve path, and a throw that
 // propagates out of a nested async fn to the caller's await. Stresses the
 // in-flight-exception capture/re-stash across suspension and the
 // cancel-vs-raise race.
@@ -53,17 +53,21 @@ fn main() : i32 {
         total = total + 5;                 // 30
     }
 
-    // 3. A late throw is cancelled by its deadline before it ever fires.
+    // 3. A late throw is cancelled by its deadline before it ever fires;
+    //    `.timeout()` raises a TimeoutException instead.
     let lateF : Future<i32> = throwsLate();
-    let g : i32 = lateF.orElseTimeout(20, -1);
-    if (g != -1) { return 4; }
-    total = total + 1;                     // 31
+    try {
+        let g : i32 = lateF.timeout(20);
+        return 4;                          // unreachable (should time out)
+    } catch e : TimeoutException {
+        total = total + 1;                 // 31
+    }
 
-    // 4. A soon throw under a generous deadline resolves (throws) in time,
-    //    so orElseTimeout re-raises it.
+    // 4. A soon throw under a generous deadline throws (resolves) in time,
+    //    so `.timeout()` re-raises the ArithmeticException, not a timeout.
     try {
         let h0 : Future<i32> = throwsSoon(0);
-        let h : i32 = h0.orElseTimeout(5000, -1);
+        let h : i32 = h0.timeout(5000);
         return 5;                          // unreachable (should re-raise)
     } catch e : ArithmeticException {
         total = total + 9;                 // 40

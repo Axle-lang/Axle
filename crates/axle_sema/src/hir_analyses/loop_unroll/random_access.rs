@@ -192,6 +192,16 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
         }
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => f(inner),
         HirExprKind::Await(a) => f(&a.future),
+        HirExprKind::TaskIsAlive(t) | HirExprKind::FutureIsDone(t) => f(t),
+        HirExprKind::AwaitTimeout(at) => {
+            f(&at.future);
+            f(&at.millis);
+        }
+        HirExprKind::CoroCreate(cc) => {
+            for a in &cc.args {
+                f(a);
+            }
+        }
         HirExprKind::StringConcat { parts } => {
             for p in parts {
                 f(p);

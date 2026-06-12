@@ -232,7 +232,6 @@ impl NonNegCollector {
             HirExprKind::AwaitTimeout(at) => {
                 self.collect_expr(&at.future);
                 self.collect_expr(&at.millis);
-                self.collect_expr(&at.fallback);
             }
             HirExprKind::CoroCreate(cc) => {
                 for a in &cc.args {

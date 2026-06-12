@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 107
+// `Future<T>.timeout(ms)` is the single-channel timeout: it yields the
+// future's value, or throws `TimeoutException` on expiry — caught by the
+// same try/catch as any other async throw. The cancelled future's frame
+// is torn down (owned strings freed) on the expiry edge.
+
+async fn work(ms : i32, v : i32) : i32 {
+    await asyncSleep(ms);
+    return v;
+}
+
+async fn guarded(ms : i32) : i32 {
+    try {
+        return work(ms, 7).timeout(20);   // ms>20 expires -> TimeoutException
+    } catch e : TimeoutException {
+        return 100;
+    }
+}
+
+fn main() : i32 {
+    let a : i32 = await guarded(1);     // resolves -> 7
+    let b : i32 = await guarded(200);   // expires  -> caught -> 100
+    return a + b;                        // 7 + 100 = 107
+}

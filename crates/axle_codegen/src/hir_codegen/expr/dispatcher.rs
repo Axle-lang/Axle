@@ -125,7 +125,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::TaskIsAlive(task) => concurrency::task_is_alive(cg, task),
         HirExprKind::FutureIsDone(fut) => concurrency::future_is_done(cg, fut),
         HirExprKind::AwaitTimeout(at) => {
-            concurrency::await_timeout(cg, &at.future, &at.millis, &at.fallback, &expr.ty)
+            concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty)
         }
         HirExprKind::CoroCreate(cc) => concurrency::coro_create(cg, cc),
 

@@ -284,9 +284,9 @@ pub enum HirExprKind {
     /// plants before every suspension consume, and nothing else.
     /// Codegen emits the `axle_future_is_done` runtime call.
     FutureIsDone(Box<HirExpr>),
-    /// `future.orElseTimeout(ms, fallback)` — resolve-with-deadline.
-    /// Minted by sema's Future-method dispatch; typed as the
-    /// future's payload `T`.
+    /// `future.timeout(ms)` — resolve-with-deadline, or throw
+    /// `TimeoutException` on expiry. Minted by sema's Future-method
+    /// dispatch; typed as the future's payload `T`.
     AwaitTimeout(HirAwaitTimeout),
     /// Call site of an `async fn` after the async-lowering transform:
     /// allocate the coroutine frame, move the evaluated `args` into

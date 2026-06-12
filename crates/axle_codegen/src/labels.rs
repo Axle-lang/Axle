@@ -563,6 +563,7 @@ pub const LL_TIMER_MS_SEXT: &str = "timer.ms.sext";
 pub const LL_FUTURE_IS_DONE: &str = "future.is_done";
 pub const LL_FUTURE_WAIT_FOR: &str = "future.wait_for";
 pub const LL_FUTURE_CANCEL: &str = "future.cancel";
+pub const LL_RAISE_TIMEOUT: &str = "future.raise_timeout";
 pub const LL_AWAIT_TIMEOUT_CONSUME: &str = "await.timeout.consume";
 pub const LL_AWAIT_TIMEOUT_EXPIRED: &str = "await.timeout.expired";
 pub const LL_AWAIT_TIMEOUT_MERGE: &str = "await.timeout.merge";

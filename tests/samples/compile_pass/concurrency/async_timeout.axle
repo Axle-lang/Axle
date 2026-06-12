@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// `fut.timeout(ms)` — drive the event loop with a deadline. Resolved in
+// time → the future's value; deadline hit → the future is cancelled and
+// `TimeoutException` is thrown, caught by a try/catch (the single error
+// channel).
+//
+// exit codes: 1 — fast future missed its deadline;
+//             2 — slow future beat an impossible deadline
+
+async fn fast() : i32 {
+    await asyncSleep(5);
+    return 7;
+}
+
+async fn slow() : i32 {
+    await asyncSleep(60_000);
+    return 8;
+}
+
+fn main() : i32 {
+    let a : i32 = fast().timeout(2000);          // resolves -> 7
+    if (a != 7) { return 1; }
+
+    let b : Future<i32> = slow();
+    try {
+        let v : i32 = b.timeout(50);             // expires -> throws
+        return 2;                                 // unreachable
+    } catch e : TimeoutException {
+        return 0;
+    }
+}

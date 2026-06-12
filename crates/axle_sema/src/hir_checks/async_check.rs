@@ -25,9 +25,9 @@
 //!   at every function exit, and a suspension IS an exit — an
 //!   arena-backed value would dangle across the await.
 //! * **E0726** — an `async fn` with no suspension point (`await`,
-//!   `.join()`, `.orElseTimeout(...)`): the machine would be a
-//!   single state, i.e. a plain function paying frame + handle
-//!   overhead for nothing — drop the `async`.
+//!   `.join()`, `.timeout(...)`): the machine would be a single state,
+//!   i.e. a plain function paying frame + handle overhead for nothing —
+//!   drop the `async`.
 
 use crate::error::SemanticError;
 use axle_common::abi::fn_name::MAIN;
@@ -57,8 +57,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 }
 
 /// `true` when the body contains at least one suspension point —
-/// an `await` (which `task.join()` also lowers to) or an
-/// `orElseTimeout`.
+/// an `await` (which `task.join()` also lowers to) or a `.timeout(ms)`.
 fn block_has_suspension(body: &axle_hir::HirBlock) -> bool {
     struct Finder(bool);
     impl HirVisit for Finder {

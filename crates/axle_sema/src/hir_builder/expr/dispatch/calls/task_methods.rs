@@ -32,10 +32,9 @@ pub(super) fn concurrency_method_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // `orElseTimeout` consumes its arguments below; the no-arg
-    // methods still lower any (erroneous) args so nested errors
-    // surface.
-    if !args.is_empty() && method != "orElseTimeout" {
+    // `timeout` consumes its argument below; the no-arg methods still
+    // lower any (erroneous) args so nested errors surface.
+    if !args.is_empty() && method != "timeout" {
         ctx.walk_args_for_errors(args);
     }
     match (&receiver.ty, method) {
@@ -54,23 +53,23 @@ pub(super) fn concurrency_method_call(
             HirType::Bool,
             HirExprKind::TaskIsAlive(Box::new(receiver)),
         ),
-        (HirType::Future(inner), "orElseTimeout") => {
+        (HirType::Future(inner), "timeout") => {
             let result_ty = (**inner).clone();
             let mut converted: Vec<HirExpr> =
                 args.iter().map(|a| convert_expression(ctx, a)).collect();
-            if converted.len() != 2 {
-                ctx.err(SemanticError::or_else_timeout_arity(converted.len(), span));
+            if converted.len() != 1 {
+                ctx.err(SemanticError::timeout_arity(converted.len(), span));
                 return ctx.make_error(span, result_ty);
             }
-            let fallback = converted.pop().expect("len checked == 2");
-            let millis = converted.pop().expect("len checked == 2");
+            let millis = converted
+                .pop()
+                .expect("timeout args: len checked == 1 above");
             ctx.make_expr(
                 span,
                 result_ty,
                 HirExprKind::AwaitTimeout(HirAwaitTimeout {
                     future: Box::new(receiver),
                     millis: Box::new(millis),
-                    fallback: Box::new(fallback),
                 }),
             )
         }

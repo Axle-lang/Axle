@@ -90,14 +90,16 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     cg.call_basic_value(site, "axle_future_is_done must return an i1")
 }
 
-/// `future.orElseTimeout(ms, fallback)` — drive the event loop with a
-/// deadline: resolved → consume and narrow the value; deadline →
-/// cancel the future and yield the (lazily evaluated) fallback.
+/// `fut.timeout(ms)` — drive the event loop until the future resolves
+/// (consume + narrow the value) or the deadline hits, in which case the
+/// future is cancelled and `TimeoutException` is raised. Both the
+/// consume path's coroutine throw and the expiry path's raised timeout
+/// surface through the single post-merge poll, so an enclosing
+/// `try`/`catch` catches either with no second control channel.
 pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
     millis: &HirExpr,
-    fallback: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = cg.lower_expr(fut)?.into_int_value();
@@ -160,7 +162,16 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
-    let fb = cg.lower_expr(fallback)?;
+    // The expiry edge raises `TimeoutException` into the thread slot;
+    // the single post-merge poll below routes it to an enclosing catch
+    // or propagates it. The phi value on this edge is `undef` — never
+    // read, since the poll always diverts (the slot is non-empty).
+    let raise_ty = cg.context.void_type().fn_type(&[], false);
+    let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty);
+    cg.mcg
+        .builder
+        .build_call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
+    let fb = cg.undef_of(resolved.get_type())?;
     let timeout_end = cg
         .mcg
         .builder

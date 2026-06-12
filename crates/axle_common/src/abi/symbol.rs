@@ -197,7 +197,7 @@ pub const CORO_AWAIT: &str = "axle_coro_await";
 pub const FUTURE_IS_DONE: &str = "axle_future_is_done";
 /// `axle_future_wait_for(handle, ms) -> bool` — drive the event loop
 /// until the handle resolves (`true`) or the deadline hits (`false`,
-/// handle untouched). Backs `Future.orElseTimeout`.
+/// handle untouched). Backs `Future.timeout`.
 pub const FUTURE_WAIT_FOR: &str = "axle_future_wait_for";
 /// `axle_future_cancel(handle) -> void` — drop an unfinished future
 /// (frame shell freed; field contents are not destructed).
@@ -205,6 +205,11 @@ pub const FUTURE_CANCEL: &str = "axle_future_cancel";
 /// `axle_timer_create(ms) -> i64` — register a `Future<void>` timer
 /// with the event loop.
 pub const TIMER_CREATE: &str = "axle_timer_create";
+/// `axle_raise_timeout() -> void` — stash a `TimeoutException` in the
+/// thread exception slot (registry-resolved class id). Emitted on the
+/// expiry path of `Future.timeout(ms)`; the post-call poll then routes
+/// it to an enclosing `catch` or propagates it.
+pub const RAISE_TIMEOUT: &str = "axle_raise_timeout";
 /// `axle_spawn_args_alloc(size) -> ptr` — untyped heap alloc for the
 /// spawn args struct. Pairs with [`SPAWN_ARGS_FREE`].
 pub const SPAWN_ARGS_ALLOC: &str = "axle_spawn_args_alloc";

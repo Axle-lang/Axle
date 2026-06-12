@@ -223,6 +223,25 @@ impl Drop for MsgBuf {
 /// Byte size of the string length header (`marshal::alloc_string_raw`).
 const STRING_HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
 
+/// Stash a `TimeoutException` in this thread's exception slot. The
+/// expiry edge of `Future.timeout(ms)` calls it after cancelling the
+/// unfinished future; the codegen post-call poll that follows routes
+/// the throw into an enclosing `catch` or propagates it out of the
+/// machine. Timeout is the async world's single error channel —
+/// caught by the same `try`/`catch` as any other async throw.
+///
+/// # Safety
+///
+/// No preconditions; touches only this thread's exception slot via the
+/// `marshal::raise` → [`axle_native_throw`] bridge.
+#[no_mangle]
+pub unsafe extern "C" fn axle_raise_timeout() {
+    crate::marshal::raise(
+        axle_common::lang::exception_name::TIMEOUT,
+        "operation timed out",
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

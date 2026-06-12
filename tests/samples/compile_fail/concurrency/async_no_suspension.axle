@@ -1,7 +1,7 @@
 // EXPECT_ERROR: E0726
 // An async fn must contain a suspension point (`await`, `.join()`,
-// `.orElseTimeout(...)`) — a never-suspending machine is a plain
-// function paying coroutine overhead for nothing.
+// `.timeout(...)`) — a never-suspending machine is a plain function
+// paying coroutine overhead for nothing.
 
 async fn pointless(x : i32) : i32 {
     return x + 1;

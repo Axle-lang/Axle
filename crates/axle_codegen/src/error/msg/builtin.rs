@@ -159,9 +159,9 @@ pub fn string_intrinsic_arity(
 /// strlen CFG can't be attached anywhere.
 pub const STRLEN_NO_INSERT_BLOCK: &str = "__string_byte_len: builder has no active insert block";
 
-/// `orElseTimeout` lowering needed the current basic block for its
-/// phi incoming edge but the builder had no insertion point.
-pub const AWAIT_TIMEOUT_NO_INSERT_BLOCK: &str = "orElseTimeout: builder has no active insert block";
+/// `timeout` lowering needed the current basic block for its phi
+/// incoming edge but the builder had no insertion point.
+pub const AWAIT_TIMEOUT_NO_INSERT_BLOCK: &str = "timeout: builder has no active insert block";
 
 /// `__string_byte_len`'s active insert block had no parent
 /// function — a free-standing block that isn't owned by any LLVM

@@ -1,318 +1,437 @@
-# Multithreading
+# Multithreading and async
 
-Patterns for running work in parallel. The Axle concurrency model
-combines two primitives :
+Axle has **two distinct concurrency worlds**. They are not different
+APIs for the same thing — they have different execution models,
+different costs, and different sweet spots.
 
-- **`spawn` / `await`** — launch an expression on a worker thread,
-  block the current thread on its result.
-- **`Shared<T>`** — refcounted handle that lives long enough to
-  cross thread boundaries (atomic refcount, see
-  [`Shared<T>` reference counting](../memory/shared.md)). Any
-  object handed into a `spawn` call is promoted to the refcounted
-  tier automatically ; writing `Shared<T>` in a signature documents
-  that the object is meant to cross threads.
+## The two worlds
 
-Mutation of shared state goes through `synchronized` blocks or the
-`std/concurrent` atomic primitives — `Shared<T>` does **not**
-synchronise field access on its own. See
-[`concurrency-primitives.md`](./concurrency-primitives.md) for
-locks, channels, latches, and atomics.
+### Thread world — `spawn` / `Task<T>`
 
-## Background work with a Future
+`spawn` launches a function call on a fresh OS thread and returns a
+`Task<T>` handle. The worker runs in **true parallel** — it gets a
+real CPU core, can block freely, and does not cooperate with anything.
+The calling thread continues independently; `.join()` collects the
+result when you're ready.
 
-```axle
-fn heavyWork(n : i32) : i32 {
-    let acc : i32 = 0;
-    for (i of 0..n) {
-        acc = acc + (i * i);
-    }
-    return acc;
-}
-
-fn quickWork() : i32 { return 1; }
-
-fn main() : i32 {
-    let f      : Future<i32> = spawn heavyWork(1_000_000);
-    let local  : i32         = quickWork();
-    let big    : i32         = await f;
-    return big + local;
-}
+```
+  main thread                      worker thread
+  ───────────────────────          ─────────────────────────
+  let t = spawn encode(data)  →    fn encode(data) { … }
+  do other work                    (runs on its own core,
+  let result = t.join()  ←──────   can block, uses real CPU)
 ```
 
-`spawn f(args)` immediately returns a `Future<T>` where `T` is the
-call's return type. The spawn target is always a direct call — a
-free function, a method on a receiver (`spawn obj.work()`), or a
-constructor (`spawn new Worker(…)`) ; built-ins and lambdas are not
-spawnable. `await` is a prefix operator : `await f` parks the
-calling thread until the worker finishes, then yields the value.
+**Use it for**: CPU-bound computation (encoding, compression,
+simulation, ray-tracing), coarse-grained parallelism where you want
+N cores working simultaneously, or blocking libraries you can't
+restructure as async.
 
-## Parallel map — fixed worker count
+**Cost**: each `spawn` creates an OS thread + stack (~1–8 MiB). A
+hundred threads is fine; ten thousand is not.
+
+### Async world — `async fn` / `Future<T>`
+
+An `async fn` body is compiled into a **coroutine state machine**.
+Calling it does *nothing* — it returns a `Future<T>` handle. The
+body starts running only when `await` enters the **event loop**: a
+scheduler on the calling thread that drives every live machine in
+round-robin. When a machine hits an `await`, it **suspends** — saves
+its locals into a heap frame, yields to the scheduler, which picks
+up the next ready machine. When the awaited thing resolves (a
+socket, a timer, a nested future), the scheduler resumes the machine
+from where it left off.
+
+```
+  single thread — the event loop
+  ───────────────────────────────────────────────────────────
+  machine A: connect to API → suspends (waiting for TCP)
+    machine B: read from socket → suspends (waiting for data)
+      machine C: 50ms timer → suspends
+      machine C: timer fires  → resumes → done
+    machine B: data arrives   → resumes → done
+  machine A: TCP ready        → resumes → done
+```
+
+**Use it for**: I/O-bound concurrency — thousands of simultaneous
+connections, HTTP requests, file reads — anywhere the work is
+*waiting*, not *computing*. A thousand coroutines sleep on one
+thread while a reactor wakes them as data arrives.
+
+**Cost**: each suspended coroutine is just a heap frame (~hundreds
+of bytes for typical locals). No OS threads involved. Ten thousand
+concurrent coroutines is routine.
+
+### Quick pick
+
+| Situation | World |
+|---|---|
+| CPU-bound: image compression, simulation | `spawn` / `Task<T>` |
+| I/O-bound: HTTP, sockets, file reads | `async fn` / `Future<T>` |
+| Blocking third-party library | `spawn` / `Task<T>` |
+| Thousands of concurrent connections | `async fn` / `Future<T>` |
+| CPU crunch *inside* an async pipeline | `async fn` that `spawn`s a `Task` |
+
+The worlds **compose**: an `async fn` can `spawn` a `Task`, launch
+real parallel work, and `.join()` it back across a suspension. The
+coroutine sleeps while the thread crunches; the event loop drives
+other machines in the meantime.
+
+---
+
+## Thread world in practice
+
+### Parallel image processing
 
 ```axle
-use std::collections::ArrayList;
+fn encodeFrame(pixels : i32[], width : i32, height : i32) : string {
+    // CPU-bound: runs on its own core, blocks freely
+    return jpegCompress(pixels, width, height);
+}
 
-fn process(item : i32) : i32 { return item * item; }
+fn main() : i32 {
+    let frames : i32[][4] = loadFrames();
 
-fn main() : i32 throws IndexOutOfBoundsException {
-    let inputs : ArrayList<i32> = new ArrayList<i32>();
+    let workers : Task<string>[4];
+    for (i of 0..4) {
+        workers[i] = spawn encodeFrame(frames[i], 1920, 1080);
+    }
+
     let i : i32 = 0;
-    while (i < 16) { inputs.add(i); i = i + 1; }
-
-    // Fan out — one Future per element.
-    let futures : Future<i32>[16];
-    for (k of 0..16) {
-        futures[k] = spawn process(inputs.get(k));
+    while (i < 4) {
+        let encoded : string = workers[i].join();
+        writeFrame(encoded, i);
+        i = i + 1;
     }
-
-    // Fan in — sum the awaited results.
-    let total : i32 = 0;
-    for (j of 0..16) {
-        total = total + (await futures[j]);
-    }
-    return total;
+    return 0;
 }
 ```
 
-The futures live in a fixed-size array (`Future<i32>[16]`) — the
-size is a compile-time constant, and `Future<T>` is not a valid
-element type for the generic collections.
+Each frame compresses on its own core. Total time is
+`max(frame_times)` instead of `sum(frame_times)`.
 
-Each `spawn` launches a dedicated OS thread, so this fan-out runs
-16 workers at once. For large inputs, bound the fan-out yourself —
-batch the work, or gate the workers with a semaphore (below).
+### Check whether a task is still running
 
-## Shared mutable state — the standard pattern
+`.isAlive()` is a **non-consuming** peek — it does not `.join()` and
+does not block.
 
 ```axle
-class Counter {
-    value : i32,
-    constructor() { this.value = 0; }
-    fn bump() : void { this.value = this.value + 1; }
-    fn read() : i32 { return this.value; }
-}
-
-fn worker(c : Shared<Counter>) : i32 {
-    synchronized (c) { c.bump(); }
-    return 0;
+fn longDownload(url : string) : string {
+    return HttpClient.get(url);      // blocks the worker thread
 }
 
 fn main() : i32 {
-    let c : Shared<Counter> = new shared Counter();
+    let t : Task<string> = spawn longDownload("https://files.example.com/data.zip");
 
-    let f1 : Future<i32> = spawn worker(c);
-    let f2 : Future<i32> = spawn worker(c);
+    let ticks : i32 = 0;
+    while (t.isAlive()) {
+        processLocalData(ticks);
+        ticks = ticks + 1;
+    }
 
-    await f1;
-    await f2;
-    return c.read();                // 2
+    let data : string = t.join();    // instant — already done
+    save(data);
+    return ticks;
 }
 ```
 
-`synchronized (X) { … }` :
-- locks the per-pointer mutex keyed on `X`'s **identity** (not its
-  fields).
-- runs the body holding the lock.
-- releases on **every** exit — fall-through, `break`, `continue`,
-  `return`, or uncaught throw.
-- is **re-entrant** : if the same thread takes the lock twice (e.g.
-  through a recursive call), the second `synchronized` doesn't
-  deadlock against itself.
+`.isAlive()` returns `false` once the thread finishes or the handle
+is already consumed. Use it for progress loops and timeout counters.
 
-The convention is to lock on the same `Shared<T>` you mutate. The
-lock travels with the data.
-
-## Shared read-only state — no lock needed
-
-```axle
-class Config {
-    host  : string,
-    port  : i32,
-    constructor(host : string, port : i32) {
-        this.host = host;
-        this.port = port;
-    }
-}
-
-fn worker(cfg : Shared<Config>) : i32 {
-    // Reading immutable fields — no synchronization required.
-    connect(cfg.host, cfg.port);
-    return 0;
-}
-
-fn main() : i32 {
-    let cfg : Shared<Config> = new shared Config("api.example.com", 443);
-
-    let f1 : Future<i32> = spawn worker(cfg);
-    let f2 : Future<i32> = spawn worker(cfg);
-
-    await f1;
-    await f2;
-    return 0;
-}
-```
-
-If you never write to a field after construction, threads can read
-it concurrently without a lock. The `Shared<T>` refcount keeps the
-object alive across both spawns.
-
-## Bounded parallelism with a semaphore
-
-When you want at most N tasks running concurrently (e.g. to cap
-file handles or HTTP connections) :
-
-```axle
-use std::concurrent::Semaphore;
-
-fn fetch(url : string) : i32 {
-    // … expensive I/O …
-    return url.length();
-}
-
-fn boundedFetch(sem : Semaphore, url : string) : i32
-    throws InterruptedException
-{
-    sem.acquire();
-    defer sem.release();
-    return fetch(url);
-}
-
-fn main() : i32 throws InterruptedException {
-    let urls : string[] = ["alpha", "beta", "gamma", "delta",
-                           "epsilon", "zeta", "eta", "theta"];
-    let sem  : Semaphore = new Semaphore(4);   // 4 in flight max
-
-    let futures : Future<i32>[8];
-    for (i of 0..8) {
-        futures[i] = spawn boundedFetch(sem, urls[i]);
-    }
-
-    let total : i32 = 0;
-    for (j of 0..8) {
-        total = total + (await futures[j]);
-    }
-    return total;
-}
-```
-
-The `defer sem.release()` guarantees the permit is returned even if
-`fetch` throws.
-
-## Producer–consumer
+### Three-stage pipeline
 
 ```axle
 use std::concurrent::BoundedChannel;
 
-fn producer(ch : BoundedChannel) : i32 throws InterruptedException {
-    for (i of 0..10) {
-        ch.send(i);
+fn readLines(path : string, out : BoundedChannel) : i32
+    throws InterruptedException
+{
+    let lines : string[] = new File(path).readAll().split("\n");
+    for (line of 0..lines.length()) {
+        out.send(lines[line].hashCode());
     }
+    out.send(-1);       // shutdown sentinel
     return 0;
 }
 
-fn consumer(ch : BoundedChannel) : i32 throws InterruptedException {
+fn hashLines(in : BoundedChannel, out : BoundedChannel) : i32
+    throws InterruptedException
+{
+    let v : i32 = in.receive();
+    while (v != -1) {
+        out.send(v * 2654435761);
+        v = in.receive();
+    }
+    out.send(-1);
+    return 0;
+}
+
+fn main() : i32 throws InterruptedException {
+    let raw    : BoundedChannel = new BoundedChannel(64);
+    let hashed : BoundedChannel = new BoundedChannel(64);
+
+    let reader : Task<i32> = spawn readLines("/var/log/app.log", raw);
+    let hasher : Task<i32> = spawn hashLines(raw, hashed);
+
+    let count : i32 = 0;
+    let v : i32 = hashed.receive();
+    while (v != -1) { count = count + 1; v = hashed.receive(); }
+
+    reader.join();
+    hasher.join();
+    return count;
+}
+```
+
+Three stages run in parallel — reader, hasher, and the main thread
+collecting — each on its own core.
+
+---
+
+## Async world in practice
+
+### How a coroutine works
+
+Calling an `async fn` **allocates a frame and returns immediately**.
+The body starts only when `await` enters the event loop.
+
+```axle
+async fn greet(name : string) : string {
+    let msg : string = "Hello, " + name;
+    await Async.sleep(100);          // suspension point
+    return msg + "!";
+}
+
+fn main() : i32 {
+    let f : Future<string> = greet("world");   // nothing ran yet
+    let s : string = await f;                  // NOW it runs
+    Console.println(s);
+    return 0;
+}
+```
+
+At `Async.sleep` the machine saves `msg` into its heap frame and
+yields. The event loop parks for 100 ms, then resumes the machine
+exactly where it left off — `msg` is still there.
+
+### A thousand concurrent timers on one thread
+
+When you `await f`, the loop drives **every** registered machine, not
+just `f`. Concurrent machines make progress automatically:
+
+```axle
+async fn tick(id : i32) : i32 {
+    await Async.sleep(30);          // all 1000 sleep simultaneously
+    return id;
+}
+
+fn main() : i32 {
+    let futures : Future<i32>[1000];
+    for (i of 0..1000) {
+        futures[i] = tick(i);
+    }
+
     let sum : i32 = 0;
-    for (i of 0..10) {
-        sum = sum + ch.receive();
+    for (j of 0..1000) {
+        sum = sum + (await futures[j]);
     }
-    return sum;
-}
-
-fn main() : i32 throws InterruptedException {
-    let ch : BoundedChannel = new BoundedChannel(4);
-
-    let fp : Future<i32> = spawn producer(ch);
-    let fc : Future<i32> = spawn consumer(ch);
-
-    await fp;
-    return await fc;                    // 0+1+…+9 = 45
+    return 0;                       // done in ~30 ms — not 30 000 ms
 }
 ```
 
-`BoundedChannel(N)` blocks the sender when the queue is full and
-the receiver when it's empty. For unbounded buffering use
-`UnboundedChannel`.
+When `await futures[0]` starts the loop, all 1000 machines hit
+`Async.sleep` in the first few rounds. The loop parks until the timer
+fires — and all 1000 complete together.
 
-## Wait-for-completion with a latch
-
-`CountDownLatch` is a single-shot barrier — waiters block until the
-counter hits zero, then proceed forever after :
+### Concurrent HTTP health checks
 
 ```axle
-use std::concurrent::CountDownLatch;
-
-fn latchedWork(latch : CountDownLatch) : i32 {
-    doSomeWork();
-    latch.countDown();
-    return 0;
+async fn check(url : string) : bool {
+    try {
+        let body : string = await HttpClient.getAsync(url);
+        return body.length() > 0;
+    } catch e : IOException {
+        return false;
+    }
 }
 
-fn main() : i32 throws InterruptedException {
-    let workers : i32 = 3;
-    let latch : CountDownLatch = new CountDownLatch(workers);
+fn main() : i32 {
+    let endpoints : string[] = [
+        "https://api.service-a.com/health",
+        "https://api.service-b.com/health",
+        "https://api.service-c.com/health",
+        "https://api.service-d.com/health",
+    ];
 
-    let i : i32 = 0;
-    while (i < workers) {
-        spawn latchedWork(latch);
-        i = i + 1;
+    let checks : Future<bool>[4];
+    for (i of 0..4) { checks[i] = check(endpoints[i]); }
+
+    let healthy : i32 = 0;
+    for (j of 0..4) {
+        if (await checks[j]) { healthy = healthy + 1; }
     }
-
-    latch.waitFor();                    // unblocks when all 3 have countDown'd
+    Console.println("Healthy: " + healthy + "/4");
     return 0;
 }
 ```
 
-Compare with awaiting N futures : a latch lets the main thread
-proceed without holding references to every future. Useful when
-the workers fire-and-forget (e.g. write to a shared log).
+All four HTTP requests are in-flight simultaneously on a single
+thread. Total time is the slowest response, not the sum.
 
-## Common pitfalls
-
-### 1. Forgetting to lock the read side
+### Reading and writing files asynchronously
 
 ```axle
-// BUG: writer locks but reader doesn't — data race on `counter.value`.
-synchronized (counter) { counter.bump(); }
-let now : i32 = counter.read();                 // unsynchronized read!
-```
-
-Fix : either lock the read too, or use `AtomicI32`.
-
-### 2. Holding a lock across `await`
-
-```axle
-// BUG: holds the lock while the worker thread tries to take it too.
-fn readUnderLock(state : Shared<State>) : i32 {
-    synchronized (state) { return state.read(); }
+async fn transform(input : string, output : string) : void
+    throws IOException
+{
+    let content : string = await File.readAsync(input);
+    await File.writeAsync(output, content.toUpperCase());
 }
 
-synchronized (state) {
-    let f : Future<i32> = spawn readUnderLock(state);   // deadlocks here
-    let v : i32 = await f;
+fn main() : i32 throws IOException {
+    let jobs : Future<void>[4];
+    let files : string[] = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    for (i of 0..4) {
+        jobs[i] = transform(files[i], files[i] + ".out");
+    }
+    for (j of 0..4) { await jobs[j]; }
+    return 4;
 }
 ```
 
-The lock is reentrant **per thread** — the worker thread is a
-different thread, so it blocks on `synchronized (state)` while the
-awaiter is already holding the lock. Solution : release before
-`await`, or restructure so the worker doesn't need the same lock.
+`File.readAsync` and `File.writeAsync` offload the blocking
+filesystem call to a worker thread and return a `Future<T>`. The
+calling coroutine suspends until the worker is done. All four files
+are processed concurrently.
 
-### 3. Awaiting the same future twice
+### DNS + async connect
 
 ```axle
-let f : Future<i32> = spawn work();
-let a : i32 = await f;
-let b : i32 = await f;                          // E0510: Future already awaited
+use std::dns::dnsResolveAsync;
+
+async fn connectTo(host : string, port : i32) : Socket
+    throws IOException
+{
+    let ip   : string = await dnsResolveAsync(host);
+    let sock : Socket = new Socket(ip, port);
+    await sock.connectAsync();
+    return sock;
+}
+
+fn main() : i32 throws IOException {
+    let sock : Socket = await connectTo("db.internal", 5432);
+    await sock.writeAsync("SELECT 1");
+    let reply : string = await sock.readAsync(256);
+    sock.close();
+    return 0;
+}
 ```
 
-A `Future<T>` is single-use : the first `await` consumes the handle
-and joins the worker. The compiler rejects a second `await` of the
-same binding (E0510) — even when the two `await`s sit in different
-branches of an `if` / `else`.
+DNS lookup, TCP handshake, write, and read each suspend the coroutine
+and let the event loop do other work. No thread is blocked.
+
+### Timeouts
+
+`.timeout(ms)` runs the loop with a deadline. If the future resolves
+in time you get its value; if the deadline hits, the future is
+cancelled and `TimeoutException` is thrown:
+
+```axle
+async fn fetchWithFallback(url : string) : string {
+    try {
+        // `.timeout(ms)` already awaits with a deadline — no extra `await`.
+        return HttpClient.getAsync(url).timeout(2000);
+    } catch e : IOException {
+        return "";
+    } catch e : TimeoutException {
+        return "";
+    }
+}
+```
+
+### Catching errors across an `await`
+
+A bare `try`/`catch` around an `await` works exactly like around a
+regular call:
+
+```axle
+async fn readSafe(path : string) : string {
+    try {
+        return await File.readAsync(path);
+    } catch e : IOException {       // readAsync declares `throws IOException`
+        return "";
+    }
+}
+```
+
+### Composing threads and async
+
+An `async fn` can `spawn` a `Task` for CPU work and `.join()` it
+across a suspension. The coroutine sleeps while the real thread runs:
+
+```axle
+fn compress(data : string) : string {
+    return lz4Compress(data);        // CPU-bound, runs on its own core
+}
+
+async fn processRequest(raw : string) : string throws IOException {
+    let schema : string = await File.readAsync("/config/schema.json");
+    let worker : Task<string> = spawn compress(raw + schema);
+    return worker.join();            // suspends — loop keeps running
+}
+```
+
+---
+
+## Restrictions
+
+These all concern the body of an `async fn`. A plain `fn` (including
+`main`) may `await` / `.timeout()` freely, anywhere — those calls just
+drive the event loop inline.
+
+| Error | Construct (inside an `async fn` body) | Workaround |
+|---|---|---|
+| E0721 | `await` or `.timeout(ms)` inside a loop | Make the loop body a recursive `async fn` |
+| E0722 | `await` or `.timeout(ms)` inside `defer` / `try`-`finally` / `synchronized` | Restructure; bare `try`/`catch` is fine |
+| E0723 | `async fn main` | `main` is the event-loop driver — it can't itself be a coroutine |
+| E0724 | `spawn` of an `async fn` | Coroutines are single-threaded; use `async fn` inside `async fn` instead |
+| E0725 | Arena allocation inside `async fn` | Use heap allocation (`new`) instead |
+| E0726 | `async fn` with no suspension point | Add an `await`, or drop `async` |
+| E0719 | `await` on a `Task<T>` | Use `.join()` |
+| E0510 | Double `.join()` or double `await` | A handle is one-shot |
+
+---
+
+## Under the hood
+
+### Thread world
+
+`spawn fn(args)` emits a private **thunk** — an
+`extern "C" fn(*mut u8) -> i64` that unpacks the argument block,
+calls the target, frees the block, and widens the result to `i64`.
+Argument blocks come from a per-thread recycling pool so a tight
+spawn/join loop avoids repeated allocator calls. The `i64` is
+narrowed back on `.join()` (truncated, bitcast, or pointer-cast as
+needed).
+
+### Async world
+
+An `async fn` is rewritten into a flat state machine before codegen.
+Its locals move into a heap frame (word 0 is `__state`); each
+suspension point becomes a numbered state; the resume function
+dispatches on `__state` and returns `0` ("still running") or the
+widened result ("done"). Exceptions thrown inside a coroutine are
+captured (class + message) in a `Done` entry and re-thrown on the
+consuming thread at the `await`, so a `try`/`catch` around the
+`await` intercepts them naturally. When the coroutine finishes (by
+any path), the runtime frees any `string` fields in the frame before
+releasing it — no leaks from strings built inside an `async fn`.
+
+---
 
 ## See also
 
-- [`Shared<T>` reference counting](../memory/shared.md) — refcount internals
-- [Concurrency primitives](./concurrency-primitives.md) — locks / channels / atomics
-- [Memory model](../memory/memory.md) — tier selection + arena reset rules
-- [`std/concurrent` reference](../stdlib/reference/concurrent.md) — full API
-- [Concept index](../language/concept-index.md) — every threading concept cross-linked
+- [Concurrency primitives](./concurrency-primitives.md) — locks, channels, atomics
+- [Async I/O](./async-io.md) — sockets, files, DNS and HTTP in depth
+- [`Shared<T>`](../memory/shared.md) — cross-thread object lifetimes
+- [`std/concurrent` reference](../stdlib/reference/concurrent.md)

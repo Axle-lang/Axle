@@ -319,7 +319,6 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         HirExprKind::AwaitTimeout(at) => {
             v.visit_expr(&mut at.future);
             v.visit_expr(&mut at.millis);
-            v.visit_expr(&mut at.fallback);
         }
         HirExprKind::CoroCreate(cc) => {
             for a in &mut cc.args {

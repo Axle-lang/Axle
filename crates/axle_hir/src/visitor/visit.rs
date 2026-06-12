@@ -334,7 +334,6 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         HirExprKind::AwaitTimeout(at) => {
             v.visit_expr(&at.future);
             v.visit_expr(&at.millis);
-            v.visit_expr(&at.fallback);
         }
         HirExprKind::CoroCreate(cc) => {
             for a in &cc.args {
