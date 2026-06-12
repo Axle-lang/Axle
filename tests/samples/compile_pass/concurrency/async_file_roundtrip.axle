@@ -5,18 +5,15 @@
 // exit codes: 1 — content mismatch; 2 — missing-file error not
 // caught; 3 — unexpected IOException
 
-use std::io::readFileAsync;
-use std::io::writeFileAsync;
-
 fn main() : i32 {
     try {
         let path : string = "/tmp/axle_async_file_roundtrip.txt";
-        await writeFileAsync(path, "event loop says hi");
-        let back : string = await readFileAsync(path);
+        await File.writeAsync(path, "event loop says hi");
+        let back : string = await File.readAsync(path);
         if (!back.equals("event loop says hi")) { return 1; }
 
         try {
-            let ghost : string = await readFileAsync("/tmp/axle_no_such_file_xyz");
+            let ghost : string = await File.readAsync("/tmp/axle_no_such_file_xyz");
             return 2;
         } catch missing : FileNotFoundException {
             return 0;

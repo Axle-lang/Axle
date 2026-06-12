@@ -1,9 +1,8 @@
-//! Async file-I/O natives — `std/io` surface.
+//! Async file-I/O natives — `File.readAsync` / `File.writeAsync`.
 //!
-//! Each function offloads its blocking syscall to a worker thread and returns
-//! an awaitable `Future<T>` handle. Errors are raised on the consuming thread
-//! when the future is awaited — `try { await readFileAsync(p) } catch` behaves
-//! exactly like `try { readFile(p) } catch`.
+//! Both are static methods on `class File` in `std/io`. Each offloads its
+//! blocking syscall to a worker thread; errors are raised on the consuming
+//! thread when the future is awaited.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -18,27 +17,27 @@ fn string_outcome(s: String) -> OffloadOutcome {
     OffloadOutcome::ok(AxleString::from_rust(s).into_raw_i64())
 }
 
-/// `readFileAsync(path) : Future<string>` — whole-file read on a worker thread.
+/// `File.readAsync(path) : Future<string>` — whole-file read on a worker thread.
 #[axle_native]
-fn __axle_stdlib_io_readFileAsync(path: AxleString, _err: *mut AxleException) -> i64 {
+fn __axle_stdlib_io_File_readAsync(path: AxleString, _err: *mut AxleException) -> i64 {
     let path = path.as_str().to_string();
     register_offload(move || match std::fs::read_to_string(&path) {
         Ok(content) => string_outcome(content),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => OffloadOutcome::err(
             exception_name::FILE_NOT_FOUND,
-            format!("readFileAsync: file not found: {}", path),
+            format!("File.readAsync: file not found: {}", path),
         ),
         Err(e) => OffloadOutcome::err(
             exception_name::IO_EXCEPTION,
-            format!("readFileAsync({}): {}", path, e),
+            format!("File.readAsync({}): {}", path, e),
         ),
     })
 }
 
-/// `writeFileAsync(path, data) : Future<void>` — whole-file write on a worker
+/// `File.writeAsync(path, data) : Future<void>` — whole-file write on a worker
 /// thread (creates or truncates).
 #[axle_native]
-fn __axle_stdlib_io_writeFileAsync(
+fn __axle_stdlib_io_File_writeAsync(
     path: AxleString,
     data: AxleString,
     _err: *mut AxleException,
@@ -49,7 +48,7 @@ fn __axle_stdlib_io_writeFileAsync(
         Ok(()) => OffloadOutcome::ok(0),
         Err(e) => OffloadOutcome::err(
             exception_name::IO_EXCEPTION,
-            format!("writeFileAsync({}): {}", path, e),
+            format!("File.writeAsync({}): {}", path, e),
         ),
     })
 }
