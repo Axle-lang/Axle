@@ -4,6 +4,6 @@
 // schedulable target.
 
 fn main() : i32 {
-    let _f : Future<f64x4> = spawn f64x4.splat(1.0);
+    let _f : Task<f64x4> = spawn f64x4.splat(1.0);
     return 0;
 }

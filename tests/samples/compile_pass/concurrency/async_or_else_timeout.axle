@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// `fut.orElseTimeout(ms, fallback)` — drive the event loop with a
+// deadline. Resolved in time → the future's value; deadline hit →
+// the future is cancelled and the (lazily evaluated) fallback is
+// returned.
+//
+// exit codes: 1 — fast future missed its deadline;
+//             2 — slow future beat an impossible deadline
+
+async fn fast() : i32 {
+    await asyncSleep(5);
+    return 7;
+}
+
+async fn slow() : i32 {
+    await asyncSleep(60_000);
+    return 8;
+}
+
+fn main() : i32 {
+    let a : Future<i32> = fast();
+    if (a.orElseTimeout(2000, -1) != 7) { return 1; }
+
+    let b : Future<i32> = slow();
+    if (b.orElseTimeout(50, -1) != -1)  { return 2; }
+    return 0;
+}

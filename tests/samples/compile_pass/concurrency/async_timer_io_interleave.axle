@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// Scheduler stress: timer, socket-IO and awaited-recursion dependencies
+// interleaved in the SAME machines on one thread. Every machine cycles a
+// timer wait (asyncSleep) into a socket wait, so the event loop juggles
+// all three dependency kinds at once — a timer-blocked machine stays
+// poll-runnable while IO-blocked and coro-blocked machines park on their
+// dependencies and wake when those complete. 30 echo clients + one
+// recursive server, zero spawned threads.
+//
+// exit codes:
+//  1 — a client got the wrong echo
+//  2 — the server served the wrong count
+//  3 — an IOException escaped
+
+use std::net::ServerSocket;
+use std::net::Socket;
+
+async fn serveMany(srv : ServerSocket, n : i32) : i32 throws IOException {
+    if (n == 0) { return 0; }
+    await asyncSleep(1);                       // timer dependency
+    let peer : Socket = await srv.acceptAsync();  // IO dependency
+    let msg : string = await peer.readAsync(64);
+    await peer.writeAsync(msg);
+    peer.close();
+    let rest : i32 = await serveMany(srv, n - 1); // coroutine dependency
+    return rest + 1;
+}
+
+async fn oneClient(port : i32) : i32 throws IOException {
+    await asyncSleep(1);                       // timer dependency
+    let s : Socket = new Socket("127.0.0.1", port);
+    await s.connectAsync();
+    await s.writeAsync("ping");
+    let reply : string = await s.readAsync(8);
+    s.close();
+    if (reply.equals("ping")) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let server : Future<i32> = serveMany(srv, 30);
+        let clients : Future<i32>[30];
+        for (i of 0..30) {
+            clients[i] = oneClient(port);
+        }
+
+        let ok : i32 = 0;
+        for (j of 0..30) {
+            ok = ok + (await clients[j]);
+        }
+        let served : i32 = await server;
+        srv.close();
+
+        if (ok != 30)     { return 1; }
+        if (served != 30) { return 2; }
+        return 0;
+    } catch e : IOException {
+        Console.println(e.message);
+        return 3;
+    }
+}

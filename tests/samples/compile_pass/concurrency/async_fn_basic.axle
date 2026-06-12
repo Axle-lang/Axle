@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// The minimal async machine: one suspension, scalar result. Calling
+// the async fn is lazy (mints a Future<i32>, runs nothing); `await`
+// enters the event loop, which drives the machine to completion.
+
+async fn fetch(x : i32) : i32 {
+    await asyncSleep(1);
+    return x + 1;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = fetch(41);
+    let v : i32 = await f;
+    return v - 42;
+}

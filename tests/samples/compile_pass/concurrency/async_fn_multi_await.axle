@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// Three suspension points → a four-state machine. Values thread
+// through the frame across the awaits; awaiting an async fn inside
+// another lets the event loop interleave both machines.
+
+async fn partA(x : i32) : i32 {
+    await asyncSleep(1);
+    return x * 2;
+}
+
+async fn partB(x : i32) : i32 {
+    await asyncSleep(1);
+    return x + 5;
+}
+
+async fn fetchSum(a : i32, b : i32) : i32 {
+    let x : i32 = await partA(a);
+    let y : i32 = await partB(b);
+    let z : i32 = await partA(x + y);
+    return z + a;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = fetchSum(3, 4);
+    let s : i32 = await f;          // ((3*2)+(4+5))*2 + 3 = 33
+    return s - 33;
+}

@@ -1,0 +1,91 @@
+// EXPECTED_EXIT: 0
+// Exceptions woven through the async machinery: a throw that is caught at
+// the await site, a throw that a deadline cancels *before* it can fire, a
+// throw re-raised through `orElseTimeout`'s resolve path, and a throw that
+// propagates out of a nested async fn to the caller's await. Stresses the
+// in-flight-exception capture/re-stash across suspension and the
+// cancel-vs-raise race.
+//
+// exit codes:
+//  1 — a non-throwing call did not return its value
+//  2 — a clean call spuriously threw
+//  3 — a throw at an await was not caught
+//  4 — a late throw was not cancelled by its deadline (it fired)
+//  5 — a soon throw under a generous deadline was not re-raised
+//  6 — a throw did not propagate out of a nested async fn
+//  7 — the running total disagreed
+
+async fn throwsSoon(n : i32) : i32 throws ArithmeticException {
+    await asyncSleep(1);
+    if (n == 0) { throw ArithmeticException("zero"); }
+    return 100 / n;
+}
+
+async fn throwsLate() : i32 throws ArithmeticException {
+    await asyncSleep(60000);
+    throw ArithmeticException("late");   // unreachable under a short deadline
+}
+
+// Propagates whatever `throwsSoon` does, across its own suspension.
+async fn wrapper(n : i32) : i32 throws ArithmeticException {
+    await asyncSleep(1);
+    let v : i32 = await throwsSoon(n);
+    return v + 1;
+}
+
+fn main() : i32 {
+    let total : i32 = 0;
+
+    // 1. Clean resolve, no throw.
+    try {
+        let a : i32 = await throwsSoon(4);
+        if (a != 25) { return 1; }
+        total = total + a;                 // 25
+    } catch e : ArithmeticException {
+        return 2;
+    }
+
+    // 2. Throw caught at the await site.
+    try {
+        let b : i32 = await throwsSoon(0);
+        return 3;                          // unreachable
+    } catch e : ArithmeticException {
+        total = total + 5;                 // 30
+    }
+
+    // 3. A late throw is cancelled by its deadline before it ever fires.
+    let lateF : Future<i32> = throwsLate();
+    let g : i32 = lateF.orElseTimeout(20, -1);
+    if (g != -1) { return 4; }
+    total = total + 1;                     // 31
+
+    // 4. A soon throw under a generous deadline resolves (throws) in time,
+    //    so orElseTimeout re-raises it.
+    try {
+        let h0 : Future<i32> = throwsSoon(0);
+        let h : i32 = h0.orElseTimeout(5000, -1);
+        return 5;                          // unreachable (should re-raise)
+    } catch e : ArithmeticException {
+        total = total + 9;                 // 40
+    }
+
+    // 5. A throw propagates out of a nested async fn to this await.
+    try {
+        let w : i32 = await wrapper(0);
+        return 6;                          // unreachable
+    } catch e : ArithmeticException {
+        total = total + 10;                // 50
+    }
+
+    // 6. The nested fn's happy path still works.
+    try {
+        let w2 : i32 = await wrapper(5);   // 100/5 = 20, +1 = 21
+        if (w2 != 21) { return 1; }
+        total = total + w2;                // 71
+    } catch e : ArithmeticException {
+        return 2;
+    }
+
+    if (total != 71) { return 7; }
+    return 0;
+}

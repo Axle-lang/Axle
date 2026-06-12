@@ -7,6 +7,6 @@
 use std::text::regex::Pattern;
 
 fn main() : i32 {
-    let _p : Future<Pattern> = spawn new Pattern("abc");
+    let _p : Task<Pattern> = spawn new Pattern("abc");
     return 0;
 }

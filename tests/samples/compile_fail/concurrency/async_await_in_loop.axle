@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0721
+// The flat loop+dispatch machine cannot re-enter the middle of a
+// structured loop — awaits inside loops are gated.
+
+async fn inner(x : i32) : i32 {
+    return x;
+}
+
+async fn sumAll(n : i32) : i32 {
+    let acc : i32 = 0;
+    for (i of 0..n) {
+        acc = acc + (await inner(i));
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    return await sumAll(3);
+}

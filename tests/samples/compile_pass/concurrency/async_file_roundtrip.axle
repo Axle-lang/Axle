@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// File IO as futures: write + read run on offload workers; awaiting
+// them re-raises their errors on the event-loop thread.
+//
+// exit codes: 1 — content mismatch; 2 — missing-file error not
+// caught; 3 — unexpected IOException
+
+use std::io::readFileAsync;
+use std::io::writeFileAsync;
+
+fn main() : i32 {
+    try {
+        let path : string = "/tmp/axle_async_file_roundtrip.txt";
+        await writeFileAsync(path, "event loop says hi");
+        let back : string = await readFileAsync(path);
+        if (!back.equals("event loop says hi")) { return 1; }
+
+        try {
+            let ghost : string = await readFileAsync("/tmp/axle_no_such_file_xyz");
+            return 2;
+        } catch missing : FileNotFoundException {
+            return 0;
+        }
+    } catch e : IOException {
+        return 3;
+    }
+}

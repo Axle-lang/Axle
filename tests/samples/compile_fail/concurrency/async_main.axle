@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0723
+// The process entry point runs eagerly — it cannot be a
+// lazily-pumped coroutine.
+
+async fn main() : i32 {
+    return 0;
+}

@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// DNS as a future: the lookup runs on an offload worker; localhost
+// resolves to a loopback literal without external network access.
+
+use std::dns::dnsResolveAsync;
+
+fn main() : i32 {
+    try {
+        let f : Future<string> = dnsResolveAsync("localhost");
+        let ip : string = await f;
+        if (ip.equals("127.0.0.1")) { return 0; }
+        if (ip.equals("::1"))       { return 0; }
+        return 1;
+    } catch e : IOException {
+        return 2;
+    }
+}

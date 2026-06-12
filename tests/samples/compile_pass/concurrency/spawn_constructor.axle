@@ -13,7 +13,7 @@ class Box {
 }
 
 fn main() : i32 {
-    let f : Future<Box> = spawn new Box(42);
-    let b : Box = await f;
+    let f : Task<Box> = spawn new Box(42);
+    let b : Box = f.join();
     return b.value;
 }

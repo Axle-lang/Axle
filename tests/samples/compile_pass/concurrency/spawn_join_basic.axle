@@ -5,7 +5,7 @@ fn work() : i32 {
 }
 
 fn main() : i32 {
-    let f : Future<i32> = spawn work();
-    let r : i32 = await f;
+    let f : Task<i32> = spawn work();
+    let r : i32 = f.join();
     return r;
 }
