@@ -1,0 +1,344 @@
+//! The event loop's engine room — IO advancement, coroutine rounds
+//! and the `poll(2)` park. Split from [`crate::coro`] (which owns the
+//! `extern "C"` surface and the consume protocol) purely along the
+//! "API vs scheduling internals" seam.
+
+use std::time::{Duration, Instant};
+
+use axle_common::abi::ASYNC_STATE_DONE;
+
+use crate::coro::{PollInterest, StashedException, THREAD_POLL_TICK};
+use crate::thread::{next_handle, tasks, TaskEntry};
+
+/// One attempt pass over every pending IO future. Each entry is
+/// taken out of the table for its (non-blocking) attempt — the loop
+/// is the only driver, so nothing else can observe the gap — and
+/// reinserted when still pending. Completion (or a raise through
+/// the exception slot) becomes a `Done` entry.
+fn advance_io_round() -> bool {
+    // Acquire #1: drain pending IO futures in one shot.
+    let pending = tasks().lock().drain_io();
+    if pending.is_empty() {
+        return false;
+    }
+    // Attempt each IO lock-free (the syscalls must not be serialised
+    // behind the task-table lock), then reinsert all outcomes under a
+    // single second acquisition — 2 lock round-trips total.
+    // Settle in-place: reuse `pending`'s allocation as the outcome buffer
+    // by mapping each (id, io) → (id, entry) without an extra collect().
+    let mut progressed = false;
+    let outcomes: Vec<(i64, TaskEntry)> = pending
+        .into_iter()
+        .map(|(id, io)| {
+            let entry = settle_io(io);
+            if matches!(entry, TaskEntry::Done { .. }) {
+                progressed = true;
+            }
+            (id, entry)
+        })
+        .collect();
+    // Acquire #2: reinsert all at once.
+    let mut table = tasks().lock();
+    for (id, entry) in outcomes {
+        table.insert_settled(id, entry);
+    }
+    progressed
+}
+
+/// Run one non-blocking attempt on `io` and turn the outcome into a task
+/// entry: a completed op (or one that raised through the exception slot)
+/// becomes `Done`, a `WouldBlock` stays `Io(io)` for a later round. The
+/// single source of the attempt→entry transition — shared by the loop's
+/// [`advance_io_round`] and the eager [`crate::coro::register_io_eager`]
+/// fast path, so the two can never diverge.
+///
+/// Must run with NO task-table lock held (the syscall inside
+/// `try_complete` must not be serialised behind it).
+pub(crate) fn settle_io(mut io: Box<dyn crate::coro::IoPollable>) -> TaskEntry {
+    match io.try_complete() {
+        Some(result) => capture_done(result),
+        None => TaskEntry::Io(io),
+    }
+}
+
+/// Wrap an already-computed result into a `Done` entry, draining any raise
+/// the producing op left in this thread's exception slot into
+/// `Done.exception`. The single point where a result + a pending exception
+/// become a settled task entry — shared by [`settle_io`] (the poll path)
+/// and [`settle_value`] (the no-poll, already-complete path).
+fn capture_done(result: i64) -> TaskEntry {
+    // SAFETY: reads this thread's exception slot.
+    let threw = unsafe { crate::exception::axle_has_exception() };
+    let exception = if threw {
+        // SAFETY: class id read before `take` clears it.
+        Some(unsafe {
+            let class_id = crate::exception::axle_current_exception_class_id();
+            let ptr = crate::exception::axle_take_exception();
+            StashedException { ptr, class_id }
+        })
+    } else {
+        None
+    };
+    TaskEntry::Done { result, exception }
+}
+
+/// Settle a future that completed without an `IoPollable` to poll — the
+/// caller already did the work inline and holds the result. Captures a
+/// pending raise exactly as [`settle_io`] does, so a synchronously-resolved
+/// op carries its exception identically to a reactor-resolved one.
+pub(crate) fn settle_value(result: i64) -> TaskEntry {
+    capture_done(result)
+}
+
+/// Register a future that is **already complete** — the caller resolved it
+/// inline (e.g. a write the kernel accepted in full) with no `IoPollable`
+/// left to poll. A pending raise is captured into the entry, as in
+/// [`crate::coro::register_io_eager`]. Re-exported from `coro` so the
+/// stdlib reaches it on the `coro::` path with the other `register_*`.
+pub fn register_ready(result: i64) -> i64 {
+    let id = next_handle();
+    let entry = settle_value(result);
+    tasks().lock().insert_settled(id, entry);
+    id
+}
+
+/// Park when a full round made no progress: `poll(2)` every pending
+/// IO fd with a timeout at the nearest timer deadline — the reactor
+/// proper. Falls back to a short tick when only OS-thread joins /
+/// offloads are pending (they have no fd to subscribe to).
+pub(crate) fn park_idle() {
+    park_with_cap(None);
+}
+
+/// [`park_idle`] capped by an external deadline (`wait_for`).
+pub(crate) fn park_idle_until(cap: Instant) {
+    park_with_cap(Some(cap));
+}
+
+fn park_with_cap(cap: Option<Instant>) {
+    let now = Instant::now();
+    let mut until = match nearest_timer_deadline() {
+        Some(d) => d,
+        None => now + THREAD_POLL_TICK,
+    };
+    if let Some(cap) = cap {
+        until = until.min(cap);
+    }
+    if until <= now {
+        return;
+    }
+    let timeout = (until - now).min(Duration::from_millis(50));
+    let interests = pending_io_interests();
+    if interests.is_empty() {
+        std::thread::sleep(timeout);
+        return;
+    }
+    poll_fds(&interests, timeout);
+}
+
+fn pending_io_interests() -> Vec<PollInterest> {
+    let mut interests = Vec::new();
+    tasks().lock().for_each_io(|e| {
+        if let TaskEntry::Io(io) = e {
+            interests.push(io.interest());
+        }
+    });
+    interests
+}
+
+/// Block on `poll(2)` over the pending IO fds (unix). The result is
+/// deliberately ignored — the next round's non-blocking attempts are
+/// the source of truth; the poll only exists to sleep efficiently.
+#[cfg(unix)]
+fn poll_fds(interests: &[PollInterest], timeout: Duration) {
+    let mut fds: Vec<libc::pollfd> = interests
+        .iter()
+        .map(|i| libc::pollfd {
+            fd: i.socket,
+            events: if i.write { libc::POLLOUT } else { libc::POLLIN },
+            revents: 0,
+        })
+        .collect();
+    let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    // SAFETY: `fds` is a live, correctly-sized pollfd array; poll
+    // only writes `revents` within it.
+    unsafe {
+        libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms.max(1));
+    }
+}
+
+/// Windows: `WSAPoll` — identical semantics to POSIX `poll(2)`,
+/// available since Vista. Replaces the previous `sleep(timeout)`
+/// fallback which cost ~200 µs per pending IO on loopback connections
+/// (one sleep per accept/read/write that returns WouldBlock).
+///
+/// `WSAPoll` in `Ws2_32.dll` (already linked by the stdlib net layer).
+#[cfg(windows)]
+fn poll_fds(interests: &[PollInterest], timeout: Duration) {
+    if interests.is_empty() {
+        std::thread::sleep(timeout);
+        return;
+    }
+    // WSAPOLLFD layout (WinSDK Winsock2.h):
+    //   SOCKET fd  — UINT_PTR (pointer-sized: 8 bytes on x64)
+    //   SHORT  events
+    //   SHORT  revents
+    // No trailing padding on x64 (size = 12 bytes, align = 8).
+    #[repr(C)]
+    struct WsaPollFd {
+        fd: usize,    // SOCKET = UINT_PTR
+        events: i16,  // SHORT
+        revents: i16, // SHORT
+    }
+    // WinSDK: POLLRDNORM = 0x0100, POLLWRNORM = 0x0010.
+    const POLLRDNORM: i16 = 0x0100_u16 as i16;
+    const POLLWRNORM: i16 = 0x0010_u16 as i16;
+    #[link(name = "Ws2_32")]
+    extern "system" {
+        fn WSAPoll(fds: *mut WsaPollFd, n: u32, timeout_ms: i32) -> i32;
+    }
+    let mut fds: Vec<WsaPollFd> = interests
+        .iter()
+        .map(|i| WsaPollFd {
+            fd: i.socket as usize,
+            events: if i.write { POLLWRNORM } else { POLLRDNORM },
+            revents: 0,
+        })
+        .collect();
+    let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    // SAFETY: `fds` is a live, correctly-sized array; WSAPoll only
+    // writes `revents` within it. The result is intentionally ignored —
+    // readiness detection happens in the next round's try_complete calls.
+    unsafe { WSAPoll(fds.as_mut_ptr(), fds.len() as u32, ms.max(1)) };
+}
+
+/// Non-unix, non-windows fallback: sleep and let the next round's
+/// non-blocking attempts pick up readiness.
+#[cfg(all(not(unix), not(windows)))]
+fn poll_fds(_interests: &[PollInterest], timeout: Duration) {
+    std::thread::sleep(timeout.min(Duration::from_millis(5)));
+}
+
+fn nearest_timer_deadline() -> Option<Instant> {
+    tasks().lock().nearest_timer()
+}
+
+/// Resume every registered, non-running coroutine, draining chained
+/// wakeups within the round. Returns `true` when anything completed or
+/// advanced its state word — the loop's progress signal.
+///
+/// The inner `loop` is the eager-IO short-circuit: a machine that
+/// transitions state without parking (`park_dep == 0` → `mark_runnable`)
+/// is re-queued immediately and picked up in the next pass, folding
+/// what would be N separate outer `run_one_round` calls (one per await
+/// for instantly-resolved IO) into a single call with N inner passes.
+///
+/// A pass that advances **nothing** ends the round even if the queue is
+/// non-empty: a machine blocked on a not-yet-ready *passive* dependency
+/// (timer / thread / offload) stays runnable by design (no mutation will
+/// wake it), so draining "until empty" would busy-spin until the timer
+/// fires — never yielding to the caller's deadline check or to
+/// `park_idle`. Deferring those no-progress machines to the next round
+/// lets the driver sleep to the nearest deadline instead. E0721 (no await
+/// in loops) bounds genuine state-machine progress, so a productive pass
+/// always terminates.
+pub(crate) fn run_one_round() -> bool {
+    let mut progressed = advance_io_round();
+    loop {
+        let runnable = tasks().lock().take_runnable_tasks();
+        if runnable.is_empty() {
+            break;
+        }
+        let mut pass_progressed = false;
+        for coro in runnable {
+            let crate::task_table::RunnableCoro {
+                id,
+                resume,
+                frame,
+                frame_size,
+                owned_str_offsets,
+                owned_str_count,
+            } = coro;
+            // SAFETY: word 0 of a live frame is the `__state` i64 — the
+            // layout contract every resume function upholds.
+            let state_before = unsafe { *(frame as *const i64) };
+            // Mark which machine is resuming + clear the park slot, so a
+            // `false` re-entry guard inside `resume` records its dependency
+            // (see `axle_future_is_done`).
+            crate::coro::RESUMING.with(|r| r.set(id));
+            crate::coro::PARK_DEP.with(|d| d.set(0));
+            let r = resume(frame);
+            let park_dep = crate::coro::PARK_DEP.with(|d| d.get());
+            crate::coro::RESUMING.with(|r| r.set(0));
+            // SAFETY: reads this thread's exception slot — always safe.
+            let threw = unsafe { crate::exception::axle_has_exception() };
+            if threw {
+                // SAFETY: class id read before `take` clears it; the
+                // taken pointer stays valid for the re-stash window (see
+                // module docs for the native-placeholder caveat).
+                let exc = unsafe {
+                    let class_id = crate::exception::axle_current_exception_class_id();
+                    let ptr = crate::exception::axle_take_exception();
+                    StashedException { ptr, class_id }
+                };
+                // SAFETY: the frame came from `axle_spawn_args_alloc`; the
+                // entry is replaced under the lock so it is torn down once.
+                unsafe {
+                    crate::thread::teardown_coro_frame(
+                        frame,
+                        frame_size,
+                        owned_str_offsets,
+                        owned_str_count,
+                    )
+                };
+                tasks().lock().insert_done(id, 0, Some(exc));
+                progressed = true;
+                pass_progressed = true;
+                continue;
+            }
+            // SAFETY: same word-0 contract as above.
+            let state_after = unsafe { *(frame as *const i64) };
+            if state_after == ASYNC_STATE_DONE {
+                // SAFETY: the frame is torn down exactly once — `insert_done`
+                // replaces the Coro entry under the lock right after.
+                unsafe {
+                    crate::thread::teardown_coro_frame(
+                        frame,
+                        frame_size,
+                        owned_str_offsets,
+                        owned_str_count,
+                    )
+                };
+                tasks().lock().insert_done(id, r, None);
+                progressed = true;
+                pass_progressed = true;
+            } else {
+                let mut table = tasks().lock();
+                // Park on the dependency the re-entry guard found pending, or
+                // re-queue as runnable when the machine advanced its state.
+                let blocked_on = if park_dep != 0 {
+                    table.park(id, park_dep)
+                } else {
+                    table.mark_runnable(id);
+                    None
+                };
+                if let Some(TaskEntry::Coro(c)) = table.get_mut(&id) {
+                    c.running = false;
+                    c.blocked_on = blocked_on;
+                }
+                if state_after != state_before {
+                    progressed = true;
+                    pass_progressed = true;
+                }
+            }
+        }
+        // A full pass that advanced nothing means the remaining runnable
+        // machines are all re-checking unready passive deps — defer them to
+        // the next round so the caller can sleep to a deadline instead of
+        // spinning (see the fn doc).
+        if !pass_progressed {
+            break;
+        }
+    } // end drain-until-stable loop
+    progressed
+}

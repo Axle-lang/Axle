@@ -264,7 +264,12 @@ pub extern "C" fn axle_shared_downgrade(user_ptr: *mut u8) -> *mut u8 {
     // SAFETY: live `Shared` invariant; header is valid.
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
-        let prev = (*header).weak.fetch_add(1, Ordering::Acquire);
+        // `Relaxed` suffices (mirrors `std`'s `Weak` clone): a live
+        // strong ref already pins the block, and the weak counter guards
+        // no payload — the block's teardown is ordered by the `Release`
+        // on the final weak `fetch_sub` + the `Acquire` fence in
+        // `release_weak`, not by this increment.
+        let prev = (*header).weak.fetch_add(1, Ordering::Relaxed);
         if prev == u32::MAX {
             std::process::abort();
         }

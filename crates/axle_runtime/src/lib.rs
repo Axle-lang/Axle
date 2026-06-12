@@ -8,9 +8,13 @@
 #[allow(unsafe_code)]
 pub mod arena;
 #[allow(unsafe_code)]
+pub mod coro;
+pub(crate) mod coro_scheduler;
 pub mod exception;
 #[allow(unsafe_code)]
 pub mod ffi;
+#[allow(unsafe_code)]
+pub(crate) mod frame_pool;
 #[allow(unsafe_code)]
 pub mod fs_shims;
 #[allow(unsafe_code)]
@@ -23,6 +27,7 @@ pub mod mutex;
 pub mod refcount;
 #[allow(unsafe_code)]
 pub mod simd_dispatch;
+pub(crate) mod task_table;
 #[allow(unsafe_code)]
 pub mod thread;
 

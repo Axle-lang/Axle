@@ -31,7 +31,6 @@
 //! alongside the real TryCatch work.
 
 use parking_lot::Mutex;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::OnceLock;
 use std::thread::{self, JoinHandle};
@@ -55,20 +54,65 @@ pub fn threads_spawned() -> bool {
     THREADS_SPAWNED.load(Ordering::Acquire)
 }
 
-/// Process-wide task registry. Populated by [`axle_thread_spawn`],
-/// drained by [`axle_thread_await`]. The entry is removed on the first
-/// successful await; a second await sees an absent key and raises
-/// `IllegalStateException` (covers both "unknown handle" and
-/// "double-await" dynamically).
-static TASKS: OnceLock<Mutex<HashMap<i64, JoinHandle<i64>>>> = OnceLock::new();
+/// One registered task — the entry kind decides which consumption
+/// verb is legal: a thread handle is `join`ed
+/// ([`axle_thread_await`]), a coroutine handle is `await`ed
+/// ([`crate::coro::axle_coro_await`]). Both worlds share the same
+/// handle space so an i64 handle is globally unambiguous.
+pub(crate) enum TaskEntry {
+    /// OS thread launched by [`axle_thread_spawn`].
+    Thread(JoinHandle<i64>),
+    /// Live coroutine registered by
+    /// [`crate::coro::axle_coro_create`], advanced by the event loop.
+    Coro(crate::coro::CoroTask),
+    /// Finished coroutine awaiting consumption: result (or captured
+    /// exception) parked until its awaiter takes it.
+    Done {
+        result: i64,
+        exception: Option<crate::coro::StashedException>,
+    },
+    /// Timer future from [`crate::coro::axle_timer_create`] — done
+    /// once the deadline passes; the event loop parks until the
+    /// nearest one when idle.
+    Timer { deadline: std::time::Instant },
+    /// Readiness-driven IO future (non-blocking socket op). The
+    /// event loop attempts it every round and `poll(2)`s its fd
+    /// while parked. Built by the stdlib's async natives through
+    /// [`crate::coro::register_io`].
+    Io(Box<dyn crate::coro::IoPollable>),
+    /// Blocking work offloaded to a dedicated thread (file reads,
+    /// DNS, HTTP — the libuv-style pool side). Unlike a user
+    /// [`TaskEntry::Thread`], it is consumed with `await`, and an
+    /// error outcome is raised on the CONSUMING thread (the offload
+    /// thread's exception slot dies with it).
+    Offload(JoinHandle<crate::coro::OffloadOutcome>),
+}
+
+/// Process-wide task registry. Populated by [`axle_thread_spawn`] /
+/// `axle_coro_create`, drained by the matching consumption verb. The
+/// entry is removed on the first successful consumption; a second one
+/// sees an absent key and raises `IllegalStateException` (covers both
+/// "unknown handle" and "double-consume" dynamically).
+static TASKS: OnceLock<Mutex<crate::task_table::TaskTable>> = OnceLock::new();
 
 /// Monotonic handle allocator. Starts at `1` — `0` is a sentinel
 /// for "never spawned" so callers can distinguish genuine task
 /// failures from uninitialised handles.
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 
-fn tasks() -> &'static Mutex<HashMap<i64, JoinHandle<i64>>> {
-    TASKS.get_or_init(|| Mutex::new(HashMap::new()))
+pub(crate) fn tasks() -> &'static Mutex<crate::task_table::TaskTable> {
+    TASKS.get_or_init(|| Mutex::new(crate::task_table::TaskTable::default()))
+}
+
+/// Allocate a fresh task handle. Shared by thread spawn and coroutine
+/// creation so the two worlds can never alias a handle. Aborts on
+/// wrap-around (see the comment in [`axle_thread_spawn`]).
+pub(crate) fn next_handle() -> i64 {
+    let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    if id < 0 {
+        std::process::abort();
+    }
+    id
 }
 
 /// Spawn a new OS thread running `f(arg)` and return a handle usable
@@ -83,16 +127,13 @@ fn tasks() -> &'static Mutex<HashMap<i64, JoinHandle<i64>>> {
 /// calls `axle_spawn_args_free` on it before returning.
 #[no_mangle]
 pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
-    let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
     // The counter is `AtomicI64` because handle 0 doubles as a "never
     // spawned" sentinel. After `i64::MAX` spawns the counter wraps to
     // a negative value and the next pair of handles would alias the
     // sentinel range — a silent ID collision that's harder to debug
     // than an abort. Real workloads will never hit this branch, but
     // the silent-corruption case is the dangerous one.
-    if id < 0 {
-        std::process::abort();
-    }
+    let id = next_handle();
     // Announce multi-threading BEFORE the thread is launched, with
     // `Release` ordering. From here on every collection-handle
     // access (in any thread) takes the locked path — the spawned
@@ -108,8 +149,33 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
         let p = arg_addr as *mut u8;
         f(p)
     });
-    tasks().lock().insert(id, jh);
+    tasks().lock().insert_plain(id, TaskEntry::Thread(jh));
     id
+}
+
+/// Non-consuming liveness peek on a task handle. `true` while the
+/// worker thread is still running; `false` once it finished — or
+/// when the handle is unknown / already joined (a consumed task is
+/// by definition no longer alive, so the missing-key case is an
+/// answer, not an error).
+///
+/// # Safety
+///
+/// `handle` is read-only here; any i64 is acceptable input.
+#[no_mangle]
+pub unsafe extern "C" fn axle_task_is_alive(handle: i64) -> bool {
+    match tasks().lock().get(&handle) {
+        Some(TaskEntry::Thread(jh)) => !jh.is_finished(),
+        // A coroutine isn't an OS thread — nothing is "running" until
+        // the event loop advances it. The Task surface (`.isAlive()`)
+        // can't reach these handles anyway (they type as `Future<T>`).
+        Some(TaskEntry::Coro(_))
+        | Some(TaskEntry::Done { .. })
+        | Some(TaskEntry::Timer { .. })
+        | Some(TaskEntry::Io(_))
+        | Some(TaskEntry::Offload(_))
+        | None => false,
+    }
 }
 
 /// Wait for the task identified by `handle` to finish and return
@@ -123,14 +189,38 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
 #[no_mangle]
 pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
     use axle_common::lang::exception_name as exception_class_name;
-    let jh = match tasks().lock().remove(&handle) {
-        Some(j) => j,
-        None => {
-            crate::marshal::raise(
-                exception_class_name::ILLEGAL_STATE,
-                "axle_thread_await: unknown or already-awaited handle",
-            );
-            return 0;
+    let jh = {
+        let mut map = tasks().lock();
+        match map.get(&handle) {
+            Some(TaskEntry::Thread(_)) => match map.remove(&handle) {
+                Some(TaskEntry::Thread(j)) => j,
+                // The entry was just observed as Thread under the same
+                // lock; reaching here is impossible.
+                _ => return 0,
+            },
+            // Wrong verb: a coroutine future is awaited, not joined.
+            // Leave the entry in place — the handle is not consumed by
+            // a failed consumption attempt.
+            Some(TaskEntry::Coro(_))
+            | Some(TaskEntry::Done { .. })
+            | Some(TaskEntry::Timer { .. })
+            | Some(TaskEntry::Io(_))
+            | Some(TaskEntry::Offload(_)) => {
+                drop(map);
+                crate::marshal::raise(
+                    exception_class_name::ILLEGAL_STATE,
+                    "axle_thread_await: handle is an async Future — use `await`, not `.join()`",
+                );
+                return 0;
+            }
+            None => {
+                drop(map);
+                crate::marshal::raise(
+                    exception_class_name::ILLEGAL_STATE,
+                    "axle_thread_await: unknown or already-joined handle",
+                );
+                return 0;
+            }
         }
     };
     match jh.join() {
@@ -165,14 +255,10 @@ pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
     if size <= 0 {
         return std::ptr::null_mut();
     }
-    let layout = match std::alloc::Layout::from_size_align(size as usize, 8) {
-        Ok(l) => l,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    // SAFETY: `layout` is valid (checked above); the returned
-    // pointer is either null (on OOM) or exclusively owned by the
-    // caller. The codegen always pairs with `axle_spawn_args_free`.
-    std::alloc::alloc(layout)
+    // SAFETY: `size > 0` (checked); the pool hands back a block of
+    // exactly `size` bytes, recycling a thread-local parked one when
+    // available and falling through to `std::alloc` otherwise.
+    crate::frame_pool::alloc(size as usize)
 }
 
 /// Pair of [`axle_spawn_args_alloc`]. `size` must match the original alloc.
@@ -187,11 +273,41 @@ pub unsafe extern "C" fn axle_spawn_args_free(ptr: *mut u8, size: i64) {
     if ptr.is_null() || size <= 0 {
         return;
     }
-    let layout = match std::alloc::Layout::from_size_align(size as usize, 8) {
-        Ok(l) => l,
-        Err(_) => return,
-    };
-    std::alloc::dealloc(ptr, layout);
+    // SAFETY: `ptr` came from `axle_spawn_args_alloc` (→ the pool) with
+    // this exact `size`; the caller relinquishes ownership. The pool
+    // parks it for reuse or releases it when its bucket is full.
+    crate::frame_pool::free(ptr, size as usize);
+}
+
+/// Tear down a finished or cancelled coroutine frame: free its owned
+/// `AxleString` fields, then release the shell. The single teardown path —
+/// shared by completion, exception, and cancellation — so an owned string
+/// built in an `async fn` is never leaked and the order is fixed in one place.
+///
+/// `offsets` (length `count`) are byte-offsets into `frame` of `*const c_char`
+/// slots: codegen nulls them at frame creation and the body assigns them, so
+/// an unset slot frees null (a no-op).
+///
+/// # Safety
+/// `frame`/`frame_size` came from `axle_spawn_args_alloc`; `offsets`/`count`
+/// are the codegen descriptor for this frame. Run exactly once per frame.
+pub(crate) unsafe fn teardown_coro_frame(
+    frame: *mut u8,
+    frame_size: i64,
+    offsets: *const i64,
+    count: i64,
+) {
+    if !frame.is_null() && !offsets.is_null() && count > 0 {
+        for i in 0..count as usize {
+            let off = *offsets.add(i);
+            if off >= 0 {
+                let slot = frame.add(off as usize) as *mut *const std::os::raw::c_char;
+                crate::marshal::axle_string_free(*slot);
+                *slot = std::ptr::null();
+            }
+        }
+    }
+    axle_spawn_args_free(frame, frame_size);
 }
 
 #[cfg(test)]
