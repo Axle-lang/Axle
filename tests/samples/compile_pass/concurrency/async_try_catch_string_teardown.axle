@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 13
+// The owned-string teardown contract on the THROW path. An async fn
+// forges a heap string, holds it across a suspension, then throws — the
+// coroutine frame must free that string exactly once on the unwind path
+// (a leak passes silently; a double-free crashes). The throw is caught
+// inside the awaiting async fn via try/catch.
+
+exception Boom {}
+
+async fn forge(unit : string, n : i32) : string {
+    await asyncSleep(1);
+    let s : string = unit.repeat(n);   // owned, lives across the next await
+    await asyncSleep(1);
+    if (n > 100) {
+        throw Boom();                  // throw while owning `s` across a suspend
+    }
+    return s.concat("!");
+}
+
+async fn safe(unit : string, n : i32) : i32 {
+    try {
+        let r : string = await forge(unit, n);
+        return r.length();
+    } catch e : Boom {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let total : i32 = 0;
+    total = total + await safe("ab", 3);     // "ababab!" -> 7
+    total = total + await safe("xy", 200);   // throws -> 0
+    total = total + await safe("z", 5);      // "zzzzz!" -> 6
+    total = total + await safe("qq", 500);   // throws -> 0
+    return total;                             // 13
+}

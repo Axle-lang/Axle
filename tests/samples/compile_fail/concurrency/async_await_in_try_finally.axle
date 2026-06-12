@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0722
+// A bare try/catch around an await is allowed, but a `finally` would
+// have to replay on the suspend/resume edges — gated until that lands.
+
+exception Boom {}
+
+async fn risky() : i32 {
+    await asyncSleep(1);
+    return 1;
+}
+
+async fn safe() : i32 {
+    try {
+        return await risky();
+    } catch e : Boom {
+        return 2;
+    } finally {
+        Console.println("cleanup");
+    }
+}
+
+fn main() : i32 {
+    return await safe();
+}

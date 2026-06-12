@@ -8,10 +8,15 @@
 //! * **E0721** — `await` inside a loop: the flat loop+dispatch
 //!   machine cannot re-enter the middle of a structured loop without
 //!   goto / full CFG conversion.
-//! * **E0722** — `await` inside `defer` / `try` / `synchronized`:
-//!   codegen's cleanup stacks are per-LLVM-invocation, and a
-//!   suspension exits the function — the protected scopes would fire
-//!   at every suspend.
+//! * **E0722** — `await` inside `defer` / `synchronized`, a `try`
+//!   carrying a `finally`, or a `try`-with-resources: these fire
+//!   cleanup at scope exit, and a suspension *is* an exit, so the
+//!   protected scope would replay at every suspend. A bare
+//!   `try`/`catch` (no `finally`) is **not** gated: the resume
+//!   function re-establishes the catch dispatch block on every entry,
+//!   so an `await` consumed inside the `try` routes its throw to the
+//!   catch within the same invocation (see
+//!   `transforms/async-exceptions.md`).
 //! * **E0723** — `async fn main`: the process entry point cannot be
 //!   a lazily-pumped coroutine.
 //! * **E0724** — `spawn` of an async fn: the spawn thunk calls its
@@ -90,9 +95,18 @@ impl HirVisit for AsyncRules<'_> {
                 walk_hir_stmt(self, stmt);
                 self.loop_depth -= 1;
             }
-            HirStmtKind::TryCatch(_) | HirStmtKind::TryResources(_) => {
-                self.scoped("try", stmt);
+            // A bare `try`/`catch` is suspension-safe: the resume
+            // function re-establishes the catch dispatch block on every
+            // entry, so an `await` consumed inside the try routes its
+            // throw to the catch within the same invocation. A `finally`
+            // (and a `try`-with-resources, whose implicit `close()` is a
+            // finally) must replay on the suspend/resume edges — not yet
+            // modelled — so those stay gated.
+            HirStmtKind::TryCatch(tc) if tc.finally_block.is_none() => {
+                walk_hir_stmt(self, stmt);
             }
+            HirStmtKind::TryCatch(_) => self.scoped("try/finally", stmt),
+            HirStmtKind::TryResources(_) => self.scoped("try-with-resources", stmt),
             HirStmtKind::Synchronized(_) => self.scoped("synchronized", stmt),
             HirStmtKind::Defer(_) => self.scoped("defer", stmt),
             _ => walk_hir_stmt(self, stmt),
@@ -231,6 +245,79 @@ mod tests {
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(errors.is_empty(), "unexpected: {:?}", errors);
+    }
+
+    /// A bare `try`/`catch` around an `await` is lifted: the resume
+    /// function re-establishes the catch block on every entry, so the
+    /// throw routes to the catch within one invocation.
+    #[test]
+    fn test_async_check_await_in_bare_try_is_clean() {
+        use axle_hir::{HirCatchClause, HirTryCatchStmt, LocalId};
+        let try_body = HirBlock {
+            stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
+            result: None,
+            span: sp(),
+        };
+        let catch = HirCatchClause {
+            exception_types: vec![HirType::User(axle_hir::TypeId::new(1))],
+            variable: LocalId::new(1),
+            variable_name: "e".to_string(),
+            body: HirBlock {
+                stmts: vec![],
+                result: None,
+                span: sp(),
+            },
+            span: sp(),
+        };
+        let body = vec![HirStmt::new(
+            HirStmtKind::TryCatch(HirTryCatchStmt {
+                try_block: try_body,
+                catches: vec![catch],
+                finally_block: None,
+            }),
+            sp(),
+        )];
+        let p = async_fn_with(body);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0722),
+            "bare try/catch must not gate await: {:?}",
+            errors
+        );
+    }
+
+    /// A `try` carrying a `finally` stays gated — the finally would
+    /// have to replay on the suspend/resume edges.
+    #[test]
+    fn test_async_check_await_in_try_finally_emits_e0722() {
+        use axle_hir::{HirTryCatchStmt, LocalId};
+        let try_body = HirBlock {
+            stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
+            result: None,
+            span: sp(),
+        };
+        let _ = LocalId::new(0);
+        let body = vec![HirStmt::new(
+            HirStmtKind::TryCatch(HirTryCatchStmt {
+                try_block: try_body,
+                catches: vec![],
+                finally_block: Some(HirBlock {
+                    stmts: vec![],
+                    result: None,
+                    span: sp(),
+                }),
+            }),
+            sp(),
+        )];
+        let p = async_fn_with(body);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0722),
+            "try/finally around await must gate: {:?}",
+            errors
+        );
     }
 
     #[test]
