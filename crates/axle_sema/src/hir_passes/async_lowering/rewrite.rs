@@ -1,0 +1,186 @@
+//! Reference rewrite — every `Local` / `Param` becomes a frame
+//! field access, every `VariableDecl` a field store, and every
+//! `Return` is prefixed with the `__state = DONE` store.
+//!
+//! Runs on the *original* (post-drop-insertion) body BEFORE the
+//! segmenter splits it: the cleanup statements inserted by
+//! drop_insertion all carry `HirExpr` operands, so this uniform
+//! expression rewrite transports them onto the frame for free.
+
+use axle_common::abi::ASYNC_STATE_DONE;
+use axle_diagnostics::Span;
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind,
+    HirType, NodeIdAllocator,
+};
+
+use crate::hir_passes::async_lowering::frame::FrameLayout;
+use crate::hir_passes::async_lowering::{synth, FRAME_PARAM};
+
+/// Rewrite `block` in place against `layout`. `ids` mints node ids
+/// for the synthesised frame accesses.
+pub(super) struct RefRewriter<'a> {
+    pub(super) layout: &'a FrameLayout,
+    pub(super) ids: &'a mut NodeIdAllocator,
+    /// Source span of the statement currently being rewritten —
+    /// inherited by synthesised nodes that have no span of their
+    /// own (lvalue receivers).
+    pub(super) current_span: Span,
+}
+
+impl RefRewriter<'_> {
+    pub(super) fn run(&mut self, block: &mut HirBlock) {
+        self.rewrite_block(block);
+    }
+
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        for stmt in &mut block.stmts {
+            self.rewrite_stmt(stmt);
+        }
+        if let Some(result) = block.result.as_mut() {
+            self.visit_expr(result);
+        }
+    }
+
+    fn rewrite_stmt(&mut self, stmt: &mut HirStmt) {
+        self.current_span = stmt.span;
+        // `let x = init` → `frame.x = init` (the local now lives on
+        // the frame). A decl with no initialiser vanishes — the
+        // frame field is its storage.
+        if let HirStmtKind::VariableDecl(d) = &mut stmt.kind {
+            let Some(&index) = self.layout.locals.get(&d.local) else {
+                walk_hir_stmt_mut(self, stmt);
+                return;
+            };
+            let span = synth(stmt.span);
+            match d.init.take() {
+                Some(mut init) => {
+                    self.visit_expr(&mut init);
+                    let assign = HirExpr::new(
+                        self.ids.fresh(),
+                        span,
+                        HirType::Unit,
+                        HirExprKind::Assign(HirAssignExpr {
+                            target: HirLValue::Field {
+                                receiver: Box::new(self.frame_receiver(span)),
+                                index,
+                                origin: self.layout.type_id,
+                            },
+                            value: Box::new(init),
+                        }),
+                    );
+                    stmt.kind = HirStmtKind::Expression(assign);
+                }
+                None => {
+                    // The frame field IS the storage — the decl
+                    // dissolves into an empty block.
+                    stmt.kind = HirStmtKind::Block(HirBlock::new(Vec::new(), span));
+                }
+            }
+            return;
+        }
+        // `return e` → `{ frame.__state = DONE; return e; }` so the
+        // pump reads completion off word 0.
+        if let HirStmtKind::Return(value) = &mut stmt.kind {
+            let span = synth(stmt.span);
+            let mut value = value.take();
+            if let Some(v) = value.as_mut() {
+                self.visit_expr(v);
+            }
+            let done = self.state_store(ASYNC_STATE_DONE, span);
+            let ret = HirStmt::new(HirStmtKind::Return(value), span);
+            stmt.kind = HirStmtKind::Block(HirBlock::new(vec![done, ret], span));
+            return;
+        }
+        walk_hir_stmt_mut(self, stmt);
+    }
+
+    /// `frame.__state = <state>;` — field 0 store, the word the
+    /// runtime pump reads.
+    pub(super) fn state_store(&mut self, state: i64, span: Span) -> HirStmt {
+        let value = HirExpr::new(
+            self.ids.fresh(),
+            span,
+            HirType::I64,
+            HirExprKind::IntLiteral(state),
+        );
+        let assign = HirExpr::new(
+            self.ids.fresh(),
+            span,
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(self.frame_receiver(span)),
+                    index: 0,
+                    origin: self.layout.type_id,
+                },
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), span)
+    }
+
+    /// The frame pointer — the rewritten function's sole parameter.
+    pub(super) fn frame_receiver(&mut self, span: Span) -> HirExpr {
+        HirExpr::new(
+            self.ids.fresh(),
+            span,
+            HirType::HeapOwned(Box::new(HirType::User(self.layout.type_id))),
+            HirExprKind::Param(FRAME_PARAM),
+        )
+    }
+
+    pub(super) fn field_read(&mut self, index: u32, ty: HirType, span: Span) -> HirExpr {
+        let receiver = self.frame_receiver(span);
+        HirExpr::new(
+            self.ids.fresh(),
+            span,
+            ty,
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(receiver),
+                index,
+                origin: self.layout.type_id,
+                load_attrs: Default::default(),
+            }),
+        )
+    }
+}
+
+impl HirVisitMut for RefRewriter<'_> {
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        self.rewrite_stmt(stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        let index = match &expr.kind {
+            HirExprKind::Local(id) => self.layout.locals.get(id).copied(),
+            HirExprKind::Param(id) => self.layout.params.get(id).copied(),
+            _ => None,
+        };
+        if let Some(index) = index {
+            *expr = self.field_read(index, expr.ty.clone(), synth(expr.span));
+            // The replacement reads through `Param(FRAME_PARAM)` —
+            // deliberately NOT revisited.
+            return;
+        }
+        walk_hir_expr_mut(self, expr);
+    }
+
+    fn visit_lvalue(&mut self, lv: &mut HirLValue) {
+        let index = match lv {
+            HirLValue::Local(id) => self.layout.locals.get(id).copied(),
+            HirLValue::Param(id) => self.layout.params.get(id).copied(),
+            _ => None,
+        };
+        if let Some(index) = index {
+            *lv = HirLValue::Field {
+                receiver: Box::new(self.frame_receiver(synth(self.current_span))),
+                index,
+                origin: self.layout.type_id,
+            };
+            return;
+        }
+        walk_hir_lvalue_mut(self, lv);
+    }
+}

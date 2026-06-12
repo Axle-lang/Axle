@@ -93,8 +93,8 @@ fn nullable_range_future_recurse() {
     let r = resolve_type(&mut c, &AxleType::Range(Box::new(AxleType::I32)), sp());
     assert_eq!(r, HirType::Range(Box::new(HirType::I32)));
 
-    let f = resolve_type(&mut c, &AxleType::Future(Box::new(AxleType::Boolean)), sp());
-    assert_eq!(f, HirType::Future(Box::new(HirType::Bool)));
+    let f = resolve_type(&mut c, &AxleType::Task(Box::new(AxleType::Boolean)), sp());
+    assert_eq!(f, HirType::Task(Box::new(HirType::Bool)));
 }
 
 #[test]

@@ -17,13 +17,41 @@
 use crate::hir_passes::escape::{
     callee_retains_arg, resolve_call_fid, CalleeOwnershipMap, MethodFidMap,
 };
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+};
 use std::collections::HashSet;
 
 /// Collect every `LocalId` referenced (read) anywhere inside `expr`.
 pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
     let mut v = LocalCollector::default();
+    v.visit_expr(expr);
+    v.locals
+}
+
+/// Collect the locals that may *alias the value* `expr` produces — the
+/// subset of reads that genuinely escape through a `return expr` and so
+/// must outlive the scope-exit cleanup.
+///
+/// The difference from [`collect_locals`]: a local passed as a **borrowed
+/// positional argument to a free function** cannot be the call's return
+/// value (E0513 forbids returning a borrow), so the fresh value can never
+/// alias it — that local is pruned from the escaping set and stays
+/// freeable at the return. Everything else is kept conservatively: a
+/// directly-returned local, a field/index projection, an `own` argument
+/// (the callee may hand it back), and every method / constructor / builtin
+/// argument (a receiver returns `this`; a ctor stores args into fields).
+pub(super) fn collect_exit_escaping_locals(
+    expr: &HirExpr,
+    callee_ownership: &CalleeOwnershipMap,
+    method_fids: &MethodFidMap,
+) -> HashSet<LocalId> {
+    let mut v = ExitEscapeCollector {
+        locals: HashSet::new(),
+        callee_ownership,
+        method_fids,
+    };
     v.visit_expr(expr);
     v.locals
 }
@@ -85,6 +113,35 @@ impl HirVisit for LocalCollector {
     fn visit_expr_post(&mut self, expr: &HirExpr) {
         if let HirExprKind::Local(id) = expr.kind {
             self.locals.insert(id);
+        }
+    }
+}
+
+struct ExitEscapeCollector<'a> {
+    locals: HashSet<LocalId>,
+    callee_ownership: &'a CalleeOwnershipMap,
+    method_fids: &'a MethodFidMap,
+}
+
+impl HirVisit for ExitEscapeCollector<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Local(id) => {
+                self.locals.insert(*id);
+            }
+            // A free-function call yields a fresh value (or one of its
+            // `own` args): descend only into the arguments the callee may
+            // hand back. A borrowed positional arg cannot be the return
+            // (E0513), so pruning its subtree keeps that local freeable.
+            HirExprKind::Call(c) if matches!(c.target, HirCallTarget::Function(_)) => {
+                let fid = resolve_call_fid(&c.target, self.method_fids);
+                for (i, a) in c.args.iter().enumerate() {
+                    if callee_retains_arg(fid, i, self.callee_ownership) {
+                        self.visit_expr(a);
+                    }
+                }
+            }
+            _ => walk_hir_expr(self, expr),
         }
     }
 }
@@ -166,5 +223,61 @@ impl HirVisit for MovedOutCollector<'_> {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod exit_escape_tests {
+    use super::*;
+    use axle_common::OwnershipKind;
+    use axle_diagnostics::Span;
+    use axle_hir::{CallEffect, HirCallExpr, HirNodeId, HirType};
+
+    fn local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I8)),
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    /// `f(arg)` calling `FunctionId(0)`; `arg` is its only parameter.
+    fn call_fn0(arg: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(100),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: vec![arg],
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    #[test]
+    fn test_collect_exit_escaping_prunes_borrowed_fn_arg() {
+        // `return f(buf)` where `buf` is a borrowed param: the fresh
+        // `string` can't alias `buf`, so it is pruned (stays freeable).
+        let ownership = vec![vec![OwnershipKind::Borrowed]];
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &ownership, &Vec::new());
+        assert!(!escaping.contains(&LocalId::new(7)));
+    }
+
+    #[test]
+    fn test_collect_exit_escaping_keeps_own_fn_arg() {
+        // An `own` param may be handed back by the callee — kept.
+        let ownership = vec![vec![OwnershipKind::Owned]];
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &ownership, &Vec::new());
+        assert!(escaping.contains(&LocalId::new(7)));
+    }
+
+    #[test]
+    fn test_collect_exit_escaping_keeps_directly_returned_local() {
+        // `return buf` — the local IS the value, never freeable.
+        let escaping = collect_exit_escaping_locals(&local(7), &Vec::new(), &Vec::new());
+        assert!(escaping.contains(&LocalId::new(7)));
     }
 }

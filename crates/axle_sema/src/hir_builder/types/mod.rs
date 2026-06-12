@@ -26,9 +26,7 @@ use super::ctx::{IdTable, LowerCtx, SignatureTable};
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::naming::{
-    ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME,
-};
+use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, TASK_TYPE_NAME, WEAK_TYPE_NAME};
 #[cfg(test)]
 use axle_hir::TypeId;
 use axle_hir::{ArraySize, FunctionSig, HirType};
@@ -118,7 +116,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
 /// type contains no scope-matching `Named`, letting the caller fall
 /// through to the standard resolver. Walks structurally — pointer,
 /// nullable, range, future, async-future wrappers — so `T*`, `T?`,
-/// `Future<T>` all surface their `T` correctly.
+/// `Task<T>` all surface their `T` correctly.
 ///
 /// **Composites NOT walked** here: `Tuple<..., T>` /
 /// `Function<T>` / generic-class `Foo<T>`. They have no flat ABI
@@ -144,11 +142,11 @@ fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType
         AxleType::Range(inner) => {
             resolve_with_type_params(ctx, inner).map(|i| HirType::Range(Box::new(i)))
         }
+        AxleType::Task(inner) => {
+            resolve_with_type_params(ctx, inner).map(|i| HirType::Task(Box::new(i)))
+        }
         AxleType::Future(inner) => {
             resolve_with_type_params(ctx, inner).map(|i| HirType::Future(Box::new(i)))
-        }
-        AxleType::AsyncFuture(inner) => {
-            resolve_with_type_params(ctx, inner).map(|i| HirType::AsyncFuture(Box::new(i)))
         }
         AxleType::Array { element_type, size } => {
             let elem = resolve_with_type_params(ctx, element_type)?;
@@ -259,8 +257,8 @@ impl<'a> ResolveCtx<'a> {
 
             AxleType::Nullable(inner) => HirType::Nullable(Box::new(self.resolve(inner))),
             AxleType::Range(inner) => HirType::Range(Box::new(self.resolve(inner))),
+            AxleType::Task(inner) => HirType::Task(Box::new(self.resolve(inner))),
             AxleType::Future(inner) => HirType::Future(Box::new(self.resolve(inner))),
-            AxleType::AsyncFuture(inner) => HirType::AsyncFuture(Box::new(self.resolve(inner))),
 
             AxleType::Tuple(elems) => {
                 HirType::Tuple(elems.iter().map(|t| self.resolve(t)).collect())
@@ -348,7 +346,7 @@ impl<'a> ResolveCtx<'a> {
 
     /// `Name<G…>` — three sub-cases:
     ///
-    /// 1. Builtin single-arg wrappers (`Future<T>`, `AsyncFuture<T>`)
+    /// 1. Builtin single-arg wrappers (`Task<T>`, `Future<T>`)
     ///    surfaced as `HirType` variants directly.
     /// 2. Known user type id — looked up in `IdTable`. Class types
     ///    auto-wrap in `HeapOwned` because Axle classes are reference
@@ -374,8 +372,8 @@ impl<'a> ResolveCtx<'a> {
     fn resolve_builtin_generic(&mut self, name: &str, inner: &AxleType) -> HirType {
         let resolved_inner = Box::new(self.resolve(inner));
         match name {
+            TASK_TYPE_NAME => HirType::Task(resolved_inner),
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
-            ASYNC_FUTURE_TYPE_NAME => HirType::AsyncFuture(resolved_inner),
             SHARED_TYPE_NAME => HirType::HeapShared(resolved_inner),
             WEAK_TYPE_NAME => HirType::HeapWeak(resolved_inner),
             // `builtin_generic_wrapper` only returns `Some` for the four

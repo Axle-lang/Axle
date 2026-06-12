@@ -206,6 +206,15 @@ impl<'a> HirVisit for BodyScanner<'a> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        // `await` / `.join()` can raise `IllegalStateException` at
+        // runtime (consumed / wrong-verb handle), and an awaited
+        // coroutine re-raises its body's pending exception on the
+        // awaiting thread. Conservative taint so the caller emits its
+        // post-call poll; sharpening to "only if the awaited fn
+        // throws" is a later precision pass.
+        if matches!(expr.kind, HirExprKind::Await(_)) {
+            self.direct_throw = true;
+        }
         if let HirExprKind::Call(call) = &expr.kind {
             match &call.target {
                 HirCallTarget::Function(id) => {

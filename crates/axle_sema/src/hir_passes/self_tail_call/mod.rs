@@ -72,7 +72,8 @@ fn is_eligible(f: &HirFunction) -> bool {
     matches!(
         f.kind,
         HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. }
-    ) && f.body.result.is_none()
+    ) && !f.is_async
+        && f.body.result.is_none()
         && f.params.iter().all(|p| p.ty.is_by_value_scalar())
         && axle_hir::control_flow::block_terminates(&f.body, true)
 }

@@ -48,9 +48,9 @@ pub(crate) fn check(
     // Non-async lambdas get a real function signature so `let f =
     // (x: i32) => x + 1; f(42)` sees the lambda as a first-class
     // function value. Async lambdas wrap the return type in
-    // `AsyncFuture`.
+    // `Future`.
     let ty = if is_async {
-        HirType::AsyncFuture(Box::new(return_type))
+        HirType::Future(Box::new(return_type))
     } else {
         HirType::Function(FunctionSig {
             params: param_types,
@@ -161,8 +161,8 @@ mod tests {
         let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let body = LambdaBody::Expression(Box::new(body_expr));
         let e = check(&mut ctx, &[], &body, true, sp());
-        let HirType::AsyncFuture(inner) = e.ty else {
-            panic!("expected AsyncFuture");
+        let HirType::Future(inner) = e.ty else {
+            panic!("expected Future");
         };
         assert_eq!(*inner, HirType::I32);
     }

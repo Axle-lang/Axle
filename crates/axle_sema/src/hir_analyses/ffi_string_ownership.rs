@@ -16,7 +16,7 @@
 //!
 //! Anything beyond this would risk double-free (reassignment
 //! discards the old owned pointer) or freeing a value the caller
-//! now owns (return transfers ownership). Future widening should
+//! now owns (return transfers ownership). Task widening should
 //! land alongside an explicit ownership transfer analysis.
 
 use axle_hir::visitor::{

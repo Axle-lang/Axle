@@ -1,12 +1,13 @@
 //! Expression-side pretty-printing for [`super::pretty_hir`].
 
+use super::ops::{arith_op_str, bit_op_str, cmp_op_str, logic_op_str};
 use crate::pretty::{pretty_type, pretty_type_id};
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary,
-    HirAssignExpr, HirBitBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr,
-    HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
-    HirLValue, HirLogicBinary, HirMallocArray, HirProgram, HirRangeBinary, HirStructInit,
-    HirUnaryExpr, IncDecOp, LogicOp, UnaryOp,
+    CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary,
+    HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional, HirExpr,
+    HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue,
+    HirLogicBinary, HirMallocArray, HirProgram, HirRangeBinary, HirStructInit, HirUnaryExpr,
+    IncDecOp, UnaryOp,
 };
 use std::fmt::Write;
 
@@ -198,6 +199,31 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         HirExprKind::Await(a) => {
             out.push_str("await ");
             write_expr(out, program, &a.future);
+        }
+        HirExprKind::TaskIsAlive(task) => {
+            write_expr(out, program, task);
+            out.push_str(".isAlive()");
+        }
+        HirExprKind::FutureIsDone(fut) => {
+            out.push_str("is_done(");
+            write_expr(out, program, fut);
+            out.push(')');
+        }
+        HirExprKind::AwaitTimeout(at) => {
+            write_expr(out, program, &at.future);
+            out.push_str(".orElseTimeout(");
+            write_expr(out, program, &at.millis);
+            out.push_str(", ");
+            write_expr(out, program, &at.fallback);
+            out.push(')');
+        }
+        HirExprKind::CoroCreate(cc) => {
+            let _ = write!(out, "coro_create(fn#{}", cc.resume.0);
+            for a in &cc.args {
+                out.push_str(", ");
+                write_expr(out, program, a);
+            }
+            out.push(')');
         }
         HirExprKind::Lambda(_) => out.push_str("<lambda>"),
         HirExprKind::Error => out.push_str("<error>"),
@@ -409,42 +435,4 @@ fn write_conditional(out: &mut String, program: &HirProgram, c: &HirConditional)
     out.push_str(" } else { ");
     write_expr(out, program, &c.else_expr);
     out.push_str(" }");
-}
-
-fn arith_op_str(op: ArithOp) -> &'static str {
-    match op {
-        ArithOp::Add => "+",
-        ArithOp::Sub => "-",
-        ArithOp::Mul => "*",
-        ArithOp::Div => "/",
-        ArithOp::Mod => "%",
-    }
-}
-
-fn cmp_op_str(op: CmpOp) -> &'static str {
-    match op {
-        CmpOp::Eq => "==",
-        CmpOp::NotEq => "!=",
-        CmpOp::Less => "<",
-        CmpOp::LessEq => "<=",
-        CmpOp::Greater => ">",
-        CmpOp::GreaterEq => ">=",
-    }
-}
-
-fn logic_op_str(op: LogicOp) -> &'static str {
-    match op {
-        LogicOp::And => "&&",
-        LogicOp::Or => "||",
-    }
-}
-
-fn bit_op_str(op: BitOp) -> &'static str {
-    match op {
-        BitOp::And => "&",
-        BitOp::Or => "|",
-        BitOp::Xor => "^",
-        BitOp::Shl => "<<",
-        BitOp::Shr => ">>",
-    }
 }

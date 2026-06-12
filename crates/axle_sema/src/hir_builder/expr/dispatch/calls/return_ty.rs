@@ -60,19 +60,28 @@ fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: VectorOp) -> Hir
     }
 }
 
-/// Look up a function's declared return type by [`FunctionId`].
+/// Call-site type of a function by [`FunctionId`].
 ///
 /// `program.functions[fid].return_type` is the single source of
 /// truth: pre-pass 1 (`preregister_ids`) pushes a placeholder
 /// `HirFunction`; pre-pass 2 (`preregister_signatures`) overwrites
 /// the slot's `return_type` with the resolved type.
 ///
+/// An `async fn f() : T` call types as `Future<T>` — calling it
+/// mints the async world's promise, it does not run the body. The
+/// declaration side keeps the bare `T` (the body's `return e` is
+/// checked against it), so the wrap lives here, at the one helper
+/// every call-typing site goes through.
+///
 /// Falls back to `Unit` when the slot is missing — the caller is
 /// expected to have already diagnosed the situation.
 pub(super) fn fn_return_type(ctx: &LowerCtx, id: FunctionId) -> HirType {
-    ctx.program
-        .functions
-        .get(id.0 as usize)
-        .map(|f| f.return_type.clone())
-        .unwrap_or(HirType::Unit)
+    let Some(f) = ctx.program.functions.get(id.0 as usize) else {
+        return HirType::Unit;
+    };
+    if f.is_async {
+        HirType::Future(Box::new(f.return_type.clone()))
+    } else {
+        f.return_type.clone()
+    }
 }

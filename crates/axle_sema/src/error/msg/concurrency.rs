@@ -9,7 +9,7 @@
 //!   pointer to a worker thread whose lifetime is unbounded by
 //!   the caller's frame. Reject at the call site so codegen
 //!   never has to reason about escape-into-thread.
-//! - **E0510** : a `Future<T>` handle is one-shot — the runtime
+//! - **E0510** : a `Task<T>` handle is one-shot — the runtime
 //!   drains the slot on the first `await`. A second await
 //!   reads through a freed promise; the linear analyser tracks
 //!   each future binding and rejects re-await with a clear hint.
@@ -29,10 +29,44 @@ impl SemanticError {
 
     def_error!(
         await_consumed_future(name: &str) = E0510,
-        "`await` on '{name}' after it was already awaited — \
-         each `Future<T>` is a one-shot consumable",
-        hint = "Bind the awaited result once: `let v = {name}.await(); ... v ...`. \
-                Re-awaiting the same handle reads through a drained slot."
+        "'{name}' is consumed a second time — a `Task<T>` / `Future<T>` \
+         handle is one-shot",
+        hint = "Bind the result once: `let v = {name}.join();` (Task) or \
+                `let v = await {name};` (Future), then reuse `v`. \
+                Re-consuming the same handle reads through a drained slot."
+    );
+
+    def_error!(
+        await_on_task(found: &str) = E0719,
+        "`await` on a `{found}` — a Task runs on an OS thread and is \
+         joined, not awaited",
+        hint = "Use `.join()` to block on the thread and take its result: \
+                `let v = t.join();`. `await` is reserved for the async \
+                world (`Future<T>`)."
+    );
+
+    def_error!(
+        join_on_future(found: &str) = E0719,
+        "`.join()` on a `{found}` — a Future is an async state machine \
+         and is awaited, not joined",
+        hint = "Use `await` to drive the machine to completion: \
+                `let v = await f;`. `.join()` is reserved for the thread \
+                world (`Task<T>`)."
+    );
+
+    def_error!(
+        or_else_timeout_arity(got: usize) = E0006,
+        "`orElseTimeout` takes exactly 2 arguments (timeout in ms, \
+         fallback value), got {got}",
+        hint = "Write `fut.orElseTimeout(500, fallbackValue)` — the \
+                fallback's type must match the Future's payload."
+    );
+
+    def_error!(
+        task_method_not_found(method: &str) = E0001,
+        "`Task<T>` has no method '{method}'",
+        hint = "The Task surface is `.join()` (block + take the result, \
+                one-shot) and `.isAlive()` (non-consuming liveness peek)."
     );
 
     def_error!(

@@ -52,8 +52,8 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
             format!("({})", parts.join(", "))
         }
         HirType::Range(inner) => format!("Range<{}>", pretty_type(types, inner)),
+        HirType::Task(inner) => format!("Task<{}>", pretty_type(types, inner)),
         HirType::Future(inner) => format!("Future<{}>", pretty_type(types, inner)),
-        HirType::AsyncFuture(inner) => format!("AsyncFuture<{}>", pretty_type(types, inner)),
         HirType::Function(sig) => {
             let params: Vec<String> = sig.params.iter().map(|t| pretty_type(types, t)).collect();
             format!(

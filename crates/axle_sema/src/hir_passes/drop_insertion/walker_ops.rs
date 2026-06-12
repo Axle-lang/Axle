@@ -192,6 +192,22 @@ impl Walker<'_> {
         self.scopes.iter().flatten().any(|id| read.contains(id))
     }
 
+    /// `true` when `expr` reads an owning binding that does **not** alias
+    /// the value it produces (`escaping`) — a scratch passed borrowed into
+    /// the returned call. Such a binding is freeable, but only once the
+    /// value is evaluated, so its presence drives the return-value hoist.
+    pub(super) fn reads_freeable_owning_binding(
+        &self,
+        expr: &HirExpr,
+        escaping: &HashSet<LocalId>,
+    ) -> bool {
+        let read = collect_locals(expr);
+        self.scopes
+            .iter()
+            .flatten()
+            .any(|id| read.contains(id) && !escaping.contains(id))
+    }
+
     /// `true` when `init` is a `Call` to a function that provably returns
     /// a freshly-allocated owned object (`returns_owned_fresh`). Gates the
     /// `Call`-init `DropOwnedObject` registration: a callee returning an

@@ -36,8 +36,9 @@ impl SignatureVisitor {
         return_ty: axle_hir::HirType,
         ast_params: &[axle_ast::declaration::Parameter],
         span: Span,
+        is_async: bool,
     ) {
-        Self::record_with_self(ctx, fn_name, return_ty, ast_params, span, None)
+        Self::record_with_self(ctx, fn_name, return_ty, ast_params, span, None, is_async)
     }
 
     /// Variant that prepends a synthetic `self : User(class_id)`
@@ -48,6 +49,7 @@ impl SignatureVisitor {
     /// `params` vec; `check_call_signature` then compares
     /// `expected (0) != found (1)` and surfaces a spurious
     /// `E0006 wrong argument count`.
+    #[allow(clippy::too_many_arguments)]
     fn record_with_self(
         ctx: &mut LowerCtx,
         fn_name: &str,
@@ -55,6 +57,7 @@ impl SignatureVisitor {
         ast_params: &[axle_ast::declaration::Parameter],
         span: Span,
         self_class: Option<axle_hir::TypeId>,
+        is_async: bool,
     ) {
         let Some(fid) = ctx.naming.ids.lookup_function(fn_name) else {
             return;
@@ -83,6 +86,10 @@ impl SignatureVisitor {
             slot.return_type = return_ty;
             slot.params = hir_params;
             slot.span = span;
+            // Recorded here so a recursive / forward call to an
+            // `async fn` already types as `Future<T>` — the
+            // call-site wrap reads `is_async` off this placeholder.
+            slot.is_async = is_async;
         }
     }
 }
@@ -96,7 +103,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         span: Span,
     ) {
         let ty = types::resolve_type_silent(ctx, &f.return_type, span);
-        Self::record(ctx, &f.name, ty, &f.params, span);
+        Self::record(ctx, &f.name, ty, &f.params, span, f.is_async);
     }
 
     fn on_class(
@@ -118,7 +125,15 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                 ClassMember::Method(meth) => {
                     let ty = types::resolve_type_silent(ctx, &meth.return_type, span);
                     let key = naming::qualify(&c.name, &meth.name);
-                    Self::record_with_self(ctx, &key, ty, &meth.params, span, self_class);
+                    Self::record_with_self(
+                        ctx,
+                        &key,
+                        ty,
+                        &meth.params,
+                        span,
+                        self_class,
+                        meth.is_async,
+                    );
                 }
                 ClassMember::Constructor(ctor) => {
                     Self::record_with_self(
@@ -128,6 +143,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                         &ctor.params,
                         span,
                         self_class,
+                        false,
                     );
                 }
                 ClassMember::Destructor(_) => {
@@ -138,6 +154,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                         &[],
                         span,
                         self_class,
+                        false,
                     );
                 }
                 ClassMember::Field(_) => {}
@@ -156,7 +173,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         for m in &b.methods {
             let ty = types::resolve_type_silent(ctx, &m.return_type, span);
             let key = naming::qualify(&b.type_name, &m.name);
-            Self::record_with_self(ctx, &key, ty, &m.params, span, self_class);
+            Self::record_with_self(ctx, &key, ty, &m.params, span, self_class, m.is_async);
         }
     }
 }

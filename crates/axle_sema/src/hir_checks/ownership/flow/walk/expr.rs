@@ -180,10 +180,17 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => walk_expr(t, inner, state),
         HirExprKind::Spawn(inner) => walk_expr(t, inner, state),
         HirExprKind::AsyncBlock(b) => walk_block(t, b, state),
-        HirExprKind::Await(a) => {
-            walk_expr(t, &a.future, state);
-            if let Some(timeout) = &a.timeout {
-                walk_expr(t, timeout, state);
+        HirExprKind::Await(a) => walk_expr(t, &a.future, state),
+        HirExprKind::TaskIsAlive(task) => walk_expr(t, task, state),
+        HirExprKind::FutureIsDone(fut) => walk_expr(t, fut, state),
+        HirExprKind::AwaitTimeout(at) => {
+            walk_expr(t, &at.future, state);
+            walk_expr(t, &at.millis, state);
+            walk_expr(t, &at.fallback, state);
+        }
+        HirExprKind::CoroCreate(cc) => {
+            for a in &cc.args {
+                walk_expr(t, a, state);
             }
         }
 

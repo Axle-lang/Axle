@@ -13,6 +13,7 @@
 //!   helpers.
 
 mod expr;
+mod ops;
 mod stmt;
 
 use super::pretty_type;

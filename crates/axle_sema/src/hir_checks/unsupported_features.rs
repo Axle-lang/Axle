@@ -129,9 +129,10 @@ impl<'a> UnsupportedCheck<'a> {
                             .push(SemanticError::spawn_handle_class_method(span));
                     }
                 }
+                HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => {
+                    self.errors.push(SemanticError::spawn_builtin(span));
+                }
                 HirCallTarget::Constructor(_)
-                | HirCallTarget::Builtin(_)
-                | HirCallTarget::VectorBuiltin { .. }
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
                     self.errors

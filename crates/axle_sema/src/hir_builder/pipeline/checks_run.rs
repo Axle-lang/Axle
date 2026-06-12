@@ -28,6 +28,7 @@ pub(super) enum CheckId {
     ReturnWidening,
     RangeCheck,
     DoubleAwait,
+    AsyncCheck,
     CloseableCheck,
     UnsupportedFeatures,
     MainPresent,
@@ -46,6 +47,7 @@ impl CheckId {
             CheckId::ReturnWidening => "return_widening",
             CheckId::RangeCheck => "range_check",
             CheckId::DoubleAwait => "double_await",
+            CheckId::AsyncCheck => "async_check",
             CheckId::CloseableCheck => "closeable_check",
             CheckId::UnsupportedFeatures => "unsupported_features",
             CheckId::MainPresent => "main_present",
@@ -176,6 +178,22 @@ impl HirCheck for DoubleAwait {
     }
 }
 
+struct AsyncCheck;
+impl HirCheck for AsyncCheck {
+    fn id(&self) -> CheckId {
+        CheckId::AsyncCheck
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::async_check::check(p, e);
+    }
+    fn requires(&self) -> &'static [CheckId] {
+        // The one-shot analysis must see the same natural bodies; no
+        // hard data dependency, but keeping it after DoubleAwait
+        // groups the concurrency diagnostics deterministically.
+        &[CheckId::DoubleAwait]
+    }
+}
+
 struct CloseableCheck;
 impl HirCheck for CloseableCheck {
     fn id(&self) -> CheckId {
@@ -224,6 +242,7 @@ fn registry() -> Vec<Box<dyn HirCheck>> {
         Box::new(ReturnWidening), // ⟂
         Box::new(RangeCheck),
         Box::new(DoubleAwait),
+        Box::new(AsyncCheck),
         Box::new(CloseableCheck),
         Box::new(UnsupportedFeatures),
         Box::new(MainPresent),

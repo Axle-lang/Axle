@@ -1,4 +1,4 @@
-//! Concurrency expressions: `spawn f(...)`, `future.await(timeout)`,
+//! Concurrency expressions: `spawn f(...)`, `await future`,
 //! and async blocks.
 
 use crate::error::SemanticError;
@@ -8,33 +8,32 @@ use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirAwait, HirExpr, HirExprKind, HirType};
 
-/// `future.await(timeout?)` — block until the future resolves.
-pub(crate) fn await_expr(
-    ctx: &mut LowerCtx,
-    future: &AstExpression,
-    timeout: Option<&AstExpression>,
-    span: Span,
-) -> HirExpr {
+/// `await future` — block until the future resolves.
+pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span) -> HirExpr {
     let fut = convert_expression(ctx, future);
-    // If we can see through a `Future<T>` / `AsyncFuture<T>`, the
-    // awaited value has type `T`. Otherwise fall back to Unit.
+    // `await` is the async world's verb: it peels `Future<T>` only.
+    // A `Task<T>` (thread world) gets the cross-world hint — a
+    // thread is joined, not awaited.
     let ty = match &fut.ty {
-        HirType::Future(inner) | HirType::AsyncFuture(inner) => (**inner).clone(),
+        HirType::Future(inner) => (**inner).clone(),
+        HirType::Task(_) => {
+            let found = ctx.pretty_type(&fut.ty);
+            ctx.err(SemanticError::await_on_task(&found, span));
+            HirType::Unit
+        }
         _ => HirType::Unit,
     };
-    let timeout_hir = timeout.map(|t| Box::new(convert_expression(ctx, t)));
     ctx.make_expr(
         span,
         ty,
         HirExprKind::Await(HirAwait {
             future: Box::new(fut),
-            timeout: timeout_hir,
         }),
     )
 }
 
 /// `spawn e` — schedule `e` on a worker thread and return a
-/// `Future<T>` for the eventual result. Sibling of [`await_expr`].
+/// `Task<T>` for the eventual result. Sibling of [`await_expr`].
 ///
 /// Only call / constructor expressions make sense — `spawn 42`
 /// has no thread target. Diagnose eagerly here rather than
@@ -48,7 +47,7 @@ pub(crate) fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
     }
     let inner = convert_expression(ctx, operand);
     check_spawn_borrow_capture(ctx, &inner);
-    let ty = HirType::Future(Box::new(inner.ty.clone()));
+    let ty = HirType::Task(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
 }
 
@@ -100,9 +99,9 @@ mod tests {
     fn await_peels_future_type() {
         let mut ctx = LowerCtx::new();
         let f = spawn(&mut ctx, &int(0), sp());
-        assert_eq!(f.ty, HirType::Future(Box::new(HirType::I32)));
+        assert_eq!(f.ty, HirType::Task(Box::new(HirType::I32)));
         let ty = match &f.ty {
-            HirType::Future(inner) | HirType::AsyncFuture(inner) => (**inner).clone(),
+            HirType::Task(inner) | HirType::Future(inner) => (**inner).clone(),
             _ => HirType::Unit,
         };
         assert_eq!(ty, HirType::I32);
@@ -119,7 +118,7 @@ mod tests {
     #[test]
     fn await_without_future_type_defaults_to_unit() {
         let mut ctx = LowerCtx::new();
-        let e = await_expr(&mut ctx, &int(0), None, sp());
+        let e = await_expr(&mut ctx, &int(0), sp());
         assert_eq!(e.ty, HirType::Unit);
     }
 

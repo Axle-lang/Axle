@@ -226,10 +226,17 @@ impl NonNegCollector {
             | HirExprKind::Downgrade(inner)
             | HirExprKind::UpgradeWeak(inner)
             | HirExprKind::WeakDec(inner) => self.collect_expr(inner),
-            HirExprKind::Await(a) => {
-                self.collect_expr(&a.future);
-                if let Some(t) = &a.timeout {
-                    self.collect_expr(t);
+            HirExprKind::Await(a) => self.collect_expr(&a.future),
+            HirExprKind::TaskIsAlive(task) => self.collect_expr(task),
+            HirExprKind::FutureIsDone(fut) => self.collect_expr(fut),
+            HirExprKind::AwaitTimeout(at) => {
+                self.collect_expr(&at.future);
+                self.collect_expr(&at.millis);
+                self.collect_expr(&at.fallback);
+            }
+            HirExprKind::CoroCreate(cc) => {
+                for a in &cc.args {
+                    self.collect_expr(a);
                 }
             }
             HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => self.collect_block(b),

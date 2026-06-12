@@ -174,7 +174,7 @@ fn try_instantiate_inner(
             return Some(HirType::Error);
         }
         // Non-class named type — let the standard resolver handle
-        // it (e.g. `Future<T>` is a builtin wrapper).
+        // it (e.g. `Task<T>` is a builtin wrapper).
         _ => return None,
     };
 

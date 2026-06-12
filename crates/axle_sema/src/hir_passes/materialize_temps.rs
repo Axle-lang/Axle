@@ -1,0 +1,180 @@
+//! Materialise owned-string temporaries into named bindings.
+//!
+//! A `string`-typed `Call` that appears **nested** inside another
+//! expression — `writeAsync(i64ToString(x) + "\n")`, `f(g())` — produces a
+//! fresh owned buffer that is never bound to a local, so the FFI-string
+//! ownership analysis (which only flags `let`-bound owned strings) has
+//! nothing to free and the temporary leaks once consumed.
+//!
+//! This pass hoists each such nested `string` call into a synthetic
+//! `let __strtmpN = <call>;` statement immediately before the statement
+//! that used it, replacing the use with a read of the temp. The existing
+//! pipeline then treats it like any owned-string local: inlining exposes
+//! the underlying `from_rust` shim, `ffi_string_ownership` flags it, and
+//! codegen frees it at scope exit.
+//!
+//! Safe by construction: the pass never *decides* ownership — it only
+//! introduces bindings. The downstream analysis frees a temp only when it
+//! proves it owns a fresh buffer (a literal de-tags itself, a borrowed /
+//! pass-through string is never flagged), so over-materialising at worst
+//! leaves an unfreed local, never a double-free. Only `Call` argument
+//! chains (eagerly evaluated) are descended; short-circuit / conditional
+//! operands are left untouched so evaluation order is preserved.
+
+use super::next_local_id;
+use axle_common::Mutability;
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    NodeIdAllocator,
+};
+
+pub(crate) fn run(program: &mut HirProgram) {
+    let mut ids = program.take_node_id_allocator();
+    // Lambdas carry no own `locals` table (codegen rejects them today), so
+    // there is nowhere to register a hoisted temp — only top-level
+    // functions are rewritten.
+    for f in program.functions.iter_mut() {
+        if f.is_native {
+            continue;
+        }
+        let mut rw = Rewriter::new(&mut ids, next_local_id(&f.locals));
+        rw.visit_block(&mut f.body);
+        f.locals.append(&mut rw.new_locals);
+    }
+    program.restore_node_id_allocator(ids);
+}
+
+struct Rewriter<'a> {
+    ids: &'a mut NodeIdAllocator,
+    next_local: u32,
+    new_locals: Vec<HirLocal>,
+}
+
+impl<'a> Rewriter<'a> {
+    fn new(ids: &'a mut NodeIdAllocator, next_local: u32) -> Self {
+        Self {
+            ids,
+            next_local,
+            new_locals: Vec::new(),
+        }
+    }
+
+    /// The eagerly-evaluated root expression of `stmt`, if any — the only
+    /// place a nested temp can be hoisted to just before `stmt`. Loop
+    /// conditions are deliberately excluded: they re-evaluate each
+    /// iteration, so a once-computed temp before the loop would be stale.
+    /// `if let` chains (not a `match`) keep this off the manual-stmt-walk
+    /// gates — descent into nested blocks rides `walk_hir_stmt_mut`.
+    fn hoist_stmt_roots(&mut self, stmt: &mut HirStmt, hoisted: &mut Vec<HirStmt>) {
+        if let HirStmtKind::VariableDecl(d) = &mut stmt.kind {
+            if let Some(init) = d.init.as_mut() {
+                self.descend(init, hoisted);
+            }
+        }
+        if let HirStmtKind::Expression(e) = &mut stmt.kind {
+            self.descend(e, hoisted);
+        }
+        if let HirStmtKind::Return(Some(e)) = &mut stmt.kind {
+            self.descend(e, hoisted);
+        }
+        if let HirStmtKind::Throw(t) = &mut stmt.kind {
+            self.descend(&mut t.value, hoisted);
+        }
+        if let HirStmtKind::If(i) = &mut stmt.kind {
+            self.descend(&mut i.condition, hoisted);
+        }
+    }
+
+    /// Descend the **eager** spine of `expr` (call arguments, await/cast/
+    /// assignment wrappers), hoisting every nested `string`-typed call into
+    /// a temp. `expr` itself is the statement's value and is left in place.
+    fn descend(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
+        match &mut expr.kind {
+            HirExprKind::Call(c) => {
+                for arg in c.args.iter_mut() {
+                    self.hoist(arg, hoisted);
+                }
+            }
+            HirExprKind::Await(a) => self.descend(&mut a.future, hoisted),
+            HirExprKind::AwaitTimeout(a) => self.descend(&mut a.future, hoisted),
+            HirExprKind::Cast(c) => self.descend(&mut c.expr, hoisted),
+            HirExprKind::Assign(a) => self.descend(&mut a.value, hoisted),
+            // Every other shape is left untouched on purpose: a
+            // short-circuit / conditional operand must not have its calls
+            // hoisted (that would change evaluation order), and the
+            // remaining leaves carry no eagerly-evaluated nested call. A
+            // string temporary reached only through one of these stays a
+            // temporary — a memory-safe leak, never a misorder.
+            _ => {}
+        }
+    }
+
+    /// Hoist `expr` if it is a nested `string` call: first descend into its
+    /// own arguments (bottom-up, so inner temps bind first), then replace
+    /// it with a read of a fresh `let __strtmpN = <expr>;`.
+    fn hoist(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
+        self.descend(expr, hoisted);
+        if !matches!(expr.ty, HirType::String) || !matches!(expr.kind, HirExprKind::Call(_)) {
+            return;
+        }
+        let span = expr.span;
+        let local = self.fresh_local(span);
+        let placeholder = HirExpr::new(
+            self.ids.fresh(),
+            span,
+            HirType::String,
+            HirExprKind::Local(local),
+        );
+        let init = std::mem::replace(expr, placeholder);
+        hoisted.push(HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local,
+                name: format!("__strtmp{}", local.0),
+                ty: HirType::String,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            span,
+        ));
+    }
+
+    fn fresh_local(&mut self, span: axle_diagnostics::Span) -> LocalId {
+        let id = LocalId::new(self.next_local);
+        self.next_local += 1;
+        self.new_locals.push(HirLocal {
+            id,
+            name: format!("__strtmp{}", id.0),
+            ty: HirType::String,
+            span,
+            ..Default::default()
+        });
+        id
+    }
+}
+
+impl HirVisitMut for Rewriter<'_> {
+    /// Rebuild each block so a statement's hoisted temps land just before
+    /// it. Descent into nested blocks (`if` / loop / `try` bodies) rides
+    /// the canonical `walk_hir_stmt_mut`, so this pass never re-rolls the
+    /// `axle_hir::visitor` descent skeleton.
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        let mut out = Vec::with_capacity(block.stmts.len());
+        for mut stmt in std::mem::take(&mut block.stmts) {
+            let mut hoisted = Vec::new();
+            self.hoist_stmt_roots(&mut stmt, &mut hoisted);
+            // Recurse into nested blocks / `else if` chains through the
+            // central walker (re-walking the already-hoisted root exprs is
+            // a no-op — they are bare `Local` reads now).
+            walk_hir_stmt_mut(self, &mut stmt);
+            out.append(&mut hoisted);
+            out.push(stmt);
+        }
+        if let Some(result) = block.result.as_mut() {
+            let mut tail = Vec::new();
+            self.descend(result, &mut tail);
+            out.append(&mut tail);
+        }
+        block.stmts = out;
+    }
+}

@@ -33,8 +33,8 @@ pub(crate) fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> Hir
 pub(crate) fn async_block(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
     // Type the future on the block's actual result expression so
-    // `async { 42 }` resolves to `AsyncFuture<i32>`; statement-only
-    // blocks fall back to `AsyncFuture<Unit>`.
+    // `async { 42 }` resolves to `Future<i32>`; statement-only
+    // blocks fall back to `Future<Unit>`.
     let inner_ty = hb
         .result
         .as_ref()
@@ -42,7 +42,7 @@ pub(crate) fn async_block(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> Hi
         .unwrap_or(HirType::Unit);
     ctx.make_expr(
         span,
-        HirType::AsyncFuture(Box::new(inner_ty)),
+        HirType::Future(Box::new(inner_ty)),
         HirExprKind::AsyncBlock(Box::new(hb)),
     )
 }
@@ -111,15 +111,15 @@ mod tests {
     fn async_block_wraps_in_async_future() {
         let mut ctx = LowerCtx::new();
         let e = async_block(&mut ctx, &AstBlock::empty(sp()), sp());
-        let HirType::AsyncFuture(_) = e.ty else {
-            panic!("expected AsyncFuture");
+        let HirType::Future(_) = e.ty else {
+            panic!("expected Future");
         };
         assert!(matches!(e.kind, HirExprKind::AsyncBlock(_)));
     }
 
     /// `async { 42 }` must surface the trailing expression's type
     /// as the future's resolution type. Regression guard against
-    /// the earlier hard-coded `AsyncFuture<Unit>` lowering.
+    /// the earlier hard-coded `Future<Unit>` lowering.
     #[test]
     fn async_block_inner_type_matches_block_result() {
         use axle_ast::statement::{Statement, StatementKind};
@@ -127,19 +127,19 @@ mod tests {
         let trailing = Statement::new(StatementKind::Expression(int(42)), sp(), NodeId::new(0));
         let body = AstBlock::new(vec![trailing], sp());
         let e = async_block(&mut ctx, &body, sp());
-        let HirType::AsyncFuture(inner) = &e.ty else {
-            panic!("expected AsyncFuture, got {:?}", e.ty);
+        let HirType::Future(inner) = &e.ty else {
+            panic!("expected Future, got {:?}", e.ty);
         };
         assert_eq!(**inner, HirType::I32);
     }
 
-    /// Empty async block stays `AsyncFuture<Unit>`.
+    /// Empty async block stays `Future<Unit>`.
     #[test]
     fn async_block_empty_stays_unit() {
         let mut ctx = LowerCtx::new();
         let e = async_block(&mut ctx, &AstBlock::empty(sp()), sp());
-        let HirType::AsyncFuture(inner) = &e.ty else {
-            panic!("expected AsyncFuture");
+        let HirType::Future(inner) = &e.ty else {
+            panic!("expected Future");
         };
         assert_eq!(**inner, HirType::Unit);
     }

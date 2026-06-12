@@ -8,8 +8,8 @@
 //! far the biggest in the walker (one arm per `HirStmtKind` variant).
 
 use super::{
-    classify_array_buffer_init, collect_locals, is_drop_owned_object, is_heap_array,
-    is_returnable_pod, Walker,
+    classify_array_buffer_init, collect_exit_escaping_locals, collect_locals, is_drop_owned_object,
+    is_heap_array, is_returnable_pod, Walker,
 };
 use crate::error::SemanticError;
 use axle_hir::visitor::walk_stmt_rewrite;
@@ -225,17 +225,15 @@ impl Walker<'_> {
                 if let Some(e) = &expr {
                     self.stamp_throwing_calls(e, span);
                 }
-                // `return buf.length;` reads `buf` but only the POD
-                // length escapes — the buffer must still be freed. The
-                // conservative skip set (every read local) would leak it.
-                // When the return value is a self-contained scalar that
-                // reads an owning binding, hoist it into a temp computed
-                // *before* the frees, then free every owning binding (a
-                // POD copy can't alias freed storage), then return the
-                // temp. Other shapes keep the read-skip path: a read that
-                // truly escapes (the binding itself, or an owning
-                // projection) must outlive the cleanup.
+                // The returned value is evaluated *after* the scope-exit
+                // frees this pushes, so any owning binding the value reads
+                // must either outlive the frees (it aliases the result) or
+                // be hoisted into a temp computed *before* them. Three
+                // cases, freeing as much as is provably safe:
                 match expr {
+                    // POD value reading an owning binding: a scalar copy
+                    // can't alias freed storage — hoist it, free EVERY
+                    // owning binding, return the temp.
                     Some(e) if is_returnable_pod(&e.ty) && self.reads_owning_binding(&e) => {
                         let ty = e.ty.clone();
                         let (tmp, decl) = self.hoist_into_temp(e, span);
@@ -244,10 +242,37 @@ impl Walker<'_> {
                         let ret = HirExpr::new(self.fresh_id(), span, ty, HirExprKind::Local(tmp));
                         out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
                     }
-                    other => {
-                        let referenced = other.as_ref().map(collect_locals).unwrap_or_default();
-                        self.emit_exit_decs(out, &referenced, span);
-                        out.push(HirStmt::new(HirStmtKind::Return(other), span));
+                    Some(e) => {
+                        // Locals that may alias the value (everything except
+                        // a scratch passed borrowed into the returned call,
+                        // which E0513 forbids the callee from handing back).
+                        let escaping = collect_exit_escaping_locals(
+                            &e,
+                            self.callee_ownership,
+                            self.method_fids,
+                        );
+                        if self.reads_freeable_owning_binding(&e, &escaping) {
+                            // A freeable scratch hides in the value: hoist
+                            // the value, free every owning binding except
+                            // the ones it aliases, return the temp.
+                            let ty = e.ty.clone();
+                            let (tmp, decl) = self.hoist_into_temp(e, span);
+                            out.push(decl);
+                            self.emit_exit_decs(out, &escaping, span);
+                            let ret =
+                                HirExpr::new(self.fresh_id(), span, ty, HirExprKind::Local(tmp));
+                            out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
+                        } else {
+                            // Every read may alias the result: skip it and
+                            // return the value directly.
+                            let referenced = collect_locals(&e);
+                            self.emit_exit_decs(out, &referenced, span);
+                            out.push(HirStmt::new(HirStmtKind::Return(Some(e)), span));
+                        }
+                    }
+                    None => {
+                        self.emit_exit_decs(out, &HashSet::new(), span);
+                        out.push(HirStmt::new(HirStmtKind::Return(None), span));
                     }
                 }
             }

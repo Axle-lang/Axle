@@ -19,7 +19,7 @@
 //!     writes (single-pass approximation: any write demotes the
 //!     local).
 //!
-//! Anything else stays `false`. Future widening (positive arithmetic
+//! Anything else stays `false`. Task widening (positive arithmetic
 //! ops, monotonic loop induction) belongs in a follow-up.
 //!
 //! The pass is split in two halves, each in its own file:
