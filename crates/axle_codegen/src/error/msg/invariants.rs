@@ -239,6 +239,9 @@ pub const UNWIND_SCALABLE_VECTOR_RETURN: &str =
 
 // ── Spawn / await composite-result invariants ────────────────────────────
 
+pub const AWAIT_HANDLE_NOT_INT: &str =
+    "internal: await/join handle lowered to a non-integer LLVM value — \
+     concurrency handles are i64 by ABI contract; sema ↔ codegen type drift";
 pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no computable size_of";
 pub const SPAWN_ARGS_NO_SIZE: &str = "spawn args struct has no computable size";
 pub const SPAWN_RETURN_NO_SIZEOF: &str = "spawn return composite has no computable size_of";

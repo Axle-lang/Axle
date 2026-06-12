@@ -20,7 +20,10 @@ pub struct OffloadOutcome {
 impl OffloadOutcome {
     /// Successful outcome carrying `result`.
     pub fn ok(result: i64) -> Self {
-        Self { result, error: None }
+        Self {
+            result,
+            error: None,
+        }
     }
 
     /// Failed outcome: the consuming `await` will raise `class` with `message`.

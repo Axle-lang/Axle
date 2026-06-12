@@ -189,6 +189,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
+                runtime: axle_hir::AwaitRuntime::Coro,
             }),
         )
     }

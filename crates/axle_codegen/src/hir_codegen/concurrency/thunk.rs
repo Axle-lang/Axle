@@ -48,7 +48,7 @@ use inkwell::AddressSpace;
 pub(super) fn build_thunk<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: SpawnKind<'ctx>,
-    fut_ty: HirType,
+    result_ty: HirType,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
     args_struct_size: IntValue<'ctx>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
@@ -92,7 +92,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         } => Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into()),
     };
 
-    let widened = widen_value_to_i64(cg, result, &fut_ty)?;
+    let widened = widen_value_to_i64(cg, result, &result_ty)?;
 
     // Free the args struct before returning so spawn-with-args
     // doesn't leak. Zero-arg case was passed null — match that with
@@ -197,19 +197,19 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// [`super::await_op::narrow_i64_to_hir_type`] does the inverse —
 /// inttoptr, load, free — so the user-visible memory model is "the
 /// box exists exactly long enough for the await to copy out".
+/// Convert whatever the thunk produced into an `i64` suitable for the
+/// runtime's uniform thread-handle ABI. `result_ty` is the unwrapped
+/// inner type `T` (already peeled from `Task<T>`/`Future<T>` at the
+/// call site in `spawn_expr`). `value == None` represents a
+/// `void`-returning target.
 pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<BasicValueEnum<'ctx>>,
-    fut_ty: &HirType,
+    result_ty: &HirType,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
 
-    let t = match fut_ty {
-        HirType::Task(t) | HirType::Future(t) => t.as_ref(),
-        other => other,
-    };
-
-    match (value, t) {
+    match (value, result_ty) {
         (None, _) | (_, HirType::Unit) => Ok(i64_ty.const_zero()),
         (Some(BasicValueEnum::IntValue(v)), HirType::Bool) => {
             let bit_width = v.get_type().get_bit_width();
@@ -263,23 +263,16 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         // the heap, return the pointer widened to i64. The await
         // side unboxes + frees.
         (Some(v), HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }) => {
-            box_composite_result(cg, v, t)
+            box_composite_result(cg, v, result_ty)
         }
-        // Explicitly enumerate the remaining `HirType` shapes so a
-        // future variant fails to compile here rather than silently
-        // matching this generic Unsupported arm.
-        // Each case routes to the same `spawn_return_type_unsupported`
-        // diagnostic the user sees, but the internal
-        // `spawn_widen_value_unmatched` template is reachable via
-        // `internal_err` if a (value-kind, fut-ty) drift between
-        // sema and the thunk lowering ever surfaces here.
-        (Some(v), other) => {
-            let _ = (v, other);
-            Err(internal_err(msg::spawn_widen_value_unmatched(
-                std::any::type_name_of_val(&value),
-                fut_ty,
-            )))
-        }
+        // Explicitly enumerate remaining `HirType` shapes so a new
+        // variant fails to compile here rather than silently matching
+        // this arm. An (value-kind, type) mismatch here is a sema ↔
+        // thunk drift.
+        (Some(_v), _other) => Err(internal_err(msg::spawn_widen_value_unmatched(
+            std::any::type_name_of_val(&value),
+            result_ty,
+        ))),
     }
 }
 

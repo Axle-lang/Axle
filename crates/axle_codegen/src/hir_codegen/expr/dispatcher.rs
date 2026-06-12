@@ -121,7 +121,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirExprKind::Spawn(inner) => concurrency::spawn_expr(cg, inner),
         HirExprKind::AsyncBlock(b) => stubs::async_block(cg, b),
-        HirExprKind::Await(a) => concurrency::await_expr(cg, &a.future, &expr.ty),
+        HirExprKind::Await(a) => concurrency::await_expr(cg, &a.future, a.runtime, &expr.ty),
         HirExprKind::TaskIsAlive(task) => concurrency::task_is_alive(cg, task),
         HirExprKind::FutureIsDone(fut) => concurrency::future_is_done(cg, fut),
         HirExprKind::AwaitTimeout(at) => {

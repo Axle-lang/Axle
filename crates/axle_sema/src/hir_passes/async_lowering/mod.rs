@@ -188,6 +188,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
+                runtime: axle_hir::AwaitRuntime::Coro,
             }),
         );
         let decl = HirStmt::new(
@@ -366,6 +367,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
+                runtime: axle_hir::AwaitRuntime::Coro,
             }),
         );
         let assign_await = HirStmt::new(

@@ -12,26 +12,37 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue};
 use inkwell::AddressSpace;
 
+/// Extract an `IntValue` from a `BasicValueEnum`, returning
+/// `internal_err` if the value is not integer-typed. Concurrency
+/// handles are i64 by ABI contract; a non-integer here means sema
+/// and codegen drifted.
+fn require_int_handle(v: BasicValueEnum<'_>) -> Result<IntValue<'_>, CodegenError> {
+    match v {
+        BasicValueEnum::IntValue(iv) => Ok(iv),
+        _ => Err(internal_err(msg::AWAIT_HANDLE_NOT_INT)),
+    }
+}
+
 pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
+    runtime: AwaitRuntime,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = cg.lower_expr(fut)?;
-    let handle_i64 = handle.into_int_value();
+    let handle_i64 = require_int_handle(handle)?;
 
-    // The execution stack is read off the sema-stamped handle type:
-    // a `Task<T>` joins its OS thread, a `Future<T>` pumps its
-    // coroutine on this thread.
-    let (sym, label) = if matches!(fut.ty, HirType::Future(_)) {
-        (symbol::CORO_AWAIT, labels::LL_CORO_AWAIT_CALL)
-    } else {
-        (symbol::THREAD_AWAIT, labels::LL_AWAIT_CALL)
+    // The execution stack is read off the sema-stamped `runtime` field
+    // (stamped by sema at HIR construction; codegen never re-inspects the
+    // future type — CONV-001).
+    let (sym, label) = match runtime {
+        AwaitRuntime::Coro => (symbol::CORO_AWAIT, labels::LL_CORO_AWAIT_CALL),
+        AwaitRuntime::Thread => (symbol::THREAD_AWAIT, labels::LL_AWAIT_CALL),
     };
     let i64_ty = cg.context.i64_type();
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
@@ -60,7 +71,7 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     task: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let handle = cg.lower_expr(task)?.into_int_value();
+    let handle = require_int_handle(cg.lower_expr(task)?)?;
     let bool_ty = cg.context.bool_type();
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
@@ -78,7 +89,7 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let handle = cg.lower_expr(fut)?.into_int_value();
+    let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let bool_ty = cg.context.bool_type();
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
@@ -102,8 +113,8 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     millis: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let handle = cg.lower_expr(fut)?.into_int_value();
-    let ms_raw = cg.lower_expr(millis)?.into_int_value();
+    let handle = require_int_handle(cg.lower_expr(fut)?)?;
+    let ms_raw = require_int_handle(cg.lower_expr(millis)?)?;
     let i64_ty = cg.context.i64_type();
     let bool_ty = cg.context.bool_type();
     let ms = if ms_raw.get_type().get_bit_width() == 64 {

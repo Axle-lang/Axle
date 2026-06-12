@@ -299,10 +299,24 @@ pub struct HirAwaitTimeout {
     pub millis: Box<HirExpr>,
 }
 
+/// Which runtime entry the `await` / `join` should call. Stamped by
+/// sema at HIR construction; codegen reads the field instead of
+/// re-inspecting the future's type (CONV-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AwaitRuntime {
+    /// `Future<T>` — drive the coroutine via `axle_coro_await`.
+    #[default]
+    Coro,
+    /// `Task<T>` — join the OS thread via `axle_thread_await`.
+    Thread,
+}
+
 /// `await future` payload — also minted by `task.join()`.
 #[derive(Debug, Clone)]
 pub struct HirAwait {
     pub future: Box<HirExpr>,
+    /// Which runtime entry to call. Stamped by sema; read by codegen.
+    pub runtime: AwaitRuntime,
 }
 
 /// One arm of a `match` expression. The `pattern` field uses

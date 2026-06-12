@@ -11,7 +11,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirAwait, HirAwaitTimeout, HirExpr, HirExprKind, HirType};
+use axle_hir::{AwaitRuntime, HirAwait, HirAwaitTimeout, HirExpr, HirExprKind, HirType};
 
 /// Lower `receiver.method(args)` for a `Task<T>` / `Future<T>`
 /// receiver.
@@ -45,6 +45,7 @@ pub(super) fn concurrency_method_call(
                 result_ty,
                 HirExprKind::Await(HirAwait {
                     future: Box::new(receiver),
+                    runtime: AwaitRuntime::Thread,
                 }),
             )
         }

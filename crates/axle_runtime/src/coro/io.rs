@@ -8,8 +8,8 @@
 //! [`register_io`] and [`register_io_eager`] are the entry points for the
 //! stdlib to hand a ready-to-schedule IO operation to the task table.
 
-use crate::thread::{next_handle, tasks};
 use crate::task_table::TaskEntry;
+use crate::thread::{next_handle, tasks};
 
 /// Platform-neutral raw socket handle: a Unix fd or a Windows `SOCKET`.
 /// The reactor is the only consumer — IO futures obtain theirs through the

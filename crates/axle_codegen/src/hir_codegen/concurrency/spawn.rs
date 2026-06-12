@@ -57,6 +57,14 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let (kind, fut_ty, args_plan) = resolve_target(cg, inner)?;
 
+    // Peel Task<T> / Future<T> → T once here so widen_value_to_i64
+    // receives the unwrapped result type directly (CONV-001: codegen
+    // reads a stored type, does not re-derive semantic decisions).
+    let result_ty = match fut_ty {
+        HirType::Task(t) | HirType::Future(t) => *t,
+        t => t,
+    };
+
     // Evaluate arguments at the spawn site (not inside the thunk) so
     // they observe the caller's stack frame and local values.
     let evaluated_args = lower_spawn_args(cg, args_plan.arg_exprs)?;
@@ -64,7 +72,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // Pack into a heap struct (or use null when no args).
     let (args_ptr, args_struct_size) = pack_args(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;
 
-    let thunk = thunk::build_thunk(cg, kind, fut_ty, &args_plan, args_struct_size)?;
+    let thunk = thunk::build_thunk(cg, kind, result_ty, &args_plan, args_struct_size)?;
 
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());

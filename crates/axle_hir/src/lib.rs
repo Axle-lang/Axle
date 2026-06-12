@@ -50,12 +50,13 @@ pub mod visitor;
 
 // === Re-exports: new HIR ===
 pub use expr::{
-    CallEffect, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
-    HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary,
-    HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr,
-    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue, HirLogicBinary, HirMallocArray, HirMatch,
-    HirMatchArm, HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr,
-    IncDecOp, LoadAbiAttrs, TailPosition, VectorElem, VectorOp, VectorShape,
+    AwaitRuntime, CallEffect, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary,
+    HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget,
+    HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr,
+    HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue,
+    HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce, HirRangeBinary,
+    HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, TailPosition, VectorElem,
+    VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,

@@ -6,7 +6,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirAwait, HirExpr, HirExprKind, HirType};
+use axle_hir::{AwaitRuntime, HirAwait, HirExpr, HirExprKind, HirType};
 
 /// `await future` — block until the future resolves.
 pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span) -> HirExpr {
@@ -28,6 +28,7 @@ pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span)
         ty,
         HirExprKind::Await(HirAwait {
             future: Box::new(fut),
+            runtime: AwaitRuntime::Coro,
         }),
     )
 }

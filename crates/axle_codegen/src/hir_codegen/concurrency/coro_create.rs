@@ -47,12 +47,12 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     // until the body assigns them — `frame_pool` recycles frames, so a
     // stale pointer here would be double-freed (and a cancel before the
     // assignment would free garbage). Field indices come from sema.
-    let resume_fn = cg
+    let hir_fn = cg
         .hir
         .functions
         .get(cc.resume.0 as usize)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
-    let owned_str_fields = resume_fn.async_owned_string_fields.clone();
+    let owned_str_fields = hir_fn.async_owned_string_fields.clone();
     let null_ptr = ptr_ty.const_null();
     for &idx in &owned_str_fields {
         let gep = cg.mcg.builder.build_struct_gep(

@@ -263,7 +263,9 @@ mod tests {
 
     #[test]
     fn test_wrong_verb_both_directions_preserve_the_entry() {
-        extern "C" fn worker(_: *mut u8) -> i64 { 5 }
+        extern "C" fn worker(_: *mut u8) -> i64 {
+            5
+        }
         unsafe {
             let t = crate::thread::axle_thread_spawn(worker, std::ptr::null_mut());
             assert_eq!(axle_coro_await(t), 0);
@@ -295,11 +297,18 @@ mod tests {
         struct TwoStep(u32);
         impl IoPollable for TwoStep {
             fn interest(&self) -> PollInterest {
-                PollInterest { socket: 0, write: false }
+                PollInterest {
+                    socket: 0,
+                    write: false,
+                }
             }
             fn try_complete(&mut self) -> Option<i64> {
                 self.0 += 1;
-                if self.0 >= 2 { Some(99) } else { None }
+                if self.0 >= 2 {
+                    Some(99)
+                } else {
+                    None
+                }
             }
         }
         unsafe {

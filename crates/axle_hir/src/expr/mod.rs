@@ -39,11 +39,11 @@ mod vector_op;
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use payloads::{
-    CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait,
-    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr,
-    HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
-    HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce, HirRangeBinary,
-    HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
+    AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
+    HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
+    HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr,
+    HirIndexExpr, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
+    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};

@@ -23,8 +23,8 @@
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
 use axle_hir::{
-    CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirIfStmt,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt,
+    AwaitRuntime, CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
+    HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt,
     LoopUnrollDirective, NodeIdAllocator, UnaryOp,
 };
 
@@ -213,9 +213,10 @@ impl Segmenter<'_> {
         let pend_read = self
             .rewriter()
             .field_read(pend_idx, handle_ty.clone(), span);
-        let result_ty = match &handle_ty {
-            HirType::Task(t) | HirType::Future(t) => (**t).clone(),
-            _ => HirType::Unit,
+        let (result_ty, runtime) = match &handle_ty {
+            HirType::Future(t) => ((**t).clone(), AwaitRuntime::Coro),
+            HirType::Task(t) => ((**t).clone(), AwaitRuntime::Thread),
+            _ => (HirType::Unit, AwaitRuntime::Coro),
         };
         let awaited = HirExpr::new(
             self.ids.fresh(),
@@ -223,6 +224,7 @@ impl Segmenter<'_> {
             result_ty,
             HirExprKind::Await(HirAwait {
                 future: Box::new(pend_read),
+                runtime,
             }),
         );
         let reentry = match slot_assign {
