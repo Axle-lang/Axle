@@ -31,7 +31,8 @@ pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use axle_common::abi::fn_name;
+use crate::labels;
+use axle_common::abi::{fn_name, symbol};
 use axle_hir::{BuiltinId, HirExpr};
 use inkwell::values::BasicValueEnum;
 
@@ -67,6 +68,9 @@ enum Builtin {
     /// bare name; reached from stdlib hash sources only.
     StringByteAt,
     StringByteLen,
+    /// `asyncSleep(ms) : Future<void>` — `axle_timer_create(ms)`,
+    /// the event loop's base awaitable.
+    AsyncSleep,
 }
 
 fn classify(id: BuiltinId) -> Option<Builtin> {
@@ -95,6 +99,8 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
         Some(Builtin::StringByteAt)
     } else if name == fn_name::STRING_BYTE_LEN {
         Some(Builtin::StringByteLen)
+    } else if name == fn_name::ASYNC_SLEEP {
+        Some(Builtin::AsyncSleep)
     } else {
         None
     }
@@ -121,7 +127,40 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         Builtin::PopcntI64 => bits::lower_popcnt_i64(cg, args),
         Builtin::StringByteAt => strings::lower_string_byte_at(cg, args),
         Builtin::StringByteLen => strings::lower_string_byte_len(cg, args),
+        Builtin::AsyncSleep => lower_async_sleep(cg, args),
     }
+}
+
+/// `asyncSleep(ms)` — sign-extend the millisecond count to i64 and
+/// register a timer future with the event loop. The returned i64 is
+/// the `Future<void>` handle.
+fn lower_async_sleep<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let [ms] = args else {
+        return Err(internal_err(msg::builtin_wrong_arity(
+            fn_name::ASYNC_SLEEP,
+            1,
+            args.len(),
+        )));
+    };
+    let raw = cg.lower_expr(ms)?.into_int_value();
+    let i64_ty = cg.context.i64_type();
+    let ms_i64 = if raw.get_type().get_bit_width() == 64 {
+        raw
+    } else {
+        cg.mcg
+            .builder
+            .build_int_s_extend(raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
+    };
+    let fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
+    let timer_fn = cg.declare_runtime_fn(symbol::TIMER_CREATE, fn_ty);
+    let site = cg
+        .mcg
+        .builder
+        .build_call(timer_fn, &[ms_i64.into()], labels::LL_TIMER_CREATE)?;
+    cg.call_basic_value(site, "axle_timer_create must return an i64")
 }
 
 /// `abs(x)` → `@llvm.abs.iN` with `is_int_min_poison = false`. The

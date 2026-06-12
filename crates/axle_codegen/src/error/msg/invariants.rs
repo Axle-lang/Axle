@@ -82,6 +82,13 @@ pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
 
 pub const HIR_ERROR_REACHED_CODEGEN: &str =
     "HirExprKind::Error reached codegen — sema should have stopped compilation";
+
+/// `CoroCreate` requires the coroutine lowering (frame alloc +
+/// `axle_coro_create`); reaching the dispatcher before it is wired
+/// means the async transform minted the node without its codegen
+/// counterpart.
+pub const CORO_CREATE_NOT_LOWERED: &str =
+    "internal: CoroCreate reached codegen before the coroutine lowering is wired";
 pub const HIR_STMT_ERROR_REACHED_CODEGEN: &str =
     "HirStmtKind::Error reached codegen — sema should have stopped compilation";
 pub const HIR_TYPE_ERROR_REACHED_CODEGEN: &str =

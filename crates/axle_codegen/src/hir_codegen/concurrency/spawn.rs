@@ -7,9 +7,10 @@
 //! [`SpawnKind`] and [`SpawnArgsPlan`] — `resolve_target` builds them
 //! here and `build_thunk` consumes them across the boundary.
 
-use super::spawn_args_layout::SpawnArgsLayout;
-use super::thunk;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
+use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
+use crate::hir_codegen::concurrency::thunk;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
@@ -239,15 +240,7 @@ fn pack_args<'ctx, 'hir>(
     // would yield `0` for any struct whose size_of had not yet folded,
     // and the thunk would `axle_raw_free(ptr, 1)` and corrupt the
     // freelist.
-    let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty);
-    let alloc_site =
-        cg.mcg
-            .builder
-            .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?;
-    let ptr = cg
-        .call_basic_value(alloc_site, "axle_raw_alloc must return a pointer")?
-        .into_pointer_value();
+    let ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_ARGS_ALLOC)?;
 
     for (i, value) in evaluated.iter().enumerate() {
         let field_ptr = cg.mcg.builder.build_struct_gep(

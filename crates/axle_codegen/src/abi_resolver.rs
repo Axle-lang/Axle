@@ -182,10 +182,7 @@ mod tests {
         for role in [
             InternalRole::StringConcat,
             InternalRole::StringifyAndConcat,
-            InternalRole::SpawnTask,
-            InternalRole::MakeAsyncFuture,
-            InternalRole::AwaitFuture,
-            InternalRole::FutureGet,
+            InternalRole::TaskGet,
             InternalRole::ArrayIndexGet,
             InternalRole::ArrayIndexSet,
             InternalRole::RangeExclusive,

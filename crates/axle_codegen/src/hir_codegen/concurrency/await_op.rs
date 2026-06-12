@@ -1,6 +1,8 @@
-//! `await future` lowering — call `axle_await_i64` on the handle
-//! and narrow the resulting `i64` back to the expression's HIR
-//! type.
+//! Handle-consumption lowering: `await` / `.join()` call the
+//! verb's runtime entry (`axle_coro_await` for a `Future<T>`,
+//! `axle_thread_await` for a `Task<T>`) and narrow the resulting
+//! `i64` back to the expression's HIR type. Also hosts the
+//! non-consuming `task.isAlive()` peek.
 //!
 //! Named `await_op` rather than `await` because the latter is a
 //! reserved keyword in Rust 2018+ and can't be used as an
@@ -18,31 +20,167 @@ use inkwell::AddressSpace;
 pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
-    timeout: Option<&HirExpr>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if timeout.is_some() {
-        return Err(unsupported(msg::await_timeout_unsupported()));
-    }
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = handle.into_int_value();
 
+    // The execution stack is read off the sema-stamped handle type:
+    // a `Task<T>` joins its OS thread, a `Future<T>` pumps its
+    // coroutine on this thread.
+    let (sym, label) = if matches!(fut.ty, HirType::Future(_)) {
+        (symbol::CORO_AWAIT, labels::LL_CORO_AWAIT_CALL)
+    } else {
+        (symbol::THREAD_AWAIT, labels::LL_AWAIT_CALL)
+    };
     let i64_ty = cg.context.i64_type();
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(symbol::THREAD_AWAIT, await_fn_ty);
+    let await_fn = cg.declare_runtime_fn(sym, await_fn_ty);
 
     let site = cg
         .mcg
         .builder
-        .build_call(await_fn, &[handle_i64.into()], labels::LL_AWAIT_CALL)?;
+        .build_call(await_fn, &[handle_i64.into()], label)?;
     let raw_i64 = cg
-        .call_basic_value(site, "axle_await_i64 must return an i64")?
+        .call_basic_value(site, "the await runtime entry must return an i64")?
         .into_int_value();
+    // The consume can surface an exception: a coroutine / offload
+    // that finished exceptionally is re-stashed into this thread's
+    // slot by the runtime, and the verb itself raises on a
+    // consumed / wrong-kind handle. Same post-call poll a may-throw
+    // Call gets — without it the throw is silently swallowed.
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
 }
 
-/// Convert the `i64` returned by `axle_await_i64` into a value of
+/// `task.isAlive()` — non-consuming liveness peek. Lowers the task
+/// handle and calls `axle_task_is_alive(handle) -> i1`.
+pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    task: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let handle = cg.lower_expr(task)?.into_int_value();
+    let bool_ty = cg.context.bool_type();
+    let i64_ty = cg.context.i64_type();
+    let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
+    let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty);
+    let site = cg
+        .mcg
+        .builder
+        .build_call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
+    cg.call_basic_value(site, "axle_task_is_alive must return an i1")
+}
+
+/// `is_done(handle)` — the machine re-entry guard: a non-driving
+/// readiness peek on a Task / Future handle.
+pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    fut: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let handle = cg.lower_expr(fut)?.into_int_value();
+    let bool_ty = cg.context.bool_type();
+    let i64_ty = cg.context.i64_type();
+    let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
+    let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty);
+    let site =
+        cg.mcg
+            .builder
+            .build_call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
+    cg.call_basic_value(site, "axle_future_is_done must return an i1")
+}
+
+/// `future.orElseTimeout(ms, fallback)` — drive the event loop with a
+/// deadline: resolved → consume and narrow the value; deadline →
+/// cancel the future and yield the (lazily evaluated) fallback.
+pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    fut: &HirExpr,
+    millis: &HirExpr,
+    fallback: &HirExpr,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let handle = cg.lower_expr(fut)?.into_int_value();
+    let ms_raw = cg.lower_expr(millis)?.into_int_value();
+    let i64_ty = cg.context.i64_type();
+    let bool_ty = cg.context.bool_type();
+    let ms = if ms_raw.get_type().get_bit_width() == 64 {
+        ms_raw
+    } else {
+        cg.mcg
+            .builder
+            .build_int_s_extend(ms_raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
+    };
+    let wait_ty = bool_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
+    let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty);
+    let site = cg.mcg.builder.build_call(
+        wait_fn,
+        &[handle.into(), ms.into()],
+        labels::LL_FUTURE_WAIT_FOR,
+    )?;
+    let done = cg
+        .call_basic_value(site, "axle_future_wait_for must return an i1")?
+        .into_int_value();
+
+    let function = cg.current_function()?;
+    let consume_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_CONSUME);
+    let timeout_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_EXPIRED);
+    let merge_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_MERGE);
+    cg.mcg
+        .builder
+        .build_conditional_branch(done, consume_bb, timeout_bb)?;
+
+    cg.mcg.builder.position_at_end(consume_bb);
+    let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
+    let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty);
+    let v_site =
+        cg.mcg
+            .builder
+            .build_call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
+    let raw = cg
+        .call_basic_value(v_site, "the await runtime entry must return an i64")?
+        .into_int_value();
+    let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
+    let consume_end = cg
+        .mcg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
+    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+
+    cg.mcg.builder.position_at_end(timeout_bb);
+    let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
+    let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty);
+    cg.mcg
+        .builder
+        .build_call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
+    let fb = cg.lower_expr(fallback)?;
+    let timeout_end = cg
+        .mcg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
+    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+
+    cg.mcg.builder.position_at_end(merge_bb);
+    let phi = cg
+        .mcg
+        .builder
+        .build_phi(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
+    phi.add_incoming(&[(&resolved, consume_end), (&fb, timeout_end)]);
+    // The consume path can re-stash a captured exception — poll, as
+    // in `await_expr`.
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
+    Ok(phi.as_basic_value())
+}
+
+/// Convert the `i64` returned by the await runtime entry into a value of
 /// `target_ty`. Inverse of `super::thunk::widen_value_to_i64`.
 fn narrow_i64_to_hir_type<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -104,6 +242,9 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
                 labels::LL_AWAIT_TO_PTR,
             )?
             .into()),
+        // A stdlib handle class IS an i64 at the LLVM level (the
+        // registry handle) — `Future<Socket>` resolves to it raw.
+        HirType::User(id) if cg.hir.stdlib_handle_classes.contains(id) => Ok(raw.into()),
         // Composite results were boxed by the thunk via
         // `axle_raw_alloc`. Mirror that: inttoptr to a struct
         // pointer, load the value, free the box. The user-visible

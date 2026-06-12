@@ -1,0 +1,173 @@
+//! `CoroCreate` lowering — the async call site.
+//!
+//! Calling an `async fn` runs nothing: allocate the coroutine frame
+//! (`axle_spawn_args_alloc(sizeof %__AsyncFrame$f)`), stamp
+//! `__state = ASYNC_STATE_START` into word 0, move the evaluated
+//! arguments into the parameter fields (1..=N — the frame layout is
+//! sema's contract, codegen transcribes the indices), and register
+//! the resume function with `axle_coro_create`, which hands back the
+//! `Future<T>` i64 handle.
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
+use axle_common::abi::{symbol, ASYNC_STATE_START};
+use axle_hir::HirCoroCreate;
+use inkwell::values::BasicValueEnum;
+use inkwell::AddressSpace;
+
+pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    cc: &HirCoroCreate,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let frame_st = cg.resolve_struct_type(cc.frame_type)?;
+    let size = frame_st
+        .size_of()
+        .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
+
+    let i64_ty = cg.context.i64_type();
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+
+    // Frame allocation — same sized 8-aligned heap pair as the spawn
+    // args struct; `axle_coro_await` frees it.
+    let frame_ptr = alloc_raw_struct(cg, size, labels::LL_CORO_FRAME_ALLOC)?;
+
+    // Word 0: __state = START. The pend / local fields are always
+    // written before read by machine construction, so no memset.
+    let state_gep =
+        cg.mcg
+            .builder
+            .build_struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
+    cg.mcg
+        .builder
+        .build_store(state_gep, i64_ty.const_int(ASYNC_STATE_START as u64, false))?;
+
+    // Null the owned-string fields so the frame teardown's free is a no-op
+    // until the body assigns them — `frame_pool` recycles frames, so a
+    // stale pointer here would be double-freed (and a cancel before the
+    // assignment would free garbage). Field indices come from sema.
+    let resume_fn = cg
+        .hir
+        .functions
+        .get(cc.resume.0 as usize)
+        .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
+    let owned_str_fields = resume_fn.async_owned_string_fields.clone();
+    let null_ptr = ptr_ty.const_null();
+    for &idx in &owned_str_fields {
+        let gep = cg.mcg.builder.build_struct_gep(
+            frame_st,
+            frame_ptr,
+            idx,
+            &labels::ll_field_gep(idx),
+        )?;
+        cg.mcg.builder.build_store(gep, null_ptr)?;
+    }
+
+    // Move the evaluated args into the parameter fields (1..=N).
+    for (i, arg) in cc.args.iter().enumerate() {
+        let value = cg.lower_expr(arg)?;
+        let idx = (i + 1) as u32;
+        let gep = cg.mcg.builder.build_struct_gep(
+            frame_st,
+            frame_ptr,
+            idx,
+            &labels::ll_field_gep(idx),
+        )?;
+        cg.mcg.builder.build_store(gep, value)?;
+    }
+
+    // Owned-string field-offset descriptor: a static `[i64 x N]` of byte
+    // offsets the runtime walks to free those fields on every frame
+    // teardown (completion / exception / cancel) — see
+    // `axle_coro_create`. One global per frame type (deduped by name).
+    let (offsets_ptr, offsets_len) =
+        owned_string_offsets_global(cg, frame_st, cc.resume, &owned_str_fields)?;
+
+    // Register the machine:
+    // axle_coro_create(resume, frame, size, owned_str_offsets, n).
+    let resume_fn = cg
+        .mcg
+        .functions
+        .get(cc.resume.0 as usize)
+        .copied()
+        .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
+    let create_ty = i64_ty.fn_type(
+        &[
+            ptr_ty.into(),
+            ptr_ty.into(),
+            i64_ty.into(),
+            ptr_ty.into(),
+            i64_ty.into(),
+        ],
+        false,
+    );
+    let create_fn = cg.declare_runtime_fn(symbol::CORO_CREATE, create_ty);
+    let resume_ptr = resume_fn.as_global_value().as_pointer_value();
+    let call = cg.mcg.builder.build_call(
+        create_fn,
+        &[
+            resume_ptr.into(),
+            frame_ptr.into(),
+            size.into(),
+            offsets_ptr.into(),
+            offsets_len.into(),
+        ],
+        labels::LL_CORO_CREATE_CALL,
+    )?;
+    cg.call_basic_value(call, "axle_coro_create must return an i64")
+}
+
+/// Materialise (or reuse) the static `[i64 x N]` of byte offsets of the
+/// frame's owned-string fields, returning `(ptr-to-array, N)`. Empty list →
+/// `(null, 0)`. One global per frame type, keyed by the resume function id.
+fn owned_string_offsets_global<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    frame_st: inkwell::types::StructType<'ctx>,
+    resume: axle_hir::FunctionId,
+    field_indices: &[u32],
+) -> Result<
+    (
+        inkwell::values::PointerValue<'ctx>,
+        inkwell::values::IntValue<'ctx>,
+    ),
+    CodegenError,
+> {
+    let i64_ty = cg.context.i64_type();
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    if field_indices.is_empty() {
+        return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
+    }
+    let name = labels::ll_frame_owned_str_offsets(resume.0);
+    let global = match cg.mcg.module.get_global(&name) {
+        Some(g) => g,
+        None => {
+            let data_layout = cg.mcg.module.get_data_layout();
+            let td = inkwell::targets::TargetData::create(
+                data_layout.as_str().to_string_lossy().as_ref(),
+            );
+            let offsets: Vec<inkwell::values::IntValue<'ctx>> = field_indices
+                .iter()
+                .map(|&idx| {
+                    // A `None` offset means `idx` is out of range for the frame
+                    // — offset 0 (the `__state` word) would be catastrophic, so
+                    // fail loudly instead of substituting it.
+                    let off = td
+                        .offset_of_element(&frame_st, idx)
+                        .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
+                    Ok(i64_ty.const_int(off, false))
+                })
+                .collect::<Result<Vec<_>, CodegenError>>()?;
+            let init = i64_ty.const_array(&offsets);
+            let g = cg.mcg.module.add_global(init.get_type(), None, &name);
+            g.set_initializer(&init);
+            g.set_constant(true);
+            g.set_linkage(inkwell::module::Linkage::Internal);
+            g
+        }
+    };
+    Ok((
+        global.as_pointer_value(),
+        i64_ty.const_int(field_indices.len() as u64, false),
+    ))
+}

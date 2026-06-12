@@ -27,9 +27,10 @@
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
-use super::spawn::{SpawnArgsPlan, SpawnKind};
-use super::spawn_args_layout::SpawnArgsLayout;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
+use crate::hir_codegen::concurrency::spawn::{SpawnArgsPlan, SpawnKind};
+use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -196,7 +197,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// [`super::await_op::narrow_i64_to_hir_type`] does the inverse —
 /// inttoptr, load, free — so the user-visible memory model is "the
 /// box exists exactly long enough for the await to copy out".
-fn widen_value_to_i64<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<BasicValueEnum<'ctx>>,
     fut_ty: &HirType,
@@ -204,7 +205,7 @@ fn widen_value_to_i64<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
 
     let t = match fut_ty {
-        HirType::Future(t) | HirType::AsyncFuture(t) => t.as_ref(),
+        HirType::Task(t) | HirType::Future(t) => t.as_ref(),
         other => other,
     };
 
@@ -251,6 +252,13 @@ fn widen_value_to_i64<'ctx, 'hir>(
             .mcg
             .builder
             .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
+        // A stdlib handle class value is already the i64 registry
+        // handle.
+        (Some(BasicValueEnum::IntValue(v)), HirType::User(id))
+            if cg.hir.stdlib_handle_classes.contains(id) =>
+        {
+            Ok(v)
+        }
         // Composite returns (Tuple / User-struct / Array) — box on
         // the heap, return the pointer widened to i64. The await
         // side unboxes + frees.
@@ -286,21 +294,11 @@ fn box_composite_result<'ctx, 'hir>(
     target_ty: &HirType,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
     let size_const = llvm_ty
         .size_of()
         .ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
-    let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty);
-    let alloc_site = cg.mcg.builder.build_call(
-        alloc_fn,
-        &[size_const.into()],
-        labels::LL_SPAWN_RET_BOX_ALLOC,
-    )?;
-    let box_ptr = cg
-        .call_basic_value(alloc_site, "axle_raw_alloc must return a pointer")?
-        .into_pointer_value();
+    let box_ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_RET_BOX_ALLOC)?;
     cg.mcg.builder.build_store(box_ptr, value)?;
     Ok(cg
         .mcg

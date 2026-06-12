@@ -32,10 +32,11 @@
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
-use super::functions;
-use super::optimization::lifetime;
-use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::concurrency::widen_value_to_i64;
+use crate::hir_codegen::functions;
+use crate::hir_codegen::optimization::lifetime;
+use crate::hir_codegen::ProgramCodegen;
 use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
 
@@ -114,14 +115,26 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // coercion. The only zero-substitution left is `return;`
         // against a non-Unit effective slot — `void main` promoted
         // to `i32 main` falls off here.
-        match reason {
-            ExitReason::Return { value: Some(v) } => {
+        // Both valued shapes terminate identically; the split exists
+        // so call sites read which source form produced the exit.
+        let value = match reason {
+            ExitReason::Return { value } => value,
+            ExitReason::TailExpr { value } => Some(value),
+        };
+        match value {
+            Some(v) => {
+                // A coroutine resume function returns through the
+                // uniform i64 machine ABI: widen the logical `T`
+                // value with the same conventions the spawn thunk
+                // uses (the pump narrows on the await side). Sema
+                // stamped the machine on `async_frame`.
+                let v = match self.async_resume_logical_ty() {
+                    Some(ty) => widen_value_to_i64(self, Some(v), &ty)?.into(),
+                    None => v,
+                };
                 self.mcg.builder.build_return(Some(&v))?;
             }
-            ExitReason::TailExpr { value } => {
-                self.mcg.builder.build_return(Some(&value))?;
-            }
-            ExitReason::Return { value: None } => match self.zero_for_promoted_return()? {
+            None => match self.zero_for_promoted_return()? {
                 Some(zero) => {
                     self.mcg.builder.build_return(Some(&zero))?;
                 }
@@ -131,6 +144,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             },
         }
         Ok(())
+    }
+
+    /// `Some(return_type)` when the current function is an async
+    /// resume machine (`async_frame` stamped by sema) — its valued
+    /// returns widen to the i64 machine ABI.
+    fn async_resume_logical_ty(&self) -> Option<HirType> {
+        let fid = self.state.bindings.current_fn_id?;
+        let f = self.hir.functions.get(fid.0 as usize)?;
+        f.async_frame.map(|_| f.return_type.clone())
     }
 
     /// The canonical zero of the current function's effective return
