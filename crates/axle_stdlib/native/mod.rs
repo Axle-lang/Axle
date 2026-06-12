@@ -7,13 +7,11 @@
 //!
 //! ## Group layout
 //!
-//! The `io` group (`io`, `path`) is pure Axle over libc stdio and the
-//! `axle_rt_*` runtime fs shims — no Rust FFI surface here.
-//!
+//! - `io`          — `readFileAsync`, `writeFileAsync` (async file I/O)
 //! - `core`        — `util` / `checks` / `bits` / `ascii`
 //! - `text`        — `text`, `encoding`, `escape`, `csv`, `json`,
 //!   `url`, `uuid`, `hashing`, `version`, `checksum`
-//! - `net`         — `net`, `dns`
+//! - `net`         — `net`, `dns`, async HTTP
 //! - `system`      — `system`, `process`, `env`, `cli`, `sysinfo`, `log`
 //! - `time`        — `time`, `datetime`
 //! - `numeric`     — `math`, `random`
@@ -32,9 +30,9 @@
 pub mod errors;
 pub mod handles;
 
-pub mod async_offload;
 pub mod concurrent;
 pub mod core;
+pub mod io;
 pub mod net;
 pub mod numeric;
 pub mod system;

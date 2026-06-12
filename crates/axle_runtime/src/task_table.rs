@@ -24,11 +24,43 @@
 //! call sites are unchanged; only the mutating + draining operations are
 //! methods, which is the one place the indices are kept in step.
 
-use crate::thread::TaskEntry;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::ops::Deref;
+use std::thread::JoinHandle;
 use std::time::Instant;
+
+/// One registered task — the entry kind decides which consumption verb is
+/// legal: a thread handle is `join`ed ([`crate::thread::axle_thread_await`]),
+/// a coroutine handle is `await`ed ([`crate::coro::axle_coro_await`]). Both
+/// worlds share the same handle space so an `i64` handle is globally
+/// unambiguous.
+pub(crate) enum TaskEntry {
+    /// OS thread launched by [`crate::thread::axle_thread_spawn`].
+    Thread(JoinHandle<i64>),
+    /// Live coroutine registered by [`crate::coro::axle_coro_create`],
+    /// advanced by the event loop.
+    Coro(crate::coro::CoroTask),
+    /// Finished coroutine awaiting consumption: result (or captured exception)
+    /// parked until its awaiter takes it.
+    Done {
+        result: i64,
+        exception: Option<crate::coro::StashedException>,
+    },
+    /// Timer future from [`crate::coro::axle_timer_create`] — resolves once
+    /// the deadline passes; the event loop parks until the nearest one when
+    /// idle.
+    Timer { deadline: Instant },
+    /// Readiness-driven IO future (non-blocking socket op). The event loop
+    /// attempts it every round and `poll(2)`s its fd while parked. Built by
+    /// the stdlib's async natives through [`crate::coro::register_io`].
+    Io(Box<dyn crate::coro::IoPollable>),
+    /// Blocking work offloaded to a dedicated thread (file reads, DNS, HTTP —
+    /// the libuv-style pool side). Unlike a user [`TaskEntry::Thread`], it is
+    /// consumed with `await`, and an error outcome is raised on the consuming
+    /// thread.
+    Offload(JoinHandle<crate::coro::OffloadOutcome>),
+}
 
 /// FxHash-style hasher for the `i64` future handles. The handles are a
 /// dense monotonic counter, so the default SipHash is pure overhead on a

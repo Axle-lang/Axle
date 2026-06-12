@@ -1,0 +1,334 @@
+//! Coroutine (async state-machine) runtime — the event loop.
+//!
+//! ## Surface
+//!
+//! ```text
+//!   axle_coro_create(resume, frame, size, str_offs, n) -> i64  register a machine
+//!   axle_coro_await(handle)                -> i64   drive the loop until done
+//!   axle_future_is_done(handle)            -> bool  non-driving readiness peek
+//!   axle_future_wait_for(handle, ms)       -> bool  drive with a deadline
+//!   axle_future_cancel(handle)             -> void  drop an unfinished future
+//!   axle_timer_create(ms)                  -> i64   a Future<void> timer
+//! ```
+//!
+//! ## The scheduler
+//!
+//! `axle_coro_await` is a cooperative **event loop** on the awaiting thread:
+//! every registered coroutine is resumed round-robin, each running to its next
+//! suspension point (the codegen re-entry guard yields a machine whose
+//! dependency is still pending), so N machines interleave on ONE thread. A
+//! finished machine becomes a `Done` entry; when a full round makes no
+//! progress the loop parks to the nearest timer deadline.
+//!
+//! Frame ownership transfers to the task table at `create`; freed exactly once
+//! (completion, exception, or cancel). On every such path the frame's owned
+//! `AxleString` fields are freed first via the codegen offset descriptor passed
+//! to `axle_coro_create`, so an owned string built in an `async fn` is never
+//! leaked.
+//!
+//! ## Sub-modules
+//!
+//! | Module | Contents |
+//! |---|---|
+//! | [`types`] | `CoroTask`, `StashedException`, `RESUMING`/`PARK_DEP`, `THREAD_POLL_TICK` |
+//! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
+//! | [`offload`] | `OffloadOutcome`, `register_offload` |
+//! | [`consume`] | `axle_coro_await`, `axle_future_wait_for`, `axle_future_cancel` |
+
+pub(crate) mod consume;
+pub(crate) mod io;
+pub(crate) mod offload;
+pub(crate) mod types;
+
+// ── Public re-exports (stdlib + tests reach these on the `coro::` path) ──
+
+pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocketHandle};
+pub use offload::{register_offload, OffloadOutcome};
+pub use types::{CoroTask, StashedException, PARK_DEP, RESUMING, THREAD_POLL_TICK};
+
+/// Re-export from the scheduler so the stdlib reaches it on `coro::register_ready`.
+pub use crate::coro_scheduler::register_ready;
+
+// ── Consumption verbs (extern "C" — linked by codegen) ──
+pub use consume::{axle_coro_await, axle_future_cancel, axle_future_wait_for};
+
+use crate::task_table::TaskEntry;
+use crate::thread::{next_handle, tasks};
+use axle_common::lang::exception_name as exception_class_name;
+use std::time::{Duration, Instant};
+
+/// Register a coroutine and return its `Future<T>` handle. Lazy: nothing runs
+/// until some `await` enters the event loop — once it does, every registered
+/// machine advances.
+///
+/// # Safety
+///
+/// `resume` must be a valid state-machine function for the lifetime of the
+/// handle; `frame` must point at a [`crate::thread::axle_spawn_args_alloc`]
+/// allocation of `frame_size` bytes whose word 0 is the state field.
+/// Ownership of the frame transfers to the runtime.
+#[no_mangle]
+pub unsafe extern "C" fn axle_coro_create(
+    resume: extern "C" fn(*mut u8) -> i64,
+    frame: *mut u8,
+    frame_size: i64,
+    owned_str_offsets: *const i64,
+    owned_str_count: i64,
+) -> i64 {
+    let id = next_handle();
+    tasks().lock().insert_coro(
+        id,
+        CoroTask {
+            resume,
+            frame,
+            frame_size,
+            owned_str_offsets,
+            owned_str_count,
+            running: false,
+            blocked_on: None,
+        },
+    );
+    id
+}
+
+/// Register a timer future (`Future<void>` resolving after `ms` milliseconds).
+/// The event loop parks until the nearest deadline when nothing else is
+/// runnable.
+///
+/// # Safety
+///
+/// No preconditions; `ms <= 0` resolves immediately.
+#[no_mangle]
+pub unsafe extern "C" fn axle_timer_create(ms: i64) -> i64 {
+    let id = next_handle();
+    let delay = Duration::from_millis(ms.max(0) as u64);
+    tasks().lock().insert_timer(id, Instant::now() + delay);
+    id
+}
+
+/// Non-driving readiness peek — the re-entry guard codegen plants at every
+/// machine suspension point. `true` when consuming the handle would not
+/// block: a completed coroutine, an expired timer, or a finished OS thread.
+/// A live coroutine answers `false`; the scheduler (not this peek) advances
+/// it.
+///
+/// # Safety
+///
+/// `handle` is read-only here; any `i64` is acceptable input.
+#[no_mangle]
+pub unsafe extern "C" fn axle_future_is_done(handle: i64) -> bool {
+    let done = match tasks().lock().get(&handle) {
+        Some(TaskEntry::Done { .. }) => true,
+        Some(TaskEntry::Timer { deadline }) => Instant::now() >= *deadline,
+        Some(TaskEntry::Thread(jh)) => jh.is_finished(),
+        Some(TaskEntry::Offload(jh)) => jh.is_finished(),
+        // Io advances in the loop's rounds, Coro in its resumes — a peek
+        // never drives either.
+        Some(TaskEntry::Io(_)) | Some(TaskEntry::Coro(_)) | None => false,
+    };
+    // A `false` check at a re-entry guard *during a resume* means the machine
+    // is about to yield blocked on `handle`. Record it so the scheduler parks
+    // the machine on `handle` rather than re-resuming it each round.
+    // Harmless outside a resume (`RESUMING` is 0 for wait_for / sync-await).
+    if !done && RESUMING.with(|r| r.get()) != 0 {
+        PARK_DEP.with(|d| d.set(handle));
+    }
+    done
+}
+
+// ── Raise helper (used by consume.rs + offload error paths) ──
+fn _raise_illegal_state(msg: &str) {
+    crate::marshal::raise(exception_class_name::ILLEGAL_STATE, msg);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::thread::axle_spawn_args_alloc;
+    use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
+
+    extern "C" fn guarded_resume(frame: *mut u8) -> i64 {
+        unsafe {
+            let state = frame as *mut i64;
+            let dep = (frame as *mut i64).add(2);
+            match *state {
+                0 => {
+                    *state = 1;
+                    0
+                }
+                _ => {
+                    if !axle_future_is_done(*dep) {
+                        return 0;
+                    }
+                    let v = axle_coro_await(*dep);
+                    *state = ASYNC_STATE_DONE;
+                    41 + v
+                }
+            }
+        }
+    }
+
+    extern "C" fn one_state_resume(frame: *mut u8) -> i64 {
+        unsafe {
+            *(frame as *mut i64) = ASYNC_STATE_DONE;
+        }
+        1
+    }
+
+    fn fresh_frame(words: i64) -> *mut u8 {
+        unsafe {
+            let f = axle_spawn_args_alloc(words * 8);
+            *(f as *mut i64) = ASYNC_STATE_START;
+            f
+        }
+    }
+
+    #[test]
+    fn test_scheduler_interleaves_coroutine_dependency() {
+        unsafe {
+            let dep = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0);
+            let frame = fresh_frame(3);
+            *(frame as *mut i64).add(2) = dep;
+            let outer = axle_coro_create(guarded_resume, frame, 24, std::ptr::null(), 0);
+            assert_eq!(axle_coro_await(outer), 42);
+        }
+    }
+
+    #[test]
+    fn test_timer_resolves_and_loop_parks_until_deadline() {
+        use std::time::Duration;
+        unsafe {
+            let t = axle_timer_create(15);
+            let started = std::time::Instant::now();
+            assert_eq!(axle_coro_await(t), 0);
+            let elapsed = started.elapsed();
+            assert!(elapsed >= Duration::from_millis(14), "{:?}", elapsed);
+            assert!(elapsed < Duration::from_millis(500), "{:?}", elapsed);
+        }
+    }
+
+    #[test]
+    fn test_many_timers_share_one_thread_concurrently() {
+        use std::time::Duration;
+        unsafe {
+            let started = std::time::Instant::now();
+            let handles: Vec<i64> = (0..1000).map(|_| axle_timer_create(20)).collect();
+            for h in handles {
+                assert_eq!(axle_coro_await(h), 0);
+            }
+            assert!(started.elapsed() < Duration::from_secs(2));
+        }
+    }
+
+    #[test]
+    fn test_wait_for_deadline_then_cancel() {
+        unsafe {
+            let t = axle_timer_create(10_000);
+            assert!(!axle_future_wait_for(t, 10));
+            axle_future_cancel(t);
+            assert_eq!(axle_coro_await(t), 0);
+            assert!(crate::exception::axle_has_exception());
+            crate::exception::axle_take_exception();
+        }
+    }
+
+    #[test]
+    fn test_wait_for_resolves_within_deadline() {
+        unsafe {
+            let t = axle_timer_create(5);
+            assert!(axle_future_wait_for(t, 1000));
+            assert_eq!(axle_coro_await(t), 0);
+        }
+    }
+
+    #[test]
+    fn test_completed_with_exception_restashes_on_consume() {
+        extern "C" fn throwing(frame: *mut u8) -> i64 {
+            unsafe {
+                *(frame as *mut i64) = ASYNC_STATE_DONE;
+            }
+            crate::marshal::raise(
+                axle_common::lang::exception_name::ILLEGAL_STATE,
+                "boom from machine",
+            );
+            0
+        }
+        unsafe {
+            let h = axle_coro_create(throwing, fresh_frame(1), 8, std::ptr::null(), 0);
+            assert_eq!(axle_coro_await(h), 0);
+            assert!(crate::exception::axle_has_exception());
+            crate::exception::axle_take_exception();
+        }
+    }
+
+    #[test]
+    fn test_wrong_verb_both_directions_preserve_the_entry() {
+        extern "C" fn worker(_: *mut u8) -> i64 { 5 }
+        unsafe {
+            let t = crate::thread::axle_thread_spawn(worker, std::ptr::null_mut());
+            assert_eq!(axle_coro_await(t), 0);
+            assert!(crate::exception::axle_has_exception());
+            crate::exception::axle_take_exception();
+            assert_eq!(crate::thread::axle_thread_await(t), 5);
+
+            let c = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0);
+            assert_eq!(crate::thread::axle_thread_await(c), 0);
+            assert!(crate::exception::axle_has_exception());
+            crate::exception::axle_take_exception();
+            assert_eq!(axle_coro_await(c), 1);
+        }
+    }
+
+    #[test]
+    fn test_double_await_raises_illegal_state() {
+        unsafe {
+            let c = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0);
+            assert_eq!(axle_coro_await(c), 1);
+            assert_eq!(axle_coro_await(c), 0);
+            assert!(crate::exception::axle_has_exception());
+            crate::exception::axle_take_exception();
+        }
+    }
+
+    #[test]
+    fn test_io_pollable_completes_through_the_loop() {
+        struct TwoStep(u32);
+        impl IoPollable for TwoStep {
+            fn interest(&self) -> PollInterest {
+                PollInterest { socket: 0, write: false }
+            }
+            fn try_complete(&mut self) -> Option<i64> {
+                self.0 += 1;
+                if self.0 >= 2 { Some(99) } else { None }
+            }
+        }
+        unsafe {
+            let h = register_io(Box::new(TwoStep(0)));
+            assert!(!axle_future_is_done(h));
+            assert_eq!(axle_coro_await(h), 99);
+        }
+    }
+
+    #[test]
+    fn test_offload_is_awaited_not_joined() {
+        unsafe {
+            let h = register_offload(|| OffloadOutcome::ok(123));
+            assert_eq!(axle_coro_await(h), 123);
+
+            let h2 = register_offload(|| OffloadOutcome::ok(5));
+            assert_eq!(crate::thread::axle_thread_await(h2), 0);
+            assert!(crate::exception::axle_has_exception());
+            crate::exception::axle_take_exception();
+            assert_eq!(axle_coro_await(h2), 5);
+        }
+    }
+
+    #[test]
+    fn test_is_done_never_drives_a_live_coroutine() {
+        unsafe {
+            let h = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0);
+            assert!(!axle_future_is_done(h));
+            assert_eq!(axle_coro_await(h), 1);
+        }
+    }
+}

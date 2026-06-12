@@ -35,6 +35,10 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::OnceLock;
 use std::thread::{self, JoinHandle};
 
+/// Re-export so all existing import sites (`coro.rs`, `coro_scheduler.rs`)
+/// continue to resolve `crate::thread::TaskEntry` without change.
+pub(crate) use crate::task_table::TaskEntry;
+
 /// `true` once the process has spawned at least one OS thread.
 ///
 /// Flipped (and never cleared) by [`axle_thread_spawn`] *before* the
@@ -52,40 +56,6 @@ static THREADS_SPAWNED: AtomicBool = AtomicBool::new(false);
 /// `spawn` (which stored the flag with `Release`).
 pub fn threads_spawned() -> bool {
     THREADS_SPAWNED.load(Ordering::Acquire)
-}
-
-/// One registered task — the entry kind decides which consumption
-/// verb is legal: a thread handle is `join`ed
-/// ([`axle_thread_await`]), a coroutine handle is `await`ed
-/// ([`crate::coro::axle_coro_await`]). Both worlds share the same
-/// handle space so an i64 handle is globally unambiguous.
-pub(crate) enum TaskEntry {
-    /// OS thread launched by [`axle_thread_spawn`].
-    Thread(JoinHandle<i64>),
-    /// Live coroutine registered by
-    /// [`crate::coro::axle_coro_create`], advanced by the event loop.
-    Coro(crate::coro::CoroTask),
-    /// Finished coroutine awaiting consumption: result (or captured
-    /// exception) parked until its awaiter takes it.
-    Done {
-        result: i64,
-        exception: Option<crate::coro::StashedException>,
-    },
-    /// Timer future from [`crate::coro::axle_timer_create`] — done
-    /// once the deadline passes; the event loop parks until the
-    /// nearest one when idle.
-    Timer { deadline: std::time::Instant },
-    /// Readiness-driven IO future (non-blocking socket op). The
-    /// event loop attempts it every round and `poll(2)`s its fd
-    /// while parked. Built by the stdlib's async natives through
-    /// [`crate::coro::register_io`].
-    Io(Box<dyn crate::coro::IoPollable>),
-    /// Blocking work offloaded to a dedicated thread (file reads,
-    /// DNS, HTTP — the libuv-style pool side). Unlike a user
-    /// [`TaskEntry::Thread`], it is consumed with `await`, and an
-    /// error outcome is raised on the CONSUMING thread (the offload
-    /// thread's exception slot dies with it).
-    Offload(JoinHandle<crate::coro::OffloadOutcome>),
 }
 
 /// Process-wide task registry. Populated by [`axle_thread_spawn`] /
