@@ -67,7 +67,7 @@ fn test_type_named() {
 #[test]
 fn test_type_future() {
     let inner = Box::new(AxleType::I32);
-    let ty = AxleType::Future(inner);
+    let ty = AxleType::Task(inner);
     assert!(ty.is_future());
 }
 

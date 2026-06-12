@@ -25,7 +25,7 @@ pub struct StdlibMetadata {
     /// file.
     pub prelude: PreludeSpec,
     /// Compiler-lowered intrinsics by role (e.g.
-    /// `InternalRole::SpawnTask` → `"std/concurrent::__spawn_task"`).
+    /// `InternalRole::StringConcat` → `"std/text::__string_concat"`).
     pub internal_functions: HashMap<InternalRole, QualifiedName>,
     /// Lazy O(1) class lookup index, built on first call to
     /// [`StdlibMetadata::find_class_any_module`]. The naive linear scan was
@@ -267,8 +267,8 @@ pub enum HirTypeRef {
     /// Half-open or closed range.
     Range(Box<HirTypeRef>),
     /// Async value.
+    Task(Box<HirTypeRef>),
     Future(Box<HirTypeRef>),
-    AsyncFuture(Box<HirTypeRef>),
     /// Raw pointer: opaque (`None`) or element-typed (`Some(T)`).
     /// Lowers to LLVM opaque `ptr` regardless of `T` — the inner
     /// type is an Axle-side typing constraint only. Used by stdlib
@@ -321,13 +321,9 @@ impl QualifiedName {
 /// Compiler-lowered intrinsic roles. The sema/codegen phases ask
 /// `StdlibMetadata::internal_functions[role]` to find the
 /// fully-qualified stdlib symbol backing a language construct
-/// (`spawn` → `__spawn_task`, `a + b` on strings →
-/// `__string_concat`, …).
+/// (`a + b` on strings → `__string_concat`, …).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InternalRole {
-    SpawnTask,
-    AwaitFuture,
-    MakeAsyncFuture,
     StringConcat,
     StringifyAndConcat,
     ArrayIndexGet,
@@ -344,5 +340,5 @@ pub enum InternalRole {
     SharedFree,
     RefcountInc,
     RefcountDec,
-    FutureGet,
+    TaskGet,
 }

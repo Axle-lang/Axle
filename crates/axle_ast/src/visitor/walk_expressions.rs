@@ -96,11 +96,8 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::PreDecrement(expr) => {
             walk_expression(visitor, expr);
         }
-        ExpressionKind::Await { future, timeout } => {
+        ExpressionKind::Await(future) => {
             walk_expression(visitor, future);
-            if let Some(t) = timeout {
-                walk_expression(visitor, t);
-            }
         }
         ExpressionKind::StringInterpolation(parts) => {
             for part in parts {
@@ -168,10 +165,10 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
                 walk_type(visitor, arg);
             }
         }
-        AxleType::Future(inner) => {
+        AxleType::Task(inner) => {
             walk_type(visitor, inner);
         }
-        AxleType::AsyncFuture(inner) => {
+        AxleType::Future(inner) => {
             walk_type(visitor, inner);
         }
         AxleType::Function {

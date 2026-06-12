@@ -38,22 +38,7 @@ impl StdlibMetadata {
                 fn_name::STRING_CONCAT_INTERNAL,
             ),
             (
-                InternalRole::SpawnTask,
-                mod_path::CONCURRENT,
-                fn_name::SPAWN_TASK_INTERNAL,
-            ),
-            (
-                InternalRole::MakeAsyncFuture,
-                mod_path::CONCURRENT,
-                fn_name::SPAWN_TASK_INTERNAL,
-            ),
-            (
-                InternalRole::AwaitFuture,
-                mod_path::CONCURRENT,
-                fn_name::FUTURE_GET_INTERNAL,
-            ),
-            (
-                InternalRole::FutureGet,
+                InternalRole::TaskGet,
                 mod_path::CONCURRENT,
                 fn_name::FUTURE_GET_INTERNAL,
             ),

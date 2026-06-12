@@ -76,3 +76,12 @@ pub const EXCEPTION_MESSAGE_FIELD_INDEX: u32 = 0;
 /// codegen's throw lowering (`__axle_throw`'s `class_id` operand) and the
 /// runtime exception slot's empty state.
 pub const NO_CLASS_ID: u32 = u32::MAX;
+
+/// Coroutine frame word-0 protocol: a fresh frame starts in state
+/// `ASYNC_STATE_START`; the resume function stores
+/// `ASYNC_STATE_DONE` before its final return. Suspension states are
+/// `1..=N` (one per await site). The runtime pump reads ONLY word 0,
+/// so the rest of the frame layout stays private to codegen.
+pub const ASYNC_STATE_START: i64 = 0;
+/// See [`ASYNC_STATE_START`].
+pub const ASYNC_STATE_DONE: i64 = -1;

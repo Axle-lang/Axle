@@ -18,6 +18,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     fn_name::POPCNT_I64,
     fn_name::STRING_BYTE_AT,
     fn_name::STRING_BYTE_LEN,
+    fn_name::ASYNC_SLEEP,
 ];
 
 /// Best-effort lookup of the return type for a builtin call.
@@ -43,6 +44,8 @@ pub fn return_type_for(id: BuiltinId) -> Option<crate::HirType> {
         Some(HirType::I32)
     } else if name == fn_name::STRING_BYTE_LEN {
         Some(HirType::I64)
+    } else if name == fn_name::ASYNC_SLEEP {
+        Some(HirType::Future(Box::new(HirType::Unit)))
     } else {
         None
     }

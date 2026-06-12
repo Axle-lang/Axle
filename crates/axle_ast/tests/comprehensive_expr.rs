@@ -554,14 +554,11 @@ fn test_expr_await() {
         NodeId::new(0),
     );
     let expr = Expression::new(
-        ExpressionKind::Await {
-            future: Box::new(future),
-            timeout: None,
-        },
+        ExpressionKind::Await(Box::new(future)),
         Span::new(0, 8),
         NodeId::new(0),
     );
-    assert!(matches!(expr.kind, ExpressionKind::Await { .. }));
+    assert!(matches!(expr.kind, ExpressionKind::Await(_)));
 }
 
 #[test]

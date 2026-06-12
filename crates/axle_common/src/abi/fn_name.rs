@@ -17,6 +17,10 @@ pub const PRINTF_F: &str = "axle_printf_f"; // format + float
 // reaches the dispatch only via `Console.{print,println}(...)`.
 pub const PRINT: &str = "__print";
 pub const PRINTLN: &str = "__println";
+/// `asyncSleep(ms) : Future<void>` — registers a timer future with
+/// the event loop. The base awaitable: a thousand machines sleeping
+/// on timers share one thread.
+pub const ASYNC_SLEEP: &str = "asyncSleep";
 
 /// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
 /// Synthesised by sema's `transforms::peephole::run` when it
@@ -87,8 +91,6 @@ pub const NOW: &str = "now";
 // Concurrency functions
 pub const SPAWN: &str = "spawn";
 pub const FUTURE_GET: &str = "future_get";
-/// Internal stdlib symbol for spawning a task (mangled via mod_path::CONCURRENT).
-pub const SPAWN_TASK_INTERNAL: &str = "__spawn_task";
 /// Internal stdlib symbol for awaiting a future (mangled via mod_path::CONCURRENT).
 pub const FUTURE_GET_INTERNAL: &str = "__future_get";
 

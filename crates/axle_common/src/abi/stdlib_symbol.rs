@@ -200,7 +200,7 @@ mod tests {
         for (module, sym) in [
             ("std/io", "print"),
             ("std/system", "now"),
-            ("std/concurrent", "__spawn_task"),
+            ("std/text", "__string_concat"),
         ] {
             assert!(mangle(module, sym).starts_with(PREFIX));
         }

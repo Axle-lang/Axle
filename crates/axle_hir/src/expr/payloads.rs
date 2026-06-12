@@ -276,11 +276,32 @@ pub struct HirTypeCheck {
     pub negated: bool,
 }
 
-/// `await future [timeout]` payload.
+/// `CoroCreate` payload — the async call site after the
+/// async-lowering transform. `resume` is the rewritten async fn
+/// (the state machine), `frame_type` its synthesised frame class,
+/// `args` the original call arguments, evaluated at the site and
+/// moved into the frame's parameter fields.
+#[derive(Debug, Clone)]
+pub struct HirCoroCreate {
+    pub resume: crate::ids::FunctionId,
+    pub frame_type: crate::ids::TypeId,
+    pub args: Vec<HirExpr>,
+}
+
+/// `future.orElseTimeout(ms, fallback)` payload — drive the event
+/// loop until the future resolves (consume + yield its value) or
+/// the deadline hits (cancel the future, yield `fallback`).
+#[derive(Debug, Clone)]
+pub struct HirAwaitTimeout {
+    pub future: Box<HirExpr>,
+    pub millis: Box<HirExpr>,
+    pub fallback: Box<HirExpr>,
+}
+
+/// `await future` payload — also minted by `task.join()`.
 #[derive(Debug, Clone)]
 pub struct HirAwait {
     pub future: Box<HirExpr>,
-    pub timeout: Option<Box<HirExpr>>,
 }
 
 /// One arm of a `match` expression. The `pattern` field uses

@@ -101,6 +101,9 @@ pub enum SyntheticReason {
     /// Literal synthesised by an HIR strength-reduction rewrite
     /// (e.g. the shift-amount `n` in `Mul(x, 2^n)` → `Shl(x, n)`).
     StrengthReduce,
+    /// Node synthesised by the async-lowering transform (coroutine
+    /// frame access, state stores, suspension returns).
+    AsyncLowering,
 }
 
 /// Span of a HIR (or AST) node. Three variants only.

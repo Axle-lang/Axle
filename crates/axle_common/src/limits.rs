@@ -84,6 +84,21 @@ pub const ARRAY_CAP_OFFSET: i64 = -16;
 /// — see `axle_runtime::marshal`).
 pub const STRING_HEADER_SIZE: u64 = 8;
 
+/// High bit of a `string`'s `i64` length header, set on a **static**
+/// (string-literal) buffer that lives in the binary's read-only data,
+/// not on the libc heap. `axle_string_free` reads it and no-ops instead
+/// of `libc::free`-ing a non-heap pointer; the length readers
+/// (`AxleString::len`, `axle_string_byte_len`) mask it off. Real byte
+/// lengths are `< 2^63`, so the bit is always free to carry the tag.
+///
+/// This is the single discriminator that lets ownership analysis emit
+/// `axle_string_free` on **any** `string` value — owned buffers are
+/// reclaimed, literals are skipped — without a static owned-vs-literal
+/// proof the type system cannot give (a `string` read back from a field
+/// / array / parameter has lost its origin). Set by codegen on every
+/// literal global, honoured by the runtime.
+pub const STRING_STATIC_LEN_TAG: u64 = 1 << 63;
+
 /// Baseline SIMD vector width in bits when no wider CPU capability is
 /// assumed — 128 bits (SSE2 on x86-64, NEON on AArch64), available on
 /// every supported target. `hir_passes::auto_vectorize` picks its lane

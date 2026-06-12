@@ -87,8 +87,8 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. }

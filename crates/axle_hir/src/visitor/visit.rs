@@ -328,10 +328,17 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         }
         HirExprKind::Cast(c) => v.visit_expr(&c.expr),
         HirExprKind::TypeCheck(t) => v.visit_expr(&t.expr),
-        HirExprKind::Await(a) => {
-            v.visit_expr(&a.future);
-            if let Some(t) = &a.timeout {
-                v.visit_expr(t);
+        HirExprKind::Await(a) => v.visit_expr(&a.future),
+        HirExprKind::TaskIsAlive(task) => v.visit_expr(task),
+        HirExprKind::FutureIsDone(fut) => v.visit_expr(fut),
+        HirExprKind::AwaitTimeout(at) => {
+            v.visit_expr(&at.future);
+            v.visit_expr(&at.millis);
+            v.visit_expr(&at.fallback);
+        }
+        HirExprKind::CoroCreate(cc) => {
+            for a in &cc.args {
+                v.visit_expr(a);
             }
         }
     }
