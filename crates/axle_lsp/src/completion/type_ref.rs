@@ -35,8 +35,8 @@ pub(super) fn format_type_ref(t: &HirTypeRef) -> String {
             format!("({})", inner.join(", "))
         }
         Range(inner) => format!("Range<{}>", format_type_ref(inner)),
+        Task(inner) => format!("Task<{}>", format_type_ref(inner)),
         Future(inner) => format!("Future<{}>", format_type_ref(inner)),
-        AsyncFuture(inner) => format!("AsyncFuture<{}>", format_type_ref(inner)),
         Ptr(None) => "ptr".into(),
         Ptr(Some(inner)) => format!("ptr<{}>", format_type_ref(inner)),
         TypeParam(idx) => format!("T{idx}"),
