@@ -14,10 +14,13 @@
 # `[workspace.package].version` in `Cargo.toml`, merge to `main`,
 # click `release:trigger`. The tag is just the side effect.
 #
-# Tag creation uses `CI_JOB_TOKEN` against the tags API — the project
-# must allow CI_JOB_TOKEN write access to itself (Settings → CI/CD →
-# Job token permissions → allow this project to access its own
-# resources via CI_JOB_TOKEN). No long-lived PAT to manage.
+# Tag creation goes through `git push` using the runner's built-in
+# `gitlab-ci-token:$CI_JOB_TOKEN` HTTPS auth — the same credentials
+# the runner used to clone. No REST API call, no project-level
+# allowlist toggle, no long-lived PAT to manage. The only setup the
+# project needs is to keep `v*` tags unprotected (or to mark them
+# protected with "Maintainers + Developers" allowed to push, which
+# is what the runner's job-token identity gets by default).
 
 # Manual button on `main` — creates `v$VERSION` from Cargo.toml so the
 # normal tag-driven release pipeline runs against the current main
@@ -57,59 +60,58 @@ release:trigger:
 
         # Refuse if the tag already exists — re-releasing the same
         # version is almost always a forgotten Cargo.toml bump.
-        EXISTS_CODE=$(curl -sS -o /tmp/tag.json -w '%{http_code}' \
-            --header "JOB-TOKEN: $CI_JOB_TOKEN" \
-            "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/tags/$TAG")
-        if [ "$EXISTS_CODE" = "200" ]; then
+        # Probe via `git ls-remote` so we stay on the same auth path
+        # as the push step below (no REST API surface exercised).
+        REMOTE_URL="https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+        if git ls-remote --tags --exit-code "$REMOTE_URL" "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "ERROR: tag $TAG already exists. Bump [workspace.package].version in Cargo.toml first." >&2
             exit 1
         fi
-        if [ "$EXISTS_CODE" != "404" ]; then
-            echo "ERROR: unexpected status $EXISTS_CODE while probing tag $TAG:" >&2
-            cat /tmp/tag.json >&2
-            exit 1
-        fi
 
-        # Create the tag at the current main HEAD. The follow-up
-        # pipeline triggered by the tag handles the rest.
-        CREATE_CODE=$(curl -sS -o /tmp/create.json -w '%{http_code}' \
-            --request POST \
-            --header "JOB-TOKEN: $CI_JOB_TOKEN" \
-            --data-urlencode "tag_name=$TAG" \
-            --data-urlencode "ref=$CI_COMMIT_SHA" \
-            --data-urlencode "message=Release $TAG (triggered from $CI_COMMIT_SHORT_SHA on $CI_DEFAULT_BRANCH)" \
-            "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/tags")
-        if [ "$CREATE_CODE" != "201" ]; then
-            echo "ERROR: tag creation failed (HTTP $CREATE_CODE):" >&2
-            cat /tmp/create.json >&2
-            exit 1
-        fi
+        # Identity for the annotated-tag object — only needs to be
+        # syntactically valid, not a real user. The tag itself points
+        # at $CI_COMMIT_SHA (the main commit the manual job ran from).
+        git config user.email "ci-bot@axle-lang.gitlab.io"
+        git config user.name  "Axle CI"
+
+        # Create the tag at the current main HEAD, then push it back
+        # through the same gitlab-ci-token HTTPS auth the runner used
+        # to clone. The follow-up pipeline triggered by the tag push
+        # handles build → package → release → publish.
+        git tag -a "$TAG" "$CI_COMMIT_SHA" \
+            -m "Release $TAG (triggered from $CI_COMMIT_SHORT_SHA on $CI_DEFAULT_BRANCH)"
+        git push "$REMOTE_URL" "$TAG"
         echo "Created $TAG → pipeline on the tag will run build → package → release → publish."
 
 
 #
 # Uses the official `release-cli` image — the only thing the job is
-# allowed to do is compose the Release. The actual asset upload goes
-# through the `release:assets:links:url` references, which point at
-# the artifact endpoints on the `package:*` jobs. GitLab will resolve
-# those links at Release-page render time.
-#
-# Note: GitLab Releases keep the artifacts visible long after their
-# job's `expire_in` window; the package jobs already set 1-year
-# expiry, but the Release page itself stays forever.
+# allowed to do is compose the Release. The asset links point at the
+# project's **generic Package Registry**, where `package:deb` /
+# `package:msi` uploaded the files: those URLs are anonymously
+# downloadable on a public project and never expire, unlike the
+# `/-/jobs/artifacts/…` endpoint, which needs a logged-in session and
+# is gated by the artifact `expire_in`. The exact URLs (and the
+# v-stripped version for the link names) arrive as `DEB_URL` / `MSI_URL`
+# / `PKG_VERSION` through the `needs` dotenv reports — release-cli
+# expands plain `$VARS` but not bash `${VAR#v}` stripping, so the
+# stripping must happen in the package jobs' shell, not here.
 
 release:gitlab:
   stage: release
   rules:
     - !reference [.rules-tag, rules]
   needs:
+    # `artifacts: true` so the dotenv reports (DEB_URL / MSI_URL /
+    # PKG_VERSION) are inherited; the file artifacts ride along but are
+    # unused here.
     - job: package:deb
-      artifacts: false
+      artifacts: true
     - job: package:msi
-      artifacts: false
+      artifacts: true
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   script:
-    - echo "Publishing Axle $CI_COMMIT_TAG"
+    - echo "Publishing Axle $CI_COMMIT_TAG → $DEB_URL , $MSI_URL"
   release:
     tag_name: "$CI_COMMIT_TAG"
     name: "Axle $CI_COMMIT_TAG"
@@ -124,9 +126,9 @@ release:gitlab:
       runtime static libraries needed to produce user binaries.
     assets:
       links:
-        - name: "axle_${CI_COMMIT_TAG#v}_amd64.deb (Debian/Ubuntu)"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/artifacts/deb/axle_${CI_COMMIT_TAG#v}_amd64.deb?job=package:deb"
+        - name: "axle_${PKG_VERSION}_amd64.deb (Debian/Ubuntu)"
+          url: "$DEB_URL"
           link_type: package
-        - name: "axle-${CI_COMMIT_TAG#v}-x86_64.msi (Windows)"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/artifacts/msi/axle-${CI_COMMIT_TAG#v}-x86_64.msi?job=package:msi"
+        - name: "axle-${PKG_VERSION}-x86_64.msi (Windows)"
+          url: "$MSI_URL"
           link_type: package
