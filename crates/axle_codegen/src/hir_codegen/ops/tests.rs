@@ -121,7 +121,6 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         ty: HirType::I32,
         ownership: axle_common::OwnershipKind::Borrowed,
         span: Span::dummy(),
-        noalias: false,
         slot_class: axle_hir::SlotClass::default(),
         abi_attrs: axle_hir::ParamAbiAttrs::default(),
     });
@@ -176,7 +175,6 @@ fn arith_int_plus_float_converts_int_to_float() {
         ty: HirType::I32,
         ownership: axle_common::OwnershipKind::Borrowed,
         span: Span::dummy(),
-        noalias: false,
         slot_class: axle_hir::SlotClass::default(),
         abi_attrs: axle_hir::ParamAbiAttrs::default(),
     });

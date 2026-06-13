@@ -23,9 +23,13 @@ match strategy {
 ```
 
 `hir_analyses::alloc_routing` is the sole writer. Common tail: zero-init
-+ `invoke_ctor`. The zero-init is skipped on the class-alloc path when
-`HirFunction::ctor_inits_all` proves the ctor writes every field, and on
-the array-repeat path when sema stamped `uninit_ok`. When the ctor may
++ `invoke_ctor`. The class-alloc zero-init decision is made by
+`hir_analyses::zero_init` and read off `HirProgram::requires_zero_init`
+keyed by the allocated `TypeId` (the map folds in the
+`HirFunction::ctor_inits_all` proof that the ctor writes every field);
+codegen reads the map rather than re-combining its `constructors`
+index with `ctor_inits_all`. The array-repeat path skips zero-init when
+sema stamped `uninit_ok`. When the ctor may
 throw, `invoke_ctor` threads the **alloc expression's node id** into
 `exceptions::emit_post_call_unwind_check`, so the owned locals live at
 `new C(…)` are released on the post-ctor unwind edge (see

@@ -78,7 +78,12 @@ impl SignatureVisitor {
                 ty,
                 ownership: p.ownership,
                 span: p.span,
-                noalias: p.noalias,
+                // Source `@noalias` annotation; preserved by
+                // `param_abi_attrs::run`.
+                abi_attrs: axle_hir::ParamAbiAttrs {
+                    noalias: p.noalias,
+                    ..Default::default()
+                },
                 ..Default::default()
             });
         }

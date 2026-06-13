@@ -13,7 +13,7 @@ use crate::hir_codegen::dispatch_stmt as stmt;
 use crate::hir_codegen::exit::ExitReason;
 use crate::hir_codegen::{EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
-use axle_hir::{HirFunction, HirType};
+use axle_hir::HirFunction;
 
 /// Emit the body of the `index`-th function. Walks `f.body.stmts`,
 /// handles the trailing `result` expression (invariant I11), and
@@ -167,11 +167,13 @@ fn lower_body<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
+    // Whether the implicit tail expression must be routed into a
+    // real `ret` is decided by sema's `hir_analyses::tail_expr` and
+    // stamped on `f.tail_expr_returns`; codegen reads the field
+    // (CONV-001) rather than re-deriving it from `body.result` + the
+    // declared / effective return types.
     let tail = f.body.result.as_ref();
-    let tail_returns = tail.is_some()
-        && !matches!(f.return_type, HirType::Unit)
-        && !matches!(*effective_return_type(f), HirType::Unit);
-    if !tail_returns {
+    if !f.tail_expr_returns {
         return stmt::lower_block(cg, &f.body);
     }
     for s in &f.body.stmts {

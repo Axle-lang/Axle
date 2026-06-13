@@ -38,15 +38,16 @@ pub struct HirParameter {
     pub ty: HirType,
     pub ownership: OwnershipKind,
     pub span: Span,
-    pub noalias: bool,
     /// Storage class decided by sema's `slot_class_annotate` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,
-    /// LLVM-ABI parameter attribute summary, stamped by sema's
-    /// `analysis::param_abi_attrs::run`. Codegen reads these
-    /// fields and applies the matching `nonnull` / `noundef`
-    /// LLVM param attributes without re-deriving the rule from
-    /// the `HirType` — "codegen reads, sema decides".
+    /// LLVM-ABI parameter attribute summary. `nonnull` / `noundef`
+    /// are stamped by sema's `analysis::param_abi_attrs::run` from
+    /// the type; `noalias` is carried from the source `@noalias`
+    /// annotation at lowering and preserved by that same pass.
+    /// Codegen reads these fields and applies the matching LLVM
+    /// param attributes without re-deriving them — "codegen reads,
+    /// sema decides".
     pub abi_attrs: ParamAbiAttrs,
 }
 
@@ -89,6 +90,13 @@ pub struct ParamAbiAttrs {
     /// Axle's `let x : T = …` form requires an initialiser, so
     /// every parameter qualifies.
     pub noundef: bool,
+    /// LLVM `noalias` (C's `restrict`) — the user promised this
+    /// pointer parameter does not overlap any other. Sourced from
+    /// the `@noalias` annotation at lowering (not derived from the
+    /// type), so `param_abi_attrs::run` preserves it when it stamps
+    /// `nonnull` / `noundef`. Codegen applies the attribute only on
+    /// pointer-shaped slots.
+    pub noalias: bool,
 }
 
 /// One local binding introduced inside a function body.

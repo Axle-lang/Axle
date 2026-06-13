@@ -230,6 +230,21 @@ pub struct HirFunction {
     /// `return_type` (no promotion) — the analysis overrides the
     /// `main` slot when it runs.
     pub effective_return_type: HirType,
+    /// `true` when the body ends in an implicit tail expression
+    /// (`body.result`) whose value must be routed into a real `ret`
+    /// — i.e. both the declared `return_type` and the promoted
+    /// `effective_return_type` are non-Unit. Codegen's `lower_body`
+    /// reads this to decide between the tail-return path and the
+    /// fall-through default-return path, instead of re-deriving the
+    /// shape from `body.result` + the two return types.
+    ///
+    /// Computed by
+    /// [`axle_sema::hir_analyses::tail_expr::run`], which must run
+    /// **after** `main_signature` (it reads `effective_return_type`).
+    /// Defaults to `false` — a fresh `HirFunction` built before the
+    /// analysis ran routes its tail through the fall-through path,
+    /// matching the pre-analysis conservative behaviour.
+    pub tail_expr_returns: bool,
     /// LLVM inline hint stamped by sema's
     /// `analysis::inline_decision::run`. Codegen applies the
     /// matching attribute (`alwaysinline` / `inlinehint`) without

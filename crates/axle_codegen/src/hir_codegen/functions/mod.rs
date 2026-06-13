@@ -246,7 +246,6 @@ mod tests {
             ty: HirType::I32,
             ownership: axle_common::OwnershipKind::default(),
             span: Span::dummy(),
-            noalias: false,
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
         };

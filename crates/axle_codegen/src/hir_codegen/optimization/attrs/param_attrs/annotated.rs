@@ -28,7 +28,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     params: &[HirParameter],
 ) {
     for (i, p) in params.iter().enumerate() {
-        if p.noalias {
+        if p.abi_attrs.noalias {
             apply_noalias_if_pointer(context, llvm_fn, i);
         }
     }

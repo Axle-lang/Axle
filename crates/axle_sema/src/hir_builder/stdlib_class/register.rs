@@ -54,7 +54,6 @@ pub(super) fn register_synthetic_ctor(
             ty: HirType::User(class_id),
             ownership: axle_ast::OwnershipKind::default(),
             span,
-            noalias: false,
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
         }];
@@ -78,7 +77,6 @@ pub(super) fn register_synthetic_ctor(
                 ty: lower_type_ref(ctx, p_ty, span),
                 ownership: axle_ast::OwnershipKind::default(),
                 span,
-                noalias: false,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
             });
@@ -150,7 +148,6 @@ pub(super) fn register_exception_ctor(
                 ty: HirType::String,
                 ownership: axle_ast::OwnershipKind::default(),
                 span,
-                noalias: false,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
             },
@@ -263,7 +260,6 @@ pub(super) fn register_external_ctor(
                 ty: lower_type_ref(ctx, p_ty, span),
                 ownership: axle_ast::OwnershipKind::default(),
                 span,
-                noalias: false,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
             });

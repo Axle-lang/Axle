@@ -24,7 +24,6 @@ pub(in crate::hir_builder) fn interface_def(
                     ty: resolve_type(ctx, &p.param_type, p.span),
                     ownership: p.ownership,
                     span: p.span,
-                    noalias: false,
                     slot_class: axle_hir::SlotClass::default(),
                     abi_attrs: axle_hir::ParamAbiAttrs::default(),
                 })

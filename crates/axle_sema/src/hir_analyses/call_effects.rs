@@ -2,34 +2,49 @@
 //!
 //! Mirrors the facts codegen reads at a `Call` node onto the node itself
 //! (`HirCallExpr.effect`), so codegen reads the field instead of an
-//! external `HirNodeId`-keyed program map. Today the only such fact is
-//! tail-position: this pass copies `tail_call`'s site set onto each call's
-//! `effect.tail_position`. The program map stays the source of truth; this
-//! pass is its read-side projection.
+//! external `HirNodeId`-keyed program map or re-deriving the fact. Two
+//! facts are stamped:
 //!
-//! Entry invariant: `tail_call::compute` has run (`tail_call_sites`
-//! populated). Exit invariant: every `Call` whose id is in
-//! `tail_call_sites` carries `TailPosition::Tail`; all others stay `No`.
+//! - `tail_position`: copied from `tail_call`'s site set (the program map
+//!   stays the source of truth; this is its read-side projection).
+//! - `preserves_caller_locals`: whether the call can be reasoned about as
+//!   alias-free, so codegen keeps its load / heap-pointer caches across
+//!   it. A non-throwing `Function` target with all-by-value-scalar args,
+//!   a side-effect-free builtin, or a pure vector builtin qualifies;
+//!   everything else stays `false`.
+//!
+//! Entry invariant: `tail_call::compute` and `may_throw::compute` have
+//! run (`tail_call_sites` / `may_throw` populated). Exit invariant: every
+//! `Call` carries its final `effect`.
 
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, TailPosition};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, TailPosition,
+};
 
-/// Stamp `effect.tail_position` on every call from `tail_call_sites`.
+/// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on
+/// every call.
 pub(crate) fn run(program: &mut HirProgram) {
-    // Detach the set so the visitor can hold it as read-only context while
-    // mutating `program.functions` through `&mut self`.
+    // Detach both read-only sets so the visitor can hold them as context
+    // while mutating `program.functions` through `&mut self`.
     let sites = std::mem::take(&mut program.tail_call_sites);
-    let mut pass = CallEffectPass { tail_sites: &sites };
+    let may_throw = std::mem::take(&mut program.may_throw);
+    let mut pass = CallEffectPass {
+        tail_sites: &sites,
+        may_throw: &may_throw,
+    };
     for f in program.functions.iter_mut() {
         pass.visit_block(&mut f.body);
     }
     program.tail_call_sites = sites;
+    program.may_throw = may_throw;
 }
 
 struct CallEffectPass<'a> {
     tail_sites: &'a HashSet<HirNodeId>,
+    may_throw: &'a HashSet<FunctionId>,
 }
 
 impl HirVisitMut for CallEffectPass<'_> {
@@ -39,7 +54,32 @@ impl HirVisitMut for CallEffectPass<'_> {
             if self.tail_sites.contains(&id) {
                 call.effect.tail_position = TailPosition::Tail;
             }
+            call.effect.preserves_caller_locals =
+                preserves_caller_locals(&call.target, &call.args, self.may_throw);
         }
         walk_hir_expr_mut(self, expr);
+    }
+}
+
+/// Whether the call cannot mutate caller-visible state codegen caches.
+///
+/// Only a non-throwing `Function` whose args are all by-value scalars is
+/// alias-free (a pointer / heap / borrow / array / class arg could carry
+/// an alias to a caller local the callee writes through). Builtins lower
+/// to intrinsics / stdio FFI that don't touch the cached memory; vector
+/// builtins are pure unless the op has a side effect (`Store`). Methods,
+/// constructors, lambda and import targets are conservatively impure.
+fn preserves_caller_locals(
+    target: &HirCallTarget,
+    args: &[HirExpr],
+    may_throw: &HashSet<FunctionId>,
+) -> bool {
+    match target {
+        HirCallTarget::Function(id) => {
+            !may_throw.contains(id) && args.iter().all(|a| a.ty.is_by_value_scalar())
+        }
+        HirCallTarget::Builtin(_) => true,
+        HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
+        _ => false,
     }
 }

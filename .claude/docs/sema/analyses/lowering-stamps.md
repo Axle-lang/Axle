@@ -79,13 +79,18 @@ arena reset still releases it at function exit.
 
 ## `param_abi_attrs`
 
-Stamps `abi_attrs: ParamAbiAttrs { nonnull, noundef }` on every
-`HirParameter`. Codegen reads the booleans and applies the matching
-LLVM `nonnull` / `noundef` parameter attribute without re-inspecting
-the HIR type.
+Stamps `abi_attrs: ParamAbiAttrs { nonnull, noundef, noalias }` on
+every `HirParameter`. Codegen reads the booleans and applies the
+matching LLVM `nonnull` / `noundef` / `noalias` parameter attribute
+without re-inspecting the HIR type — `ParamAbiAttrs` is the single
+ABI-attribute surface a parameter carries.
 
-Predicate : `HirType::is_nonnull_pointer` — single source of truth,
-shared with the load-side analysis below.
+`nonnull` / `noundef` are type-derived (predicate
+`HirType::is_nonnull_pointer`, the single source of truth shared with
+the load-side analysis below; `noundef` holds universally). `noalias`
+is different: it comes from the source `@noalias` annotation, carried
+into `abi_attrs` at parameter lowering, and this pass **preserves** it
+(re-stamping only the two type-derived fields) rather than resetting it.
 
 ## `load_abi_attrs`
 
@@ -109,14 +114,51 @@ carry.
 
 ## `call_effects`
 
-A projection pass: it copies every site in `program.tail_call_sites`
-(computed by `tail_call`) onto the owning call node's
-`HirCallExpr.effect.tail_position` field (`TailPosition::No` →
-`::Tail`). Codegen then reads the local field — `effect.tail_position` —
-to apply the LLVM `tail` qualifier, rather than consulting the
-`HirNodeId`-keyed set per call site. Same fact, moved from a global map
-to the node it belongs to, so codegen does a field read instead of a map
-lookup (§6.2). Must run after `tail_call`.
+Stamps two per-call-site facts on `HirCallExpr.effect`:
+
+- `tail_position` — a projection of `program.tail_call_sites` (computed
+  by `tail_call`) onto the owning call node (`TailPosition::No` →
+  `::Tail`). Codegen reads the local field to apply the LLVM `tail`
+  qualifier rather than consulting the `HirNodeId`-keyed set per call.
+- `preserves_caller_locals` — whether this specific call provably
+  cannot clobber the caller-visible state codegen caches (locals via
+  `local_load_cache`, heap pointers via `heap_ptr_cache`), so the
+  caches survive across it. `true` for a non-throwing `Function` target
+  whose args are all by-value scalars (no pointer could alias a caller
+  local), a side-effect-free `Builtin`, or a pure `VectorBuiltin`;
+  conservatively `false` for methods / ctors / throwing / pointer-arg
+  calls. Codegen clears the caches exactly when this is `false`.
+
+This is a per-call-site fact (it depends on *this* call's args), not a
+per-function one — hence it belongs on the node, not the callee. Same
+fact codegen used to re-derive, moved to the node it belongs to
+(§6.2). Must run after `tail_call` and `may_throw`.
+
+## `tail_expr`
+
+Stamps `HirFunction::tail_expr_returns: bool` — `true` when the body
+ends in an implicit tail expression (`body.result`) whose value must be
+routed into a real `ret`, i.e. both the declared `return_type` and the
+promoted `effective_return_type` are non-Unit. Codegen's `lower_body`
+reads the field to choose the tail-return path vs the fall-through
+default-return path, instead of re-deriving the shape from
+`body.result` + the two return types. Must run **after**
+`main_signature` (it reads `effective_return_type`; `void main`
+promoted to `i32 main` still keeps `return_type == Unit`, so the tail
+of `fn main() : void { … }` stays a statement, not a return value).
+
+## `zero_init`
+
+Stamps the program-level `HirProgram::requires_zero_init:
+HashMap<TypeId, bool>` — for every class type, whether a fresh
+allocation needs a pre-ctor `memset(self, 0)` (`true` when no
+registered ctor or `!ctor_inits_all`). The fact is per-*type* (it
+depends only on the allocated type's ctor, not the allocation site),
+so one map keyed by `TypeId` serves both the `*Alloc` HIR nodes and the
+bare-`Foo(args)` constructor-call path. Codegen's `alloc/heap.rs` reads
+the map (absent key → `true`, conservative) instead of re-combining its
+`constructors` index with `ctor_inits_all`. Must run **after**
+`ctor_init` (it reads `ctor_inits_all`).
 
 ## `subclass_closure`
 

@@ -203,7 +203,6 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             ty: HirType::I32,
             ownership: OwnershipKind::Borrowed,
             span: sp,
-            noalias: false,
             // `echo(x)` is read-only — sema's
             // `slot_class_annotate` would set Direct here, and
             // codegen must honor it. Hand-rolled fixture sets
