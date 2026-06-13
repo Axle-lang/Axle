@@ -185,23 +185,20 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     Ok(self_ptr)
 }
 
-/// Convert whatever the thunk produced (via a call or a ctor
-/// sequence) into an `i64` suitable for the runtime's uniform
-/// thread-handle ABI. `value == None` represents a `void`-returning
-/// target.
+/// Convert whatever the thunk produced (via a call or a ctor sequence)
+/// into an `i64` suitable for the runtime's uniform handle ABI.
+/// `result_ty` is the unwrapped inner type `T` (already peeled from
+/// `Task<T>` / `Future<T>` at the call site in `spawn_expr`).
+/// `value == None` represents a `void`-returning target.
 ///
-/// Composite returns (`Tuple` / `User` struct / `Array<Static>`)
-/// don't fit in an `i64`, so they get **boxed**: allocate a heap
-/// struct via `axle_raw_alloc(size_of(T))`, store the SSA value
-/// into it, and return the pointer widened to `i64`. The matching
-/// [`super::await_op::narrow_i64_to_hir_type`] does the inverse —
-/// inttoptr, load, free — so the user-visible memory model is "the
-/// box exists exactly long enough for the await to copy out".
-/// Convert whatever the thunk produced into an `i64` suitable for the
-/// runtime's uniform thread-handle ABI. `result_ty` is the unwrapped
-/// inner type `T` (already peeled from `Task<T>`/`Future<T>` at the
-/// call site in `spawn_expr`). `value == None` represents a
-/// `void`-returning target.
+/// Composite returns (`Tuple` / `User` struct / `Array<Static>`) don't fit
+/// in an `i64`, so they get **boxed**: allocate a heap struct via
+/// `axle_raw_alloc(size_of(T))`, store the SSA value into it, and return
+/// the pointer widened to `i64`. The matching
+/// [`super::await_op::narrow_i64_to_hir_type`] does the inverse — inttoptr,
+/// load, free — so the user-visible memory model is "the box exists exactly
+/// long enough for the await to copy out". This must stay symmetric with
+/// `narrow_i64_to_hir_type`: every type one handles, the other must too.
 pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<BasicValueEnum<'ctx>>,
@@ -246,6 +243,7 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
             .into_int_value()),
         (Some(BasicValueEnum::PointerValue(v)), HirType::HeapOwned(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapShared(_))
+        | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapWeak(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::ArenaRef(..))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::Borrow(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => Ok(cg

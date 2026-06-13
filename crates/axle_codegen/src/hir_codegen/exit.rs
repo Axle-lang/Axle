@@ -32,7 +32,7 @@
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
 use crate::hir_codegen::functions;
 use crate::hir_codegen::optimization::lifetime;
@@ -152,10 +152,18 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// directly, bypassing it.
     fn emit_valued_terminator(&mut self, v: BasicValueEnum<'ctx>) -> Result<(), CodegenError> {
         if self.current_fn_is_main() {
+            // `__axle_exit(i32)`: sema types main's effective return as i32,
+            // so the value must already be an i32. Guard rather than trust
+            // the caller — a width mismatch would otherwise surface only at
+            // module-verify, not at this call site.
+            let code = match v {
+                BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 32 => iv,
+                _ => return Err(internal_err(msg::EXIT_CODE_NOT_I32)),
+            };
             let i32_ty = self.context.i32_type();
             let exit_fn_ty = self.context.void_type().fn_type(&[i32_ty.into()], false);
             let exit_fn = self.declare_runtime_fn(symbol::EXIT, exit_fn_ty);
-            self.mcg.builder.build_call(exit_fn, &[v.into()], "")?;
+            self.mcg.builder.build_call(exit_fn, &[code.into()], "")?;
             self.mcg.builder.build_unreachable()?;
         } else {
             self.mcg.builder.build_return(Some(&v))?;

@@ -97,6 +97,9 @@ pub const NO_ENCLOSING_FUNCTION: &str = "no enclosing function (builder has no i
 pub const SELF_PARAM_MISSING: &str =
     "super(...) called outside a method/ctor — current_this missing";
 pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
+pub const EXIT_CODE_NOT_I32: &str =
+    "main's exit value reached __axle_exit as a non-i32 — sema types main's \
+     effective return as i32";
 pub const FFI_STRING_FREE_NON_PTR: &str =
     "owned_ffi_strings alloca loaded a non-pointer value — sema flagged a non-String local";
 pub const FLOAT_BITS_NON_F32_F64: &str =
