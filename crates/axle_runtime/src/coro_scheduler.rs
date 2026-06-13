@@ -61,25 +61,39 @@ pub(crate) fn settle_io(mut io: Box<dyn crate::coro::IoPollable>) -> TaskEntry {
     }
 }
 
+/// Drain a pending raise from this thread's exception slot into an owned
+/// [`StashedException`], or `None` when nothing is pending. A native throw
+/// (whose pointer aliases the per-thread placeholder) is snapshotted here —
+/// at the only safe moment, before the next throw on this thread overwrites
+/// the cell; a user heap exception keeps its independently-owned pointer.
+fn capture_pending() -> Option<StashedException> {
+    // SAFETY: inspects then takes this thread's exception slot; the snapshot
+    // reads the placeholder before `axle_take_exception` clears the slot.
+    unsafe {
+        if !crate::exception::axle_has_exception() {
+            return None;
+        }
+        let class_id = crate::exception::axle_current_exception_class_id();
+        let native_message = crate::exception::snapshot_if_native();
+        let ptr = crate::exception::axle_take_exception();
+        Some(StashedException {
+            ptr,
+            class_id,
+            native_message,
+        })
+    }
+}
+
 /// Wrap an already-computed result into a `Done` entry, draining any raise
 /// the producing op left in this thread's exception slot into
 /// `Done.exception`. The single point where a result + a pending exception
 /// become a settled task entry — shared by [`settle_io`] (the poll path)
 /// and [`settle_value`] (the no-poll, already-complete path).
 fn capture_done(result: i64) -> TaskEntry {
-    // SAFETY: reads this thread's exception slot.
-    let threw = unsafe { crate::exception::axle_has_exception() };
-    let exception = if threw {
-        // SAFETY: class id read before `take` clears it.
-        Some(unsafe {
-            let class_id = crate::exception::axle_current_exception_class_id();
-            let ptr = crate::exception::axle_take_exception();
-            StashedException { ptr, class_id }
-        })
-    } else {
-        None
-    };
-    TaskEntry::Done { result, exception }
+    TaskEntry::Done {
+        result,
+        exception: capture_pending(),
+    }
 }
 
 /// Settle a future that completed without an `IoPollable` to poll — the
@@ -115,6 +129,12 @@ pub(crate) fn park_idle_until(cap: Instant) {
     park_with_cap(Some(cap));
 }
 
+/// Hard ceiling on a single park, even when the nearest timer is far off.
+/// Caps the worst-case latency before the loop re-checks IO readiness for
+/// work registered after this park began (a fresh IO future joins no
+/// running `poll(2)`), trading a periodic wakeup for bounded responsiveness.
+const MAX_PARK: Duration = Duration::from_millis(50);
+
 fn park_with_cap(cap: Option<Instant>) {
     let now = Instant::now();
     let mut until = match nearest_timer_deadline() {
@@ -127,7 +147,7 @@ fn park_with_cap(cap: Option<Instant>) {
     if until <= now {
         return;
     }
-    let timeout = (until - now).min(Duration::from_millis(50));
+    let timeout = (until - now).min(MAX_PARK);
     let interests = pending_io_interests();
     if interests.is_empty() {
         std::thread::sleep(timeout);
@@ -183,13 +203,19 @@ fn poll_fds(interests: &[PollInterest], timeout: Duration) {
     //   SOCKET fd  — UINT_PTR (pointer-sized: 8 bytes on x64)
     //   SHORT  events
     //   SHORT  revents
-    // No trailing padding on x64 (size = 12 bytes, align = 8).
+    // `#[repr(C)]` aligns to the 8-byte `fd`, so the struct is 16 bytes
+    // (8 + 2 + 2, padded to the 8-byte alignment) — matching the WinSDK
+    // `WSAPOLLFD` stride. The asserts below freeze that so a future field
+    // change fails to compile instead of passing a malformed array to
+    // `WSAPoll`.
     #[repr(C)]
     struct WsaPollFd {
         fd: usize,    // SOCKET = UINT_PTR
         events: i16,  // SHORT
         revents: i16, // SHORT
     }
+    const _: () = assert!(std::mem::size_of::<WsaPollFd>() == 16);
+    const _: () = assert!(std::mem::align_of::<WsaPollFd>() == 8);
     // WinSDK: POLLRDNORM = 0x0100, POLLWRNORM = 0x0010.
     const POLLRDNORM: i16 = 0x0100_u16 as i16;
     const POLLWRNORM: i16 = 0x0010_u16 as i16;
@@ -270,17 +296,10 @@ pub(crate) fn run_one_round() -> bool {
             let r = resume(frame);
             let park_dep = crate::coro::PARK_DEP.with(|d| d.get());
             crate::coro::RESUMING.with(|r| r.set(0));
-            // SAFETY: reads this thread's exception slot — always safe.
-            let threw = unsafe { crate::exception::axle_has_exception() };
-            if threw {
-                // SAFETY: class id read before `take` clears it; the
-                // taken pointer stays valid for the re-stash window (see
-                // module docs for the native-placeholder caveat).
-                let exc = unsafe {
-                    let class_id = crate::exception::axle_current_exception_class_id();
-                    let ptr = crate::exception::axle_take_exception();
-                    StashedException { ptr, class_id }
-                };
+            // A raise left in the slot becomes the machine's terminal
+            // outcome — captured as an owned exception (native messages
+            // snapshotted) so a later throw can't corrupt it.
+            if let Some(exc) = capture_pending() {
                 // SAFETY: the frame came from `axle_spawn_args_alloc`; the
                 // entry is replaced under the lock so it is torn down once.
                 unsafe {

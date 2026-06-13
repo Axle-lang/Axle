@@ -32,6 +32,7 @@ mod slot;
 // linker regardless of module path; these re-exports keep the
 // `exception::*` Rust paths stable for in-crate callers and tests.
 pub use native_throw::{axle_native_throw, axle_raise_timeout};
+pub(crate) use native_throw::{restash_native, snapshot_if_native};
 pub use panic::{axle_panic_msg, axle_panic_oob, axle_unhandled_exception};
 pub use registry::axle_register_exception_class;
 pub use slot::{

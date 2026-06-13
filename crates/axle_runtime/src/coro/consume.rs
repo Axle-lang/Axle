@@ -40,10 +40,16 @@ pub(super) fn try_consume(handle: i64) -> Consume {
             };
             drop(map);
             if let Some(exc) = exception {
-                // SAFETY: re-stash on the consuming thread — the pointer either
-                // targets the per-thread native placeholder or a heap exception
-                // object, both alive for the throw→catch window.
-                unsafe { crate::exception::__axle_throw(exc.ptr, exc.class_id) };
+                // SAFETY: re-stash on the consuming thread. A native throw is
+                // rebuilt from its owned message snapshot (the placeholder it
+                // aliased may have been overwritten since capture); a heap
+                // exception object is independently owned and re-thrown as-is.
+                unsafe {
+                    match &exc.native_message {
+                        Some(bytes) => crate::exception::restash_native(bytes, exc.class_id),
+                        None => crate::exception::__axle_throw(exc.ptr, exc.class_id),
+                    }
+                }
                 return Consume::Value(0);
             }
             Consume::Value(result)
@@ -155,31 +161,31 @@ pub unsafe extern "C" fn axle_future_wait_for(handle: i64, ms: i64) -> bool {
 /// `handle` must not be a coroutine currently being resumed.
 #[no_mangle]
 pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
-    // One lock acquisition for the whole decision so a handle is never
-    // momentarily absent (a concurrent consume would see a spurious
-    // "unknown handle"). A coroutine being resumed right now owns its frame
-    // for the duration of that resume — leave it in place so the scheduler,
-    // not the cancel, frees the frame exactly once.
-    let mut table = tasks().lock();
-    if matches!(table.get(&handle), Some(TaskEntry::Coro(c)) if c.running) {
-        return;
-    }
-    match table.remove(&handle) {
-        Some(TaskEntry::Coro(c)) => {
-            crate::thread::teardown_coro_frame(
-                c.frame,
-                c.frame_size,
-                c.owned_str_offsets,
-                c.owned_str_count,
-            );
+    // Decide and remove under the lock, then release it *before* tearing the
+    // frame down: the teardown frees owned strings + the frame shell (libc
+    // calls that must not run under the task-table lock), and the table is
+    // never observed mid-cancel. A coroutine being resumed right now owns its
+    // frame for the duration of that resume — leave it so the scheduler, not
+    // the cancel, frees it exactly once. A thread cannot be cancelled — leave
+    // it untouched.
+    let removed = {
+        let mut table = tasks().lock();
+        match table.get(&handle) {
+            Some(TaskEntry::Coro(c)) if c.running => return,
+            Some(TaskEntry::Thread(_)) => return,
+            _ => table.remove(&handle),
         }
-        // A thread cannot be cancelled — put it back untouched.
-        Some(TaskEntry::Thread(jh)) => {
-            table.insert_plain(handle, TaskEntry::Thread(jh));
-        }
-        // A `Done`-with-exception marker is a plain payload; a dropped `Io`
-        // releases its resources through its own `Drop`; a detached offload
-        // runs to completion with nobody to consume it.
-        _ => {}
+    };
+    // Lock released. A removed `Coro` frees its frame here; a dropped `Io`
+    // releases its resources through its own `Drop`, a `Done` marker is a
+    // plain payload, and a detached offload runs on with nobody to consume it
+    // — all handled by `removed` going out of scope.
+    if let Some(TaskEntry::Coro(c)) = removed {
+        crate::thread::teardown_coro_frame(
+            c.frame,
+            c.frame_size,
+            c.owned_str_offsets,
+            c.owned_str_count,
+        );
     }
 }

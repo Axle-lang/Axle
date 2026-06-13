@@ -33,7 +33,9 @@ pub(crate) const FRAME_ALIGN: usize = 8;
 
 /// Upper bound on parked blocks per size class. Caps idle memory at
 /// `CAP × size` per distinct frame size; beyond it `free` returns the
-/// block to the global allocator instead of parking it.
+/// block to the global allocator instead of parking it. 1024 covers a
+/// deep burst of same-shape coroutines (a fan-out of N identical async
+/// calls) without unbounded retention once the burst drains.
 const BUCKET_CAP: usize = 1024;
 
 thread_local! {

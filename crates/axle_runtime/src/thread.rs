@@ -33,7 +33,7 @@
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::OnceLock;
-use std::thread::{self, JoinHandle};
+use std::thread;
 
 /// Re-export so all existing import sites (`coro.rs`, `coro_scheduler.rs`)
 /// continue to resolve `crate::thread::TaskEntry` without change.

@@ -242,6 +242,63 @@ pub unsafe extern "C" fn axle_raise_timeout() {
     );
 }
 
+/// Address of this thread's native-throw placeholder cell. A stashed
+/// exception pointer equal to this aliases the single per-thread cell —
+/// the polling model assumed at most one in-flight throw, but the
+/// coroutine scheduler can settle several throwing machines in one pass,
+/// so such a pointer must be snapshotted before the next native throw
+/// overwrites the cell.
+pub(crate) fn placeholder_addr() -> *const u8 {
+    PLACEHOLDER.with(|cell| cell.get() as *const u8)
+}
+
+/// If the pending exception is this thread's native placeholder, copy its
+/// message bytes into an owned buffer so the capture survives a later
+/// native throw on the same thread. Returns `None` for a user heap
+/// exception object — its pointer is independently owned and needs no
+/// snapshot.
+///
+/// # Safety
+/// Reads this thread's exception slot + placeholder; call **before**
+/// [`super::slot::axle_take_exception`] clears the slot.
+pub(crate) unsafe fn snapshot_if_native() -> Option<Vec<u8>> {
+    let cur = super::slot::current_exception_ptr() as *const u8;
+    if !std::ptr::eq(cur, placeholder_addr()) {
+        return None;
+    }
+    let msg = PLACEHOLDER.with(|cell| (*cell.get()).message);
+    if msg.is_null() {
+        Some(Vec::new())
+    } else {
+        // The placeholder message is always NUL-terminated (written by
+        // `alloc_string_raw`), and exception messages carry no interior
+        // NUL, so the C-string view recovers the exact bytes.
+        Some(CStr::from_ptr(msg).to_bytes().to_vec())
+    }
+}
+
+/// Re-stash a previously-snapshotted native exception: rebuild a fresh
+/// message buffer + placeholder from the owned bytes, then stash with the
+/// already-known class id (no name→id lookup). Used by the awaiter when it
+/// consumes a coroutine that threw a native exception, so the catch reads
+/// the message that machine threw — not whatever later overwrote the cell.
+///
+/// # Safety
+/// Touches this thread's exception slot, placeholder and message buffer.
+pub(crate) unsafe fn restash_native(bytes: &[u8], class_id: u32) {
+    let fresh = crate::marshal::alloc_string_raw(bytes);
+    MESSAGE_BUF.with(|cell| *cell.borrow_mut() = MsgBuf(fresh));
+    let placeholder = PLACEHOLDER.with(|cell| {
+        // SAFETY: thread-local, single-threaded mutation; the only readers
+        // are the LLVM-emitted field GEPs after this stash returns.
+        let p = &mut *cell.get();
+        p.message = fresh;
+        p.type_id = class_id as i32;
+        cell.get() as *mut u8
+    });
+    __axle_throw(placeholder, class_id);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +337,53 @@ mod tests {
             let p = slot::current_exception_ptr() as *const ExceptionPayload;
             let msg = CStr::from_ptr((*p).message).to_str().unwrap();
             assert_eq!(msg, "second");
+            slot::axle_take_exception();
+        }
+    }
+
+    /// A snapshot taken at capture time survives a *second* native throw on
+    /// the same thread (which overwrites the placeholder and frees the first
+    /// message buffer). Re-stashing the snapshot reproduces the original
+    /// message and class — the property the coroutine scheduler relies on
+    /// when two throwing machines settle in one pass.
+    #[test]
+    fn snapshot_survives_second_native_throw_and_restashes() {
+        unsafe {
+            slot::reset();
+            super::registry::axle_register_exception_class(c"ProbeA".as_ptr(), 100);
+            super::registry::axle_register_exception_class(c"ProbeB".as_ptr(), 200);
+
+            // Machine A throws; the scheduler snapshots before the next throw.
+            axle_native_throw(c"ProbeA".as_ptr(), c"message A".as_ptr());
+            let class_a = slot::current_class_id();
+            let snap_a = snapshot_if_native().expect("A is a native throw");
+            slot::axle_take_exception();
+            assert_eq!(&snap_a, b"message A");
+
+            // Machine B throws — overwrites the placeholder, frees A's buffer.
+            axle_native_throw(c"ProbeB".as_ptr(), c"message B".as_ptr());
+            let snap_b = snapshot_if_native().expect("B is a native throw");
+            slot::axle_take_exception();
+            assert_eq!(&snap_b, b"message B");
+
+            // A's awaiter re-stashes from the owned snapshot: it must read A.
+            restash_native(&snap_a, class_a);
+            let p = slot::current_exception_ptr() as *const ExceptionPayload;
+            assert_eq!(CStr::from_ptr((*p).message).to_str().unwrap(), "message A");
+            assert_eq!((*p).type_id as u32, 100);
+            slot::axle_take_exception();
+        }
+    }
+
+    /// A user heap exception (pointer ≠ placeholder) is not snapshotted —
+    /// its object is independently owned, so `snapshot_if_native` returns
+    /// `None` and the stash carries the raw pointer.
+    #[test]
+    fn heap_exception_is_not_snapshotted() {
+        unsafe {
+            slot::reset();
+            __axle_throw(0xcafe as *mut u8, 7);
+            assert!(snapshot_if_native().is_none());
             slot::axle_take_exception();
         }
     }

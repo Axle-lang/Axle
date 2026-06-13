@@ -1,0 +1,149 @@
+# Async world — `async fn` / `Future<T>`
+
+Calling an `async fn` runs nothing. It registers a coroutine state machine
+in the task table and returns a `Future<T>` handle. `await f` enters the
+cooperative **event loop** on the calling thread: every registered machine
+advances round-robin, each running to its next suspension point, so N
+coroutines interleave on ONE thread.
+
+---
+
+## State-machine lowering (sema)
+
+`hir_passes::async_lowering` rewrites an `async fn` body into a flat
+state machine before codegen sees it:
+
+```
+async fn fetch(x: i32) : string {
+    let r = await partA(x);
+    return r + "!";
+}
+```
+
+becomes roughly:
+
+```
+fn fetch(__frame: *mut __AsyncFrame$fetch) : i64 {
+    match __frame.__state {
+        0 => { store partA args; __state = 1; return 0 }  // suspend
+        1 => { if !isDone(pending) { return 0 }           // re-entry guard
+               let r = await_consume(pending);
+               __state = DONE; widen(r + "!") }
+    }
+}
+```
+
+Key invariants:
+- `__state` lives at word 0 of the heap frame (field index 0).
+- Params and frame-resident locals follow at fields 1..N.
+- A suspension `return 0` signals "not done yet" to the scheduler.
+- A final `return widened_result` with `__state = DONE` signals completion.
+
+Five sub-modules: `segments` (split body at suspension points),
+`frame` (synthesise the `__AsyncFrame$f` class), `rewrite` (produce the
+state-machine fn body), `normalize` (cleanup), `mod` (orchestrate).
+
+See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
+
+---
+
+## Codegen — `axle_coro_create`
+
+The rewritten `async fn` has `effective_return_type = I64` and a single
+`HeapOwned` frame parameter. Calling it in the Axle source compiles to:
+
+```llvm
+%frame = call ptr @axle_spawn_args_alloc(i64 sizeof_frame)
+store i64 0, ptr %frame          ; __state = ASYNC_STATE_START
+store i32 %arg, ptr (gep %frame, 1)
+%fut = call i64 @axle_coro_create(ptr @fetch, ptr %frame, i64 sizeof, …)
+```
+
+The frame ownership transfers to the task table. The runtime calls
+`resume(frame)` each round; the `__state` field drives the dispatch.
+
+See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
+
+---
+
+## Runtime — event loop (`axle_runtime::coro/`)
+
+Split into five sub-modules:
+
+| Module | Role |
+|---|---|
+| `coro/types.rs` | `CoroTask`, `StashedException`, `RESUMING`/`PARK_DEP` thread-locals |
+| `coro/io.rs` | `IoPollable`, `PollInterest`, `register_io` / `register_io_eager` |
+| `coro/offload.rs` | `OffloadOutcome`, `register_offload` (blocking work on a worker thread) |
+| `coro/consume.rs` | `axle_coro_await`, `axle_future_wait_for`, `axle_future_cancel` |
+| `coro/mod.rs` | `axle_coro_create`, `axle_timer_create`, `axle_future_is_done` + tests |
+
+The scheduler (`coro_scheduler.rs`) runs the event loop:
+1. Drain runnable coroutines from the `TaskTable`, resume each.
+2. Attempt all pending IO futures (non-blocking syscall round).
+3. If nothing progressed, park to the nearest timer deadline via `WSAPoll`
+   (Windows) or `poll(2)` (Unix) watching all pending IO fds.
+
+### Frame teardown
+
+On completion, exception or cancel, the scheduler calls
+`thread::teardown_coro_frame` which frees owned `AxleString` fields first
+(via the codegen-emitted offset descriptor), then releases the frame block
+back to `frame_pool`. This is the SSOT for frame cleanup — it runs on every
+exit path so a string built inside an `async fn` is never leaked.
+
+---
+
+## Suspension and re-entry
+
+At every `await inner` suspension point, codegen emits:
+
+```llvm
+%done = call i1 @axle_future_is_done(%inner_handle)
+br i1 %done, %resume_block, %suspend_block
+; suspend_block: ret i64 0
+```
+
+`axle_future_is_done` also records `PARK_DEP` when called during a resume
+(`RESUMING ≠ 0`), so the scheduler can park the machine on its dependency
+rather than re-checking every round.
+
+---
+
+## Exceptions across suspensions
+
+A `throw` inside an `async fn` body lands in the thread's exception slot.
+The scheduler captures it into the `Done { exception }` entry as an *owned*
+value: a user heap exception keeps its independently-owned pointer, while a
+native throw — whose pointer aliases the single per-thread placeholder — is
+snapshotted (an owned copy of its message + class id) at capture time, so a
+later throw in the same scheduler pass cannot overwrite the message a still-
+pending capture would deliver. When the awaiter consumes the handle,
+`axle_coro_await` re-stashes the exception (rebuilding the placeholder from
+the snapshot for a native throw) so the post-call poll fires normally on the
+awaiting thread. A bare `try`/`catch` around an `await` catches it inline
+(E0722 narrowed). See [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md).
+
+---
+
+## `Async.sleep` and timers
+
+`Async.sleep(ms)` is `std/concurrent`'s `__axle_stdlib_concurrent_Async_sleep`
+native, which calls `axle_timer_create(ms)`. The timer is a
+`TaskEntry::Timer { deadline }` in the task table; the scheduler parks until
+the nearest deadline when idle.
+
+`f.timeout(ms)` lowers to `axle_future_wait_for(f, ms)` + branch: if it
+returns `false` (deadline hit), emit `axle_future_cancel(f)` then
+`axle_raise_timeout`.
+
+---
+
+## See also
+
+- [`handle-space.md`](handle-space.md) — `TaskEntry::Coro/Done/Timer/Io/Offload`
+- [`io-reactor.md`](io-reactor.md) — non-blocking IO integration
+- [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) — state-machine transform
+- [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — codegen half
+</content>
+</invoke>

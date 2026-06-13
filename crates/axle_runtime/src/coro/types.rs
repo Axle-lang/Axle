@@ -44,12 +44,24 @@ unsafe impl Send for CoroTask {}
 /// A captured in-flight exception, carried from the throwing machine's
 /// completion to its awaiter's consumption.
 pub struct StashedException {
+    /// The thrown object pointer. Re-thrown verbatim **only** when
+    /// `native_message` is `None` (a user heap exception, independently
+    /// owned). For a native throw it aliases the per-thread placeholder and
+    /// must not be re-thrown directly — `native_message` carries the data.
     pub(crate) ptr: *mut u8,
     pub(crate) class_id: u32,
+    /// `Some(bytes)` when the exception was native-thrown: an owned copy of
+    /// its message, taken at capture so a later native throw on the same
+    /// thread cannot overwrite the shared placeholder this would otherwise
+    /// alias. `None` for a user heap exception (re-thrown via `ptr`).
+    pub(crate) native_message: Option<Vec<u8>>,
 }
 
-// SAFETY: `ptr` is moved (never copied) from the throwing machine's
-// completion to its single awaiter, so no two threads ever hold it at once.
+// SAFETY: a `StashedException` is moved (never copied) from the throwing
+// machine's completion to its single awaiter, so no two threads hold it at
+// once. `native_message` is an owned `Vec` (independent of any thread-local);
+// `ptr` is only dereferenced on the heap-exception path, where the object is
+// independently owned and outlives the throw→catch window.
 unsafe impl Send for StashedException {}
 
 thread_local! {
