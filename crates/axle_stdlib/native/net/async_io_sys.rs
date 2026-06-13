@@ -68,10 +68,12 @@ mod imp {
             match stream.peer_addr() {
                 Ok(_) => {
                     let stream = self.pending.take()?;
-                    crate::native::net::async_io::install_connected_stream(
+                    if !crate::native::net::async_io::install_connected_stream(
                         self.socket_handle,
                         stream,
-                    );
+                    ) {
+                        AxleException::io_exception("connectAsync: socket handle vanished");
+                    }
                     Some(0)
                 }
                 Err(e) if e.kind() == ErrorKind::NotConnected => None,
@@ -193,8 +195,15 @@ mod imp {
             let timeout = crate::native::net::timeout::default_timeout();
             match TcpStream::connect_timeout(&addr, timeout) {
                 Ok(stream) => {
-                    crate::native::net::async_io::install_connected_stream(socket_handle, stream);
-                    OffloadOutcome::ok(0)
+                    if crate::native::net::async_io::install_connected_stream(socket_handle, stream)
+                    {
+                        OffloadOutcome::ok(0)
+                    } else {
+                        OffloadOutcome::err(
+                            axle_common::lang::exception_name::IO_EXCEPTION,
+                            "connectAsync: socket handle vanished".into(),
+                        )
+                    }
                 }
                 Err(e) => OffloadOutcome::err(
                     axle_common::lang::exception_name::IO_EXCEPTION,

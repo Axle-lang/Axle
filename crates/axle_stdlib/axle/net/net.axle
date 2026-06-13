@@ -130,8 +130,10 @@ class HttpClient {
      */
     native fn get(url : string) : string throws IOException;
 
-    /** GET on a worker thread — awaitable full round-trip. */
-    native fn getAsync(url : string) : Future<string> throws IOException;
+    /** GET on a worker thread — awaitable full round-trip. Stateless
+     * (no per-client config), so it is static: the native shim takes no
+     * receiver, matching `File.readAsync`. */
+    static native fn getAsync(url : string) : Future<string> throws IOException;
     /**
      * Issues a blocking POST with `body` and returns the response body.
      * @param url   absolute request URL, e.g. `https://host/path`
@@ -139,8 +141,9 @@ class HttpClient {
      */
     native fn post(url : string, body : string) : string throws IOException;
 
-    /** POST on a worker thread — awaitable full round-trip. */
-    native fn postAsync(url : string, body : string) : Future<string> throws IOException;
+    /** POST on a worker thread — awaitable full round-trip. Stateless,
+     * so static for the same reason as `getAsync`. */
+    static native fn postAsync(url : string, body : string) : Future<string> throws IOException;
     /**
      * Issues a blocking PUT with `body` and returns the response body.
      * @param url   absolute request URL, e.g. `https://host/path`

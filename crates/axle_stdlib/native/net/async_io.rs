@@ -25,18 +25,21 @@
 //! Everything above it — the ops, the futures, the natives — is
 //! shared verbatim. On non-unix targets, where initiating a
 //! non-blocking `connect(2)` needs dependencies the workspace
-//! doesn't carry, `connectAsync` degrades to an offload worker with
-//! identical future semantics (the loop is never blocked); accept /
-//! read / write stay readiness-driven everywhere via the portable
-//! `set_nonblocking` + `WouldBlock` protocol.
+//! doesn't carry, the IP-literal `connectAsync` degrades to an offload
+//! worker with identical future semantics (the loop is never blocked);
+//! accept / read / write stay readiness-driven everywhere via the
+//! portable `set_nonblocking` + `WouldBlock` protocol. A *hostname*
+//! `connectAsync` resolves + connects on an offload worker on every
+//! platform — `getaddrinfo` must not block the event-loop thread.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 
 use axle_runtime::coro::{
-    register_io, register_io_eager, register_ready, IoPollable, PollInterest, RawSocketHandle,
+    register_io, register_io_eager, register_offload, register_ready, IoPollable, OffloadOutcome,
+    PollInterest, RawSocketHandle,
 };
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
@@ -44,9 +47,16 @@ use axle_stdlib_macros::axle_native;
 use crate::native::handles;
 use crate::native::net::async_io_sys as sys;
 use crate::native::net::socket::{LockedServerSocket, LockedSocket, SERVER_SOCKET_CLASS};
+use crate::native::net::timeout;
 
 /// `Socket.connectAsync() : Future<void>` — resolves once the TCP
 /// handshake completes, installing the stream on the Socket handle.
+///
+/// An IP-literal host needs no name lookup, so it takes the
+/// readiness-driven connect directly. A hostname would need a blocking
+/// `getaddrinfo`, which must not run on the single event-loop thread, so
+/// its resolution **and** connect run on an offload worker — identical
+/// `Future<void>` semantics, the loop is never blocked.
 #[axle_native]
 fn __axle_stdlib_net_Socket_connectAsync(handle: i64, _err: *mut AxleException) -> i64 {
     let target = handles::with::<LockedSocket, (String, u16)>(handle, |s| {
@@ -57,21 +67,52 @@ fn __axle_stdlib_net_Socket_connectAsync(handle: i64, _err: *mut AxleException) 
         AxleException::io_exception("connectAsync: invalid Socket handle");
         return 0;
     };
-    // Address resolution: instant for IP literals; a DNS name here
-    // resolves synchronously (use dnsResolveAsync for true async
-    // resolution).
-    let addr = match format!("{}:{}", host, port).to_socket_addrs() {
-        Ok(mut addrs) => addrs.next(),
-        Err(e) => {
-            AxleException::io_exception(&format!("resolve {}:{}: {}", host, port, e));
-            return 0;
+    match host.parse::<IpAddr>() {
+        // IP literal: no `getaddrinfo`, take the readiness-driven connect.
+        Ok(ip) => sys::register_connect(handle, SocketAddr::new(ip, port)),
+        // Hostname: resolve + connect off the event-loop thread.
+        Err(_) => register_connect_resolving(handle, host, port),
+    }
+}
+
+/// Resolve `host:port` and connect, both on an offload worker — for the
+/// hostname path of [`__axle_stdlib_net_Socket_connectAsync`], where a
+/// blocking `getaddrinfo` cannot run on the event-loop thread. Platform
+/// neutral (no raw-socket bootstrap), so it lives above the seam. Errors
+/// travel through the offload outcome and re-raise on the awaiting thread.
+fn register_connect_resolving(socket_handle: i64, host: String, port: u16) -> i64 {
+    use axle_common::lang::exception_name::IO_EXCEPTION;
+    register_offload(move || {
+        let addrs: Vec<SocketAddr> = match (host.as_str(), port).to_socket_addrs() {
+            Ok(it) => it.collect(),
+            Err(e) => return OffloadOutcome::err(IO_EXCEPTION, format!("resolve {}: {}", host, e)),
+        };
+        if addrs.is_empty() {
+            return OffloadOutcome::err(IO_EXCEPTION, format!("resolve {}: no address", host));
         }
-    };
-    let Some(addr) = addr else {
-        AxleException::io_exception(&format!("resolve {}:{}: no address", host, port));
-        return 0;
-    };
-    sys::register_connect(handle, addr)
+        // Try each resolved address until one connects, like
+        // `TcpStream::connect` — a host may resolve to both an IPv6 and an
+        // IPv4 address and only one may be reachable. `last` is always the
+        // most recent real failure (the list is non-empty).
+        let timeout = timeout::default_timeout();
+        let mut last = String::new();
+        for addr in addrs {
+            match TcpStream::connect_timeout(&addr, timeout) {
+                Ok(stream) => {
+                    return if install_connected_stream(socket_handle, stream) {
+                        OffloadOutcome::ok(0)
+                    } else {
+                        OffloadOutcome::err(
+                            IO_EXCEPTION,
+                            "connectAsync: socket handle vanished".into(),
+                        )
+                    };
+                }
+                Err(e) => last = format!("connect {}: {}", addr, e),
+            }
+        }
+        OffloadOutcome::err(IO_EXCEPTION, last)
+    })
 }
 
 /// `ServerSocket.acceptAsync() : Future<Socket>` — resolves to a
@@ -273,15 +314,20 @@ fn write_step(handle: i64, chunk: &[u8]) -> WriteStep {
     }
 }
 
-/// Install the stream a finished connect produced onto the Socket
-/// handle (shared by both seam variants).
-pub(in crate::native::net) fn install_connected_stream(socket_handle: i64, stream: TcpStream) {
-    let installed = handles::with::<LockedSocket, ()>(socket_handle, |s| {
+/// Install the stream a finished connect produced onto the Socket handle.
+/// Returns `false` when the handle has vanished — the caller decides how to
+/// surface that: the reactor `ConnectOp` (event-loop thread) raises through
+/// the exception slot, the offload paths (worker thread) report it through
+/// the offload outcome so the raise lands on the awaiting thread instead.
+#[must_use]
+pub(in crate::native::net) fn install_connected_stream(
+    socket_handle: i64,
+    stream: TcpStream,
+) -> bool {
+    handles::with::<LockedSocket, ()>(socket_handle, |s| {
         s.lock().install_async_stream(stream);
-    });
-    if installed.is_none() {
-        AxleException::io_exception("connectAsync: socket handle vanished");
-    }
+    })
+    .is_some()
 }
 
 // ============================================================================
