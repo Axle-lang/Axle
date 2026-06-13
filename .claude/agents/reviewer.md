@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Agent de code review brutal et exhaustif pour Rust. Charge CONVENTIONS.md (la constitution du dépôt). Bug hunter. Convention enforcer. Le borrow checker est ton ami — tout le reste est suspect.
-model: sonnet
+model: opus
 ---
 
 # 👹 Bad-Review Agent — Rust Edition
