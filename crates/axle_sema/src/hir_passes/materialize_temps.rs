@@ -86,14 +86,27 @@ impl<'a> Rewriter<'a> {
         }
     }
 
-    /// Descend the **eager** spine of `expr` (call arguments, await/cast/
-    /// assignment wrappers), hoisting every nested `string`-typed call into
-    /// a temp. `expr` itself is the statement's value and is left in place.
+    /// Descend the **eager** spine of `expr` (call arguments, string-concat
+    /// parts, await/cast/assignment wrappers), hoisting every nested owned
+    /// `string` value into a temp. `expr` itself is the statement's value
+    /// and is left in place.
     fn descend(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
         match &mut expr.kind {
             HirExprKind::Call(c) => {
                 for arg in c.args.iter_mut() {
                     self.hoist(arg, hoisted);
+                }
+            }
+            // Concat parts are all eagerly evaluated (no short-circuit), so a
+            // nested owned-string part — an inner `+` intermediate or a
+            // coercion `*ToString` call — is hoisted into its own temp. The
+            // outer concat stays in place (it is the statement value, flagged
+            // by `ffi_string_ownership`); only the parts move out, so each
+            // intermediate buffer gets a named local freed at scope exit
+            // instead of leaking.
+            HirExprKind::StringConcat { parts } => {
+                for part in parts.iter_mut() {
+                    self.hoist(part, hoisted);
                 }
             }
             HirExprKind::Await(a) => self.descend(&mut a.future, hoisted),
@@ -110,12 +123,20 @@ impl<'a> Rewriter<'a> {
         }
     }
 
-    /// Hoist `expr` if it is a nested `string` call: first descend into its
-    /// own arguments (bottom-up, so inner temps bind first), then replace
-    /// it with a read of a fresh `let __strtmpN = <expr>;`.
+    /// Hoist `expr` if it is a nested owned-`string` producer — a `Call`
+    /// (its result buffer) or a `StringConcat` (a `+` intermediate): first
+    /// descend into its own children (bottom-up, so inner temps bind first),
+    /// then replace it with a read of a fresh `let __strtmpN = <expr>;`.
+    /// `ffi_string_ownership` decides which of these temps actually own a
+    /// buffer and get freed, so hoisting a non-owning call is harmless (it
+    /// stays an unfreed temp, never double-freed).
     fn hoist(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
         self.descend(expr, hoisted);
-        if !matches!(expr.ty, HirType::String) || !matches!(expr.kind, HirExprKind::Call(_)) {
+        let hoistable = matches!(
+            expr.kind,
+            HirExprKind::Call(_) | HirExprKind::StringConcat { .. }
+        );
+        if !matches!(expr.ty, HirType::String) || !hoistable {
             return;
         }
         let span = expr.span;

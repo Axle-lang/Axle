@@ -196,6 +196,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             )
             .arg_ptr(buf_ptr)
             .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+            // Null the slot after freeing: this entry stays registered in
+            // `owned_ffi_strings`, so the function-exit sweep (and any outer
+            // loop's break/continue) would otherwise free the same buffer
+            // again. The runtime tolerates null, so a re-free now no-ops; a
+            // loop re-entry re-initialises the slot via the decl's zero-init.
+            self.mcg
+                .builder
+                .build_store(alloca, opaque_ptr_ty.const_null())?;
         }
         Ok(())
     }

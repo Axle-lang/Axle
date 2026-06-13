@@ -1,0 +1,295 @@
+//! Per-function "returns an owned string" analysis.
+//!
+//! Stamps [`axle_hir::HirFunction::returns_owned_string`] on every
+//! `String`-returning user function whose result is a freshly-allocated
+//! buffer the caller may safely free. A function qualifies when **every**
+//! `return` (and the body tail) yields an *owning producer*:
+//!
+//!   * a `StringConcat` (the concat runtime always allocates fresh),
+//!   * a `Call` to a native `String` shim (malloc-backed result),
+//!   * a `Call` to another function already proven `returns_owned_string`,
+//!   * a `StringLiteral` (rodata — freeing it no-ops, so it is safe for the
+//!     caller to "free"),
+//!   * a read of a local that *holds owned* — its initialiser is an owning
+//!     producer and it is never reassigned.
+//!
+//! Any other return shape (a parameter read, a field, a reassigned or
+//! borrowed local) leaves the function NOT owning, so a caller never frees
+//! a value it does not own. The result feeds
+//! [`super::ffi_string_ownership`] (which flags `let s = f(...)`) and
+//! `materialize_temps` (which hoists such a call out of a concat).
+//!
+//! Computed as a monotone call-graph fixpoint (the owning set only grows),
+//! so mutual recursion that cannot be proven owning stays `false`. Runs on
+//! the pre-`materialize_temps` HIR — materialising temps only *adds* `let`
+//! bindings and never changes which return paths are owning producers.
+
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, LocalId,
+};
+use std::collections::HashSet;
+
+pub(crate) fn compute(program: &mut HirProgram) {
+    // Native shims that return a malloc-backed `AxleString`.
+    let native_string_fns: HashSet<u32> = program
+        .functions
+        .iter()
+        .filter(|f| f.is_native && matches!(f.return_type, HirType::String))
+        .map(|f| f.id.0)
+        .collect();
+
+    // Only user functions that return `String` can transfer ownership.
+    let candidates: Vec<usize> = program
+        .functions
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !f.is_native && matches!(f.return_type, HirType::String))
+        .map(|(i, _)| i)
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+
+    // Monotone fixpoint: a function joins `owning` once every return path is
+    // an owning producer under the current set; iterate until stable.
+    let mut owning: HashSet<u32> = HashSet::new();
+    loop {
+        let mut changed = false;
+        for &i in &candidates {
+            let f = &program.functions[i];
+            if owning.contains(&f.id.0) {
+                continue;
+            }
+            if fn_returns_owned(f, &native_string_fns, &owning) {
+                owning.insert(f.id.0);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    for f in program.functions.iter_mut() {
+        f.returns_owned_string = owning.contains(&f.id.0);
+    }
+}
+
+/// `true` when every return / tail path of `f` is an owning producer.
+fn fn_returns_owned(
+    f: &HirFunction,
+    native_string_fns: &HashSet<u32>,
+    owning: &HashSet<u32>,
+) -> bool {
+    let holds_owned = holds_owned_locals(f, native_string_fns, owning);
+
+    // Walk every value that leaves the function — explicit `return e`
+    // anywhere in the body — checking each against `is_owning_producer`
+    // inline (the visitor cannot hand out borrows tied to the body's
+    // lifetime). `any` guards the malformed empty case (a `String`-returning
+    // body with no return path); `all_owning` is the verdict.
+    struct Returns<'a> {
+        native: &'a HashSet<u32>,
+        owning: &'a HashSet<u32>,
+        holds_owned: &'a HashSet<u32>,
+        any: bool,
+        all_owning: bool,
+    }
+    impl HirVisit for Returns<'_> {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::Return(Some(e)) = &stmt.kind {
+                self.any = true;
+                if !is_owning_producer(e, self.native, self.owning, self.holds_owned) {
+                    self.all_owning = false;
+                }
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+    let mut r = Returns {
+        native: native_string_fns,
+        owning,
+        holds_owned: &holds_owned,
+        any: false,
+        all_owning: true,
+    };
+    walk_hir_block(&mut r, &f.body);
+    // The body tail (implicit return) leaves the function too.
+    if let Some(tail) = f.body.result.as_ref() {
+        r.any = true;
+        if !is_owning_producer(tail, native_string_fns, owning, &holds_owned) {
+            r.all_owning = false;
+        }
+    }
+    r.any && r.all_owning
+}
+
+/// Locals of `f` that hold an owning producer and are never reassigned —
+/// the only locals whose *read* counts as an owning producer.
+fn holds_owned_locals(
+    f: &HirFunction,
+    native_string_fns: &HashSet<u32>,
+    owning: &HashSet<u32>,
+) -> HashSet<u32> {
+    let reassigned = reassigned_locals(f);
+    let mut holds: HashSet<u32> = HashSet::new();
+    // A single forward pass over declarations: a later `let u = t;` can see
+    // that `t` already holds owned. Source order is declaration order, so an
+    // initialiser only references earlier locals.
+    struct Collect<'a> {
+        native: &'a HashSet<u32>,
+        owning: &'a HashSet<u32>,
+        reassigned: &'a HashSet<u32>,
+        holds: &'a mut HashSet<u32>,
+    }
+    impl HirVisit for Collect<'_> {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+                if matches!(decl.ty, HirType::String) && !self.reassigned.contains(&decl.local.0) {
+                    if let Some(init) = decl.init.as_ref() {
+                        if is_owning_producer(init, self.native, self.owning, self.holds) {
+                            self.holds.insert(decl.local.0);
+                        }
+                    }
+                }
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+    let mut c = Collect {
+        native: native_string_fns,
+        owning,
+        reassigned: &reassigned,
+        holds: &mut holds,
+    };
+    walk_hir_block(&mut c, &f.body);
+    holds
+}
+
+/// Locals written anywhere after their declaration (any assignment form).
+fn reassigned_locals(f: &HirFunction) -> HashSet<u32> {
+    struct W {
+        out: HashSet<u32>,
+    }
+    impl HirVisit for W {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let Some(LocalId(id)) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+                self.out.insert(id);
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut w = W {
+        out: HashSet::new(),
+    };
+    walk_hir_block(&mut w, &f.body);
+    w.out
+}
+
+/// `true` when `expr` produces (or forwards) a freshly-owned string buffer.
+fn is_owning_producer(
+    expr: &HirExpr,
+    native_string_fns: &HashSet<u32>,
+    owning: &HashSet<u32>,
+    holds_owned: &HashSet<u32>,
+) -> bool {
+    match &expr.kind {
+        HirExprKind::StringConcat { .. } => true,
+        HirExprKind::StringLiteral(_) => true,
+        HirExprKind::Call(call) => match call.target {
+            HirCallTarget::Function(fid) => {
+                native_string_fns.contains(&fid.0) || owning.contains(&fid.0)
+            }
+            _ => false,
+        },
+        HirExprKind::Local(LocalId(id)) => holds_owned.contains(id),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirNodeId, HirProgram,
+        HirVariableDecl, StringId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+    fn s(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::String, kind)
+    }
+    fn lit() -> HirExpr {
+        s(HirExprKind::StringLiteral(StringId::new(0)))
+    }
+    fn concat(a: HirExpr, b: HirExpr) -> HirExpr {
+        s(HirExprKind::StringConcat { parts: vec![a, b] })
+    }
+    fn call(fid: u32) -> HirExpr {
+        s(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(fid)),
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        }))
+    }
+    fn local(id: u32) -> HirExpr {
+        s(HirExprKind::Local(LocalId::new(id)))
+    }
+    fn ret(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Return(Some(e)), sp())
+    }
+    fn decl(id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("t{id}"),
+                ty: HirType::String,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+    fn user_fn(stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            return_type: HirType::String,
+            body: HirBlock::new(stmts, sp()),
+            ..Default::default()
+        }
+    }
+
+    /// Concat / held-local / owned-call returns are owning; a bare param
+    /// (or borrowed) return and a call to a non-owning fn are not. The
+    /// call-graph dependency is resolved by the fixpoint.
+    #[test]
+    fn test_returns_owned_classifies_producers_and_propagates() {
+        let mut p = HirProgram::new();
+        p.push_function(user_fn(vec![ret(concat(lit(), lit()))])); // 0: concat → owned
+        p.push_function(user_fn(vec![ret(local(0))])); // 1: bare local (param) → NOT owned
+        p.push_function(user_fn(vec![decl(0, concat(lit(), lit())), ret(local(0))])); // 2: held local → owned
+        p.push_function(user_fn(vec![ret(call(0))])); // 3: forwards an owned call → owned
+        p.push_function(user_fn(vec![ret(call(1))])); // 4: forwards a non-owning call → NOT owned
+
+        compute(&mut p);
+
+        let owned: Vec<bool> = p.functions.iter().map(|f| f.returns_owned_string).collect();
+        assert_eq!(owned, vec![true, false, true, true, false]);
+    }
+
+    /// A function with a mixed return set (one owning, one borrowed) is NOT
+    /// owning — the caller must not free a value it might not own.
+    #[test]
+    fn test_mixed_returns_are_not_owned() {
+        let mut p = HirProgram::new();
+        p.push_function(user_fn(vec![ret(concat(lit(), lit())), ret(local(0))]));
+        compute(&mut p);
+        assert!(!p.functions[0].returns_owned_string);
+    }
+}
