@@ -219,7 +219,12 @@ fn poll_fds(interests: &[PollInterest], timeout: Duration) {
     // WinSDK: POLLRDNORM = 0x0100, POLLWRNORM = 0x0010.
     const POLLRDNORM: i16 = 0x0100_u16 as i16;
     const POLLWRNORM: i16 = 0x0010_u16 as i16;
-    #[link(name = "Ws2_32")]
+    // Lower-case `ws2_32` to match the import library's on-disk name. The
+    // Windows SDK ships `ws2_32.lib`; native MSVC link resolves it
+    // case-insensitively, but the cross-compile (`cargo-xwin`, lld-link on a
+    // case-sensitive Linux filesystem) cannot open a bare `Ws2_32.lib`, which
+    // failed the release link.
+    #[link(name = "ws2_32")]
     extern "system" {
         fn WSAPoll(fds: *mut WsaPollFd, n: u32, timeout_ms: i32) -> i32;
     }
