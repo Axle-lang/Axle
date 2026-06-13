@@ -35,7 +35,6 @@ fn __axle_stdlib_dns_dnsResolve(host: AxleString, _err: *mut AxleException) -> A
 /// result). Errors raise at the await.
 #[axle_native]
 fn __axle_stdlib_dns_dnsResolveAsync(host: AxleString, _err: *mut AxleException) -> i64 {
-    use axle_runtime::coro::{register_offload, OffloadOutcome};
     let host = host.as_str().to_string();
     register_offload(move || {
         use std::net::ToSocketAddrs;

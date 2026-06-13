@@ -114,6 +114,14 @@ pub(crate) unsafe fn alloc_string_raw(bytes: &[u8]) -> *const c_char {
 /// Same contract as [`alloc_string`]: the result is freed exactly once via
 /// [`axle_string_free`]; the `len` payload bytes are written before any read.
 pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
+    // Reject a `len` whose header + NUL would overflow `usize` (and exceed
+    // the `isize::MAX` allocation ceiling) before it wraps to a tiny malloc
+    // that the NUL write would then overrun. Unreachable for any real
+    // string; the guard makes a corrupt/attacker-influenced `len` a null
+    // return, not a heap overrun.
+    if len > isize::MAX as usize - HEADER - 1 {
+        return std::ptr::null_mut();
+    }
     let total = HEADER + len + 1;
     let base = libc::malloc(total) as *mut u8;
     if base.is_null() {

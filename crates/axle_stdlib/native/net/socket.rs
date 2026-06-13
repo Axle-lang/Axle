@@ -179,11 +179,14 @@ impl Socket {
         self.port
     }
 
-    /// Close socket. Dropping the single-owner `TcpStream` issues
-    /// `close(2)` and sends FIN, so the peer still observes EOF — no
-    /// explicit `shutdown` (an extra syscall) is needed.
+    /// Close socket. `shutdown(Both)` first, so the peer observes a clean
+    /// FIN even when unread data sits in the receive buffer (a bare drop
+    /// would send an abortive RST in that case); then drop the single-owner
+    /// `TcpStream`, which `close(2)`s the fd.
     pub fn close(&mut self) -> AxleResult<()> {
-        self.stream.lock().take();
+        if let Some(stream) = self.stream.lock().take() {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
         self.connected = false;
         Ok(())
     }

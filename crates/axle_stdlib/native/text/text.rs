@@ -54,7 +54,10 @@ fn __axle_stdlib_text___string_concat(a: AxleString, b: AxleString) -> AxleStrin
 fn __axle_stdlib_text___charCountPrefix(s: AxleString, byte_end: i64) -> i32 {
     let bytes = s.as_bytes();
     let end = (byte_end.max(0) as usize).min(bytes.len());
-    bytes[..end].iter().filter(|&&b| b & 0xC0 != 0x80).count() as i32
+    let count = bytes[..end].iter().filter(|&&b| b & 0xC0 != 0x80).count();
+    // The Axle surface types the character count as `i32`; saturate rather
+    // than wrap to a negative for a (pathological, > 2 GB) string.
+    count.min(i32::MAX as usize) as i32
 }
 
 /// `std/text::__txtFormatDecimal(v : i64) : string` — base-10 text of a
@@ -105,7 +108,14 @@ fn __axle_stdlib_text___stringRepeat(s: AxleString, n: i32) -> AxleString {
     if unit == 0 {
         return AxleString::empty();
     }
-    AxleString::build(unit * n as usize, |buf| {
+    // `unit * n` can overflow for a large string repeated many times — in
+    // debug that panics across the FFI boundary, in release it wraps to a
+    // tiny allocation the fill loop then overruns. Treat overflow as the
+    // empty string, mirroring the `n <= 0` guard above.
+    let Some(total) = unit.checked_mul(n as usize) else {
+        return AxleString::empty();
+    };
+    AxleString::build(total, |buf| {
         // Doubling fill: write the unit once, then copy the already-filled
         // prefix onto itself, geometrically — O(log n) large memcpys instead
         // of n tiny ones (bandwidth-bound, not call-overhead-bound).
