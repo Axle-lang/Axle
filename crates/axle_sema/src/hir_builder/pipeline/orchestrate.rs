@@ -68,6 +68,14 @@ impl<'a> SemaPipeline<'a> {
                 self.synthesize_destructors()
             });
             self.run_pre_check();
+            // Mark which user functions transfer ownership of a built string
+            // to their caller. Must precede both `materialize-temps` (which
+            // hoists such a call out of a concat) and `ffi_string_ownership`
+            // (which frees a local bound to one). Computed on the original
+            // HIR — materialising temps never changes a return-path's shape.
+            timed(self.prof, "returns-owned-string", 1, || {
+                crate::hir_analyses::returns_owned_string::compute(&mut self.ctx.program)
+            });
             // Hoist nested owned-string temporaries into named bindings
             // before the cleanup passes run, so the FFI-string ownership
             // analysis frees them instead of leaking the temporary. Pure

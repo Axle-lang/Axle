@@ -39,17 +39,36 @@ pub(crate) fn compute(program: &mut HirProgram) {
         .map(|f| f.id.0)
         .collect();
 
+    // User functions that transfer ownership of a freshly-built string to
+    // their caller (stamped by `returns_owned_string`). A `let s = f(...)`
+    // bound to one of these owns the buffer, exactly like a native call.
+    let owned_returning_fns: HashSet<u32> = program
+        .functions
+        .iter()
+        .filter(|f| f.returns_owned_string)
+        .map(|f| f.id.0)
+        .collect();
+
     for f in program.functions.iter_mut() {
         if f.is_native {
             continue;
         }
-        annotate(f, &native_string_fns);
+        annotate(f, &native_string_fns, &owned_returning_fns);
     }
 }
 
-fn annotate(f: &mut HirFunction, native_string_fns: &HashSet<u32>) {
+fn annotate(
+    f: &mut HirFunction,
+    native_string_fns: &HashSet<u32>,
+    owned_returning_fns: &HashSet<u32>,
+) {
     let mut candidates: HashSet<u32> = HashSet::new();
-    collect_candidates(&f.body, native_string_fns, &mut candidates);
+    collect_candidates(
+        &f.body,
+        native_string_fns,
+        owned_returning_fns,
+        &mut candidates,
+    );
     if candidates.is_empty() {
         return;
     }
@@ -68,10 +87,12 @@ fn annotate(f: &mut HirFunction, native_string_fns: &HashSet<u32>) {
 fn collect_candidates(
     body: &axle_hir::HirBlock,
     native_string_fns: &HashSet<u32>,
+    owned_returning_fns: &HashSet<u32>,
     out: &mut HashSet<u32>,
 ) {
     struct Collector<'a> {
         native_string_fns: &'a HashSet<u32>,
+        owned_returning_fns: &'a HashSet<u32>,
         out: &'a mut HashSet<u32>,
     }
     impl<'a> HirVisit for Collector<'a> {
@@ -79,7 +100,11 @@ fn collect_candidates(
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if matches!(decl.ty, HirType::String) {
                     if let Some(init) = decl.init.as_ref() {
-                        if is_native_string_call(init, self.native_string_fns) {
+                        if produces_owned_string(
+                            init,
+                            self.native_string_fns,
+                            self.owned_returning_fns,
+                        ) {
                             self.out.insert(decl.local.0);
                         }
                     }
@@ -90,15 +115,29 @@ fn collect_candidates(
     }
     let mut c = Collector {
         native_string_fns,
+        owned_returning_fns,
         out,
     };
     axle_hir::visitor::walk_hir_block(&mut c, body);
 }
 
-fn is_native_string_call(expr: &HirExpr, native_string_fns: &HashSet<u32>) -> bool {
+/// `true` when `expr` allocates a fresh `String` buffer this scope owns:
+/// a `+` concatenation (the concat runtime always mallocs fresh), a call
+/// to a native `String` shim, or a call to a user function proven to
+/// transfer ownership of its result (`returns_owned_string`). The
+/// disqualifier pass still excludes any such local that is reassigned or
+/// returned, so the buffer is freed exactly once.
+fn produces_owned_string(
+    expr: &HirExpr,
+    native_string_fns: &HashSet<u32>,
+    owned_returning_fns: &HashSet<u32>,
+) -> bool {
     match &expr.kind {
+        HirExprKind::StringConcat { .. } => true,
         HirExprKind::Call(call) => match call.target {
-            HirCallTarget::Function(fid) => native_string_fns.contains(&fid.0),
+            HirCallTarget::Function(fid) => {
+                native_string_fns.contains(&fid.0) || owned_returning_fns.contains(&fid.0)
+            }
             _ => false,
         },
         _ => false,

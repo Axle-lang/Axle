@@ -169,6 +169,25 @@ pub struct HirFunction {
     /// gate on it via the `may_throw::compute` invocation in the
     /// HIR-builder pipeline.
     pub may_throw: bool,
+    /// `true` when this `String`-returning function transfers ownership
+    /// of a freshly-allocated buffer to its caller — every `return` /
+    /// tail path yields an *owning producer* (a `StringConcat`, a native
+    /// `String` shim call, a call to another `returns_owned_string`
+    /// function, a string literal, or a not-reassigned local that itself
+    /// holds an owning producer). When `true`, a caller binding the result
+    /// (`let s = f(...)`) owns the buffer and must free it; when `false`
+    /// the function may return a borrowed string (a parameter / shared
+    /// reference) and the caller must NOT free.
+    ///
+    /// Populated by
+    /// [`axle_sema::hir_analyses::returns_owned_string::compute`] as a
+    /// monotone call-graph fixpoint. Read by `ffi_string_ownership`
+    /// (to flag a local bound to `f(...)`) and by `materialize_temps`
+    /// (to hoist such a call out of a concat). Defaults to `false` — a
+    /// fresh `HirFunction` before the analysis ran is conservatively
+    /// non-owning, so no caller frees a value the analysis hasn't proven
+    /// owned.
+    pub returns_owned_string: bool,
     /// `true` when this function's body contains a reachable
     /// `HirExprKind::ArenaAlloc`. Computed by
     /// [`axle_sema::hir_builder::analysis::arena_usage::compute`]

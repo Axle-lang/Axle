@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// Double-free guard: `build` binds a concat to a local and RETURNS it, so
+// ownership transfers — the callee must NOT free it (it is disqualified as
+// a returned local), the caller's `let s = build(i)` must. If both freed
+// it the buffer would be released twice and the loop would abort.
+fn build(c : i32) : string {
+    let t : string = "x" + (c as i64) + "y";
+    return t;
+}
+
+fn main() : i32 {
+    let acc : i32 = 0;
+    for (i of 0..1000) {
+        let s : string = build(i);
+        acc = acc + (s.byteAt(0) as i32);     // 'x' = 120
+    }
+    if (acc != 120000) { return 1; }
+    return 0;
+}
