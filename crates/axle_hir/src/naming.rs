@@ -123,6 +123,12 @@ pub fn async_await_temp_name(id: u32) -> String {
     format!("__aw_{}", id)
 }
 
+/// Temporary minted by the materialize-temps pass to hoist an owned
+/// string subexpression into its own local (`let __strtmpN = …;`).
+pub fn string_temp_name(id: u32) -> String {
+    format!("__strtmp{}", id)
+}
+
 /// Fallback display label for a local whose source name was never
 /// recorded — e.g. compiler-synthesised temporaries surfacing in a
 /// diagnostic. Format: `local#{id}`.

@@ -130,7 +130,7 @@ impl<'a> Rewriter<'a> {
         hoisted.push(HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                 local,
-                name: format!("__strtmp{}", local.0),
+                name: axle_hir::naming::string_temp_name(local.0),
                 ty: HirType::String,
                 init: Some(init),
                 mutability: Mutability::Mutable,
@@ -144,7 +144,7 @@ impl<'a> Rewriter<'a> {
         self.next_local += 1;
         self.new_locals.push(HirLocal {
             id,
-            name: format!("__strtmp{}", id.0),
+            name: axle_hir::naming::string_temp_name(id.0),
             ty: HirType::String,
             span,
             ..Default::default()

@@ -184,12 +184,16 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         HirExprKind::TupleInit(els) | HirExprKind::ArrayInit(els) => els.iter_mut().collect(),
         HirExprKind::StructInit(s) => s.fields.iter_mut().map(|f| &mut f.value).collect(),
         HirExprKind::TaskIsAlive(t) => vec![t],
-        // Logical / coalesce operands short-circuit: an await on the
-        // lazy side would change semantics if hoisted. `async_check`
-        // does not gate these yet, so be conservative: don't hoist
-        // through them (an await left un-normalised inside one
-        // surfaces as a loud internal error in the segmenter rather
-        // than a silent reorder).
+        // `.timeout(ms)` itself stays inline (it is not segmented — see
+        // `async_check`'s loop/protected gates), but a nested `await` in
+        // its future or deadline must still be hoisted ahead of it.
+        HirExprKind::AwaitTimeout(at) => vec![&mut at.future, &mut at.millis],
+        // Logical / coalesce operands short-circuit: an await on the lazy
+        // side would change evaluation if hoisted, so leave it in place —
+        // codegen lowers it inline (driving the loop where the branch
+        // reaches it), which preserves the short-circuit. An await nested
+        // in such an operand inside a loop / protected scope is still
+        // caught by `async_check` (it walks every child expression).
         _ => Vec::new(),
     }
 }

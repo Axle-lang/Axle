@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0721
+// `.timeout(ms)` is a suspension just like `await`: the flat
+// loop+dispatch machine cannot re-enter the middle of a structured loop,
+// so a timeout inside a loop is gated exactly as an await is.
+
+async fn work(x : i32) : i32 {
+    await Async.sleep(1);
+    return x;
+}
+
+async fn sumAll(n : i32) : i32 {
+    let acc : i32 = 0;
+    for (i of 0..n) {
+        acc = acc + work(i).timeout(50);
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    return await sumAll(3);
+}

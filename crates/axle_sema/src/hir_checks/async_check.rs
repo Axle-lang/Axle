@@ -49,7 +49,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         if f.is_async && f.name == MAIN {
             v.errors.push(SemanticError::async_main(f.span));
         }
-        if f.is_async && !block_has_suspension(&f.body) {
+        // E0723 (async main) is the primary diagnosis for `async fn main`;
+        // don't also fire E0726 (no suspension) on the same function.
+        if f.is_async && f.name != MAIN && !block_has_suspension(&f.body) {
             v.errors.push(SemanticError::async_without_await(f.span));
         }
         walk_hir_block(&mut v, &f.body);
@@ -115,7 +117,11 @@ impl HirVisit for AsyncRules<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.in_async_body {
             match &expr.kind {
-                HirExprKind::Await(_) => {
+                // `.timeout(ms)` (`AwaitTimeout`) is a suspension just like
+                // `await`: the flat loop+dispatch machine cannot re-enter a
+                // structured loop, and a protected scope would replay its
+                // cleanup at the suspend. Gate both the same way.
+                HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
                     if self.loop_depth > 0 {
                         self.errors
                             .push(SemanticError::async_await_in_loop(expr.span));
