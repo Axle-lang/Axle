@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 6
+// An `await` inside a `match` arm (at the top level of an async body).
+// The flat machine does not segment a `match`, so codegen lowers the
+// await inline — driving the event loop where the chosen arm runs. The
+// short-circuit (only the selected arm's await fires) is preserved.
+// Locks that this compiles and runs: pick(1) -> await fetch(3) -> 6.
+
+async fn fetch(k : i32) : i32 {
+    await Async.sleep(1);
+    return k * 2;
+}
+
+async fn pick(sel : i32) : i32 {
+    let r : i32 = match sel {
+        1 => await fetch(3),
+        _ => 99,
+    };
+    return r;
+}
+
+fn main() : i32 {
+    return await pick(1);
+}
