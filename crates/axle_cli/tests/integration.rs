@@ -42,17 +42,29 @@ fn collect_axle_files(dir: &PathBuf) -> Vec<PathBuf> {
 /// source. Samples that set this opt into the build+run pass — the
 /// harness compiles them to an executable, runs it, and asserts the
 /// exit code matches.
+///
+/// Returns `None` when the directive is absent **or** when the source
+/// carries `// UNIX_ONLY` and the current host is Windows — the
+/// sample then participates in the compile-only pass but is skipped
+/// for execution (path assumptions like `/tmp/` don't hold on Windows).
 fn expected_exit_code(source: &str) -> Option<i32> {
+    let mut unix_only = false;
+    let mut exit_code: Option<i32> = None;
     for line in source.lines() {
         let trimmed = line.trim_start();
-        if let Some(rest) = trimmed.strip_prefix("// EXPECTED_EXIT:") {
-            return rest.trim().parse::<i32>().ok();
+        if trimmed == "// UNIX_ONLY" {
+            unix_only = true;
+        } else if let Some(rest) = trimmed.strip_prefix("// EXPECTED_EXIT:") {
+            exit_code = rest.trim().parse::<i32>().ok();
         }
         if !(trimmed.is_empty() || trimmed.starts_with("//")) {
             break;
         }
     }
-    None
+    if unix_only && cfg!(windows) {
+        return None;
+    }
+    exit_code
 }
 
 /// Extract the optional `// EXPECT_ERROR: <CODE>` header from an

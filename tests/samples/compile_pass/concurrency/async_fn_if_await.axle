@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Awaits inside if/else branches: each branch suspends on its own
+// continuation arm, then both join. The post-if statements run in
+// the join state with the branch result in the frame.
+//
+// exit codes: 1 — then-branch path wrong; 2 — else-branch path wrong
+
+async fn double(x : i32) : i32 {
+    await Async.sleep(1);
+    return x * 2;
+}
+
+async fn triple(x : i32) : i32 {
+    await Async.sleep(1);
+    return x * 3;
+}
+
+async fn pick(flag : bool, x : i32) : i32 {
+    let r : i32 = 0;
+    if (flag) {
+        r = await double(x);
+    } else {
+        r = await triple(x);
+    }
+    return r + 1;
+}
+
+fn main() : i32 {
+    let a : i32 = await pick(true, 10);     // 21
+    if (a != 21) { return 1; }
+    let b : i32 = await pick(false, 10);    // 31
+    if (b != 31) { return 2; }
+    return 0;
+}

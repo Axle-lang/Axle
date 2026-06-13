@@ -91,8 +91,12 @@ impl HttpClient {
 // HttpRequest / HttpResponse state
 // ============================================================================
 
+/// Registry handle wrapping a mutable `HttpRequestState` behind a mutex
+/// so the builder methods can be called from the handle-table's `with_mut`.
 pub struct HttpRequestHandle(pub Mutex<HttpRequestState>);
 
+/// Mutable builder state for an `HttpRequest` — URL, method, body, headers
+/// and an optional timeout, accumulated by the Axle-side builder methods.
 #[derive(Default)]
 pub struct HttpRequestState {
     pub url: String,
@@ -102,8 +106,11 @@ pub struct HttpRequestState {
     pub timeout_millis: Option<u64>,
 }
 
+/// Registry handle wrapping an immutable `HttpResponseState` produced by
+/// executing the request. Read-only after construction.
 pub struct HttpResponseHandle(pub HttpResponseState);
 
+/// Immutable HTTP response: status code, body and response headers.
 pub struct HttpResponseState {
     pub status: i32,
     pub body: String,

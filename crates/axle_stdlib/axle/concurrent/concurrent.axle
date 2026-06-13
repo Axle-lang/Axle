@@ -11,6 +11,24 @@
 // ─── Threads ──────────────────────────────────────────────────
 
 /**
+ * Static facade for the async (coroutine) world. `Async.sleep(ms)`
+ * mints a `Future<void>` timer that resolves after `ms` milliseconds;
+ * `await`ing it parks the coroutine cooperatively on the event loop
+ * (other machines keep running) — unlike `System.sleep(ms)`, which
+ * blocks the OS thread.
+ */
+class Async {
+
+    /**
+     * A `Future<void>` resolving after `ms` milliseconds — the event
+     * loop's base awaitable. `await Async.sleep(ms)` is a cooperative
+     * yield, not a thread block.
+     * @param ms  delay before the future resolves, in milliseconds.
+     */
+    native fn sleep(ms : i64) : Future<void>;
+}
+
+/**
  * A unit of work a `Thread` runs. Implemented by user code; the
  * runtime invokes `run()` once the thread is scheduled.
  */

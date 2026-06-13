@@ -28,7 +28,7 @@ class Board {
         this.cells[y * boardWidth + x] = v;
     }
 
-    fn occupied(x : i32, y : i32) : boolean {
+    fn occupied(x : i32, y : i32) : bool {
         return this.at(x, y) != 0;
     }
 
@@ -42,7 +42,7 @@ class Board {
         let cleared : i32 = 0;
         let y : i32 = h - 1;
         while (y >= 0) {
-            let full : boolean = true;
+            let full : bool = true;
             let x : i32 = 0;
             while (x < w) {
                 if (this.at(x, y) == 0) {

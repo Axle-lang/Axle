@@ -10,7 +10,7 @@ fn producer(ch: UnboundedChannel) : void throws InterruptedException {
 
 fn main() : i32 throws InterruptedException {
     let ch : UnboundedChannel = new UnboundedChannel();
-    let p : Future<void> = spawn producer(ch);
-    await p;
+    let p : Task<void> = spawn producer(ch);
+    p.join();
     return ch.tryReceive();
 }

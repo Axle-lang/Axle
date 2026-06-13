@@ -5,6 +5,7 @@
 
 pub mod abs_idiom;
 pub mod array_idioms;
+pub mod async_lowering;
 pub mod auto_vectorize;
 pub mod const_fold;
 pub mod cse;
@@ -13,6 +14,7 @@ pub mod drop_insertion;
 pub mod escape;
 pub mod inline_trivial;
 pub mod licm;
+pub mod materialize_temps;
 pub mod monotonic_break;
 pub mod peephole;
 pub mod pipeline;

@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0722
+// `.timeout(ms)` suspends like `await`, and a `finally` fires its cleanup
+// at scope exit — a suspension *is* an exit, so the cleanup would replay
+// on the resume edge. A timeout inside a try-with-finally is gated.
+
+async fn risky() : i32 {
+    await Async.sleep(1);
+    return 1;
+}
+
+async fn safe() : i32 {
+    try {
+        return risky().timeout(50);
+    } catch e : TimeoutException {
+        return 2;
+    } finally {
+        Console.println("cleanup");
+    }
+}
+
+fn main() : i32 {
+    return await safe();
+}

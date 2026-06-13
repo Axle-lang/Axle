@@ -88,6 +88,38 @@ native fn __stringByteAt(s : string, i : i64) : i32;
  */
 native fn __string_concat(a : string, b : string) : string;
 
+/**
+ * `s` repeated `n` times ("" when `n <= 0`). Builds the result in a
+ * single allocation filled in place — no scratch buffer, no re-copy.
+ *
+ * @param s    string to repeat
+ * @param n    number of repetitions
+ */
+native fn __stringRepeat(s : string, n : i32) : string;
+
+/**
+ * Backs the `.concat(other)` method — distinct from the `+` operator, which
+ * lowers to the native `__string_concat`. Joins `a` and `b` into a fresh
+ * owned `string` (`""` when both are empty).
+ *
+ * @param a    left operand, placed first in the result
+ * @param b    right operand, appended after `a`
+ */
+fn __stringConcat(a : string, b : string) : string {
+    let la : i64 = strByteLen(a);
+    let lb : i64 = strByteLen(b);
+    let total : i64 = la + lb;
+    if (total == 0) { return ""; }
+
+    let bufferStore : i8[] = malloc<i8>(total);
+    let buffer : i64 = bufferAddr(bufferStore);
+
+    let out : i64 = putStr(buffer, 0, a);
+    out = putStr(buffer, out, b);
+
+    return bytesToString(bufferStore, total);
+}
+
 // ─── Unicode-sensitive operations (native) ──────────────────
 
 /**
@@ -197,18 +229,14 @@ fn __txtSubstr(s : string, start : i64, end : i64) : string {
 
 /**
  * Count of UTF-8 characters in `[0, byteEnd)` — every byte that is not
- * a continuation byte (`0b10xxxxxx`) starts a new character.
+ * a continuation byte (`0b10xxxxxx`) starts a new character. Native: one
+ * pass over the byte slice, not a per-byte `byteAt` FFI loop (which made
+ * `length` / `indexOf` / `substring` O(n) function calls on the length).
  *
  * @param s         source string
  * @param byteEnd   exclusive end byte offset of the prefix to count
  */
-fn __charCountPrefix(s : string, byteEnd : i64) : i32 {
-    let count : i32 = 0;
-    for (pos of (0 as i64)..byteEnd) {
-        if ((s.byteAt(pos) & 0xC0) != 0x80) { count = count + 1; }
-    }
-    return count;
-}
+native fn __charCountPrefix(s : string, byteEnd : i64) : i32;
 
 /**
  * Byte offset of the `charIdx`-th character in `s` (whose byte length
@@ -325,48 +353,13 @@ fn __byteIndexOf(s : string, sl : i64, sub : string, subl : i64, from : i64) : i
 }
 
 /**
- * Decimal text of a signed 64-bit value (least-significant-first then
- * reversed; handles the minimum value without negating).
+ * Decimal text of a signed 64-bit value. Builds the result in a single
+ * right-sized allocation, digits formatted in place (handles the minimum
+ * value without negating).
  *
  * @param v    signed integer to render in base 10
  */
-fn __txtFormatDecimal(v : i64) : string {
-    if (v == 0) { return "0"; }
-
-    const ZERO_DIGIT : i64 = 48;   // '0'
-    const MINUS_CHAR : i32 = 45;   // '-'
-    const MAX_DECIMAL_BYTES : i64 = 20;   // 19 digits + sign covers any i64
-
-    // Bounded `i8[]` scratch: digits come out least-significant-first,
-    // then the run is reversed in place via indexed accesses.
-    let buffer : i8[] = malloc<i8>(MAX_DECIMAL_BYTES);
-
-    let pos : i64 = 0;
-    let remaining : i64 = v;
-    while (remaining != 0) {
-        let digit : i64 = remaining % 10;
-        if (digit < 0) { digit = 0 - digit; }
-        buffer[pos] = (ZERO_DIGIT + digit) as i8;
-        pos = pos + 1;
-        remaining = remaining / 10;
-    }
-    if (v < 0) {
-        buffer[pos] = MINUS_CHAR as i8;
-        pos = pos + 1;
-    }
-
-    let lo : i64 = 0;
-    let hi : i64 = pos - 1;
-    while (lo < hi) {
-        let tmp : i8 = buffer[lo];
-        buffer[lo] = buffer[hi];
-        buffer[hi] = tmp;
-        lo = lo + 1;
-        hi = hi - 1;
-    }
-
-    return bytesToString(buffer, pos);
-}
+native fn __txtFormatDecimal(v : i64) : string;
 
 // ─── Length / classification (pure Axle) ────────────────────
 
@@ -578,52 +571,6 @@ fn __stringReplace(s : string, from : string, to : string) : string {
     }
 
     let result : string = bytesToString(bufferStore, out);
-    return result;
-}
-
-/**
- * `s` repeated `n` times ("" when `n <= 0`).
- *
- * @param s    string to repeat
- * @param n    number of repetitions
- */
-fn __stringRepeat(s : string, n : i32) : string {
-    if (n <= 0) { return ""; }
-    let sl : i64 = strByteLen(s);
-    if (sl == 0) { return ""; }
-
-    let total : i64 = sl * (n as i64);
-    let bufferStore : i8[] = malloc<i8>(total);
-    let buffer : i64 = bufferAddr(bufferStore);
-
-    let out : i64 = 0;
-    for (count of 0..n) {
-        out = putStr(buffer, out, s);   // one bounded memmove per repetition
-    }
-
-    let result : string = bytesToString(bufferStore, total);
-    return result;
-}
-
-/**
- * Concatenate `a` and `b` into a fresh owned `string` (`""` when both are empty).
- *
- * @param a    left operand, placed first in the result
- * @param b    right operand, appended after `a`
- */
-fn __stringConcat(a : string, b : string) : string {
-    let la : i64 = strByteLen(a);
-    let lb : i64 = strByteLen(b);
-    let total : i64 = la + lb;
-    if (total == 0) { return ""; }
-
-    let bufferStore : i8[] = malloc<i8>(total);
-    let buffer : i64 = bufferAddr(bufferStore);
-
-    let out : i64 = putStr(buffer, 0, a);
-    out = putStr(buffer, out, b);
-
-    let result : string = bytesToString(bufferStore, total);
     return result;
 }
 

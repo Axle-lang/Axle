@@ -11,9 +11,9 @@ fn score(base: i64, double: bool) : i32 {
 }
 
 fn main() : i32 {
-    let low : Future<i32> = spawn score(5, false);
-    let high : Future<i32> = spawn score(5, false);
-    let a : i32 = await low;
-    let b : i32 = await high;
+    let low : Task<i32> = spawn score(5, false);
+    let high : Task<i32> = spawn score(5, false);
+    let a : i32 = low.join();
+    let b : i32 = high.join();
     return a;
 }

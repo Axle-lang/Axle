@@ -35,8 +35,8 @@ fn main() : i32 {
     let m = forge(7);           // owned result — released at scope exit,
     let r = m.peek();           // buffer included, no `free` to write
 
-    let f : Future<i32> = spawn work(r);   // OS thread, one keyword
-    return await f;
+    let t : Task<i32> = spawn work(r);     // OS thread, one keyword
+    return t.join();
 }
 
 fn work(x : i32) : i32 { return x * 6; }
@@ -81,7 +81,7 @@ axle build prog.axle --emit={ast,hir,llvm,asm,object,binary}
 | **Memory** | GC pauses *or* fighting a borrow checker | Compiler-driven **escape analysis + 4 storage tiers** — deterministic frees, zero annotations in the common case |
 | **Performance** | Interpreter / JIT warm-up | **Native binaries via LLVM 18** with the full `-O0…-O3` pipeline, SIMD intrinsics, and aggressive metadata (`!tbaa`, `!nonnull`, branch weights) |
 | **Ergonomics** | Verbose systems languages | TypeScript-shaped syntax: classes, interfaces, `match`, nullable types `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
-| **Concurrency** | Callback soup or colored functions | `spawn fn(...)` → `Future<T>` → `await` over OS threads, `synchronized` blocks, atomics, channels |
+| **Concurrency** | Callback soup or colored functions | `spawn fn(...)` → `Task<T>` → `.join()` over OS threads, `synchronized` blocks, atomics, channels |
 | **Errors** | Cryptic compiler output | Every diagnostic carries a span, a message **and an actionable hint**, rendered with source snippets (ariadne) |
 
 ---

@@ -59,10 +59,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .collect();
     // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte struct
     // alignment, so the data starts at offset 8 (= the header size) and
-    // `value - 8` is an aligned `i64` load of the length.
+    // `value - 8` is an aligned `i64` load of the length. The high bit
+    // (`STRING_STATIC_LEN_TAG`) marks this buffer static so a later
+    // `axle_string_free` on it no-ops instead of `libc::free`-ing
+    // read-only data — the readers mask the tag back off.
+    let tagged_len = byte_len | axle_common::limits::STRING_STATIC_LEN_TAG;
     let init = cg.context.const_struct(
         &[
-            i64_ty.const_int(byte_len, false).into(),
+            i64_ty.const_int(tagged_len, false).into(),
             i8_ty.const_array(&arr).into(),
         ],
         false,

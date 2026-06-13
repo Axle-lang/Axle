@@ -8,6 +8,6 @@ fn add(a: i32, b: i32) : i32 {
 }
 
 fn main() : i32 {
-    let f : Future<i32> = spawn add(10, 5);
-    return await f;
+    let f : Task<i32> = spawn add(10, 5);
+    return f.join();
 }

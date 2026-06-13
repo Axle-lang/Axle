@@ -60,7 +60,7 @@ pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Optio
 /// underlying user `TypeId`, if any.
 fn user_type_id(ty: &HirType) -> Option<TypeId> {
     match ty {
-        HirType::Future(inner) | HirType::AsyncFuture(inner) | HirType::Range(inner) => {
+        HirType::Task(inner) | HirType::Future(inner) | HirType::Range(inner) => {
             user_type_id(inner)
         }
         other => other.peel_class_id(),

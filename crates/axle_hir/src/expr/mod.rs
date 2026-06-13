@@ -39,11 +39,11 @@ mod vector_op;
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use payloads::{
-    CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait,
-    HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLogicBinary, HirMallocArray,
-    HirMatch, HirMatchArm, HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck,
-    HirUnaryExpr, IncDecOp, LoadAbiAttrs,
+    AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
+    HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
+    HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr,
+    HirIndexExpr, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
+    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
@@ -275,6 +275,26 @@ pub enum HirExprKind {
     Spawn(Box<HirExpr>),
     AsyncBlock(Box<crate::stmt::HirBlock>),
     Await(HirAwait),
+    /// `task.isAlive()` — non-consuming liveness peek on a
+    /// `Task<T>` handle. Lowered by sema's Task-method dispatch;
+    /// codegen emits the `axle_task_is_alive` runtime call.
+    TaskIsAlive(Box<HirExpr>),
+    /// Non-driving readiness peek on a `Task<T>` / `Future<T>`
+    /// handle — the re-entry guard the async-lowering transform
+    /// plants before every suspension consume, and nothing else.
+    /// Codegen emits the `axle_future_is_done` runtime call.
+    FutureIsDone(Box<HirExpr>),
+    /// `future.timeout(ms)` — resolve-with-deadline, or throw
+    /// `TimeoutException` on expiry. Minted by sema's Future-method
+    /// dispatch; typed as the future's payload `T`.
+    AwaitTimeout(HirAwaitTimeout),
+    /// Call site of an `async fn` after the async-lowering transform:
+    /// allocate the coroutine frame, move the evaluated `args` into
+    /// its parameter fields, and register `resume` with the runtime
+    /// (`axle_coro_create`) — the body does NOT run here. Typed
+    /// `Future<T>`. Minted exclusively by `async_lowering`; the
+    /// pre-transform HIR carries a plain `Call`.
+    CoroCreate(HirCoroCreate),
 
     // === Lambdas ===
     /// Lambda body lives on `HirProgram.lambdas[id]`.

@@ -76,9 +76,15 @@
 //!                  name leaks into the module path).
 
 mod await_op;
+mod coro_create;
+mod raw_alloc;
 mod spawn;
 mod spawn_args_layout;
 mod thunk;
 
 pub(super) use await_op::await_expr;
+pub(super) use await_op::task_is_alive;
+pub(super) use await_op::{await_timeout, future_is_done};
+pub(super) use coro_create::coro_create;
 pub(super) use spawn::spawn_expr;
+pub(in crate::hir_codegen) use thunk::widen_value_to_i64;

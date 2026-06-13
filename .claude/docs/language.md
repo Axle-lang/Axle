@@ -16,7 +16,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 | Paradigm | Imperative + OOP (classes, interfaces, single inheritance) + optional low-level |
 | Inspirations | TypeScript (syntax), Kotlin (OOP, exceptions, generics) |
 | Memory | Stack/RAII by default, arena, refcount (`Shared<T>`), manual `malloc`/`free` |
-| Concurrency | `spawn` (OS thread) + `async/await` (state machine — SPEC) |
+| Concurrency | `spawn` → `Task<T>` (OS thread, `.join()`) + `async fn` → `Future<T>` (coroutine state machine, `await`) |
 | Typing | Strict static, types explicit on signatures and fields |
 
 ## Canonical declaration order
@@ -70,7 +70,8 @@ confined".
 - `T[]` — dynamic array
 - `(T, U)` — tuples (with `tuple.0` / `tuple.1` access)
 - `a..b` / `a..=b` — ranges (gated as first-class type)
-- `Future<T>` — thread handle
+- `Task<T>` — OS-thread work unit minted by `spawn`; consumed with `.join()`, probed with `.isAlive()`
+- `Future<T>` — async state-machine promise (minted by calling an `async fn`); consumed with `await`
 
 ### Generic (PARTIAL — monomorphisation shipped for stdlib collections)
 - `T<U>` instantiation
@@ -92,7 +93,7 @@ confined".
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `atomic` | (SPEC) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
-| `async` | (PARTIAL — returns AsyncFuture<T>, body lowering not shipped) |
+| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop (N machines interleave on one thread). Gates: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0724 (no spawn-of-async), E0725 (no arena), E0726 (a body must contain a suspension point). Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async.sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). Every stdlib IO resource has an awaitable verb: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor, `poll(2)`), `readFileAsync` / `writeFileAsync` / `dnsResolveAsync` / `HttpClient.getAsync/postAsync` (worker offload). |
 
 ## Variable declarations
 
@@ -367,14 +368,30 @@ rules around throw paths.
 
 ## Concurrency
 
+Two typed worlds; the execution stack is read in the verb:
+
 ```axle
-let f1 : Future<i32> = spawn computeFn(42);
-let f2 : Future<i32> = spawn anotherFn(13);
-let r1 = await f1;
-let r2 = await f2;
+// Thread world — spawn = task on a fresh OS thread
+let t1 : Task<i32> = spawn computeFn(42);
+let t2 : Task<i32> = spawn anotherFn(13);
+if (t1.isAlive()) { /* non-consuming peek */ }
+let r1 = t1.join();          // block + take the result (one-shot)
+let r2 = t2.join();
+
+// Async world — coroutine state machine
+async fn fetch(x : i32) : i32 {
+    let r : i32 = await partA(x);   // genuine suspension point
+    return r + 1;
+}
+let f : Future<i32> = fetch(1);     // lazy — registers the machine
+let v = await f;                    // pumps it on this thread
 ```
 
-Real OS threads (not async state-machine). See [`codegen/lowering/concurrency.md`](codegen/lowering/concurrency.md).
+A `Task<T>` is **joined**, never awaited (`await t` → E0719 with a
+`.join()` hint); a `Future<T>` is **awaited**, never joined. Both
+handles are one-shot (E0510 covers `join` and `await`); `.isAlive()`
+does not consume. See
+[`codegen/lowering/concurrency.md`](codegen/lowering/concurrency.md).
 
 ## Parsed but not implemented
 
@@ -458,8 +475,8 @@ fn main() : i32 {
 }
 ```
 
-Lambdas are gated on closure conversion + dispatch ABI; async blocks on
-the async state-machine lowering. See
+Lambdas are gated on closure conversion + dispatch ABI; async *blocks*
+(unlike `async fn`, which is shipped) need the same closure capture. See
 [`.claude/roadmap/remaining.md`](../roadmap/remaining.md).
 
 ## C interop

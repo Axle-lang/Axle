@@ -1,5 +1,42 @@
 # `std/concurrent`
 
+> This module is the **class-based** threading toolbox (locks, channels,
+> atomics, latches). The two **language-level** concurrency worlds — the
+> `spawn`/`Task<T>` OS-thread world and the `async`/`Future<T>` event-loop
+> world — are built-ins, not stdlib classes; they are documented below
+> and in [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
+> + [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
+
+## The two built-in concurrency worlds
+
+| World | Mint | Handle | Consume | Backed by |
+|---|---|---|---|---|
+| Threads (parallelism) | `spawn fn(args)` | `Task<T>` | `t.join()`, `t.isAlive()` | OS thread (`axle_thread_*`) |
+| Async (concurrency) | call an `async fn` | `Future<T>` | `await f`, `f.timeout(ms)` | single-threaded event loop (`axle_coro_*`) |
+
+- `async fn f(…) : T` bodies are lowered to coroutine state machines;
+  calling one runs nothing until awaited. An `async fn` must contain at
+  least one suspension point (`await`, `.join()`, `.timeout`) — else
+  **E0726**.
+- `Async.sleep(ms) : Future<void>` — the loop's base awaitable (a timer).
+- `await f1; await f2; …` advances **all** in-flight futures (Promise.all
+  semantics fall out for free — a thousand 30 ms sleepers finish in
+  ~30 ms on one thread).
+- **One error channel — exceptions.** A `throw` in an `async fn`
+  re-raises at the awaiting site, and a bare `try`/`catch` (no `finally`)
+  around an `await` catches it *inside* the async body — the NodeJS
+  model (see `../sema/transforms/async-exceptions.md`).
+- `f.timeout(ms)` — resolved → its value; expired → cancel the future
+  and `throw TimeoutException`, caught by the same `try`/`catch` as any
+  other async throw (the single error channel, no value-on-expiry form).
+- Structural gates: **E0721** await-in-loop, **E0722** await-in-`defer` /
+  `synchronized` / `try`-with-`finally` / `try`-with-resources (a bare
+  `try`/`catch` is **allowed**), **E0723** async `main`, **E0724**
+  spawn-of-async, **E0725** arena-in-async.
+- IO is awaitable: `Socket.connectAsync/readAsync/writeAsync`,
+  `ServerSocket.acceptAsync`, `readFileAsync`/`writeFileAsync`,
+  `HttpClient.getAsync/postAsync`, `dnsResolveAsync` (see net.md / io.md).
+
 ## Interfaces
 
 ### `interface Runnable`

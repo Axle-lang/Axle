@@ -18,7 +18,7 @@ use crate::config::tCoin;
 use crate::config::tFlag;
 
 /** Whether a tile code blocks movement (a pure check on the code). */
-fn isSolid(code : i32) : boolean {
+fn isSolid(code : i32) : bool {
     return code == tGround || code == tBrick || code == tQuestion
         || code == tUsed || code == tPipe;
 }
@@ -54,7 +54,7 @@ class Level {
         }
     }
 
-    fn solidRow(col : i32, rTop : i32, rBot : i32) : boolean {
+    fn solidRow(col : i32, rTop : i32, rBot : i32) : bool {
         let r : i32 = rTop;
         while (r <= rBot) {
             if (isSolid(this.at(col, r))) { return true; }
@@ -63,7 +63,7 @@ class Level {
         return false;
     }
 
-    fn solidCol(row : i32, cLeft : i32, cRight : i32) : boolean {
+    fn solidCol(row : i32, cLeft : i32, cRight : i32) : bool {
         let c : i32 = cLeft;
         while (c <= cRight) {
             if (isSolid(this.at(c, row))) { return true; }
@@ -91,7 +91,7 @@ class Level {
         let h : i32 = levelHeight;
         let x : i32 = 0;
         while (x < w) {
-            let pit : boolean = (x >= 30 && x <= 33)
+            let pit : bool = (x >= 30 && x <= 33)
                 || (x >= 66 && x <= 69)
                 || (x >= 108 && x <= 111);
             if (!pit) {

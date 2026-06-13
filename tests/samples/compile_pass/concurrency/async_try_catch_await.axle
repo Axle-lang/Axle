@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 105
+// try/catch ACROSS a suspension point — the NodeJS model. An async fn
+// awaits another that throws; the throw is caught by a `try`/`catch`
+// inside the async body (not only at the synchronous edge). The catch
+// block may itself await. Memory-safe: a frame that throws while owning
+// a value across the suspension is torn down exactly once.
+//
+// The resume function re-establishes the catch dispatch block on every
+// entry, so the inline await's post-call poll routes the throw to the
+// catch within one invocation — no extra machine state.
+
+exception Boom {}
+
+async fn risky(n : i32) : i32 {
+    await Async.sleep(1);
+    if (n > 5) {
+        throw Boom();
+    }
+    return n * 2;
+}
+
+async fn safe(n : i32) : i32 {
+    try {
+        let r : i32 = await risky(n);
+        return r;
+    } catch e : Boom {
+        return 99;
+    }
+}
+
+fn main() : i32 {
+    let a : i32 = await safe(3);     // 6
+    let b : i32 = await safe(10);    // throws -> caught -> 99
+    return a + b;                     // 105
+}

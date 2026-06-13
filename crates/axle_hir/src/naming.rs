@@ -57,14 +57,14 @@ pub const INTERNAL_PREFIX: &str = "__";
 /// `hir_codegen::functions` to locate `current_this`.
 pub const SELF_PARAM_NAME: &str = "self";
 
-/// Built-in single-arg generic wrapper: `Future<T>` — thread-based
+/// Built-in single-arg generic wrapper: `Task<T>` — thread-based
 /// spawn/await return type resolved by the sema type checker and
 /// lowered by the codegen concurrency module.
-pub const FUTURE_TYPE_NAME: &str = "Future";
+pub const TASK_TYPE_NAME: &str = "Task";
 
-/// Built-in single-arg generic wrapper: `AsyncFuture<T>` — state-machine
-/// form of `Future` (spawn handle for an `async` lambda body).
-pub const ASYNC_FUTURE_TYPE_NAME: &str = "AsyncFuture";
+/// Built-in single-arg generic wrapper: `Future<T>` — state-machine
+/// form of `Task` (spawn handle for an `async` lambda body).
+pub const FUTURE_TYPE_NAME: &str = "Future";
 
 /// Built-in single-arg generic wrapper: `Shared<T>` — refcounted
 /// heap pointer. Sema lowers `Shared<T>` to `HirType::HeapShared(T)`.
@@ -92,6 +92,41 @@ pub fn is_internal(name: &str) -> bool {
 /// hide them from completion / outline / rename lists.
 pub fn is_synthetic_function(name: &str) -> bool {
     name.contains(CTOR_SUFFIX) || name.contains(DTOR_SUFFIX)
+}
+
+/// Synthetic class name for the coroutine frame of an `async fn` —
+/// the heap struct holding `__state` (word 0), the moved-in params,
+/// the frame-resident locals and the pending-handle slots. The `$`
+/// can't appear in a source identifier, so frame classes can never
+/// collide with (or be named by) user code.
+pub fn async_frame_name(fn_name: &str) -> String {
+    format!("__AsyncFrame${}", fn_name)
+}
+
+/// Field 0 of every coroutine frame — the state word the runtime
+/// pump reads. The name is shared by the frame synthesiser and any
+/// diagnostic that renders the frame layout.
+pub const ASYNC_STATE_FIELD: &str = "__state";
+
+/// The rewritten resume function's sole parameter (the frame
+/// pointer).
+pub const ASYNC_FRAME_PARAM_NAME: &str = "__frame";
+
+/// Pending-handle slot appended to a frame per await site.
+pub fn async_pend_field_name(index: u32) -> String {
+    format!("__pend_{}", index)
+}
+
+/// Temporary minted by await normalisation
+/// (`let __awN = await fut;`).
+pub fn async_await_temp_name(id: u32) -> String {
+    format!("__aw_{}", id)
+}
+
+/// Temporary minted by the materialize-temps pass to hoist an owned
+/// string subexpression into its own local (`let __strtmpN = …;`).
+pub fn string_temp_name(id: u32) -> String {
+    format!("__strtmp{}", id)
 }
 
 /// Fallback display label for a local whose source name was never

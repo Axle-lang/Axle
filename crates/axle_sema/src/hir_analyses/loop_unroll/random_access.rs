@@ -191,10 +191,15 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
             f(inner)
         }
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => f(inner),
-        HirExprKind::Await(a) => {
-            f(&a.future);
-            if let Some(t) = &a.timeout {
-                f(t);
+        HirExprKind::Await(a) => f(&a.future),
+        HirExprKind::TaskIsAlive(t) | HirExprKind::FutureIsDone(t) => f(t),
+        HirExprKind::AwaitTimeout(at) => {
+            f(&at.future);
+            f(&at.millis);
+        }
+        HirExprKind::CoroCreate(cc) => {
+            for a in &cc.args {
+                f(a);
             }
         }
         HirExprKind::StringConcat { parts } => {

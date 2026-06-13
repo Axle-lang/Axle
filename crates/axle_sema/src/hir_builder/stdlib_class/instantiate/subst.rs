@@ -25,8 +25,8 @@ pub(super) fn contains_type_param(ty: &HirType) -> bool {
         | HirType::Borrow(i)
         | HirType::Nullable(i)
         | HirType::Range(i)
+        | HirType::Task(i)
         | HirType::Future(i)
-        | HirType::AsyncFuture(i)
         | HirType::Vec { elem: i, .. } => contains_type_param(i),
         HirType::ArenaRef(i, _) => contains_type_param(i),
         HirType::Array { elem, .. } => contains_type_param(elem),
@@ -65,10 +65,8 @@ pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
         }
         HirType::Nullable(inner) => HirType::Nullable(Box::new(remap_user_id(inner, from, to))),
         HirType::Range(inner) => HirType::Range(Box::new(remap_user_id(inner, from, to))),
+        HirType::Task(inner) => HirType::Task(Box::new(remap_user_id(inner, from, to))),
         HirType::Future(inner) => HirType::Future(Box::new(remap_user_id(inner, from, to))),
-        HirType::AsyncFuture(inner) => {
-            HirType::AsyncFuture(Box::new(remap_user_id(inner, from, to)))
-        }
         HirType::Array { elem, size } => HirType::Array {
             elem: Box::new(remap_user_id(elem, from, to)),
             size: *size,
@@ -115,8 +113,8 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
         }
         HirType::Nullable(inner) => HirType::Nullable(Box::new(substitute(inner, args))),
         HirType::Range(inner) => HirType::Range(Box::new(substitute(inner, args))),
+        HirType::Task(inner) => HirType::Task(Box::new(substitute(inner, args))),
         HirType::Future(inner) => HirType::Future(Box::new(substitute(inner, args))),
-        HirType::AsyncFuture(inner) => HirType::AsyncFuture(Box::new(substitute(inner, args))),
         HirType::Array { elem, size } => HirType::Array {
             elem: Box::new(substitute(elem, args)),
             size: *size,

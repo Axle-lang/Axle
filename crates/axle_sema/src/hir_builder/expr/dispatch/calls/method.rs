@@ -12,7 +12,7 @@ use axle_hir::{
 
 use super::return_ty::fn_return_type;
 use super::signature::{check_call_signature, check_call_signature_subst};
-use super::{primitives, vector_builtins, weak_call};
+use super::{primitives, task_methods, vector_builtins, weak_call};
 
 pub(crate) fn method_call(
     ctx: &mut LowerCtx,
@@ -77,6 +77,14 @@ pub(crate) fn method_call(
         }
     }
     let receiver = convert_expression(ctx, object);
+    // Task / Future receivers — the two concurrency worlds expose a
+    // verb each: a `Task<T>` is joined (`.join()`, one-shot) or
+    // peeked (`.isAlive()`); a `Future<T>` is awaited, so `.join()`
+    // on one gets the cross-world hint. Sits before the primitive
+    // and User-class paths.
+    if matches!(receiver.ty, HirType::Task(_) | HirType::Future(_)) {
+        return task_methods::concurrency_method_call(ctx, receiver, method, args, span);
+    }
     // Primitive-receiver method dispatch — `"abc".length()` routes
     // to the `stringLength` free fn, `42.toString()` routes to
     // `i32ToString`, etc. Sits before User-class resolution so

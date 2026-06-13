@@ -82,6 +82,13 @@ pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
 
 pub const HIR_ERROR_REACHED_CODEGEN: &str =
     "HirExprKind::Error reached codegen — sema should have stopped compilation";
+
+/// `CoroCreate` requires the coroutine lowering (frame alloc +
+/// `axle_coro_create`); reaching the dispatcher before it is wired
+/// means the async transform minted the node without its codegen
+/// counterpart.
+pub const CORO_CREATE_NOT_LOWERED: &str =
+    "internal: CoroCreate reached codegen before the coroutine lowering is wired";
 pub const HIR_STMT_ERROR_REACHED_CODEGEN: &str =
     "HirStmtKind::Error reached codegen — sema should have stopped compilation";
 pub const HIR_TYPE_ERROR_REACHED_CODEGEN: &str =
@@ -90,6 +97,9 @@ pub const NO_ENCLOSING_FUNCTION: &str = "no enclosing function (builder has no i
 pub const SELF_PARAM_MISSING: &str =
     "super(...) called outside a method/ctor — current_this missing";
 pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
+pub const EXIT_CODE_NOT_I32: &str =
+    "main's exit value reached __axle_exit as a non-i32 — sema types main's \
+     effective return as i32";
 pub const FFI_STRING_FREE_NON_PTR: &str =
     "owned_ffi_strings alloca loaded a non-pointer value — sema flagged a non-String local";
 pub const FLOAT_BITS_NON_F32_F64: &str =
@@ -232,6 +242,9 @@ pub const UNWIND_SCALABLE_VECTOR_RETURN: &str =
 
 // ── Spawn / await composite-result invariants ────────────────────────────
 
+pub const AWAIT_HANDLE_NOT_INT: &str =
+    "internal: await/join handle lowered to a non-integer LLVM value — \
+     concurrency handles are i64 by ABI contract; sema ↔ codegen type drift";
 pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no computable size_of";
 pub const SPAWN_ARGS_NO_SIZE: &str = "spawn args struct has no computable size";
 pub const SPAWN_RETURN_NO_SIZEOF: &str = "spawn return composite has no computable size_of";

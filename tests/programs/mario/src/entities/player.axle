@@ -26,8 +26,8 @@ class Player {
     y : i32,
     vx : i32,
     vy : i32,
-    onGround : boolean,
-    alive : boolean,
+    onGround : bool,
+    alive : bool,
     bonkX : i32,
     bonkY : i32,
 

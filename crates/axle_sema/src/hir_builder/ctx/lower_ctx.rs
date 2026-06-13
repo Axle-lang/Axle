@@ -52,8 +52,8 @@ pub(crate) struct LowerCtx {
     pub naming: NamingCache,
     /// Serialized stdlib shape used for (1) prelude injection
     /// (free fns like `println`, `exit` auto-visible in every
-    /// user file) and (2) internal-role lookups (`spawn` →
-    /// `__spawn_task` etc.).
+    /// user file) and (2) internal-role lookups
+    /// (string concat → `__string_concat` etc.).
     ///
     /// `LowerCtx::new()` leaves this empty — single source of truth
     /// is `axle_stdlib/axle/prelude.toml`, serialised into

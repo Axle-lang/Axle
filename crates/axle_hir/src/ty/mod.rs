@@ -114,8 +114,8 @@ pub enum HirType {
     Function(FunctionSig),
 
     // === Async ===
+    Task(Box<HirType>),
     Future(Box<HirType>),
-    AsyncFuture(Box<HirType>),
 
     // === Nullable wrapper ===
     Nullable(Box<HirType>),

@@ -32,10 +32,12 @@
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
-use super::functions;
-use super::optimization::lifetime;
-use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::concurrency::widen_value_to_i64;
+use crate::hir_codegen::functions;
+use crate::hir_codegen::optimization::lifetime;
+use crate::hir_codegen::ProgramCodegen;
+use axle_common::abi::{fn_name, symbol};
 use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
 
@@ -114,23 +116,80 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // coercion. The only zero-substitution left is `return;`
         // against a non-Unit effective slot — `void main` promoted
         // to `i32 main` falls off here.
-        match reason {
-            ExitReason::Return { value: Some(v) } => {
-                self.mcg.builder.build_return(Some(&v))?;
+        // Both valued shapes terminate identically; the split exists
+        // so call sites read which source form produced the exit.
+        let value = match reason {
+            ExitReason::Return { value } => value,
+            ExitReason::TailExpr { value } => Some(value),
+        };
+        let valued = match value {
+            Some(v) => {
+                // A coroutine resume function returns through the
+                // uniform i64 machine ABI: widen the logical `T`
+                // value with the same conventions the spawn thunk
+                // uses (the pump narrows on the await side). Sema
+                // stamped the machine on `async_frame`.
+                Some(match self.async_resume_logical_ty() {
+                    Some(ty) => widen_value_to_i64(self, Some(v), &ty)?.into(),
+                    None => v,
+                })
             }
-            ExitReason::TailExpr { value } => {
-                self.mcg.builder.build_return(Some(&value))?;
+            None => self.zero_for_promoted_return()?,
+        };
+        match valued {
+            Some(v) => self.emit_valued_terminator(v)?,
+            None => {
+                self.mcg.builder.build_return(None)?;
             }
-            ExitReason::Return { value: None } => match self.zero_for_promoted_return()? {
-                Some(zero) => {
-                    self.mcg.builder.build_return(Some(&zero))?;
-                }
-                None => {
-                    self.mcg.builder.build_return(None)?;
-                }
-            },
         }
         Ok(())
+    }
+
+    /// Emit `ret v` for ordinary functions; `call __axle_exit(v); unreachable`
+    /// for `main()`. The C-runtime exit sequence runs static destructors that
+    /// block indefinitely on Windows (parking_lot cleanup racing OS thread
+    /// teardown). `__axle_exit` calls `std::process::exit` → `ExitProcess`
+    /// directly, bypassing it.
+    fn emit_valued_terminator(&mut self, v: BasicValueEnum<'ctx>) -> Result<(), CodegenError> {
+        if self.current_fn_is_main() {
+            // `__axle_exit(i32)`: sema types main's effective return as i32,
+            // so the value must already be an i32. Guard rather than trust
+            // the caller — a width mismatch would otherwise surface only at
+            // module-verify, not at this call site.
+            let code = match v {
+                BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 32 => iv,
+                _ => return Err(internal_err(msg::EXIT_CODE_NOT_I32)),
+            };
+            let i32_ty = self.context.i32_type();
+            let exit_fn_ty = self.context.void_type().fn_type(&[i32_ty.into()], false);
+            let exit_fn = self.declare_runtime_fn(symbol::EXIT, exit_fn_ty);
+            self.mcg.builder.build_call(exit_fn, &[code.into()], "")?;
+            self.mcg.builder.build_unreachable()?;
+        } else {
+            self.mcg.builder.build_return(Some(&v))?;
+        }
+        Ok(())
+    }
+
+    /// `true` when the current function is the program entry point
+    /// (`main`). Used to choose `__axle_exit` over `ret i32` so the
+    /// C-runtime exit sequence never runs (see inline comment above).
+    fn current_fn_is_main(&self) -> bool {
+        self.state
+            .bindings
+            .current_fn_id
+            .and_then(|fid| self.hir.functions.get(fid.0 as usize))
+            .map(|f| f.name == fn_name::MAIN)
+            .unwrap_or(false)
+    }
+
+    /// `Some(return_type)` when the current function is an async
+    /// resume machine (`async_frame` stamped by sema) — its valued
+    /// returns widen to the i64 machine ABI.
+    fn async_resume_logical_ty(&self) -> Option<HirType> {
+        let fid = self.state.bindings.current_fn_id?;
+        let f = self.hir.functions.get(fid.0 as usize)?;
+        f.async_frame.map(|_| f.return_type.clone())
     }
 
     /// The canonical zero of the current function's effective return

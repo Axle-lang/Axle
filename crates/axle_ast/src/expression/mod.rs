@@ -176,7 +176,7 @@ pub enum ExpressionKind {
     /// spawn expression
     Spawn(Box<Expression>),
 
-    /// async { block } — creates a Future without explicit function.
+    /// async { block } — creates a Task without explicit function.
     /// Parsed by `expressions::prefix::parse_async_block`; codegen
     /// returns `CodegenError::Unsupported` until closure conversion
     /// lands.
@@ -275,12 +275,9 @@ pub enum ExpressionKind {
     /// --expr
     PreDecrement(Box<Expression>),
 
-    // === Future operations ===
-    /// future.await() or future.await(timeout: 2000)
-    Await {
-        future: Box<Expression>,
-        timeout: Option<Box<Expression>>,
-    },
+    // === Task operations ===
+    /// `await future` — block until the future resolves.
+    Await(Box<Expression>),
 
     // === Match expression ===
     /// match value { arm1, arm2, ... }

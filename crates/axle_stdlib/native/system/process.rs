@@ -231,8 +231,12 @@ use crate::native::handles;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
+/// Registry handle wrapping the mutable builder state behind a mutex
+/// so builder methods can be called from the handle-table's `with_mut`.
 pub struct ProcessBuilderHandle(pub Mutex<ProcessBuilderState>);
 
+/// Mutable `ProcessBuilder` state — the command, accumulated args, optional
+/// working directory, environment overrides and stdio-inheritance flag.
 pub struct ProcessBuilderState {
     command: String,
     args: Vec<String>,
@@ -241,8 +245,12 @@ pub struct ProcessBuilderState {
     inherit_io: bool,
 }
 
+/// Registry handle for a live child process: the `Child` (taken on `waitFor`)
+/// and the captured output accumulated by the reader thread.
 pub struct ProcessHandle(pub Mutex<Option<Child>>, pub Mutex<ProcessOutput>);
 
+/// Captured output of a finished child process — stdout bytes, stderr bytes
+/// and the exit code (`None` while the process is still running).
 #[derive(Default)]
 pub struct ProcessOutput {
     pub stdout: Vec<u8>,

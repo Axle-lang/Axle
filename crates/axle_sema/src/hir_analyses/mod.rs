@@ -83,12 +83,9 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // Per-fn arena usage — drives `emit_arena_reset_if_used`.
     analysis!("arena_usage", arena_usage::compute(program));
     program.analyses_run.arena_usage = true;
-    // Per-fn FFI-string ownership — drives exit-path libc free.
-    analysis!(
-        "ffi_string_ownership",
-        ffi_string_ownership::compute(program)
-    );
-    program.analyses_run.ffi_string_ownership = true;
+    // Per-fn FFI-string ownership runs earlier, BEFORE async lowering
+    // (see `orchestrate::run_ffi_string_ownership`) — the matcher needs the
+    // natural `let x = <native call>` shape, which lowering rewrites away.
     // Per-ctor "all fields initialised" classification — drives
     // the skip-pre-ctor-memset optimisation.
     analysis!("ctor_init", ctor_init::run(program));

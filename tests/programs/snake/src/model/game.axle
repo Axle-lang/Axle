@@ -10,7 +10,7 @@ class Game {
     snake : Snake,
     food : Point,
     score : i32,
-    over : boolean,
+    over : bool,
 
     /** A fresh game: snake centred, first food placed, score zero. */
     constructor() {
@@ -43,7 +43,7 @@ class Game {
             return;
         }
 
-        let grow : boolean = this.food.at(nx, ny);
+        let grow : bool = this.food.at(nx, ny);
         if (this.snake.willHitSelf(nx, ny, grow)) {
             this.over = true;
             return;

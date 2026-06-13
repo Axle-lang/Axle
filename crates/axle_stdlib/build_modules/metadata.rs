@@ -382,8 +382,8 @@ fn hir_type_to_ref_with_hir(
                 .collect(),
         ),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Task(inner) => R::Task(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref_with_hir(hir, inner)))),
         other => hir_type_to_ref(other),
@@ -430,8 +430,8 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         }
         T::Tuple(ts) => R::Tuple(ts.iter().map(hir_type_to_ref).collect()),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref(inner))),
+        T::Task(inner) => R::Task(Box::new(hir_type_to_ref(inner))),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref(inner))),
-        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref(inner))),
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref(inner)))),
         // `User(TypeId)` loses its numeric id at the serialization
@@ -515,9 +515,6 @@ pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
 fn internal_role_for(name: &str) -> Option<axle_hir::stdlib_metadata::InternalRole> {
     use axle_hir::stdlib_metadata::InternalRole as R;
     Some(match name {
-        "__spawn_task" => R::SpawnTask,
-        "__await_future" => R::AwaitFuture,
-        "__make_async_future" => R::MakeAsyncFuture,
         "__string_concat" => R::StringConcat,
         "__array_index_get" => R::ArrayIndexGet,
         "__array_index_set" => R::ArrayIndexSet,

@@ -40,10 +40,11 @@ pub fn await_cannot_produce(other: impl std::fmt::Debug) -> String {
     format!("await cannot yet produce {:?}", other)
 }
 
-/// `await(future, timeout)` — runtime has no
-/// `axle_await_with_timeout`; reject rather than silently dropping.
-pub fn await_timeout_unsupported() -> String {
-    "await with timeout (no runtime support)".to_string()
+/// A builtin invoked with the wrong arity — sema's call sites are
+/// expected to enforce it, so reaching codegen with another count
+/// is a builder bug.
+pub fn builtin_wrong_arity(name: &str, expected: usize, got: usize) -> String {
+    format!("{} expects {} argument(s), got {}", name, expected, got)
 }
 
 /// `hash_key(k)` invoked with the wrong arity. Sema enforces 1
@@ -157,6 +158,10 @@ pub fn string_intrinsic_arity(
 /// previous codegen step left the builder un-positioned; the
 /// strlen CFG can't be attached anywhere.
 pub const STRLEN_NO_INSERT_BLOCK: &str = "__string_byte_len: builder has no active insert block";
+
+/// `timeout` lowering needed the current basic block for its phi
+/// incoming edge but the builder had no insertion point.
+pub const AWAIT_TIMEOUT_NO_INSERT_BLOCK: &str = "timeout: builder has no active insert block";
 
 /// `__string_byte_len`'s active insert block had no parent
 /// function — a free-standing block that isn't owned by any LLVM

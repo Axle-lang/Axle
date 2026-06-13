@@ -93,8 +93,8 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
             AxleType::Pointer(Some(inner))
             | AxleType::Nullable(inner)
             | AxleType::Range(inner)
-            | AxleType::Future(inner)
-            | AxleType::AsyncFuture(inner) => collect_named(inner, out),
+            | AxleType::Task(inner)
+            | AxleType::Future(inner) => collect_named(inner, out),
             AxleType::Array { element_type, .. } => collect_named(element_type, out),
             AxleType::Tuple(ts) => {
                 for t in ts {

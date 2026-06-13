@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// connectAsync to a HOSTNAME ("localhost", not an IP literal) takes the
+// offload resolve+connect path: getaddrinfo must not block the single
+// event-loop thread, so resolution AND connect run on an offload worker,
+// then the stream is installed on the Socket handle. The resolver may
+// hand back IPv6 (::1) first; the connect falls back across every
+// resolved address until one reaches the IPv4 listener, like
+// `TcpStream::connect`. Exercises the hostname branch end to end.
+//
+// exit codes:
+//  1 — client machine reported not-connected
+//  2 — server worker never accepted
+//  3 — IOException escaped the harness
+
+use std::net::ServerSocket;
+
+fn acceptOne(srv : ServerSocket) : i32 throws IOException {
+    let peer : Socket = srv.accept();
+    peer.close();
+    return 1;
+}
+
+async fn connectClient(port : i32) : i32 throws IOException {
+    await Async.sleep(1);                         // suspension before connect
+    let s : Socket = new Socket("localhost", port);
+    await s.connectAsync();                        // offload resolve + connect
+    let ok : i32 = 0;
+    if (s.isConnected()) { ok = 1; }
+    s.close();
+    return ok;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+        let t : Task<i32> = spawn acceptOne(srv);
+        let f : Future<i32> = connectClient(port);
+        let ok : i32 = await f;
+        let accepted : i32 = t.join();
+        srv.close();
+        if (ok != 1) { return 1; }
+        if (accepted != 1) { return 2; }
+        return 0;
+    } catch e : IOException {
+        return 3;
+    }
+}

@@ -68,7 +68,23 @@ impl<'a> SemaPipeline<'a> {
                 self.synthesize_destructors()
             });
             self.run_pre_check();
+            // Hoist nested owned-string temporaries into named bindings
+            // before the cleanup passes run, so the FFI-string ownership
+            // analysis frees them instead of leaking the temporary. Pure
+            // structural rewrite — must precede `run_blocking_checks`
+            // (drop-insertion) and `run_analyses` (ffi_string_ownership).
+            timed(self.prof, "materialize-temps", 1, || {
+                transforms::materialize_temps::run(&mut self.ctx.program)
+            });
             self.run_blocking_checks();
+            // FFI-string ownership MUST run before async lowering: it
+            // matches `let x : String = <native call>`, but lowering rewrites
+            // that into a frame-field store the matcher can't see. Flagging
+            // the locals here lets `async_lowering` record which frame fields
+            // own a string so the coroutine frees them at completion / cancel
+            // (otherwise every owned string in an `async fn` leaks).
+            self.run_ffi_string_ownership();
+            self.lower_async();
             self.run_post_check();
             self.run_analyses();
             self.assert_invariants();
@@ -146,6 +162,30 @@ impl<'a> SemaPipeline<'a> {
         timed(prof, "blocking-checks", 1, || {
             run_blocking_checks(&mut self.ctx.program, &mut self.errors, &flags, prof);
         });
+    }
+
+    /// Rewrite every `async fn` into its coroutine state machine and
+    /// every call to one into a `CoroCreate`. Sits after the blocking
+    /// checks (they must see the natural bodies — drop insertion's
+    /// cleanups then travel through the frame rewrite) and before the
+    /// post-check transforms (`slot_class` must annotate the final
+    /// machine shape). Skipped when a blocking check errored, and on
+    /// the LSP path (hover wants source-shaped HIR; the LSP never
+    /// codegens).
+    fn lower_async(&mut self) {
+        if self.errors.is_empty() && self.ctx.inline_trivial {
+            transforms::async_lowering::run(&mut self.ctx.program);
+        }
+    }
+
+    /// Stamp `HirLocal::owns_ffi_string` before async lowering, so the
+    /// coroutine-frame rewrite can record which fields own a string and
+    /// free them on the runtime's frame-teardown paths. Runs unconditionally
+    /// (a read-only walk, like every `analysis::run_all` pass) so the
+    /// `assert_analyses_ran` invariant holds even on the error path.
+    fn run_ffi_string_ownership(&mut self) {
+        crate::hir_analyses::ffi_string_ownership::compute(&mut self.ctx.program);
+        self.ctx.program.analyses_run.ffi_string_ownership = true;
     }
 
     /// Phase B (inlining half) + Phase F. Runs after the safety

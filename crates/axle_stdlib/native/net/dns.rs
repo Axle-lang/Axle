@@ -1,8 +1,9 @@
-//! `std/dns` — DNS resolution + reachability + IP literal checks.
+//! `std/dns` — DNS resolution, reachability and IP-literal predicates.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use axle_common::lang::exception_name as exception_class_name;
+use axle_runtime::coro::{register_offload, OffloadOutcome};
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use std::net::{IpAddr, TcpStream};
@@ -27,6 +28,29 @@ fn __axle_stdlib_dns_dnsResolve(host: AxleString, _err: *mut AxleException) -> A
             AxleString::empty()
         }
     }
+}
+
+/// `dnsResolveAsync(host) : Future<string>` — the lookup runs on a
+/// worker thread; the future resolves to the first IP ("" on no
+/// result). Errors raise at the await.
+#[axle_native]
+fn __axle_stdlib_dns_dnsResolveAsync(host: AxleString, _err: *mut AxleException) -> i64 {
+    let host = host.as_str().to_string();
+    register_offload(move || {
+        use std::net::ToSocketAddrs;
+        match format!("{}:0", host).to_socket_addrs() {
+            Ok(mut addrs) => match addrs.next() {
+                Some(a) => {
+                    OffloadOutcome::ok(AxleString::from_rust(a.ip().to_string()).into_raw_i64())
+                }
+                None => OffloadOutcome::ok(AxleString::from_rust(String::new()).into_raw_i64()),
+            },
+            Err(e) => OffloadOutcome::err(
+                axle_common::lang::exception_name::IO_EXCEPTION,
+                format!("dnsResolveAsync({}): {}", host, e),
+            ),
+        }
+    })
 }
 
 #[axle_native]

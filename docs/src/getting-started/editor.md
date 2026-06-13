@@ -148,7 +148,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `match` / `matchm` | Two-arm / multi-arm `match` |
 | `try` | `try { … } catch e : Exception { … }` |
 | `defer` | `defer cleanup();` |
-| `spawn` | `Future<T>` spawn + await pair |
+| `spawn` | `Task<T>` spawn + join pair |
 | `doc` | Doc-comment skeleton |
 | `native` | `@link_name(…)` + `native fn` |
 | `use` | `use std::…;` |

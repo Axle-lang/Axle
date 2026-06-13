@@ -15,6 +15,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 |---|---|
 | [`overview/`](overview/) | Philosophy + pipeline + layering |
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
+| [`concurrency/`](concurrency/) | Two worlds (threads + coroutines), event loop, handle space, IO reactor |
 | [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |
 | [`codegen/`](codegen/) | LLVM codegen: lowering, optimization, binary emission |
 | [`lsp/`](lsp/) | Language Server Protocol: capabilities, semantic tokens, completion, identifier spans, VS Code extension |

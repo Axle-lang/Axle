@@ -1,0 +1,95 @@
+// EXPECTED_EXIT: 0
+// Deadline storm — a crowd of timer-blocked machines driven through
+// `.timeout()` with deadlines that selectively fire or miss, plus a
+// timeout nested inside a machine that is itself raced against a
+// deadline. This hammers the passive-dependency park path: a machine
+// blocked only on a not-yet-ready timer must yield to the driver's
+// deadline rather than spinning the event loop until the timer fires.
+//
+// exit codes:
+//  1 — a "fast" future that should resolve threw a timeout
+//  2 — a "slow" future that should time out returned its value
+//  3 — the nested timeout miscounted
+//  4 — a computed total disagreed
+
+async fn fast(v : i32) : i32 {
+    await Async.sleep(1);
+    return v;
+}
+
+async fn slow(v : i32) : i32 {
+    await Async.sleep(60000);          // never resolves within a short deadline
+    return v;
+}
+
+// Three timer suspensions in a row, then a value — a four-state machine
+// that must drain across rounds without starving the deadline check.
+async fn chained(v : i32) : i32 {
+    await Async.sleep(1);
+    await Async.sleep(1);
+    await Async.sleep(1);
+    return v + 1;
+}
+
+// A timeout INSIDE a machine that is itself awaited under a deadline:
+// the inner slow future must time out, so this resolves to base - 1.
+async fn nested(base : i32) : i32 {
+    let inner : Future<i32> = slow(999);
+    try {
+        let got : i32 = inner.timeout(20);
+        return base + got;
+    } catch e : TimeoutException {
+        return base - 1;
+    }
+}
+
+fn main() : i32 {
+    // 40 fast machines — every one must resolve within a generous deadline.
+    let fasts : Future<i32>[40];
+    for (i of 0..40) { fasts[i] = fast(i); }
+    let fastSum : i32 = 0;
+    for (i of 0..40) {
+        try {
+            let r : i32 = fasts[i].timeout(5000);
+            fastSum = fastSum + r;    // 0+1+...+39 = 780
+        } catch e : TimeoutException {
+            return 1;
+        }
+    }
+
+    // 25 slow machines — every one must miss its deadline and throw.
+    let slows : Future<i32>[25];
+    for (i of 0..25) { slows[i] = slow(i); }
+    let fellBack : i32 = 0;
+    for (i of 0..25) {
+        try {
+            let r : i32 = slows[i].timeout(20);
+            return 2;                 // unreachable
+        } catch e : TimeoutException {
+            fellBack = fellBack + 1;
+        }
+    }
+    if (fellBack != 25) { return 2; }
+
+    // 10 chained-timer machines resolve well inside the deadline.
+    let chains : Future<i32>[10];
+    for (i of 0..10) { chains[i] = chained(i); }
+    let chainSum : i32 = 0;
+    for (i of 0..10) {
+        try {
+            let r : i32 = chains[i].timeout(5000);
+            chainSum = chainSum + r;  // (0+1)+...+(9+1) = 45 + 10 = 55
+        } catch e : TimeoutException {
+            return 1;
+        }
+    }
+
+    // Nested timeout-inside-a-raced-machine.
+    let n : Future<i32> = nested(50);
+    let nv : i32 = n.timeout(5000);
+    if (nv != 49) { return 3; }       // 50 + (-1)
+
+    if (fastSum != 780) { return 4; }
+    if (chainSum != 55) { return 4; }
+    return 0;
+}

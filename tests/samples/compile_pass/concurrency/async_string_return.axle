@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// Pointer-shaped results widen through the i64 machine ABI
+// (ptrtoint on the resume return, inttoptr on the await side).
+
+async fn greet(name : string) : string {
+    await Async.sleep(1);
+    return "hello " + name;
+}
+
+fn main() : i32 {
+    let f : Future<string> = greet("axle");
+    let s : string = await f;
+    if (s.equals("hello axle")) { return 0; }
+    return 1;
+}

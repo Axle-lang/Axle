@@ -47,7 +47,7 @@ fn fillRect(pixels : i64, w : i32, h : i32, x : i32, y : i32, rw : i32, rh : i32
     }
 }
 
-fn tileColor(code : i32, grassy : boolean) : i32 {
+fn tileColor(code : i32, grassy : bool) : i32 {
     if (code == tGround) {
         if (grassy) { return rgb(96, 180, 84); }
         return rgb(150, 100, 60);
@@ -76,7 +76,7 @@ fn render(world : World, pixels : i64, w : i32, h : i32) : void {
             if (code != tEmpty) {
                 let sx : i32 = c * t - camI;
                 let sy : i32 = r * t;
-                let grassy : boolean = world.level.at(c, r - 1) == tEmpty;
+                let grassy : bool = world.level.at(c, r - 1) == tEmpty;
                 fillRect(pixels, w, h, sx, sy, t, t, tileColor(code, grassy));
                 // brick / ? blocks get a small inset for relief
                 if (code == tBrick) {

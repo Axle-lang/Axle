@@ -135,11 +135,33 @@ Sema-time rejections at the surface call site for vector builtins. See [`../simd
 | E0717 | Literal-list constructor lane count mismatch (`f32x8(1.0, 2.0)`) |
 | E0718 | FMA / float-only op invoked on an integer-lane vector (`i32x4.fma(...)`) — promotes the codegen-side `VECTOR_BUILTIN_FMA_INTEGER_*` invariant to a sema-time diagnostic |
 
+## Concurrency verbs (E0719)
+
+| Code | Trigger |
+|---|---|
+| E0719 | Wrong consumption verb across the two concurrency worlds: `await` on a `Task<T>` (a thread is **joined** — hint points at `.join()`) or `.join()` on a `Future<T>` (an async machine is **awaited**). |
+
 ## Top-level constants (E0720)
 
 | Code | Trigger |
 |---|---|
 | E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, optionally negated). A type clash between the annotation and the constant is **E0001**. |
+
+## Async structural gates (E0721-E0726)
+
+`hir_checks/async_check` — the shapes the flat coroutine state
+machine cannot express, rejected before the `async_lowering`
+transform rewrites the body. See
+[`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
+
+| Code | Trigger |
+|---|---|
+| E0721 | `await` (or `.timeout(ms)`) inside a loop in an `async fn` body — the loop+dispatch machine cannot re-enter a structured loop |
+| E0722 | `await` (or `.timeout(ms)`) inside `defer` / `try`-with-`finally` / `synchronized` in an `async fn` body — the per-invocation cleanup scopes would fire at every suspension |
+| E0723 | `async fn main` — the entry point cannot be a lazily-pumped coroutine |
+| E0724 | `spawn` of an `async fn` — thread + coroutine composition is not lowered |
+| E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
+| E0726 | `async fn` without a suspension point (`await` / `.join()` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |
 
 ## Reserved for GPU (E0600-E0610)
 

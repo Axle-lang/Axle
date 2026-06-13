@@ -79,7 +79,7 @@ pub enum ErrorCode {
     /// caller-local. The spawned thread can outlive the caller's
     /// stack frame, so the borrow would dangle.
     E0509,
-    /// Double-await on the same future handle — each `Future<T>`
+    /// Double-await on the same future handle — each `Task<T>`
     /// is a one-shot consumable.
     E0510,
     /// A local of a `Closeable`-implementing class went out of scope
@@ -153,10 +153,33 @@ pub enum ErrorCode {
     /// `SIMD_FMA_INTEGER_VECTOR` `internal_err` to a sema-time
     /// diagnostic.)
     E0718,
+    /// Wrong consumption verb across the two concurrency worlds:
+    /// `await` on a `Task<T>` (a thread is joined) or `.join()` on a
+    /// `Future<T>` (an async machine is awaited).
+    E0719,
     /// A top-level global (`const` / `let`) lacks a constant initializer,
     /// or its initializer is not a constant expression. Top-level
     /// constants must be initialised by a literal (optionally negated).
     E0720,
+    // ── async state-machine structural gates (E0721 .. E0725) ────────────────
+    /// `await` inside a loop in an `async fn` body — the flat
+    /// loop+dispatch machine cannot re-enter a structured loop.
+    E0721,
+    /// `await` inside `defer` / `try` / `synchronized` in an
+    /// `async fn` body — the protected scope would fire at every
+    /// suspension.
+    E0722,
+    /// `async fn main` — the entry point cannot be a coroutine.
+    E0723,
+    /// `spawn` of an `async fn` — thread + coroutine composition is
+    /// not lowered.
+    E0724,
+    /// Arena allocation in an `async fn` body — the arena resets at
+    /// every exit and a suspension is an exit.
+    E0725,
+    /// `async fn` without a suspension point — a one-state machine
+    /// is a plain function paying coroutine overhead for nothing.
+    E0726,
 }
 
 impl fmt::Display for ErrorCode {

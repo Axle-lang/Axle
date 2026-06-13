@@ -169,8 +169,8 @@ fn contains_error(ty: &HirType) -> bool {
         | HirType::Borrow(inner)
         | HirType::Nullable(inner)
         | HirType::Range(inner)
-        | HirType::AsyncFuture(inner)
-        | HirType::Future(inner) => contains_error(inner),
+        | HirType::Future(inner)
+        | HirType::Task(inner) => contains_error(inner),
         HirType::ArenaRef(inner, _) => contains_error(inner),
         HirType::Array { elem, .. } => contains_error(elem),
         HirType::Tuple(elems) => elems.iter().any(contains_error),

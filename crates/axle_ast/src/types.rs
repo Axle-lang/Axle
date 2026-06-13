@@ -42,11 +42,11 @@ pub enum AxleType {
     /// Tuple: (T1, T2, ...)
     Tuple(Vec<AxleType>),
 
-    /// Future<T> — return type of spawn (thread pool native)
-    Future(Box<AxleType>),
+    /// Task<T> — return type of spawn (thread pool native)
+    Task(Box<AxleType>),
 
-    /// AsyncFuture<T> — return type of async fn (state machine, I/O-bound)
-    AsyncFuture(Box<AxleType>),
+    /// Future<T> — return type of async fn (state machine, I/O-bound)
+    Future(Box<AxleType>),
 
     /// Range<T> — result of `a..b` / `a..=b`. Iterable in for-loops.
     Range(Box<AxleType>),
@@ -139,12 +139,12 @@ impl AxleType {
     }
 
     pub fn is_future(&self) -> bool {
-        matches!(self, AxleType::Future(_))
+        matches!(self, AxleType::Task(_))
     }
 
     pub fn as_future(&self) -> Option<&AxleType> {
         match self {
-            AxleType::Future(inner) => Some(inner),
+            AxleType::Task(inner) => Some(inner),
             _ => None,
         }
     }
@@ -199,8 +199,8 @@ impl fmt::Display for AxleType {
                 write!(f, ")")?;
                 Ok(())
             }
+            AxleType::Task(inner) => write!(f, "Task<{}>", inner),
             AxleType::Future(inner) => write!(f, "Future<{}>", inner),
-            AxleType::AsyncFuture(inner) => write!(f, "AsyncFuture<{}>", inner),
             AxleType::Range(inner) => write!(f, "Range<{}>", inner),
             AxleType::Function {
                 params,
@@ -307,7 +307,7 @@ mod tests {
             name: "i32".to_string(),
             generic_args: vec![],
         };
-        let future = AxleType::Future(Box::new(i32_type));
+        let future = AxleType::Task(Box::new(i32_type));
         assert!(!future.is_primitive());
     }
 }

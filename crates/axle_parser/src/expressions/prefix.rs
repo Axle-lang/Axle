@@ -135,18 +135,12 @@ impl Parser {
         }
     }
 
-    /// Parse `await expr` — suspends current async task until the future resolves.
+    /// Parse `await expr` — block until the future resolves.
     pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         self.advance(); // consume 'await'
         let future = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
         let span = start.merge(self.previous_span());
-        Ok(self.make_expr(
-            ExpressionKind::Await {
-                future,
-                timeout: None,
-            },
-            span,
-        ))
+        Ok(self.make_expr(ExpressionKind::Await(future), span))
     }
 
     /// Parse `async { block }` — an asynchronous block expression.

@@ -74,6 +74,14 @@ flush_pending_defers         (LIFO over defer_stack)
 
 `Break` / `Continue` follow the same chain bounded to the enclosing loop's frame. `defer` bodies always fire before any other cleanup at their scope's exit so a `defer free(p)` runs before the `synchronized` unlock that englobes it.
 
+### Freeing a scratch read by the returned value
+
+The returned expression is evaluated *after* the exit chain runs, so an owning local the value reads cannot simply be freed first — that would read freed storage. `drop_insertion`'s `Return` handler resolves this in three cases (`handle_stmt.rs`):
+
+- a **POD** value reading an owning local (`return buf.length`) — hoist the scalar into a temp, free **every** owning local (a scalar can't alias freed storage), return the temp;
+- a **non-POD** value that reads an owning local *not aliasing it* — a scratch passed as a **borrowed argument to a free function** in the returned call (`return bytesToString(buffer, n)`). The fresh result can't alias `buffer` (E0513 forbids returning a borrow), so the value is hoisted into a temp, every owning local except the genuinely-escaping ones (`collect_exit_escaping_locals`) is freed, and the temp returned. Without this the scratch leaks on every call;
+- otherwise the read may alias the result, so it is skipped (kept live past the cleanup) and the value returned directly.
+
 ## Owned-local cleanup on a propagated exception
 
 The chain above fires at the **statement-list** terminators. But when a

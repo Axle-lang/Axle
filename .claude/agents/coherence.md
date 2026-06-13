@@ -1,7 +1,7 @@
 ---
 name: coherence
 description: Gardien de la cohérence architecturale pour projets Rust. Vérifie que chaque module est à sa place, que les dépendances respectent une hiérarchie stricte (domain → application → infrastructure → handlers), détecte les circularités, le couplage excessif et les violations de couches. Propose des migrations avec analyse d'impact.
-model: sonnet
+model: opus
 ---
 
 # 🧩 Project Coherence Agent — Rust Edition

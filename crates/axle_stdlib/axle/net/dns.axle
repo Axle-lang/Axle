@@ -1,58 +1,74 @@
 /**
- * std/dns — host resolution helpers.
+ * std/dns — host resolution and IP-literal utilities.
  *
- * Layered above `std/net` (Socket / HttpClient). Free functions
- * cover the hot path :
+ * Free functions in this module — no stateful object is needed;
+ * the module namespace (`use std::dns::*`) is the grouping mechanism.
  *
  *   - resolve a hostname to its first IP for a connect() call.
  *   - check reachability with a real TCP probe + timeout.
- *   - parse / classify literal IP strings without DNS round-trips.
+ *   - classify literal IP strings without DNS round-trips.
  */
+
+use std::lang::IOException;
 
 // ─── Name resolution ───────────────────────────────────────────
 
 /**
  * Resolves `host` to its first IP address.
  * @param host  hostname or IP literal to resolve
- * @return the first resolved IP, or empty string if none resolved
+ * @return the first resolved IP as a string, or `""` if none resolved
  * @throws IOException on a resolver failure
  */
-native fn dnsResolve(host : string) : string throws IOException;     // first IP, "" on no result
+native fn dnsResolve(host : string) : string throws IOException;
+
 /**
- * True if `host` resolves to at least one IP address.
+ * Async twin of `dnsResolve` — the lookup runs on a worker thread;
+ * the future resolves to the first IP (`""` when none).
  * @param host  hostname or IP literal to resolve
+ * @return a `Future<string>` that resolves to the first IP, or `""` on no result
+ * @throws IOException on a resolver failure (raised at the await site)
  */
-native fn dnsResolveAny(host : string) : bool;                    // true iff at least one IP
+native fn dnsResolveAsync(host : string) : Future<string> throws IOException;
+
+/**
+ * Whether `host` resolves to at least one IP address.
+ * @param host  hostname or IP literal to probe
+ * @return `true` if at least one address resolves, `false` otherwise
+ */
+native fn dnsResolveAny(host : string) : bool;
 
 // ─── Reachability ──────────────────────────────────────────────
 
 /**
- * Lazy reachability check : opens a TCP connection on `port` and
- * closes it. `timeoutMs` is enforced via `connect_timeout`. Use
+ * TCP reachability probe: opens a connection on `port` and closes it.
+ * `timeoutMs` is enforced on both the DNS leg and the connect. Use
  * port 80 / 443 for HTTP probes, 22 for SSH, etc.
  * @param host       hostname or IP literal to probe
  * @param port       TCP port to attempt the connection on, `1..65535`
  * @param timeoutMs  connection timeout in milliseconds
+ * @return `true` if the TCP connection succeeded within the deadline
  */
 native fn isReachable(host : string, port : i32, timeoutMs : i32) : bool;
 
 // ─── IP-literal classification ─────────────────────────────────
 
 /**
- * IP-literal classification (no DNS round-trip).
- */
-/**
- * Whether `s` is a valid IPv4 dotted-quad literal.
+ * Whether `s` is a valid IPv4 dotted-quad literal (no DNS lookup).
  * @param s  candidate IP string to classify
+ * @return `true` if `s` parses as a valid IPv4 address (e.g. `"192.168.1.1"`)
  */
 native fn isIpv4Literal(s : string) : bool;
+
 /**
- * Whether `s` is a valid IPv6 literal.
+ * Whether `s` is a valid IPv6 literal (no DNS lookup).
  * @param s  candidate IP string to classify
+ * @return `true` if `s` parses as a valid IPv6 address (e.g. `"::1"`, `"2001:db8::1"`)
  */
 native fn isIpv6Literal(s : string) : bool;
+
 /**
- * Whether `host` names the loopback: `127.0.0.0/8`, `::1`, or `"localhost"`.
- * @param host  hostname or IP literal to test for loopback
+ * Whether `host` names the loopback — `127.0.0.0/8`, `::1`, or `"localhost"`.
+ * @param host  hostname or IP literal to test
+ * @return `true` for any loopback address or the literal string `"localhost"`
  */
-native fn isLoopback(host : string) : bool;     // 127.0.0.0/8 or ::1 or "localhost"
+native fn isLoopback(host : string) : bool;

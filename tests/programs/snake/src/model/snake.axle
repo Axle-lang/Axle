@@ -61,7 +61,7 @@ class Snake {
     }
 
     /** Whether any segment occupies `(x, y)`. */
-    fn occupies(x : i32, y : i32) : boolean {
+    fn occupies(x : i32, y : i32) : bool {
         let i : i32 = 0;
         while (i < this.len) {
             if (this.xs[i] == x && this.ys[i] == y) {
@@ -73,7 +73,7 @@ class Snake {
     }
 
     /** Whether the head is at `(x, y)`. */
-    fn isHead(x : i32, y : i32) : boolean {
+    fn isHead(x : i32, y : i32) : bool {
         return this.headX() == x && this.headY() == y;
     }
 
@@ -82,7 +82,7 @@ class Snake {
      * the snake is not growing the tail (index 0) vacates this tick, so
      * it is excluded from the test.
      */
-    fn willHitSelf(nx : i32, ny : i32, grow : boolean) : boolean {
+    fn willHitSelf(nx : i32, ny : i32, grow : bool) : bool {
         let start : i32 = 1;
         if (grow) {
             start = 0;
@@ -98,7 +98,7 @@ class Snake {
     }
 
     /** Advance one cell; `grow` keeps the tail (the snake lengthens). */
-    fn advance(grow : boolean) : void {
+    fn advance(grow : bool) : void {
         let nx : i32 = this.nextHeadX();
         let ny : i32 = this.nextHeadY();
         if (grow) {

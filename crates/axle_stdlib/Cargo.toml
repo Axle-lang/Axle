@@ -38,6 +38,7 @@ axle_common.workspace = true
 # bridge, etc.) — stdlib is just a consumer.
 axle_runtime.workspace = true
 crossbeam-channel.workspace = true
+
 reqwest = { workspace = true, optional = true }
 parking_lot.workspace = true
 paste.workspace = true
@@ -82,3 +83,8 @@ axle_codegen.workspace = true
 axle_hir.workspace = true
 bincode.workspace = true
 inkwell.workspace = true
+
+# Non-blocking socket bootstrap (socket(2)/connect(2) EINPROGRESS) for
+# the async IO futures the event loop drives — unix-only cfg paths.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

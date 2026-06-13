@@ -71,4 +71,5 @@ pub mod exception_name {
     pub const NO_SUCH_ELEMENT: &str = "std/lang::NoSuchElementException";
     pub const UNSUPPORTED_OPERATION: &str = "std/lang::UnsupportedOperationException";
     pub const ILLEGAL_STATE: &str = "std/lang::IllegalStateException";
+    pub const TIMEOUT: &str = "std/lang::TimeoutException";
 }

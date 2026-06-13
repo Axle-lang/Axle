@@ -1,11 +1,15 @@
 # Concurrency primitives
 
-`std/concurrent` ships the building blocks for coordinated
-multi-threaded code : atomic counters, locks of various flavours,
-channels for message passing, and rendezvous primitives. This page
-catalogs the choices with worked examples ;
-[`multithreading.md`](./multithreading.md) covers how to spawn the
-threads in the first place.
+These primitives coordinate threads in the **thread world** (`spawn`
+/ `Task<T>`). If you're in the async world (`async fn` / `Future<T>`)
+and never sharing state between OS threads, you usually don't need
+any of this — the event loop is single-threaded, so coroutines never
+race with each other.
+
+`std/concurrent` covers : atomic counters, locks of various flavours,
+channels for message passing, and rendezvous primitives. See
+[Multithreading](./multithreading.md) for the two-worlds model and
+how to spawn tasks in the first place.
 
 ## When to use what
 
@@ -54,11 +58,11 @@ fn bump1000(hits : AtomicI32) : i32 {
 fn main() : i32 {
     let hits : AtomicI32 = new AtomicI32(0);
 
-    let f1 : Future<i32> = spawn bump1000(hits);
-    let f2 : Future<i32> = spawn bump1000(hits);
+    let f1 : Task<i32> = spawn bump1000(hits);
+    let f2 : Task<i32> = spawn bump1000(hits);
 
-    await f1;
-    await f2;
+    f1.join();
+    f2.join();
     return hits.get();                         // 2000 — never less, never more
 }
 ```
@@ -232,11 +236,11 @@ fn consume(ch : BoundedChannel) : i32 throws InterruptedException {
 fn main() : i32 throws InterruptedException, IOException {
     let ch : BoundedChannel = new BoundedChannel(2);
 
-    let producer : Future<i32> = spawn produce(ch);
-    let consumer : Future<i32> = spawn consume(ch);
+    let producer : Task<i32> = spawn produce(ch);
+    let consumer : Task<i32> = spawn consume(ch);
 
-    await producer;
-    let result : i32 = await consumer;          // 6
+    producer.join();
+    let result : i32 = consumer.join();          // 6
 
     ch.close();
     return result;
@@ -362,7 +366,7 @@ fn workerLoop(jobs : BoundedChannel) : i32 throws InterruptedException {
 fn main() : i32 throws InterruptedException {
     let jobs : BoundedChannel = new BoundedChannel(8);
 
-    let pool : Future<i32>[4];
+    let pool : Task<i32>[4];
     for (w of 0..4) {
         pool[w] = spawn workerLoop(jobs);
     }
@@ -376,7 +380,7 @@ fn main() : i32 throws InterruptedException {
 
     let handled : i32 = 0;
     for (w of 0..4) {
-        handled = handled + (await pool[w]);
+        handled = handled + (pool[w].join());
     }
     return handled;                      // 20
 }

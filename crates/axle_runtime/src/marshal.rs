@@ -53,8 +53,10 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::ffi::CString;
 use std::os::raw::c_char;
+
+mod exception;
+pub use exception::raise;
 
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
@@ -93,18 +95,44 @@ pub(crate) unsafe fn alloc_string(bytes: &[u8]) -> *const c_char {
 /// # Safety
 /// Same contract as [`alloc_string`].
 pub(crate) unsafe fn alloc_string_raw(bytes: &[u8]) -> *const c_char {
-    let total = HEADER + bytes.len() + 1;
+    let data = alloc_string_uninit(bytes.len());
+    if data.is_null() {
+        return std::ptr::null();
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
+    data as *const c_char
+}
+
+/// Allocate a string buffer of exactly `len` payload bytes and return a
+/// pointer to its (uninitialised) payload, with the length header and the
+/// trailing NUL already written. The caller MUST fill all `len` bytes
+/// before the string is observed. Returns null on OOM. The single owner of
+/// the `[ i64 len | bytes | NUL ]` layout — both [`alloc_string_raw`] (copy
+/// from a slice) and [`AxleString::build`] (fill in place) go through it.
+///
+/// # Safety
+/// Same contract as [`alloc_string`]: the result is freed exactly once via
+/// [`axle_string_free`]; the `len` payload bytes are written before any read.
+pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
+    // Reject a `len` whose header + NUL would overflow `usize` (and exceed
+    // the `isize::MAX` allocation ceiling) before it wraps to a tiny malloc
+    // that the NUL write would then overrun. Unreachable for any real
+    // string; the guard makes a corrupt/attacker-influenced `len` a null
+    // return, not a heap overrun.
+    if len > isize::MAX as usize - HEADER - 1 {
+        return std::ptr::null_mut();
+    }
+    let total = HEADER + len + 1;
     let base = libc::malloc(total) as *mut u8;
     if base.is_null() {
-        return std::ptr::null();
+        return std::ptr::null_mut();
     }
     // Native-endian `i64` length header — read back as a plain `i64` load
     // at `ptr - 8` by codegen and by [`AxleString::len`].
-    *(base as *mut i64) = bytes.len() as i64;
+    *(base as *mut i64) = len as i64;
     let data = base.add(HEADER);
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
-    *data.add(bytes.len()) = 0;
-    data as *const c_char
+    *data.add(len) = 0;
+    data
 }
 
 /// FFI string handle — a single pointer to the first byte of a
@@ -172,9 +200,55 @@ impl AxleString {
         }
     }
 
+    /// Build an owned `AxleString` of exactly `len` payload bytes, filled in
+    /// place by `fill` — a single allocation and a single pass, with no
+    /// intermediate scratch buffer, no UTF-8 validation, and no NUL scan.
+    /// `fill` MUST write all `len` bytes and the caller guarantees they are
+    /// valid, NUL-free UTF-8 (e.g. repeating / joining strings that already
+    /// satisfy the invariant). This is the fast path for builders that would
+    /// otherwise fill a scratch `i8[]` and re-copy it through `from_bytes`.
+    pub fn build(len: usize, fill: impl FnOnce(&mut [u8])) -> Self {
+        if len == 0 {
+            return Self::empty();
+        }
+        // SAFETY: `alloc_string_uninit` reserves header + len + NUL; `fill`
+        // writes exactly `len` bytes into the payload slice before the
+        // string is observed, and ownership of the buffer transfers here.
+        unsafe {
+            let data = alloc_string_uninit(len);
+            if data.is_null() {
+                // Raise once and return the null sentinel directly — routing
+                // through `empty()` (which allocates) could fail and raise a
+                // second OOM, clobbering the exception the caller will catch.
+                raise(
+                    axle_common::lang::exception_name::ILLEGAL_STATE,
+                    "AxleString: out of memory",
+                );
+                return Self {
+                    ptr: std::ptr::null(),
+                };
+            }
+            fill(std::slice::from_raw_parts_mut(data, len));
+            Self {
+                ptr: data as *const c_char,
+            }
+        }
+    }
+
     /// Borrowed view of the UTF-8 bytes. Returns `""` on a null
     /// pointer and the replacement codepoint `"\u{FFFD}"` on invalid
     /// UTF-8 so callers can distinguish "empty" from "corrupt".
+    /// Hand the string's pointer off as an `i64` — the widened
+    /// `Future<string>` payload an IO future resolves to. Ownership
+    /// transfers to the consumer (the await side reads it as a
+    /// regular Axle string).
+    pub fn into_raw_i64(self) -> i64 {
+        // No `Drop` impl exists on `AxleString` (the Axle side owns
+        // the buffer's lifecycle), so handing the pointer out is a
+        // plain read.
+        self.ptr as i64
+    }
+
     pub fn as_str(&self) -> &str {
         if self.ptr.is_null() {
             return "";
@@ -188,6 +262,21 @@ impl AxleString {
         std::str::from_utf8(bytes).unwrap_or("\u{FFFD}")
     }
 
+    /// Borrowed raw payload bytes — an O(1) view of the `len` bytes after
+    /// `ptr`, with **no UTF-8 validation** (unlike [`as_str`], which scans
+    /// the whole payload). For consumers that move bytes verbatim and do
+    /// not interpret them as text — e.g. writing a string to a socket,
+    /// where a per-call validation of a large payload is pure waste.
+    pub fn as_bytes(&self) -> &[u8] {
+        if self.ptr.is_null() {
+            return &[];
+        }
+        let len = self.len();
+        // SAFETY: header invariant — `len` bytes follow `ptr` (built by
+        // `alloc_string` / `build`); the borrow is tied to `&self`.
+        unsafe { std::slice::from_raw_parts(self.ptr as *const u8, len) }
+    }
+
     /// Byte length (not codepoint count) — an O(1) `i64` load of the
     /// length header at `ptr - 8`, not a `strlen` scan.
     pub fn len(&self) -> usize {
@@ -197,12 +286,7 @@ impl AxleString {
         // SAFETY: header invariant — `alloc_string` wrote the `i64` length
         // 8 bytes before the data pointer (malloc is ≥ 8-aligned).
         let raw = unsafe { *(self.ptr.sub(HEADER) as *const i64) };
-        // Clamp negatives to 0: a valid header is always ≥ 0, so a
-        // negative value means a corrupt / non-`alloc_string` buffer.
-        // Without the clamp `as_str`'s `from_raw_parts(ptr, len)` would
-        // build an out-of-range slice (UB). Defence in depth — never hit
-        // by a well-formed string.
-        raw.max(0) as usize
+        decode_byte_len(raw) as usize
     }
 
     pub fn is_empty(&self) -> bool {
@@ -214,8 +298,8 @@ impl AxleString {
 /// header at `ptr - 8`, not a `strlen` scan. The runtime ABI entry point
 /// stdlib `.axle` text code binds to (`@link_name("axle_string_byte_len")`)
 /// so `length` / `byteAt` / `StringBuilder` / the hand-rolled parsers read
-/// a byte count in constant time. Returns 0 on null and clamps a corrupt
-/// negative header to 0 (mirrors [`AxleString::len`]).
+/// a byte count in constant time. Returns 0 on null; the static-literal
+/// tag is masked off via [`decode_byte_len`] (mirrors [`AxleString::len`]).
 ///
 /// The byte length lives in the runtime because the runtime owns the
 /// string layout (`alloc_string`) — same home as [`axle_string_free`],
@@ -233,7 +317,20 @@ pub extern "C" fn axle_string_byte_len(ptr: *const c_char) -> i64 {
     // SAFETY: header invariant — the `i64` length sits 8 bytes before the
     // data pointer (`alloc_string`; malloc is ≥ 8-aligned).
     let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
-    raw.max(0)
+    decode_byte_len(raw)
+}
+
+/// Recover a string's byte length from its raw `i64` header word.
+///
+/// The high bit (`STRING_STATIC_LEN_TAG`) marks a static-literal buffer
+/// and is masked off; the low 63 bits are the length for both owned and
+/// literal strings. The result is clamped to `isize::MAX` so a corrupt
+/// header can never widen a downstream `slice::from_raw_parts` into
+/// undefined behaviour — a well-formed string is always far below it.
+#[inline]
+fn decode_byte_len(raw: i64) -> i64 {
+    let len = (raw as u64) & !axle_common::limits::STRING_STATIC_LEN_TAG;
+    len.min(isize::MAX as u64) as i64
 }
 
 // NOTE: `AxleString` deliberately does *not* implement `Drop`.
@@ -267,12 +364,19 @@ pub extern "C" fn axle_string_byte_len(ptr: *const c_char) -> i64 {
 /// have freed the buffer between then and now.
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_free(ptr: *const c_char) {
-    if !ptr.is_null() {
-        // SAFETY: contract on the function — `ptr` is a data pointer from
-        // `alloc_string`; the libc allocation begins at the length header,
-        // `HEADER` bytes before it.
-        libc::free(ptr.sub(HEADER) as *mut libc::c_void);
+    if ptr.is_null() {
+        return;
     }
+    // SAFETY: header invariant — the length sits `HEADER` bytes before `ptr`.
+    let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
+    // A static-literal buffer lives in read-only data, not the libc heap
+    // (`STRING_STATIC_LEN_TAG` set): `libc::free` on it is UB — skip it.
+    if (raw as u64) & axle_common::limits::STRING_STATIC_LEN_TAG != 0 {
+        return;
+    }
+    // SAFETY: contract — `ptr` is an `alloc_string` data pointer; the libc
+    // allocation begins `HEADER` bytes before it.
+    libc::free(ptr.sub(HEADER) as *mut libc::c_void);
 }
 
 /// Zero-sized exception payload stub. See module-level doc for the
@@ -291,116 +395,6 @@ pub unsafe extern "C" fn axle_string_free(ptr: *const c_char) {
 #[repr(C)]
 #[derive(Default)]
 pub struct AxleException;
-
-impl AxleException {
-    /// Raise an exception of an arbitrary class through the native
-    /// throw bridge. The returned `Self` is a ZST stub — the actual
-    /// side effect is the throw, not the construction.
-    ///
-    /// Takes `&str` for both arguments so call sites in
-    /// `axle_stdlib/native/*.rs` don't need a trailing `.to_string()`
-    /// on the class constant (`exception_class_name::IO_EXCEPTION`,
-    /// already a `&'static str`) or on borrowed message slices.
-    pub fn raise(kind: &str, message: &str) -> Self {
-        raise(kind, message);
-        Self
-    }
-
-    /// Build a generic `std/io::IOException`.
-    pub fn io_exception(msg: &str) -> Self {
-        raise(axle_common::lang::exception_name::IO_EXCEPTION, msg);
-        Self
-    }
-
-    /// Build a `std/io::ParseException`.
-    pub fn parse_exception(msg: &str) -> Self {
-        raise(axle_common::lang::exception_name::PARSE_EXCEPTION, msg);
-        Self
-    }
-
-    /// Build a `std/lang::NoSuchElementException`.
-    pub fn no_such_element(msg: &str) -> Self {
-        raise(axle_common::lang::exception_name::NO_SUCH_ELEMENT, msg);
-        Self
-    }
-
-    /// Build a `std/lang::IndexOutOfBoundsException`.
-    pub fn index_out_of_bounds(msg: &str) -> Self {
-        raise(axle_common::lang::exception_name::INDEX_OUT_OF_BOUNDS, msg);
-        Self
-    }
-
-    /// Build a `std/io::FileNotFoundException` preformatted with the path.
-    pub fn file_not_found(path: &str) -> Self {
-        raise(
-            axle_common::lang::exception_name::FILE_NOT_FOUND,
-            &format!("File not found: {}", path),
-        );
-        Self
-    }
-
-    /// Most recent `(class, message)` pair raised on this thread, or
-    /// `None` if no exception has been raised since the last
-    /// [`AxleException::reset_last_raised`]. Test-only readback — the
-    /// production path is `axle_native_throw`.
-    pub fn last_raised() -> Option<(String, String)> {
-        last_raised::with(|s| s.clone())
-    }
-
-    /// Clear the thread-local raise slot.
-    pub fn reset_last_raised() {
-        last_raised::set(None);
-    }
-}
-
-mod last_raised {
-    //! Thread-local mirror of the most recently raised native
-    //! exception. Stashing in a thread-local is a workaround for
-    //! the ZST design: the actual `*err` write is a no-op, so unit
-    //! tests can't read the kind/message back from the value
-    //! itself.
-    use std::cell::RefCell;
-
-    thread_local! {
-        static SLOT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
-    }
-
-    pub fn with<R>(f: impl FnOnce(&Option<(String, String)>) -> R) -> R {
-        SLOT.with(|s| f(&s.borrow()))
-    }
-
-    pub fn set(v: Option<(String, String)>) {
-        SLOT.with(|s| *s.borrow_mut() = v);
-    }
-}
-
-/// Surface a native-side error through the runtime throw path
-/// **and** stash the payload in the test-only thread-local.
-///
-/// Routes through `axle_native_throw` (declared in
-/// [`crate::exception`]), which (a) looks the class id up in the
-/// registry codegen populates at `main`-startup, (b) eprintln's the
-/// diagnostic so end users see it, and (c) stashes a placeholder in
-/// the thread-local exception slot so the next `axle_has_exception`
-/// poll fires the catch dispatch.
-pub fn raise(class: &str, message: &str) {
-    // Test-only mirror — production callers only observe the throw via
-    // `axle_native_throw`. Allocating two `String`s for every release-mode
-    // raise is gratuitous, gate it on `cfg(test)` (this crate's own tests)
-    // or the `test-mirror` feature (downstream crates' tests, e.g. axle_stdlib).
-    #[cfg(any(test, feature = "test-mirror"))]
-    last_raised::set(Some((class.to_string(), message.to_string())));
-    // `unwrap_or_default()` (not `expect`) — a panic here would
-    // unwind across the `extern "C"` boundary (UB).
-    let class_c = CString::new(class).unwrap_or_default();
-    let msg_c = CString::new(message).unwrap_or_default();
-    // SAFETY: `class_c` and `msg_c` are freshly-built `CString`s
-    // that outlive the call; `axle_native_throw` reads NUL-terminated
-    // bytes and does not retain the buffers.
-    unsafe {
-        crate::exception::axle_native_throw(class_c.as_ptr(), msg_c.as_ptr());
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -422,6 +416,36 @@ mod tests {
         assert_eq!(s.as_str(), "");
         assert_eq!(s.len(), 0);
         assert!(s.is_empty());
+    }
+
+    #[test]
+    fn axle_string_build_fills_payload_in_place() {
+        // `build` allocates `len` bytes once and hands the payload to the
+        // closure; the result must read back exactly what was written, with
+        // the correct length and a usable `as_bytes` view (no validation).
+        let s = AxleString::build(6, |buf| {
+            for (i, b) in buf.iter_mut().enumerate() {
+                *b = b'a' + i as u8;
+            }
+        });
+        assert_eq!(s.len(), 6);
+        assert_eq!(s.as_bytes(), b"abcdef");
+        assert_eq!(s.as_str(), "abcdef");
+    }
+
+    #[test]
+    fn axle_string_build_zero_len_is_empty() {
+        let s = AxleString::build(0, |_| unreachable!("zero-len fill must not run"));
+        assert!(s.is_empty());
+        assert_eq!(s.as_bytes(), b"");
+    }
+
+    #[test]
+    fn axle_string_as_bytes_matches_payload() {
+        let s = AxleString::from_rust("héllo".to_string());
+        // Raw bytes — UTF-8 encoded, length in bytes (é is 2 bytes).
+        assert_eq!(s.as_bytes(), "héllo".as_bytes());
+        assert_eq!(s.as_bytes().len(), s.len());
     }
 
     #[test]

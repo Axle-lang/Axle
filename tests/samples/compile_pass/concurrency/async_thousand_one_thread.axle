@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// THE event-loop proof: a thousand coroutines, each sleeping 30ms,
+// all driven concurrently on ONE thread. Sequential execution would
+// take 30 seconds; the loop finishes in roughly one timer period.
+// Promise.all semantics fall out of the scheduler for free: awaiting
+// the futures one by one still advances ALL of them — by the time
+// the first await returns, the other 999 are already done or nearly
+// so.
+//
+// exit codes: 1 — a machine returned the wrong value;
+//             2 — took so long the machines clearly ran sequentially
+
+async fn tick(i : i32) : i32 {
+    await Async.sleep(30);
+    return i;
+}
+
+fn main() : i32 {
+    let started : i64 = System.now();
+
+    let futures : Future<i32>[1000];
+    for (i of 0..1000) {
+        futures[i] = tick(i);
+    }
+
+    let sum : i64 = 0;
+    for (j of 0..1000) {
+        sum = sum + (await futures[j]);
+    }
+
+    let elapsed : i64 = System.now() - started;
+    if (sum != 499500)   { return 1; }
+    if (elapsed > 5000)  { return 2; }
+    return 0;
+}

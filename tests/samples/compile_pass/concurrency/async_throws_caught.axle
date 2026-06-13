@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A throw inside a resumed coroutine body: the event loop captures
+// the in-flight exception at completion and re-stashes it when the
+// awaiter consumes the handle — the catch at the await site binds
+// it, exactly as if the call had thrown inline.
+//
+// exit codes: 1 — the happy path returned through the catch;
+//             2 — the exception was not caught at the await
+
+async fn risky(n : i32) : i32 throws ArithmeticException {
+    await Async.sleep(1);
+    if (n == 0) {
+        throw ArithmeticException("zero");
+    }
+    return 100 / n;
+}
+
+fn main() : i32 {
+    try {
+        let ok : i32 = await risky(4);
+        if (ok != 25) { return 1; }
+        let boom : i32 = await risky(0);
+        return boom;                      // unreachable
+    } catch e : ArithmeticException {
+        return 0;
+    }
+}

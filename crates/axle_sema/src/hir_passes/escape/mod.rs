@@ -140,6 +140,13 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
             ..
         } = &mut *program;
         for function in functions.iter_mut() {
+            // An async body suspends by returning: a stack/arena
+            // promotion would die at every suspend-return while the
+            // value lives on in the frame. Skip the whole class of
+            // bugs — async values stay on the owned heap.
+            if function.is_async {
+                continue;
+            }
             let escaped = collect_escaped_block(&function.body, &callee_ownership, &method_fids);
             StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut function.body);
         }

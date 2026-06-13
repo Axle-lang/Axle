@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A native raise (#[axle_native] → IOException) thrown inside an
+// intermediate Axle function must propagate to the caller's catch —
+// the callee's post-call poll returns early with the slot set, and
+// the caller's poll dispatches. Pins the throws-contract chain for
+// native stdlib methods (a stale embedded stdlib metadata blob once
+// degraded it silently).
+//
+// exit codes: 1 — connect "succeeded" against a refusing port;
+//             2 — the exception escaped the catch
+
+use std::net::Socket;
+
+fn failing() : i32 throws IOException {
+    let s : Socket = new Socket("127.0.0.1", 1);
+    s.connect();                  // refused → native IOException
+    s.close();
+    return 1;
+}
+
+fn main() : i32 {
+    try {
+        let v : i32 = failing();
+        if (v == 1) { return 1; }
+        return 2;
+    } catch e : IOException {
+        return 0;
+    }
+}

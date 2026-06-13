@@ -24,7 +24,7 @@ impl SemanticError {
         async_block_not_implemented() = E0701,
         "`async {{ ... }}` blocks are not yet implemented at expression position",
         hint = "Use `spawn fn(args)` to schedule work on a worker thread \
-                and `future.await()` to retrieve the result. \
+                and `task.join()` to retrieve the result. \
                 Inline `async` blocks require coroutine state-machine \
                 lowering, which is queued."
     );
@@ -73,7 +73,16 @@ impl SemanticError {
         spawn_target_not_direct() = E0713,
         "`spawn` requires a direct function / method call or `new ClassName(...)`",
         hint = "Wrap the expression in an Axle function and `spawn fn(args)`. \
-                Constructor / builtin / lambda / import targets are not \
+                Constructor / lambda / import targets are not \
                 currently lowered by the spawn thunk generator."
+    );
+
+    def_error!(
+        spawn_builtin() = E0713,
+        "builtin functions cannot be spawned",
+        hint = "Wrap the builtin in a named Axle function and spawn that: \
+                `fn task() : void {{ Console.println(...); }}` then \
+                `spawn task()`. Builtins have no thunk-compatible symbol \
+                to schedule on a worker thread."
     );
 }

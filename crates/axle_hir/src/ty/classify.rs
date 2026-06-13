@@ -31,8 +31,8 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::Ptr(_)
@@ -97,8 +97,8 @@ impl HirType {
             | HirType::Ptr(_)
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -136,8 +136,8 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -197,7 +197,7 @@ impl HirType {
     ///   level (handle or heap pointer); the sema-side helper
     ///   `mono_dimension_in(ty)` collapses them onto `Some("i64")`.
     ///
-    /// Aggregates (`Array`, `Tuple`, `Range`, `Function`, `Future`,
+    /// Aggregates (`Array`, `Tuple`, `Range`, `Function`, `Task`,
     /// SIMD `Vec`, `Nullable`) also return `None` — they have no
     /// flat ABI representation as a single FFI slot. A `TypeParam`
     /// returns `None` too: reaching this method with one is a sema
@@ -229,8 +229,8 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. } => None,
@@ -362,8 +362,8 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -403,8 +403,8 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. }

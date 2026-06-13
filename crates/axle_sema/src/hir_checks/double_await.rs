@@ -1,15 +1,15 @@
-//! Linear-use analysis for `Future<T>` / `AsyncFuture<T>` handles
+//! Linear-use analysis for `Task<T>` / `Future<T>` handles
 //! (**E0510**).
 //!
 //! Each future binding (a local or parameter whose declared type
-//! is `Future<T>` or `AsyncFuture<T>`) is a one-shot consumable —
+//! is `Task<T>` or `Future<T>`) is a one-shot consumable —
 //! the runtime drains the slot on the first `await`. A second
 //! await reads through a freed promise and produces undefined
 //! behaviour.
 //!
 //! The walker rides `HirVisit` so every nested control-flow shape
 //! (`if`, `while`, `match`, `async block`, …) is covered without
-//! a hand-rolled cascade. Await on a Future-typed `Local` /
+//! a hand-rolled cascade. Await on a Task-typed `Local` /
 //! `Param` records the binding id; a second observation on the
 //! same id emits E0510 once at the duplicate site (we keep a
 //! `(code, span)` set to dedupe across loop fixpoints).
@@ -27,7 +27,7 @@ use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum FutureKey {
+enum TaskKey {
     Local(u32),
     Param(u32),
 }
@@ -40,7 +40,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 }
 
 fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
-    // Pre-index Future-typed locals/params so the walker doesn't
+    // Pre-index Task-typed locals/params so the walker doesn't
     // have to re-classify on every read.
     let mut future_locals: HashMap<u32, String> = HashMap::new();
     for l in &f.locals {
@@ -67,27 +67,27 @@ fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
 }
 
 fn is_future_ty(ty: &HirType) -> bool {
-    matches!(ty, HirType::Future(_) | HirType::AsyncFuture(_))
+    matches!(ty, HirType::Task(_) | HirType::Future(_))
 }
 
 struct DoubleAwait<'a> {
     future_locals: &'a HashMap<u32, String>,
     future_params: &'a HashMap<u32, String>,
-    awaited: HashSet<FutureKey>,
+    awaited: HashSet<TaskKey>,
     errors: &'a mut Vec<SemanticError>,
 }
 
 impl<'a> DoubleAwait<'a> {
-    fn classify(&self, expr: &HirExpr) -> Option<(FutureKey, String)> {
+    fn classify(&self, expr: &HirExpr) -> Option<(TaskKey, String)> {
         match &expr.kind {
             HirExprKind::Local(id) => self
                 .future_locals
                 .get(&id.0)
-                .map(|n| (FutureKey::Local(id.0), n.clone())),
+                .map(|n| (TaskKey::Local(id.0), n.clone())),
             HirExprKind::Param(id) => self
                 .future_params
                 .get(&id.0)
-                .map(|n| (FutureKey::Param(id.0), n.clone())),
+                .map(|n| (TaskKey::Param(id.0), n.clone())),
             _ => None,
         }
     }
@@ -124,7 +124,7 @@ mod tests {
         HirLocal {
             id: LocalId::new(id),
             name: format!("f{}", id),
-            ty: HirType::Future(Box::new(HirType::I32)),
+            ty: HirType::Task(Box::new(HirType::I32)),
             span: sp(),
             ..Default::default()
         }
@@ -134,7 +134,7 @@ mod tests {
         let fut = HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            HirType::Future(Box::new(HirType::I32)),
+            HirType::Task(Box::new(HirType::I32)),
             HirExprKind::Local(LocalId::new(id)),
         );
         HirExpr::new(
@@ -143,7 +143,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
-                timeout: None,
+                runtime: axle_hir::AwaitRuntime::Thread,
             }),
         )
     }

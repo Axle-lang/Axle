@@ -134,16 +134,10 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[],
         ret: ReturnTy::I64,
     },
-    // --- Concurrency (2) ---
+    // --- Concurrency (1) ---
     RuntimeFnDef {
         axle_name: fn_name::SPAWN,
         llvm_symbol: symbol::SPAWN,
-        params: &[ParamTy::Ptr],
-        ret: ReturnTy::Ptr,
-    },
-    RuntimeFnDef {
-        axle_name: fn_name::FUTURE_GET,
-        llvm_symbol: symbol::FUTURE_GET,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Ptr,
     },

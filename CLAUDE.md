@@ -46,9 +46,23 @@ This is a specification-first repository. All implementation decisions are docum
 ├── CONVENTIONS.md     Coding constitution (CONV-001 … CONV-036) — the source of truth
 └── core.md            Pointer to CONVENTIONS.md + a few generic Rust rules
 
-.claude/agents/
+.claude/agents/        16 specialized agents (routing table below, §Agent Routing)
+├── planner.md         Feature spec generator (traces a feature lexer→codegen→tests)
+├── architect.md       Feature/pipeline design (HIR shape, sema stamps, codegen reads)
+├── dev.md             Feature implementer in Rust (strict CONV-001…036, code-first)
+├── tests.md           Samples & invariants owner (compile_pass/fail = ground truth)
 ├── reviewer.md        Harsh code review agent (S1-S4 severity levels)
-└── coherence.md       Architecture coherence and layer validation
+├── coherence.md       Architecture coherence and layer validation (R-01…R-08)
+├── bug-hunter.md      Proactive crash/safety/miscompile sweep (panics, drift, unsafe)
+├── diagnostics.md     Error-message quality + E0xxx catalogue (ariadne, hints)
+├── debugger.md        Single-bug diagnosis (isolate the faulty stage via --emit)
+├── fuzz.md            cargo-fuzz harnesses (front-end + runtime, find surviving panics)
+├── perf.md            Optimization & benchmarking (measure, read IR, fix in sema)
+├── stdlib.md          Stdlib authoring in Axle (.axle + native FFI, façade rules)
+├── concurrency.md     Threads/async worlds (Task/Future, spawn/await lowering)
+├── simd.md            Vector surface + CPU dispatch + auto-vectorize
+├── lsp.md             Language-server transcoder (hover/completion, for_lsp mode)
+└── gpu.md             GPU compute design (SPEC-ONLY: @gpu restrictions as sema rules)
 
 tools/                 CI watchdog scripts (`check_*.sh`) — see
                        `.claude/docs/overview/pipeline.md` §"CI watchdog scripts"
@@ -472,19 +486,62 @@ A: Only with explicit justification. `tests/samples/{compile_pass,compile_fail,p
 
 ---
 
-## Agent Command Reference
+## Agent Routing
 
-Use these to invoke specialized analysis:
+The repository ships **16 specialized agents** under `.claude/agents/`. Claude Code
+delegates to one automatically by matching the task against each agent's `description`;
+you can also invoke one explicitly by name (`@dev`, `@reviewer`, …), which bypasses the
+automatic match and is the reliable path. Keep delegation sharp — **one agent per task**.
+The parent session orchestrates: agents cannot call each other, so the "escalate to @x"
+notes inside each agent are hints for *this* session to pick up next, not inter-agent calls.
+
+### Delegate proactively when the task matches
+
+_Build lifecycle_
+| Agent | Use when the task is… |
+|---|---|
+| `@planner` | turning a feature idea into a full spec that traces lexer→parser→sema→codegen→runtime→tests |
+| `@architect` | designing one feature's mechanics: HIR variant/field, which sema pass stamps it, which codegen lowerer reads it |
+| `@dev` | implementing/modifying compiler Rust code under the CONV-001…036 constitution (code-first) |
+| `@tests` | writing or fixing `tests/samples/{compile_pass,compile_fail,pending_features}` or a sema invariant |
+
+_Guardians (review / QA)_
+| Agent | Use when the task is… |
+|---|---|
+| `@reviewer` | a brutal quality/security review of written code (S1-S4) |
+| `@coherence` | checking layer placement, dependency direction, circular deps (R-01…R-08) |
+| `@bug-hunter` | a proactive sweep for what crashes/corrupts/miscompiles (surviving `.unwrap()`/panic, sema↔codegen drift, bare `unsafe`, missing memory guarantees) |
+| `@diagnostics` | crafting or fixing an error message / allocating an E0xxx (the five non-negotiable rules + ariadne style) |
+
+_Investigation_
+| Agent | Use when the task is… |
+|---|---|
+| `@debugger` | diagnosing ONE concrete bug — miscompile, wrong/missing diagnostic, segfault of the produced binary, compiler panic, LSP glitch |
+| `@fuzz` | writing/running `cargo-fuzz` harnesses on the front-end or runtime and triaging crashes |
+| `@perf` | making a program faster — measure first, read the IR, fix the missing fact in sema (never a codegen hack) |
+
+_Domain specialists_
+| Agent | Use when the task is… |
+|---|---|
+| `@stdlib` | authoring `.axle` stdlib modules + their `#[axle_native]` shims (FFI layering, façade delegation) |
+| `@concurrency` | `spawn`/`async`/`await`, `Task`/`Future` lowering, the io-reactor |
+| `@simd` | vector types/builtins, CPU dispatch, `auto_vectorize`, `@vectorize`/`@unroll` |
+| `@lsp` | hover/completion/semantic-tokens/lints in `axle_lsp` (transcoder, `for_lsp()` mode) |
+| `@gpu` | GPU compute **design** only — nothing is implemented yet (SPEC-ONLY) |
+
+### Invocation
 
 ```bash
-# Code review (quality, security, bugs)
+# Explicit (reliable) — name the agent:
 @reviewer on [file or directory]
-
-# Architecture review (layer violations, circular deps)
 @coherence on [file or directory or whole project]
+@dev implement the new HirExprKind variant per .claude/docs/sema/…
+@tests add a compile_fail sample that triggers E0501
 ```
 
-Agents respect `.claude/rules/CONVENTIONS.md` and return detailed reports with severity levels.
+Every agent loads `.claude/rules/CONVENTIONS.md` first and returns a structured report.
+Agents are loaded at **startup**: after adding or editing a file in `.claude/agents/`,
+restart the Claude Code session for it to take effect.
 
 ---
 

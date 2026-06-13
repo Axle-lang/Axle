@@ -1,0 +1,169 @@
+# Async lowering — `async fn` → coroutine state machine
+
+`hir_passes/async_lowering/{mod,normalize,frame,rewrite,segments}.rs`
+— the transform that makes the async world real. A dedicated pipeline
+stage (`SemaPipeline::lower_async`) between `run_blocking_checks` and
+`run_post_check`; skipped on the LSP path (hover wants source-shaped
+HIR) and whenever a blocking check errored.
+
+## Why this position
+
+- Every blocking check sees the **natural body**: `return_type`
+  validates `return e : T`, `double_await` tracks user bindings, and
+  `drop_insertion` materialises its cleanup statements — whose
+  `HirExpr` operands then travel through the frame rewrite verbatim.
+  A frame that runs to completion has already released everything its
+  body owned, so frame disposal is a raw `axle_spawn_args_free` — no
+  frame destructor exists.
+- `run_post_check` (incl. `slot_class`, last) annotates the **final
+  machine shape**; `run_analyses` (`may_throw`, …) computes over it.
+
+The structural gates the machine cannot express are rejected *before*
+the transform by `hir_checks/async_check` (E0721 await-in-loop, E0722
+await-in-`defer`/`synchronized`/`try`-with-`finally`/`try`-with-resources
+— a **bare `try`/`catch` is allowed**, see
+[`async-exceptions.md`](async-exceptions.md), E0723 async main, E0724
+spawn-of-async, E0725 arena-in-async, E0726 async-fn-no-suspension).
+
+## The four passes (per async fn)
+
+1. **`normalize`** — two jobs. (a) Materialise statement-position
+   `block.result` trailing expressions as statements (the body
+   builder parks a block's last expression there; the segmenter and
+   the frame rewrite only walk `stmts` — if-branch contents would
+   otherwise be invisible). Block-*expressions* keep their result.
+   (b) Hoist every await into `let __awN = await fut;` — root-position
+   awaits in decls / bare exprs / assigns are already the normal form
+   and stay put. After this pass the only suspension shape is
+   `<slot> = await <fut>`.
+2. **`frame`** — synthesise the `__AsyncFrame$<fn>` class
+   (post-freeze append, the `synth_dtor` precedent):
+
+   ```text
+   field 0          __state : i64    ← the event loop reads ONLY this word
+   fields 1..=P     the parameters, moved in by CoroCreate
+   fields P+1..=P+L every body local (all hoisted; liveness minimisation
+                    is a sized follow-up)
+   fields P+L+1..   __pend_k, one Task/Future handle slot per await site
+   ```
+3. **`rewrite`** (`RefRewriter`) — every `Local` / `Param` reference
+   (expressions AND assignment lvalues) becomes a frame field access
+   through the sole `__frame` parameter; `let x = init` becomes a
+   field store; every `return e` is prefixed with the
+   `__state = ASYNC_STATE_DONE` store.
+4. **`segments`** — split the stream at suspensions and assemble
+   `while(true) { if (__state == k) {arm k} else if … }`:
+   - suspension: `frame.__pend_j = <fut>; __state = next; return;`
+     (the bare return emits `ret i64 0` via the effective-type zero);
+   - re-entry arm: a **guard** first —
+     `if (!is_done(frame.__pend_j)) { return; }`
+     (`HirExprKind::FutureIsDone` → `axle_future_is_done`, a
+     non-driving peek) so a machine whose dependency is pending
+     yields right back to the event loop; then
+     `<slot> = await frame.__pend_j; …continuation…` — instant by
+     construction, dispatching THREAD_AWAIT or CORO_AWAIT off the
+     pend slot's stamped type;
+   - an `if` whose branches suspend ends its arm: each branch inlines
+     up to its first suspension, branch continuations are their own
+     arms ending in a join transition (`__state = join`, fall out,
+     the while re-dispatches), and the post-`if` statements become
+     the join arm;
+   - bare scope blocks flatten (post-drop-insertion braces carry no
+     semantics).
+
+Then the signature mutates in place (FunctionId / symbol preserved):
+params → `__frame : HeapOwned<User(frame_tid)>`, `return_type` stays
+the logical `T`, `effective_return_type = I64` (the resume ABI — the
+`main`-promotion hook), `async_frame = Some(frame_tid)` (the field
+codegen dispatches on). `HirFunction::promote_main_signature` —
+re-run over every function by the later `main_signature` analysis —
+keys on `async_frame.is_some()` to keep this `I64`; without that the
+promoter would reset it to the logical `T`, declaring an `i64`-returning
+body as `T` (runs at `-O0` by eax/rax overlap, fails LLVM ISel at
+`-O>=1`).
+
+Finally, **every** `Call` of an async fn — in sync bodies and inside
+the machines — becomes `HirExprKind::CoroCreate { resume, frame_type,
+args }` (one global walk, after all machines are built, so
+async-awaits-async composes).
+
+## Execution model — the event loop
+
+`await` enters `axle_coro_await`'s **cooperative event loop** on the
+calling thread: every registered coroutine — not just the awaited
+one — is resumed round-robin; the re-entry guards make
+pending-blocked machines yield instantly, so N machines interleave
+on ONE thread (a thousand 30 ms sleepers complete in ~30 ms total —
+pinned by `async_thousand_one_thread.axle`). A finished machine
+parks its result (or its captured in-flight exception, re-stashed at
+consumption) in a `Done` entry; its frame is freed at completion.
+When a full round makes no progress the loop parks until the nearest
+timer deadline (`Async.sleep`) or a short poll tick for OS-thread
+joins. Promise.all semantics fall out for free: awaiting futures one
+by one still advances all of them.
+
+`Future.timeout(ms)` (`HirExprKind::AwaitTimeout`) drives the loop with
+a deadline: resolved → consume. Expired → `axle_future_cancel` (frame
+shell freed, owned strings freed, other field contents not destructed —
+the documented cancellation limit), then `throw TimeoutException` via
+`axle_raise_timeout`. Timeout is the single error channel — no
+value-on-expiry form. See
+[`async-exceptions.md`](async-exceptions.md) for the model.
+
+`AwaitTimeout` is lowered **inline** (it is not split into its own
+machine segment): the deadline drive happens where the expression sits.
+Because it suspends the calling machine while it drives, it carries the
+same structural restrictions as `await` — `async_check` rejects it inside
+a loop (E0721) and inside a protected scope (E0722). At the top level of
+an async body its result, like any local live across a later real `await`,
+is promoted into the frame by the ref-rewriter.
+
+## IO as futures
+
+Two table entry kinds make every stdlib IO resource awaitable
+(libuv architecture):
+
+- **`Io(Box<dyn IoPollable>)`** — readiness-driven non-blocking
+  socket ops (`connectAsync` / `acceptAsync` / `readAsync` /
+  `writeAsync`, impls in `axle_stdlib/native/net/async_io.rs`). The
+  loop attempts each one per round and `poll(2)`s the pending fds
+  while parked — the reactor proper. unix `cfg`; elsewhere connect
+  falls back to a bounded blocking call.
+- **`Offload(JoinHandle<OffloadOutcome>)`** — blocking work with no
+  readiness fd (`readFileAsync` / `writeFileAsync` /
+  `dnsResolveAsync` / `HttpClient.getAsync` / `postAsync`) runs on a
+  worker thread; an error outcome is raised on the CONSUMING thread
+  at the await (the worker's exception slot dies with its TLS).
+
+Consume-side polls matter: `await` / `timeout` lowerings emit
+the same `emit_post_call_unwind_check` a may-throw Call gets —
+without it a re-stashed exception is silently swallowed (found by
+the ghost-file regression). And `preregister_signatures` records
+`is_async` on the placeholder so RECURSIVE / forward async calls
+already type as `Future<T>` (the await-server-by-recursion pattern
+depends on it).
+
+## Interactions (all neutralised)
+
+| Pass | Resolution |
+|---|---|
+| escape stack/arena promotion | skips `is_async` bodies (a promotion would die at every suspend-return) |
+| `may_throw` | taints `Await` (the runtime entries can raise; a coroutine re-raises its body's pending exception) |
+| `inline_trivial` / `inline_decision` / TRE | skip `is_async` |
+| `double_await` / E0510 | runs before the transform on user futures; `join` lowers to the same Await node so it participates |
+| arena | explicit use rejected by E0725; promotion skipped |
+
+## Spans
+
+Every synthesised node carries
+`Span::Inherited { reason: SyntheticReason::AsyncLowering }` — never
+`Span::dummy()`.
+
+## See also
+
+- [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md) —
+  the CoroCreate / resume / verb-dispatch codegen half.
+- `crates/axle_runtime/src/coro/` — the event loop (`mod.rs` + `consume.rs`)
+  and the task table (`../task_table.rs`).
+- `tail-call-tre.md` — the structural-rewrite precedent this pass is
+  modeled on.

@@ -129,9 +129,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::TupleAccess { object, index } => {
             access::tuple_access(ctx, object, *index, expr.span)
         }
-        ExpressionKind::Await { future, timeout } => {
-            concurrency::await_expr(ctx, future, timeout.as_deref(), expr.span)
-        }
+        ExpressionKind::Await(future) => concurrency::await_expr(ctx, future, expr.span),
 
         ExpressionKind::FunctionCall { callee, args, .. } => {
             calls::function_call(ctx, callee, args, expr.span)

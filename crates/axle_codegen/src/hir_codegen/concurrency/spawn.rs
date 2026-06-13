@@ -7,9 +7,10 @@
 //! [`SpawnKind`] and [`SpawnArgsPlan`] — `resolve_target` builds them
 //! here and `build_thunk` consumes them across the boundary.
 
-use super::spawn_args_layout::SpawnArgsLayout;
-use super::thunk;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
+use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
+use crate::hir_codegen::concurrency::thunk;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
@@ -56,6 +57,14 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let (kind, fut_ty, args_plan) = resolve_target(cg, inner)?;
 
+    // Peel Task<T> / Future<T> → T once here so widen_value_to_i64
+    // receives the unwrapped result type directly (CONV-001: codegen
+    // reads a stored type, does not re-derive semantic decisions).
+    let result_ty = match fut_ty {
+        HirType::Task(t) | HirType::Future(t) => *t,
+        t => t,
+    };
+
     // Evaluate arguments at the spawn site (not inside the thunk) so
     // they observe the caller's stack frame and local values.
     let evaluated_args = lower_spawn_args(cg, args_plan.arg_exprs)?;
@@ -63,7 +72,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // Pack into a heap struct (or use null when no args).
     let (args_ptr, args_struct_size) = pack_args(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;
 
-    let thunk = thunk::build_thunk(cg, kind, fut_ty, &args_plan, args_struct_size)?;
+    let thunk = thunk::build_thunk(cg, kind, result_ty, &args_plan, args_struct_size)?;
 
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
@@ -239,15 +248,7 @@ fn pack_args<'ctx, 'hir>(
     // would yield `0` for any struct whose size_of had not yet folded,
     // and the thunk would `axle_raw_free(ptr, 1)` and corrupt the
     // freelist.
-    let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty);
-    let alloc_site =
-        cg.mcg
-            .builder
-            .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?;
-    let ptr = cg
-        .call_basic_value(alloc_site, "axle_raw_alloc must return a pointer")?
-        .into_pointer_value();
+    let ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_ARGS_ALLOC)?;
 
     for (i, value) in evaluated.iter().enumerate() {
         let field_ptr = cg.mcg.builder.build_struct_gep(

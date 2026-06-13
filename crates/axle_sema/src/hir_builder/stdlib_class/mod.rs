@@ -142,7 +142,7 @@ fn collect_user_class_refs(r: &axle_hir::stdlib_metadata::HirTypeRef, out: &mut 
     match r {
         User(name) => out.push(name.clone()),
         HeapOwned(inner) | HeapShared(inner) | ArenaRef(inner) | Borrow(inner)
-        | Nullable(inner) | Range(inner) | Future(inner) | AsyncFuture(inner) => {
+        | Nullable(inner) | Range(inner) | Task(inner) | Future(inner) => {
             collect_user_class_refs(inner, out)
         }
         Array { elem, .. } => collect_user_class_refs(elem, out),

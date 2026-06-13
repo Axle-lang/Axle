@@ -151,10 +151,30 @@ package:deb:
     # Smoke-check: the signature member must exist in the .ar archive.
     - for d in artifacts/deb/*.deb; do ar t "$d" | grep -q '^_gpgorigin$' || { echo "missing _gpgorigin in $d"; exit 1; }; done
     - ls -lh artifacts/deb/
+    # Publish the .deb to the project's generic Package Registry — that is
+    # the URL the GitLab Release links to. Job-artifact URLs need a logged-in
+    # session and expire; a generic package file is anonymously downloadable
+    # on a public project and never expires. The resolved URL + version are
+    # exported via dotenv so `release:gitlab` links them verbatim (release-cli
+    # expands plain `$VARS` but NOT bash `${VAR#v}` stripping).
+    - |
+        set -euo pipefail
+        VERSION_NO_V="${CI_COMMIT_TAG#v}"
+        DEB_FILE=$(ls -1 artifacts/deb/*.deb | head -n1)
+        DEB_BASE=$(basename "$DEB_FILE")
+        DEB_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/axle/${VERSION_NO_V}/${DEB_BASE}"
+        curl --fail --silent --show-error \
+            --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+            --upload-file "$DEB_FILE" "$DEB_URL"
+        echo "Uploaded $DEB_BASE -> $DEB_URL"
+        printf 'DEB_URL=%s\nPKG_VERSION=%s\n' "$DEB_URL" "$VERSION_NO_V" > deb.env
   artifacts:
     name: "axle-deb-$CI_COMMIT_TAG"
     paths:
       - artifacts/deb/*.deb
+    reports:
+      # Hands DEB_URL + PKG_VERSION to release:gitlab via `needs`.
+      dotenv: deb.env
     expire_in: 1 year
 
 package:msi:
@@ -176,8 +196,24 @@ package:msi:
     - msiinfo tables artifacts/msi/axle-*.msi | head -40
     - msiinfo extract artifacts/msi/axle-*.msi File 2>&1 | head -10 || true
     - ls -lh artifacts/msi/
+    # Publish the .msi to the generic Package Registry (see package:deb for
+    # the rationale). MSI_URL is exported via dotenv for release:gitlab.
+    - |
+        set -euo pipefail
+        VERSION_NO_V="${CI_COMMIT_TAG#v}"
+        MSI_FILE=$(ls -1 artifacts/msi/*.msi | head -n1)
+        MSI_BASE=$(basename "$MSI_FILE")
+        MSI_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/axle/${VERSION_NO_V}/${MSI_BASE}"
+        curl --fail --silent --show-error \
+            --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+            --upload-file "$MSI_FILE" "$MSI_URL"
+        echo "Uploaded $MSI_BASE -> $MSI_URL"
+        printf 'MSI_URL=%s\n' "$MSI_URL" > msi.env
   artifacts:
     name: "axle-msi-$CI_COMMIT_TAG"
     paths:
       - artifacts/msi/*.msi
+    reports:
+      # Hands MSI_URL to release:gitlab via `needs`.
+      dotenv: msi.env
     expire_in: 1 year

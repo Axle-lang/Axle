@@ -382,6 +382,13 @@ pub fn ll_string_global(id: u32) -> String {
     format!(".str.{}", id)
 }
 
+/// Internal global holding the byte-offsets of a coroutine frame's
+/// owned-string fields (the runtime frees them on frame teardown).
+/// One per frame type, keyed by the resume function id.
+pub fn ll_frame_owned_str_offsets(resume_fid: u32) -> String {
+    format!("axle.frame.owned_str_offsets.{}", resume_fid)
+}
+
 /// LLVM struct name for a user-defined type: `T.{name}`. Sema
 /// already de-duplicated the user-provided name, so this is just
 /// the canonical wrapper.
@@ -546,6 +553,20 @@ pub const LL_FFI_STR_FREE_CALL: &str = "ffi_str.free";
 // ── Concurrency: spawn / await ───────────────────────────────────────────────
 pub const LL_SPAWN_CALL: &str = "spawn_call";
 pub const LL_AWAIT_CALL: &str = "await_call";
+pub const LL_TASK_IS_ALIVE: &str = "task.is_alive";
+pub const LL_CORO_FRAME_ALLOC: &str = "coro.frame.alloc";
+pub const LL_CORO_STATE_GEP: &str = "coro.state.gep";
+pub const LL_CORO_CREATE_CALL: &str = "coro.create";
+pub const LL_CORO_AWAIT_CALL: &str = "coro.await";
+pub const LL_TIMER_MS_SEXT: &str = "timer.ms.sext";
+pub const LL_FUTURE_IS_DONE: &str = "future.is_done";
+pub const LL_FUTURE_WAIT_FOR: &str = "future.wait_for";
+pub const LL_FUTURE_CANCEL: &str = "future.cancel";
+pub const LL_RAISE_TIMEOUT: &str = "future.raise_timeout";
+pub const LL_AWAIT_TIMEOUT_CONSUME: &str = "await.timeout.consume";
+pub const LL_AWAIT_TIMEOUT_EXPIRED: &str = "await.timeout.expired";
+pub const LL_AWAIT_TIMEOUT_MERGE: &str = "await.timeout.merge";
+pub const LL_AWAIT_TIMEOUT_PHI: &str = "await.timeout.phi";
 pub const LL_SPAWN_ARGS_ALLOC: &str = "spawn_args_alloc";
 pub const LL_SPAWN_ARGS_FREE: &str = "spawn_args_free";
 pub const LL_SPAWN_BODY_CALL: &str = "spawn_body_call";

@@ -28,7 +28,7 @@ fn main() : void {
     let f : Frame = new Frame();
     let a : f64 = 0.0;
     let b : f64 = 0.0;
-    let running : boolean = true;
+    let running : bool = true;
 
     while (running) {
         f.clear();

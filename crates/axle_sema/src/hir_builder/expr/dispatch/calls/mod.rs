@@ -14,6 +14,7 @@ mod method;
 mod primitives;
 mod return_ty;
 mod signature;
+mod task_methods;
 mod vector_builtins;
 mod weak_call;
 

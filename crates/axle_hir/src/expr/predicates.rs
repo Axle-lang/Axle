@@ -156,6 +156,10 @@ impl HirExpr {
             | HirExprKind::Spawn(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => false,
@@ -238,6 +242,10 @@ impl HirExpr {
             | HirExprKind::Spawn(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,
@@ -304,6 +312,10 @@ impl HirExpr {
             | HirExprKind::Spawn(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,

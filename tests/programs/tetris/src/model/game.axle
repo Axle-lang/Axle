@@ -18,7 +18,7 @@ class Game {
     nextType : i32,
     score : i32,
     lines : i32,
-    over : boolean,
+    over : bool,
 
     /** A fresh game with the first piece spawned. */
     constructor() {
@@ -35,7 +35,7 @@ class Game {
     }
 
     /** Whether `(kind, rot)` at `(x, y)` overlaps a wall or a locked cell. */
-    fn collides(kind : i32, rot : i32, x : i32, y : i32) : boolean {
+    fn collides(kind : i32, rot : i32, x : i32, y : i32) : bool {
         let idx : i32 = 0;
         while (idx < 4) {
             let cx : i32 = x + pieceCellCol(kind, rot, idx);
@@ -64,7 +64,7 @@ class Game {
     }
 
     /** Try to shift the piece; returns whether it moved. */
-    fn moveBy(dx : i32, dy : i32) : boolean {
+    fn moveBy(dx : i32, dy : i32) : bool {
         if (!this.collides(this.ptype, this.rot, this.px + dx, this.py + dy)) {
             this.px = this.px + dx;
             this.py = this.py + dy;

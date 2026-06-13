@@ -34,6 +34,25 @@ class Socket implements Closeable {
      *                     is refused
      */
     native fn connect() : void throws IOException;
+
+    /**
+     * Non-blocking connect — the returned future resolves on the
+     * event loop once the TCP handshake completes. The socket then
+     * belongs to the async verbs (readAsync / writeAsync).
+     */
+    native fn connectAsync() : Future<void> throws IOException;
+
+    /**
+     * Read the next inbound chunk (up to max bytes) without blocking
+     * the event loop. An empty string means the peer closed.
+     */
+    native fn readAsync(max : i32) : Future<string> throws IOException;
+
+    /**
+     * Flush every byte of data to the peer without blocking the
+     * event loop.
+     */
+    native fn writeAsync(data : string) : Future<void> throws IOException;
     /**
      * Returns a stream handle for reading inbound bytes from the peer.
      * @return integer handle into the runtime's stream registry
@@ -82,6 +101,12 @@ class ServerSocket implements Closeable {
      * connected `Socket`.
      */
     native fn accept() : Socket throws IOException;
+
+    /**
+     * Accept the next peer without blocking the event loop — the
+     * future resolves to a connected Socket.
+     */
+    native fn acceptAsync() : Future<Socket> throws IOException;
     /** Local port actually bound (useful when the ctor port was 0). */
     native fn getLocalPort() : i32;
 
@@ -104,12 +129,21 @@ class HttpClient {
      * @param url  absolute request URL, e.g. `https://host/path`
      */
     native fn get(url : string) : string throws IOException;
+
+    /** GET on a worker thread — awaitable full round-trip. Stateless
+     * (no per-client config), so it is static: the native shim takes no
+     * receiver, matching `File.readAsync`. */
+    static native fn getAsync(url : string) : Future<string> throws IOException;
     /**
      * Issues a blocking POST with `body` and returns the response body.
      * @param url   absolute request URL, e.g. `https://host/path`
      * @param body  raw request payload sent verbatim
      */
     native fn post(url : string, body : string) : string throws IOException;
+
+    /** POST on a worker thread — awaitable full round-trip. Stateless,
+     * so static for the same reason as `getAsync`. */
+    static native fn postAsync(url : string, body : string) : Future<string> throws IOException;
     /**
      * Issues a blocking PUT with `body` and returns the response body.
      * @param url   absolute request URL, e.g. `https://host/path`

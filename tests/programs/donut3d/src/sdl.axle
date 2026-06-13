@@ -53,7 +53,7 @@ fn asPtr(addr : i64) : ptr {
 }
 
 /** True when `p` is the null pointer (an SDL create call that failed). */
-fn isNull(p : ptr) : boolean {
+fn isNull(p : ptr) : bool {
     unsafe { return (p as i64) == 0; }
 }
 

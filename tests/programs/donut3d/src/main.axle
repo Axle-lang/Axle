@@ -84,7 +84,7 @@ fn main() : void {
 
     let a : f64 = 0.0;
     let b : f64 = 0.0;
-    let running : boolean = true;
+    let running : bool = true;
     while (running) {
         clearFrame(pixels, zbuf, w, h);
         renderTorus(pixels, zbuf, w, h, a, b);

@@ -11,6 +11,11 @@
 | `getInetAddress` | `() : string` | — |
 | `getPort` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
+| `connectAsync` | `() : Future<void>` | `IOException` |
+| `readAsync(max)` | `(i32) : Future<string>` | `IOException` |
+| `writeAsync(data)` | `(string) : Future<void>` | `IOException` |
+
+`connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async verbs (libuv-style): the socket is put in non-blocking mode and the event loop `poll(2)`s the fd while the awaiting machine is parked — IO never blocks the single thread. Impl in `axle_stdlib/native/net/async_io.rs` (shared verbatim) over the `async_io_sys.rs` platform seam (unix: `socket+SOCK_NONBLOCK+EINPROGRESS` reactor future; non-unix: bounded blocking connect on an offload worker, identical `Future` semantics). See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) §"IO as futures".
 
 ## `class ServerSocket implements Closeable`
 
@@ -19,8 +24,11 @@
 | `constructor(port)` | `(i32)` | — |
 | `bind` | `() : void` | `IOException` |
 | `accept` | `() : Socket` | `IOException` |
+| `acceptAsync` | `() : Future<Socket>` | `IOException` |
 | `getLocalPort` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
+
+`bind()` with port 0 reports the real ephemeral port through `getLocalPort()` (the standard bind(0)+connect pattern).
 
 ## `class HttpClient`
 
@@ -29,6 +37,10 @@
 | `get(url)` / `delete(url)` | `(string) : string` | `IOException` |
 | `post(url, body)` / `put(url, body)` | `(string, string) : string` | `IOException` |
 | `send(request)` | `(HttpRequest) : HttpResponse` | `IOException` |
+| `getAsync(url)` | `(string) : Future<string>` | `IOException` |
+| `postAsync(url, body)` | `(string, string) : Future<string>` | `IOException` |
+
+`getAsync` / `postAsync` run the blocking HTTP request on an `Offload` worker thread (no readiness fd); the error outcome is raised on the consuming thread at the `await`. The string payload crosses the i64 future ABI via `AxleString::into_raw_i64`.
 
 ## `class HttpRequest`
 
@@ -65,6 +77,7 @@
 | fn | sig | throws |
 |---|---|---|
 | `dnsResolve(host)` | `(string) : string` | `IOException` |
+| `dnsResolveAsync(host)` | `(string) : Future<string>` | `IOException` (async twin; lookup runs on an `Offload` worker) |
 | `dnsResolveAny(host)` | `(string) : bool` | — |
 | `isReachable(host, port, timeoutMs)` | `(string, i32, i32) : bool` | — |
 | `isIpv4Literal(s)` / `isIpv6Literal(s)` / `isLoopback(host)` | `(string) : bool` | — |

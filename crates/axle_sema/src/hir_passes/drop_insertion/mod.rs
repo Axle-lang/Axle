@@ -76,7 +76,8 @@ mod walker_ops;
 use std::collections::{HashMap, HashSet};
 
 use collectors::{
-    collect_explicit_freed, collect_locals, collect_moved_out, collect_transition_consumed,
+    collect_exit_escaping_locals, collect_explicit_freed, collect_locals, collect_moved_out,
+    collect_transition_consumed,
 };
 use terminates::stmt_exits;
 
@@ -212,6 +213,7 @@ fn rewrite_function(
         moved_out: collect_moved_out(&f.body, tables.callee_ownership, tables.method_fids),
         explicit_freed: collect_explicit_freed(&f.body),
         array_drops: HashMap::new(),
+        callee_ownership: tables.callee_ownership,
         method_fids: tables.method_fids,
         returns_owned_fresh: tables.returns_owned_fresh,
         unwind_stamps,
@@ -322,6 +324,12 @@ pub(super) struct Walker<'a> {
     /// with their tier-aware drop plan (header + libc/huge size). Filled
     /// in `handle_stmt`, read by `emit_dec`.
     pub(super) array_drops: HashMap<LocalId, ArrayBufferDrop>,
+    /// Per-callee parameter ownership, shared with the escape passes.
+    /// Lets the `Return` handler tell a borrowed argument (which the
+    /// callee cannot hand back) from one that may alias the returned
+    /// value, so a scratch passed borrowed into the returned call is
+    /// still freed.
+    pub(super) callee_ownership: &'a CalleeOwnershipMap,
     /// Class-method dispatch table (`TypeId.0` → `MethodId.0` →
     /// `FunctionId.0`). Resolves a `Call`-init method receiver to its
     /// `FunctionId` so [`Self::call_returns_fresh_owned`] can consult

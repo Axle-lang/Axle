@@ -6,6 +6,7 @@
 
 mod access;
 mod arith;
+mod async_rules;
 mod bounds;
 mod concurrency;
 mod exception;

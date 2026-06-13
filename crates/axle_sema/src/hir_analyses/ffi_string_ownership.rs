@@ -16,8 +16,8 @@
 //!
 //! Anything beyond this would risk double-free (reassignment
 //! discards the old owned pointer) or freeing a value the caller
-//! now owns (return transfers ownership). Future widening should
-//! land alongside an explicit ownership transfer analysis.
+//! now owns (return transfers ownership). A broader set demands an
+//! explicit ownership-transfer analysis.
 
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,

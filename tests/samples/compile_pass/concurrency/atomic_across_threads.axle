@@ -15,9 +15,9 @@ fn worker(ai: AtomicI32) : void {
 
 fn main() : i32 {
     let ai : AtomicI32 = new AtomicI32(0);
-    let a : Future<void> = spawn worker(ai);
-    let b : Future<void> = spawn worker(ai);
-    await a;
-    await b;
+    let a : Task<void> = spawn worker(ai);
+    let b : Task<void> = spawn worker(ai);
+    a.join();
+    b.join();
     return ai.get();
 }

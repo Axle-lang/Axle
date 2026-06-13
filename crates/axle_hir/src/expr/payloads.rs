@@ -276,11 +276,47 @@ pub struct HirTypeCheck {
     pub negated: bool,
 }
 
-/// `await future [timeout]` payload.
+/// `CoroCreate` payload — the async call site after the
+/// async-lowering transform. `resume` is the rewritten async fn
+/// (the state machine), `frame_type` its synthesised frame class,
+/// `args` the original call arguments, evaluated at the site and
+/// moved into the frame's parameter fields.
+#[derive(Debug, Clone)]
+pub struct HirCoroCreate {
+    pub resume: crate::ids::FunctionId,
+    pub frame_type: crate::ids::TypeId,
+    pub args: Vec<HirExpr>,
+}
+
+/// `future.timeout(ms)` payload — drive the event loop until the future
+/// resolves (consume + yield its value) or the deadline hits, in which
+/// case the future is cancelled and `TimeoutException` is thrown.
+/// Timeout is the async world's single error channel — caught by the
+/// same `try`/`catch` as any other async throw.
+#[derive(Debug, Clone)]
+pub struct HirAwaitTimeout {
+    pub future: Box<HirExpr>,
+    pub millis: Box<HirExpr>,
+}
+
+/// Which runtime entry the `await` / `join` should call. Stamped by
+/// sema at HIR construction; codegen reads the field instead of
+/// re-inspecting the future's type (CONV-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AwaitRuntime {
+    /// `Future<T>` — drive the coroutine via `axle_coro_await`.
+    #[default]
+    Coro,
+    /// `Task<T>` — join the OS thread via `axle_thread_await`.
+    Thread,
+}
+
+/// `await future` payload — also minted by `task.join()`.
 #[derive(Debug, Clone)]
 pub struct HirAwait {
     pub future: Box<HirExpr>,
-    pub timeout: Option<Box<HirExpr>>,
+    /// Which runtime entry to call. Stamped by sema; read by codegen.
+    pub runtime: AwaitRuntime,
 }
 
 /// One arm of a `match` expression. The `pattern` field uses

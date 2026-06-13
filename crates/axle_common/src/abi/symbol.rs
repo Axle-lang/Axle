@@ -24,7 +24,6 @@ pub const NOW: &str = "__axle_now";
 
 // Concurrency functions
 pub const SPAWN: &str = "__axle_spawn";
-pub const FUTURE_GET: &str = "__axle_future_get";
 
 // Exception functions
 pub const THROW: &str = "__axle_throw";
@@ -174,6 +173,42 @@ pub const NATIVE_THROW: &str = "axle_native_throw";
 pub const THREAD_SPAWN: &str = "axle_thread_spawn";
 /// `axle_thread_await(handle) -> i64` — block until the handle resolves.
 pub const THREAD_AWAIT: &str = "axle_thread_await";
+/// `axle_task_is_alive(handle) -> bool` — non-consuming liveness peek
+/// on a `Task<T>` handle: `true` while the worker is still running,
+/// `false` once it finished or the handle was already joined.
+pub const TASK_IS_ALIVE: &str = "axle_task_is_alive";
+
+// Coroutine (async state-machine) ABI. A `Future<T>` handle shares
+// the task table with thread handles; the entry kind decides which
+// verb is legal (`join` → thread, `await` → coroutine).
+/// `axle_coro_create(resume_ptr, frame_ptr, frame_size) -> i64` —
+/// register a lazily-pumped coroutine: `resume` is the state-machine
+/// function (`i64 (*mut u8)`), `frame` the heap frame whose word 0 is
+/// the `__state` field. Ownership of the frame transfers to the task
+/// table; `axle_coro_await` frees it exactly once.
+pub const CORO_CREATE: &str = "axle_coro_create";
+/// `axle_coro_await(handle) -> i64` — drive the event loop until the
+/// handle resolves and return the widened result. Raises
+/// `IllegalStateException` on an unknown / consumed / thread handle.
+pub const CORO_AWAIT: &str = "axle_coro_await";
+/// `axle_future_is_done(handle) -> bool` — non-driving readiness
+/// peek; the re-entry guard every machine suspension point plants.
+pub const FUTURE_IS_DONE: &str = "axle_future_is_done";
+/// `axle_future_wait_for(handle, ms) -> bool` — drive the event loop
+/// until the handle resolves (`true`) or the deadline hits (`false`,
+/// handle untouched). Backs `Future.timeout`.
+pub const FUTURE_WAIT_FOR: &str = "axle_future_wait_for";
+/// `axle_future_cancel(handle) -> void` — drop an unfinished future
+/// (frame shell freed; field contents are not destructed).
+pub const FUTURE_CANCEL: &str = "axle_future_cancel";
+/// `axle_timer_create(ms) -> i64` — register a `Future<void>` timer
+/// with the event loop.
+pub const TIMER_CREATE: &str = "axle_timer_create";
+/// `axle_raise_timeout() -> void` — stash a `TimeoutException` in the
+/// thread exception slot (registry-resolved class id). Emitted on the
+/// expiry path of `Future.timeout(ms)`; the post-call poll then routes
+/// it to an enclosing `catch` or propagates it.
+pub const RAISE_TIMEOUT: &str = "axle_raise_timeout";
 /// `axle_spawn_args_alloc(size) -> ptr` — untyped heap alloc for the
 /// spawn args struct. Pairs with [`SPAWN_ARGS_FREE`].
 pub const SPAWN_ARGS_ALLOC: &str = "axle_spawn_args_alloc";

@@ -210,11 +210,11 @@ fn worker(c : Shared<Counter>) : i32 {
 fn main() : i32 throws InterruptedException {
     let c : Shared<Counter> = new shared Counter();
 
-    let f1 : Future<i32> = spawn worker(c);
-    let f2 : Future<i32> = spawn worker(c);
+    let f1 : Task<i32> = spawn worker(c);
+    let f2 : Task<i32> = spawn worker(c);
 
-    await f1;
-    await f2;
+    f1.join();
+    f2.join();
     return c.read();                            // 2
 }
 ```
@@ -242,10 +242,10 @@ the full set of patterns.
 Strings are **immutable UTF-8**. `string` is a value type — passing
 one to a fn copies a handle, not the bytes.
 
-Compare string **content** with `.equals(...)` /
-`.equalsIgnoreCase(...)`. The `==` operator on two strings compares
-reference identity, not content — two equal strings built at runtime
-compare `false` under `==`.
+`==` / `!=` on strings compare **content** — two distinct heap
+strings with equal bytes are equal. `.equals(...)` /
+`.equalsIgnoreCase(...)` remain available (the latter for
+case-insensitive comparison).
 
 ```axle
 // Concatenation — left-to-right

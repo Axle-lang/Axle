@@ -2,7 +2,7 @@
 // Composite spawn return : `make_pair` returns a struct value (not a
 // pointer-shaped class). The thunk boxes the struct via
 // `axle_raw_alloc(size_of(Pair))`, stores it, returns the pointer
-// widened to i64. The await side does the inverse — inttoptr, load
+// widened to i64. The side.join() does the inverse — inttoptr, load
 // the struct value, free the heap box. The freelist stays balanced
 // because both sides agree on `size_of(target_ty)`.
 
@@ -17,7 +17,7 @@ fn make_pair(x : i32, y : i32) : Pair {
 }
 
 fn main() : i32 {
-    let f : Future<Pair> = spawn make_pair(10, 20);
-    let p : Pair = await f;
+    let f : Task<Pair> = spawn make_pair(10, 20);
+    let p : Pair = f.join();
     return p.a + p.b;
 }

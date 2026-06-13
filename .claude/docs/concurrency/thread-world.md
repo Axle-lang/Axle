@@ -1,0 +1,72 @@
+# Thread world — `spawn` / `Task<T>`
+
+`spawn fn(args)` runs the call on a fresh OS thread and returns a
+`Task<T>` handle. The worker runs in **true parallel**; `.join()` blocks
+the calling thread until it finishes and returns the result (one-shot;
+E0510 covers double-join). `.isAlive()` is the non-consuming liveness peek
+(`axle_task_is_alive`).
+
+---
+
+## Thunk ABI
+
+The codegen cannot pass structured arguments across the `extern "C"`
+boundary directly, so every `spawn fn(args)` emits a private thunk:
+
+```
+1. axle_spawn_args_alloc(sizeof_ArgsStruct)   → heap block
+2. store each argument into the block
+3. emit __axle_spawn_thunk_N(ptr *mut u8) → i64:
+     - unpack args from the block
+     - call the target fn
+     - axle_spawn_args_free(block)
+     - return widened result
+4. axle_thread_spawn(thunk_ptr, args_ptr)      → i64 handle
+```
+
+Return values are widened to `i64` by the thunk (`bool`/`i32` sext,
+`f64` bitcast, pointers ptrtoint) and narrowed back on `.join()`
+(`narrow_i64_to_hir_type` in `await_op.rs`).
+
+See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
+for the LLVM IR shape.
+
+---
+
+## Runtime — `axle_runtime::thread`
+
+| Symbol | Role |
+|---|---|
+| `axle_thread_spawn(fn, arg) → i64` | launch OS thread, register `TaskEntry::Thread` in the task table |
+| `axle_thread_await(handle) → i64` | join the OS thread, consume the entry |
+| `axle_task_is_alive(handle) → bool` | non-consuming peek: `!jh.is_finished()` |
+| `axle_spawn_args_alloc(size) → ptr` | allocate args block via `frame_pool` |
+| `axle_spawn_args_free(ptr, size)` | return the block to `frame_pool` |
+
+### `frame_pool`
+
+`axle_spawn_args_alloc`/`free` delegate to `axle_runtime::frame_pool` — a
+thread-local recycling pool keyed by size. A tight `spawn`/`join` loop on
+same-size structs never hits the global allocator after the first call.
+Blocks that cross threads (the worker frees its own args struct) are
+reclaimed on the consuming thread via the pool or `std::alloc::dealloc`.
+
+`frame_pool` is also used by the async world for coroutine frames.
+
+---
+
+## `THREADS_SPAWNED` flag
+
+`thread.rs` flips a process-wide `AtomicBool` to `true` (with `Release`
+ordering) **before** the first `thread::spawn`. The stdlib collection
+handles read it (`handles::with`) to skip `Mutex` locking in single-threaded
+programs — the fast path is safe because no second thread can race until the
+flag is set.
+
+---
+
+## See also
+
+- [`handle-space.md`](handle-space.md) — `TaskEntry::Thread` in the shared table
+- [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
+- [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510

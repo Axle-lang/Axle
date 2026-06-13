@@ -224,10 +224,10 @@ impl<'ctx> HirTypeMapper<'ctx> {
                     }
                 }
             }
-            // `Future<T>` / `AsyncFuture<T>` are represented at the
+            // `Task<T>` / `Future<T>` are represented at the
             // LLVM level as a 64-bit task handle produced by
             // `axle_spawn_i64` and consumed by `axle_await_i64`.
-            Future(_) | AsyncFuture(_) => self.context.i64_type().as_basic_type_enum(),
+            Task(_) | Future(_) => self.context.i64_type().as_basic_type_enum(),
             // `Range<T>` is a value-carrying struct
             // `{ T start, T end, i1 inclusive }`. Lets bare
             // `let r = 0..10;` materialise — see `pending::range_binary`.

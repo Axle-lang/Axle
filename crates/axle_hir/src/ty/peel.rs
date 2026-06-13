@@ -39,8 +39,8 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -80,8 +80,8 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -119,8 +119,8 @@ impl HirType {
             | HirType::String
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
@@ -161,8 +161,8 @@ impl HirType {
                 | HirType::Borrow(_)
                 | HirType::Tuple(_)
                 | HirType::Function(_)
+                | HirType::Task(_)
                 | HirType::Future(_)
-                | HirType::AsyncFuture(_)
                 | HirType::Nullable(_)
                 | HirType::Range(_)
                 | HirType::Vec { .. }
@@ -184,8 +184,8 @@ impl HirType {
             | HirType::String
             | HirType::Tuple(_)
             | HirType::Function(_)
+            | HirType::Task(_)
             | HirType::Future(_)
-            | HirType::AsyncFuture(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)

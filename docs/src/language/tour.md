@@ -55,7 +55,7 @@ Composite shapes :
 T[N]            fixed-size array, count known at compile time
 T[]             dynamic array (`malloc<T>(n)`), header carries length
 Shared<T>       refcounted handle — see the dedicated chapter
-Future<T>       result of `spawn expr`
+Task<T>         result of `spawn expr` — consumed with `.join()`
 ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
 ```
 
@@ -371,18 +371,36 @@ acquisition with a `defer` for its release.
 
 ```axle
 fn main() : i32 {
-    let f : Future<i32> = spawn heavyWork(42);
+    let t : Task<i32> = spawn heavyWork(42);   // runs on a new OS thread
     let other : i32 = quickWork();
-    let result : i32 = await f;          // blocks until the task finishes
+    if (t.isAlive()) { /* still running */ }   // non-consuming peek
+    let result : i32 = t.join();               // block + take the result
     return result + other;
 }
 ```
 
-`spawn` runs the expression on a worker thread ; `await` blocks
-the current thread until the future resolves. The synchronisation
-primitives (`Mutex`, `AtomicI32`, `BoundedChannel`, …) live in
-`std::concurrent` — see the
-[concurrency primitives](../concurrency/concurrency-primitives.md).
+`spawn f(args)` runs the call on a worker thread and returns a
+`Task<T>`. The execution model is read in the verb: a **Task is
+joined** (`.join()` blocks and takes the result, one-shot), a
+**Future is awaited**. The second world is `async fn` — its body
+compiles to a coroutine state machine, lazy until awaited:
+
+```axle
+async fn fetch(x : i32) : i32 {
+    let r : i32 = await partA(x);    // suspension point
+    return r + 1;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = fetch(1);  // nothing runs yet
+    return await f;                  // pumps the machine
+}
+```
+
+The synchronisation primitives (`Mutex`, `AtomicI32`,
+`BoundedChannel`, …) live in `std::concurrent` — see
+[Multithreading](../concurrency/multithreading.md) for the patterns
+and the async restrictions.
 
 ## Modules and imports
 

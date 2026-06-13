@@ -1,0 +1,76 @@
+// EXPECTED_EXIT: 0
+// All four dependency kinds braided into one set of machines on a single
+// thread: a timer (Async.sleep), an OS-thread join across a suspension, a
+// socket round-trip (connect/write/read), and awaited recursion (the
+// server). Each client sleeps, spawns a thread to compute its payload,
+// joins it across a suspension, then echoes the result through the async
+// server and checks it byte-for-byte. The recursive server interleaves
+// with every client. This exercises the passive-dependency park path for
+// BOTH timers and thread joins (the run-round fix), plus the zero-copy
+// socket write.
+//
+// exit codes:
+//  1 — a client got the wrong echo back
+//  2 — the server served the wrong number of connections
+//  3 — an IOException escaped
+
+use std::net::ServerSocket;
+use std::net::Socket;
+use std::text::i64ToString;
+
+// Runs on a spawned OS thread.
+fn square(n : i32) : i32 {
+    return n * n;
+}
+
+async fn server(srv : ServerSocket, n : i32) : i32 throws IOException {
+    if (n == 0) { return 0; }
+    let peer : Socket = await srv.acceptAsync();    // IO dependency
+    let msg : string = await peer.readAsync(32);
+    await peer.writeAsync(msg);                      // zero-copy echo
+    peer.close();
+    let rest : i32 = await server(srv, n - 1);       // coroutine dependency
+    return rest + 1;
+}
+
+async fn client(port : i32, id : i32) : i32 throws IOException {
+    await Async.sleep(1);                             // timer dependency
+    let t : Task<i32> = spawn square(id);            // OS thread
+    let n : i32 = t.join();                          // thread dependency (suspension)
+    let s : Socket = new Socket("127.0.0.1", port);
+    await s.connectAsync();                          // IO dependency
+    let msg : string = i64ToString(n);              // payload from the thread result
+    await s.writeAsync(msg);
+    let reply : string = await s.readAsync(16);
+    s.close();
+    if (reply.equals(msg)) { return 1; }            // echoed our own id^2 back
+    return 0;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let serving : Future<i32> = server(srv, 24);
+        let clients : Future<i32>[24];
+        for (i of 0..24) {
+            clients[i] = client(port, i + 1);
+        }
+
+        let ok : i32 = 0;
+        for (j of 0..24) {
+            ok = ok + (await clients[j]);
+        }
+        let served : i32 = await serving;
+        srv.close();
+
+        if (ok != 24)     { return 1; }
+        if (served != 24) { return 2; }
+        return 0;
+    } catch e : IOException {
+        Console.println(e.message);
+        return 3;
+    }
+}

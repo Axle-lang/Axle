@@ -14,7 +14,7 @@ use config::tQuestion;
 use config::tUsed;
 use config::tPipe;
 
-fn isSolid(code : i32) : boolean {
+fn isSolid(code : i32) : bool {
     return code == tGround || code == tBrick || code == tQuestion
         || code == tUsed || code == tPipe;
 }
@@ -42,12 +42,12 @@ class Level {
         }
     }
 
-    fn solidAt(col : i32, row : i32) : boolean {
+    fn solidAt(col : i32, row : i32) : bool {
         return isSolid(this.at(col, row));
     }
 
     /** Any solid tile in column `col` over rows `rTop..rBot`? (X sweep) */
-    fn colSolid(col : i32, rTop : i32, rBot : i32) : boolean {
+    fn colSolid(col : i32, rTop : i32, rBot : i32) : bool {
         let r : i32 = rTop;
         while (r <= rBot) {
             if (this.solidAt(col, r)) { return true; }
@@ -57,7 +57,7 @@ class Level {
     }
 
     /** Any solid tile in row `row` over cols `cLeft..cRight`? (Y sweep) */
-    fn rowSolid(row : i32, cLeft : i32, cRight : i32) : boolean {
+    fn rowSolid(row : i32, cLeft : i32, cRight : i32) : bool {
         let c : i32 = cLeft;
         while (c <= cRight) {
             if (this.solidAt(c, row)) { return true; }
@@ -82,7 +82,7 @@ class Level {
         // Ground with pits.
         let col : i32 = 0;
         while (col < cols) {
-            let pit : boolean = (col >= 40 && col <= 43)
+            let pit : bool = (col >= 40 && col <= 43)
                 || (col >= 78 && col <= 81)
                 || (col >= 120 && col <= 123)
                 || (col >= 160 && col <= 163);

@@ -224,6 +224,22 @@ pub struct HirFunction {
     /// stdlib code declare direct libc / libm bindings without a
     /// Rust wrapper.
     pub link_name: Option<String>,
+    /// `Some(frame TypeId)` once the async-lowering transform rewrote
+    /// this function's body into a coroutine state machine: its sole
+    /// parameter is the heap frame pointer and its LLVM signature is
+    /// `i64 (ptr)` (via [`Self::effective_return_type`] = `I64`).
+    /// `is_async` records the surface fact; `async_frame.is_some()`
+    /// is the "this body IS a machine" fact codegen dispatches on.
+    /// Defaults to `None`.
+    pub async_frame: Option<TypeId>,
+    /// Frame-field indices that own a malloc'd `AxleString` (a local sema
+    /// flagged `owns_ffi_string`, hoisted into the coroutine frame by
+    /// async lowering). Codegen emits a frame destructor freeing these, run
+    /// by the runtime on every frame-teardown path (completion / exception /
+    /// cancel) — otherwise an owned string created in an `async fn` leaks,
+    /// since the frame shell is freed without destructing its fields. Empty
+    /// for sync functions and async fns with no owned strings.
+    pub async_owned_string_fields: Vec<u32>,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
@@ -261,14 +277,68 @@ impl HirFunction {
     /// same rule without depending on sema — "codegen reads,
     /// sema decides": a single source of truth reachable from
     /// every layer that needs the answer.
+    ///
+    /// An async resume function is the third case: `lower_async`
+    /// already mutated it into a coroutine state machine with the
+    /// `i64 (ptr)` resume ABI (`async_frame` stamped, every suspension
+    /// and valued return widened to `i64`). This analysis runs *after*
+    /// that transform, so it must preserve the `I64` it set — promoting
+    /// back to the logical `T` would declare the function `T` while its
+    /// body returns `i64`, an IR type mismatch that runs by accident at
+    /// `-O0` (eax/rax overlap) but fails LLVM ISel under optimisation.
     pub fn promote_main_signature(&mut self) {
-        self.effective_return_type = if self.name == axle_common::abi::fn_name::MAIN
+        self.effective_return_type = if self.async_frame.is_some() {
+            HirType::I64
+        } else if self.name == axle_common::abi::fn_name::MAIN
             && matches!(self.return_type, HirType::Unit)
         {
             HirType::I32
         } else {
             self.return_type.clone()
         };
+    }
+}
+
+#[cfg(test)]
+mod promote_signature_tests {
+    use super::*;
+    use crate::TypeId;
+
+    #[test]
+    fn test_promote_main_signature_async_resume_stays_i64() {
+        // The async-lowering transform set the i64 resume ABI; this
+        // analysis runs after it and must not promote it back to the
+        // logical `T` (the -O>=1 "Cannot emit physreg copy" regression).
+        let mut f = HirFunction {
+            name: "leaf".to_string(),
+            return_type: HirType::I32,
+            async_frame: Some(TypeId::new(15)),
+            ..Default::default()
+        };
+        f.promote_main_signature();
+        assert_eq!(f.effective_return_type, HirType::I64);
+    }
+
+    #[test]
+    fn test_promote_main_signature_void_main_becomes_i32() {
+        let mut f = HirFunction {
+            name: axle_common::abi::fn_name::MAIN.to_string(),
+            return_type: HirType::Unit,
+            ..Default::default()
+        };
+        f.promote_main_signature();
+        assert_eq!(f.effective_return_type, HirType::I32);
+    }
+
+    #[test]
+    fn test_promote_main_signature_plain_fn_keeps_return_type() {
+        let mut f = HirFunction {
+            name: "compute".to_string(),
+            return_type: HirType::F64,
+            ..Default::default()
+        };
+        f.promote_main_signature();
+        assert_eq!(f.effective_return_type, HirType::F64);
     }
 }
 

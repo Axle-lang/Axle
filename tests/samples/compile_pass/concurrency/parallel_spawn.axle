@@ -11,9 +11,9 @@ fn two() : i32 {
 }
 
 fn main() : i32 {
-    let a : Future<i32> = spawn forty();
-    let b : Future<i32> = spawn two();
-    let x : i32 = await a;
-    let y : i32 = await b;
+    let a : Task<i32> = spawn forty();
+    let b : Task<i32> = spawn two();
+    let x : i32 = a.join();
+    let y : i32 = b.join();
     return x + y;
 }

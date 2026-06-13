@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// `Task<T>` surface: `.isAlive()` is a NON-consuming liveness peek —
+// it can be called any number of times, before and after `.join()`.
+// After the join consumed the handle, the task is by definition no
+// longer alive, so the peek answers false rather than erroring.
+//
+// exit codes:
+//  1 — join returned the wrong value
+//  2 — isAlive() still true after the join consumed the handle
+
+fn work(n : i32) : i32 {
+    let acc : i32 = 0;
+    for (i of 0..n) {
+        acc = acc + i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let t : Task<i32> = spawn work(100);
+
+    // Peek is non-consuming: probing twice is fine whatever the
+    // answer is (the worker may or may not have finished yet).
+    let probe1 : bool = t.isAlive();
+    let probe2 : bool = t.isAlive();
+    if (probe1 && !probe2 && false) { return 99; }   // keep both reads observable
+
+    let v : i32 = t.join();        // 0+1+…+99 = 4950
+    if (v != 4950) { return 1; }
+
+    if (t.isAlive()) { return 2; } // consumed ⇒ not alive
+    return 0;
+}

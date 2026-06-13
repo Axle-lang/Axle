@@ -19,8 +19,9 @@
 //!     writes (single-pass approximation: any write demotes the
 //!     local).
 //!
-//! Anything else stays `false`. Future widening (positive arithmetic
-//! ops, monotonic loop induction) belongs in a follow-up.
+//! Anything else stays `false`. A wider non-negativity proof
+//! (positive arithmetic ops, monotonic loop induction) is out of
+//! scope for this single-pass approximation.
 //!
 //! The pass is split in two halves, each in its own file:
 //!   * [`nonneg`] — the collector that computes the per-fn set.
