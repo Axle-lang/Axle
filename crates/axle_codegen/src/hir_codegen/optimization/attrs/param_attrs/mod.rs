@@ -1,15 +1,15 @@
 //! Per-parameter LLVM attribute derivers, split by category:
 //!
-//!   - [`annotated`] — the `@noalias` applier driven by the
-//!                     user-declared HIR flag.
-//!   - [`aliasing`]  — extended `noalias` + `nocapture` inferred from
-//!                     ownership / borrow shape (not the user flag).
+//!   - [`annotated`] — the `noalias` applier; reads the sema-stamped
+//!                     `abi_attrs.noalias` (the source `@noalias`
+//!                     annotation OR-ed with the structural
+//!                     lone-`own`-pointer rule decided in
+//!                     `axle_sema::hir_analyses::param_abi_attrs`).
 //!   - [`nullness`]  — `nonnull`, `dereferenceable(N)`, `noundef`
 //!                     derived from pointer-non-null evidence.
 //!
-//! The three modules run side-by-side in `functions::declare`; they
-//! emit non-overlapping attribute sets.
+//! Both modules run side-by-side in `functions::declare`; they emit
+//! non-overlapping attribute sets.
 
-pub mod aliasing;
 pub mod annotated;
 pub mod nullness;

@@ -5,7 +5,7 @@
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::attr;
-use crate::hir_codegen::optimization::param_attrs::{aliasing, annotated as param_attrs, nullness};
+use crate::hir_codegen::optimization::param_attrs::{annotated, nullness};
 use crate::hir_codegen::optimization::{fn_attrs, inline_hint};
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{HirFunction, HirType};
@@ -53,16 +53,15 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // post-`skip(1)` slice — passing `&f.params` after dropping
     // self would attach attrs intended for `self` onto the *next*
     // slot (the first real user arg).
-    param_attrs::apply(cg.context, llvm_fn, effective_params);
-    // Derive `nonnull` / `noundef` from the HIR ownership type.
-    // Runs alongside `param_attrs::apply`, which emits the
-    // user-annotated `@noalias`.
+    //
+    // `annotated::apply` reads `abi_attrs.noalias` (decided wholly in
+    // sema — the source `@noalias` annotation OR-ed with the structural
+    // lone-`own`-pointer rule) and stamps LLVM `noalias` on each
+    // pointer slot. `nullness::apply` reads `abi_attrs.nonnull` /
+    // `noundef`. Both are pure projections of sema's stamp — codegen
+    // derives no aliasing or nullness fact from the HIR type here.
+    annotated::apply(cg.context, llvm_fn, effective_params);
     nullness::apply(cg.context, llvm_fn, effective_params);
-    // Widen `noalias` to every `own<T>` parameter. The Axle borrow /
-    // ownership checker forbids passing the same pointer through two
-    // `own` params at one call site, so the LLVM invariant holds by
-    // construction.
-    aliasing::apply(cg.context, llvm_fn, effective_params);
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
