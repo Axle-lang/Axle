@@ -26,8 +26,11 @@ pub mod layout {
     pub const AXLE_EXT: &str = "axle";
     /// Package source directory under the manifest's directory.
     pub const SRC_DIR: &str = "src";
-    /// Default entry file inside [`SRC_DIR`].
+    /// Default entry file inside [`SRC_DIR`] for a `bin` crate.
     pub const ENTRY_FILE: &str = "main.axle";
+    /// Default entry file inside [`SRC_DIR`] for a `lib` crate — the
+    /// crate's public root, the analogue of Rust's `src/lib.rs`.
+    pub const LIB_ENTRY_FILE: &str = "lib.axle";
     /// `use` path root that resolves from the package root.
     pub const SEG_CRATE: &str = "crate";
     /// `use` path root owned by the stdlib (never a local file).
@@ -40,8 +43,11 @@ pub mod merge;
 pub mod model;
 mod qualifiers;
 pub mod unit;
+pub mod workspace;
 
 pub use graph::{canon, disk_read, module_dir_for, ResolveError};
-pub use manifest::Manifest;
+pub use manifest::{CrateKind, Manifest};
+pub use merge::{resolve_workspace, CrateSource};
 pub use model::{discover, file_set, ProjectModel};
 pub use unit::{compilation_unit, UnitFile};
+pub use workspace::{load_workspace, CrateNode, Workspace, WorkspaceError};

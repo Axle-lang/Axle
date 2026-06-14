@@ -5,7 +5,7 @@
 
 use super::binding;
 use super::binding::HirParameter;
-use crate::ids::{FunctionId, LambdaId, ParamId, TypeId};
+use crate::ids::{CrateId, FunctionId, LambdaId, ParamId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
 use axle_diagnostics::Span;
@@ -130,6 +130,13 @@ impl HirFunctionKind {
 pub struct HirFunction {
     pub id: FunctionId,
     pub name: String,
+    /// Which crate this function was declared in. [`CrateId::ROOT`] in a
+    /// single-crate build; stamped per-member during workspace
+    /// resolution so the symbol-mangling and name-resolution layers can
+    /// distinguish two crates' identically-named free functions.
+    /// Defaults to [`CrateId::ROOT`] — a function built before workspace
+    /// resolution belongs to the entry crate.
+    pub crate_id: CrateId,
     /// Free / Method / Constructor / Destructor + class & self param.
     /// Replaces the former pattern of re-parsing the function name
     /// to recover the class context.

@@ -24,7 +24,7 @@ pub(crate) mod use_decl;
 use crate::error::ParseError;
 use crate::messages::{self, ERR_EXPECTED_TYPE_AFTER_ASYNC};
 use crate::parser::Parser;
-use axle_ast::{Declaration, DeclarationKind};
+use axle_ast::{Declaration, DeclarationKind, Visibility};
 use axle_lexer::Token;
 
 impl Parser {
@@ -47,6 +47,7 @@ impl Parser {
         let id = self.next_id();
 
         let annotations = self.parse_annotations()?;
+        let visibility = self.parse_item_visibility();
         let is_async = self.match_token(&Token::Async);
 
         let kind = match self.peek() {
@@ -112,8 +113,88 @@ impl Parser {
             _ => return Err(self.error(&format!("Expected declaration, got {:?}", self.peek()))),
         };
 
+        // `pub` only names an exportable item; `use`/`impl` define none.
+        if visibility == Visibility::Public {
+            match &kind {
+                DeclarationKind::Use(_) => return Err(self.error(messages::ERR_PUB_ON_USE)),
+                DeclarationKind::ImplBlock(_) => {
+                    return Err(self.error(messages::ERR_PUB_ON_IMPL_BLOCK))
+                }
+                _ => {}
+            }
+        }
+
         let mut decl = Declaration::new(kind, start, id);
         decl.annotations = annotations;
+        decl.visibility = visibility;
         Ok(decl)
+    }
+
+    /// Consume an optional leading visibility marker on a top-level item.
+    /// `pub` is canonical; `public` is the deprecated Java-style spelling
+    /// accepted during migration. Absence is [`Visibility::Private`]
+    /// (crate-private). `private` / `protected` are field-only markers and
+    /// are not consumed here.
+    fn parse_item_visibility(&mut self) -> Visibility {
+        if self.match_token(&Token::Pub) || self.match_token(&Token::Public) {
+            Visibility::Public
+        } else {
+            Visibility::Private
+        }
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use crate::Parser;
+    use axle_ast::Visibility;
+    use axle_lexer::tokenize;
+
+    fn parse_one(src: &str) -> Result<axle_ast::Declaration, ()> {
+        let tokens = tokenize(src).expect("lex");
+        let mut parser = Parser::new(tokens);
+        parser.parse_declaration().map_err(|_| ())
+    }
+
+    #[test]
+    fn test_parse_pub_function_marks_public() {
+        let decl =
+            parse_one("pub fn add(a : i32, b : i32) : i32 { return a + b; }").expect("parse");
+        assert_eq!(decl.visibility, Visibility::Public);
+    }
+
+    #[test]
+    fn test_parse_bare_function_defaults_crate_private() {
+        let decl = parse_one("fn helper() : i32 { return 0; }").expect("parse");
+        assert_eq!(decl.visibility, Visibility::Private);
+    }
+
+    #[test]
+    fn test_parse_public_keyword_still_marks_public() {
+        // The deprecated Java-style spelling stays accepted during migration.
+        let decl = parse_one("public fn legacy() : i32 { return 0; }").expect("parse");
+        assert_eq!(decl.visibility, Visibility::Public);
+    }
+
+    #[test]
+    fn test_parse_pub_struct_marks_public() {
+        let decl = parse_one("pub struct Point { x : i32 }").expect("parse");
+        assert_eq!(decl.visibility, Visibility::Public);
+    }
+
+    #[test]
+    fn test_parse_pub_use_rejected() {
+        assert!(
+            parse_one("pub use crate::math::add;").is_err(),
+            "'pub' on a use declaration must be rejected"
+        );
+    }
+
+    #[test]
+    fn test_parse_pub_impl_rejected() {
+        assert!(
+            parse_one("pub impl Point { fn area() : i32 { return 0; } }").is_err(),
+            "'pub' on an impl block must be rejected"
+        );
     }
 }

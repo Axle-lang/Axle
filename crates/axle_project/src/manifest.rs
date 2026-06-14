@@ -29,10 +29,28 @@ pub const MANIFEST_FILE: &str = "axle.toml";
 #[derive(Debug, Deserialize)]
 pub struct Manifest {
     pub package: Package,
+    /// Present when this manifest also ties a set of member crates into
+    /// one workspace. Members are compiled together; cross-crate `use`
+    /// edges still come from each crate's own `[dependencies]`.
+    #[serde(default)]
+    pub workspace: Option<WorkspaceSection>,
     #[serde(default)]
     pub dependencies: BTreeMap<String, Dependency>,
     #[serde(default)]
     pub link: LinkSection,
+}
+
+/// What a crate builds to.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CrateKind {
+    /// An executable — has a `main` and links to a binary. The build's
+    /// root crate is always a `bin`.
+    #[default]
+    Bin,
+    /// A library — exports `pub` items for dependents to `use`, has no
+    /// `main`, and is never the build's entry point.
+    Lib,
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,10 +58,22 @@ pub struct Package {
     pub name: String,
     #[serde(default)]
     pub version: String,
+    /// What the crate builds to. When omitted it is inferred from the
+    /// source layout: `lib` if only `src/lib.axle` exists, else `bin`.
+    #[serde(default)]
+    pub kind: Option<CrateKind>,
     /// Entry source, relative to the project directory. Defaults to
-    /// `src/main.axle`.
+    /// `src/main.axle` for a `bin` and `src/lib.axle` for a `lib`.
     #[serde(default)]
     pub entry: Option<String>,
+}
+
+/// The `[workspace]` table — the list of member crate directories,
+/// relative to the manifest's directory.
+#[derive(Debug, Default, Deserialize)]
+pub struct WorkspaceSection {
+    #[serde(default)]
+    pub members: Vec<String>,
 }
 
 /// A dependency. Only path dependencies are modelled; the enum shape is
@@ -73,14 +103,35 @@ impl Manifest {
         toml::from_str(&text).map_err(|e| format!("{}: {}", path.display(), e))
     }
 
-    /// The entry source file, resolved against `project_dir`.
+    /// The crate kind, inferred from the source layout when the manifest
+    /// leaves `[package] kind` unset: `lib` when only `src/lib.axle`
+    /// exists (no `src/main.axle`), otherwise `bin`.
+    pub fn crate_kind(&self, project_dir: &Path) -> CrateKind {
+        if let Some(kind) = self.package.kind {
+            return kind;
+        }
+        let src = project_dir.join(crate::layout::SRC_DIR);
+        let has_main = src.join(crate::layout::ENTRY_FILE).is_file();
+        let has_lib = src.join(crate::layout::LIB_ENTRY_FILE).is_file();
+        if has_lib && !has_main {
+            CrateKind::Lib
+        } else {
+            CrateKind::Bin
+        }
+    }
+
+    /// The entry source file, resolved against `project_dir`. An explicit
+    /// `[package] entry` wins; otherwise the default depends on the crate
+    /// kind (`src/main.axle` for a `bin`, `src/lib.axle` for a `lib`).
     pub fn entry_path(&self, project_dir: &Path) -> PathBuf {
-        let rel = self
-            .package
-            .entry
-            .clone()
-            .unwrap_or_else(|| "src/main.axle".to_string());
-        project_dir.join(rel)
+        if let Some(rel) = &self.package.entry {
+            return project_dir.join(rel);
+        }
+        let default = match self.crate_kind(project_dir) {
+            CrateKind::Lib => crate::layout::LIB_ENTRY_FILE,
+            CrateKind::Bin => crate::layout::ENTRY_FILE,
+        };
+        project_dir.join(crate::layout::SRC_DIR).join(default)
     }
 
     /// Each dependency as `(name, src-root)`, where the source root is

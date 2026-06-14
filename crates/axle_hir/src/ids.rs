@@ -13,6 +13,28 @@
 //! `NodeId` and `SourceId` are **not** redefined here — they already
 //! live in `axle_common` and are re-exported by the HIR crate.
 
+/// Identifier of a crate (a single `axle.toml` package) participating in
+/// a build. In a single-crate build every HIR item carries
+/// [`CrateId::ROOT`]; a multi-crate workspace assigns each member its own
+/// id so two crates that declare the same bare name (`fn add`, `struct
+/// Point`) stay distinct through name resolution and symbol mangling.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CrateId(pub u32);
+
+impl CrateId {
+    /// The default crate id — the sole crate of a single-crate build, to
+    /// which every `HirFunction` built before workspace resolution
+    /// belongs. In a multi-crate workspace ids are assigned in
+    /// dependency-first order (so dependencies carry smaller ids than
+    /// their dependents); the build's entry crate is identified
+    /// explicitly by the resolver, not by this constant.
+    pub const ROOT: CrateId = CrateId(0);
+
+    pub const fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 /// Identifier of a user-defined type (`struct`, `class`, `interface`,
 /// `enum`, alias) within a [`crate::HirProgram`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

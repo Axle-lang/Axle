@@ -40,6 +40,12 @@ pub const ERR_ASYNC_ON_IMPL_BLOCK: &str = "async cannot be applied to impl block
 pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
 pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
 
+// === `pub` on a declaration that cannot be exported ===
+// `use` brings names in, `impl` attaches methods — neither defines an
+// exportable item, so a leading `pub` is meaningless on them.
+pub const ERR_PUB_ON_USE: &str = "'pub' cannot be applied to a use declaration";
+pub const ERR_PUB_ON_IMPL_BLOCK: &str = "'pub' cannot be applied to an impl block";
+
 // === Expression messages ===
 pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";
 pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";
