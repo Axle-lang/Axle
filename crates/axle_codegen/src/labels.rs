@@ -274,6 +274,14 @@ pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_TUPLE_EXTRACT: &str = "tuple.elem";
 pub const LL_ENUM_TAG: &str = "enum.tag";
 pub const LL_ARR_LOAD: &str = "arr.load";
+// ── Enum value construction / payload destructuring ──────────────────────────
+pub const LL_ENUM_CTOR_ALLOCA: &str = "enum.ctor";
+pub const LL_ENUM_TAG_GEP: &str = "enum.tag.ptr";
+pub const LL_ENUM_PAYLOAD_GEP: &str = "enum.payload.ptr";
+pub const LL_ENUM_FIELD_GEP: &str = "enum.field.ptr";
+pub const LL_ENUM_CTOR_LOAD: &str = "enum.val";
+pub const LL_ENUM_PAYLOAD_LOAD: &str = "enum.field";
+pub const LL_ENUM_SPILL: &str = "enum.spill";
 
 // ── Range<T> struct lowering ─────────────────────────────────────────────────
 pub const LL_RANGE_ALLOCA: &str = "range.tmp";

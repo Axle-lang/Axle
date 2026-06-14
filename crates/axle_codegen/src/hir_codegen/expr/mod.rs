@@ -14,6 +14,7 @@ pub mod diamond;
 pub mod dispatcher;
 pub mod leaves;
 pub mod logic;
+mod match_enum;
 pub mod match_expr;
 pub mod numeric;
 pub mod range_value;

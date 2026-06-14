@@ -74,6 +74,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::ScopedPath { namespace, name } => {
             aggregates::scoped_path(cg, *namespace, name)
         }
+        HirExprKind::EnumCtor {
+            enum_ty,
+            discriminant,
+            payload,
+            ..
+        } => aggregates::enum_ctor(cg, *enum_ty, *discriminant, payload),
 
         HirExprKind::Field(f) => {
             mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)

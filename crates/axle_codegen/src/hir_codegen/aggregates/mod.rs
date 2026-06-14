@@ -17,11 +17,13 @@
 //! * [`scoped_path`] — `Namespace::variant` resolution.
 
 pub(in crate::hir_codegen) mod array;
+mod enum_ctor;
 mod scoped_path;
 mod this_expr;
 mod tuple;
 
 pub(super) use array::{array_init, array_repeat};
+pub(super) use enum_ctor::enum_ctor;
 pub(super) use scoped_path::scoped_path;
 pub(super) use this_expr::this_expr;
 pub(super) use tuple::{tuple_access, tuple_init};

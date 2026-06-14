@@ -5,6 +5,7 @@
 //! loudly via `CodegenError::Unsupported` so uncovered patterns never
 //! silently compile as "never match".
 
+use super::match_enum::match_enum_variant;
 use super::ProgramCodegen;
 use super::{mem, slot};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -175,9 +176,20 @@ fn pattern_matches<'ctx, 'hir>(
         HirPattern::Struct { class_id, fields } => {
             match_struct(cg, scrutinee, *class_id, fields, bindings)
         }
-        HirPattern::EnumVariant { discriminant, .. } => {
-            match_enum_variant(cg, scrutinee, *discriminant)
-        }
+        HirPattern::EnumVariant {
+            enum_ty,
+            variant_index,
+            discriminant,
+            bindings: binds,
+        } => match_enum_variant(
+            cg,
+            scrutinee,
+            *enum_ty,
+            *variant_index,
+            *discriminant,
+            binds,
+            bindings,
+        ),
         HirPattern::Unsupported(what) => Err(unsupported(
             crate::error::msg::match_arm_pattern_unsupported(what),
         )),
@@ -283,24 +295,6 @@ fn match_null_literal<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_is_null(p, labels::LL_MATCH_EQ)
-        .map_err(Into::into)
-}
-
-/// Match an enum-variant pattern: normalise the scrutinee to its tag
-/// (a variant literal is already the tag; a loaded enum value is the
-/// `{ iN }` wrapper struct) and compare it to the stamped discriminant.
-/// The constant is built in the tag's own integer type, so the backing
-/// width is honoured without a separate lookup. Stage 1 binds no payload.
-fn match_enum_variant<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    scrutinee: BasicValueEnum<'ctx>,
-    discriminant: i64,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let tag = crate::hir_codegen::aggregates::unwrap_enum_tag(cg, scrutinee)?.into_int_value();
-    let disc = tag.get_type().const_int(discriminant as u64, false);
-    cg.mcg
-        .builder
-        .build_int_compare(inkwell::IntPredicate::EQ, tag, disc, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 
