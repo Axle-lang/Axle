@@ -102,13 +102,13 @@ reproduced with a minimal program through `axle build` + run):
   metadata/stdlib-archive version stamp checked at CLI startup (or a
   build.rs dependency tightening) would turn the silent degradation
   into a loud error.
-- **Enum payloads.** Backing-type annotations (`enum E : i32`), explicit /
-  auto-incremented discriminants (`A = 5`), enum-variant *match patterns*
-  (`E::A =>`) and exhaustiveness checking are implemented (value-type tag,
-  no allocation). The remaining gap is **payload-carrying variants**
-  (`Some(i32)` — construction + destructuring): the inline tagged-union
-  representation, then owning-payload drop. Variant constructors with a
-  payload still surface E0001 at the call site.
+- **Enum owning payloads.** C-style enums (backing type, discriminants,
+  variant match patterns, exhaustiveness) and **scalar payload variants**
+  (`Circle(i32)`, `Rect(i32, i32)` — construction + destructuring via an
+  inline tagged union, no allocation) are implemented. The remaining gap is
+  **owning payloads** (`string`, objects, dynamic arrays): they need a
+  tag-keyed drop (`DropEnumPayload`) + escape integration, so the enum
+  declaration currently rejects a non-scalar payload field with E0001.
 - **`new shared <stdlib handle class>(…)` broken at runtime.** The
   handle written by the native constructor is not the one methods
   read back — `Shared<BoundedChannel>` aborts cross-thread. Either

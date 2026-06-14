@@ -249,7 +249,24 @@ match c {
 
 A `match` that names every variant is **exhaustive** — no `_` arm is
 required, and a missing variant is a compile error that names the gap.
-Payload-carrying variants (`Some(i32)`) parse but are not yet lowered.
+
+A variant may **carry data** (`Circle(i32)`, `Rect(i32, i32)`):
+
+```axle
+enum Shape { Circle(i32), Rect(i32, i32), Empty }
+
+let s : Shape = Shape::Rect(4, 5);
+match s {
+    Shape::Circle(r) => r * r,
+    Shape::Rect(w, h) => w * h,   // binds the payload fields
+    Shape::Empty => 0,
+}
+```
+
+A payload enum is still a **value type** — an inline tagged union
+(`{ tag, storage }`) sized to the largest variant, never heap-allocated.
+Payload fields are scalar (`i*` / `f*` / `bool` / `char`) for now; owning
+fields (`string`, objects) are not yet accepted.
 
 ## Operators
 

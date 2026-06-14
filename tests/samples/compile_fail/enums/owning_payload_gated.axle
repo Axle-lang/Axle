@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+// Only non-owning (scalar) payloads are lowered so far. A `string` field
+// would need tag-keyed drop, so the enum declaration is rejected until
+// that stage lands.
+enum Holder {
+    Num(i32),
+    Text(string),
+}
+
+fn main() : i32 {
+    return 0;
+}
