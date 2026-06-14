@@ -24,7 +24,7 @@ pub use payloads::{
 };
 
 use crate::expr::HirExpr;
-use crate::ids::TypeId;
+use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -232,6 +232,15 @@ pub enum HirStmtKind {
         ptr: HirExpr,
         nullable: bool,
     },
+
+    /// Compiler-inserted teardown of a payload-bearing enum **local** at
+    /// scope exit: load the tag, switch on the discriminant, and free the
+    /// active variant's owning fields (a `string` is `axle_string_free`d).
+    /// The enum is an inline value-type union, so there is no allocation to
+    /// free — only the embedded owned resources. Carried as a `LocalId` so
+    /// codegen reads the binding's alloca directly (the value is a struct,
+    /// not a pointer).
+    DropEnumPayload { local: LocalId, enum_ty: TypeId },
 
     /// Compiler-inserted teardown of a heap **array buffer** local at
     /// scope exit (`T[N](v)` / `malloc<T>(n)`, which would otherwise

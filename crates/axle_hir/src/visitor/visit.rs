@@ -151,7 +151,9 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             v.visit_expr(&fo.iterable);
             v.visit_block(&fo.body);
         }
-        HirStmtKind::Break | HirStmtKind::Continue => {}
+        // A leaf cleanup stmt: it carries only a LocalId + TypeId, no
+        // sub-expression to descend into.
+        HirStmtKind::DropEnumPayload { .. } | HirStmtKind::Break | HirStmtKind::Continue => {}
         HirStmtKind::Throw(t) => v.visit_expr(&t.value),
         HirStmtKind::TryCatch(tc) => {
             v.visit_block(&tc.try_block);
