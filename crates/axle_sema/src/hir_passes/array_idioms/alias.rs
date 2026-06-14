@@ -1,0 +1,253 @@
+//! Buffer-provenance alias map for the `ArrayCopy` no-overlap proof.
+//!
+//! `@llvm.memcpy` is undefined behaviour when its `dst` / `src`
+//! operands overlap. An Axle array value is a pointer, so two
+//! distinct locals can name the *same* buffer (`let b = a`). Before
+//! the matcher in [`super`] rewrites a `dst[i] = src[i]` loop into an
+//! `ArrayCopy`, it asks this map whether the two receivers are
+//! provably distinct allocations ; if not, the loop is left as a
+//! plain element copy (always correct).
+//!
+//! The map is built once per function / lambda body (aliasing is a
+//! body-local property) and is purely conservative : anything it
+//! cannot prove fresh-and-distinct is assumed to alias.
+
+use std::collections::HashMap;
+
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+
+/// Per-array-local buffer-provenance map used to prove two
+/// `ArrayCopy` receivers cannot overlap.
+///
+/// Each local is classified once over the whole body:
+///
+/// - `Origin::Fresh(id)` — initialised from a fresh, self-contained
+///   array allocation (`ArrayRepeat` / `MallocArray` / `ArrayInit`)
+///   and never reassigned. Two locals with **different** `Fresh` ids
+///   are provably distinct buffers.
+/// - `Origin::AliasOf(other)` — initialised as a bare rebind
+///   `let b = a`; resolves transitively to `a`'s origin.
+/// - absent / `Origin::Unknown` — initialised from anything else
+///   (a call, a field, a parameter), or reassigned anywhere in the
+///   body. Treated as possibly aliasing every other buffer.
+pub(super) struct AliasMap {
+    origins: HashMap<u32, Origin>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Fresh(u32),
+    AliasOf(u32),
+    Unknown,
+}
+
+impl AliasMap {
+    /// Build the map for one function / lambda body.
+    pub(super) fn build(body: &HirBlock) -> Self {
+        let mut b = AliasBuilder {
+            origins: HashMap::new(),
+            reassigned: Vec::new(),
+            next_fresh: 0,
+        };
+        b.visit_block(body);
+        // A reassigned local can hold any buffer at the copy site, so
+        // collapse it to Unknown regardless of its declared origin.
+        for id in &b.reassigned {
+            b.origins.insert(*id, Origin::Unknown);
+        }
+        AliasMap { origins: b.origins }
+    }
+
+    /// Resolve a local to its root fresh-allocation id, following
+    /// `AliasOf` rebinds. Returns `None` when the local has no proven
+    /// fresh origin (unknown or reassigned), in which case it must be
+    /// assumed to alias.
+    fn root_fresh(&self, local: u32) -> Option<u32> {
+        match self.origins.get(&local)? {
+            Origin::Fresh(id) => Some(*id),
+            Origin::AliasOf(parent) => self.root_fresh(*parent),
+            Origin::Unknown => None,
+        }
+    }
+
+    /// `true` when `a` and `b` are provably backed by distinct
+    /// allocations — both root to a `Fresh` origin and those roots
+    /// differ. Any unproven side returns `false` (assume aliasing).
+    pub(super) fn provably_distinct(&self, a: u32, b: u32) -> bool {
+        match (self.root_fresh(a), self.root_fresh(b)) {
+            (Some(ra), Some(rb)) => ra != rb,
+            _ => false,
+        }
+    }
+}
+
+/// Walks the body once to seed [`AliasMap`].
+struct AliasBuilder {
+    origins: HashMap<u32, Origin>,
+    reassigned: Vec<u32>,
+    next_fresh: u32,
+}
+
+impl HirVisit for AliasBuilder {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        match &stmt.kind {
+            HirStmtKind::VariableDecl(decl) => {
+                let origin = match decl.init.as_ref() {
+                    Some(init) if is_fresh_array_alloc(init) => {
+                        let id = self.next_fresh;
+                        self.next_fresh += 1;
+                        Origin::Fresh(id)
+                    }
+                    Some(init) => match peel_local(init) {
+                        Some(parent) => Origin::AliasOf(parent.0),
+                        None => Origin::Unknown,
+                    },
+                    None => Origin::Unknown,
+                };
+                self.origins.insert(decl.local.0, origin);
+            }
+            HirStmtKind::Expression(e) => {
+                if let HirExprKind::Assign(a) = &e.kind {
+                    if let HirLValue::Local(dst) = a.target {
+                        self.reassigned.push(dst.0);
+                    }
+                }
+            }
+            // Other statements carry no array binding shape this map
+            // tracks; descend for nested blocks.
+            _ => {}
+        }
+        walk_hir_stmt(self, stmt);
+    }
+}
+
+/// `true` for an init that produces a self-contained fresh array
+/// buffer — a distinct allocation no other prior binding can alias.
+fn is_fresh_array_alloc(init: &HirExpr) -> bool {
+    matches!(
+        &init.kind,
+        HirExprKind::ArrayRepeat { .. } | HirExprKind::MallocArray(_) | HirExprKind::ArrayInit(_)
+    )
+}
+
+/// Peel `Cast` / re-bind wrappers to the bare source local of an
+/// alias init (`let b = a` / `let b = a as T`). `None` for any other
+/// init shape.
+pub(super) fn peel_local(init: &HirExpr) -> Option<LocalId> {
+    match &init.kind {
+        HirExprKind::Local(id) => Some(*id),
+        HirExprKind::Cast(c) => peel_local(&c.expr),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArraySize, HirAllocStrategy, HirAssignExpr, HirExpr, HirNodeId, HirStmt, HirType,
+        HirVariableDecl,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn arr_ty() -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(8),
+        }
+    }
+
+    fn expr(kind: HirExprKind, ty: HirType) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
+    }
+
+    /// A fresh `i32[8]` allocation (`ArrayRepeat`) — a self-contained
+    /// buffer no prior binding can alias.
+    fn fresh_array_init() -> HirExpr {
+        expr(
+            HirExprKind::ArrayRepeat {
+                value: Box::new(expr(HirExprKind::IntLiteral(0), HirType::I32)),
+                count: Box::new(expr(HirExprKind::IntLiteral(8), HirType::I64)),
+                uninit_ok: false,
+                strategy: HirAllocStrategy::default(),
+            },
+            arr_ty(),
+        )
+    }
+
+    fn decl(id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("l{id}"),
+                ty: arr_ty(),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn local_read(id: u32) -> HirExpr {
+        expr(HirExprKind::Local(LocalId::new(id)), arr_ty())
+    }
+
+    /// Two locals each bound to an independent fresh allocation are
+    /// provably distinct — the memcpy idiom is legal between them.
+    #[test]
+    fn test_alias_two_fresh_allocations_provably_distinct() {
+        let body = HirBlock::new(
+            vec![decl(0, fresh_array_init()), decl(1, fresh_array_init())],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        assert!(m.provably_distinct(0, 1));
+    }
+
+    /// `let b = a` makes `b` alias `a`'s buffer — never provably
+    /// distinct, so the memcpy idiom must be rejected.
+    #[test]
+    fn test_alias_rebind_is_not_distinct() {
+        let body = HirBlock::new(
+            vec![decl(0, fresh_array_init()), decl(1, local_read(0))],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        assert!(!m.provably_distinct(0, 1));
+        // A buffer is never distinct from itself either.
+        assert!(!m.provably_distinct(0, 0));
+    }
+
+    /// A local reassigned anywhere in the body collapses to Unknown:
+    /// it could hold any buffer at the copy site, so it is assumed to
+    /// alias even though its declared init was a fresh allocation.
+    #[test]
+    fn test_alias_reassigned_local_collapses_to_unknown() {
+        let reassign = HirStmt::new(
+            HirStmtKind::Expression(expr(
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(local_read(1)),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, fresh_array_init()),
+                reassign,
+            ],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        assert!(!m.provably_distinct(0, 1));
+    }
+}
