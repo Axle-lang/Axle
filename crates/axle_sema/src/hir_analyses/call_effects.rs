@@ -69,6 +69,20 @@ impl HirVisitMut for CallEffectPass<'_> {
 /// to intrinsics / stdio FFI that don't touch the cached memory; vector
 /// builtins are pure unless the op has a side effect (`Store`). Methods,
 /// constructors, lambda and import targets are conservatively impure.
+///
+/// Soundness w.r.t. callee global writes: every cache this fact keeps
+/// alive is keyed on a frame-local handle — `heap_ptr_cache` /
+/// `heap_ptr_cache_fn` on `HeapPtrSlot::{Local, Param}`, `local_load_cache`
+/// on a caller `LocalId`, `gep_value_cache` on an SSA GEP derived from one
+/// of those frame bases. A callee can only clobber such memory if it holds
+/// an alias to it, and the only channel for an alias is an argument; the
+/// by-value-scalar gate means no pointer is handed to *this* call, so a
+/// callee that merely writes a global it independently reaches cannot
+/// reach the caller's cached frame storage. (A purity gate — restrict to
+/// callees with `MemoryEffect::None`/`ArgMem*` — is intentionally NOT
+/// added: `call_effects` runs before `purity` in `hir_analyses::run_all`,
+/// so `program.purity` is empty here and reading it would silently force
+/// every call to `false`, disabling the cache-keep with no safety gain.)
 fn preserves_caller_locals(
     target: &HirCallTarget,
     args: &[HirExpr],

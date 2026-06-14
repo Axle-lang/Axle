@@ -71,6 +71,15 @@ fn body_writes_every_field(
 ) -> bool {
     let mut written = vec![false; field_count];
     for stmt in stmts {
+        // A field write lexically after an unconditional top-level
+        // terminator never executes, so it must not count toward
+        // "every field initialised" — tallying it would suppress the
+        // pre-ctor `memset(self, 0)` and leak an uninitialised field
+        // into a runtime read. DCE keeps these statements (a
+        // `this.x = …` assign is not pure), so the guard lives here.
+        if matches!(stmt.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_)) {
+            break;
+        }
         let HirStmtKind::Expression(expr) = &stmt.kind else {
             continue;
         };
@@ -206,6 +215,26 @@ mod tests {
         let class = make_class(&mut prog, 2);
         // Only writes field 0 — field 1 stays uninit.
         let body = HirBlock::new(vec![assign_this_field(class, 0, lit(1))], sp());
+        prog.push_function(ctor_with_body(class, body));
+        run(&mut prog);
+        assert!(!prog.functions[0].ctor_inits_all);
+    }
+
+    /// A field write after an unconditional top-level `return` never
+    /// runs, so the ctor is NOT total — the post-return `this.f1 = …`
+    /// must not count, or the skipped memset leaves field 1 uninit.
+    #[test]
+    fn ctor_field_write_after_return_stays_false() {
+        let mut prog = HirProgram::new();
+        let class = make_class(&mut prog, 2);
+        let body = HirBlock::new(
+            vec![
+                assign_this_field(class, 0, lit(1)),
+                HirStmt::new(HirStmtKind::Return(None), sp()),
+                assign_this_field(class, 1, lit(2)),
+            ],
+            sp(),
+        );
         prog.push_function(ctor_with_body(class, body));
         run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);

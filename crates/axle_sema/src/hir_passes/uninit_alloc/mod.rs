@@ -104,12 +104,51 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt,
-        HirForPattern, HirIndexExpr, HirLValue, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind,
-        HirType, HirVariableDecl, LocalId,
+        HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLValue, HirNodeId,
+        HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp, LocalId,
     };
 
     fn sp() -> Span {
         Span::new(0, 1)
+    }
+
+    fn bool_lit(b: bool) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(b),
+        )
+    }
+
+    /// `if (cond) { continue; }` — a conditional `continue` that can
+    /// skip the canonical store on some iterations.
+    fn if_continue() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(true),
+                then_block: HirBlock::new(vec![HirStmt::new(HirStmtKind::Continue, sp())], sp()),
+                else_block: None,
+                else_if: None,
+            }),
+            sp(),
+        )
+    }
+
+    /// `idx++;` — mutating the induction variable inside the body.
+    fn incr_idx(idx: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::IncDec(HirIncDecExpr {
+                    target: HirLValue::Local(LocalId::new(idx)),
+                    op: IncDecOp::PostInc,
+                }),
+            )),
+            sp(),
+        )
     }
 
     fn lit_int(v: i64) -> HirExpr {
@@ -327,6 +366,55 @@ mod tests {
             ],
             sp(),
         );
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(10)),
+                for_of_zero_to_n(1, 10, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// `for (idx of 0..N) { if (c) { continue; } arr[idx] = v; }` — the
+    /// `continue` skips the store on some iterations, so those elements
+    /// stay raw heap. The zero-fill MUST be retained (DI-01).
+    #[test]
+    fn conditional_continue_keeps_calloc() {
+        let body = HirBlock::new(vec![if_continue(), store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(10)),
+                for_of_zero_to_n(1, 10, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// A plain straight-line fill loop (no control flow, no index
+    /// mutation) IS exhaustive — the flag flips (DI-01 control case).
+    #[test]
+    fn straight_line_fill_flips_flag() {
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(10)),
+                for_of_zero_to_n(1, 10, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    }
+
+    /// Mutating the induction index (`idx++`) breaks the "each index
+    /// visited once" cover, so the zero-fill is retained (DI-01).
+    #[test]
+    fn mutated_index_keeps_calloc() {
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7)), incr_idx(1)], sp());
         let mut block = HirBlock::new(
             vec![
                 decl(0, array_repeat_zero(10)),

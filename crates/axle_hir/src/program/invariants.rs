@@ -110,6 +110,10 @@ impl HirProgram {
         assert!(r.termination, "analysis::termination did not run");
         assert!(r.arena_usage, "analysis::arena_usage did not run");
         assert!(
+            r.returns_owned_string,
+            "analysis::returns_owned_string did not run"
+        );
+        assert!(
             r.ffi_string_ownership,
             "analysis::ffi_string_ownership did not run"
         );

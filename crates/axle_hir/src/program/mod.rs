@@ -238,6 +238,7 @@ pub struct AnalysesRun {
     pub purity: bool,
     pub termination: bool,
     pub arena_usage: bool,
+    pub returns_owned_string: bool,
     pub ffi_string_ownership: bool,
     pub ctor_init: bool,
     pub zero_init: bool,

@@ -31,7 +31,8 @@
 use axle_common::limits::INLINE_HINT_STMT_THRESHOLD;
 use axle_hir::stmt::HirIfStmt;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, InlineHint,
+    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
+    HirStmtKind, InlineHint,
 };
 
 /// Iterate every function and stamp `inline_hint`.
@@ -58,7 +59,7 @@ pub(super) fn decide(f: &HirFunction) -> InlineHint {
     if f.is_native || f.is_async {
         return InlineHint::None;
     }
-    if is_trivial(f) {
+    if is_trivial(f, f.id) {
         return InlineHint::Always;
     }
     // A user `inline fn` escalates to at least `Hint` regardless of
@@ -79,18 +80,26 @@ fn body_stmt_count(body: &HirBlock) -> usize {
 }
 
 /// `true` iff the body matches one of the inline-friendly shapes
-/// documented at the top of this file.
-fn is_trivial(f: &HirFunction) -> bool {
+/// documented at the top of this file. `self_id` is the owning
+/// function's id, threaded so a direct self-recursive thin wrapper
+/// (`return self(args);`) is excluded — `alwaysinline` on a function
+/// that calls itself is an LLVM hard error ("alwaysinline could not be
+/// inlined"), and the recursion is legal source.
+fn is_trivial(f: &HirFunction, self_id: FunctionId) -> bool {
     if let Some(expr) = single_return_expr(&f.body) {
-        return is_inline_friendly_return(expr);
+        return is_inline_friendly_return(expr, self_id);
     }
+    // The branch-then-return shape only admits pure-arith-leaf
+    // conditions and returns (no `Call`), so it can never be a
+    // self-recursive call — no `self_id` guard needed there.
     is_branch_return_shape(&f.body)
 }
 
 /// Predicate for the single-return body — accepts a pure-arith
 /// leaf (original rule), a thin call wrapper, or a cast of either.
-fn is_inline_friendly_return(expr: &HirExpr) -> bool {
-    is_inline_friendly_return_depth(expr, 0)
+/// A call to `self_id` (direct self-recursion) is rejected.
+fn is_inline_friendly_return(expr: &HirExpr, self_id: FunctionId) -> bool {
+    is_inline_friendly_return_depth(expr, self_id, 0)
 }
 
 /// A "trivial" body cannot reasonably nest more than a handful of
@@ -100,14 +109,20 @@ fn is_inline_friendly_return(expr: &HirExpr) -> bool {
 /// chains) can't blow the stack.
 const MAX_CAST_DEPTH: u8 = 8;
 
-fn is_inline_friendly_return_depth(expr: &HirExpr, depth: u8) -> bool {
+fn is_inline_friendly_return_depth(expr: &HirExpr, self_id: FunctionId, depth: u8) -> bool {
     if expr.is_pure_arith_leaf() {
         return true;
     }
     match &expr.kind {
-        HirExprKind::Call(call) => call.args.iter().all(HirExpr::is_pure_arith_leaf),
+        // A thin wrapper qualifies only when it forwards to *another*
+        // function: `return self(args);` is direct self-recursion, and
+        // `alwaysinline` on a self-recursive function is rejected by LLVM.
+        HirExprKind::Call(call) => {
+            call.target != HirCallTarget::Function(self_id)
+                && call.args.iter().all(HirExpr::is_pure_arith_leaf)
+        }
         HirExprKind::Cast(cast) if depth < MAX_CAST_DEPTH => {
-            is_inline_friendly_return_depth(&cast.expr, depth + 1)
+            is_inline_friendly_return_depth(&cast.expr, self_id, depth + 1)
         }
         _ => false,
     }
@@ -223,5 +238,85 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(decide(&f), InlineHint::None);
+    }
+
+    /// `return f(arg);` where `f` is the function itself (direct
+    /// self-recursion) must NOT be stamped `Always` — `alwaysinline`
+    /// on a self-recursive function is an LLVM hard error. The body is
+    /// small, so it falls back to `Hint`, not `Always`.
+    #[test]
+    fn test_decide_direct_self_recursive_wrapper_is_not_always() {
+        use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
+
+        let self_id = axle_hir::FunctionId::new(7);
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(1),
+        );
+        let recursive_call = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(self_id),
+                args: vec![arg],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(recursive_call)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            id: self_id,
+            body,
+            return_type: HirType::I64,
+            ..Default::default()
+        };
+        assert_eq!(decide(&f), InlineHint::Hint);
+    }
+
+    /// The same thin-wrapper shape forwarding to a *different* function
+    /// stays `Always` — only self-recursion is excluded.
+    #[test]
+    fn test_decide_thin_wrapper_to_other_fn_stays_always() {
+        use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
+
+        let self_id = axle_hir::FunctionId::new(7);
+        let other = axle_hir::FunctionId::new(8);
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(1),
+        );
+        let call = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(other),
+                args: vec![arg],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            id: self_id,
+            body,
+            return_type: HirType::I64,
+            ..Default::default()
+        };
+        assert_eq!(decide(&f), InlineHint::Always);
     }
 }

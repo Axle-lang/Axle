@@ -394,16 +394,13 @@ impl HirStmtRewrite for Walker<'_> {
             }
         };
         if !ends_on_terminator {
-            // `block.result` is the block's value expression, evaluated
-            // AFTER these statements. Emitting the scope-exit drops here
-            // would run them BEFORE the result — freeing a binding the
-            // result still reads (use-after-free). When the result reads
-            // an owning binding being dropped, evaluate it into a temp
-            // first, then drop, then yield the temp (mirror of the
-            // `Return` POD-hoist in `handle_stmt`).
-            // Check against the just-popped `scope` (not `self.scopes`,
-            // which no longer holds these locals): does the result read
-            // a binding this frame is about to drop?
+            // `block.result` is evaluated AFTER these statements, so a
+            // scope-exit drop emitted here runs BEFORE it — freeing a
+            // binding the result still reads (use-after-free). When the
+            // result reads a binding this frame drops (checked against the
+            // just-popped `scope`, not `self.scopes`), hoist it into a temp
+            // first, then drop, then yield the temp (mirror of the `Return`
+            // hoist in `handle_stmt`).
             let hoist = !scope.is_empty()
                 && block.result.as_ref().is_some_and(|r| {
                     let read = collect_locals(r);
@@ -412,9 +409,21 @@ impl HirStmtRewrite for Walker<'_> {
             if hoist {
                 if let Some(result) = block.result.take() {
                     let ty = result.ty.clone();
+                    // A binding the result value *aliases* (a directly
+                    // yielded `{ …; s }`, an owning projection) must NOT be
+                    // dropped: ownership transfers into the temp, so the dec
+                    // frees live storage (UAF / premature dec). Skip it.
+                    let escaping = collect_exit_escaping_locals(
+                        &result,
+                        self.callee_ownership,
+                        self.method_fids,
+                    );
                     let (tmp, decl) = self.hoist_into_temp(*result, block.span);
                     rewritten.push(decl);
                     for &local in scope.iter().rev() {
+                        if escaping.contains(&local) {
+                            continue;
+                        }
                         rewritten.push(self.mk_dec_stmt(local, block.span));
                     }
                     block.result = Some(Box::new(HirExpr::new(
@@ -436,5 +445,98 @@ impl HirStmtRewrite for Walker<'_> {
 
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         self.handle_stmt(stmt, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::Mutability;
+    use axle_hir::{
+        HirAllocStrategy, HirAllocation, HirExpr, HirExprKind, HirFunction, HirLocal, HirNodeId,
+        HirStmtKind, HirVariableDecl, TypeId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn shared_ty() -> HirType {
+        HirType::HeapShared(Box::new(HirType::I32))
+    }
+
+    /// `fn f() : Shared<i32> { let s : Shared<i32> = SharedAlloc; s }`
+    /// — the trailing `s` is the implicit return, so `s`'s ownership
+    /// flows out to the caller. Codegen must NOT decrement its refcount
+    /// at scope exit: the value the caller receives would then carry a
+    /// count one too low, freeing it under the caller (use-after-free).
+    fn function_yielding_owned_local() -> HirFunction {
+        let s = LocalId::new(0);
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::SharedAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: s,
+                name: "s".into(),
+                ty: shared_ty(),
+                init: Some(alloc),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let tail = HirExpr::new(HirNodeId::new(0), sp(), shared_ty(), HirExprKind::Local(s));
+        HirFunction {
+            name: "f".into(),
+            return_type: shared_ty(),
+            body: HirBlock::with_result(vec![decl], tail, sp()),
+            locals: vec![HirLocal {
+                id: s,
+                name: "s".into(),
+                ty: shared_ty(),
+                span: sp(),
+                ..Default::default()
+            }],
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// Count the `RefcountDec` statements emitted in `block` (the shape
+    /// `mk_dec_stmt` produces for a `Shared<T>` binding at scope exit).
+    fn count_refcount_decs(block: &HirBlock) -> usize {
+        block
+            .stmts
+            .iter()
+            .filter(|s| match &s.kind {
+                HirStmtKind::Expression(e) => {
+                    matches!(e.kind, HirExprKind::RefcountDec { .. })
+                }
+                _ => false,
+            })
+            .count()
+    }
+
+    /// A block whose tail result *is* an owned local must transfer that
+    /// binding to the caller, not free it under the hoisted temp.
+    #[test]
+    fn test_block_yielding_owned_local_emits_no_dec() {
+        let mut prog = HirProgram::new();
+        prog.push_function(function_yielding_owned_local());
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_refcount_decs(&prog.functions[0].body),
+            0,
+            "the returned owned local must not be decremented at scope exit"
+        );
     }
 }
