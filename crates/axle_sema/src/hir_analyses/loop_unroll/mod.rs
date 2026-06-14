@@ -103,7 +103,7 @@ fn decide_for_with_induction(
     }
     if let Some(ind) = induction {
         if random_access::has_non_affine_indexed_read(body, ind) {
-            // SAFETY: 8 is a non-zero literal.
+            // 8 is a non-zero literal, so the NonZeroU32 build is infallible.
             return LoopUnrollDirective::Boost(NonZeroU32::new(8).expect("8 is non-zero"));
         }
     }

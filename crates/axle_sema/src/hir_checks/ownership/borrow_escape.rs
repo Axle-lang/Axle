@@ -179,6 +179,18 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 }
             }
         }
+        // `obj.f += <borrow>` / `arr[i] += <borrow>` / `*p += <borrow>`
+        // — a compound assignment is a read-modify-write that stores
+        // the combined value back into a location outliving the call,
+        // so the borrow on the right-hand side escapes exactly as in the
+        // plain-assign case. A compound into a bare local stays in-frame
+        // (`escape_via` returns `None`) and never establishes a clean
+        // alias, so no alias-tracking is needed here.
+        if let HirExprKind::Compound(c) = &expr.kind {
+            if let Some(via) = escape_via(&c.target) {
+                self.flag_if_borrow(&c.value, via);
+            }
+        }
         walk_hir_expr(self, expr);
     }
 }

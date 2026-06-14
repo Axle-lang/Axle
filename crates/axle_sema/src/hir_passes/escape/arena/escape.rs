@@ -330,7 +330,21 @@ impl<'a> HirVisit for FrameWalker<'a> {
             }
             HirExprKind::Assign(a) => self.handle_assign(&a.target, &a.value),
             HirExprKind::Compound(c) => self.handle_assign(&c.target, &c.value),
-            HirExprKind::Spawn(inner) => self.mark_frame(inner),
+            HirExprKind::Spawn(inner) => {
+                // The spawned expression — and, when it is a direct
+                // call, every argument — crosses the thread boundary:
+                // the thunk captures them past the current frame, so an
+                // arena alloc that reaches a spawn arg must stay heap
+                // (an arena is per-frame; another thread would read it
+                // after the frame resets). Mirror of the STACK pass in
+                // `escape/collector.rs`, which marks the same set.
+                self.mark_frame(inner);
+                if let HirExprKind::Call(call) = &inner.kind {
+                    for arg in &call.args {
+                        self.mark_frame(arg);
+                    }
+                }
+            }
             HirExprKind::Ternary(c) | HirExprKind::If(c) => {
                 // Conservative: the conditional's value might flow
                 // anywhere the parent context expects. Mark as frame.

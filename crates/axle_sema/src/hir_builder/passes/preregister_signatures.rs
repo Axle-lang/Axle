@@ -7,6 +7,7 @@
 //! body. Without this, every recursive call would surface as
 //! `E0006 Wrong number of arguments`.
 
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::types;
@@ -87,15 +88,24 @@ impl SignatureVisitor {
                 ..Default::default()
             });
         }
-        if let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) {
-            slot.return_type = return_ty;
-            slot.params = hir_params;
-            slot.span = span;
-            // Recorded here so a recursive / forward call to an
-            // `async fn` already types as `Future<T>` — the
-            // call-site wrap reads `is_async` off this placeholder.
-            slot.is_async = is_async;
-        }
+        // `fid` was just resolved from `lookup_function`, and pass 1
+        // (`preregister_ids`) pushed a placeholder `HirFunction` for
+        // every registered id into the write-once function table. A
+        // missing slot therefore means the id table and the function
+        // table fell out of sync — a compiler-bug invariant, surfaced
+        // as a diagnostic rather than silently dropping the signature
+        // (which would resurface downstream as a spurious E0006).
+        let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) else {
+            ctx.err(SemanticError::pre_pass_missing(fn_name, span));
+            return;
+        };
+        slot.return_type = return_ty;
+        slot.params = hir_params;
+        slot.span = span;
+        // Recorded here so a recursive / forward call to an
+        // `async fn` already types as `Future<T>` — the
+        // call-site wrap reads `is_async` off this placeholder.
+        slot.is_async = is_async;
     }
 }
 

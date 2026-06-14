@@ -184,6 +184,11 @@ pub enum ErrorCode {
     /// `async fn` without a suspension point — a one-state machine
     /// is a plain function paying coroutine overhead for nothing.
     E0726,
+    /// `Tx<L>.movemask(v)` on a vector with more than 32 lanes — the
+    /// result packs one bit per lane into an `i32`, so a lane count
+    /// above 32 cannot be represented and codegen's `zext` to `i32`
+    /// would be invalid.
+    E0727,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -219,7 +224,7 @@ error_code_wire!(
     E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0281, E0282, E0293, E0294, E0501, E0504,
     E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0700, E0701, E0703, E0705,
     E0707, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721,
-    E0722, E0723, E0724, E0725, E0726,
+    E0722, E0723, E0724, E0725, E0726, E0727,
 );
 
 impl fmt::Display for ErrorCode {

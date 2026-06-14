@@ -79,7 +79,6 @@ use collectors::{
     collect_exit_escaping_locals, collect_explicit_freed, collect_locals, collect_moved_out,
     collect_owning_enums, collect_transition_consumed,
 };
-use terminates::stmt_exits;
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
 
@@ -91,8 +90,8 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{
-    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
-    HirStmt, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
+    ArraySize, HirBlock, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirType,
+    LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
 
 /// `true` for heap-allocated array types — `T[]` with
@@ -377,69 +376,7 @@ impl HirStmtRewrite for Walker<'_> {
             self.rewrite_stmt(stmt, &mut rewritten);
         }
 
-        // A trailing statement that diverges on every path (a bare
-        // terminator, or a nested block / `if` / `try` / `synchronized`
-        // whose every path returns) means control never reaches the
-        // fall-through — and its inner `return` already flushed the decs.
-        // Appending decs here would be unreachable IR (and a spurious
-        // missing-return). See [`stmt_exits`].
-        let ends_on_terminator = rewritten.last().is_some_and(stmt_exits);
-
-        let scope = match self.scopes.pop() {
-            Some(s) => s,
-            None => {
-                self.errors
-                    .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
-                Vec::new()
-            }
-        };
-        if !ends_on_terminator {
-            // `block.result` is evaluated AFTER these statements, so a
-            // scope-exit drop emitted here runs BEFORE it — freeing a
-            // binding the result still reads (use-after-free). When the
-            // result reads a binding this frame drops (checked against the
-            // just-popped `scope`, not `self.scopes`), hoist it into a temp
-            // first, then drop, then yield the temp (mirror of the `Return`
-            // hoist in `handle_stmt`).
-            let hoist = !scope.is_empty()
-                && block.result.as_ref().is_some_and(|r| {
-                    let read = collect_locals(r);
-                    scope.iter().any(|id| read.contains(id))
-                });
-            if hoist {
-                if let Some(result) = block.result.take() {
-                    let ty = result.ty.clone();
-                    // A binding the result value *aliases* (a directly
-                    // yielded `{ …; s }`, an owning projection) must NOT be
-                    // dropped: ownership transfers into the temp, so the dec
-                    // frees live storage (UAF / premature dec). Skip it.
-                    let escaping = collect_exit_escaping_locals(
-                        &result,
-                        self.callee_ownership,
-                        self.method_fids,
-                    );
-                    let (tmp, decl) = self.hoist_into_temp(*result, block.span);
-                    rewritten.push(decl);
-                    for &local in scope.iter().rev() {
-                        if escaping.contains(&local) {
-                            continue;
-                        }
-                        rewritten.push(self.mk_dec_stmt(local, block.span));
-                    }
-                    block.result = Some(Box::new(HirExpr::new(
-                        self.fresh_id(),
-                        block.span,
-                        ty,
-                        HirExprKind::Local(tmp),
-                    )));
-                }
-            } else {
-                for &local in scope.iter().rev() {
-                    let dec = self.mk_dec_stmt(local, block.span);
-                    rewritten.push(dec);
-                }
-            }
-        }
+        self.finalize_block_tail(block, &mut rewritten);
         block.stmts = rewritten;
     }
 

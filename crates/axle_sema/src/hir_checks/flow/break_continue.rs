@@ -49,10 +49,20 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 return;
             }
             HirStmtKind::ForLoop(fl) => {
-                // for init / cond / update run *around* the body; their
-                // break/continue would belong to an enclosing loop.
+                // for init / cond / update run *around* the body; a
+                // `break` / `continue` embedded in any of them (e.g.
+                // `for (;; i = { break; 0 })`) belongs to an enclosing
+                // loop, not this one — so they are walked at the OUTER
+                // depth, before the body bump. Skipping cond / update
+                // would let a stray break there pass unflagged.
                 if let Some(init) = &fl.init {
                     self.visit_stmt(init);
+                }
+                if let Some(cond) = &fl.condition {
+                    self.visit_expr(cond);
+                }
+                if let Some(update) = &fl.update {
+                    self.visit_expr(update);
                 }
                 self.loop_depth += 1;
                 walk_hir_block(self, &fl.body);
@@ -196,6 +206,35 @@ mod tests {
             sp(),
         );
         let errs = check(HirBlock::new(vec![inner_for], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0008);
+    }
+
+    /// A `break` embedded in a `for`'s update expression
+    /// (`for (;; { break; })`) with NO enclosing loop runs at depth 0,
+    /// so it is stray and fires E0008. Pins that the update position is
+    /// visited at the outer depth, not skipped.
+    #[test]
+    fn test_break_continue_for_update_break_without_outer_loop_reports_e0008() {
+        let break_block = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            axle_hir::HirType::Unit,
+            axle_hir::HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
+        );
+        let for_loop = HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: None,
+                condition: None,
+                update: Some(break_block),
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![for_loop], sp()));
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0008);
     }

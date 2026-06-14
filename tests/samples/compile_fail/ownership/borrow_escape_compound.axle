@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0513
+// Sibling of `store_borrow_in_field.axle` for the *compound* store path.
+// A compound assignment (`this.item += it`) is a read-modify-write that
+// writes the combined value back into a field, so the `borrowed`
+// reference `it` on the right-hand side escapes its owner exactly as a
+// plain `this.item = it` would. The borrow-escape check must flag the
+// compound target, not only `=`.
+//
+// The constructor takes `own seed`, so the only escape in the program is
+// the compound store in `stash` — this sample pins the compound path in
+// isolation (exactly one E0513, on `it`).
+class Node {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+class Holder {
+    item: Node,
+    constructor(own seed : Node) { this.item = seed; }
+
+    fn stash(it : Node) : void {
+        this.item += it;   // E0513: the borrow `it` is stored in a field
+    }
+}
+
+fn main() : i32 {
+    let leaf = new Node(3);
+    let h = new Holder(leaf);
+    return h.item.n;
+}
