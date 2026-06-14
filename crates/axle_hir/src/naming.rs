@@ -254,4 +254,19 @@ mod tests {
         assert!(!is_internal("inc"));
         assert!(!is_internal("_single"));
     }
+
+    /// `CHECKED_EXCEPTION_NAMES` documents itself as a subset of
+    /// `STDLIB_EXCEPTION_NAMES`, but the two lists are hand-maintained.
+    /// Lock the inclusion so adding a checked exception without also
+    /// registering it as a stdlib exception fails here rather than
+    /// drifting silently.
+    #[test]
+    fn checked_exceptions_are_a_subset_of_stdlib_exceptions() {
+        for name in CHECKED_EXCEPTION_NAMES {
+            assert!(
+                STDLIB_EXCEPTION_NAMES.contains(name),
+                "checked exception `{name}` is missing from STDLIB_EXCEPTION_NAMES",
+            );
+        }
+    }
 }
