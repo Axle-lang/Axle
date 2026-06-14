@@ -22,16 +22,35 @@ pub(super) fn collect_escaped_block(
     let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
     let mut collector = EscapeCollector {
         escaped: HashSet::new(),
+        escaped_locals: HashSet::new(),
+        reassigns: Vec::new(),
         callee_ownership,
         method_fids,
         local_origins: &local_origins,
     };
     collector.visit_block(block);
+    collector.seal();
     collector.escaped
+}
+
+/// What a reassignment `target = rhs` may store into `target`. Recorded
+/// during the walk and reconciled in [`EscapeCollector::seal`] once the
+/// set of escaping local slots is known.
+enum ReassignSource {
+    /// The RHS resolves to this `HeapAlloc` origin node.
+    Origin(HirNodeId),
+    /// The RHS is an alias of another local (`q = p`) — escape flows
+    /// transitively from `target` to this source local.
+    Alias(u32),
 }
 
 struct EscapeCollector<'a> {
     escaped: HashSet<HirNodeId>,
+    /// Local slots observed in an escaping read position. A heap value
+    /// later reassigned into one of these escapes too — see [`Self::seal`].
+    escaped_locals: HashSet<u32>,
+    /// `(target_local, source)` for every reassignment to a local.
+    reassigns: Vec<(u32, ReassignSource)>,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
     local_origins: &'a OriginMap,
@@ -51,13 +70,82 @@ impl<'a> EscapeCollector<'a> {
             }
             HirExprKind::Cast(c) => self.mark_if_heap(&c.expr),
             HirExprKind::Local(id) => {
+                // The binding's `let`-init origin (if any) escapes — and
+                // the slot itself is recorded so a value *reassigned* into
+                // it later (which `local_origins` does not track) is
+                // reconciled in `seal`.
                 if let Some(origin) = self.local_origins.lookup_local(id.0) {
                     self.escaped.insert(origin);
                 }
+                self.escaped_locals.insert(id.0);
             }
             HirExprKind::AddrOf(inner) => self.mark_if_heap(inner),
             _ => {}
         }
+    }
+
+    /// Record a reassignment `target = rhs` to a local slot. The RHS's
+    /// heap origin (or its alias source local) is remembered so `seal`
+    /// can let escape flow from an escaping `target` back to the alloc it
+    /// holds — the path `local_origins` cannot see because it only maps
+    /// `VariableDecl` inits, never later `Assign`s.
+    fn record_local_reassign(&mut self, target: &HirLValue, rhs: &HirExpr) {
+        let Some(target_local) = target.as_local() else {
+            return;
+        };
+        if let Some(src) = reassign_source(rhs) {
+            self.reassigns.push((target_local.0, src));
+        }
+    }
+
+    /// Reconcile reassignments against the escaping-slot set, to a
+    /// fixpoint: if a target slot escapes, every alloc reassigned into it
+    /// escapes, and escape propagates transitively through alias chains
+    /// (`q = p; r = q; return r`). The maps are tiny (one entry per
+    /// reassignment), so the worst case is `O(reassigns²)`.
+    fn seal(&mut self) {
+        // Move the reassignment list out so the fixpoint can mutate
+        // `escaped` / `escaped_locals` without aliasing the borrow.
+        let reassigns = std::mem::take(&mut self.reassigns);
+        loop {
+            let mut changed = false;
+            for (target, src) in &reassigns {
+                if !self.escaped_locals.contains(target) {
+                    continue;
+                }
+                match src {
+                    ReassignSource::Origin(node) => {
+                        changed |= self.escaped.insert(*node);
+                    }
+                    ReassignSource::Alias(src_local) => {
+                        if self.escaped_locals.insert(*src_local) {
+                            changed = true;
+                        }
+                        // The alias source's own `let`-origin escapes too.
+                        if let Some(origin) = self.local_origins.lookup_local(*src_local) {
+                            changed |= self.escaped.insert(origin);
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+}
+
+/// Classify the RHS of `target = rhs` for reassignment escape tracking:
+/// a directly-materialised `HeapAlloc` (peeling `Cast`), an alias of
+/// another local, or a value reaching a known `let`-origin. Returns
+/// `None` for any RHS that carries no heap value to track.
+fn reassign_source(rhs: &HirExpr) -> Option<ReassignSource> {
+    match &rhs.kind {
+        HirExprKind::HeapAlloc(_) => Some(ReassignSource::Origin(rhs.id)),
+        HirExprKind::Cast(c) => reassign_source(&c.expr),
+        HirExprKind::AddrOf(inner) => reassign_source(inner),
+        HirExprKind::Local(id) => Some(ReassignSource::Alias(id.0)),
+        _ => None,
     }
 }
 
@@ -164,6 +252,19 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             {
                 self.mark_if_heap(&c.value);
             }
+            // A *reassignment* to a local (`q = p` / `q = new T()`) is the
+            // one escape path `local_origins` cannot see: that map records
+            // a binding's heap origin only at its `VariableDecl`, never at
+            // a later `Assign`. So a heap value laundered through a
+            // reassignable local and *then* escaped (`let p = new T();
+            // q = p; return q;`) would have its backing alloc wrongly
+            // stack-promoted, and the escaped pointer would dangle. The
+            // reassignment is recorded here (target slot + the heap origin
+            // it may now hold) and reconciled after the walk in
+            // [`EscapeCollector::seal`]: if any read marked the target slot
+            // as escaping, every alloc reassigned into it escapes too.
+            HirExprKind::Assign(a) => self.record_local_reassign(&a.target, &a.value),
+            HirExprKind::Compound(c) => self.record_local_reassign(&c.target, &c.value),
             HirExprKind::ShareOwned(inner) => {
                 // `Shared::wrap(own x)` memcpy's the operand into a
                 // fresh refcounted slot and then `free`s its original

@@ -22,6 +22,17 @@ fn is_heap_owned_object(ty: &HirType) -> bool {
     matches!(ty, HirType::HeapOwned(inner) if inner.peel_class_id().is_some())
 }
 
+/// The bare source local of an alias reassignment (`q = p` / `q = p as T`),
+/// peeling `Cast` / `AddrOf`. `None` for any RHS that is not a local read.
+fn alias_source_local(rhs: &HirExpr) -> Option<u32> {
+    match &rhs.kind {
+        HirExprKind::Local(id) => Some(id.0),
+        HirExprKind::Cast(c) => alias_source_local(&c.expr),
+        HirExprKind::AddrOf(inner) => alias_source_local(inner),
+        _ => None,
+    }
+}
+
 pub(super) struct FrameWalker<'a> {
     /// Allocs that directly appear in a frame-escape position.
     direct: HashSet<HirNodeId>,
@@ -33,6 +44,15 @@ pub(super) struct FrameWalker<'a> {
     /// / indexed slot. If the local's origin alloc frame-escapes,
     /// so does child.
     held_by_local: HashMap<u32, Vec<HirNodeId>>,
+    /// Local slots read in a frame-escape position. A value
+    /// *reassigned* into one of these (`q = p` / `q = new T()`, which
+    /// `local_origins` cannot see — it maps only `VariableDecl` inits)
+    /// escapes too. Reconciled by [`Self::seal_reassigns`].
+    escaped_local_slots: HashSet<u32>,
+    /// `target_local → [child_alloc]` collected from reassignments to
+    /// a local slot, plus the alias source locals.
+    reassigned_into: HashMap<u32, Vec<HirNodeId>>,
+    reassign_aliases: Vec<(u32, u32)>,
     local_origins: &'a OriginMap,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
@@ -67,6 +87,76 @@ impl<'a> FrameWalker<'a> {
 
     fn mark_frame(&mut self, expr: &HirExpr) {
         Self::collect_alloc_ids(&mut self.direct, expr, self.local_origins);
+        // A local read in an escaping position: record the slot so a
+        // value reassigned into it (untracked by `local_origins`) is
+        // reconciled to frame-escape in `seal_reassigns`.
+        self.record_escaped_slot(expr);
+    }
+
+    /// Record the local slot of an escaping read (peeling `Cast` /
+    /// `AddrOf`), so reassignment-laundered values into it escape too.
+    fn record_escaped_slot(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Local(id) => {
+                self.escaped_local_slots.insert(id.0);
+            }
+            HirExprKind::Cast(c) => self.record_escaped_slot(&c.expr),
+            HirExprKind::AddrOf(inner) => self.record_escaped_slot(inner),
+            _ => {}
+        }
+    }
+
+    /// Record a reassignment `target = rhs` to a local slot for the
+    /// frame-escape reconciliation. Captures both the heap allocs the
+    /// RHS materialises and any alias source local (`q = p`).
+    fn record_local_reassign(&mut self, target: u32, rhs: &HirExpr) {
+        let mut allocs = HashSet::new();
+        Self::collect_alloc_ids(&mut allocs, rhs, self.local_origins);
+        if !allocs.is_empty() {
+            self.reassigned_into
+                .entry(target)
+                .or_default()
+                .extend(allocs);
+        }
+        if let Some(src) = alias_source_local(rhs) {
+            self.reassign_aliases.push((target, src));
+        }
+    }
+
+    /// Fixpoint reconciliation: if a target slot frame-escapes, every
+    /// alloc reassigned into it frame-escapes, and escape flows through
+    /// alias chains (`q = p; r = q; return r`). Mutates `self.direct`
+    /// and `self.escaped_local_slots` until stable.
+    fn seal_reassigns(&mut self) {
+        loop {
+            let mut changed = false;
+            let aliases = self.reassign_aliases.clone();
+            for (target, src) in aliases {
+                if self.escaped_local_slots.contains(&target)
+                    && self.escaped_local_slots.insert(src)
+                {
+                    changed = true;
+                    if let Some(origin) = self.local_origins.lookup_local(src) {
+                        changed |= self.direct.insert(origin);
+                    }
+                }
+            }
+            let reassigned: Vec<(u32, Vec<HirNodeId>)> = self
+                .reassigned_into
+                .iter()
+                .map(|(k, v)| (*k, v.clone()))
+                .collect();
+            for (target, allocs) in reassigned {
+                if self.escaped_local_slots.contains(&target) {
+                    for a in allocs {
+                        changed |= self.direct.insert(a);
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
     }
 
     fn add_alloc_dep(&mut self, parent: HirNodeId, child: &HirExpr) {
@@ -89,8 +179,18 @@ impl<'a> FrameWalker<'a> {
 
     fn handle_assign(&mut self, target: &HirLValue, value: &HirExpr) {
         match target {
-            HirLValue::Local(_) | HirLValue::Error => {
-                // Pure rebind; tracked via `local_origins`.
+            HirLValue::Error => {
+                // No real slot to track.
+            }
+            HirLValue::Local(id) => {
+                // A `let`-init rebind is tracked via `local_origins`,
+                // but a *reassignment* (`q = p` / `q = new T()`) is not —
+                // that map records only `VariableDecl` inits. Record the
+                // reassignment so `seal_reassigns` can frame-escape the
+                // laundered value if the slot turns out to escape; without
+                // it an arena-promoted alloc reached only through `q` would
+                // be reset under a still-live caller pointer.
+                self.record_local_reassign(id.0, value);
             }
             HirLValue::Param(_) | HirLValue::Deref(_) => {
                 // Param storage outlives the frame; Deref might point
@@ -268,12 +368,18 @@ pub(super) fn collect_frame_escape(
         direct: HashSet::new(),
         held_by_alloc: HashMap::new(),
         held_by_local: HashMap::new(),
+        escaped_local_slots: HashSet::new(),
+        reassigned_into: HashMap::new(),
+        reassign_aliases: Vec::new(),
         local_origins: &local_origins,
         callee_ownership,
         method_fids,
         alloc_stack: Vec::new(),
     };
     w.visit_block(block);
+    // Reconcile reassignment-laundered values into `direct` before the
+    // container-edge fixpoint propagates from them.
+    w.seal_reassigns();
 
     // Fixpoint: propagate frame-escape through container edges.
     let mut frame = w.direct;

@@ -393,3 +393,87 @@ fn assign_to_local_lvalue_does_not_force_heap() {
         a.value.kind
     );
 }
+
+/// Reassignment-laundering escape: `let p = new T(); q = p; return q;`.
+/// `local_origins` only maps `VariableDecl` inits, so it never learns
+/// that `q` (declared separately) carries `p`'s allocation after the
+/// reassignment. Returning `q` must still keep `p`'s `HeapAlloc` on the
+/// heap — promoting it to the stack would return a pointer into the
+/// freed frame (use-after-return). The `seal` reconciliation closes the
+/// gap.
+#[test]
+fn reassign_laundered_heap_alloc_escapes() {
+    use axle_common::Mutability;
+    use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl, LocalId};
+    let ty = TypeId::new(0);
+    let p = LocalId::new(0);
+    let q = LocalId::new(1);
+    let owned_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
+    // let p = new T();   (alloc node id 30)
+    let decl_p = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: p,
+            name: "p".into(),
+            ty: owned_ty.clone(),
+            mutability: Mutability::Mutable,
+            init: Some(heap_node(30, ty)),
+        }),
+        sp(),
+    );
+    // let q = <something not p>;  (no heap origin — q starts unrelated)
+    let decl_q = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: q,
+            name: "q".into(),
+            ty: owned_ty.clone(),
+            mutability: Mutability::Mutable,
+            init: None,
+        }),
+        sp(),
+    );
+    // q = p;
+    let assign = HirExpr::new(
+        HirNodeId::new(31),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(q),
+            value: Box::new(HirExpr::new(
+                HirNodeId::new(32),
+                sp(),
+                owned_ty.clone(),
+                HirExprKind::Local(p),
+            )),
+        }),
+    );
+    // return q;
+    let ret = HirStmt::new(
+        HirStmtKind::Return(Some(HirExpr::new(
+            HirNodeId::new(33),
+            sp(),
+            owned_ty,
+            HirExprKind::Local(q),
+        ))),
+        sp(),
+    );
+    let body = HirBlock::new(
+        vec![
+            decl_p,
+            decl_q,
+            HirStmt::new(HirStmtKind::Expression(assign), sp()),
+            ret,
+        ],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    promote_stack_allocations(&mut prog);
+    let HirStmtKind::VariableDecl(v) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected VariableDecl for p");
+    };
+    let init = v.init.as_ref().expect("p init");
+    assert!(
+        matches!(init.kind, HirExprKind::HeapAlloc(_)),
+        "alloc laundered through a reassignment and returned must stay HeapAlloc; got {:?}",
+        init.kind
+    );
+}
