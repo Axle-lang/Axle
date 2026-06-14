@@ -27,7 +27,9 @@ pub extern "C" fn __axle_exit(code: i32) -> ! {
 /// sleep(millis) - pause execution for N milliseconds
 #[no_mangle]
 pub extern "C" fn __axle_sleep(millis: i64) {
-    std::thread::sleep(std::time::Duration::from_millis(millis as u64))
+    // A negative duration is a no-op, not a ~584-million-year hang from
+    // wrapping the sign bit into `u64`.
+    std::thread::sleep(std::time::Duration::from_millis(millis.max(0) as u64))
 }
 
 /// now() - current time in milliseconds since Unix epoch
@@ -360,10 +362,27 @@ pub extern "C" fn axle_string_concat(
         }
         return;
     }
-    let a_len = a_len as usize;
-    let b_len = b_len as usize;
-    let mut result = Vec::with_capacity(a_len + b_len);
-    // SAFETY: pointers are non-null and lengths are provided by codegen.
+    // A negative length is a corrupt input: clamp to 0 rather than wrap the
+    // sign bit into a gigantic `from_raw_parts` span.
+    let a_len = a_len.max(0) as usize;
+    let b_len = b_len.max(0) as usize;
+    // Refuse a combined capacity that overflows `usize` or exceeds the
+    // `isize::MAX` ceiling a single allocation/slice may describe; either
+    // would under-allocate and let the copies overrun the heap.
+    let cap = match a_len
+        .checked_add(b_len)
+        .filter(|&n| n <= isize::MAX as usize)
+    {
+        Some(c) => c,
+        None => {
+            write_string_struct(out, String::new());
+            return;
+        }
+    };
+    let mut result = Vec::with_capacity(cap);
+    // SAFETY: `a`/`b` are non-null (guarded above); the lengths are clamped
+    // non-negative and their sum fits `isize::MAX`, so each `from_raw_parts`
+    // describes a valid span.
     unsafe {
         result.extend_from_slice(std::slice::from_raw_parts(a as *const u8, a_len));
         result.extend_from_slice(std::slice::from_raw_parts(b as *const u8, b_len));

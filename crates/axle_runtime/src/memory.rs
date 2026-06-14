@@ -154,9 +154,19 @@ unsafe fn malloc_fallback(size: usize, zeroed: bool) -> *mut c_void {
     p as *mut c_void
 }
 
+/// Round `size` up to a multiple of `HUGE_THRESHOLD` (2 MiB). Saturating
+/// so a `size` near `usize::MAX` can't wrap to a tiny value — allocation
+/// would under-map and the paired free would `munmap` a mismatched length.
+/// Alloc and free share this so their rounding can never diverge.
+#[cfg(target_os = "linux")]
+#[inline]
+fn round_up_to_huge(size: usize) -> usize {
+    size.saturating_add(HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1)
+}
+
 #[cfg(target_os = "linux")]
 unsafe fn mmap_aligned(size: usize, zeroed: bool) -> *mut c_void {
-    let aligned_size = (size + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
+    let aligned_size = round_up_to_huge(size);
 
     // Fast path: ask for the exact aligned size and check whether
     // the kernel happened to return a 2 MiB-aligned address. Saves
@@ -182,7 +192,7 @@ unsafe fn mmap_aligned(size: usize, zeroed: bool) -> *mut c_void {
     // so we can carve out a 2 MiB-aligned subregion.
     let _ = libc::munmap(ptr, aligned_size);
 
-    let oversize = aligned_size + HUGE_THRESHOLD;
+    let oversize = aligned_size.saturating_add(HUGE_THRESHOLD);
     let raw = libc::mmap(
         std::ptr::null_mut(),
         oversize,
@@ -267,7 +277,7 @@ pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize)
     #[cfg(target_os = "linux")]
     {
         if size >= HUGE_THRESHOLD {
-            let aligned = (size + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
+            let aligned = round_up_to_huge(size);
             libc::munmap(ptr, aligned);
             return;
         }

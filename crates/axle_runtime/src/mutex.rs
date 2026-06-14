@@ -199,6 +199,13 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
         return;
     }
     let prev = state.reentries.fetch_sub(1, Ordering::AcqRel);
+    // The non-owner path returned above, so the owner always holds at
+    // least one re-entry here; a zero `prev` would mean the counter
+    // underflowed (unlock without a matching lock).
+    debug_assert!(
+        prev >= 1,
+        "axle_mutex_unlock: reentries underflow — unlock without a matching lock"
+    );
     if prev == 1 {
         state.owner_tid.store(0, Ordering::Release);
         // SAFETY: `raw` was acquired earlier in `axle_mutex_lock`

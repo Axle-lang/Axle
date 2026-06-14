@@ -262,7 +262,11 @@ impl Drop for ArenaBorrowGuard {
 
 #[inline]
 fn align_up(offset: usize, align: usize) -> usize {
-    (offset + align - 1) & !(align - 1)
+    // Saturating so an `offset` restored from a corrupt mark near
+    // `usize::MAX` can't wrap to a small aligned value (which would hand
+    // out an overlapping region); a saturated result overshoots capacity
+    // and routes to the big-alloc fallback instead.
+    offset.saturating_add(align - 1) & !(align - 1)
 }
 
 fn big_alloc(size: usize) -> *mut u8 {
