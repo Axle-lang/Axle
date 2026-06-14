@@ -8,6 +8,7 @@ use super::Compiler;
 use crate::binary::{module_to_binary_with_cpu, TargetCpu};
 use crate::error::llvm_err_vec as codegen_err_vec;
 use crate::error::CodegenError;
+use crate::target::TargetSpec;
 use axle_common::{timed, Profiler};
 use inkwell::context::Context;
 use inkwell::targets::FileType;
@@ -131,7 +132,14 @@ impl Compiler {
         let module = self.prepare_user_module(hir, &context)?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         ensure_parent_dir(output)?;
-        let cpu = if self.opt_level.enables_passes() {
+        // `TargetCpu::Native` resolves to the *host* CPU name +
+        // features, so it is only correct when the effective target is
+        // the host. A cross-compile (`--target …`) must keep the
+        // generic CPU — emitting host instructions for a foreign target
+        // CPU would `SIGILL` there. Mirrors `host_tuned_cpu_attrs` on
+        // the per-fn / pass-machine path.
+        let host_target = self.effective_target() == TargetSpec::host();
+        let cpu = if self.opt_level.enables_passes() && host_target {
             TargetCpu::Native
         } else {
             TargetCpu::Generic

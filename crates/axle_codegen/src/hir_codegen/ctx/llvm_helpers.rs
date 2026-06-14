@@ -119,8 +119,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let loaded = self.mcg.builder.build_load(ty, ptr, label)?;
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
         if let Some(inst) = loaded.as_instruction_value() {
-            // Axle enforces init-at-decl, so every typed_load value is defined.
-            noundef_md::attach(self.context, inst);
+            // `!noundef` asserts no bit of the loaded value is `undef`.
+            // Sound for scalars (int / float / pointer): Axle enforces
+            // init-at-decl, so the whole scalar was stored before this
+            // read. NOT sound for an aggregate loaded by value — a
+            // struct / fixed-array / tuple element reached here when
+            // indexing e.g. `Tuple[]` or `T[N][]` (see
+            // `array_elem_storage_type` → `HirTypeMapper::map`), and
+            // its inter-field padding bytes are genuinely `undef`. A
+            // blanket `!noundef` on such a load is UB; restrict it to
+            // the scalar shapes where the assertion holds.
+            if is_scalar_load(loaded) {
+                noundef_md::attach(self.context, inst);
+            }
             if let Some(align) = loaded_pointer_alignment(hir_ty) {
                 align_md::attach(self.context, inst, align);
             }
@@ -141,6 +152,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.mcg.tbaa.attach_store(self.context, inst, hir_ty);
         Ok(inst)
     }
+}
+
+/// Whether the loaded value is a scalar (int / float / pointer) —
+/// the only shapes for which `!noundef` is sound. An aggregate
+/// (`StructValue` / `ArrayValue` / `VectorValue`) loaded by value
+/// carries `undef` padding bytes, so asserting the whole value is
+/// defined would be UB.
+fn is_scalar_load(loaded: BasicValueEnum<'_>) -> bool {
+    matches!(
+        loaded,
+        BasicValueEnum::IntValue(_)
+            | BasicValueEnum::FloatValue(_)
+            | BasicValueEnum::PointerValue(_)
+    )
 }
 
 /// Alignment guarantee on the **loaded value** when `hir_ty` is

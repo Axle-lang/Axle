@@ -137,6 +137,17 @@ fn attach_fixed_range<'ctx>(
 /// (constants, already-narrowed values, …) or when
 /// `n_variants == 0` (vacuous range — LLVM treats it as
 /// "unreachable" which we don't want to claim from codegen).
+///
+/// The exclusive upper bound `n_variants` must itself be
+/// representable in the load's integer width: when `n_variants`
+/// equals the count of representable values (e.g. an `i8` tag with
+/// 256 variants), the endpoint `256` wraps to `0` in the `i8`
+/// constant, yielding the degenerate range `!{i8 0, i8 0}`. LLVM
+/// reads that empty range as "value is poison", folding the
+/// downstream `match` to `unreachable` — a silent miscompile. The
+/// range is therefore skipped entirely when the endpoint is not
+/// representable; the type already constrains the tag and the
+/// missing hint only forgoes a redundant-check elimination.
 pub(in crate::hir_codegen) fn attach_tag_range<'ctx>(
     context: &'ctx Context,
     value: BasicValueEnum<'ctx>,
@@ -155,13 +166,77 @@ pub(in crate::hir_codegen) fn attach_tag_range<'ctx>(
     if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
         return;
     }
-    // Cap `n_variants` to the largest value representable in
-    // `bit_width` to stay inside LLVM's range-metadata contract.
-    let cap = if bit_width >= 64 {
-        u64::MAX
-    } else {
-        1u64 << bit_width
-    };
-    let hi = n_variants.min(cap);
-    attach_int_range(context, inst, bit_width, 0, hi);
+    // Number of values representable in `bit_width` (`2^bit_width`).
+    // The exclusive endpoint `n_variants` must be < this count to be
+    // expressible as an `iN` constant; at or above it the endpoint
+    // wraps and the range degenerates (see the doc comment). A width
+    // of 64+ can express any `u64` endpoint, so the guard only bites
+    // on the narrow tags codegen actually emits (i8/i16/i32).
+    if bit_width < 64 {
+        let representable = 1u64 << bit_width;
+        if n_variants >= representable {
+            return;
+        }
+    }
+    attach_int_range(context, inst, bit_width, 0, n_variants);
+}
+
+#[cfg(test)]
+mod tag_range_tests {
+    use super::*;
+    use inkwell::context::Context;
+    use inkwell::AddressSpace;
+
+    /// Load an `iN` value from a pointer parameter and return the
+    /// loaded `BasicValueEnum` plus the IR text, so tests can assert
+    /// what range metadata (if any) was stamped.
+    fn load_int_and_ir(context: &Context, bit_width: u32, n_variants: u64) -> String {
+        let module = context.create_module("tag_range_test");
+        let builder = context.create_builder();
+        let int_ty = context
+            .custom_width_int_type(std::num::NonZeroU32::new(bit_width).expect("non-zero width"))
+            .expect("valid integer width");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = int_ty.fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("load_tag", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+        let ptr = f.get_nth_param(0).expect("param 0").into_pointer_value();
+        let loaded = builder
+            .build_load(int_ty, ptr, "tag")
+            .expect("build_load must succeed");
+        attach_tag_range(context, loaded, n_variants);
+        builder
+            .build_return(Some(&loaded))
+            .expect("build_return must succeed");
+        module.print_to_string().to_string()
+    }
+
+    /// `n_variants == 2^bit_width` (i8 tag, 256 variants): the
+    /// exclusive endpoint `256` is not representable in `i8`, so no
+    /// `!range` is attached. Stamping `!{i8 0, i8 0}` here would mark
+    /// the loaded tag poison and fold the match to `unreachable`.
+    #[test]
+    fn tag_range_skipped_when_endpoint_not_representable_i8_256() {
+        let context = Context::create();
+        let ir = load_int_and_ir(&context, 8, 256);
+        assert!(
+            !ir.contains("!range"),
+            "no !range when the exclusive endpoint is unrepresentable; got:\n{}",
+            ir
+        );
+    }
+
+    /// A representable endpoint (i8 tag, 200 variants) still gets the
+    /// `!range` hint — the guard must not over-suppress.
+    #[test]
+    fn tag_range_attached_when_endpoint_representable_i8_200() {
+        let context = Context::create();
+        let ir = load_int_and_ir(&context, 8, 200);
+        assert!(
+            ir.contains("!range"),
+            "!range must attach for a representable endpoint; got:\n{}",
+            ir
+        );
+    }
 }

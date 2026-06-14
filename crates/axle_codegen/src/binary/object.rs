@@ -28,7 +28,10 @@ const GENERIC_CPU: &str = "generic";
 /// Which CPU to target when emitting object code. `Generic` favours
 /// reproducibility (same bytes on any x86-64 host); `Native` switches
 /// to the host CPU + features, costing portability but unlocking
-/// AVX/SSE in tight loops.
+/// AVX/SSE in tight loops. `Native` is only correct when the emit
+/// target is the host — a cross-compile must use `Generic`, else the
+/// host's instructions land in an object for a foreign target CPU
+/// (`SIGILL` at runtime). Callers gate the choice accordingly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TargetCpu {
     #[default]
@@ -98,7 +101,7 @@ pub fn module_to_binary_with_cpu(
 
 /// Variant of [`module_to_binary_with_cpu`] that reuses a target
 /// machine the caller already built. Lets `Compiler::compile_hir_to_binary`
-/// share the same machine across `run_ir_passes` AND object emit,
+/// share the same machine across `run_passes` AND object emit,
 /// skipping a second `create_target_machine` call (~5-15 ms with
 /// host CPU + features).
 pub fn module_to_binary_with_machine(

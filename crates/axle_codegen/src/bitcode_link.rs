@@ -16,7 +16,7 @@
 //!   pipeline to merge per-module `.bc` artefacts into
 //!   `stdlib.bc`.
 //!
-//! Both paths run [`Compiler::run_ir_passes`] on the linked module
+//! Both paths run [`Compiler::run_passes`] on the linked module
 //! so cross-module inlining / IPO fire on the unified output (a
 //! no-op at -O0). Extracted from `compiler.rs` to slim the main
 //! file down to its public-API surface.
@@ -55,7 +55,7 @@ impl Compiler {
 
         // Run the IR pass pipeline AFTER linking so cross-module
         // inlining / inter-procedural opts can fire on the unified
-        // module. No-op at -O0 (`run_ir_passes` short-circuits when
+        // module. No-op at -O0 (`run_passes` short-circuits when
         // `opt_level.enables_passes()` is false).
         self.run_passes(&user_module, self.pass_target_machine()?.as_ref())?;
         Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
@@ -64,7 +64,7 @@ impl Compiler {
     /// Merge N precompiled bitcode blobs into one.
     ///
     /// Same opt-pipeline policy as [`Self::link_with_stdlib`]: each
-    /// input was already passed through `run_ir_passes` at the time
+    /// input was already passed through `run_passes` at the time
     /// it was emitted, but inter-module simplifications can still
     /// fire after linking. Running the pipeline once over the
     /// accumulator makes the merge output consistent with the
