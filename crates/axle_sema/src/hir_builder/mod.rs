@@ -46,6 +46,10 @@ pub struct CrateInput {
     /// `(alias, target)` for each direct dependency — the alias a
     /// `use <alias>::…` in this crate resolves against.
     pub deps: Vec<(String, CrateId)>,
+    /// `true` for the build's entry crate (the root `bin`). Its symbols
+    /// — most importantly `main` — stay unmangled; only dependency crates
+    /// are crate-symbol-mangled.
+    pub is_root: bool,
     /// The crate's merged AST.
     pub program: Program,
 }
@@ -272,6 +276,11 @@ pub fn build_workspace_with_opts(
     ctx.require_main = opts.require_main;
 
     let crate_names = crates.iter().map(|c| (c.id, c.name.clone())).collect();
+    let root_bin = crates
+        .iter()
+        .find(|c| c.is_root)
+        .map(|c| c.id)
+        .unwrap_or(CrateId::ROOT);
     let fronts = crates
         .iter()
         .map(|c| CrateFront {
@@ -280,7 +289,7 @@ pub fn build_workspace_with_opts(
             ast: &c.program,
         })
         .collect();
-    SemaPipeline::new_workspace(fronts, crate_names, ctx, opts.profiler).run()
+    SemaPipeline::new_workspace(fronts, crate_names, root_bin, ctx, opts.profiler).run()
 }
 
 #[cfg(test)]

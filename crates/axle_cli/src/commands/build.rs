@@ -86,25 +86,25 @@ pub(crate) fn build_project_command(
     extra_paths: Vec<String>,
 ) -> Result<String, String> {
     let manifest = Manifest::load(project_dir)?;
-    let entry = manifest.entry_path(project_dir);
-    let deps = manifest.dependency_roots(project_dir);
 
-    opts.link_libs = manifest
-        .link
-        .libs
+    // The crate graph: the root package plus every transitive path
+    // dependency (and `[workspace]` member), dependency-first.
+    let ws = axle_cli::project::load_workspace(project_dir).map_err(|_| String::new())?;
+
+    // Native libraries: the union over every crate in the build, plus the
+    // CLI-supplied extras.
+    opts.link_libs = ws
+        .crates
         .iter()
-        .cloned()
+        .flat_map(|c| c.libs.iter().cloned())
         .chain(extra_libs)
         .collect();
-    opts.lib_paths = manifest
-        .link
-        .paths
+    opts.lib_paths = ws
+        .crates
         .iter()
-        .cloned()
+        .flat_map(|c| c.lib_paths.iter().cloned())
         .chain(extra_paths)
         .collect();
-
-    let source = axle_cli::project::resolve_project(&entry, &deps).map_err(|_| String::new())?;
 
     let out = output.unwrap_or_else(|| {
         project_dir
@@ -114,9 +114,21 @@ pub(crate) fn build_project_command(
     });
     ensure_output_parent(&out)?;
 
-    let path = entry.to_string_lossy().to_string();
-    pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts)
-        .map_err(|_| String::new())?;
+    if ws.crates.len() == 1 {
+        // Single crate, no dependencies — the legacy local-merge path,
+        // byte-for-byte identical to before the workspace machinery.
+        let entry = manifest.entry_path(project_dir);
+        let source = axle_cli::project::resolve(&entry).map_err(|_| String::new())?;
+        let path = entry.to_string_lossy().to_string();
+        pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts)
+            .map_err(|_| String::new())?;
+    } else {
+        // Multi-crate: each crate keeps its own namespace; sema resolves
+        // cross-crate `use` and mangles per-crate symbols.
+        let sources = axle_cli::project::resolve_workspace(&ws).map_err(|_| String::new())?;
+        pipeline::compile_workspace_emit(&sources, ws.root, &out, emit, &opts)
+            .map_err(|_| String::new())?;
+    }
 
     use colored::*;
     println!("{}", "✓ Build successful".green());

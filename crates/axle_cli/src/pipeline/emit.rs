@@ -109,42 +109,58 @@ pub fn compile_emit_with_opts(
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
     let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
+    let outcome = emit_hir(&hir, source, path, output, emit, &opts, &prof);
+    render(&prof);
+    outcome
+}
 
-    let outcome = match emit {
+/// Emit the chosen artefact from an already-analysed [`HirProgram`].
+/// Shared by the single-source [`compile_emit_with_opts`] and the
+/// workspace [`super::compile_workspace_emit_with_opts`] paths — the only
+/// difference between them is how the `hir` is produced. `source` is used
+/// only for rendering any codegen diagnostic (rare; internal errors).
+#[allow(clippy::result_unit_err, clippy::too_many_arguments)]
+pub(super) fn emit_hir(
+    hir: &axle_hir::HirProgram,
+    source: &str,
+    path: &str,
+    output: &str,
+    emit: EmitKind,
+    opts: &PipelineOptions,
+    prof: &axle_common::Profiler,
+) -> Result<(), ()> {
+    match emit {
         EmitKind::Binary => {
             let output_path = PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
-                make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
+                make_compiler(path, opts).compile_hir_to_binary(hir, &output_path, Some(prof))
             });
             consume_codegen(result, path, source, |()| {
-                deploy_link_dlls(&opts, &output_path);
+                deploy_link_dlls(opts, &output_path);
                 Ok(())
             })
         }
         EmitKind::Llvm => {
-            let ir = prof.time(CODEGEN, 0, || {
-                make_compiler(path, &opts).compile_hir_to_ir_str(&hir)
-            });
+            let ir = prof.time(CODEGEN, 0, || make_compiler(path, opts).compile_hir_to_ir_str(hir));
             consume_codegen(ir, path, source, |ir| write_artifact(output, ir))
         }
         EmitKind::Bitcode => {
-            let bytes = prof.time(CODEGEN, 0, || {
-                make_compiler(path, &opts).compile_hir_to_bitcode(&hir)
-            });
+            let bytes =
+                prof.time(CODEGEN, 0, || make_compiler(path, opts).compile_hir_to_bitcode(hir));
             consume_codegen(bytes, path, source, |bytes| write_artifact(output, bytes))
         }
-        EmitKind::Hir => write_artifact(output, axle_sema::pretty::pretty_hir(&hir)),
+        EmitKind::Hir => write_artifact(output, axle_sema::pretty::pretty_hir(hir)),
         EmitKind::Asm => {
             let output_path = std::path::PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
-                make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path)
+                make_compiler(path, opts).compile_hir_to_asm(hir, &output_path)
             });
             consume_codegen(result, path, source, |()| Ok(()))
         }
         EmitKind::Object => {
             let output_path = std::path::PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
-                make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path)
+                make_compiler(path, opts).compile_hir_to_object(hir, &output_path)
             });
             consume_codegen(result, path, source, |()| Ok(()))
         }
@@ -157,9 +173,7 @@ pub fn compile_emit_with_opts(
                 Err(()) => Err(()),
             }
         }
-    };
-    render(&prof);
-    outcome
+    }
 }
 
 /// Run the lex + parse phases and return a pretty-printed AST as a

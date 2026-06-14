@@ -45,6 +45,9 @@ pub(crate) struct SemaPipeline<'a> {
     /// `CrateId` → package name, for crate-symbol mangling. Empty on the
     /// single-crate path.
     crate_names: HashMap<CrateId, String>,
+    /// The build's entry crate (the root `bin`). Its symbols stay
+    /// unmangled; only dependency crates are crate-symbol-mangled.
+    root_bin: CrateId,
     /// Drained from `ctx` once lowering finishes, then carried through
     /// the late phases. Kept separate from `ctx` so those phases can
     /// hold `&mut ctx.program` and `&mut errors` simultaneously.
@@ -65,6 +68,7 @@ impl<'a> SemaPipeline<'a> {
             }],
             false,
             HashMap::new(),
+            CrateId::ROOT,
             ctx,
             prof,
         )
@@ -73,20 +77,23 @@ impl<'a> SemaPipeline<'a> {
     /// Construct the workspace pipeline: every crate's front-half is run
     /// in `crates` order (dependency-first), sharing one `ctx` / program
     /// / id-space. `crate_names` maps each id to its package name for
-    /// symbol mangling.
+    /// symbol mangling; `root_bin` names the entry crate whose symbols
+    /// stay unmangled.
     pub(crate) fn new_workspace(
         crates: Vec<CrateFront<'a>>,
         crate_names: HashMap<CrateId, String>,
+        root_bin: CrateId,
         ctx: LowerCtx,
         prof: Option<&'a Profiler>,
     ) -> Self {
-        Self::build(crates, true, crate_names, ctx, prof)
+        Self::build(crates, true, crate_names, root_bin, ctx, prof)
     }
 
     fn build(
         crates: Vec<CrateFront<'a>>,
         multi: bool,
         crate_names: HashMap<CrateId, String>,
+        root_bin: CrateId,
         ctx: LowerCtx,
         prof: Option<&'a Profiler>,
     ) -> Self {
@@ -105,6 +112,7 @@ impl<'a> SemaPipeline<'a> {
             crates,
             multi,
             crate_names,
+            root_bin,
             errors: Vec::new(),
             prof,
         }
@@ -266,13 +274,14 @@ impl<'a> SemaPipeline<'a> {
 
     /// Stamp a crate-mangled `link_name` on every dependency-crate
     /// function so two crates' identically-named items get distinct LLVM
-    /// symbols. Only non-root crates are mangled: the root bin (including
-    /// `main`) and stdlib (`crate_id == ROOT`) keep their symbols, and a
-    /// function with an explicit `@link_name` or a native binding is left
-    /// untouched. Runs after `freeze`, writing only `program.functions`.
+    /// symbols. Only dependency crates are mangled: the entry bin
+    /// ([`Self::root_bin`], including `main`) keeps its symbols, and a
+    /// function that is native or already carries an `@link_name` (every
+    /// stdlib binding) is left untouched. Runs after `freeze`, writing
+    /// only `program.functions`.
     fn stamp_crate_symbols(&mut self) {
         for f in &mut self.ctx.program.functions {
-            if f.crate_id == CrateId::ROOT || f.is_native || f.link_name.is_some() {
+            if f.crate_id == self.root_bin || f.is_native || f.link_name.is_some() {
                 continue;
             }
             if let Some(name) = self.crate_names.get(&f.crate_id) {

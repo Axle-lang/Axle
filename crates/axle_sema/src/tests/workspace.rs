@@ -10,6 +10,9 @@ use axle_parser::parse;
 fn crate_input(id: u32, name: &str, deps: &[(&str, u32)], src: &str) -> CrateInput {
     let tokens = tokenize(src).expect("lex");
     let program = parse(tokens).expect("parse");
+    // The crate that declares dependencies is the entry bin in these
+    // fixtures; a leaf lib declares none.
+    let is_root = !deps.is_empty();
     CrateInput {
         id: CrateId::new(id),
         name: name.to_string(),
@@ -17,6 +20,7 @@ fn crate_input(id: u32, name: &str, deps: &[(&str, u32)], src: &str) -> CrateInp
             .iter()
             .map(|(a, c)| (a.to_string(), CrateId::new(*c)))
             .collect(),
+        is_root,
         program,
     }
 }
