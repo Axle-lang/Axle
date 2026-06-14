@@ -184,6 +184,34 @@ class MyClass extends Parent implements Iface1, Iface2 {
 - Destructors named `~ClassName`
 - Static members with one-time init guard
 
+### Abstract classes & methods
+
+```axle
+abstract class Biome {
+    abstract fn surface() : i32;   // no body — subclasses must supply it
+
+    fn rank() : i32 { return 10; } // concrete, inherited as-is
+}
+
+class Dirt extends Biome {
+    fn surface() : i32 { return 1; }
+}
+```
+
+- An `abstract class` cannot be instantiated — `new Biome()` is **E0022**.
+- An `abstract fn` is a bodyless contract written `abstract fn f(…) : T ;`
+  (semicolon, no block). It is legal **only** inside an `abstract class`;
+  in a concrete class it is **E0023**.
+- A non-abstract class must implement every abstract method it inherits,
+  or it is **E0024**.
+- Dispatch is **static** — Axle has no virtual table. A call is resolved
+  on the receiver's *concrete* type at compile time. Calling an abstract
+  method through a base-typed binding (`let b : Biome = dirt; b.surface()`)
+  resolves to the bodyless base method and is **E0025**; call it on the
+  concrete type instead (e.g. hold each implementation in a
+  concrete-typed field). Because the override is selected by the static
+  type, `dirt.surface()` correctly runs `Dirt.surface`.
+
 ## Interfaces & enums
 
 ```axle

@@ -27,6 +27,17 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 
 **Retired in this range** : E0007, E0010, E0011, E0012 (constructor helpers that no pass ever called). E0020 was never minted (gap kept for symmetry with the pre-0021 unreachable diagnostic).
 
+## Abstract classes & methods (E0022-E0025)
+
+Axle resolves method calls statically (no virtual dispatch), so `abstract` is a compile-time contract. Enforced by `hir_checks::abstract_methods` (E0023/E0024/E0025) and the `new` lowering (E0022).
+
+| Code | Trigger |
+|---|---|
+| E0022 | `new T(…)` where `T` is an `abstract class` — a contract has no concrete body to instantiate |
+| E0023 | `abstract fn` declared in a non-abstract class (also rejects `abstract` + `static`/`native`/`async`) |
+| E0024 | A non-abstract class inherits an abstract method without overriding it |
+| E0025 | A method call statically resolves to an abstract method (receiver typed as the abstract base) — call it on the concrete subclass type |
+
 ## Ownership declaration (E0281-E0282)
 
 | Code | Trigger |
