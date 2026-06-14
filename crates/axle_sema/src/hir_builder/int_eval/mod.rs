@@ -18,7 +18,7 @@
 
 pub mod limits;
 
-use axle_hir::{ArithOp, HirExpr, HirExprKind, UnaryOp};
+use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, UnaryOp};
 
 /// Try to evaluate `expr` as a pure literal integer expression.
 ///
@@ -37,6 +37,11 @@ pub(crate) fn try_eval(expr: &HirExpr) -> Option<i64> {
             let rhs = try_eval(&ab.rhs)?;
             apply_arith(ab.op, lhs, rhs)
         }
+        HirExprKind::BitBinary(bb) => {
+            let lhs = try_eval(&bb.lhs)?;
+            let rhs = try_eval(&bb.rhs)?;
+            apply_bit(bb.op, lhs, rhs)
+        }
         _ => None,
     }
 }
@@ -54,6 +59,20 @@ fn apply_arith(op: ArithOp, lhs: i64, rhs: i64) -> Option<i64> {
         ArithOp::Div if rhs != 0 => lhs.checked_div(rhs),
         ArithOp::Mod if rhs != 0 => lhs.checked_rem(rhs),
         _ => None,
+    }
+}
+
+/// Combine two evaluated integers through a bitwise / shift op. A shift
+/// amount outside `0..64` returns `None` (the shift would be undefined /
+/// platform-dependent), keeping the same checked discipline as
+/// [`apply_arith`].
+fn apply_bit(op: BitOp, lhs: i64, rhs: i64) -> Option<i64> {
+    match op {
+        BitOp::And => Some(lhs & rhs),
+        BitOp::Or => Some(lhs | rhs),
+        BitOp::Xor => Some(lhs ^ rhs),
+        BitOp::Shl => u32::try_from(rhs).ok().and_then(|s| lhs.checked_shl(s)),
+        BitOp::Shr => u32::try_from(rhs).ok().and_then(|s| lhs.checked_shr(s)),
     }
 }
 

@@ -105,6 +105,62 @@ impl SemanticError {
     );
 
     def_error!(
+        enum_backing_not_integer(enum_name: &str, ty: &str) = E0001,
+        "`enum {enum_name} : {ty}` — the backing type must be a signed \
+         integer (`i8`, `i16`, `i32`, `i64`)",
+        hint = "Drop the annotation to default to `i32`, or name a signed \
+                integer type wide enough for the discriminants."
+    );
+
+    def_error!(
+        enum_discriminant_not_const(enum_name: &str, variant: &str) = E0001,
+        "`{enum_name}::{variant} = …` — an enum discriminant must be a \
+         constant integer expression",
+        hint = "Use an integer literal or a constant fold of literals \
+                (`5`, `1 << 4`); a value that depends on a binding or a \
+                call can't be a compile-time tag."
+    );
+
+    def_error!(
+        enum_discriminant_out_of_range(enum_name: &str, variant: &str, value: i64, backing: &str) = E0001,
+        "`{enum_name}::{variant} = {value}` does not fit the backing type \
+         `{backing}`",
+        hint = "Widen the backing type (`enum {enum_name} : i64`) or pick a \
+                discriminant inside its range."
+    );
+
+    def_error!(
+        duplicate_enum_discriminant(enum_name: &str, variant: &str, previous: &str, value: i64) = E0001,
+        "`{enum_name}::{variant}` reuses discriminant `{value}`, already \
+         assigned to `{enum_name}::{previous}`",
+        hint = "Two variants with the same tag are indistinguishable at \
+                runtime — give one an explicit, distinct discriminant."
+    );
+
+    def_error!(
+        variant_pattern_on_non_enum(ty: &str) = E0001,
+        "a variant pattern (`Name::Variant`) matches an enum, but the \
+         scrutinee has type `{ty}`",
+        hint = "Match a variant only against an enum value; use a literal \
+                or struct pattern for other types."
+    );
+
+    def_error!(
+        unknown_enum_variant(enum_name: &str, variant: &str) = E0001,
+        "enum `{enum_name}` has no variant `{variant}`",
+        hint = "Check the spelling against the enum declaration; variant \
+                names are case-sensitive."
+    );
+
+    def_error!(
+        variant_pattern_payload_unsupported(enum_name: &str, variant: &str) = E0001,
+        "`{enum_name}::{variant}` is a nullary variant — it binds no \
+         payload, so `{variant}(…)` can't destructure one",
+        hint = "Match the variant without parentheses (`{enum_name}::{variant}`). \
+                Payload-carrying variants land with the enum-with-data feature."
+    );
+
+    def_error!(
         struct_pattern_unknown_type(name: &str) = E0014,
         "unknown type `{name}` in struct pattern",
         hint = "Struct patterns destructure a known class — declare the \
@@ -127,6 +183,14 @@ impl SemanticError {
                 `true` and `false`. Sema can only prove exhaustiveness \
                 for `bool`; other types always require an irrefutable \
                 arm."
+    );
+
+    def_error!(
+        match_not_exhaustive_enum(scrutinee_ty: &str, missing: &str) = E0001,
+        "match on `{scrutinee_ty}` is not exhaustive — unmatched \
+         variant(s): {missing}",
+        hint = "Add an arm for each listed variant, or a wildcard `_ => …` \
+                to catch the rest."
     );
 
     def_error!(

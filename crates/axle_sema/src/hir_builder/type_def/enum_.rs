@@ -1,46 +1,176 @@
 //! `EnumDecl` → `HirTypeDef::Enum` lowering.
 //!
 //! Filename is `enum_.rs` because `enum` is a Rust keyword.
+//!
+//! Stamps the two facts codegen later transcribes: the **backing** integer
+//! type (tag width, default `i32`) and each variant's **discriminant** (the
+//! runtime tag) — explicit (`Red = 5`) or auto-incremented (`prev + 1`).
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::EnumDecl;
+use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_diagnostics::Span;
-use axle_hir::{HirEnumVariant, HirTypeDef};
+use axle_hir::{HirEnumVariant, HirType, HirTypeDef};
+use std::collections::{HashMap, HashSet};
+
+/// Backing type when no `: T` annotation is present.
+const DEFAULT_BACKING: HirType = HirType::I32;
 
 pub(in crate::hir_builder) fn enum_def(
     ctx: &mut LowerCtx,
     decl: &EnumDecl,
     span: Span,
 ) -> HirTypeDef {
+    let backing = resolve_backing(ctx, decl, span);
+
     // Diagnose duplicate variant names. Without this `scoped_path`
     // would silently bind to the first occurrence and the others
     // become unreachable.
-    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut seen_names: HashSet<&str> = HashSet::new();
     for v in &decl.variants {
-        if !seen.insert(v.name.as_str()) {
+        if !seen_names.insert(v.name.as_str()) {
             ctx.err(SemanticError::duplicate_enum_variant(
                 &decl.name, &v.name, v.span,
             ));
         }
     }
-    let variants = decl
-        .variants
-        .iter()
-        .map(|v| HirEnumVariant {
+
+    // Resolve each discriminant: explicit value, else `prev + 1` (0 for
+    // the first). A tag must fit the backing type and be unique across the
+    // enum — two variants with the same tag are indistinguishable at run
+    // time, which would break `match` dispatch.
+    let mut variants = Vec::with_capacity(decl.variants.len());
+    let mut next: i64 = 0;
+    let mut seen_disc: HashMap<i64, String> = HashMap::new();
+    for v in &decl.variants {
+        let fields = v
+            .fields
+            .iter()
+            .map(|t| resolve_type(ctx, t, v.span))
+            .collect();
+        let discriminant = resolve_discriminant(ctx, decl, v, next);
+        if !limits::fits(discriminant, &backing) {
+            let backing_name = ctx.pretty_type(&backing);
+            ctx.err(SemanticError::enum_discriminant_out_of_range(
+                &decl.name,
+                &v.name,
+                discriminant,
+                &backing_name,
+                v.span,
+            ));
+        }
+        if let Some(prev) = seen_disc.insert(discriminant, v.name.clone()) {
+            ctx.err(SemanticError::duplicate_enum_discriminant(
+                &decl.name,
+                &v.name,
+                &prev,
+                discriminant,
+                v.span,
+            ));
+        }
+        next = discriminant.wrapping_add(1);
+        variants.push(HirEnumVariant {
             name: v.name.clone(),
-            fields: v
-                .fields
-                .iter()
-                .map(|t| resolve_type(ctx, t, v.span))
-                .collect(),
+            fields,
+            discriminant,
             span: v.span,
-        })
-        .collect();
+        });
+    }
+
     HirTypeDef::Enum {
         name: decl.name.clone(),
+        backing,
         variants,
         span,
+    }
+}
+
+/// Resolve the backing integer type, defaulting to `i32`. A non-integer
+/// annotation is a hard error (the tag must be a sized integer).
+fn resolve_backing(ctx: &mut LowerCtx, decl: &EnumDecl, span: Span) -> HirType {
+    let Some(ast_ty) = &decl.backing else {
+        return DEFAULT_BACKING;
+    };
+    let ty = resolve_type(ctx, ast_ty, span);
+    if limits::signed_range_of(&ty).is_some() {
+        ty
+    } else {
+        let pretty = ctx.pretty_type(&ty);
+        ctx.err(SemanticError::enum_backing_not_integer(
+            &decl.name, &pretty, span,
+        ));
+        DEFAULT_BACKING
+    }
+}
+
+/// The discriminant for one variant: the const-folded explicit initializer
+/// when present (a non-const initializer is an error and falls back to the
+/// auto value), else the running auto-increment counter.
+fn resolve_discriminant(
+    ctx: &mut LowerCtx,
+    decl: &EnumDecl,
+    variant: &axle_ast::declaration::EnumVariant,
+    auto: i64,
+) -> i64 {
+    match &variant.discriminant {
+        None => auto,
+        Some(expr) => match eval_const_int(expr) {
+            Some(value) => value,
+            None => {
+                ctx.err(SemanticError::enum_discriminant_not_const(
+                    &decl.name,
+                    &variant.name,
+                    variant.span,
+                ));
+                auto
+            }
+        },
+    }
+}
+
+/// Fold a discriminant initializer to a constant `i64`. Mirrors
+/// `int_eval::try_eval` but operates on the **AST** (enum lowering runs in
+/// the type-def phase, before expressions are lowered to HIR and with no
+/// function context). Returns `None` for anything non-constant or an
+/// arithmetic/shift overflow — the caller reports it.
+fn eval_const_int(expr: &Expression) -> Option<i64> {
+    match &expr.kind {
+        ExpressionKind::IntLiteral(v) => Some(*v),
+        ExpressionKind::Unary { op, operand } => {
+            let v = eval_const_int(operand)?;
+            match op {
+                UnaryOp::Negate => v.checked_neg(),
+                UnaryOp::BitNot => Some(!v),
+                UnaryOp::LogicalNot => None,
+            }
+        }
+        ExpressionKind::Binary { left, op, right } => {
+            let l = eval_const_int(left)?;
+            let r = eval_const_int(right)?;
+            apply_bin(op, l, r)
+        }
+        _ => None,
+    }
+}
+
+/// Constant-fold one binary op over two evaluated integers, with the same
+/// checked discipline as `int_eval` (overflow / div-by-zero / out-of-range
+/// shift → `None`). Non-integer ops (comparison, logical, range) → `None`.
+fn apply_bin(op: &BinaryOp, l: i64, r: i64) -> Option<i64> {
+    match op {
+        BinaryOp::Add => l.checked_add(r),
+        BinaryOp::Sub => l.checked_sub(r),
+        BinaryOp::Mul => l.checked_mul(r),
+        BinaryOp::Div if r != 0 => l.checked_div(r),
+        BinaryOp::Mod if r != 0 => l.checked_rem(r),
+        BinaryOp::BitAnd => Some(l & r),
+        BinaryOp::BitOr => Some(l | r),
+        BinaryOp::BitXor => Some(l ^ r),
+        BinaryOp::ShiftLeft => u32::try_from(r).ok().and_then(|s| l.checked_shl(s)),
+        BinaryOp::ShiftRight => u32::try_from(r).ok().and_then(|s| l.checked_shr(s)),
+        _ => None,
     }
 }
