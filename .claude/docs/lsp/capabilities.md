@@ -31,8 +31,8 @@ means we have no use case today.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/publishDiagnostics` (push) | Implemented | Lex / parse / sema errors converted via `diagnostics::collect`. Each sema error keeps its `ErrorCode`, `Span`, message, optional hint. The LSP-computed lints (`axle.unused`, `axle.prefer-const` — see [`lints.md`](lints.md)) are appended to the published set. |
-| `textDocument/diagnostic` (pull, LSP 3.17) | Not planned | Push model covers the use case. |
+| `textDocument/publishDiagnostics` (push) | Implemented | Lex / parse / sema errors converted via `diagnostics::collect`. Each sema error keeps its `ErrorCode` (encoded via `ErrorCode::stable_id()`), `Span`, message, optional hint, and a machine-readable `SemanticErrorData` payload in `Diagnostic.data` (consumed by `codeAction`). The LSP-computed lints (`axle.unused`, `axle.prefer-const` — see [`lints.md`](lints.md)) are appended to the published set. |
+| `textDocument/diagnostic` (pull, LSP 3.17) | Implemented | Returns the same lex / parse / sema / lint set the push path publishes, built from the cached analysis as a `FullDocumentDiagnosticReport`. Advertised via `DiagnosticOptions` (no inter-file or workspace pull). |
 
 ## Navigation
 
@@ -40,11 +40,11 @@ means we have no use case today.
 |---|---|---|
 | `textDocument/hover` | Implemented | Expression hover + declaration-identifier hover. Renders the type via the `render::render_type` SSOT, appends the symbol's doc comment (user + stdlib) and, for locals/params, a memory-behaviour block read off sema's stamps. See [`hover.md`](hover.md). |
 | `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the declaration head via `HirProgram::type_def_span` (so member-less types are reachable too). **Cross-file** targets resolve: the target URI comes from the span's source in the project-unit source map. Lambda captures are not yet covered. |
-| `textDocument/declaration` | Not planned | Redundant with `definition` until we ship separate decl/def files. |
+| `textDocument/declaration` | Implemented | Aliased to `definition` — Axle has no header/impl split, so a declaration and a definition are the same site. |
 | `textDocument/typeDefinition` | Implemented (`type_nav.rs`) | Expression / binding under the cursor → its type's declaration head (`type_def_span`). |
 | `textDocument/implementation` | Implemented (`type_nav.rs`) | `interface I` → its implementing classes. |
 | `textDocument/references` | Partial | Locals, parameters, free functions, **across project files** (each result's URI resolves from its span's source). Methods, fields, types not yet covered. |
-| `textDocument/documentHighlight` | Implemented (`highlight.rs`) | Single-file occurrences of the binding under the cursor. |
+| `textDocument/documentHighlight` | Implemented (`highlight.rs`) | Single-file occurrences of the binding under the cursor. A local / parameter binding is reported `WRITE`, its uses `READ`; a function header is `TEXT`. (Bare-local assignment writes can't be split out — `HirLValue` carries no source span — so they read as `READ`.) |
 
 ## Symbols + outline
 
@@ -60,7 +60,7 @@ means we have no use case today.
 | `textDocument/completion` | Implemented (context-aware) | 8 contexts: AfterDot, AfterScope, InImport, AfterColon, AfterNew, BareIdent, InString, InComment. See [`completion.md`](completion.md). |
 | `completionItem/resolve` | Not planned | Items are already fully populated when sent. |
 | `textDocument/signatureHelp` | Implemented | Locates the enclosing call (receiver-offset aware for method calls) and renders its signature via the shared `render::param_labels`. `active_parameter` counts the top-level commas in the rope between `(` and the cursor. |
-| `textDocument/codeAction` | Partial | Quick-fixes: `E0002` (undefined variable) "did you mean" via Levenshtein over in-scope symbols, stdlib auto-import (`use std::…` insertion), and the `let` → `const` edit for the prefer-const lint. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found) have no fix. Reads `report.or(last_good_analysis)` so fixes stay live mid-edit. |
+| `textDocument/codeAction` | Partial | Quick-fixes: `E0002` (undefined variable) "did you mean" via Levenshtein over in-scope symbols, stdlib auto-import (`use std::…` insertion), and the `let` → `const` edit for the prefer-const lint. The offending name is read from the diagnostic's structured `SemanticErrorData` payload, falling back to parsing the message text. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found) have no fix. Reads `report.or(last_good_analysis)` so fixes stay live mid-edit. |
 | `codeAction/resolve` | Not planned | Actions ship fully resolved. |
 | `textDocument/rename` | Partial | Locals, parameters, free functions; the `WorkspaceEdit` groups edits **per URI**, so a project-wide rename touches every file that references the symbol. Methods, fields, types are refused with a structured error. |
 | `textDocument/prepareRename` | Implemented | `rename::prepare` returns `RangeWithPlaceholder` from `word_at_offset` over the rope, so the client validates the target before prompting. |
@@ -70,9 +70,9 @@ means we have no use case today.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/semanticTokens/full` | Implemented | 14 token types (see [`semantic-tokens.md`](semantic-tokens.md)). Per-identifier scoping via `HirCallExpr.callee_span` / `HirStructInit.name_span`. |
+| `textDocument/semanticTokens/full` | Implemented | 14 token types (see [`semantic-tokens.md`](semantic-tokens.md)). Per-identifier scoping via `HirCallExpr.callee_span` / `HirStructInit.name_span`. Token columns + lengths go through `SourceMap::span_to_lsp_range` (UTF-16 code units), so a multi-byte character before a token doesn't shift it. |
 | `textDocument/semanticTokens/full/delta` | Planned | Currently always sends the full token vector. |
-| `textDocument/semanticTokens/range` | Planned | Currently `range: Some(false)` in capabilities. |
+| `textDocument/semanticTokens/range` | Implemented | `range: Some(true)`; `semantic_tokens::tokens_in_range` shares the full walk + UTF-16 encoding, filtering to the requested line window. |
 | `textDocument/inlayHint` | Partial | Type annotations on `let`. Parameter-name hints at call sites + lambda return types are planned. |
 | `inlayHint/resolve` | Not planned | Hints ship fully populated. |
 
@@ -80,7 +80,7 @@ means we have no use case today.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/prepareCallHierarchy` + `callHierarchy/{incoming,outgoing}` | Planned | Important for navigation. |
+| `textDocument/prepareCallHierarchy` + `callHierarchy/{incoming,outgoing}` | Implemented (`call_hierarchy.rs`) | `prepare` resolves the cursor to the call under it (or the enclosing function); `incoming` / `outgoing` walk the project-unit HIR for referenceable `Function` call edges. The `FunctionId` is stashed in the item's `data`. Synthetic ctor/dtor functions are filtered out. |
 | `textDocument/prepareTypeHierarchy` + `typeHierarchy/{subtypes,supertypes}` | Planned | Important for interfaces. |
 
 ## Folding + selection
@@ -95,7 +95,7 @@ means we have no use case today.
 | Method | Status | Notes |
 |---|---|---|
 | `workspace/didChangeConfiguration` | Not planned | Client-side settings (`axle.inlayHints.*`, `axle.completion.snippets`, …) are applied through VS Code middleware filters; the server has no settings to receive. |
-| `workspace/didChangeWatchedFiles` | Planned | Required to invalidate per-document caches when a file is edited outside the editor. |
+| `workspace/didChangeWatchedFiles` | Implemented | Registered dynamically in `initialized` for `**/*.axle`. On an external change the server re-analyses every open document so cross-file resolution stays current (same refresh as `didSave`). |
 | `workspace/configuration` | Not planned | Same rationale as `didChangeConfiguration`. |
 | `workspace/executeCommand` | Not planned | No custom commands today. |
 | `workspace/applyEdit` | Not planned (server side) | Server doesn't initiate edits — `rename` returns a `WorkspaceEdit` and the client applies it. |

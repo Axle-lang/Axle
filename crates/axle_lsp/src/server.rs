@@ -1,29 +1,33 @@
-//! `tower-lsp` dispatcher: routes each LSP request to its provider,
-//! wrapped in `catch_unwind` so one bad request can't poison the server.
-//! One [`Document`] per open URI in a `DashMap`; `didOpen`/`didChange`
-//! re-run the (debounced) analysis pipeline and stash the report so
-//! read-only handlers query without re-analysing. Capabilities live in
-//! [`crate::capabilities`].
+//! `tower-lsp` dispatcher: the `LanguageServer` trait impl.
+//!
+//! Lifecycle / notification handlers (`initialize`, `initialized`,
+//! `did_*`) own the document store and the (debounced) analysis
+//! lifecycle and carry their bodies here. Request handlers forward to
+//! the inherent `on_*` methods in [`crate::requests`] — a trait impl
+//! can't be split across files, so the bodies live there and this block
+//! stays a routing table. Capabilities live in [`crate::capabilities`].
 
 use crate::dispatch::Settle;
 use crate::document::Document;
-use crate::{
-    code_actions, completion, document_symbols, folding, goto, highlight, hover, inlay_hints,
-    references, rename, selection, semantic_tokens, signature_help, type_nav, workspace_symbols,
-};
 use dashmap::DashMap;
-use std::panic::AssertUnwindSafe;
 use tower_lsp::jsonrpc::Result as LspResult;
+use tower_lsp::lsp_types::request::{GotoDeclarationParams, GotoDeclarationResponse};
 use tower_lsp::lsp_types::{
-    CodeActionOrCommand, CodeActionParams, CompletionItem, CompletionParams, CompletionResponse,
-    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DidSaveTextDocumentParams, DocumentHighlight, DocumentHighlightParams, DocumentSymbolParams,
-    DocumentSymbolResponse, FoldingRange, FoldingRangeParams, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverParams, InitializeParams, InitializeResult,
-    InitializedParams, InlayHint, InlayHintParams, Location, MessageType, PrepareRenameResponse,
-    ReferenceParams, RenameParams, SelectionRange, SelectionRangeParams, SemanticTokens,
-    SemanticTokensParams, SemanticTokensResult, ServerInfo, SignatureHelp, SignatureHelpParams,
-    SymbolInformation, TextDocumentPositionParams, Url, WorkspaceEdit, WorkspaceSymbolParams,
+    CallHierarchyIncomingCall, CallHierarchyIncomingCallsParams, CallHierarchyItem,
+    CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsParams, CallHierarchyPrepareParams,
+    CodeActionOrCommand, CodeActionParams, CompletionParams, CompletionResponse,
+    DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
+    DidChangeWatchedFilesRegistrationOptions, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentDiagnosticParams,
+    DocumentDiagnosticReportResult, DocumentHighlight, DocumentHighlightParams,
+    DocumentSymbolParams, DocumentSymbolResponse, FileSystemWatcher, FoldingRange,
+    FoldingRangeParams, GlobPattern, GotoDefinitionParams, GotoDefinitionResponse, Hover,
+    HoverParams, InitializeParams, InitializeResult, InitializedParams, InlayHint, InlayHintParams,
+    Location, MessageType, PrepareRenameResponse, ReferenceParams, Registration, RenameParams,
+    SelectionRange, SelectionRangeParams, SemanticTokensParams, SemanticTokensRangeParams,
+    SemanticTokensRangeResult, SemanticTokensResult, ServerInfo, SignatureHelp,
+    SignatureHelpParams, SymbolInformation, TextDocumentPositionParams, Url, WorkspaceEdit,
+    WorkspaceSymbolParams,
 };
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
@@ -50,6 +54,8 @@ impl AxleLanguageServer {
 
 #[tower_lsp::async_trait]
 impl LanguageServer for AxleLanguageServer {
+    // ── Lifecycle / notifications (own the document + analysis state) ──
+
     #[instrument(skip_all)]
     async fn initialize(&self, _params: InitializeParams) -> LspResult<InitializeResult> {
         Ok(InitializeResult {
@@ -70,6 +76,27 @@ impl LanguageServer for AxleLanguageServer {
                      stdlib completions and type info are unavailable.",
                 )
                 .await;
+        }
+        // Watch `.axle` files so an edit to a sibling module outside the
+        // editor refreshes cross-file analysis (handled in
+        // `did_change_watched_files`). Dynamic registration — the static
+        // capability set has no slot for it. On failure the feature
+        // degrades to the save-driven push path (`did_save`), so external
+        // edits still propagate the next time a file is saved.
+        if let Ok(opts) = serde_json::to_value(DidChangeWatchedFilesRegistrationOptions {
+            watchers: vec![FileSystemWatcher {
+                glob_pattern: GlobPattern::String("**/*.axle".into()),
+                kind: None,
+            }],
+        }) {
+            let registration = Registration {
+                id: "axle-watch-axle-files".into(),
+                method: "workspace/didChangeWatchedFiles".into(),
+                register_options: Some(opts),
+            };
+            if let Err(e) = self.client.register_capability(vec![registration]).await {
+                tracing::warn!(error = %e, "axle-lsp: file-watcher registration failed");
+            }
         }
         self.client
             .log_message(MessageType::INFO, "axle-lsp ready")
@@ -123,249 +150,161 @@ impl LanguageServer for AxleLanguageServer {
     }
 
     #[instrument(skip_all)]
-    async fn hover(&self, params: HoverParams) -> LspResult<Option<Hover>> {
-        let uri = params
-            .text_document_position_params
-            .text_document
-            .uri
-            .clone();
-        let pos = params.text_document_position_params.position;
-        let out = self.with_doc(&uri, None, |doc| hover::hover_at(doc, pos));
-        Ok(out)
+    async fn did_change_watched_files(&self, _params: DidChangeWatchedFilesParams) {
+        // A sibling `.axle` changed on disk outside the editor. Its
+        // content feeds cross-file resolution, so refresh every open
+        // document the way a save does.
+        let open: Vec<Url> = self.documents.iter().map(|e| e.key().clone()).collect();
+        for uri in open {
+            self.reanalyze(uri, Settle::Immediate).await;
+        }
     }
 
-    #[instrument(skip_all)]
+    // ── Requests — forward to the `on_*` bodies in `crate::requests` ──
+
+    async fn goto_declaration(
+        &self,
+        params: GotoDeclarationParams,
+    ) -> LspResult<Option<GotoDeclarationResponse>> {
+        self.on_goto_declaration(params)
+    }
+
     async fn goto_definition(
         &self,
         params: GotoDefinitionParams,
     ) -> LspResult<Option<GotoDefinitionResponse>> {
-        let uri = params
-            .text_document_position_params
-            .text_document
-            .uri
-            .clone();
-        let pos = params.text_document_position_params.position;
-        let out = self
-            .with_doc(&uri, None, |doc| goto::definition_at(doc, &uri, pos))
-            .map(GotoDefinitionResponse::Scalar);
-        Ok(out)
+        self.on_goto_definition(params)
     }
 
-    #[instrument(skip_all)]
     async fn goto_type_definition(
         &self,
         params: GotoDefinitionParams,
     ) -> LspResult<Option<GotoDefinitionResponse>> {
-        let uri = params
-            .text_document_position_params
-            .text_document
-            .uri
-            .clone();
-        let pos = params.text_document_position_params.position;
-        let out = self
-            .with_doc(&uri, None, |doc| {
-                type_nav::type_definition_at(doc, &uri, pos)
-            })
-            .map(GotoDefinitionResponse::Scalar);
-        Ok(out)
+        self.on_goto_type_definition(params)
     }
 
-    #[instrument(skip_all)]
     async fn goto_implementation(
         &self,
         params: GotoDefinitionParams,
     ) -> LspResult<Option<GotoDefinitionResponse>> {
-        let uri = params
-            .text_document_position_params
-            .text_document
-            .uri
-            .clone();
-        let pos = params.text_document_position_params.position;
-        let locs = self.with_doc(&uri, Vec::new(), |doc| {
-            type_nav::implementation_at(doc, &uri, pos).unwrap_or_default()
-        });
-        if locs.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(GotoDefinitionResponse::Array(locs)))
+        self.on_goto_implementation(params)
     }
 
-    #[instrument(skip_all)]
-    async fn document_symbol(
-        &self,
-        params: DocumentSymbolParams,
-    ) -> LspResult<Option<DocumentSymbolResponse>> {
-        let uri = params.text_document.uri.clone();
-        let symbols = self.with_doc(&uri, Vec::new(), document_symbols::symbols);
-        if symbols.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(DocumentSymbolResponse::Nested(symbols)))
-    }
-
-    #[instrument(skip_all)]
-    async fn completion(&self, params: CompletionParams) -> LspResult<Option<CompletionResponse>> {
-        let uri = params.text_document_position.text_document.uri.clone();
-        let pos = params.text_document_position.position;
-        let items: Vec<CompletionItem> =
-            self.with_doc(&uri, Vec::new(), |doc| completion::items(doc, pos));
-        Ok(Some(CompletionResponse::Array(items)))
-    }
-
-    #[instrument(skip_all)]
-    async fn signature_help(
-        &self,
-        params: SignatureHelpParams,
-    ) -> LspResult<Option<SignatureHelp>> {
-        let uri = params
-            .text_document_position_params
-            .text_document
-            .uri
-            .clone();
-        let pos = params.text_document_position_params.position;
-        let out = self.with_doc(&uri, None, |doc| signature_help::signature_at(doc, pos));
-        Ok(out)
-    }
-
-    #[instrument(skip_all)]
     async fn references(&self, params: ReferenceParams) -> LspResult<Option<Vec<Location>>> {
-        let uri = params.text_document_position.text_document.uri.clone();
-        let pos = params.text_document_position.position;
-        let include_decl = params.context.include_declaration;
-        let out = self.with_doc(&uri, None, |doc| {
-            references::references_at(doc, &uri, pos, include_decl)
-        });
-        Ok(out)
+        self.on_references(params)
     }
 
-    #[instrument(skip_all)]
+    async fn prepare_call_hierarchy(
+        &self,
+        params: CallHierarchyPrepareParams,
+    ) -> LspResult<Option<Vec<CallHierarchyItem>>> {
+        self.on_prepare_call_hierarchy(params)
+    }
+
+    async fn incoming_calls(
+        &self,
+        params: CallHierarchyIncomingCallsParams,
+    ) -> LspResult<Option<Vec<CallHierarchyIncomingCall>>> {
+        self.on_incoming_calls(params)
+    }
+
+    async fn outgoing_calls(
+        &self,
+        params: CallHierarchyOutgoingCallsParams,
+    ) -> LspResult<Option<Vec<CallHierarchyOutgoingCall>>> {
+        self.on_outgoing_calls(params)
+    }
+
     async fn document_highlight(
         &self,
         params: DocumentHighlightParams,
     ) -> LspResult<Option<Vec<DocumentHighlight>>> {
-        let uri = params
-            .text_document_position_params
-            .text_document
-            .uri
-            .clone();
-        let pos = params.text_document_position_params.position;
-        let out = self.with_doc(&uri, None, |doc| highlight::highlights_at(doc, pos));
-        Ok(out)
+        self.on_document_highlight(params)
     }
 
-    #[instrument(skip_all)]
-    async fn prepare_rename(
-        &self,
-        params: TextDocumentPositionParams,
-    ) -> LspResult<Option<PrepareRenameResponse>> {
-        let uri = params.text_document.uri.clone();
-        let pos = params.position;
-        let out = self.with_doc(&uri, None, |doc| rename::prepare(doc, pos));
-        Ok(out)
+    async fn hover(&self, params: HoverParams) -> LspResult<Option<Hover>> {
+        self.on_hover(params)
     }
 
-    #[instrument(skip_all)]
-    async fn code_action(
-        &self,
-        params: CodeActionParams,
-    ) -> LspResult<Option<Vec<CodeActionOrCommand>>> {
-        let uri = params.text_document.uri.clone();
-        let actions = self.with_doc(&uri, Vec::new(), |doc| code_actions::actions(doc, &params));
-        if actions.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(actions))
-    }
-
-    #[instrument(skip_all)]
-    async fn symbol(
-        &self,
-        params: WorkspaceSymbolParams,
-    ) -> LspResult<Option<Vec<SymbolInformation>>> {
-        let result = match std::panic::catch_unwind(AssertUnwindSafe(|| {
-            workspace_symbols::search(&self.documents, &params.query)
-        })) {
-            Ok(r) => r,
-            Err(panic) => {
-                tracing::error!(?panic, "workspace/symbol handler panicked");
-                Vec::new()
-            }
-        };
-        if result.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(result))
-    }
-
-    #[instrument(skip_all)]
-    async fn inlay_hint(&self, params: InlayHintParams) -> LspResult<Option<Vec<InlayHint>>> {
-        let uri = params.text_document.uri.clone();
-        let range = params.range;
-        let hints = self.with_doc(&uri, Vec::new(), |doc| {
-            inlay_hints::hints_in_range(doc, range)
-        });
-        if hints.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(hints))
-    }
-
-    #[instrument(skip_all)]
     async fn folding_range(
         &self,
         params: FoldingRangeParams,
     ) -> LspResult<Option<Vec<FoldingRange>>> {
-        let uri = params.text_document.uri.clone();
-        let out = self.with_doc(&uri, Vec::new(), folding::folding_ranges);
-        if out.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(out))
+        self.on_folding_range(params)
     }
 
-    #[instrument(skip_all)]
     async fn selection_range(
         &self,
         params: SelectionRangeParams,
     ) -> LspResult<Option<Vec<SelectionRange>>> {
-        let uri = params.text_document.uri.clone();
-        let positions = params.positions.clone();
-        let out = self.with_doc(&uri, Vec::new(), |doc| {
-            selection::selection_ranges(doc, &positions)
-        });
-        Ok(Some(out))
+        self.on_selection_range(params)
     }
 
-    #[instrument(skip_all)]
+    async fn document_symbol(
+        &self,
+        params: DocumentSymbolParams,
+    ) -> LspResult<Option<DocumentSymbolResponse>> {
+        self.on_document_symbol(params)
+    }
+
     async fn semantic_tokens_full(
         &self,
         params: SemanticTokensParams,
     ) -> LspResult<Option<SemanticTokensResult>> {
-        let uri = params.text_document.uri.clone();
-        let toks = self.with_doc(&uri, SemanticTokens::default(), semantic_tokens::tokens);
-        Ok(Some(SemanticTokensResult::Tokens(toks)))
+        self.on_semantic_tokens_full(params)
     }
 
-    #[instrument(skip_all)]
+    async fn semantic_tokens_range(
+        &self,
+        params: SemanticTokensRangeParams,
+    ) -> LspResult<Option<SemanticTokensRangeResult>> {
+        self.on_semantic_tokens_range(params)
+    }
+
+    async fn inlay_hint(&self, params: InlayHintParams) -> LspResult<Option<Vec<InlayHint>>> {
+        self.on_inlay_hint(params)
+    }
+
+    async fn completion(&self, params: CompletionParams) -> LspResult<Option<CompletionResponse>> {
+        self.on_completion(params)
+    }
+
+    async fn diagnostic(
+        &self,
+        params: DocumentDiagnosticParams,
+    ) -> LspResult<DocumentDiagnosticReportResult> {
+        self.on_diagnostic(params)
+    }
+
+    async fn signature_help(
+        &self,
+        params: SignatureHelpParams,
+    ) -> LspResult<Option<SignatureHelp>> {
+        self.on_signature_help(params)
+    }
+
+    async fn code_action(
+        &self,
+        params: CodeActionParams,
+    ) -> LspResult<Option<Vec<CodeActionOrCommand>>> {
+        self.on_code_action(params)
+    }
+
     async fn rename(&self, params: RenameParams) -> LspResult<Option<WorkspaceEdit>> {
-        let uri = params.text_document_position.text_document.uri.clone();
-        let pos = params.text_document_position.position;
-        let new_name = params.new_name;
-        // Rename returns a structured error instead of swallowing
-        // invalid-input cases, so route it through the non-`with_doc`
-        // path and propagate the Err straight to the client.
-        let Some(doc) = self.documents.get(&uri) else {
-            return Ok(None);
-        };
-        let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            rename::rename(&doc, &uri, pos, &new_name)
-        }));
-        match result {
-            Ok(r) => r,
-            Err(panic) => {
-                tracing::error!(?uri, ?panic, "rename handler panicked");
-                Ok(None)
-            }
-        }
+        self.on_rename(params)
+    }
+
+    async fn prepare_rename(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> LspResult<Option<PrepareRenameResponse>> {
+        self.on_prepare_rename(params)
+    }
+
+    async fn symbol(
+        &self,
+        params: WorkspaceSymbolParams,
+    ) -> LspResult<Option<Vec<SymbolInformation>>> {
+        self.on_symbol(params)
     }
 }

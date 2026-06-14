@@ -38,21 +38,30 @@ re-analysis (only re-lower changed functions) requires:
 
 Remaining feature follow-ups (independent of salsa):
 
-- **Call & type hierarchy** — the project-unit `HirProgram` +
-  `SpanIndex` already give the cursor's type and cross-file spans.
+- **Type hierarchy** (`prepareTypeHierarchy` + `{sub,super}types`) —
+  the interface-implementation graph is already there (`type_nav`).
+  *Call hierarchy* has landed (`call_hierarchy.rs`).
 - **Method / field / type rename** — `rename` refuses them with a
   structured error today.
 - **`completionItem/resolve`** — lazy doc/detail population to shrink
-  the completion payload.
+  the completion payload. Items ship docs inline today, so this is a
+  payload optimisation, not a missing feature.
 - **Formatter** (`textDocument/formatting`) — pipe through `axle_fmt`
   (future crate).
-- **Semantic tokens: delta / range responses**; **NAMESPACE token**
-  emission; and the column encoding — `encode_tokens` resolves columns
-  via `SourceMap::locate` (byte columns), so a line with multi-byte
-  characters before a token paints it shifted; route through the
-  UTF-16 conversion the range handlers use.
-- **`workspace/didChangeWatchedFiles`** — invalidate per-document
-  caches when a file changes outside the editor.
+- **Semantic tokens: delta responses** and **NAMESPACE token**
+  emission. The **range** response has landed (`tokens_in_range`), and
+  the column encoding now routes through `SourceMap::span_to_lsp_range`
+  (UTF-16 code units), so a line with multi-byte characters before a
+  token no longer paints it shifted.
+
+Landed since this list was first written: **call hierarchy**,
+**`textDocument/declaration`** (aliased to definition), **pull
+diagnostics** (`textDocument/diagnostic`), **`workspace/didChangeWatchedFiles`**
+(dynamic registration → refresh open documents), **documentHighlight
+Read/Write**, **semanticTokens/range**, the **UTF-16 semantic-token
+column** fix, **`///` line-doc hover**, and **structured diagnostic
+data** (`SemanticErrorData` → `Diagnostic.data`, consumed by
+`code_actions`).
 
 The **VS Code extension** is shipped (`editors/vscode/`): LSP client,
 TextMate grammar, semantic-token theming, inlay-hint / completion
