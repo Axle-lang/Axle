@@ -2,7 +2,8 @@
 
 **Layer L2** — `&axle_ast::Program` → `axle_hir::HirProgram` + diagnostics.
 
-Six-stage pipeline that **resolves**, **types**, **transforms**, **checks**, and **analyzes** the AST into a HIR ready for codegen.
+Six-stage pipeline that **resolves**, **types**, **transforms**, **checks**, and **analyzes** the AST into a HIR ready
+for codegen.
 
 ## Public surface
 
@@ -39,30 +40,30 @@ See `.claude/docs/sema/pipeline/overview.md` for the full ordering rationale.
 
 ## Module map
 
-| Dir / file | Role |
-|---|---|
-| `hir_builder/mod.rs` | Pipeline orchestrator + `AnalyzeOptions` |
-| `hir_builder/ctx/` | `LowerCtx` state + RAII scope guards |
-| `hir_builder/scope.rs` + `tables.rs` | Scope env + ID tables |
-| `hir_builder/passes/` | Pre-passes (id/sig preregistration, decl lowering, freeze) |
-| `hir_builder/declaration_visitor.rs` + `type_def.rs` | Declaration walker + per-type-def slots |
-| `hir_builder/expr/` | AST→HIR expression lowering |
-| `hir_builder/stmt/` | AST→HIR statement lowering |
-| `hir_builder/types/` | Type expression resolution + IdTable lookup |
-| `hir_builder/function/` | Function signature & body lowering |
-| `hir_builder/int_eval/` | Compile-time integer evaluation (consts, array sizes) |
-| `hir_builder/stdlib_class/` | Builtin class shape synthesis |
-| `hir_builder/transforms/` | Pre-check + post-check rewrites (folds, idioms, escape, DCE) |
-| `hir_builder/checks/` | Ownership / exception / flow / range / gates |
-| `hir_builder/analysis/` | Effects, tail-call/inline, shape (arena_usage, ctor_init, loop_shape, main_sig) |
-| `hir_builder/bounds/` | bounds infer + propagate (feeds `!range` metadata) |
-| `hir_builder/null_propagate.rs` + `null_scope.rs` | Nullable-narrowing flow tracking |
-| `hir_builder/util/` | Shared helpers (no business logic) |
-| `assignability/` | Coercion + numeric promotion rules |
-| `error/` | `SemanticError` + `msg/` (centralized strings — no inline `format!`) |
-| `span_index.rs` | Span ↔ NodeId index (used by LSP) |
-| `pretty.rs` | HIR pretty-printer for debugging |
-| `tests/` | Integration tests (compile_pass / compile_fail) |
+| Dir / file                                           | Role                                                                            |
+|------------------------------------------------------|---------------------------------------------------------------------------------|
+| `hir_builder/mod.rs`                                 | Pipeline orchestrator + `AnalyzeOptions`                                        |
+| `hir_builder/ctx/`                                   | `LowerCtx` state + RAII scope guards                                            |
+| `hir_builder/scope.rs` + `tables.rs`                 | Scope env + ID tables                                                           |
+| `hir_builder/passes/`                                | Pre-passes (id/sig preregistration, decl lowering, freeze)                      |
+| `hir_builder/declaration_visitor.rs` + `type_def.rs` | Declaration walker + per-type-def slots                                         |
+| `hir_builder/expr/`                                  | AST→HIR expression lowering                                                     |
+| `hir_builder/stmt/`                                  | AST→HIR statement lowering                                                      |
+| `hir_builder/types/`                                 | Type expression resolution + IdTable lookup                                     |
+| `hir_builder/function/`                              | Function signature & body lowering                                              |
+| `hir_builder/int_eval/`                              | Compile-time integer evaluation (consts, array sizes)                           |
+| `hir_builder/stdlib_class/`                          | Builtin class shape synthesis                                                   |
+| `hir_builder/transforms/`                            | Pre-check + post-check rewrites (folds, idioms, escape, DCE)                    |
+| `hir_builder/checks/`                                | Ownership / exception / flow / range / gates                                    |
+| `hir_builder/analysis/`                              | Effects, tail-call/inline, shape (arena_usage, ctor_init, loop_shape, main_sig) |
+| `hir_builder/bounds/`                                | bounds infer + propagate (feeds `!range` metadata)                              |
+| `hir_builder/null_propagate.rs` + `null_scope.rs`    | Nullable-narrowing flow tracking                                                |
+| `hir_builder/util/`                                  | Shared helpers (no business logic)                                              |
+| `assignability/`                                     | Coercion + numeric promotion rules                                              |
+| `error/`                                             | `SemanticError` + `msg/` (centralized strings — no inline `format!`)            |
+| `span_index.rs`                                      | Span ↔ NodeId index (used by LSP)                                               |
+| `pretty.rs`                                          | HIR pretty-printer for debugging                                                |
+| `tests/`                                             | Integration tests (compile_pass / compile_fail)                                 |
 
 ## Invariants
 

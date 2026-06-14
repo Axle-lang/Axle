@@ -19,11 +19,11 @@ pub enum LexError { /* with span + reason */ }
 
 ## Module map
 
-| File | Role |
-|---|---|
-| `lib.rs` | Re-exports + `tokenize` entry point |
-| `lexer.rs` | Logos driver + span tracking + error recovery |
-| `token.rs` | `Token` enum (keywords, operators, delimiters, literals) |
+| File          | Role                                                                                              |
+|---------------|---------------------------------------------------------------------------------------------------|
+| `lib.rs`      | Re-exports + `tokenize` entry point                                                               |
+| `lexer.rs`    | Logos driver + span tracking + error recovery                                                     |
+| `token.rs`    | `Token` enum (keywords, operators, delimiters, literals)                                          |
 | `literals.rs` | String escapes (`\n`, `\u{...}`, raw `r"..."`), numeric parsing (bin/hex/oct/dec, `_` separators) |
 
 ## Invariants
@@ -43,7 +43,8 @@ L1: `axle_diagnostics` (Span / SourceId). External: `logos`.
 cargo test -p axle_lexer
 ```
 
-Covers all 80+ tokens, escape sequences, numeric edge cases, error recovery, span correctness. Performance target: ≥100K tokens/sec.
+Covers all 80+ tokens, escape sequences, numeric edge cases, error recovery, span correctness. Performance target: ≥100K
+tokens/sec.
 
 ## See also
 

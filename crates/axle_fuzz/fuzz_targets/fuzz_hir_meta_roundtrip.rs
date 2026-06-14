@@ -42,7 +42,8 @@ fuzz_target!(|data: &[u8]| {
         .encode()
         .expect("the re-decoded value must also re-serialise");
     assert_eq!(
-        re_encoded, re_re_encoded,
+        re_encoded,
+        re_re_encoded,
         "StdlibMetadata bincode roundtrip is not stable — encoding \
          the same value twice produced different bytes ({} vs {})",
         re_encoded.len(),

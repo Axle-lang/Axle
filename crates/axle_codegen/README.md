@@ -6,15 +6,15 @@ into a native executable through `lld`.
 
 The crate's public surface is intentionally small:
 
-| Entry point                          | Purpose                                          |
-|--------------------------------------|--------------------------------------------------|
-| [`Compiler`]                         | Builder driving every flavour of emission        |
-| [`Compiler::compile_hir_to_binary`]  | Full pipeline → native executable                |
-| [`Compiler::compile_hir_to_ir_str`]  | Stops after IR text emission (`--emit=llvm`)     |
-| [`Compiler::compile_hir_to_bitcode`] | Stops after bitcode (`--emit=bitcode`)           |
-| [`Compiler::merge_bitcodes`]         | Folds N pre-emitted bitcode blobs into one       |
+| Entry point                          | Purpose                                           |
+|--------------------------------------|---------------------------------------------------|
+| [`Compiler`]                         | Builder driving every flavour of emission         |
+| [`Compiler::compile_hir_to_binary`]  | Full pipeline → native executable                 |
+| [`Compiler::compile_hir_to_ir_str`]  | Stops after IR text emission (`--emit=llvm`)      |
+| [`Compiler::compile_hir_to_bitcode`] | Stops after bitcode (`--emit=bitcode`)            |
+| [`Compiler::merge_bitcodes`]         | Folds N pre-emitted bitcode blobs into one        |
 | [`Compiler::link_with_stdlib`]       | Same fold, gated on stdlib metadata being present |
-| [`host_simd_capabilities`]           | Cached LLVM CPU feature snapshot for sema        |
+| [`host_simd_capabilities`]           | Cached LLVM CPU feature snapshot for sema         |
 
 Everything else (`hir_codegen::*`, `binary::*`, `optimization::*`) is
 crate-internal.
@@ -55,26 +55,26 @@ The HIR walk inside `hir_codegen` runs in two passes:
 
 ## Module map
 
-| Module                          | Role                                                                |
-|---------------------------------|---------------------------------------------------------------------|
-| `compiler.rs`                   | `Compiler` builder, opt-level wiring, output multiplexing           |
-| `config.rs`                     | `OptLevel`, `MetadataFlags`                                         |
-| `target.rs` + `abi_resolver.rs` | Target triple selection, ABI symbol resolution                      |
-| `labels.rs`                     | LLVM label / intrinsic-name formatters (no inline literals anywhere)|
-| `linker.rs`                     | Bitcode-merge driver around `Compiler::merge_bitcodes`              |
-| `binary/`                       | Object emission, stdlib lookup, `lld` invocation                    |
-| `error/`                        | `CodegenError` + the `msg::*` diagnostic templates                  |
-| `hir_codegen/ctx`               | `ProgramCodegen`, `EmitState`, attr API, cleanup tower              |
-| `hir_codegen/expr`              | Per-shape expression lowering                                       |
-| `hir_codegen/stmt`              | Statement dispatcher + per-shape lowering                           |
-| `hir_codegen/functions`         | Declare pass + body emission                                        |
-| `hir_codegen/mem`               | Field / index / struct-init / `malloc<T>` lowering                  |
-| `hir_codegen/exceptions`        | `throw`, landing pads, `try/catch`, unwind tables                   |
-| `hir_codegen/loops`             | `for`/`while`/`for-of` lowering, idiom recognition                  |
-| `hir_codegen/aggregates`        | Array / scoped-path / fill / repeat lowering                        |
-| `hir_codegen/concurrency`       | `spawn`, futures, mutex bridges                                     |
+| Module                          | Role                                                                 |
+|---------------------------------|----------------------------------------------------------------------|
+| `compiler.rs`                   | `Compiler` builder, opt-level wiring, output multiplexing            |
+| `config.rs`                     | `OptLevel`                                                           |
+| `target.rs` + `abi_resolver.rs` | Target triple selection, ABI symbol resolution                       |
+| `labels.rs`                     | LLVM label / intrinsic-name formatters (no inline literals anywhere) |
+| `linker.rs`                     | Bitcode-merge driver around `Compiler::merge_bitcodes`               |
+| `binary/`                       | Object emission, stdlib lookup, `lld` invocation                     |
+| `error/`                        | `CodegenError` + the `msg::*` diagnostic templates                   |
+| `hir_codegen/ctx`               | `ProgramCodegen`, `EmitState`, attr API, cleanup tower               |
+| `hir_codegen/expr`              | Per-shape expression lowering                                        |
+| `hir_codegen/stmt`              | Statement dispatcher + per-shape lowering                            |
+| `hir_codegen/functions`         | Declare pass + body emission                                         |
+| `hir_codegen/mem`               | Field / index / struct-init / `malloc<T>` lowering                   |
+| `hir_codegen/exceptions`        | `throw`, landing pads, `try/catch`, unwind tables                    |
+| `hir_codegen/loops`             | `for`/`while`/`for-of` lowering, idiom recognition                   |
+| `hir_codegen/aggregates`        | Array / scoped-path / fill / repeat lowering                         |
+| `hir_codegen/concurrency`       | `spawn`, futures, mutex bridges                                      |
 | `hir_codegen/simd`              | Vector intrinsics                                                    |
-| `hir_codegen/optimization`      | Attribute derivers + per-instruction `!md` attachers + FP modes     |
+| `hir_codegen/optimization`      | Attribute derivers + per-instruction `!md` attachers + FP modes      |
 
 ## Invariants enforced by CI watchdogs
 
@@ -114,12 +114,21 @@ export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
   — where codegen fits in the AST → HIR → IR → binary pipeline.
 
 [`Compiler`]: src/compiler.rs
+
 [`Compiler::compile_hir_to_binary`]: src/compiler.rs
+
 [`Compiler::compile_hir_to_ir_str`]: src/compiler.rs
+
 [`Compiler::compile_hir_to_bitcode`]: src/compiler.rs
+
 [`Compiler::merge_bitcodes`]: src/compiler.rs
+
 [`Compiler::link_with_stdlib`]: src/linker.rs
+
 [`host_simd_capabilities`]: src/lib.rs
+
 [`ctx::cleanup`]: src/hir_codegen/ctx/cleanup/
+
 [`axle_hir::HirProgram`]: ../axle_hir/src/lib.rs
+
 [inkwell]: https://github.com/TheDan64/inkwell

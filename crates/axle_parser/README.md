@@ -19,29 +19,31 @@ pub enum ParseError { /* UnexpectedToken / UnterminatedBlock / InvalidPattern / 
 
 ## Module map
 
-| Dir / file | Role |
-|---|---|
-| `parser/` | Cursor + lookahead + recovery primitives |
-| `declarations/` | `fn`, `class`, `interface`, `enum`, `struct`, `import`, top-level decls |
-| `declarations/structs/` | Struct / class field & method parsing |
-| `statements/` | `let`, `if`, `while`, `for`, `return`, `throw`, `try/catch`, `synchronized` |
-| `expressions/` | Pratt parser (binary, unary, call, index, member, lambda, ternary) |
-| `patterns.rs` | Match patterns (literal, identifier, wildcard, destructuring) |
-| `types.rs` | Type expressions (`own<T>`, `shared<T>`, `mut<T>`, generics, arrays, function types) |
-| `operator.rs` | Operator precedence + associativity table |
-| `error.rs` | `ParseError` variants + builders |
-| `messages.rs` | Centralized error message strings |
+| Dir / file              | Role                                                                                 |
+|-------------------------|--------------------------------------------------------------------------------------|
+| `parser/`               | Cursor + lookahead + recovery primitives                                             |
+| `declarations/`         | `fn`, `class`, `interface`, `enum`, `struct`, `import`, top-level decls              |
+| `declarations/structs/` | Struct / class field & method parsing                                                |
+| `statements/`           | `let`, `if`, `while`, `for`, `return`, `throw`, `try/catch`, `synchronized`          |
+| `expressions/`          | Pratt parser (binary, unary, call, index, member, lambda, ternary)                   |
+| `patterns.rs`           | Match patterns (literal, identifier, wildcard, destructuring)                        |
+| `types.rs`              | Type expressions (`own<T>`, `shared<T>`, `mut<T>`, generics, arrays, function types) |
+| `operator.rs`           | Operator precedence + associativity table                                            |
+| `error.rs`              | `ParseError` variants + builders                                                     |
+| `messages.rs`           | Centralized error message strings                                                    |
 
 ## Invariants
 
 - Every AST node carries a `Span` (from the spanning tokens)
-- Error recovery: on a syntax error, sync to next `;` / `}` / decl keyword and continue parsing — accumulate up to N errors before bailing
+- Error recovery: on a syntax error, sync to next `;` / `}` / decl keyword and continue parsing — accumulate up to N
+  errors before bailing
 - No semantic validation — type / name / ownership checks belong to `axle_sema`
 - No panics on malformed input
 
 ## Dependencies
 
-L1: `axle_ast` (which re-exports `axle_common::NodeId` + `axle_diagnostics::Span`). L2: `axle_lexer`. No direct external deps.
+L1: `axle_ast` (which re-exports `axle_common::NodeId` + `axle_diagnostics::Span`). L2: `axle_lexer`. No direct external
+deps.
 
 ## Tests
 

@@ -41,21 +41,21 @@ pub trait HirVisitMut { fn visit_*_mut(&mut self, node: &mut T); ... }
 
 ## Module map
 
-| File | Role |
-|---|---|
-| `program.rs` | `HirProgram` + `HirFunction` + `HirClass` |
-| `expr.rs` | `HirExprKind` (all expression variants codegen dispatches on) |
-| `stmt.rs` | `HirStmtKind` (statement variants) |
-| `ty.rs` | `HirType` — fully-resolved types (no surface syntax) |
-| `pattern.rs` | Resolved match patterns |
-| `ops.rs` | Binary / unary operator enums |
-| `ids.rs` | `NodeId`, `DefId`, `FunctionId`, etc. (newtypes) |
-| `indices.rs` | Indexing tables for fast lookup |
-| `naming.rs` | LLVM-name helpers (`qualify`, `ctor_of`, `dtor_of`, …) |
-| `builtins.rs` | Stdlib builtin shapes (String, List, Map, Future) |
-| `stdlib_metadata.rs` | `StdlibMetadata` — symbol → ABI mapping (for `AbiResolver`) |
-| `analysis.rs` | Side-tables for analyses (escape, effect, shape) |
-| `visitor.rs` | `HirVisit` / `HirVisitMut` traits |
+| File                 | Role                                                          |
+|----------------------|---------------------------------------------------------------|
+| `program.rs`         | `HirProgram` + `HirFunction` + `HirClass`                     |
+| `expr.rs`            | `HirExprKind` (all expression variants codegen dispatches on) |
+| `stmt.rs`            | `HirStmtKind` (statement variants)                            |
+| `ty.rs`              | `HirType` — fully-resolved types (no surface syntax)          |
+| `pattern.rs`         | Resolved match patterns                                       |
+| `ops.rs`             | Binary / unary operator enums                                 |
+| `ids.rs`             | `NodeId`, `DefId`, `FunctionId`, etc. (newtypes)              |
+| `indices.rs`         | Indexing tables for fast lookup                               |
+| `naming.rs`          | LLVM-name helpers (`qualify`, `ctor_of`, `dtor_of`, …)        |
+| `builtins.rs`        | Stdlib builtin shapes (String, List, Map, Future)             |
+| `stdlib_metadata.rs` | `StdlibMetadata` — symbol → ABI mapping (for `AbiResolver`)   |
+| `analysis.rs`        | Side-tables for analyses (escape, effect, shape)              |
+| `visitor.rs`         | `HirVisit` / `HirVisitMut` traits                             |
 
 ## Invariants
 
@@ -67,7 +67,8 @@ pub trait HirVisitMut { fn visit_*_mut(&mut self, node: &mut T); ... }
 
 ## Dependencies
 
-L1: `axle_common`, `axle_diagnostics`, `axle_ast`. External: `serde` + `bincode` (so `StdlibMetadata` round-trips through `stdlib_meta.bin` between build-time and user-compile-time).
+L1: `axle_common`, `axle_diagnostics`, `axle_ast`. External: `serde` + `bincode` (so `StdlibMetadata` round-trips
+through `stdlib_meta.bin` between build-time and user-compile-time).
 
 ## See also
 

@@ -71,3 +71,48 @@ pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
     let node = context.metadata_node(&[]);
     inst.set_metadata(node, kind).ok();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inkwell::values::BasicValue;
+    use inkwell::AddressSpace;
+
+    /// `!invariant.load` on a real load must keep the module valid;
+    /// a non-load value (here a GEP) is a no-op.
+    #[test]
+    fn invariant_load_stamped_only_on_load_and_verifies() {
+        let context = Context::create();
+        let module = context.create_module("invariant_md_test");
+        let builder = context.create_builder();
+
+        let i32_ty = context.i32_type();
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = i32_ty.fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("read_const", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let ptr = f.get_nth_param(0).expect("p0").into_pointer_value();
+        // A GEP is not a load — must be skipped silently.
+        let gep = unsafe {
+            builder
+                .build_gep(i32_ty, ptr, &[i32_ty.const_int(0, false)], "gep")
+                .expect("gep")
+        };
+        attach_to_load_value(&context, gep.as_basic_value_enum());
+
+        let loaded = builder.build_load(i32_ty, ptr, "v").expect("load");
+        attach_to_load_value(&context, loaded);
+        builder.build_return(Some(&loaded)).expect("ret");
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("!invariant.load"),
+            "load must carry !invariant.load; got:\n{ir}"
+        );
+        module
+            .verify()
+            .expect("module with !invariant.load must verify");
+    }
+}

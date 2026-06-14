@@ -14,16 +14,17 @@ axle bench   [SOURCE] [--compare cpp,rust,...] [--format text|json] [--warmup N]
 axle profile [SOURCE] [--frequency N] [--output FILE.svg] [--timeout SECS]
 ```
 
-`bench` / `profile` consume `axle_bench` as a library (no separate binary). Exit codes: `0` success, `1` user error (diagnostics rendered via `colored` + sema's span/source info).
+`bench` / `profile` consume `axle_bench` as a library (no separate binary). Exit codes: `0` success, `1` user error (
+diagnostics rendered via `colored` + sema's span/source info).
 
 ## Module map
 
-| File | Role |
-|---|---|
-| `main.rs` | clap entrypoint + subcommand dispatch (`Build` / `Run` / `Check` / `Bench` / `Profile`) |
-| `lib.rs` | Re-exports for integration tests |
-| `pipeline.rs` | End-to-end orchestration |
-| `errors.rs` | CLI-side error wrapping + ariadne rendering |
+| File          | Role                                                                                    |
+|---------------|-----------------------------------------------------------------------------------------|
+| `main.rs`     | clap entrypoint + subcommand dispatch (`Build` / `Run` / `Check` / `Bench` / `Profile`) |
+| `lib.rs`      | Re-exports for integration tests                                                        |
+| `pipeline.rs` | End-to-end orchestration                                                                |
+| `errors.rs`   | CLI-side error wrapping + ariadne rendering                                             |
 
 ### Library API (`pipeline.rs`)
 
@@ -61,7 +62,9 @@ Any phase failure prints all diagnostics with source context and exits `1`.
 
 ## Dependencies
 
-L1-L3: `axle_diagnostics`, `axle_lexer`, `axle_parser`, `axle_ast`, `axle_sema`, `axle_hir`, `axle_codegen`, `axle_stdlib` (embedded bitcode + metadata), `axle_runtime` (runtime bitcode), `axle_bench` (library backing `bench` / `profile` subcommands).
+L1-L3: `axle_diagnostics`, `axle_lexer`, `axle_parser`, `axle_ast`, `axle_sema`, `axle_hir`, `axle_codegen`,
+`axle_stdlib` (embedded bitcode + metadata), `axle_runtime` (runtime bitcode), `axle_bench` (library backing `bench` /
+`profile` subcommands).
 
 External: `clap`, `colored`, `bincode`.
 

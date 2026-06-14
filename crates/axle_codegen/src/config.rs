@@ -1,4 +1,4 @@
-//! Codegen configuration knobs — `OptLevel`, `MetadataFlags`.
+//! Codegen configuration knobs — `OptLevel`.
 //!
 //! Kept separate from `compiler.rs` so the main file stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
@@ -88,48 +88,6 @@ impl OptLevel {
     }
 }
 
-/// On/off table for emitting LLVM-level optimisation hints
-/// (metadata + attributes).
-///
-/// Every flag is `false`: the metadata attachers in `optimization/`
-/// fire unconditionally and do not consult this table, so it carries
-/// no live signal. It is retained only as a re-exported public type;
-/// nothing in the crate reads its fields.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct MetadataFlags {
-    pub tbaa: bool,
-    pub range: bool,
-    pub invariant_load: bool,
-    pub nonnull_load: bool,
-    pub align: bool,
-    pub lifetime: bool,
-    pub branch_weights: bool,
-    pub fast_math: bool,
-}
-
-#[allow(dead_code)]
-impl MetadataFlags {
-    /// Every flag off.
-    pub const fn all_off() -> Self {
-        Self {
-            tbaa: false,
-            range: false,
-            invariant_load: false,
-            nonnull_load: false,
-            align: false,
-            lifetime: false,
-            branch_weights: false,
-            fast_math: false,
-        }
-    }
-
-    /// Preset for a given `OptLevel`. Every level maps to `all_off`;
-    /// the `level` argument is unused because no attacher gates on it.
-    pub fn for_opt_level(_level: OptLevel) -> Self {
-        Self::all_off()
-    }
-}
-
 #[cfg(test)]
 mod opt_level_tests {
     use super::*;
@@ -175,20 +133,5 @@ mod opt_level_tests {
     fn pass_pipeline_spec_known_for_size_levels() {
         assert_eq!(OptLevel::Os.pass_pipeline_spec(), "default<Os>");
         assert_eq!(OptLevel::Oz.pass_pipeline_spec(), "default<Oz>");
-    }
-
-    #[test]
-    fn metadata_flags_all_off_default() {
-        let flags = MetadataFlags::all_off();
-        assert!(!flags.tbaa);
-        assert!(!flags.range);
-        assert!(!flags.invariant_load);
-        assert!(!flags.nonnull_load);
-        assert!(!flags.align);
-        assert!(!flags.lifetime);
-        assert!(!flags.branch_weights);
-        assert!(!flags.fast_math);
-        // for_opt_level maps every level to all_off.
-        assert_eq!(flags, MetadataFlags::for_opt_level(OptLevel::O3));
     }
 }

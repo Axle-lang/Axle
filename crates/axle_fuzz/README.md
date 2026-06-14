@@ -45,13 +45,13 @@ and reproducers land under `corpus/<target>/` and `artifacts/<target>/`
 
 ## Targets
 
-| target                      | gates on                                | exercises                          |
-|-----------------------------|-----------------------------------------|------------------------------------|
-| `fuzz_lexer`                | utf-8 bytes                             | `tokenize` + span-validity asserts |
-| `fuzz_parse`                | utf-8 bytes                             | lexer + parser                     |
-| `fuzz_sema`                 | utf-8 + lex ok + parse ok               | full sema pipeline                 |
-| `fuzz_codegen`              | utf-8 + lex + parse + sema all clean    | full codegen + `module.verify()`   |
-| `fuzz_hir_meta_roundtrip`   | raw bytes                               | `StdlibMetadata` bincode roundtrip |
+| target                    | gates on                             | exercises                          |
+|---------------------------|--------------------------------------|------------------------------------|
+| `fuzz_lexer`              | utf-8 bytes                          | `tokenize` + span-validity asserts |
+| `fuzz_parse`              | utf-8 bytes                          | lexer + parser                     |
+| `fuzz_sema`               | utf-8 + lex ok + parse ok            | full sema pipeline                 |
+| `fuzz_codegen`            | utf-8 + lex + parse + sema all clean | full codegen + `module.verify()`   |
+| `fuzz_hir_meta_roundtrip` | raw bytes                            | `StdlibMetadata` bincode roundtrip |
 
 `fuzz_codegen` is the harshest contract: a *sema-clean* HIR that
 emits LLVM IR but fails `module.verify()` is a backend bug. The
