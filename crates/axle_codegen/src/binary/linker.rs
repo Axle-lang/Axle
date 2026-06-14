@@ -162,12 +162,7 @@ fn locate_windows_linker() -> Result<&'static str, CodegenError> {
     if find_on_path(&[LINKER_WINDOWS_CMD]).is_some() {
         return Ok(LINKER_WINDOWS_CMD);
     }
-    Err(emit_err(
-        "Could not find lld-link.exe. Install a recent LLVM (any version with \
-         lld) or ensure lld-link is in PATH. On Linux→Windows cross-compile, \
-         use `clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link` or invoke \
-         `lld -flavor link` directly.",
-    ))
+    Err(emit_err(crate::error::msg::linker_not_found()))
 }
 
 /// Append `/DEFAULTLIB:` for each user library and `/LIBPATH:` for each
@@ -244,11 +239,7 @@ fn pick_cc_driver() -> Result<&'static str, CodegenError> {
             return Ok(*driver);
         }
     }
-    Err(emit_err(
-        "Could not find a C compiler driver (cc / gcc / clang). \
-         Install one (`sudo apt install gcc`) — Axle uses it to invoke \
-         lld with the right system libs and CRT objects.",
-    ))
+    Err(emit_err(crate::error::msg::cc_driver_not_found()))
 }
 
 /// Make sure an unversioned `ld.lld` is reachable to the C driver.
@@ -285,13 +276,7 @@ fn ensure_unversioned_lld_alias(scratch_dir: &Path) -> Result<Option<PathBuf>, C
 }
 
 fn locate_ld_lld() -> Result<PathBuf, CodegenError> {
-    find_on_path(LD_LLD_CANDIDATES).ok_or_else(|| {
-        emit_err(
-            "Could not find ld.lld on PATH (looked for ld.lld, ld.lld-25, \
-             ld.lld-24, … down to ld.lld-14). Install LLD: \
-             `sudo apt install lld` (any version ≥ 14 works).",
-        )
-    })
+    find_on_path(LD_LLD_CANDIDATES).ok_or_else(|| emit_err(crate::error::msg::ld_lld_not_found()))
 }
 
 /// Build the cc-driver invocation that links an Axle object file

@@ -298,6 +298,71 @@ fn malloc_array_writes_capacity_length_header() {
     );
 }
 
+/// Regression (heap corruption): a dynamic-count `malloc<T>(n)` must
+/// size the buffer with the checked-arithmetic intrinsics
+/// (`@llvm.umul.with.overflow.i64` / `@llvm.uadd.with.overflow.i64`) and
+/// trap on overflow. A bare `mul`/`add` would wrap a large runtime `n` to
+/// an undersized allocation while the header records the full count, so
+/// every later indexed write runs past the allocation. Codegen emits the
+/// guard whenever the count is not a folded constant.
+#[test]
+fn malloc_array_dynamic_count_emits_overflow_guard() {
+    use axle_hir::{HirParameter, ParamId};
+    let count = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let malloc_arr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            elem: HirType::I32,
+            count: Box::new(count),
+            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            // A runtime count: sema stamps `RequireNonZero`.
+            runtime_check: axle_hir::MallocRuntimeCheck::RequireNonZero,
+        }),
+    );
+    let f = HirFunction {
+        name: "mk".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "n".into(),
+            ty: HirType::I32,
+            ..Default::default()
+        }],
+        return_type: HirType::HeapOwned(Box::new(HirType::I32)),
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(malloc_arr)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("llvm.umul.with.overflow.i64") && ir.contains("llvm.uadd.with.overflow.i64"),
+        "dynamic malloc<T>(n) must size via the checked-overflow intrinsics — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("arr.size.ovf.panic"),
+        "the overflow must branch to the abort guard — IR was:\n{}",
+        ir,
+    );
+}
+
 /// Regression (deallocator mismatch): a `malloc<T>(N)` whose
 /// sema-stamped strategy is `HugeAlloc` must allocate through
 /// `__axle_runtime_huge_alloc`, NOT libc `@malloc`. Sema pairs a huge

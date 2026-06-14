@@ -171,15 +171,103 @@ fn array_total_bytes<'ctx, 'hir>(
             .size_of()
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
     };
-    let data_bytes = cg
+    emit_checked_total_bytes(cg, count, size_v, Some(ARRAY_HEADER_SIZE))
+}
+
+/// Dynamic-count byte size `count * sizeof(T) (+ header)`, computed with
+/// the checked-arithmetic intrinsics (`@llvm.umul.with.overflow.i64` /
+/// `@llvm.uadd.with.overflow.i64`) so a wrapping product aborts at the
+/// call site instead of under-allocating. `header` is the prefix byte
+/// count to add (`Some(ARRAY_HEADER_SIZE)` for the `[cap|len]`-prefixed
+/// `malloc<T>(n)` buffer, `None` for a raw header-less data buffer).
+///
+/// `count` is the positive element count (the `count > 0` guard runs
+/// ahead of this, so its unsigned interpretation is its true value) and
+/// `size_v` the element storage size. Without this guard a large runtime
+/// `count` wraps the i64 product to a small value, the buffer is sized
+/// for that wrapped total while the header records the full `count`, and
+/// every subsequent indexed write runs past the allocation — silent heap
+/// corruption. The const-count path folds with `checked_mul`/`checked_add`
+/// (above); this is its dynamic-count twin, shared by both heap-array
+/// allocation paths so the overflow policy lives in one place.
+pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    count: IntValue<'ctx>,
+    size_v: IntValue<'ctx>,
+    header: Option<u64>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
+
+    let i64_ty = cg.context.i64_type();
+    let ovf_ty = cg
+        .context
+        .struct_type(&[i64_ty.into(), cg.context.bool_type().into()], false);
+    let fn_ty = ovf_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
+
+    // product = count * sizeof(T), with the overflow bit.
+    let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty);
+    let mul_site = cg.mcg.builder.build_call(
+        umul,
+        &[count.into(), size_v.into()],
+        labels::LL_ARR_SIZE_MUL,
+    )?;
+    let mul_res = llvm_helpers::call_site_basic(mul_site)
+        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
+        .into_struct_value();
+    let product = cg
         .mcg
         .builder
-        .build_int_mul(count, size_v, labels::LL_ARR_DATA_BYTES)?;
-    let header = i64_ty.const_int(ARRAY_HEADER_SIZE, false);
-    Ok(cg
+        .build_extract_value(mul_res, 0, labels::LL_ARR_SIZE_MUL_VAL)?
+        .into_int_value();
+    let mul_ovf = cg
         .mcg
         .builder
-        .build_int_add(data_bytes, header, labels::LL_ARR_TOTAL_BYTES)?)
+        .build_extract_value(mul_res, 1, labels::LL_ARR_SIZE_MUL_OVF)?
+        .into_int_value();
+
+    // total = product + header, with the overflow bit (header-less
+    // buffers skip the add and trap on the multiply alone).
+    let (total, bad) = match header {
+        None => (product, mul_ovf),
+        Some(hdr) => {
+            let header_v = i64_ty.const_int(hdr, false);
+            let uadd = cg.declare_runtime_fn(labels::LL_UADD_OVF_I64, fn_ty);
+            let add_site = cg.mcg.builder.build_call(
+                uadd,
+                &[product.into(), header_v.into()],
+                labels::LL_ARR_SIZE_ADD,
+            )?;
+            let add_res = llvm_helpers::call_site_basic(add_site)
+                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
+                .into_struct_value();
+            let total = cg
+                .mcg
+                .builder
+                .build_extract_value(add_res, 0, labels::LL_ARR_SIZE_ADD_VAL)?
+                .into_int_value();
+            let add_ovf = cg
+                .mcg
+                .builder
+                .build_extract_value(add_res, 1, labels::LL_ARR_SIZE_ADD_OVF)?
+                .into_int_value();
+            // Abort if either step overflowed: an under-sized buffer is a
+            // heap-corruption primitive, so it must trap, not wrap.
+            let bad = cg
+                .mcg
+                .builder
+                .build_or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
+            (total, bad)
+        }
+    };
+    emit_runtime_guard(
+        cg,
+        bad,
+        labels::LL_ARR_SIZE_OVF_PANIC,
+        labels::LL_ARR_SIZE_OVF_OK,
+        labels::LL_ARR_SIZE_OVF_ABORT,
+        "array allocation: size overflow",
+    )?;
+    Ok(total)
 }
 
 /// Lay the `[ capacity | length ]` header out ahead of the user data

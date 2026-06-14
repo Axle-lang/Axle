@@ -26,42 +26,84 @@ pub(super) fn lower_cttz_i32<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_unary_intrinsic(cg, args, "llvm.cttz.i32", cg.context.i32_type(), true)
+    let int_ty = cg.context.i32_type();
+    lower_unary_intrinsic(
+        cg,
+        args,
+        &labels::ll_cttz_intrinsic(int_ty.get_bit_width()),
+        int_ty,
+        true,
+    )
 }
 
 pub(super) fn lower_cttz_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_unary_intrinsic(cg, args, "llvm.cttz.i64", cg.context.i64_type(), true)
+    let int_ty = cg.context.i64_type();
+    lower_unary_intrinsic(
+        cg,
+        args,
+        &labels::ll_cttz_intrinsic(int_ty.get_bit_width()),
+        int_ty,
+        true,
+    )
 }
 
 pub(super) fn lower_ctlz_i32<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_unary_intrinsic(cg, args, "llvm.ctlz.i32", cg.context.i32_type(), true)
+    let int_ty = cg.context.i32_type();
+    lower_unary_intrinsic(
+        cg,
+        args,
+        &labels::ll_ctlz_intrinsic(int_ty.get_bit_width()),
+        int_ty,
+        true,
+    )
 }
 
 pub(super) fn lower_ctlz_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_unary_intrinsic(cg, args, "llvm.ctlz.i64", cg.context.i64_type(), true)
+    let int_ty = cg.context.i64_type();
+    lower_unary_intrinsic(
+        cg,
+        args,
+        &labels::ll_ctlz_intrinsic(int_ty.get_bit_width()),
+        int_ty,
+        true,
+    )
 }
 
 pub(super) fn lower_popcnt_i32<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_unary_intrinsic(cg, args, "llvm.ctpop.i32", cg.context.i32_type(), false)
+    let int_ty = cg.context.i32_type();
+    lower_unary_intrinsic(
+        cg,
+        args,
+        &labels::ll_ctpop_intrinsic(int_ty.get_bit_width()),
+        int_ty,
+        false,
+    )
 }
 
 pub(super) fn lower_popcnt_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_unary_intrinsic(cg, args, "llvm.ctpop.i64", cg.context.i64_type(), false)
+    let int_ty = cg.context.i64_type();
+    lower_unary_intrinsic(
+        cg,
+        args,
+        &labels::ll_ctpop_intrinsic(int_ty.get_bit_width()),
+        int_ty,
+        false,
+    )
 }
 
 /// Shared body: one arg, optional trailing `is_zero_poison` bool
@@ -81,16 +123,23 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
         )));
     }
     let raw = cg.lower_expr(&args[0])?.into_int_value();
-    // Widen / narrow to the intrinsic's exact bit width — sema accepts
-    // sub-i32 ints (`i8` / `i16`) at the call site, but the LLVM
-    // intrinsic is monomorphic on width.
-    let arg = if raw.get_type().get_bit_width() != int_ty.get_bit_width() {
-        cg.mcg
-            .builder
-            .build_int_z_extend_or_bit_cast(raw, int_ty, labels::LL_NOOP)?
-    } else {
-        raw
-    };
+    // The LLVM intrinsic is monomorphic on width. Sema's
+    // implicit-widening cast already brings the operand to the exact
+    // width (`cttz_i32` types its arg `i32`, `cttz_i64` types it
+    // `i64`), so the operand width must equal the intrinsic width
+    // here. A widen at this point would be wrong for `ctlz` — zext
+    // pads the high bits with zeros, inflating the leading-zero count —
+    // so a mismatch is surfaced as a sema↔codegen drift, never patched.
+    let operand_bits = raw.get_type().get_bit_width();
+    let intrinsic_bits = int_ty.get_bit_width();
+    if operand_bits != intrinsic_bits {
+        return Err(internal_err(msg::bit_intrinsic_width_mismatch(
+            intrinsic,
+            operand_bits,
+            intrinsic_bits,
+        )));
+    }
+    let arg = raw;
     let fn_ty = if needs_is_zero_poison {
         int_ty.fn_type(
             &[

@@ -140,21 +140,19 @@ fn lower_abs<'ctx, 'hir>(
     let lowered = cg.lower_expr(&args[0])?;
     let int_v = lowered.into_int_value();
     let int_ty = int_v.get_type();
-    let intrinsic_name = match int_ty.get_bit_width() {
-        8 => "llvm.abs.i8",
-        16 => "llvm.abs.i16",
-        32 => "llvm.abs.i32",
-        64 => "llvm.abs.i64",
-        _ => return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY)),
-    };
+    let bits = int_ty.get_bit_width();
+    if !matches!(bits, 8 | 16 | 32 | 64) {
+        return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY));
+    }
+    let intrinsic_name = crate::labels::ll_abs_intrinsic(bits);
     let bool_ty = cg.context.bool_type();
     let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
-    let func = cg.declare_runtime_fn(intrinsic_name, fn_ty);
+    let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty);
     let is_int_min_poison = bool_ty.const_zero();
     let site = cg.mcg.builder.build_call(
         func,
         &[int_v.into(), is_int_min_poison.into()],
-        crate::labels::LL_SREM,
+        crate::labels::LL_ABS,
     )?;
     let v = ctx::llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))?;
