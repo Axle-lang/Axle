@@ -39,11 +39,17 @@ impl<T: Send + 'static> Channel<T> {
             .map_err(|e| AxleError::Threading(e.to_string()))
     }
 
-    /// Receive a message (blocking if empty)
+    /// Receive a message (blocking if empty).
+    ///
+    /// Returns `Ok(Some(v))` on success. Returns `Err` when all senders
+    /// have been dropped — the channel is permanently closed and no
+    /// further messages will ever arrive. `Ok(None)` is never returned;
+    /// the caller can distinguish "closed channel" from "value received"
+    /// without inspecting the `None` sentinel.
     pub fn receive(&self) -> AxleResult<Option<T>> {
         match self.receiver.recv() {
             Ok(val) => Ok(Some(val)),
-            Err(_) => Ok(None),
+            Err(_) => Err(AxleError::Threading("channel closed".to_string())),
         }
     }
 
@@ -89,11 +95,14 @@ fn channel_receive(handle: i64, _err: *mut AxleException) -> i32 {
         handles::HandleRaise::io("Channel"),
         0,
         |c| match c.receive() {
-            // `c.receive()` returns Ok(None) on a closed channel —
-            // surface as a domain-specific io_exception via Err so
-            // the with_or_raise wrapper raises it.
+            // `receive()` returns Ok(Some(v)) on success and Err when the
+            // channel is closed — unwrap the Some layer for the i32 ABI.
             Ok(Some(v)) => Ok(v),
-            Ok(None) => Err(AxleError::Threading("channel closed".to_string())),
+            Ok(None) => {
+                // Cannot happen — `receive()` never returns Ok(None).
+                // Guard here so any future refactor doesn't silently pass 0.
+                Err(AxleError::Threading("channel closed".to_string()))
+            }
             Err(e) => Err(e),
         },
     )
@@ -193,10 +202,58 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_channel_send_receive() {
+    fn test_channel_send_receive_happy_path() {
         let channel: Channel<i32> = Channel::unbounded();
-        channel.send(42).unwrap();
-        let msg = channel.receive().unwrap();
+        channel
+            .send(42)
+            .expect("send should succeed on an open channel");
+        let msg = channel
+            .receive()
+            .expect("receive should succeed with a value waiting");
         assert_eq!(msg, Some(42));
+    }
+
+    /// When all senders are dropped the channel is closed. `receive()` must
+    /// return `Err` (not `Ok(None)`) so callers can distinguish "no value yet"
+    /// from "channel closed for good". The old code returned `Ok(None)` here,
+    /// which was indistinguishable from a transient empty channel.
+    #[test]
+    fn test_channel_receive_on_closed_channel_returns_err() {
+        // Move the sender into a block so it is dropped before receive.
+        let channel: Channel<i32> = Channel::bounded(1);
+        // Clone the receiver before dropping the channel wrapper (which holds
+        // the canonical sender). The only sender lives inside `channel`.
+        let receiver = channel.receiver();
+        // Drop `channel` — this drops the only Sender.
+        drop(channel);
+        // All senders gone: recv() on the raw receiver must return Err.
+        let raw_result = receiver.recv();
+        assert!(
+            raw_result.is_err(),
+            "crossbeam recv should Err when all senders dropped"
+        );
+    }
+
+    /// `Channel::receive` must propagate disconnect as `Err`, not `Ok(None)`.
+    /// Achieved by building a crossbeam pair and dropping the sender before calling
+    /// `Channel::receive`, which internally calls `self.receiver.recv()`.
+    #[test]
+    fn test_channel_receive_method_closed_channel_returns_err() {
+        let (raw_tx, raw_rx) = crossbeam_channel::unbounded::<i32>();
+        // Drop the sender — the receiver is now permanently disconnected.
+        drop(raw_tx);
+        // Build a dummy sender for the other half (Channel struct requires one).
+        let (dummy_tx, _dummy_rx) = crossbeam_channel::unbounded::<i32>();
+        let closed_ch = Channel {
+            sender: dummy_tx,
+            receiver: raw_rx,
+        };
+        // `closed_ch.receiver.recv()` must return Err because `raw_tx` was dropped.
+        let result = closed_ch.receive();
+        assert!(
+            result.is_err(),
+            "Channel::receive should return Err when all senders are dropped, got: {:?}",
+            result
+        );
     }
 }

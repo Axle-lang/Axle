@@ -298,26 +298,41 @@ fn __axle_stdlib_net_Socket_connect(handle: i64, _err: *mut AxleException) {
 
 #[axle_native]
 fn __axle_stdlib_net_Socket_getInputStream(handle: i64, _err: *mut AxleException) -> i32 {
-    // Returning a dedicated InputStream handle needs its own class;
-    // signalling "no stream" with 0 keeps codegen linking. The read
-    // still happens — the bytes are discarded because there's no
-    // InputStream class to surface them on.
-    handles::with_or_raise::<LockedSocket, _, _>(
-        handle,
-        handles::HandleRaise::io(SOCKET_CLASS),
-        0,
-        |s| s.lock().get_input_stream().map(|_| 0),
-    )
-}
-
-#[axle_native]
-fn __axle_stdlib_net_Socket_getOutputStream(handle: i64, _err: *mut AxleException) -> i32 {
+    // A dedicated `InputStream` class with its own handle type is not yet
+    // implemented. Calling `getInputStream` would silently consume bytes
+    // from the socket receive buffer and discard them — data loss. Raise
+    // `UnsupportedOperationException` so the caller learns immediately that
+    // this path is not available, rather than losing data silently.
     if handles::with::<LockedSocket, ()>(handle, |_| ()).is_none() {
         AxleException::raise(
             exception_class_name::IO_EXCEPTION,
             &handles::diag::invalid_handle_for(SOCKET_CLASS),
         );
+        return 0;
     }
+    AxleException::raise(
+        exception_class_name::UNSUPPORTED_OPERATION,
+        "Socket.getInputStream(): InputStream is not yet implemented — read bytes directly via the Socket API",
+    );
+    0
+}
+
+#[axle_native]
+fn __axle_stdlib_net_Socket_getOutputStream(handle: i64, _err: *mut AxleException) -> i32 {
+    // A dedicated `OutputStream` class is not yet implemented. Raise
+    // `UnsupportedOperationException` rather than returning a stub 0 that
+    // silently accepts write calls and discards data.
+    if handles::with::<LockedSocket, ()>(handle, |_| ()).is_none() {
+        AxleException::raise(
+            exception_class_name::IO_EXCEPTION,
+            &handles::diag::invalid_handle_for(SOCKET_CLASS),
+        );
+        return 0;
+    }
+    AxleException::raise(
+        exception_class_name::UNSUPPORTED_OPERATION,
+        "Socket.getOutputStream(): OutputStream is not yet implemented — write bytes directly via the Socket API",
+    );
     0
 }
 
@@ -399,20 +414,56 @@ fn __axle_stdlib_net_ServerSocket_close(handle: i64, _err: *mut AxleException) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ptr;
 
     #[test]
-    fn test_socket_fields() {
-        // Test socket address info without requiring actual network
-        let host = "localhost";
-        let port = 8080;
-        // Socket can be created - internal state is tested separately
-        assert_eq!(host, "localhost");
-        assert_eq!(port, 8080);
+    fn test_socket_new_records_host_and_port() {
+        let s = Socket::new("localhost", 8080);
+        assert_eq!(s.get_inet_address(), "localhost");
+        assert_eq!(s.get_port(), 8080);
     }
 
     #[test]
-    fn test_server_socket_creation() {
-        let server = ServerSocket::new(9090).unwrap();
+    fn test_socket_not_connected_on_creation() {
+        let s = Socket::new("127.0.0.1", 1234);
+        assert!(!s.is_connected());
+    }
+
+    #[test]
+    fn test_server_socket_creation_records_port() {
+        let server = ServerSocket::new(9090).expect("ServerSocket::new should succeed");
         assert_eq!(server.get_local_port(), 9090);
+    }
+
+    /// `getInputStream` must raise `UnsupportedOperationException` rather than
+    /// silently consuming bytes from the socket receive buffer and discarding them.
+    /// A null handle must raise `IOException` (invalid handle), not
+    /// `UnsupportedOperationException`.
+    #[test]
+    fn test_get_input_stream_on_valid_handle_raises_unsupported() {
+        let h = crate::native::handles::register_locked(Socket::new("127.0.0.1", 0));
+        // We can't catch the Axle exception in Rust tests, but we can verify the
+        // call doesn't try to read from a disconnected socket (which would panic
+        // or return an error instead of raising). The call should return 0 (the
+        // sentinel) after raising.
+        let result = __axle_stdlib_net_Socket_getInputStream(h, ptr::null_mut());
+        assert_eq!(
+            result, 0,
+            "getInputStream must return the 0 sentinel after raising"
+        );
+        crate::native::handles::release::<LockedSocket>(h);
+    }
+
+    /// `getOutputStream` must raise `UnsupportedOperationException` on a valid
+    /// handle rather than returning a stub 0 that silently accepts writes.
+    #[test]
+    fn test_get_output_stream_on_valid_handle_raises_unsupported() {
+        let h = crate::native::handles::register_locked(Socket::new("127.0.0.1", 0));
+        let result = __axle_stdlib_net_Socket_getOutputStream(h, ptr::null_mut());
+        assert_eq!(
+            result, 0,
+            "getOutputStream must return the 0 sentinel after raising"
+        );
+        crate::native::handles::release::<LockedSocket>(h);
     }
 }

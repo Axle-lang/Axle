@@ -309,7 +309,7 @@ fn __axle_stdlib_process_ProcessBuilder_inheritIO(handle: i64) -> i64 {
 }
 
 #[axle_native]
-fn __axle_stdlib_process_ProcessBuilder_start(handle: i64) -> i64 {
+fn __axle_stdlib_process_ProcessBuilder_start(handle: i64, _err: *mut AxleException) -> i64 {
     let state = handles::with::<ProcessBuilderHandle, Option<ProcessBuilderState>>(handle, |pb| {
         pb.0.lock().ok().map(|s| ProcessBuilderState {
             command: s.command.clone(),
@@ -320,6 +320,10 @@ fn __axle_stdlib_process_ProcessBuilder_start(handle: i64) -> i64 {
         })
     });
     let Some(Some(state)) = state else {
+        AxleException::raise(
+            exception_class_name::IO_EXCEPTION,
+            "ProcessBuilder.start(): invalid ProcessBuilder handle",
+        );
         return 0;
     };
     let mut cmd = Command::new(&state.command);
@@ -344,7 +348,16 @@ fn __axle_stdlib_process_ProcessBuilder_start(handle: i64) -> i64 {
             Mutex::new(Some(child)),
             Mutex::new(ProcessOutput::default()),
         )),
-        Err(_) => 0,
+        Err(e) => {
+            AxleException::raise(
+                exception_class_name::IO_EXCEPTION,
+                &format!(
+                    "ProcessBuilder.start(): failed to spawn '{}': {}",
+                    state.command, e
+                ),
+            );
+            0
+        }
     }
 }
 
@@ -475,16 +488,17 @@ fn __axle_stdlib_process_Process_close(handle: i64, _err: *mut AxleException) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ptr;
 
     #[test]
-    fn argc_at_least_one() {
+    fn test_argc_at_least_one() {
         // The test harness always has argv[0] (the test binary).
         let n = __axle_stdlib_process_argc();
         assert!(n >= 1, "argc was {}", n);
     }
 
     #[test]
-    fn env_or_default_returns_fallback_when_absent() {
+    fn test_env_or_default_returns_fallback_when_absent() {
         let k = AxleString::from_rust("__AXLE_NO_SUCH_VAR_99".to_string());
         let f = AxleString::from_rust("fallback".to_string());
         let v = super::__axle_stdlib_process_envOrDefault(k, f);
@@ -492,25 +506,25 @@ mod tests {
     }
 
     #[test]
-    fn cached_args_is_stable_across_calls() {
+    fn test_cached_args_is_stable_across_calls() {
         let a: Vec<String> = cached_args().to_vec();
         let b: Vec<String> = cached_args().to_vec();
         assert_eq!(a, b);
     }
 
     #[test]
-    fn cwd_is_non_empty() {
+    fn test_cwd_is_non_empty() {
         let s = __axle_stdlib_process_cwd();
         assert!(!s.as_str().is_empty(), "cwd returned an empty string");
     }
 
     #[test]
-    fn pid_is_positive() {
+    fn test_pid_is_positive() {
         assert!(__axle_stdlib_process_pid() > 0);
     }
 
     #[test]
-    fn env_round_trip() {
+    fn test_env_round_trip() {
         let key = AxleString::from_rust("__AXLE_TEST_VAR_42".to_string());
         let value = AxleString::from_rust("hello".to_string());
         // Initially absent.
@@ -526,5 +540,61 @@ mod tests {
         __axle_stdlib_process_unsetEnv(key_view);
         let key_view = AxleString::from_rust("__AXLE_TEST_VAR_42".to_string());
         assert!(!__axle_stdlib_process_hasEnv(key_view));
+    }
+
+    /// `ProcessBuilder.start()` must return `0` (and raise `IOException`)
+    /// when the binary does not exist. The old code returned `0` silently
+    /// (no exception), so the caller saw a "success" handle that pointed
+    /// nowhere.
+    ///
+    /// In the test context `AxleException::raise` writes to a thread-local;
+    /// we cannot catch the Axle-level exception from Rust, but we CAN verify
+    /// that the return value is `0` (not a valid handle) when spawn fails.
+    #[test]
+    fn test_process_builder_start_missing_binary_returns_zero_sentinel() {
+        let cmd = AxleString::from_rust("__no_such_binary_xyz_axle_test__".to_string());
+        let pb_handle = __axle_stdlib_process_ProcessBuilder_new(cmd);
+        assert!(pb_handle != 0, "ProcessBuilder handle must be non-zero");
+
+        let proc_handle = __axle_stdlib_process_ProcessBuilder_start(pb_handle, ptr::null_mut());
+        // Spawn must fail (binary does not exist). The FFI shim must return
+        // the 0 sentinel (and raise IOException via AxleException::raise).
+        assert_eq!(
+            proc_handle, 0,
+            "start() on a missing binary must return 0, not a live handle"
+        );
+        handles::release::<ProcessBuilderHandle>(pb_handle);
+    }
+
+    /// Happy path: a real binary (`true` on Unix, `cmd /c exit 0` on Windows)
+    /// spawns successfully and returns a non-zero handle.
+    #[test]
+    fn test_process_builder_start_real_binary_returns_valid_handle() {
+        #[cfg(unix)]
+        let cmd_str = "true";
+        #[cfg(windows)]
+        let cmd_str = "cmd";
+
+        let cmd = AxleString::from_rust(cmd_str.to_string());
+        let pb_handle = __axle_stdlib_process_ProcessBuilder_new(cmd);
+        assert!(pb_handle != 0);
+
+        #[cfg(windows)]
+        {
+            let arg = AxleString::from_rust("/c".to_string());
+            __axle_stdlib_process_ProcessBuilder_addArg(pb_handle, arg);
+            let arg2 = AxleString::from_rust("exit 0".to_string());
+            __axle_stdlib_process_ProcessBuilder_addArg(pb_handle, arg2);
+        }
+
+        let proc_handle = __axle_stdlib_process_ProcessBuilder_start(pb_handle, ptr::null_mut());
+        assert!(
+            proc_handle != 0,
+            "start() on a real binary must return a valid handle"
+        );
+        // Reap so no zombie is left.
+        __axle_stdlib_process_Process_waitFor(proc_handle);
+        handles::release::<ProcessBuilderHandle>(pb_handle);
+        handles::release::<ProcessHandle>(proc_handle);
     }
 }

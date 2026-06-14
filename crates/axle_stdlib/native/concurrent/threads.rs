@@ -252,8 +252,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_thread_creation() {
+    fn test_thread_creation_records_name() {
         let thread = Thread::new("test-thread");
         assert_eq!(thread.get_name(), "test-thread");
+    }
+
+    #[test]
+    fn test_thread_is_not_alive_before_start() {
+        let thread = Thread::new("idle");
+        assert!(
+            !thread.is_alive(),
+            "a new Thread must not report is_alive() before start()"
+        );
+    }
+
+    /// `Thread_isAlive` reads through `with_locked::<Thread, bool>`, which
+    /// internally calls `with_mut::<Thread>` → casts the handle to
+    /// `*const Mutex<Thread>` (the stored type from `register_locked`).
+    /// This test verifies that the FFI accessor returns `false` for an
+    /// un-started thread — confirming the type is interpreted correctly.
+    #[test]
+    fn test_ffi_thread_is_alive_returns_false_for_idle_thread() {
+        let h = crate::native::handles::register_locked(Thread::new("ffi-idle"));
+        let alive = __axle_stdlib_concurrent_Thread_isAlive(h);
+        assert!(
+            !alive,
+            "isAlive must be false for a thread that was never started"
+        );
+        crate::native::handles::release::<Mutex<Thread>>(h);
+    }
+
+    /// `Thread_getName` reads through `with_string::<Mutex<Thread>>`. Both
+    /// accessors interpret the handle as `*const Mutex<Thread>` — same
+    /// layout, equivalent access. This test confirms the name survives
+    /// the round-trip through the FFI accessor.
+    #[test]
+    fn test_ffi_thread_get_name_returns_recorded_name() {
+        let h = crate::native::handles::register_locked(Thread::new("my-thread"));
+        let name = __axle_stdlib_concurrent_Thread_getName(h);
+        assert_eq!(name.as_str(), "my-thread");
+        crate::native::handles::release::<Mutex<Thread>>(h);
     }
 }

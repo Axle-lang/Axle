@@ -185,10 +185,12 @@ class HttpRequest {
     }
 
     /**
-     * Sets the HTTP verb (`"GET"` / `"POST"` / `"PATCH"` / …). Returns `this`.
-     * @param method  HTTP verb string, free-form (`"GET"` / `"POST"` / …)
+     * Sets the HTTP verb. Returns `this` for chaining. Accepted verbs:
+     * `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`.
+     * @param method  HTTP verb (case-insensitive); unrecognised verbs raise.
+     * @throws IllegalArgumentException when `method` is not a known HTTP verb.
      */
-    native fn setMethod(method : string) : HttpRequest;
+    native fn setMethod(method : string) : HttpRequest throws IllegalArgumentException;
     /**
      * Sets the request body. Returns `this` for chaining.
      * @param body  raw request payload sent verbatim

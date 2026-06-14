@@ -173,8 +173,11 @@ class ProcessBuilder {
      */
     native fn inheritIO() : ProcessBuilder;
 
-    /** Spawn the configured command and return a handle to the child. */
-    native fn start() : Process;
+    /**
+     * Spawn the configured command and return a handle to the child.
+     * @throws IOException when the binary is not found or cannot be executed.
+     */
+    native fn start() : Process throws IOException;
 }
 
 /**
