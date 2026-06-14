@@ -60,9 +60,12 @@ pub(crate) fn method_call(
                 ctx.note_builtin_usage(id);
                 let hir_args: Vec<HirExpr> =
                     args.iter().map(|a| convert_expression(ctx, a)).collect();
+                // Type the call by the builtin's real return shape — a flat
+                // `Unit` corrupts typechecks on value-returning builtins.
+                let ret_ty = axle_hir::builtins::return_type_for(id).unwrap_or(HirType::Unit);
                 return ctx.make_expr(
                     span,
-                    HirType::Unit,
+                    ret_ty,
                     HirExprKind::Call(HirCallExpr {
                         target: HirCallTarget::Builtin(id),
                         args: hir_args,
@@ -427,19 +430,21 @@ fn method_matches_args(
         return false;
     }
     for (param_ty, arg) in user_params.iter().zip(user_args.iter()) {
-        if !types_compatible(param_ty, &arg.ty) {
+        if !types_compatible(ctx, param_ty, &arg.ty) {
             return false;
         }
     }
     true
 }
 
-fn types_compatible(param: &HirType, arg: &HirType) -> bool {
-    if param == arg {
-        return true;
+/// Is `arg` acceptable where the overload's parameter declares
+/// `param`? Exact match plus subclass widening (a `Derived` arg
+/// satisfies a `Base` param). Two *unrelated* classes never match —
+/// that would pick the wrong overload and miscompile the call.
+fn types_compatible(ctx: &LowerCtx, param: &HirType, arg: &HirType) -> bool {
+    match (param.peel_class_id(), arg.peel_class_id()) {
+        (Some(param_cls), Some(arg_cls)) => ctx.is_subclass_or_same(arg_cls, param_cls),
+        // Non-class shapes (primitives, arrays, …) match on identity.
+        _ => param == arg,
     }
-    // Allow `User(_)` receivers to be slack — different stdlib
-    // handle classes resolve via assignability rather than exact
-    // equality elsewhere in sema.
-    matches!((param, arg), (HirType::User(_), HirType::User(_)))
 }

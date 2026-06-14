@@ -75,9 +75,9 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                     }
                 }
             }
-            // Push the set of exception class names the try covers,
-            // walk the try body + each catch body with that set
-            // visible to `visit_expr`, then pop.
+            // Push the set of exception class names the try covers and
+            // walk ONLY the try body with that set visible to
+            // `visit_expr`, then pop.
             let caught: HashSet<String> = tc
                 .catches
                 .iter()
@@ -86,15 +86,18 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 .collect();
             self.catch_stack.push(caught);
             walk_hir_block(self, &tc.try_block);
+            self.catch_stack.pop();
+            // A catch body is NOT protected by its own try's catch
+            // clauses: an `IOException` re-thrown (or a `throws
+            // IOException` callee invoked) inside `catch e : IOException`
+            // is not re-caught by that same handler — it propagates to
+            // an OUTER catch or the enclosing function's `throws`
+            // clause. The finally block runs outside the protected
+            // region for the same reason. Walk both only after popping
+            // this try's frame.
             for c in &tc.catches {
                 walk_hir_block(self, &c.body);
             }
-            self.catch_stack.pop();
-            // The finally block is NOT covered by this try's own catches —
-            // it runs outside the protected region, so a checked `throw`
-            // (or call to a `throws` callee) inside `finally` must be
-            // handled by an OUTER catch or the enclosing function's
-            // `throws` clause. Walk it only after popping this frame.
             if let Some(finally_block) = &tc.finally_block {
                 walk_hir_block(self, finally_block);
             }
