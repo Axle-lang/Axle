@@ -298,6 +298,106 @@ fn malloc_array_writes_capacity_length_header() {
     );
 }
 
+/// Regression (deallocator mismatch): a `malloc<T>(N)` whose
+/// sema-stamped strategy is `HugeAlloc` must allocate through
+/// `__axle_runtime_huge_alloc`, NOT libc `@malloc`. Sema pairs a huge
+/// allocation with `__axle_runtime_huge_free` (`munmap` on Linux) at
+/// scope exit; allocating it with libc malloc would munmap a malloc'd
+/// pointer — silent heap corruption. Codegen reads the stamped tier.
+#[test]
+fn malloc_array_huge_strategy_uses_huge_allocator() {
+    // `i64[300_000]` = 2.4 MiB > HUGE_PAGE_MIN_BYTES (2 MiB), so sema's
+    // `decide_malloc_array` stamps `HugeAlloc`. The test sets it
+    // explicitly (it bypasses the sema pass) to isolate codegen.
+    let malloc_arr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I64)),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            elem: HirType::I64,
+            count: Box::new(int(300_000)),
+            strategy: axle_hir::HirAllocStrategy::HugeAlloc,
+            runtime_check: axle_hir::MallocRuntimeCheck::None,
+        }),
+    );
+    let f = HirFunction {
+        name: "mk".into(),
+        return_type: HirType::HeapOwned(Box::new(HirType::I64)),
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(malloc_arr)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains(axle_common::abi::symbol::HUGE_ALLOC),
+        "HugeAlloc malloc<T>(N) must call __axle_runtime_huge_alloc — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("@malloc("),
+        "HugeAlloc malloc<T>(N) must NOT route through libc @malloc — IR was:\n{}",
+        ir,
+    );
+}
+
+/// A small `malloc<T>(N)` stamped `LibcMalloc` keeps the libc path —
+/// the huge route is reserved for the stamped huge tier so it can't
+/// munmap a small libc allocation.
+#[test]
+fn malloc_array_libc_strategy_uses_libc_malloc() {
+    let malloc_arr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            elem: HirType::I32,
+            count: Box::new(int(8)),
+            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            runtime_check: axle_hir::MallocRuntimeCheck::None,
+        }),
+    );
+    let f = HirFunction {
+        name: "mk".into(),
+        return_type: HirType::HeapOwned(Box::new(HirType::I32)),
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(malloc_arr)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("@malloc"),
+        "LibcMalloc malloc<T>(N) must call libc @malloc — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains(axle_common::abi::symbol::HUGE_ALLOC),
+        "LibcMalloc malloc<T>(N) must NOT route through the huge allocator — IR was:\n{}",
+        ir,
+    );
+}
+
 /// Regression: indexing an `Array<T, N>` must emit a two-index
 /// GEP `[0, i]` on the array type as the source, not `[0, i]`
 /// on a scalar — a try-shape-else-try-other-shape path would
