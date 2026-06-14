@@ -27,6 +27,7 @@ mod field_layouts;
 mod lower_decls;
 mod preregister_ids;
 mod preregister_signatures;
+mod xcrate;
 
 pub(super) use field_layouts::preregister_field_layouts;
 

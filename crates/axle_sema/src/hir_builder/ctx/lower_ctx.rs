@@ -5,10 +5,11 @@
 //! per-function [`ScopeEnv`].
 
 use super::function_ctx::FunctionCtx;
+use crate::hir_builder::exports::{CrateItem, ExportTable};
 use crate::hir_builder::tables::NamingCache;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, TypeId};
+use axle_hir::{CrateId, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, TypeId};
 
 /// Context threaded through every AST→HIR conversion function.
 ///
@@ -102,6 +103,24 @@ pub(crate) struct LowerCtx {
     /// such as `class Bad<T> { x: Bad<Box<T>>; }` surfaces as a
     /// diagnostic instead of blowing the stack.
     pub instantiate_depth: u32,
+
+    /// The crate whose declarations are currently being lowered. Stamped
+    /// onto every `HirFunction` built in this pass so the symbol-mangling
+    /// step can give two crates' identically-named items distinct LLVM
+    /// symbols. [`CrateId::ROOT`] on the single-crate path.
+    pub current_crate: CrateId,
+
+    /// The current crate's dependency aliases — the `use <alias>::…`
+    /// names mapped to the dependency's [`CrateId`]. Consulted when a
+    /// path's root segment is neither a local name nor a stdlib module
+    /// alias. Empty on the single-crate path.
+    pub dep_aliases: std::collections::HashMap<String, CrateId>,
+
+    /// Per-crate export index of the whole workspace — what each
+    /// dependency makes visible (its `pub` items). Filled crate-by-crate
+    /// before lowering; read by cross-crate resolution. Empty on the
+    /// single-crate path.
+    pub exports: ExportTable,
 }
 
 impl LowerCtx {
@@ -120,7 +139,29 @@ impl LowerCtx {
             type_param_scope: Vec::new(),
             generic_instances: std::collections::HashMap::new(),
             instantiate_depth: 0,
+            current_crate: CrateId::ROOT,
+            dep_aliases: std::collections::HashMap::new(),
+            exports: ExportTable::default(),
         }
+    }
+
+    /// Begin lowering a workspace crate: stamp its [`CrateId`] (carried
+    /// onto every function built until the next call) and install its
+    /// dependency-alias map for cross-crate `use` / path resolution. The
+    /// single-crate path never calls this, so it stays
+    /// [`CrateId::ROOT`] with no dep aliases.
+    pub(crate) fn enter_crate(&mut self, id: CrateId, deps: &[(String, CrateId)]) {
+        self.current_crate = id;
+        self.dep_aliases = deps.iter().cloned().collect();
+    }
+
+    /// Resolve a bare `item` name exported by the dependency aliased
+    /// `alias` in the current crate. Returns `None` when `alias` is not a
+    /// declared dependency of this crate; otherwise the export-table
+    /// outcome (function / type / private / missing).
+    pub(crate) fn resolve_crate_item(&self, alias: &str, item: &str) -> Option<CrateItem> {
+        let dep = *self.dep_aliases.get(alias)?;
+        Some(self.exports.resolve(dep, item))
     }
 
     /// Run `f` with `params` pushed onto the type-param scope, then

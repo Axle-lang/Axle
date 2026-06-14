@@ -5,4 +5,4 @@
 mod checks_run;
 mod orchestrate;
 
-pub(crate) use orchestrate::SemaPipeline;
+pub(crate) use orchestrate::{CrateFront, SemaPipeline};

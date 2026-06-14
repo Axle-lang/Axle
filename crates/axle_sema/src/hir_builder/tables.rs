@@ -117,6 +117,22 @@ impl IdTable {
         self.frozen = true;
     }
 
+    /// Route subsequent `insert_*` calls into the shared `base` view
+    /// (stdlib / prelude synthesis) or back into the per-crate `local`
+    /// view. The workspace pipeline sets this around its synthesis phase;
+    /// the single-crate path never flips it, so everything stays in
+    /// `local`.
+    pub(crate) fn set_registering_base(&mut self, base: bool) {
+        self.registering_base = base;
+    }
+
+    /// Discard the current crate's `local` view so the next crate's
+    /// pre-pass starts from an empty namespace (its bare names can't
+    /// collide with this crate's). The shared `base` view is untouched.
+    pub(crate) fn clear_crate_view(&mut self) {
+        self.local = NameMaps::default();
+    }
+
     /// The map `insert_*` writes to, per [`Self::registering_base`].
     fn writable(&mut self) -> &mut NameMaps {
         if self.registering_base {

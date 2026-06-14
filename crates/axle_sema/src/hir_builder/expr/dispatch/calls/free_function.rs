@@ -106,6 +106,43 @@ pub(crate) fn function_call(
                     ctx.walk_args_for_errors(args);
                     return ctx.make_error(span, HirType::Unit);
                 }
+                // Cross-crate qualified call `<dep>::…::item(args)` — the
+                // root names a declared dependency. The leaf is resolved
+                // against that crate's exported functions.
+                if let Some(&dep_id) = ctx.dep_aliases.get(root) {
+                    let item = segments.last().cloned().unwrap_or_default();
+                    use crate::hir_builder::exports::CrateItem;
+                    match ctx.exports.resolve(dep_id, &item) {
+                        CrateItem::Function(fid) => {
+                            let mut hir_args: Vec<HirExpr> =
+                                args.iter().map(|a| convert_expression(ctx, a)).collect();
+                            check_call_signature(ctx, fid, &mut hir_args, span);
+                            let ty = fn_return_type(ctx, fid);
+                            return ctx.make_expr(
+                                span,
+                                ty,
+                                HirExprKind::Call(HirCallExpr {
+                                    target: HirCallTarget::Function(fid),
+                                    args: hir_args,
+                                    callee_span: callee.span,
+                                    effect: Default::default(),
+                                }),
+                            );
+                        }
+                        CrateItem::Private => ctx.err(SemanticError::crate_item_not_public(
+                            root,
+                            &item,
+                            callee.span,
+                        )),
+                        _ => ctx.err(SemanticError::crate_item_not_found(
+                            root,
+                            &item,
+                            callee.span,
+                        )),
+                    }
+                    ctx.walk_args_for_errors(args);
+                    return ctx.make_error(span, HirType::Unit);
+                }
             }
             let ns_resolved = match &namespace.kind {
                 ExpressionKind::Identifier(n) => ctx.naming.ids.lookup_type(n),

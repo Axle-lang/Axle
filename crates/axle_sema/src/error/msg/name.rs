@@ -34,6 +34,28 @@ impl SemanticError {
         })
     }
 
+    /// E0027 — a cross-crate reference names an item the dependency does
+    /// not declare.
+    pub fn crate_item_not_found(dep: &str, item: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0027,
+            format!("crate `{dep}` has no item named `{item}`"),
+            span,
+            format!("check the spelling, or that `{item}` is declared in `{dep}`"),
+        )
+    }
+
+    /// E0028 — a cross-crate reference names an item that exists in the
+    /// dependency but is not `pub`.
+    pub fn crate_item_not_public(dep: &str, item: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0028,
+            format!("`{item}` is private to crate `{dep}`"),
+            span,
+            format!("mark `{item}` as `pub` in crate `{dep}` to export it"),
+        )
+    }
+
     def_error!(duplicate_declaration(name: &str) = E0003, "Duplicate declaration: {name}");
     def_error!(
         duplicate_variable_in_scope(name: &str) = E0003,

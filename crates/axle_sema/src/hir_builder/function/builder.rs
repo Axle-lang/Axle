@@ -298,6 +298,7 @@ impl<'a> HirFunctionBuilder<'a> {
             id: FunctionId::new(0),
             name,
             kind,
+            crate_id: ctx.current_crate,
             params,
             return_type,
             body: hir_body,
