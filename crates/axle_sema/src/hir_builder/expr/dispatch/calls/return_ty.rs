@@ -42,18 +42,28 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
 
 /// Return type of a SIMD vector builtin given its lane shape and op.
 ///
+/// Single source of truth for per-op result shape — `make_vec_call`
+/// (the lowering factory) routes through here so the stamped call type
+/// and codegen emission cannot drift apart.
+///
 /// `Splat` / `Load` / `Fma` / `Select` / `Shuffle` /
 /// `LiteralConstruct` produce `shape.vec()`. `Sum` / `Max` / `Min`
-/// reduce to the lane scalar. `Store` returns `Unit`.
-fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: VectorOp) -> HirType {
+/// reduce to the lane scalar. `Store` returns `Unit`. `Movemask`
+/// packs into `i32`. A lane-wise comparison (`Eq`) produces the
+/// integer-mask shape (`shape.integer_mask().vec()`) — for float lanes
+/// that is the bit-equivalent integer vector (`f32xN` → `i32xN`),
+/// matching codegen's `sext` destination in
+/// `axle_codegen::hir_codegen::vector_builtins::cmp`, since `sext`
+/// into a float vector is illegal IR.
+pub(super) fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: VectorOp) -> HirType {
     match op {
         VectorOp::Splat
         | VectorOp::Load
         | VectorOp::Fma
         | VectorOp::Select
         | VectorOp::Shuffle
-        | VectorOp::LiteralConstruct
-        | VectorOp::Eq => shape.vec(),
+        | VectorOp::LiteralConstruct => shape.vec(),
+        VectorOp::Eq => shape.integer_mask().vec(),
         VectorOp::Sum | VectorOp::Max | VectorOp::Min => shape.elem.to_hir_type(),
         VectorOp::Store => HirType::Unit,
         VectorOp::Movemask => HirType::I32,

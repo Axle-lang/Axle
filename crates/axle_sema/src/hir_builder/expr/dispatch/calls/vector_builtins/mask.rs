@@ -2,11 +2,11 @@
 //! bits of an `i32`.
 //!
 //! Single vector operand of `Vec<elem, lanes>`; produces `i32`.
-//! Integer lanes only at the sema layer — float lanes would need a
-//! sign-bit bitcast that codegen does not currently materialise; we
-//! emit E0718 (the float-only invariant code Fma uses, reframed
-//! here as "integer-only") so the diagnostic stays in the existing
-//! family until a float surface is wired.
+//! Integer lanes only: a float lane needs a sign-bit bitcast that
+//! codegen's MSB pack does not perform, so a float-lane receiver is
+//! rejected here with E0718 — the float/integer lane-kind code Fma
+//! also raises, reframed as "integer-only". Stopping it in sema keeps
+//! the breach a typed diagnostic instead of a codegen invariant trip.
 //!
 //! Codegen lowers via `icmp slt v, 0` + bitcast to `i<lanes>` + zext
 //! to `i32` — see `axle_codegen::hir_codegen::vector_builtins::mask`.
@@ -23,6 +23,20 @@ pub(super) fn build_movemask(
     span: Span,
 ) -> HirExpr {
     let op = VectorOp::Movemask;
+    // Integer lanes only: codegen packs lane MSBs via `icmp slt v, 0`
+    // with no float-lane sign-bit bitcast. Mirror `build_fma`'s E0718
+    // guard so a float-lane receiver is a typed diagnostic rather than
+    // a codegen invariant trip; the lane-kind code (E0718) is shared
+    // with Fma, reframed as "integer-only".
+    if shape.elem.is_float() {
+        ctx.err(SemanticError::vector_op_requires_float(
+            &shape.name(),
+            op.method_name(),
+            span,
+        ));
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::I32);
+    }
     if args.len() != 1 {
         ctx.err(SemanticError::vector_method_arity(
             &shape.name(),
@@ -45,4 +59,31 @@ pub(super) fn build_movemask(
         ));
     }
     make_vec_call(ctx, shape, op, vec![arg], span)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::ErrorCode;
+    use crate::{analyze_with_opts, AnalyzeOptions};
+    use axle_lexer::tokenize;
+    use axle_parser::parse;
+
+    /// `f32x8.movemask(v)` must be rejected: codegen has no float-lane
+    /// MSB pack, so sema stops it with the integer-only (E0718)
+    /// diagnostic before it can trip the codegen invariant.
+    #[test]
+    fn test_build_movemask_float_lanes_rejected_e0718() {
+        let src = "fn main() : void { \
+                       let v : f32x8 = f32x8.splat(0.0); \
+                       let m : i32 = f32x8.movemask(v); \
+                   }";
+        let tokens = tokenize(src).expect("test fixture must tokenize");
+        let program = parse(tokens).expect("test fixture must parse");
+        let result = analyze_with_opts(&program, AnalyzeOptions::default());
+        let errors = result.expect_err("f32x8.movemask(v) must be rejected");
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0718),
+            "expected E0718 (integer-only), got {errors:?}"
+        );
+    }
 }
