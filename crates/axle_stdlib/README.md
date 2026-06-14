@@ -102,7 +102,7 @@ Highlights:
 3. `ReentrantLock.lock()` releases its parking_lot guard immediately — no per-thread bookkeeping across FFI. `isLocked()` always reads `false`.
 4. Lambda-driven `Optional.map` / Stream API — gated on lambdas.
 5. `interface InputStream` / `OutputStream` / `Reader` / `Writer` — gated on interface dispatch.
-6. `enum HttpMethod` and other enums-with-data — gated on enum lowering.
+6. Enum payloads of owning **objects / arrays** — gated on tag-keyed drop for non-`string` owning fields. Tag-only, scalar-payload and `string`-payload enums all work (an `enum HttpMethod` is expressible today).
 7. `class Instant` / `class Duration` / `ZonedDateTime` — free-fn form covers the basics today.
 8. Throwing-i32-return on static methods (`InetAddress.getByName` etc.) — worked around with non-throwing variants + handle 0 sentinel.
 9. Constructor inheritance — empty subclasses inherit field layouts, but subclasses needing a ctor must declare one and assign inherited fields explicitly.

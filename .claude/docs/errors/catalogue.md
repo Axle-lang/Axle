@@ -8,7 +8,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 
 | Code | Trigger |
 |---|---|
-| E0001 | Generic type / shape mismatch — used by 25+ named factories (`type_mismatch`, `var_decl_type_mismatch`, `argument_type_mismatch`, `invalid_cast`, non-bool condition, …) |
+| E0001 | Generic type / shape mismatch — used by 25+ named factories (`type_mismatch`, `var_decl_type_mismatch`, `argument_type_mismatch`, `invalid_cast`, non-bool condition, the enum diagnostics below, …) |
 | E0002 | Undefined variable |
 | E0003 | Duplicate declaration |
 | E0004 | Cannot assign to immutable / access violation / `readonly` field write outside the constructor |
@@ -37,6 +37,27 @@ Axle resolves method calls statically (no virtual dispatch), so `abstract` is a 
 | E0023 | `abstract fn` declared in a non-abstract class (also rejects `abstract` + `static`/`native`/`async`) |
 | E0024 | A non-abstract class inherits an abstract method without overriding it |
 | E0025 | A method call statically resolves to an abstract method (receiver typed as the abstract base) — call it on the concrete subclass type |
+
+## Enums (E0001 factories)
+
+Enum declaration, construction and pattern diagnostics share the generic
+`E0001` code (named `SemanticError` factories in `error::msg::flow`). They
+fire in `hir_builder::type_def::enum_` (declaration), the variant-ctor
+lowering (`expr::dispatch::calls::free_function`), and pattern lowering /
+exhaustiveness (`expr::ctrl::match_expr`).
+
+| Factory | Trigger |
+|---|---|
+| `enum_backing_not_integer` | `enum E : T` where `T` is not a signed integer |
+| `enum_discriminant_not_const` | a `= …` discriminant that isn't a constant integer fold |
+| `enum_discriminant_out_of_range` | a discriminant that doesn't fit the backing type |
+| `duplicate_enum_discriminant` | two variants resolve to the same tag |
+| `enum_payload_unsupported` | a payload field other than a scalar or `string` (owning objects / arrays) |
+| `enum_ctor_arity` / `enum_ctor_arg_type` | wrong payload arg count / type at `E::V(…)` |
+| `variant_pattern_on_non_enum` | an `E::V` pattern against a non-enum scrutinee |
+| `unknown_enum_variant` | a variant name the enum doesn't declare |
+| `variant_pattern_arity` | a variant pattern binding the wrong field count |
+| `match_not_exhaustive_enum` | a `match` missing variants (names the gap) |
 
 ## Ownership declaration (E0281-E0282)
 

@@ -155,6 +155,8 @@ Two HIR shapes reach codegen for dynamic-array release :
 
 `HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` frees a single owned heap object — the `Shared.try_unwrap` recovery and any `HeapOwned<class>` binding/field : an optional null-guard (when `nullable`), then the registered `<class>::__dtor(ptr)` (if any), then `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`).
 
+`HirStmtKind::DropEnumPayload { local, enum_ty }` (`stmt/drop_enum.rs`) tears down a payload-bearing enum **local** at scope exit. The enum is an inline value-type union (`{ tag, storage }`), so there is no allocation to free — only the owned resources a variant's payload holds. Codegen loads the tag, `switch`es on the discriminant, and in each variant block that owns a field GEPs the variant struct off `storage` and frees it (a `string` via `axle_string_free`); variants with no owning field fall through the switch default. Drop-insertion registers the local as a single value-owner (`collectors::collect_owning_enums`), so a `let b = a` alias / by-value pass frees the inline string exactly once. Today only `string` payloads are owning; other owning types are gated upstream in sema (`hir_builder::type_def::enum_::is_supported_payload`).
+
 The three `Weak<T>` operations lower the strong ↔ weak boundary :
 
 - `HirExprKind::Downgrade(inner)` : `axle_shared_downgrade(ptr)` — bumps the weak count and returns the same pointer typed `Weak<T>`.
