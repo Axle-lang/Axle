@@ -282,6 +282,8 @@ pub const LL_ENUM_FIELD_GEP: &str = "enum.field.ptr";
 pub const LL_ENUM_CTOR_LOAD: &str = "enum.val";
 pub const LL_ENUM_PAYLOAD_LOAD: &str = "enum.field";
 pub const LL_ENUM_SPILL: &str = "enum.spill";
+pub const LL_DROP_ENUM_CASE: &str = "drop_enum.case";
+pub const LL_DROP_ENUM_CONT: &str = "drop_enum.cont";
 
 // ── Range<T> struct lowering ─────────────────────────────────────────────────
 pub const LL_RANGE_ALLOCA: &str = "range.tmp";

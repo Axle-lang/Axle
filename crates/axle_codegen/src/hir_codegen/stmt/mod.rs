@@ -9,6 +9,7 @@
 pub mod break_continue;
 pub mod cleanup;
 pub mod dispatcher;
+pub mod drop_enum;
 pub mod if_stmt;
 pub mod return_stmt;
 pub mod var_decl;
