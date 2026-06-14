@@ -39,9 +39,14 @@ pub enum ArrayElementCleanup {
     /// POD element type — slot release is a no-op, only the array
     /// buffer is freed.
     None,
-    /// `Shared<T>` element — `axle_refcount_decrement(slot)` runs
-    /// on every non-null slot before the buffer is freed.
-    RefcountDec,
+    /// `Shared<U>` element — `axle_refcount_decrement(slot)` runs on
+    /// every non-null slot; on the `== 1` (last-strong) branch codegen
+    /// calls U's destructor (when `Some` — the class has one registered)
+    /// before `axle_shared_free(slot)`. The runtime's `axle_shared_free`
+    /// only releases storage; the user destructor is the compiler's
+    /// responsibility, so the class id rides here for codegen to look up.
+    /// `None` for a `Shared<U>` whose `U` has no destructor (POD payload).
+    RefcountDec(Option<TypeId>),
     /// User class with `~Class()` — the destructor is called on
     /// every non-null slot, followed by `libc::free(slot)`, before
     /// the buffer is freed.
@@ -53,17 +58,24 @@ impl ArrayElementCleanup {
     /// `elem`. `has_dtor(class)` reports whether a user class owns a
     /// destructor (explicit or synthesised).
     ///
-    /// Order matters: a `Shared<U>` matches before the dtor lookup, so
-    /// a `Shared<UserClass>` with `~Class()` routes through the
-    /// refcount path — the runtime's drop branch calls the dtor — and
-    /// is not also called here, avoiding a double drop.
+    /// Order matters: a `Shared<U>` matches before the plain-class dtor
+    /// lookup, so a `Shared<UserClass>` with `~Class()` routes through
+    /// the refcount path — and carries U's class id so codegen fires the
+    /// destructor on the last-strong-drop branch (the runtime's
+    /// `axle_shared_free` only releases storage, never the user dtor),
+    /// then frees. A plain owned `UserClass` with a dtor takes the
+    /// [`Self::DtorThenFree`] path instead. The two paths are mutually
+    /// exclusive, so a class is never dropped twice.
     ///
     /// The one classifier shared by `hir_passes::drop_insertion` (a
     /// local `T[]`'s scope-exit cleanup) and `hir_builder::synth_dtor`
     /// (an owned `T[]` field's destructor cleanup).
     pub fn classify(elem: &HirType, has_dtor: impl Fn(TypeId) -> bool) -> Self {
         if matches!(elem, HirType::HeapShared(_)) {
-            return Self::RefcountDec;
+            // Carry the inner class id only when it owns a destructor, so
+            // codegen runs it before `axle_shared_free` on the last drop.
+            let class = elem.peel_class_id().filter(|&c| has_dtor(c));
+            return Self::RefcountDec(class);
         }
         if let Some(class) = elem.peel_class_id() {
             if has_dtor(class) {
