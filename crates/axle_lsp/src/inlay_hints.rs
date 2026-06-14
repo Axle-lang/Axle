@@ -48,13 +48,14 @@ pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
     collector.hints
 }
 
+/// Byte offset of an LSP position, with the document end as the fallback
+/// for a position past the last line (the visible range is clamped to the
+/// buffer either way). Delegates to `conversions::position_to_offset` so
+/// the UTF-16 `character` column is decoded to a UTF-8 byte column — adding
+/// it raw drifts every hint after the first multi-byte char on a line.
 fn position_to_byte_offset(rope: &Rope, pos: Position) -> u32 {
-    let line = pos.line as usize;
-    if line >= rope.len_lines() {
-        return rope.len_bytes() as u32;
-    }
-    let line_start = rope.line_to_byte(line);
-    u32::try_from(line_start + pos.character as usize).unwrap_or(u32::MAX)
+    crate::conversions::position_to_offset(rope, pos)
+        .unwrap_or_else(|| u32::try_from(rope.len_bytes()).unwrap_or(u32::MAX))
 }
 
 struct Collector<'a> {
