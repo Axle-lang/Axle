@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A `synchronized (lock) { ... }` body that consumes an owned local,
+// run repeatedly in a loop. Each iteration declares a fresh `Box`,
+// transfers it into `sink` (an `own` parameter) inside the critical
+// section, and moves on. The ownership flow walker must forget the
+// body's locals at the construct boundary so the consume of one
+// iteration does not smear into the next and false-positive as a
+// use-after-consume (E0501). Returns 0 when all three turns run clean.
+class Box {
+    value: i32,
+
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+class Guard {
+    tag: i32,
+
+    constructor(t: i32) {
+        this.tag = t;
+    }
+}
+
+fn sink(own b : Box) : void {
+    free(b);
+}
+
+fn main() : i32 {
+    let g : Guard = new Guard(0);
+    let i : i32 = 0;
+    while (i < 3) {
+        synchronized (g) {
+            let x : Box = new Box(i);
+            sink(x);
+        }
+        i = i + 1;
+    }
+    return 0;
+}

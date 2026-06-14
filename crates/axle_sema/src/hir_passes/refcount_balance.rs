@@ -10,6 +10,13 @@
 //! `Expression(RefcountInc(Local(src)))` before any `VariableDecl`
 //! whose init aliases an existing `HeapShared` binding.
 //!
+//! Reassignment `q = p` between two `HeapShared` locals is balanced
+//! the same way: the new referent is inc'd and the old referent `q`
+//! held is dec'd, both at the assignment site (inc before dec, so a
+//! self-assign never frees the object transiently). Without it the
+//! old object leaks (lost referent, no dec) and the new object is
+//! dec'd twice at scope exit (via both `q` and `p`).
+//!
 //! Runs after `ownership::check` (the walker observes the
 //! user-visible binding shape) and before `cleanup` (the inserted
 //! incs are paired with the cleanup-emitted decs at scope exit).
@@ -17,7 +24,7 @@
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt,
+    HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, HirType, LocalId, NodeIdAllocator,
 };
 
@@ -73,6 +80,21 @@ impl<'a> Walker<'a> {
         );
         HirStmt::new(HirStmtKind::Expression(inc), span)
     }
+
+    fn mk_dec_stmt(&mut self, local: LocalId, local_ty: HirType, span: Span) -> HirStmt {
+        let class_id = local_ty.peel_class_id();
+        let inner = HirExpr::new(self.fresh_id(), span, local_ty, HirExprKind::Local(local));
+        let dec = HirExpr::new(
+            self.fresh_id(),
+            span,
+            HirType::Unit,
+            HirExprKind::RefcountDec {
+                class_id,
+                inner: Box::new(inner),
+            },
+        );
+        HirStmt::new(HirStmtKind::Expression(dec), span)
+    }
 }
 
 impl HirStmtRewrite for Walker<'_> {
@@ -89,6 +111,31 @@ impl HirStmtRewrite for Walker<'_> {
                             if matches!(src_ty, HirType::HeapShared(_)) {
                                 let inc = self.mk_inc_stmt(src, src_ty.clone(), stmt.span);
                                 out.push(inc);
+                            }
+                        }
+                    }
+                }
+            }
+        } else if let HirStmtKind::Expression(e) = &stmt.kind {
+            // `q = p` rebinds a `HeapShared` local: the old referent of
+            // `q` loses a reference and the new one gains one. The
+            // `let`-alias branch above only covers the binding site, so
+            // the reassignment is balanced here. Emit the inc of the
+            // NEW referent before the dec of the OLD so a self-assign
+            // (`q = q`, where `src == dst`) never drops the count to
+            // zero transiently — which would free and dtor the object
+            // mid-statement.
+            if let HirExprKind::Assign(a) = &e.kind {
+                if let HirLValue::Local(dst) = a.target {
+                    if let Some(dst_ty) = self.lookup_type(dst).cloned() {
+                        if matches!(dst_ty, HirType::HeapShared(_)) {
+                            if let Some(src) = resolve_shared_source(&a.value) {
+                                if let Some(src_ty) = self.lookup_type(src).cloned() {
+                                    if matches!(src_ty, HirType::HeapShared(_)) {
+                                        out.push(self.mk_inc_stmt(src, src_ty, stmt.span));
+                                        out.push(self.mk_dec_stmt(dst, dst_ty, stmt.span));
+                                    }
+                                }
                             }
                         }
                     }
