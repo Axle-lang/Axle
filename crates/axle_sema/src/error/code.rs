@@ -45,6 +45,10 @@ pub enum ErrorCode {
     E0018, // Callee expression is not callable
     E0019, // Division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
+    E0022, // Cannot instantiate an abstract class
+    E0023, // Abstract method declared in a non-abstract class
+    E0024, // Non-abstract class does not implement an inherited abstract method
+    E0025, // Method call statically resolves to an abstract method (no virtual dispatch)
     // E0280 (own<T> consumed twice, counter-based) is retired in
     // favour of the branch-aware flow tracker E0501. The retired
     // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`
@@ -212,10 +216,10 @@ macro_rules! error_code_wire {
 
 error_code_wire!(
     E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0013, E0014, E0015, E0016, E0017,
-    E0018, E0019, E0021, E0281, E0282, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509,
-    E0510, E0511, E0512, E0513, E0517, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712,
-    E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725,
-    E0726,
+    E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0281, E0282, E0293, E0294, E0501, E0504,
+    E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0517, E0700, E0701, E0703, E0705,
+    E0707, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721,
+    E0722, E0723, E0724, E0725, E0726,
 );
 
 impl fmt::Display for ErrorCode {

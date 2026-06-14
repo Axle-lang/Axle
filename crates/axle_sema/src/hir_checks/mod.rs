@@ -20,6 +20,7 @@
 //! - [`return_type`] — return-type assignability against the
 //!   function's declared return.
 
+pub mod abstract_methods;
 pub mod async_check;
 pub mod closeable_check;
 pub mod double_await;

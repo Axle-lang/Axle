@@ -25,7 +25,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
-    HirFieldInit, HirStructInit, HirType, TypeId,
+    HirFieldInit, HirStructInit, HirType, HirTypeDef, TypeId,
 };
 
 /// Shape of a named-class allocation — selects the outer HIR type
@@ -82,6 +82,22 @@ fn lower_named_alloc(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
+    // An abstract class is a contract, not a value — `new AbstractC(…)`
+    // has no concrete body to run. Reject every allocation shape here
+    // (heap / shared / arena) before the args are committed. The
+    // bounds-safe lookup tolerates a resolved-but-unregistered `ty_id`
+    // (partial-program fixtures) without panicking.
+    if let Some((
+        _,
+        HirTypeDef::Class {
+            is_abstract: true, ..
+        },
+    )) = ctx.program.types.get(ty_id.0 as usize)
+    {
+        ctx.err(SemanticError::abstract_class_instantiated(class_name, span));
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
+    }
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {

@@ -30,6 +30,7 @@ pub(super) enum CheckId {
     DoubleAwait,
     AsyncCheck,
     CloseableCheck,
+    AbstractMethods,
     UnsupportedFeatures,
     MainPresent,
 }
@@ -49,6 +50,7 @@ impl CheckId {
             CheckId::DoubleAwait => "double_await",
             CheckId::AsyncCheck => "async_check",
             CheckId::CloseableCheck => "closeable_check",
+            CheckId::AbstractMethods => "abstract_methods",
             CheckId::UnsupportedFeatures => "unsupported_features",
             CheckId::MainPresent => "main_present",
         }
@@ -204,6 +206,16 @@ impl HirCheck for CloseableCheck {
     }
 }
 
+struct AbstractMethods;
+impl HirCheck for AbstractMethods {
+    fn id(&self) -> CheckId {
+        CheckId::AbstractMethods
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::abstract_methods::check(p, e);
+    }
+}
+
 struct UnsupportedFeatures;
 impl HirCheck for UnsupportedFeatures {
     fn id(&self) -> CheckId {
@@ -244,6 +256,7 @@ fn registry() -> Vec<Box<dyn HirCheck>> {
         Box::new(DoubleAwait),
         Box::new(AsyncCheck),
         Box::new(CloseableCheck),
+        Box::new(AbstractMethods),
         Box::new(UnsupportedFeatures),
         Box::new(MainPresent),
     ]
