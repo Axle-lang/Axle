@@ -192,9 +192,18 @@ fn lower_logical_not<'ctx, 'hir>(
             .mcg
             .builder
             .build_int_compare(IntPredicate::EQ, src, zero, labels::LL_LNOT)?;
-        // Drop the now-dead `trunc i8 → i1` the peephole bypassed.
+        // Drop the now-dead `trunc i8 → i1` the peephole bypassed —
+        // but only when it has no other uses. The operand is normally
+        // freshly produced by this `!` site (single-use), yet erasing a
+        // still-referenced instruction would leave a dangling use and
+        // produce IR the verifier rejects, so the use-count check is the
+        // safety gate (mirrors the `get_first_use().is_none()` guard in
+        // `stmt::if_stmt`). When the trunc is shared, LLVM instcombine
+        // folds the redundant pair at -O1+ anyway.
         if let Some(trunc) = int_v.as_instruction() {
-            trunc.erase_from_basic_block();
+            if trunc.get_first_use().is_none() {
+                trunc.erase_from_basic_block();
+            }
         }
         return Ok(cmp.into());
     }
