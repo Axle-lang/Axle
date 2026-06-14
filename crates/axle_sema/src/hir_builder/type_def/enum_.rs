@@ -51,10 +51,12 @@ pub(in crate::hir_builder) fn enum_def(
             .iter()
             .map(|t| resolve_type(ctx, t, v.span))
             .collect();
-        // Only non-owning (scalar) payloads are lowered: owning fields
-        // (`string`, objects) would need tag-keyed drop on the union.
+        // Scalar and `string` payloads are lowered (a `string` field is
+        // freed by a tag-keyed `DropEnumPayload` at scope exit). Other
+        // owning types (objects, shared/weak refs, dynamic arrays) still
+        // need their own per-field drop, so they remain gated.
         for ft in &fields {
-            if !is_pod_scalar(ft) {
+            if !is_supported_payload(ft) {
                 let pretty = ctx.pretty_type(ft);
                 ctx.err(SemanticError::enum_payload_unsupported(
                     &decl.name, &v.name, &pretty, v.span,
@@ -98,10 +100,11 @@ pub(in crate::hir_builder) fn enum_def(
     }
 }
 
-/// A non-owning scalar payload field — needs no drop glue, so it can be
-/// stored inline in the tagged union. Owning types (`string`, objects,
-/// dynamic arrays) and aggregates are not accepted as payloads.
-fn is_pod_scalar(ty: &HirType) -> bool {
+/// A payload field type the enum lowering supports: scalars (no drop glue)
+/// and `string` (freed by a tag-keyed `DropEnumPayload`). Other owning
+/// types — objects, shared/weak refs, dynamic arrays — and aggregates are
+/// not yet accepted.
+fn is_supported_payload(ty: &HirType) -> bool {
     matches!(
         ty,
         HirType::I8
@@ -112,6 +115,7 @@ fn is_pod_scalar(ty: &HirType) -> bool {
             | HirType::F64
             | HirType::Bool
             | HirType::Char
+            | HirType::String
     )
 }
 

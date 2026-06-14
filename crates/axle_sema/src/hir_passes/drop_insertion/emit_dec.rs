@@ -32,6 +32,20 @@ impl Walker<'_> {
             ));
             return HirStmt::new(HirStmtKind::Error, span);
         };
+        // An owning-payload enum local: free the active variant's owned
+        // fields by tag at scope exit. The enum is an inline value — no
+        // allocation to free, just the embedded resources.
+        if let HirType::User(enum_id) = &local_ty {
+            if self.owning_enums.contains(enum_id) {
+                return HirStmt::new(
+                    HirStmtKind::DropEnumPayload {
+                        local,
+                        enum_ty: *enum_id,
+                    },
+                    span,
+                );
+            }
+        }
         let inner = HirExpr::new(
             self.fresh_id(),
             span,

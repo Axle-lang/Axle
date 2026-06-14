@@ -125,6 +125,7 @@ impl Tre<'_> {
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
@@ -182,6 +183,7 @@ impl Tre<'_> {
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)

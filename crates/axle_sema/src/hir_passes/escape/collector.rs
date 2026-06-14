@@ -127,6 +127,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     self.mark_if_heap(&f.value);
                 }
             }
+            // A payload moved into an enum is owned by the enum value and
+            // freed by its `DropEnumPayload`. A stack-promoted operand would
+            // make that free corrupt the frame, so it must stay heap-resident.
+            HirExprKind::EnumCtor { payload, .. } => {
+                for arg in payload {
+                    self.mark_if_heap(arg);
+                }
+            }
             HirExprKind::ArrayInit(xs) | HirExprKind::TupleInit(xs) => {
                 for x in xs {
                     self.mark_if_heap(x);

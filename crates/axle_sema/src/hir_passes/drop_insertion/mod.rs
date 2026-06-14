@@ -77,7 +77,7 @@ use std::collections::{HashMap, HashSet};
 
 use collectors::{
     collect_exit_escaping_locals, collect_explicit_freed, collect_locals, collect_moved_out,
-    collect_transition_consumed,
+    collect_owning_enums, collect_transition_consumed,
 };
 use terminates::stmt_exits;
 
@@ -141,8 +141,13 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // borrow, before the mutable per-function rewrite loop.
     let (callee_ownership, method_fids) = build_lookup_tables(program);
     let returns_owned_fresh = returns_fresh::compute(program);
+    // Enums with an owning (`string`) payload field: a local of one needs a
+    // tag-keyed `DropEnumPayload` at scope exit to free the active variant's
+    // string. A payload-free / scalar-only enum has nothing to drop.
+    let owning_enums = collect_owning_enums(program);
     let tables = ProgramTables {
         destructors: &destructors,
+        owning_enums: &owning_enums,
         callee_ownership: &callee_ownership,
         method_fids: &method_fids,
         returns_owned_fresh: &returns_owned_fresh,
@@ -171,6 +176,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
 #[derive(Clone, Copy)]
 struct ProgramTables<'a> {
     destructors: &'a HashMap<TypeId, ()>,
+    owning_enums: &'a HashSet<TypeId>,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
     returns_owned_fresh: &'a [bool],
@@ -206,6 +212,8 @@ fn rewrite_function(
         owned_origins: HashSet::new(),
         owned_array_locals: HashSet::new(),
         destructors: tables.destructors,
+        owning_enums: tables.owning_enums,
+        owned_enum_locals: HashSet::new(),
         stack_dtor_classes: HashMap::new(),
         next_local_id: next_id,
         new_locals: Vec::new(),
@@ -324,6 +332,13 @@ pub(super) struct Walker<'a> {
     /// with their tier-aware drop plan (header + libc/huge size). Filled
     /// in `handle_stmt`, read by `emit_dec`.
     pub(super) array_drops: HashMap<LocalId, ArrayBufferDrop>,
+    /// Enum `TypeId`s with at least one owning (`string`) payload field.
+    /// A local of such an enum gets a scope-exit `DropEnumPayload`.
+    pub(super) owning_enums: &'a HashSet<TypeId>,
+    /// Owning-enum locals registered for cleanup — the registry the
+    /// `let b = a` alias / reassignment defuse consults so the inline
+    /// value's owned fields are freed exactly once.
+    pub(super) owned_enum_locals: HashSet<LocalId>,
     /// Per-callee parameter ownership, shared with the escape passes.
     /// Lets the `Return` handler tell a borrowed argument (which the
     /// callee cannot hand back) from one that may alias the returned
