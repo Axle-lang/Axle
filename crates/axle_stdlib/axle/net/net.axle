@@ -168,8 +168,8 @@ class HttpClient {
 
 /**
  * `HttpRequest` accumulates url/method/headers/body. `method`
- * is a free-form string ("GET" / "POST" / "PATCH" / …) because
- * Axle has no enums-with-data. `HttpResponse` is the
+ * is a free-form string ("GET" / "POST" / "PATCH" / …) rather than an
+ * enum, so any verb passes through unchanged. `HttpResponse` is the
  * counterpart on the return side.
  */
 class HttpRequest {
