@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// `B` auto-increments to `2`, the value `C` also pins explicitly. Two
+// variants with the same tag are indistinguishable at runtime, so the
+// duplicate is rejected.
+enum E {
+    A = 1,
+    B,
+    C = 2,
+}
+
+fn main() : i32 {
+    let x : E = E::A;
+    return 0;
+}

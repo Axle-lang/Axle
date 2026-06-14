@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0001
+// A `match` on an enum that omits a variant (`Blue`) and has no `_` arm
+// is not exhaustive — sema names the missing variant(s) rather than
+// letting the runtime fall through to the unreachable block.
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+fn pick(c : Color) : i32 {
+    return match c {
+        Color::Red => 1,
+        Color::Green => 2,
+    };
+}
+
+fn main() : i32 {
+    return pick(Color::Red);
+}

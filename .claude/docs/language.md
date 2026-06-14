@@ -226,7 +226,30 @@ enum Color : i32 {
 }
 ```
 
-Exhaustive match on enum bodies supported.
+An enum is a value type — a named integer tag, never heap-allocated. The
+optional `: T` annotation sets the **backing** integer type (`i8` / `i16` /
+`i32` / `i64`, default `i32`); the tag is stored at that width.
+
+Each variant carries a **discriminant** (its runtime tag): an explicit
+`= <const int>` (a literal or a constant fold of literals, e.g. `1 << 4`),
+otherwise one more than the previous variant (`Red` → 0, `Green` → 5,
+`Blue` → 6). Two variants may not share a discriminant, and each must fit
+the backing type.
+
+A variant is referenced as `Color::Green` and compared with `==` / `!=`.
+`match` dispatches on the tag and supports per-variant patterns:
+
+```axle
+match c {
+    Color::Red => 0,
+    Color::Green => 1,
+    Color::Blue => 2,
+}
+```
+
+A `match` that names every variant is **exhaustive** — no `_` arm is
+required, and a missing variant is a compile error that names the gap.
+Payload-carrying variants (`Some(i32)`) parse but are not yet lowered.
 
 ## Operators
 
