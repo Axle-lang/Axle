@@ -58,3 +58,148 @@ fn require_bool(
         ));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirIfStmt, HirNodeId,
+        HirStmt, HirWhileStmt, LoopUnrollDirective,
+    };
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn cond(ty: HirType) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, HirExprKind::IntLiteral(0))
+    }
+
+    fn fun(body: HirBlock) -> HirFunction {
+        HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::Unit,
+            body,
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn check(body: HirBlock) -> Vec<SemanticError> {
+        let mut errors = Vec::new();
+        check_function(&fun(body), &[], &mut errors);
+        errors
+    }
+
+    fn while_stmt(condition: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        )
+    }
+
+    /// A `while` with a non-bool (`i32`) condition fires E0001.
+    #[test]
+    fn test_bool_condition_while_int_cond_reports_e0001() {
+        let errs = check(HirBlock::new(vec![while_stmt(cond(HirType::I32))], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+    }
+
+    /// A `while` with a genuine bool condition is accepted silently.
+    #[test]
+    fn test_bool_condition_while_bool_cond_is_silent() {
+        let errs = check(HirBlock::new(vec![while_stmt(cond(HirType::Bool))], sp()));
+        assert!(errs.is_empty(), "bool condition must pass, got {:?}", errs);
+    }
+
+    /// An `if` with a non-bool (`String`) condition fires E0001.
+    #[test]
+    fn test_bool_condition_if_string_cond_reports_e0001() {
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond(HirType::String),
+                then_block: HirBlock::new(vec![], sp()),
+                else_block: None,
+                else_if: None,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![if_stmt], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+    }
+
+    /// A `do-while` with a non-bool condition fires E0001.
+    #[test]
+    fn test_bool_condition_do_while_int_cond_reports_e0001() {
+        let dw = HirStmt::new(
+            HirStmtKind::DoWhile(HirDoWhileStmt {
+                body: HirBlock::new(vec![], sp()),
+                condition: cond(HirType::I32),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![dw], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+    }
+
+    /// A C-style `for` with a non-bool condition fires E0001; the
+    /// optional condition slot is what carries the type.
+    #[test]
+    fn test_bool_condition_for_int_cond_reports_e0001() {
+        let fl = HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: None,
+                condition: Some(cond(HirType::I32)),
+                update: None,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![fl], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, crate::error::ErrorCode::E0001);
+    }
+
+    /// A C-style `for` with no condition (the `for (;;)` form) is
+    /// silent — there is nothing to type-check.
+    #[test]
+    fn test_bool_condition_for_no_cond_is_silent() {
+        let fl = HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: None,
+                condition: None,
+                update: None,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![fl], sp()));
+        assert!(
+            errs.is_empty(),
+            "no-condition for must pass, got {:?}",
+            errs
+        );
+    }
+}

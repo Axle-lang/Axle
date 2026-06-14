@@ -51,3 +51,112 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
         walk_hir_stmt(self, stmt);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt};
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    /// Build a two-class hierarchy `Animal` ← `Cat` so the `User↔User`
+    /// subclass path is exercised. Returns `(types, animal_id, cat_id)`.
+    fn class_hierarchy() -> (Vec<(TypeId, HirTypeDef)>, TypeId, TypeId) {
+        let animal_id = TypeId::new(0);
+        let cat_id = TypeId::new(1);
+        let class = |name: &str, base: Option<TypeId>| HirTypeDef::Class {
+            name: name.into(),
+            is_abstract: false,
+            base,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        };
+        let types = vec![
+            (animal_id, class("Animal", None)),
+            (cat_id, class("Cat", Some(animal_id))),
+        ];
+        (types, animal_id, cat_id)
+    }
+
+    fn return_stmt(value: HirExpr) -> HirBlock {
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(value)), sp())],
+            sp(),
+        )
+    }
+
+    fn run(
+        expected: &HirType,
+        body: &HirBlock,
+        types: &[(TypeId, HirTypeDef)],
+    ) -> Vec<SemanticError> {
+        let mut errors = Vec::new();
+        ReturnTypeChecker {
+            expected,
+            types,
+            errors: &mut errors,
+        }
+        .visit_block(body);
+        errors
+    }
+
+    /// `return "x";` (String) in a function declared to return `i32`
+    /// is a type mismatch — fires E0001.
+    #[test]
+    fn test_return_type_string_into_i32_reports_mismatch() {
+        let body = return_stmt(HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::String,
+            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+        ));
+        let errs = run(&HirType::I32, &body, &[]);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
+    }
+
+    /// `return cat;` (a `Cat` instance) into a function whose declared
+    /// return type is the superclass `Animal` is accepted — the class
+    /// `base` chain makes `Cat` assignable to `Animal`.
+    #[test]
+    fn test_return_type_subclass_into_superclass_is_clean() {
+        let (types, animal_id, cat_id) = class_hierarchy();
+        let body = return_stmt(HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::User(cat_id),
+            HirExprKind::This,
+        ));
+        let errs = run(&HirType::User(animal_id), &body, &types);
+        assert!(
+            errs.is_empty(),
+            "Cat is a subclass of Animal — must be assignable, got {:?}",
+            errs
+        );
+    }
+
+    /// The reverse (`return animal;` into a `Cat` slot) is NOT
+    /// assignable — an upcast is sound, a downcast is not.
+    #[test]
+    fn test_return_type_superclass_into_subclass_reports_mismatch() {
+        let (types, animal_id, cat_id) = class_hierarchy();
+        let body = return_stmt(HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::User(animal_id),
+            HirExprKind::This,
+        ));
+        let errs = run(&HirType::User(cat_id), &body, &types);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
+    }
+}

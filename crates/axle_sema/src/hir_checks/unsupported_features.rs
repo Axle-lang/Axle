@@ -156,3 +156,165 @@ impl<'a> UnsupportedCheck<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        BuiltinId, FunctionId, HirBlock, HirCallExpr, HirExpr, HirFunction, HirFunctionKind,
+        HirNodeId, HirType, LambdaId, TypeId,
+    };
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::Unit, kind)
+    }
+
+    fn call(target: HirCallTarget) -> HirExpr {
+        expr(HirExprKind::Call(HirCallExpr {
+            target,
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        }))
+    }
+
+    /// Run `visit_expr` over a single expression and collect the
+    /// diagnostics it pushes.
+    fn run_expr(program: &HirProgram, e: &HirExpr) -> Vec<SemanticError> {
+        let mut errors = Vec::new();
+        let mut visitor = UnsupportedCheck {
+            errors: &mut errors,
+            program,
+        };
+        visitor.visit_expr(e);
+        errors
+    }
+
+    /// Run `visit_stmt` over a single statement and collect the
+    /// diagnostics it pushes.
+    fn run_stmt(program: &HirProgram, s: &HirStmt) -> Vec<SemanticError> {
+        let mut errors = Vec::new();
+        let mut visitor = UnsupportedCheck {
+            errors: &mut errors,
+            program,
+        };
+        visitor.visit_stmt(s);
+        errors
+    }
+
+    /// A lambda expression is rejected with E0700.
+    #[test]
+    fn test_unsupported_lambda_reports_e0700() {
+        let program = HirProgram::new();
+        let errs = run_expr(&program, &expr(HirExprKind::Lambda(LambdaId::new(0))));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0700);
+    }
+
+    /// An `async { … }` block at expression position is rejected with
+    /// E0701.
+    #[test]
+    fn test_unsupported_async_block_reports_e0701() {
+        let program = HirProgram::new();
+        let block = Box::new(HirBlock::new(vec![], sp()));
+        let errs = run_expr(&program, &expr(HirExprKind::AsyncBlock(block)));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0701);
+    }
+
+    /// `try (resource) { … }` (try-with-resources) is rejected with
+    /// E0703.
+    #[test]
+    fn test_unsupported_try_resources_reports_e0703() {
+        let program = HirProgram::new();
+        let stmt = HirStmt::new(
+            HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
+                resources: vec![],
+                body: HirBlock::new(vec![], sp()),
+            }),
+            sp(),
+        );
+        let errs = run_stmt(&program, &stmt);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0703);
+    }
+
+    /// A nested type declaration inside a function body is rejected
+    /// with E0705.
+    #[test]
+    fn test_unsupported_nested_type_reports_e0705() {
+        let mut program = HirProgram::new();
+        let tid = program.push_type(HirTypeDef::Class {
+            name: "Inner".into(),
+            is_abstract: false,
+            base: None,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        let stmt = HirStmt::new(HirStmtKind::NestedItem(NestedItemRef::Type(tid)), sp());
+        let errs = run_stmt(&program, &stmt);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0705);
+    }
+
+    /// `spawn native_fn()` is rejected with E0710 — the native ABI
+    /// doesn't match the spawn thunk's argument unpack.
+    #[test]
+    fn test_unsupported_spawn_native_fn_reports_e0710() {
+        let mut program = HirProgram::new();
+        let fid = program.push_function(HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "native_task".into(),
+            params: vec![],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            is_native: true,
+            ..Default::default()
+        });
+        let spawn = expr(HirExprKind::Spawn(Box::new(call(HirCallTarget::Function(
+            fid,
+        )))));
+        let errs = run_expr(&program, &spawn);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0710);
+    }
+
+    /// `spawn builtin()` is rejected with E0713 — builtins can't be
+    /// scheduled directly.
+    #[test]
+    fn test_unsupported_spawn_builtin_reports_e0713() {
+        let program = HirProgram::new();
+        let spawn = expr(HirExprKind::Spawn(Box::new(call(HirCallTarget::Builtin(
+            BuiltinId::new(0),
+        )))));
+        let errs = run_expr(&program, &spawn);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0713);
+    }
+
+    /// `spawn new Foo()` where `Foo` is an ordinary (non-handle) class
+    /// uses a constructor target, which is not a direct call — E0713.
+    #[test]
+    fn test_unsupported_spawn_constructor_reports_e0713() {
+        let program = HirProgram::new();
+        let spawn = expr(HirExprKind::Spawn(Box::new(call(
+            HirCallTarget::Constructor(TypeId::new(0)),
+        ))));
+        let errs = run_expr(&program, &spawn);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0713);
+    }
+}
