@@ -91,15 +91,30 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
 fn apply_cmp(id: axle_hir::LocalId, op: CmpOp, n: i64, scope: &mut BoundsScope) {
     match op {
         CmpOp::Less => scope.constrain_hi(id, n),
-        CmpOp::LessEq => scope.constrain_hi(id, n + 1),
-        CmpOp::Greater => scope.constrain_lo(id, n + 1),
+        // `n + 1` overflows at `i64::MAX`. Saturating would over-narrow
+        // `hi` and could elide a needed bounds check, so the constraint
+        // is simply skipped when it can't be represented — leaving the
+        // bound unconstrained is the sound (conservative) choice.
+        CmpOp::LessEq => {
+            if let Some(h) = n.checked_add(1) {
+                scope.constrain_hi(id, h);
+            }
+        }
+        CmpOp::Greater => {
+            if let Some(l) = n.checked_add(1) {
+                scope.constrain_lo(id, l);
+            }
+        }
         CmpOp::GreaterEq => scope.constrain_lo(id, n),
         // `i == N` narrows both ends to the single point `[N, N+1)`,
         // matching the half-open convention `constrain_hi` already
-        // uses (`hi` is exclusive).
+        // uses (`hi` is exclusive). At `i64::MAX` the exclusive upper
+        // can't be represented, so only the lower bound is pinned.
         CmpOp::Eq => {
             scope.constrain_lo(id, n);
-            scope.constrain_hi(id, n + 1);
+            if let Some(h) = n.checked_add(1) {
+                scope.constrain_hi(id, h);
+            }
         }
         // `i != N` cannot tighten an interval — the resulting set is
         // disjoint and `BoundsScope` only models a single half-open
@@ -170,6 +185,28 @@ mod tests {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::GreaterEq, local(0), lit(0)), &mut s);
         assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(0));
+    }
+
+    #[test]
+    fn test_apply_cmp_le_at_i64_max_leaves_hi_unconstrained() {
+        // `i <= i64::MAX` would compute an exclusive `hi = MAX + 1`,
+        // which overflows. The constraint is skipped (the bound stays
+        // unknown) rather than over-narrowed or wrapped.
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&cmp(CmpOp::LessEq, local(0), lit(i64::MAX)), &mut s);
+        // No constraint was recorded, so the local has no range entry.
+        assert!(s.range_of(LocalId::new(0)).is_none());
+    }
+
+    #[test]
+    fn test_apply_cmp_eq_at_i64_max_pins_lo_only() {
+        // `i == i64::MAX` pins the lower bound but cannot represent the
+        // exclusive upper (`MAX + 1`); `hi` stays unknown.
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&cmp(CmpOp::Eq, local(0), lit(i64::MAX)), &mut s);
+        let r = s.range_of(LocalId::new(0)).unwrap();
+        assert_eq!(r.lo, Some(i64::MAX));
+        assert_eq!(r.hi, None);
     }
 
     #[test]

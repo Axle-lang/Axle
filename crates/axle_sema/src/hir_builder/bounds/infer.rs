@@ -28,7 +28,18 @@ pub(crate) fn infer_range(expr: &HirExpr, scope: &BoundsScope) -> IntRange {
                 IntRange {
                     lo: Some(lo),
                     hi: Some(hi),
-                } => IntRange::from_range(-(hi - 1), -lo + 1),
+                } => {
+                    // Negating `[lo, hi)` yields `[-(hi-1), -lo+1)`.
+                    // Each signed op overflows at `i64::MIN`, so any
+                    // step that can't be represented degrades the
+                    // whole range to `unknown` rather than wrapping.
+                    let new_lo = hi.checked_sub(1).and_then(i64::checked_neg);
+                    let new_hi = lo.checked_neg().and_then(|x| x.checked_add(1));
+                    match (new_lo, new_hi) {
+                        (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
+                        _ => IntRange::unknown(),
+                    }
+                }
                 _ => IntRange::unknown(),
             }
         }
@@ -62,20 +73,33 @@ fn apply_arith(op: ArithOp, l: &IntRange, r: &IntRange) -> IntRange {
     };
     match op {
         // [a, b[ + [c, d[  =  [a+c, (b-1)+(d-1)+1[
-        ArithOp::Add => match (llo.checked_add(rlo), lhi.checked_add(rhi).map(|x| x - 1)) {
-            (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
-            _ => IntRange::unknown(),
-        },
+        ArithOp::Add => {
+            match (
+                llo.checked_add(rlo),
+                lhi.checked_add(rhi).and_then(|x| x.checked_sub(1)),
+            ) {
+                (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
+                _ => IntRange::unknown(),
+            }
+        }
         // [a, b[ - [c, d[  =  [a-(d-1), (b-1)-c+1[  =  [a-d+1, b-c[
-        ArithOp::Sub => match (llo.checked_sub(rhi - 1), lhi.checked_sub(rlo)) {
-            (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
-            _ => IntRange::unknown(),
-        },
+        ArithOp::Sub => {
+            let Some(rhi_dec) = rhi.checked_sub(1) else {
+                return IntRange::unknown();
+            };
+            match (llo.checked_sub(rhi_dec), lhi.checked_sub(rlo)) {
+                (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
+                _ => IntRange::unknown(),
+            }
+        }
         // Multiplication is only monotonic on non-negative ranges.
         // Mixed signs would require min/max over the four corner
         // products; punt to `unknown` until a real use case lands.
         ArithOp::Mul if llo >= 0 && rlo >= 0 => {
-            match (llo.checked_mul(rlo), (lhi - 1).checked_mul(rhi - 1)) {
+            let (Some(lhi_dec), Some(rhi_dec)) = (lhi.checked_sub(1), rhi.checked_sub(1)) else {
+                return IntRange::unknown();
+            };
+            match (llo.checked_mul(rlo), lhi_dec.checked_mul(rhi_dec)) {
                 (Some(lo), Some(hi)) => IntRange::from_range(lo, hi + 1),
                 _ => IntRange::unknown(),
             }
@@ -87,12 +111,14 @@ fn apply_arith(op: ArithOp, l: &IntRange, r: &IntRange) -> IntRange {
         // Anything else (divisor range includes 0, negative operands)
         // punts to `unknown` rather than guessing.
         ArithOp::Div if rlo > 0 && llo >= 0 => {
-            let div_max = rhi - 1;
+            let (Some(div_max), Some(lhi_dec)) = (rhi.checked_sub(1), lhi.checked_sub(1)) else {
+                return IntRange::unknown();
+            };
             if div_max <= 0 {
                 return IntRange::unknown();
             }
             let lo = llo / div_max;
-            let hi = (lhi - 1) / rlo;
+            let hi = lhi_dec / rlo;
             IntRange::from_range(lo, hi + 1)
         }
         // `n % m` on positive `m` and non-negative `n` lives in
@@ -281,6 +307,46 @@ mod tests {
         );
         // No panic; an over-wide shift collapses the result to `[0, 1)`.
         assert_eq!(infer_range(&shifted, &s), IntRange::from_range(0, 1));
+    }
+
+    #[test]
+    fn test_neg_of_i64_min_literal_yields_unknown() {
+        use axle_hir::HirUnaryExpr;
+        // `-(i64::MIN)` is not representable; the Neg fold must degrade
+        // to `unknown` rather than overflow on the `checked_neg` step.
+        let s = BoundsScope::new();
+        let neg = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(lit(i64::MIN)),
+            }),
+        );
+        assert_eq!(infer_range(&neg, &s), IntRange::unknown());
+    }
+
+    #[test]
+    fn test_add_at_i64_max_yields_unknown() {
+        // `[i64::MAX, ?) + [1, ?)` overflows the upper-bound addition;
+        // the arm must bail to `unknown` instead of wrapping. The
+        // `exact(i64::MAX)` lhs already has `hi == None`, so the range
+        // is one-sided and `both_bounded` short-circuits — assert the
+        // safe degradation either way.
+        let s = BoundsScope::new();
+        let add = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op: ArithOp::Add,
+                lhs: Box::new(lit(i64::MAX)),
+                rhs: Box::new(lit(1)),
+                unified_ty: HirType::I64,
+            }),
+        );
+        assert_eq!(infer_range(&add, &s), IntRange::unknown());
     }
 
     #[test]

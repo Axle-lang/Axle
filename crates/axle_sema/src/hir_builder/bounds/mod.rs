@@ -106,7 +106,10 @@ impl IntRange {
     pub(crate) fn exact(v: i64) -> Self {
         Self {
             lo: Some(v),
-            hi: Some(v + 1),
+            // `None` upper is read as "unknown upper" by every
+            // consumer, so the singleton at `i64::MAX` degrades to a
+            // one-sided range rather than overflowing.
+            hi: v.checked_add(1),
         }
     }
 
@@ -224,6 +227,15 @@ mod tests {
         let r = IntRange::exact(7);
         assert_eq!(r.lo, Some(7));
         assert_eq!(r.hi, Some(8));
+    }
+
+    #[test]
+    fn test_exact_i64_max_yields_unknown_hi() {
+        // `hi = v + 1` overflows at `i64::MAX`; the singleton degrades
+        // to a one-sided range (`hi == None`) rather than panicking.
+        let r = IntRange::exact(i64::MAX);
+        assert_eq!(r.lo, Some(i64::MAX));
+        assert_eq!(r.hi, None);
     }
 
     #[test]
