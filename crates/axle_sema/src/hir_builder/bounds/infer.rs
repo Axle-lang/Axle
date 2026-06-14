@@ -153,7 +153,7 @@ fn apply_bit(op: BitOp, l: &IntRange, r: &IntRange) -> IntRange {
         // `a << b` on a non-negative dividend and known constant
         // shift count is exact-ish: shift the whole range by the
         // max count for the upper bound. Anything else punts.
-        BitOp::Shl if llo >= 0 && rlo >= 0 && rhi <= 64 => {
+        BitOp::Shl if llo >= 0 && rlo >= 0 && rhi > 0 && rhi <= 64 => {
             let shift_max = (rhi - 1) as u32;
             match (lhi - 1).checked_shl(shift_max) {
                 Some(hi) => IntRange::from_range(0, hi + 1),
@@ -162,10 +162,12 @@ fn apply_bit(op: BitOp, l: &IntRange, r: &IntRange) -> IntRange {
         }
         // `a >> b` on a non-negative dividend shrinks: the largest
         // result is `lhi-1 >> rlo` (smallest shift), the smallest is
-        // `0` (or `llo >> (rhi-1)`).
-        BitOp::Shr if llo >= 0 && rlo >= 0 && rhi <= 64 => {
+        // `0` (or `llo >> (rhi-1)`). `checked_shr` guards the case where
+        // the smallest shift equals the type width (`rlo == 64`), which a
+        // plain `>>` would turn into a shift-count-overflow panic.
+        BitOp::Shr if llo >= 0 && rlo >= 0 && rhi > 0 && rhi <= 64 => {
             let shift_min = rlo as u32;
-            let hi = (lhi - 1) >> shift_min;
+            let hi = (lhi - 1).checked_shr(shift_min).unwrap_or(0);
             IntRange::from_range(0, hi + 1)
         }
         _ => IntRange::unknown(),
@@ -250,6 +252,35 @@ mod tests {
             }),
         );
         assert_eq!(infer_range(&masked, &s), IntRange::from_range(0, 8));
+    }
+
+    #[test]
+    fn shift_by_degenerate_range_does_not_panic() {
+        use axle_hir::{BitOp, HirBitBinary};
+        // A contradictory constraint set (`i >= 64 && i < 10`) can pin a
+        // shift count to an empty `[64, 64)` range whose `lo` equals the
+        // i64 width. The `checked_shr` guard must absorb that rather than
+        // panic on `100 >> 64`.
+        let mut s = BoundsScope::new();
+        s.bind_local(LocalId::new(7), IntRange::from_range(64, 64));
+        let count = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(7)),
+        );
+        let shifted = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::BitBinary(HirBitBinary {
+                op: BitOp::Shr,
+                lhs: Box::new(lit(100)),
+                rhs: Box::new(count),
+            }),
+        );
+        // No panic; an over-wide shift collapses the result to `[0, 1)`.
+        assert_eq!(infer_range(&shifted, &s), IntRange::from_range(0, 1));
     }
 
     #[test]
