@@ -51,13 +51,13 @@
 //! `user_ptr - HEADER_SIZE` arithmetic is sound as long as the pointer
 //! originated from `axle_shared_alloc`.
 
+use axle_common::limits::{SHARED_ALLOC_ALIGN as ALIGN, SHARED_HEADER_SIZE as HEADER_SIZE};
 use std::alloc::{alloc, dealloc, Layout};
 use std::sync::atomic::{fence, AtomicU32, Ordering};
 
-/// Byte size of the refcount header that precedes every shared object.
-const HEADER_SIZE: usize = 16;
-/// Alignment for shared allocations (covers the header + any user struct).
-const ALIGN: usize = 16;
+// `align(N)` cannot take a const, so the literal below must track
+// `SHARED_ALLOC_ALIGN`; this ties them so a divergence fails the build.
+const _: () = assert!(ALIGN == 16);
 
 #[repr(C, align(16))]
 struct Header {
@@ -97,6 +97,14 @@ unsafe fn release_weak(user_ptr: *mut u8) {
         "release_weak: weak count was already 0 — double-free on {:p}",
         user_ptr,
     );
+    // In release builds the `debug_assert!` is compiled out, so a
+    // double-free that drops the weak count from 0 wraps it to `u32::MAX`
+    // and silently revives the block — leaking it and arming a later
+    // genuine double-free. Abort deterministically instead, mirroring the
+    // overflow-abort policy on the increment paths.
+    if prev == 0 {
+        std::process::abort();
+    }
     if prev == 1 {
         fence(Ordering::Acquire);
         let size = (*header).size as usize;
@@ -221,6 +229,13 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
              on {:p}",
             user_ptr,
         );
+        // Release builds drop the `debug_assert!`; a decrement past zero
+        // would wrap the strong count to `u32::MAX`, reviving freed data
+        // and reporting "not last" so the destructor never runs. Abort
+        // deterministically, the mirror of the increment overflow guard.
+        if prev == 0 {
+            std::process::abort();
+        }
         if prev == 1 {
             fence(Ordering::Acquire);
             1
@@ -411,5 +426,45 @@ mod tests {
         let p = axle_shared_alloc(16);
         assert_eq!(axle_refcount_decrement(p), 1);
         axle_shared_free(p); // weak 1 → 0 → dealloc
+    }
+
+    /// A weak count underflow (an extra `axle_weak_decrement` past zero)
+    /// must abort the process in *every* build, not only debug — in
+    /// release the `debug_assert!` is gone and the wrap to `u32::MAX`
+    /// would silently revive the block. This drives the underflow in a
+    /// re-exec of the test binary and asserts the child died abnormally
+    /// (a normal exit would mean the guard silently passed).
+    #[test]
+    fn test_weak_underflow_aborts_in_every_build() {
+        const TRIGGER: &str = "AXLE_RT_TEST_WEAK_UNDERFLOW";
+        if std::env::var(TRIGGER).is_ok() {
+            // Child: keep the block mapped but force its weak count to 0
+            // (the state a double-free would leave it in), then run one
+            // more `axle_weak_decrement`. The `fetch_sub` from 0 must
+            // abort *before* the block is touched — no use-after-free.
+            let p = axle_shared_alloc(16);
+            // SAFETY: `p` is live; we overwrite the header's weak counter to
+            // simulate the post-double-free state without freeing the block.
+            unsafe {
+                let header = p.sub(HEADER_SIZE) as *const Header;
+                (*header).weak.store(0, Ordering::Release);
+            }
+            axle_weak_decrement(p); // weak 0 → underflow → abort
+                                    // Unreachable in a correct build.
+            std::process::exit(0);
+        }
+        let exe = std::env::current_exe().expect("test binary path");
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "refcount::tests::test_weak_underflow_aborts_in_every_build",
+            ])
+            .env(TRIGGER, "1")
+            .output()
+            .expect("re-exec test binary");
+        assert!(
+            !status.status.success(),
+            "weak-count underflow must abort the process, not return"
+        );
     }
 }

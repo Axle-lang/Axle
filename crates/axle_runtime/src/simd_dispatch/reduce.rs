@@ -22,7 +22,10 @@
 //!   to the same throughput) and is queued for follow-up.
 //!
 //! The dispatch table writes use `Ordering::Release` to pair with the
-//! trampoline's `Relaxed` load — see `install`.
+//! trampoline's `Acquire` load, so a caller that observes an installed
+//! kernel pointer also observes every write `install` made before it.
+//! On x86 the `Acquire` load is a plain `mov` — the contract is honoured
+//! at no cost.
 
 use super::cpu_features::CpuLevel;
 use core::sync::atomic::{AtomicPtr, Ordering};
@@ -97,7 +100,7 @@ macro_rules! define_reduce_trampoline {
         /// `out` at one `elem`-sized cell. See module docs.
         #[no_mangle]
         pub unsafe extern "C" fn $name(input: *const u8, out: *mut u8) {
-            let ptr = $slot.load(Ordering::Relaxed);
+            let ptr = $slot.load(Ordering::Acquire);
             let f: ReduceFn = if ptr.is_null() {
                 $fallback
             } else {

@@ -55,7 +55,46 @@ static THREADS_SPAWNED: AtomicBool = AtomicBool::new(false);
 /// sees `true` also sees every write made before the corresponding
 /// `spawn` (which stored the flag with `Release`).
 pub fn threads_spawned() -> bool {
+    #[cfg(test)]
+    if let Some(forced) = test_override::get() {
+        return forced;
+    }
     THREADS_SPAWNED.load(Ordering::Acquire)
+}
+
+/// Per-thread override of [`threads_spawned`] for unit tests only.
+///
+/// `THREADS_SPAWNED` is a process-global latch that never clears, so a
+/// test that depends on a specific value cannot rely on it under parallel
+/// test execution (a sibling test's `spawn` flips it permanently). The
+/// override is thread-local, so one test pins the value it needs on its
+/// own thread without disturbing any other.
+#[cfg(test)]
+pub(crate) mod test_override {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FORCED: Cell<Option<bool>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn get() -> Option<bool> {
+        FORCED.with(Cell::get)
+    }
+
+    /// RAII guard that pins `threads_spawned()` to `value` on this thread
+    /// and restores the previous override on drop.
+    pub(crate) struct Guard(Option<bool>);
+
+    pub(crate) fn force(value: bool) -> Guard {
+        let prev = FORCED.with(|c| c.replace(Some(value)));
+        Guard(prev)
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            FORCED.with(|c| c.set(self.0));
+        }
+    }
 }
 
 /// Process-wide task registry. Populated by [`axle_thread_spawn`] /
@@ -280,7 +319,14 @@ pub(crate) unsafe fn teardown_coro_frame(
     if !frame.is_null() && !offsets.is_null() && count > 0 {
         for i in 0..count as usize {
             let off = *offsets.add(i);
-            if off >= 0 {
+            // Bound each offset against the frame: a corrupt or drifted
+            // descriptor whose `off` lands outside the allocation would
+            // make `frame.add(off)` an out-of-bounds pointer and the
+            // following `axle_string_free(*slot)` a free of an arbitrary
+            // address. An owned-string slot is a `*const c_char` (8 bytes),
+            // so the slot is in-bounds only when `off + 8 <= frame_size`.
+            // An out-of-range offset is skipped, not dereferenced.
+            if off >= 0 && off + 8 <= frame_size {
                 let slot = frame.add(off as usize) as *mut *const std::os::raw::c_char;
                 crate::marshal::axle_string_free(*slot);
                 *slot = std::ptr::null();
@@ -362,6 +408,32 @@ mod tests {
         unsafe {
             let bogus = i64::MAX - 1;
             assert_eq!(axle_thread_await(bogus), 0);
+        }
+    }
+
+    #[test]
+    fn test_teardown_ignores_offset_past_frame_end() {
+        // A drifted descriptor whose offset lands at/after the frame end
+        // (or whose slot would straddle the boundary) must be skipped, not
+        // dereferenced — otherwise `axle_string_free` would free an
+        // arbitrary address. The frame here holds no real owned strings;
+        // every offset is out of range, so teardown must touch none of
+        // them and simply release the shell without crashing.
+        unsafe {
+            let frame_size = 16i64;
+            let frame = axle_spawn_args_alloc(frame_size);
+            assert!(!frame.is_null());
+            // Zero the frame so any erroneously-followed slot would read a
+            // null pointer (a benign free) rather than garbage — keeps the
+            // test about the bound, not about heap contents.
+            std::ptr::write_bytes(frame, 0, frame_size as usize);
+            // off == frame_size: slot fully past the end.
+            // off == frame_size - 4: slot (8 bytes) straddles the end.
+            // off way past the end: clearly out of bounds.
+            let offsets: [i64; 3] = [frame_size, frame_size - 4, 1_000_000];
+            // Must not panic, segfault, or free out-of-bounds; it only
+            // releases the frame shell.
+            teardown_coro_frame(frame, frame_size, offsets.as_ptr(), offsets.len() as i64);
         }
     }
 }

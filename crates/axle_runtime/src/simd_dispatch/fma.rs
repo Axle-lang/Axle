@@ -32,8 +32,12 @@
 //!   only when `cpuid` confirms the host supports it.
 //!
 //! [`install`] populates the dispatch table with the right variant
-//! at startup; from then on every call is one `Relaxed` load of the
-//! pointer plus an indirect `call` (predicted perfectly after warm-up).
+//! at startup (storing each pointer with `Release`); from then on every
+//! call is one `Acquire` load of the pointer plus an indirect `call`
+//! (predicted perfectly after warm-up). The `Acquire`/`Release` pair
+//! honours the visibility contract — a caller that observes the installed
+//! pointer also observes every write `install` made before it — at zero
+//! cost on x86 (a plain `mov`).
 
 use super::cpu_features::CpuLevel;
 use core::sync::atomic::{AtomicPtr, Ordering};
@@ -131,7 +135,7 @@ macro_rules! define_fma_shape {
             c: *const u8,
             out: *mut u8,
         ) {
-            let ptr = $slot.load(Ordering::Relaxed);
+            let ptr = $slot.load(Ordering::Acquire);
             let f: FmaFn = if ptr.is_null() {
                 $baseline
             } else {

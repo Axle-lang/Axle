@@ -62,6 +62,13 @@ const HUGE_THRESHOLD: usize = 2 * 1024 * 1024;
 /// release primitive.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_runtime_huge_alloc(size: usize) -> *mut c_void {
+    // `libc::malloc(0)` is implementation-defined (it may return null or a
+    // unique non-null pointer that must still be freed) — neither is a
+    // sensible array backing. A zero-size request returns null directly so
+    // the contract is uniform across platforms and callers.
+    if size == 0 {
+        return std::ptr::null_mut();
+    }
     #[cfg(target_os = "linux")]
     {
         if size >= HUGE_THRESHOLD {
@@ -284,4 +291,32 @@ pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize)
     }
     let _ = size;
     libc::free(ptr);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_huge_alloc_zero_size_returns_null() {
+        // `malloc(0)` is implementation-defined; the wrapper must give a
+        // deterministic null so no freeable garbage pointer escapes.
+        // SAFETY: a zero-size request never dereferences anything.
+        let p = unsafe { __axle_runtime_huge_alloc(0) };
+        assert!(p.is_null());
+    }
+
+    #[test]
+    fn test_huge_alloc_small_size_is_usable_and_freeable() {
+        // A sub-threshold request falls through to libc malloc; it must
+        // return a writable block that frees cleanly through the pair.
+        // SAFETY: 64 bytes are allocated, written within bounds, then freed
+        // exactly once with the matching size.
+        unsafe {
+            let p = __axle_runtime_huge_alloc(64) as *mut u8;
+            assert!(!p.is_null());
+            std::ptr::write_bytes(p, 0xAB, 64);
+            __axle_runtime_huge_free(p as *mut c_void, 64);
+        }
+    }
 }

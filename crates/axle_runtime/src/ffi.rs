@@ -62,6 +62,18 @@ fn unescape_char(byte: u8) -> Option<char> {
     }
 }
 
+/// Copy the whole UTF-8 character starting at byte `i` of `fmt` into
+/// `output` and return its byte width. The scanner indexes bytes (the
+/// `%`/`\` directives are ASCII), but a literal byte may be the lead of a
+/// multi-byte sequence: pushing `byte as char` would mojibake every
+/// non-ASCII char into Latin-1. `fmt` is a `&str`, so `i` is a char
+/// boundary and `chars().next()` yields the full character.
+fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
+    let ch = fmt[i..].chars().next().unwrap_or('\u{FFFD}');
+    output.push(ch);
+    ch.len_utf8()
+}
+
 /// Interpolate format string with arguments: replaces %s/%d/%f placeholders and handles escapes.
 fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut output = String::new();
@@ -92,30 +104,25 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
                         }
                         i += 3;
                     } else {
-                        output.push(bytes[i] as char);
-                        i += 1;
+                        // `%l` not followed by a known spec: literal text.
+                        i += push_literal_char(&mut output, fmt, i);
                     }
                 }
                 b'%' => {
                     output.push('%');
                     i += 2;
                 }
-                _ => {
-                    output.push(bytes[i] as char);
-                    i += 1;
-                }
+                _ => i += push_literal_char(&mut output, fmt, i),
             }
         } else if bytes[i] == b'\\' && i + 1 < bytes.len() {
             if let Some(ch) = unescape_char(bytes[i + 1]) {
                 output.push(ch);
                 i += 2;
             } else {
-                output.push(bytes[i] as char);
-                i += 1;
+                i += push_literal_char(&mut output, fmt, i);
             }
         } else {
-            output.push(bytes[i] as char);
-            i += 1;
+            i += push_literal_char(&mut output, fmt, i);
         }
     }
 
@@ -440,3 +447,32 @@ pub use crate::thread::{
 
 // ============ Exception Handling ============
 // `__axle_throw` lives in `crate::exception` (setjmp/longjmp-backed).
+
+#[cfg(test)]
+mod tests {
+    use super::interpolate_format;
+
+    #[test]
+    fn test_printf_preserves_utf8_in_format_literal() {
+        // A format literal with multi-byte UTF-8 (é, €, 🦀) must round-trip
+        // verbatim — the old byte-by-byte `as char` path re-encoded each
+        // continuation byte as a separate Latin-1 codepoint (mojibake).
+        let fmt = "café €1 🦀 %s end";
+        let out = interpolate_format(fmt, &[&"X"]);
+        assert_eq!(out, "café €1 🦀 X end");
+    }
+
+    #[test]
+    fn test_printf_directives_still_interpolate() {
+        // The UTF-8-safe literal copy must not disturb directive handling.
+        let out = interpolate_format("%d + %d = %d (%%)", &[&1i32, &2i32, &3i32]);
+        assert_eq!(out, "1 + 2 = 3 (%)");
+    }
+
+    #[test]
+    fn test_printf_escape_and_unknown_percent_l_are_literal() {
+        // `\t` unescapes; a bare `%l` with no spec is copied as literal text.
+        let out = interpolate_format("a\\tb %lz", &[] as &[&dyn std::fmt::Display]);
+        assert_eq!(out, "a\tb %lz");
+    }
+}

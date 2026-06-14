@@ -6,21 +6,29 @@
 //! once per request, all the same size, all on the event-loop thread —
 //! so hitting the global allocator each time is pure overhead.
 //!
-//! This pool keeps a per-size free-list on the owning thread: `free`
+//! This pool keeps a per-size free-list on the freeing thread: `free`
 //! parks the block, the next same-size `alloc` pops it. A cold size
 //! (or a full bucket) falls straight through to `std::alloc`. The pool
-//! deallocates everything it still holds when the thread exits, so a
-//! block alloc'd on one thread and freed on another (the OS-thread
-//! spawn-args path, where the worker frees) stays sound: whichever
-//! thread holds it at exit returns it to the global allocator with the
-//! same `(size, ALIGN)` layout it was created with.
+//! deallocates everything it still holds when its thread exits.
+//!
+//! Parking is confined to the single-threaded fast path. The free-list
+//! is thread-local and keyed by the *freeing* thread, so it only stays
+//! coherent while the freeing thread is necessarily the allocating one —
+//! i.e. while the process has spawned no second thread. The OS-thread
+//! spawn-args path frees a block on the worker, not the spawner; recycling
+//! it there would park it into the worker's pool and starve the spawner's.
+//! So once any thread is spawned (`crate::thread::threads_spawned()`),
+//! `free` deallocates directly and the pool is bypassed. This is a
+//! correctness-of-recycling choice, not a memory-safety one: both paths
+//! release through the same global allocator with the same
+//! `(size, ALIGN)` layout the block was created with.
 //!
 //! Frames are returned uninitialised exactly as `std::alloc::alloc`
 //! would — codegen stores `__state` and every field it later reads, so
 //! a recycled block is no less defined than a fresh one.
 //!
-//! The cross-thread alloc/free soundness relies on the global allocator
-//! being thread-safe — the default `std::alloc` is; a `#[global_allocator]`
+//! The alloc/free soundness relies on the global allocator being
+//! thread-safe — the default `std::alloc` is; a `#[global_allocator]`
 //! built on thread-local arenas would not be, and is unsupported here.
 
 use std::alloc::Layout;
@@ -88,6 +96,20 @@ pub(crate) unsafe fn alloc(size: usize) -> *mut u8 {
 
 /// Park a block for reuse, or release it if its size bucket is full.
 ///
+/// Pooling happens **only while the process is provably single-threaded**
+/// (`!threads_spawned()`). The pool is a thread-local free-list keyed by
+/// the *freeing* thread, so once a block can be alloc'd on one thread and
+/// freed on another (the OS-thread spawn-args path, where the worker
+/// frees), parking would recycle it into the wrong thread's pool — a
+/// block alloc'd on thread A and parked on thread B is handed back to a
+/// future thread-B `alloc`, while A never sees it again. That is not a
+/// memory-safety fault (both threads use the same global allocator with
+/// the same `(size, ALIGN)` layout), but it defeats the recycling
+/// invariant and lets blocks migrate unpredictably between pools. Once
+/// any thread has been spawned, every `free` deallocates directly so the
+/// block returns straight to the global allocator on the thread that owns
+/// it at this instant.
+///
 /// # Safety
 /// `ptr` came from [`alloc`] with this exact `size` and has not been
 /// freed; the caller relinquishes ownership.
@@ -95,25 +117,39 @@ pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
     if ptr.is_null() || size == 0 {
         return;
     }
-    let parked = POOL.with(|p| {
-        let mut pool = p.borrow_mut();
-        let bucket = pool.buckets.entry(size).or_default();
-        if bucket.len() < BUCKET_CAP {
-            bucket.push(ptr);
-            true
-        } else {
-            false
-        }
-    });
+    // Only the single-threaded fast path may park: with no second thread
+    // in existence, the freeing thread is necessarily the allocating one,
+    // so the free-list stays coherent.
+    let parked = if crate::thread::threads_spawned() {
+        false
+    } else {
+        POOL.with(|p| {
+            let mut pool = p.borrow_mut();
+            let bucket = pool.buckets.entry(size).or_default();
+            if bucket.len() < BUCKET_CAP {
+                bucket.push(ptr);
+                true
+            } else {
+                false
+            }
+        })
+    };
     if parked {
+        // A block is parked only on the single-threaded fast path; a
+        // parked block while threads exist would be the cross-pool drift
+        // this gate exists to prevent.
+        debug_assert!(
+            !crate::thread::threads_spawned(),
+            "frame_pool::free parked a block after a thread was spawned",
+        );
         return;
     }
     let Ok(layout) = Layout::from_size_align(size, FRAME_ALIGN) else {
         return;
     };
-    // SAFETY: the bucket is full, so this block bypasses the pool —
-    // `ptr` was alloc'd with this `(size, FRAME_ALIGN)` layout and is
-    // released exactly once here.
+    // SAFETY: the block bypasses the pool (multi-threaded, or a full
+    // bucket) — `ptr` was alloc'd with this `(size, FRAME_ALIGN)` layout
+    // and is released exactly once here.
     unsafe { std::alloc::dealloc(ptr, layout) };
 }
 
@@ -123,6 +159,9 @@ mod tests {
 
     #[test]
     fn test_alloc_free_roundtrip_reuses_block() {
+        // Recycling is the single-threaded fast path; pin the flag false
+        // so a sibling test that spawned a thread can't make this flaky.
+        let _g = crate::thread::test_override::force(false);
         unsafe {
             let a = alloc(64);
             assert!(!a.is_null());
@@ -130,6 +169,42 @@ mod tests {
             // The next same-size alloc must hand back the parked block.
             let b = alloc(64);
             assert_eq!(a, b, "a freed block should be recycled");
+            free(b, 64);
+        }
+    }
+
+    #[test]
+    fn test_frame_pool_cross_thread_free_does_not_recycle_into_wrong_pool() {
+        // With threads spawned, `free` must NOT park into the local pool
+        // (the freeing thread may not be the allocating one). The block is
+        // released directly, so a subsequent same-size `alloc` cannot hand
+        // the freed pointer back from the pool.
+        let _g = crate::thread::test_override::force(true);
+        // Start from a clean 64-bucket so a reused test thread's leftover
+        // parked blocks can't taint the emptiness assertion below.
+        POOL.with(|p| {
+            p.borrow_mut().buckets.remove(&64);
+        });
+        unsafe {
+            let a = alloc(64);
+            assert!(!a.is_null());
+            free(a, 64);
+            let b = alloc(64);
+            // `a` went back to the global allocator, not the pool, so `b`
+            // is a fresh allocation. (A global allocator *may* coincidentally
+            // hand back the same address, so we assert the pool stayed empty
+            // rather than `a != b`.)
+            let pool_empty = POOL.with(|p| {
+                p.borrow()
+                    .buckets
+                    .get(&64)
+                    .map(Vec::is_empty)
+                    .unwrap_or(true)
+            });
+            assert!(
+                pool_empty,
+                "multi-threaded free must not park into the pool"
+            );
             free(b, 64);
         }
     }
@@ -143,6 +218,7 @@ mod tests {
 
     #[test]
     fn test_distinct_sizes_dont_collide() {
+        let _g = crate::thread::test_override::force(false);
         unsafe {
             let a = alloc(32);
             let b = alloc(48);

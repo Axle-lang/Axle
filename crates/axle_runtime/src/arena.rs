@@ -514,22 +514,6 @@ pub unsafe extern "C" fn axle_arena_reset(
     }
 }
 
-/// Tear down the thread-local arena entirely: deallocate every
-/// in-use chunk, every freelist chunk, and every outstanding big
-/// allocation. Intended for end-of-thread / end-of-program teardown
-/// when chunk reuse is no longer valuable.
-///
-/// **Does NOT zero the inlined fast-path TLS globals**
-/// (`@axle_arena_cursor` / `@axle_arena_chunk_base` /
-/// `@axle_arena_chunk_end`). Those live on the LLVM side
-/// (`set_thread_local(true)`) and are not reachable from Rust. The
-/// only current caller is [`crate::exception::axle_unhandled_exception`],
-/// which terminates the process immediately after — the stale TLS
-/// values never get read. If a future caller wants to keep running
-/// after free-all, codegen must emit a paired
-/// `axle_arena_reset(&cursor, &base, &end)` at the same site so the
-/// fast path doesn't dereference a freed chunk on its next
-/// allocation.
 /// Snapshot the current arena state into a single opaque `u64`
 /// "mark" that [`axle_arena_reset_to_mark`] uses to rewind the
 /// allocator back to this point.
@@ -597,11 +581,28 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
     out_base: *mut *mut u8,
     out_end: *mut i64,
 ) {
+    // A `target_cursor` past the active chunk's capacity is a corrupt or
+    // foreign mark: writing it into `legacy_cursor` (and the inlined
+    // fast-path cursor below) would let the next bump-pointer allocation
+    // hand out a pointer beyond the chunk and overrun the heap. The cursor
+    // is a byte offset into a `CHUNK_SIZE` chunk, so a value above
+    // `CHUNK_SIZE` cannot be valid — reject the whole reset rather than
+    // restore an out-of-range state.
+    if (mark & 0xFFFF_FFFF) as usize > CHUNK_SIZE {
+        return;
+    }
     // SAFETY: top-level entry, no reentrancy.
     unsafe {
         with_state(|state| {
-            let target_chunks = (mark >> 48) as usize;
-            let target_bigs = ((mark >> 32) & 0xFFFF) as usize;
+            // Clamp the counters to the live table lengths before any pop:
+            // a corrupt mark could encode more chunks / big allocations
+            // than currently exist, and the pop loops below are guarded by
+            // `len() > target`, so an over-large target would silently skip
+            // the rewind. Clamping keeps the targets within the table so a
+            // bogus mark rewinds to (at most) the current top instead of
+            // restoring a fabricated count.
+            let target_chunks = ((mark >> 48) as usize).min(state.chunks.len());
+            let target_bigs = (((mark >> 32) & 0xFFFF) as usize).min(state.big_allocs.len());
             let target_cursor = (mark & 0xFFFF_FFFF) as usize;
 
             // Pop chunks pushed past the mark. Recycle into the
@@ -667,6 +668,22 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
     }
 }
 
+/// Tear down the thread-local arena entirely: deallocate every
+/// in-use chunk, every freelist chunk, and every outstanding big
+/// allocation. Intended for end-of-thread / end-of-program teardown
+/// when chunk reuse is no longer valuable.
+///
+/// **Does NOT zero the inlined fast-path TLS globals**
+/// (`@axle_arena_cursor` / `@axle_arena_chunk_base` /
+/// `@axle_arena_chunk_end`). Those live on the LLVM side
+/// (`set_thread_local(true)`) and are not reachable from Rust. The
+/// only current caller is [`crate::exception::axle_unhandled_exception`],
+/// which terminates the process immediately after — the stale TLS
+/// values never get read. If a future caller wants to keep running
+/// after free-all, codegen must emit a paired
+/// `axle_arena_reset(&cursor, &base, &end)` at the same site so the
+/// fast path doesn't dereference a freed chunk on its next
+/// allocation.
 #[no_mangle]
 pub extern "C" fn axle_arena_free_all() {
     // SAFETY: top-level entry, no reentrancy.
@@ -860,6 +877,33 @@ mod tests {
             // returned, but the allocator must not crash.
             let p = axle_arena_allocate(64);
             assert!(!p.is_null());
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn test_reset_to_mark_rejects_out_of_range_cursor() {
+        std::thread::spawn(|| {
+            // Allocate so a real active chunk exists, then forge a mark
+            // whose cursor field exceeds CHUNK_SIZE — a corrupt/foreign
+            // value the encoding cannot legitimately produce.
+            let p0 = axle_arena_allocate(64);
+            assert!(!p0.is_null());
+            let bogus_cursor = (CHUNK_SIZE as u64) + 1;
+            // chunks=1, bigs=0, cursor=out-of-range.
+            let forged = (1u64 << 48) | bogus_cursor;
+            let mut cursor: i64 = 7;
+            let mut base: *mut u8 = ptr::null_mut();
+            let mut end: i64 = 7;
+            unsafe { axle_arena_reset_to_mark(forged, &mut cursor, &mut base, &mut end) };
+            // The reset is rejected: the output cursor is left untouched
+            // (no out-of-range value written) and the next allocation
+            // still succeeds against an uncorrupted bump pointer.
+            assert_eq!(cursor, 7, "out-of-range cursor must not be written out");
+            let p1 = axle_arena_allocate(64);
+            assert!(!p1.is_null());
             axle_arena_free_all();
         })
         .join()
