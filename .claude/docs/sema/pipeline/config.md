@@ -4,9 +4,13 @@ Pipeline configuration depending on the caller (LSP vs CLI vs opt-level).
 Both `TransformsToggle` and `PipelineConfig` are `pub(crate)` — they
 are the **internal** wiring between `analyze_with_opts` and the
 transforms pipeline. Callers shape the pipeline through
-[`AnalyzeOptions`](../README.md) (e.g.
-`AnalyzeOptions::for_user().with_inline_trivial(false)`), not by
-constructing a `PipelineConfig` directly.
+[`AnalyzeOptions`](../README.md), not by constructing a `PipelineConfig`
+directly. The editor preset has a named constructor —
+`AnalyzeOptions::for_lsp(meta)` — which sets `inline_trivial = false`
+(and `require_main = false`); the orchestrator reads that signal and
+selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
+`AnalyzeOptions::for_user()` / `with_stdlib(meta)`, leaving
+`inline_trivial = true` → `PipelineConfig::for_opt_level(0)`.
 
 ## `TransformsToggle`
 

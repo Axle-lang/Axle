@@ -24,7 +24,7 @@ mod tests;
 
 pub use axle_common::NodeId;
 pub use axle_hir::HirProgram;
-pub use error::{ErrorCode, SemanticError};
+pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
 pub use hir_builder::AnalyzeOptions;
 
 use axle_ast::Program;

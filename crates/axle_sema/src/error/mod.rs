@@ -19,4 +19,4 @@ pub mod diag;
 pub mod msg;
 
 pub use code::ErrorCode;
-pub use diag::SemanticError;
+pub use diag::{NameKind, SemanticError, SemanticErrorData};
