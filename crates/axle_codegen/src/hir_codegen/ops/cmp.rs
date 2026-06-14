@@ -52,7 +52,10 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     // (`unified_ty` — read, not re-derived), unwrap any struct-shaped
     // operand to its tag before the integer compare.
     let (l_raw, r_raw) = if is_user_enum(cg, unified_ty) {
-        (unwrap_enum_tag(cg, l_raw)?, unwrap_enum_tag(cg, r_raw)?)
+        (
+            crate::hir_codegen::aggregates::unwrap_enum_tag(cg, l_raw)?,
+            crate::hir_codegen::aggregates::unwrap_enum_tag(cg, r_raw)?,
+        )
     } else {
         (l_raw, r_raw)
     };
@@ -109,24 +112,6 @@ fn is_user_enum(cg: &ProgramCodegen<'_, '_>, ty: &HirType) -> bool {
     match ty {
         HirType::User(id) => matches!(cg.hir.type_def(*id), HirTypeDef::Enum { .. }),
         _ => false,
-    }
-}
-
-/// Normalise an enum operand to its `i32` tag. A variant literal is
-/// already the tag; a value loaded from an enum-typed slot is the
-/// single-field `%T.<Enum>` wrapper struct, whose field 0 is the tag.
-fn unwrap_enum_tag<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    match v {
-        BasicValueEnum::StructValue(sv) => {
-            Ok(cg
-                .mcg
-                .builder
-                .build_extract_value(sv, 0, labels::LL_ENUM_TAG)?)
-        }
-        other => Ok(other),
     }
 }
 

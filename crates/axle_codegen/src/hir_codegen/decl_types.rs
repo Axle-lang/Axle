@@ -53,9 +53,9 @@ pub(super) fn declare_all<'ctx, 'hir>(
 ///
 /// Per variant: `Class` appends the trailing hidden `__type_id : i32`
 /// RTTI slot (its offset / read / write are owned by `rtti_tag`);
-/// `Enum` is a lone i32 tag (see `aggregates::scoped_path`); `Alias`
-/// wraps its resolved target in a single field so LLVM has a concrete
-/// layout even though `types::map` resolves the alias directly.
+/// `Enum` is a lone tag at its backing width (see `aggregates::scoped_path`);
+/// `Alias` wraps its resolved target in a single field so LLVM has a
+/// concrete layout even though `types::map` resolves the alias directly.
 fn body_field_types<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     def: &HirTypeDef,
@@ -67,7 +67,7 @@ fn body_field_types<'ctx>(
             tys.push(cg.context.i32_type().as_basic_type_enum());
             tys
         }
-        HirTypeDef::Enum { .. } => vec![cg.context.i32_type().as_basic_type_enum()],
+        HirTypeDef::Enum { backing, .. } => vec![cg.mcg.type_mapper.map(backing)?],
         HirTypeDef::Alias { target, .. } => vec![cg.mcg.type_mapper.map(target)?],
         HirTypeDef::Interface { .. } => return Ok(None),
     };
