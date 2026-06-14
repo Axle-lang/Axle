@@ -1730,6 +1730,51 @@ axle-website route consuming the latest bench output :
 
 ---
 
+## 19. Multi-crate / workspaces — follow-ups
+
+Rust-style multi-crate landed: `axle.toml` `[workspace] members` +
+`[package] kind = "bin"|"lib"`, the crate dependency graph
+(`axle_project::workspace`, cycle-detected + topo-ordered),
+`resolve_workspace` (per-crate merge keeping cross-crate `use`),
+`axle_sema::analyze_workspace` (per-crate namespace via the IdTable
+`base`/`local` split, `ExportTable` for `pub` visibility, cross-crate
+`use dep::Item` + qualified `dep::item(..)`, crate-symbol mangling
+`__axle_crate_<crate>_<item>` for non-root crates), `axle build` workspace
+path, `axle new --lib`. Two crates may declare the same bare name; E0027
+(item not found) / E0028 (item not `pub`) gate cross-crate references.
+
+Open follow-ups (none blocking):
+- **LSP cross-crate** (Phase 6, deferred): the LSP per-file model
+  (`axle_project::unit` / `model::build_unit`) still folds cross-crate
+  `use` in with `keep_cross_crate=false` (blanked), so hover/completion
+  resolve **within** a crate but not across the boundary. Needs the
+  workspace graph + `ExportTable` threaded into the span-preserving unit
+  builder. No regression today — cross-crate editor resolution simply
+  isn't offered yet.
+- **`axle new --workspace`**: scaffold a root `[workspace] members = […]`
+  + member dirs. Pure sugar — a workspace already works by hand
+  (`axle new` bin + `axle new --lib` deps wired via `[dependencies]`).
+- **Qualified cross-crate *type* without `use`** (`dep::Type` in type
+  position): only the `use dep::Type;` form resolves cross-crate types
+  today; the inline qualified-type path falls through to E0014. Wire it
+  in `types::resolve_named` via `ctx.resolve_crate_item` when a path
+  root is a dep alias.
+- **E0026 (unknown crate alias)**: retired before landing — an unknown
+  `use foo::x` root falls back to the opaque-import path and a qualified
+  `foo::x()` to callee-not-callable. Re-introduce a dedicated diagnostic
+  if the fall-through proves confusing in practice.
+- **Stdlib `use` aliases are workspace-global** in a multi-crate build
+  (the `base` view is shared): `use std::io::println as p` in crate A
+  makes `p` visible in crate B too. Benign (same stdlib everywhere); make
+  per-crate if it ever bites.
+- **git / registry dependencies**: `Dependency` is path-only; the enum is
+  shaped for future `git`/registry sources + SemVer resolution.
+- **Java-style visibility deprecation**: `public`/`private`/`protected`
+  still parse (mapped to the same `Visibility`); migrate samples to `pub`
+  and eventually drop the Java keywords.
+
+---
+
 ## Helpers / factories disponibles (référence)
 
 ```rust

@@ -84,9 +84,10 @@ confined".
 
 | Modifier | Effect |
 |---|---|
-| `public` | Cross-file visible |
-| `private` | File-private |
-| `protected` | Subclass-visible |
+| `pub` | **Canonical visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker. See [Crates & workspaces](#crates--workspaces). |
+| `public` | Deprecated Java-style spelling of `pub` (still parses). |
+| `private` | File/crate-private (the default; deprecated as an explicit field marker). |
+| `protected` | Subclass-visible (field marker). |
 | `static` | Class-level (not instance) |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
@@ -562,6 +563,53 @@ native fn libc_strlen(s : ptr<u8>) : i64;
 Axle-side name.
 
 `ptr<T>` is the FFI bridge and is **unchecked**: dereferencing it or casting `i64 ↔ ptr<T>` is only allowed inside an `unsafe { … }` block (E0707 otherwise), so the raw-pointer surface stays confined and grep-exhaustive. ABI names come from `axle_common::abi`.
+
+## Crates & workspaces
+
+A **crate** is one `axle.toml` package. It builds to a binary (`bin` —
+has `main`, the default) or a library (`lib` — exports `pub` items, entry
+`src/lib.axle`). The kind is `[package] kind = "bin"|"lib"` (inferred from
+whether `src/main.axle` or `src/lib.axle` exists when omitted).
+
+```toml
+# app/axle.toml
+[package]
+name = "app"
+
+[dependencies]
+mathx = { path = "../mathx" }   # a path dependency on a sibling lib crate
+```
+
+A crate's `pub` top-level items are visible to crates that depend on it;
+everything else is crate-private. A dependent reaches them Rust-style —
+either bring a name into scope with `use`, or call it by its qualified
+path:
+
+```axle
+// mathx/src/lib.axle
+pub fn triple(x : i32) : i32 { return x * 3; }
+fn helper() : i32 { return 9; }          // crate-private
+
+// app/src/main.axle
+use mathx::triple;
+fn main() : i32 {
+    let a : i32 = triple(7);             // via `use`
+    let b : i32 = mathx::triple(7);      // qualified, no `use`
+    return a + b;
+}
+```
+
+Each crate keeps its **own namespace**: two crates may each declare a
+bare `add` / `Point` without colliding — a dependent disambiguates by the
+crate it imports from. Diagnostics: **E0027** when a dependency has no
+such item, **E0028** when the item exists but isn't `pub`.
+
+`[workspace] members = ["app", "mathx"]` in a root manifest ties a set of
+member crates into one build. `axle build <dir>` compiles the whole crate
+graph (dependency-first, cycles rejected) into one binary; each
+dependency crate's symbols are mangled (`__axle_crate_<crate>_<item>`) so
+nothing clashes at link, while the entry bin's `main` stays `main`.
+Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 
 ## See also
 
