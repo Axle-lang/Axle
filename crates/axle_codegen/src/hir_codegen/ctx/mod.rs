@@ -31,6 +31,7 @@ mod cleanup_chain;
 mod emit_fn_ctx;
 mod emit_state;
 pub(crate) mod llvm_helpers;
+mod local_index;
 mod program_codegen;
 pub(crate) mod resolve;
 mod runtime_attrs;

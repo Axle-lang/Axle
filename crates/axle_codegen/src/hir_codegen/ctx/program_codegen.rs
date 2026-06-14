@@ -250,26 +250,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.hir.may_throw_for(fid)
     }
 
-    /// Direct lookup of the `HirLocal` for the binding with id `id`
-    /// in the function currently being emitted. Returns `None`
-    /// outside an active `emit_body` frame, or when the id is
-    /// out-of-range (e.g. a freshly synthesised loop binding the
-    /// HIR table never registered — match-pattern binders go through
-    /// this path).
-    ///
-    /// Replaces the per-function `EmitState` HashMap mirrors
-    /// (`local_slot_classes`, `owned_ffi_string_locals`,
-    /// `heap_buf_sizes`): codegen now reads the sema-stamped
-    /// `HirLocal` fields directly through this helper.
-    pub(in crate::hir_codegen) fn current_local(
-        &self,
-        id: axle_hir::LocalId,
-    ) -> Option<&'hir axle_hir::HirLocal> {
-        let fid = self.state.bindings.current_fn_id?;
-        let f = self.hir.functions.get(fid.0 as usize)?;
-        f.locals.iter().find(|l| l.id == id)
-    }
-
     /// Reset all per-function ("EmitState"-shape) fields to their
     /// fresh-function defaults.
     ///

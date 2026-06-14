@@ -58,6 +58,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `owns_ffi_string`, and `static_buf_count` off that record avoids
     // any per-function HashMap mirror of those fields.
     emit.state.bindings.current_fn_id = Some(f.id);
+    // Build the O(1) `LocalId.0 → f.locals position` index once for
+    // this body so `cg.current_local(id)` is a Vec index, not an O(L)
+    // linear scan repeated on every per-expression local read.
+    emit.build_local_index(f);
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on
     // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
