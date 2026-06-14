@@ -82,11 +82,13 @@ fn test_declaration_enum() {
     let variant = EnumVariant {
         name: "Red".to_string(),
         fields: vec![],
+        discriminant: None,
         span: Span::new(0, 3),
     };
 
     let enm = EnumDecl {
         name: "Color".to_string(),
+        backing: None,
         variants: vec![variant],
     };
 

@@ -84,6 +84,11 @@ pub enum HirTypeDef {
     },
     Enum {
         name: String,
+        /// Backing integer type controlling the tag width — stamped by
+        /// sema from the `: T` annotation (default `I32`). Codegen lowers a
+        /// payload-free enum body to `{ backing }` and reads every tag at
+        /// this width.
+        backing: HirType,
         variants: Vec<HirEnumVariant>,
         /// Span of the enum identifier in the source declaration.
         span: Span,
@@ -112,6 +117,11 @@ pub struct HirInterfaceMethod {
 pub struct HirEnumVariant {
     pub name: String,
     pub fields: Vec<HirType>,
+    /// Resolved discriminant (the runtime tag), stamped by sema — explicit
+    /// (`Red = 5`) or auto-incremented from the previous variant. Codegen
+    /// emits this value for a variant reference and compares against it in
+    /// `match`.
+    pub discriminant: i64,
     pub span: Span,
 }
 

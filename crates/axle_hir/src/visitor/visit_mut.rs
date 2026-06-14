@@ -360,6 +360,9 @@ pub fn walk_hir_pattern_mut<V: HirVisitMut + ?Sized>(v: &mut V, pattern: &mut Hi
         | HirPattern::BoolLiteral(_)
         | HirPattern::CharLiteral(_)
         | HirPattern::NullLiteral
+        // A variant pattern carries only scalar tag info and `LocalId`
+        // binders — no sub-patterns or expressions to descend into.
+        | HirPattern::EnumVariant { .. }
         | HirPattern::Unsupported(_) => {}
         HirPattern::IntRange { lo, hi, .. } => {
             v.visit_expr(lo);

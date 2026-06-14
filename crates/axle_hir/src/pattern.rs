@@ -64,6 +64,18 @@ pub enum HirPattern {
         class_id: crate::ids::TypeId,
         fields: Vec<(u32, HirPattern)>,
     },
+    /// `Color::Red` / `Some(x)` — match an enum variant. `discriminant`
+    /// is the stamped tag value codegen compares the scrutinee's tag
+    /// against; `variant_index` is the variant's position in the enum.
+    /// `bindings` pairs a payload field index with the fresh local it
+    /// binds — empty for a nullary variant. On a tag match codegen
+    /// GEP/bitcast/loads each bound payload field into its local.
+    EnumVariant {
+        enum_ty: crate::ids::TypeId,
+        variant_index: u32,
+        discriminant: i64,
+        bindings: Vec<(u32, LocalId)>,
+    },
     /// Any pattern shape that sema recognised structurally but codegen
     /// cannot yet match — variant destructuring, float / string
     /// literals, ranges with non-literal bounds, or bindings inside

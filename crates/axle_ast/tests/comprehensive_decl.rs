@@ -213,15 +213,18 @@ fn test_decl_enum() {
     let var_a = EnumVariant {
         name: "A".to_string(),
         fields: vec![],
+        discriminant: None,
         span: Span::new(0, 0),
     };
     let var_b = EnumVariant {
         name: "B".to_string(),
         fields: vec![AxleType::I32],
+        discriminant: None,
         span: Span::new(0, 0),
     };
     let enm = EnumDecl {
         name: "Result".to_string(),
+        backing: None,
         variants: vec![var_a, var_b],
     };
     let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 20), NodeId::new(9));
