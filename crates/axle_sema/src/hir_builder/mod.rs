@@ -169,6 +169,19 @@ impl<'a> AnalyzeOptions<'a> {
         }
     }
 
+    /// Editor analysis path: user program against the real stdlib
+    /// metadata, but with the optimisation-oriented relaxations the LSP
+    /// needs in one place. The trivial-function inliner is off (so
+    /// `Call` shapes survive for hover / signature-help / goto) and the
+    /// missing-`main` check is off (an in-progress buffer naturally
+    /// lacks an entry point). The single source of truth for the LSP
+    /// preset — handlers call this instead of chaining the toggles.
+    pub fn for_lsp(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
+        Self::with_stdlib(meta)
+            .with_inline_trivial(false)
+            .with_require_main(false)
+    }
+
     /// Builder-style toggle for the pass profiler. The verbose CLI
     /// path sets this; every other caller leaves it `None`.
     pub fn with_profiler(mut self, profiler: &'a axle_common::Profiler) -> Self {

@@ -132,7 +132,10 @@ pub fn collect_reference_spans(
     collector.spans
 }
 
-fn declaration_span(hir: &HirProgram, target: RefTarget) -> Option<Span> {
+/// Span of the binding / definition that `target` refers to: the `let`
+/// / `const` / parameter binding for a local/param, or the function
+/// header for a function. `None` when the id is out of range.
+pub fn declaration_span(hir: &HirProgram, target: RefTarget) -> Option<Span> {
     match target {
         RefTarget::Local { fn_id, local } => {
             let f = hir.functions.get(fn_id.0 as usize)?;

@@ -43,6 +43,26 @@ pub enum HirCallTarget {
     Import(ImportId),
 }
 
+impl HirCallTarget {
+    /// `Some(id)` when this call resolves to a referenceable top-level
+    /// function — the only target an editor can navigate to or build a
+    /// call-hierarchy edge from by `FunctionId`. Methods carry a
+    /// `(class, method)` pair (resolved via `HirProgram::resolve_method`)
+    /// and the remaining variants have no stable function identity, so
+    /// they return `None`.
+    pub fn referenceable_function_id(&self) -> Option<FunctionId> {
+        match self {
+            HirCallTarget::Function(id) => Some(*id),
+            HirCallTarget::Method { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Import(_) => None,
+        }
+    }
+}
+
 /// Left-hand side of an assignment / compound-assignment / inc-dec.
 #[derive(Debug, Clone)]
 pub enum HirLValue {

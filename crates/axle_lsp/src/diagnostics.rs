@@ -10,7 +10,7 @@ use crate::analysis::AnalysisReport;
 use axle_diagnostics::source::LspRange;
 use axle_diagnostics::{SourceId, Span};
 use axle_parser::ParseError;
-use axle_sema::SemanticError;
+use axle_sema::{SemanticError, SemanticErrorData};
 use tower_lsp::lsp_types::{
     Diagnostic, DiagnosticSeverity, DiagnosticTag, NumberOrString, Position, Range,
 };
@@ -118,7 +118,7 @@ fn semantic_to_diagnostic(e: &SemanticError, report: &AnalysisReport) -> Diagnos
     Diagnostic {
         range: range_of(&e.span, report),
         severity: Some(DiagnosticSeverity::ERROR),
-        code: Some(NumberOrString::String(format!("{:?}", e.code))),
+        code: Some(NumberOrString::String(e.code.stable_id().to_string())),
         code_description: None,
         source: Some(AXLE_SOURCE.into()),
         message,
@@ -126,7 +126,20 @@ fn semantic_to_diagnostic(e: &SemanticError, report: &AnalysisReport) -> Diagnos
         // Sema errors are never `Unnecessary` / `Deprecated`; only the
         // LSP lints (see `lint_to_diagnostic`) carry tags.
         tags: None,
-        data: None,
+        // Round-trip the structured payload through the client so
+        // `code_actions` builds quick fixes off typed fields instead of
+        // re-parsing the rendered message. `None` payloads stay absent.
+        data: encode_data(&e.data),
+    }
+}
+
+/// Serialise a non-empty [`SemanticErrorData`] into the JSON the LSP
+/// `Diagnostic.data` channel carries. `None` payloads (the common case)
+/// produce no `data` so the wire stays lean.
+fn encode_data(data: &SemanticErrorData) -> Option<serde_json::Value> {
+    match data {
+        SemanticErrorData::None => None,
+        other => serde_json::to_value(other).ok(),
     }
 }
 

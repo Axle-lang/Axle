@@ -26,10 +26,12 @@
 //! ```
 
 pub mod doc_scan;
+pub mod keywords;
 pub mod lexer;
 mod literals;
 pub mod token;
 
-pub use doc_scan::{clean_block_doc, scan_doc_blocks, DocBlock};
+pub use doc_scan::{clean_block_doc, scan_doc_blocks, scan_line_doc_blocks, DocBlock};
+pub use keywords::{is_identifier, KEYWORDS};
 pub use lexer::{offset_to_line_col, tokenize, tokenize_with_source, LexError, SpannedToken};
 pub use token::Token;

@@ -21,7 +21,7 @@ use crate::imports::module_use_path;
 use crate::stdlib::stdlib;
 use axle_hir::HirProgram;
 use axle_lexer::token::kw;
-use axle_sema::ErrorCode;
+use axle_sema::{ErrorCode, SemanticErrorData};
 use std::collections::HashMap;
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, NumberOrString, Position,
@@ -55,9 +55,10 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
             }
             continue;
         }
+        let undefined = resolve_undefined_name(diag);
         for action in candidates_for(
             &code_str,
-            &diag.message,
+            undefined.as_deref(),
             diag.range,
             &params.text_document.uri,
             hir,
@@ -145,28 +146,44 @@ fn diag_code(d: &tower_lsp::lsp_types::Diagnostic) -> Option<String> {
     }
 }
 
+/// Resolve the offending name of an E0002 diagnostic. Prefers the
+/// structured [`SemanticErrorData`] the sema attaches (round-tripped via
+/// `Diagnostic.data`), falling back to parsing the rendered message for
+/// clients that drop `data` or for diagnostics minted before the field
+/// existed.
+fn resolve_undefined_name(diag: &tower_lsp::lsp_types::Diagnostic) -> Option<String> {
+    let structured = diag
+        .data
+        .as_ref()
+        .and_then(|v| serde_json::from_value::<SemanticErrorData>(v.clone()).ok());
+    match structured {
+        Some(SemanticErrorData::UndefinedName { name, .. })
+        | Some(SemanticErrorData::StdlibTypeNeedsUse { name, .. }) => Some(name),
+        _ => parse_undefined_name(&diag.message),
+    }
+}
+
 fn candidates_for(
     code: &str,
-    message: &str,
+    undefined: Option<&str>,
     range: Range,
     uri: &Url,
     hir: Option<&HirProgram>,
     import_at: Position,
 ) -> Vec<CodeAction> {
-    // Compare via `Display` (the public code spelling, e.g. `E0002`), not
-    // the Debug representation, so the match survives any future change to
-    // how `ErrorCode` derives `Debug`.
-    if code != ErrorCode::E0002.to_string() {
+    // Compare via the stable wire spelling (`E0002`), the source of
+    // truth for the code's text form across the LSP boundary.
+    if code != ErrorCode::E0002.stable_id() {
         return Vec::new();
     }
-    let Some(undefined) = parse_undefined_name(message) else {
+    let Some(undefined) = undefined else {
         return Vec::new();
     };
     // Imports first (they're the likely fix for a known stdlib name),
     // then typo replacements (only when a HIR is available).
-    let mut out = import_actions(&undefined, uri, import_at);
+    let mut out = import_actions(undefined, uri, import_at);
     if let Some(hir) = hir {
-        out.extend(suggest_replacements(&undefined, range, uri, hir));
+        out.extend(suggest_replacements(undefined, range, uri, hir));
     }
     out
 }

@@ -182,8 +182,44 @@ pub enum ErrorCode {
     E0726,
 }
 
+/// Defines both directions of the stable wire spelling from a single
+/// variant list. `stable_id`'s `match` is exhaustive, so adding an
+/// `ErrorCode` variant without listing it here is a compile error —
+/// the spelling table can't silently fall out of sync with the enum.
+macro_rules! error_code_wire {
+    ($($code:ident),* $(,)?) => {
+        impl ErrorCode {
+            /// Stable wire spelling (`"E0001"`). Source of truth for
+            /// encoding the code across the LSP boundary, decoupled from
+            /// `Debug`/`Display` so a derive change can't shift it.
+            pub fn stable_id(&self) -> &'static str {
+                match self {
+                    $(ErrorCode::$code => stringify!($code),)*
+                }
+            }
+
+            /// Inverse of [`ErrorCode::stable_id`]: parse a wire spelling
+            /// back into a code, or `None` if it names no known slot.
+            pub fn from_stable_id(s: &str) -> Option<Self> {
+                match s {
+                    $(_ if s == stringify!($code) => Some(ErrorCode::$code),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+error_code_wire!(
+    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0013, E0014, E0015, E0016, E0017,
+    E0018, E0019, E0021, E0281, E0282, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509,
+    E0510, E0511, E0512, E0513, E0517, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712,
+    E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725,
+    E0726,
+);
+
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{:?}", self)
+        write!(f, "{}", self.stable_id())
     }
 }
