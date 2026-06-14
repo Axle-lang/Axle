@@ -256,6 +256,7 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
                 name
             )
         }
+        EnumCtor { .. } => "enum variant".into(),
         This => "self receiver".into(),
         ArithBinary(_) => "arithmetic expression".into(),
         CmpBinary(_) => "comparison expression".into(),

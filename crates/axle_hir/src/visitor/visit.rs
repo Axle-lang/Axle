@@ -222,6 +222,11 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::Error => {}
 
         // Sub-expression holders.
+        HirExprKind::EnumCtor { payload, .. } => {
+            for arg in payload {
+                v.visit_expr(arg);
+            }
+        }
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => v.visit_expr(&f.receiver),
         HirExprKind::TupleAccess { base, .. } => v.visit_expr(base),
         HirExprKind::Index(i) => {

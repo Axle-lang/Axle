@@ -207,6 +207,11 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
 
+        HirExprKind::EnumCtor { payload, .. } => {
+            for arg in payload {
+                v.visit_expr(arg);
+            }
+        }
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => v.visit_expr(&mut f.receiver),
         HirExprKind::TupleAccess { base, .. } => v.visit_expr(base),
         HirExprKind::Index(i) => {
