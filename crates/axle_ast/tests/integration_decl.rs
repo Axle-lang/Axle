@@ -15,6 +15,7 @@ fn test_declaration_function() {
         is_native: false,
         is_inline: false,
         is_static: false,
+        is_abstract: false,
         generic_params: vec![],
     };
 

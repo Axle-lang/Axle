@@ -17,6 +17,7 @@ fn test_decl_function_simple() {
         is_native: false,
         is_inline: false,
         is_static: false,
+        is_abstract: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(
@@ -56,6 +57,7 @@ fn test_decl_function_with_params() {
         is_native: false,
         is_inline: false,
         is_static: false,
+        is_abstract: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(

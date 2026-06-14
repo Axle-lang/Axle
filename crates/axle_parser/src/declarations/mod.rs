@@ -69,7 +69,10 @@ impl Parser {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
                 DeclarationKind::Variable(self.parse_variable_decl()?)
             }
-            Token::Class => {
+            // `abstract` only ever introduces a class; `parse_class_decl`
+            // consumes the leading `abstract` keyword and stamps
+            // `is_abstract` on the `ClassDecl`.
+            Token::Class | Token::Abstract => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
                 self.parse_class_decl()?
             }

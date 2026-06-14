@@ -119,6 +119,7 @@ pub(crate) fn convert_method(
             .async_flag(decl.is_async)
             .native_flag(decl.is_native)
             .inline_flag(decl.is_inline)
+            .abstract_flag(decl.is_abstract)
             .pin_class(mc.class_type_id);
     // `static fn` declared inside a class body: no implicit `self`,
     // no `with_self` injection. Call-site dispatch in
@@ -239,6 +240,7 @@ mod tests {
             is_native: false,
             is_inline: false,
             is_static: false,
+            is_abstract: false,
             generic_params: vec![],
         }
     }

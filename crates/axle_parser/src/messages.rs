@@ -18,6 +18,9 @@ pub const ERR_WHERE_CLAUSES_UNIMPLEMENTED: &str =
     "'where' clauses are not yet supported (phase 05)";
 pub const HINT_WHERE_CLAUSES: &str = "remove the 'where' clause";
 pub const ERR_EXPECTED_FUNCTION_IN_IMPL: &str = "Expected function declaration in impl block";
+pub const ERR_ABSTRACT_NATIVE_CONFLICT: &str =
+    "a method cannot be both 'abstract' and 'native' — 'abstract' has no body to override, \
+     'native' is backed by an FFI shim";
 
 // === `async` on a declaration that doesn't accept it ===
 // One full pre-formatted message per declaration kind. Routed

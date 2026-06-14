@@ -145,6 +145,14 @@ pub struct HirFunction {
     /// `Hint`. A source fact (carried from the AST), not an analysis
     /// output — defaults to `false`.
     pub is_inline: bool,
+    /// `true` when the source declared `abstract fn` — a class method
+    /// with no body that a concrete subclass must override. A source
+    /// fact carried from the AST, not an analysis output. The body is
+    /// empty and the function is never emitted as a call target:
+    /// `abstract_methods` (sema) rejects any call that statically
+    /// resolves here (E0025) and any non-abstract class that fails to
+    /// override it (E0024). Defaults to `false`.
+    pub is_abstract: bool,
     /// Locals introduced in the body, addressed by `LocalId`.
     pub locals: Vec<binding::HirLocal>,
     pub span: Span,

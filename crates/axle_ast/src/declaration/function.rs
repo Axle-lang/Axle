@@ -28,6 +28,12 @@ pub struct FunctionDecl {
     /// like a regular method today; the distinction is wired through the
     /// AST so the future static-dispatch pass has the flag available.
     pub is_static: bool,
+    /// `abstract fn f(…) : T ;` — a class method declared without a
+    /// body. Only legal inside an `abstract class`; the parser emits an
+    /// empty `body` and the obligation to override is enforced by sema
+    /// (a non-abstract subclass must supply a concrete method). Always
+    /// `false` for free functions and concrete methods.
+    pub is_abstract: bool,
     pub generic_params: Vec<GenericParam>,
 }
 
