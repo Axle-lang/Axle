@@ -1,18 +1,45 @@
-//! Method-table registration helpers — one entry per stdlib class
-//! method (`register_methods`) plus a synthetic `new` ctor
-//! (`register_synthetic_ctor`). Both pick up a class's FFI symbols
-//! from `StdlibMetadata` and wire them into the
-//! `naming.sigs.method_tables` lookup codegen consults at every
-//! `instance.method(args)` / `new Class(args)` site.
+//! Constructor synthesis helpers for stdlib classes — the four `new`
+//! ctor shapes (`register_synthetic_ctor` native handle stub,
+//! `register_exception_ctor` real `this.message = message` body,
+//! `register_external_ctor` extern bound to the compiled `__ctor`, and
+//! `register_empty_ctor` the defined no-op for field-less throwables).
+//! All four pick up a class's FFI symbols from `StdlibMetadata` and wire
+//! the ctor into the `naming.sigs.method_tables` lookup codegen consults
+//! at every `new Class(args)` site. Per-method registration lives in the
+//! sibling [`super::register_methods`].
 
 use super::free_function::{build_native_hir_function, with_saved_fn_counters};
-use super::native_fn::synthesise_native_fn;
 use super::type_ref::lower_type_ref;
-use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{FunctionId, HirParameter, HirType, MethodId, TypeId};
+use axle_hir::{FunctionId, HirParameter, HirType, MethodId, ParamId, TypeId};
+
+/// The receiver (`self`) parameter for a synthesised stdlib ctor.
+///
+/// One decision point for every ctor synthesiser so the self ABI can
+/// never silently disagree across the three forms. A **handle class**
+/// (`i64`-backed, registered in `stdlib_handle_classes`) takes a
+/// by-value `User(class)` self — the native `_new(args) -> i64` shim
+/// receives no receiver, and `declare::abi_param_slice` strips this
+/// exact `User(class)` slot before emitting the LLVM signature. Every
+/// other class (exception roots, body-bearing regular heap classes)
+/// crosses the receiver as a `HeapOwned<User(class)>` struct pointer —
+/// the shape `invoke_ctor` prepends and the compiled `__ctor` body
+/// expects. A by-value self on a non-handle class would make codegen
+/// decode the passed struct pointer as an inline value and corrupt it.
+fn ctor_self_param(ctx: &LowerCtx, class_id: TypeId, self_id: ParamId, span: Span) -> HirParameter {
+    let is_handle = ctx.program.stdlib_handle_classes.contains(&class_id);
+    let ty = if is_handle {
+        HirType::User(class_id)
+    } else {
+        HirType::HeapOwned(Box::new(HirType::User(class_id)))
+    };
+    HirParameter {
+        id: self_id,
+        ty,
+        ..HirParameter::self_param(class_id, span)
+    }
+}
 
 /// Synthesise a constructor for a stdlib handle class that maps
 /// directly to `__axle_stdlib_<module>_<Class>_new(args)`.
@@ -47,16 +74,12 @@ pub(super) fn register_synthetic_ctor(
         // then user args. Prefer the explicit `constructor(args)` declared
         // on the class; fall back to the `<lowerFirst(name)>New` factory's
         // signature for stdlib classes that still expose only the factory
-        // form in their metadata.
-        let mut params = vec![HirParameter {
-            id: ctx.alloc_param_id(),
-            name: axle_hir::naming::SELF_PARAM_NAME.to_string(),
-            ty: HirType::User(class_id),
-            ownership: axle_ast::OwnershipKind::default(),
-            span,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
-        }];
+        // form in their metadata. The self ABI is the one keyed on
+        // handle-class-ness (see [`ctor_self_param`]) — bare `User` for the
+        // handle classes this synthesiser serves, never an unstripped
+        // by-value self on a non-handle struct.
+        let self_id = ctx.alloc_param_id();
+        let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         let factory_params: Vec<axle_hir::stdlib_metadata::HirTypeRef>;
         let param_tys: &[axle_hir::stdlib_metadata::HirTypeRef] = if !ctor_params_meta.is_empty() {
             ctor_params_meta
@@ -135,13 +158,14 @@ pub(super) fn register_exception_ctor(
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
         let msg_id = ctx.alloc_param_id();
-        let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
+        let self_param = ctor_self_param(ctx, class_id, self_id, span);
+        // The `this.message = …` field write and the `e.message` GEPs both
+        // address the receiver as a struct pointer — so an exception ctor
+        // is only ever synthesised for a heap-lowered (non-handle) class
+        // and the helper hands back the `HeapOwned` pointer shape.
+        let self_ty = self_param.ty.clone();
         let params = vec![
-            HirParameter {
-                id: self_id,
-                ty: self_ty.clone(),
-                ..HirParameter::self_param(class_id, span)
-            },
+            self_param,
             HirParameter {
                 id: msg_id,
                 name: "message".to_string(),
@@ -246,13 +270,9 @@ pub(super) fn register_external_ctor(
         let self_id = ctx.alloc_param_id();
         // `HeapOwned(User(_))` self lowers to a struct pointer (the
         // class is not a handle), matching the `self` ABI of the
-        // ctor compiled into `stdlib.bc`.
-        let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
-        let mut params = vec![HirParameter {
-            id: self_id,
-            ty: self_ty,
-            ..HirParameter::self_param(class_id, span)
-        }];
+        // ctor compiled into `stdlib.bc`. The helper enforces the
+        // pointer shape for this non-handle class.
+        let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         for (i, p_ty) in ctor_params_meta.iter().enumerate() {
             params.push(HirParameter {
                 id: ctx.alloc_param_id(),
@@ -308,59 +328,142 @@ pub(super) fn register_external_ctor(
     fid
 }
 
-pub(super) fn register_methods(
+/// Synthesise a real, body-less `(args)` constructor for a heap-lowered
+/// (non-handle) class that has **no `message` field and no compiled
+/// `__ctor` to bind to** — the field-less throwable roots (`Object`, or
+/// a user class `extends Object`).
+///
+/// Such a class is `is_exception_heap` (it sits in the throwable name
+/// list or extends a root) yet has nothing to store and no native `_new`
+/// symbol. Routing it through [`register_synthetic_ctor`] would emit a
+/// native `_new` stub naming `__axle_stdlib_<module>_<Class>_new`, which
+/// no crate defines — a link-time *undefined symbol*. Routing it through
+/// [`register_external_ctor`] would bind to a mangled `__ctor` symbol the
+/// stdlib never compiles (the class declares no ctor). This emits a
+/// genuine, **defined** `HirFunctionKind::Constructor` with an empty body
+/// and the `HeapOwned` pointer self ABI, so `new X(args)` links and the
+/// receiver decodes correctly.
+pub(super) fn register_empty_ctor(
     ctx: &mut LowerCtx,
     class_id: TypeId,
     class_name: &str,
-    module_path: &str,
-    export: &HirClassExport,
+    method_idx: u32,
+    ctor_params_meta: &[axle_hir::stdlib_metadata::HirTypeRef],
     span: Span,
-) -> Vec<FunctionId> {
-    let mut method_ids: Vec<FunctionId> = Vec::with_capacity(export.methods.len());
-    let mut table: std::collections::HashMap<String, Vec<MethodEntry>> =
-        std::collections::HashMap::new();
-
-    for method_name in &export.methods {
-        // Stdlib functions export their class methods as
-        // `"ClassName.methodName"` — see `axle_stdlib/build.rs`.
-        let qualified = format!("{}.{}", class_name, method_name);
-        let Some(export_fn) = ctx
-            .stdlib_meta
-            .lookup_function(module_path, &qualified)
-            .cloned()
-        else {
-            // Drift between a class's declared methods and the
-            // bitcode metadata surfaces through the normal
-            // diagnostic channel (user code never hits this path
-            // — stdlib-only callers).
-            ctx.err(SemanticError::stdlib_method_missing_metadata(
-                method_name,
-                class_name,
-                module_path,
+) -> FunctionId {
+    use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
+    let fid = with_saved_fn_counters(ctx, |ctx| {
+        let self_id = ctx.alloc_param_id();
+        let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
+        for (i, p_ty) in ctor_params_meta.iter().enumerate() {
+            params.push(HirParameter {
+                id: ctx.alloc_param_id(),
+                name: axle_hir::naming::synthetic_arg_name(i),
+                ty: lower_type_ref(ctx, p_ty, span),
+                ownership: axle_ast::OwnershipKind::default(),
                 span,
-            ));
-            continue;
-        };
-
-        let fn_id = synthesise_native_fn(
-            ctx,
-            class_id,
-            module_path,
-            class_name,
-            method_name,
-            &export_fn,
-            span,
-        );
-        let method_idx = method_ids.len();
-        method_ids.push(fn_id);
-        table
-            .entry(method_name.clone())
-            .or_default()
-            .push(MethodEntry {
-                method: MethodId::new(method_idx as u32),
-                function: fn_id,
+                slot_class: axle_hir::SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
             });
+        }
+        let hf = HirFunction {
+            id: FunctionId::new(0),
+            name: axle_hir::naming::ctor_of(class_name),
+            kind: HirFunctionKind::Constructor {
+                class: class_id,
+                self_param: self_id,
+            },
+            params,
+            return_type: HirType::Unit,
+            body: HirBlock::empty(span),
+            span,
+            ..Default::default()
+        };
+        let fid = ctx.program.push_function(hf);
+        ctx.naming
+            .ids
+            .insert_function(axle_hir::naming::ctor_of(class_name), fid);
+        fid
+    });
+    ctx.naming
+        .sigs
+        .method_tables
+        .entry(class_id)
+        .or_default()
+        .entry(axle_hir::naming::CTOR_NAME.to_string())
+        .or_default()
+        .push(MethodEntry {
+            method: MethodId::new(method_idx),
+            function: fid,
+        });
+    fid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::HirFunctionKind;
+
+    /// A handle class keeps the by-value `User(class)` self — the shape
+    /// `declare::abi_param_slice` strips before the native `_new` LLVM
+    /// signature. Anything else would leave an extra arg on the stub.
+    #[test]
+    fn test_ctor_self_param_handle_class_is_by_value() {
+        let mut ctx = LowerCtx::new();
+        let cid = TypeId::new(7);
+        ctx.program.add_stdlib_handle_class(cid);
+        let p = ctor_self_param(&ctx, cid, ParamId::new(0), Span::dummy());
+        assert!(
+            matches!(p.ty, HirType::User(t) if t == cid),
+            "handle-class self must stay by-value User(class), got {:?}",
+            p.ty
+        );
     }
-    ctx.naming.sigs.method_tables.insert(class_id, table);
-    method_ids
+
+    /// A non-handle class crosses the receiver as a `HeapOwned` struct
+    /// pointer — the shape `invoke_ctor` prepends. A by-value self here
+    /// would make codegen decode the passed pointer as an inline value.
+    #[test]
+    fn test_ctor_self_param_non_handle_class_is_heap_pointer() {
+        let ctx = LowerCtx::new();
+        let cid = TypeId::new(7);
+        let p = ctor_self_param(&ctx, cid, ParamId::new(0), Span::dummy());
+        match p.ty {
+            HirType::HeapOwned(inner) => assert!(
+                matches!(*inner, HirType::User(t) if t == cid),
+                "non-handle self must be HeapOwned(User(class))"
+            ),
+            other => panic!("non-handle self must be a heap pointer, got {other:?}"),
+        }
+    }
+
+    /// The field-less-throwable ctor is a *defined* `Constructor` (not a
+    /// native `_new` stub), with the heap-pointer self and an empty body —
+    /// so `new Object()` links instead of hitting an undefined symbol.
+    #[test]
+    fn test_register_empty_ctor_is_defined_constructor_with_pointer_self() {
+        let mut ctx = LowerCtx::new();
+        let cid = TypeId::new(7);
+        let fid = register_empty_ctor(&mut ctx, cid, "Object", 0, &[], Span::dummy());
+        let f = ctx
+            .program
+            .functions
+            .iter()
+            .find(|f| f.id == fid)
+            .expect("ctor pushed onto the program");
+        assert!(!f.is_native, "empty ctor must be a defined fn, not extern");
+        assert!(
+            f.link_name.is_none(),
+            "no native _new / __ctor symbol bound"
+        );
+        assert!(matches!(f.kind, HirFunctionKind::Constructor { class, .. } if class == cid));
+        assert!(f.body.stmts.is_empty(), "empty body — nothing to store");
+        match &f.params.first().expect("self param").ty {
+            HirType::HeapOwned(inner) => {
+                assert!(matches!(**inner, HirType::User(t) if t == cid))
+            }
+            other => panic!("self must be HeapOwned(User(class)), got {other:?}"),
+        }
+    }
 }

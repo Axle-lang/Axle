@@ -40,6 +40,7 @@ mod free_function;
 mod instantiate;
 mod native_fn;
 mod register;
+mod register_methods;
 mod synthesize;
 mod synthesize_interface;
 mod type_ref;
