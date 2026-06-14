@@ -194,6 +194,22 @@ reproduced with a minimal program through `axle build` + run):
   every native fn through a `Result`-returning shim.
 - **Cross-platform codegen (Windows MSVC vs Linux ELF vs macOS
   Mach-O)** — tests thin ; gated on CI matrix expansion.
+- **A `throw` inside a `spawn`ed function is swallowed on the worker
+  thread.** The exception slot is thread-local: the spawned function
+  arms the worker thread's slot, but the thunk (`concurrency/thunk.rs`)
+  emits no post-call `axle_has_exception` poll, widens the raw return
+  and returns; `axle_thread_await` `join()`s an `Ok(v)` and the worker's
+  TLS slot dies with the thread, so the awaiter's `catch` never fires.
+  Unlike coroutines (which stash the exception in the task entry and
+  re-raise on consume), threads have **no channel** to carry the throw
+  from worker to joiner — a codegen-only fix is impossible. The fix is
+  cross-crate: (1) `axle_runtime::thread` worker captures
+  `axle_has_exception()` and stores the `StashedException` in the
+  `Thread`/`Done` task entry; (2) `axle_thread_await` re-stashes it in
+  the joiner's TLS slot before returning, so the existing
+  `await_op.rs` poll routes it to the `catch`; (3) the thunk then needs
+  no change. Merge gate: a `compile_pass` sample `spawn f()` where `f`
+  throws, `await`ed in a `try/catch`.
 
 ---
 
