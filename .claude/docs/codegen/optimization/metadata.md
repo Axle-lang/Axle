@@ -43,7 +43,7 @@ LLVM can hoist these loads out of loops.
 
 ## `!noundef`
 
-`optimization/metadata/noundef_md.rs` — stamped unconditionally on every value produced by `ctx::llvm_helpers::typed_load`. Sound because Axle's type system enforces init-at-decl (every `let` carries an initialiser ; struct literals zero-fill unset fields ; locals can't be observed before their first store), so the loaded value is never `undef` / `poison`. Lets LLVM fold `select` / phi simplifications and comparisons against the loaded value without the "could be poison" escape hatch.
+`optimization/metadata/noundef_md.rs` — stamped on **scalar** loads (int / float / pointer) produced by `ctx::llvm_helpers::typed_load`, gated by `is_scalar_load`. Sound for scalars because Axle's type system enforces init-at-decl (every `let` carries an initialiser ; struct literals zero-fill unset fields ; locals can't be observed before their first store), so the whole scalar was stored before the read. It is **not** attached to an aggregate loaded by value (`StructValue` / `ArrayValue` / `VectorValue` — reached when indexing e.g. `Tuple[]` or `T[N][]`): such a value carries genuinely-`undef` inter-field padding bytes, so a blanket `!noundef` would be UB. On the scalar shapes it holds, it lets LLVM fold `select` / phi simplifications and comparisons against the loaded value without the "could be poison" escape hatch.
 
 ## `!align`
 

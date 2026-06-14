@@ -33,9 +33,6 @@ mod return_policy;
 //   * `mod.rs::compile` calls `declare` + `emit_body`.
 //   * `stmt.rs::lower_return` and `exceptions::lower_throw` call
 //     `emit_arena_reset_if_used`.
-//   * Inline-hint / param-attrs reference `effective_return_type`
-//     in their docs but don't import it; kept exported for
-//     symmetry with the target module shape.
 pub(super) use arena_reset::emit_arena_reset_if_used;
 pub(super) use declare::declare;
 pub(super) use emit_body::emit_body;

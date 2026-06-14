@@ -1,12 +1,9 @@
 //! Allocation primitives — stack, heap, free, refcount.
 //!
-//! Gathered the four flat files (`alloca.rs`, `allocation.rs`,
-//! `free_stmt.rs`, `refcount.rs`) under one folder to reflect their
-//! shared concern:
-//! every entry here either reserves storage, releases it, or
-//! adjusts a refcount tied to a heap-allocated value. Filenames
-//! shortened (`alloca` → `stack`, `allocation` → `heap`, `free_stmt`
-//! → `free`) since the `alloc::` prefix already conveys the topic.
+//! Every entry here either reserves storage, releases it, or
+//! adjusts a refcount tied to a heap-allocated value. The submodule
+//! names drop the `alloc` prefix the path already conveys: `stack`
+//! (alloca), `heap` (allocation), `free`.
 
 pub mod arena_inline;
 pub mod array_free;

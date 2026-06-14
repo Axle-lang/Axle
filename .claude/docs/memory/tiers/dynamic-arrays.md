@@ -33,7 +33,7 @@ stack and double-freeing a stack address corrupts the allocator.
 | `i8` / `i16` / `i32` / `i64` / `bool` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64`                        | safe | safe | POD bytes |
 | `string`                             | safe | safe | a slot holds the `string` pointer, not the bytes it points at — no refcount, no per-slot cleanup |
-| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk decrements-and-drops each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec }` ; no leak |
+| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk decrements each non-null slot ; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }` ; no leak |
 | `User<MyClass>` (`new`-allocated, not `shared`) with `~MyClass()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak |
 | Pointer / `ptr<T>` / opaque handles  | safe | safe | The array owns the handle bytes, not what they point at |
 
@@ -61,19 +61,23 @@ Index bounds enforcement is split by array kind :
 
 ## Element cleanup walk
 
-For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec`, `DtorThenFree(class)`, or `None`. The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the libc base at `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). For the two non-`None` shapes codegen lowers a slot-iteration walk before the buffer `free` :
+For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec(class)`, `DtorThenFree(class)`, or `None`. The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the libc base at `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). For the two non-`None` shapes codegen lowers a slot-iteration walk before the buffer `free` :
 
 ```llvm
 for i in 0..len(arr) {
     let elem = arr[i]
     if elem != null {
-        ; element_cleanup — RefcountDec(elem) or <class>::__dtor(elem) + libc::free(elem)
+        ; RefcountDec(class) — axle_refcount_decrement(elem); on the
+        ;   strong-count == 1 branch: <class>::__dtor(elem) if registered,
+        ;   then axle_shared_free(elem)
+        ; DtorThenFree(class) — <class>::__dtor(elem) if registered, then
+        ;   libc::free(elem)
     }
 }
 libc::free(arr)
 ```
 
-The element-cleanup shape is decided by `Walker::classify_array_element` (in `hir_passes::drop_insertion`) : `HeapShared<U>` → `RefcountDec` ; a class with a registered destructor → `DtorThenFree(class)` ; everything else → `None`.
+`axle_shared_free` only releases the block — it never invokes a user destructor — so the `RefcountDec` walk calls U's dtor itself on the last-strong drop, mirroring the single-object `alloc::refcount::emit_dec_with_drop` path. The element-cleanup shape is decided by `Walker::classify_array_element` (in `hir_passes::drop_insertion`) : `HeapShared<U>` → `RefcountDec(class)` ; a class with a registered destructor → `DtorThenFree(class)` ; everything else → `None`.
 
 ## Refcount on element assignment
 

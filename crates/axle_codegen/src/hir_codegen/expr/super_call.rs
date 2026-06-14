@@ -25,9 +25,8 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
         Some(fid) => fid,
         None => {
             // Sema didn't pre-resolve : either there's no enclosing
-            // class / no base / no base ctor. Surface the same
-            // typed diagnostic as before so existing tests don't
-            // regress.
+            // class / no base / no base ctor. Surface the typed
+            // diagnostic for each missing piece.
             let Some(class_id_raw) = cg.state.bindings.current_class else {
                 return Err(unsupported(msg::SUPER_OUTSIDE_CLASS));
             };

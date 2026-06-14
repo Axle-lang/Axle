@@ -208,12 +208,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
                     .struct_type(&lowered, false)
                     .as_basic_type_enum()
             }
-            // SIMD vector lane type (introduced by the parallel
-            // SIMD-lowering work). Falls through to the integer /
-            // float vector mapping; if codegen-side SIMD support
-            // hasn't landed for this lane width yet, the type
-            // mapper rejects loudly rather than silently emitting
-            // an i8.
+            // SIMD vector lane type. Falls through to the integer /
+            // float vector mapping; a non-scalar element type is
+            // rejected loudly rather than silently emitting an i8.
             HirType::Vec { elem, lanes } => {
                 let elem_ll = self.map(elem)?;
                 match elem_ll {
@@ -248,15 +245,12 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // TypeParam in a method/field type means we're lowering
             // a generic TEMPLATE body — the bodies live in the
             // bitcode but are never called directly (only
-            // instantiated copies are). Map to a zero-sized
-            // placeholder so the template bitcode emits without
-            // crashing; specialised copies are generated at call
-            // sites with the concrete substitution.
-            //
-            // User-defined generics monomorphise per call site; a
-            // `TypeParam` reaching codegen is a stdlib template that
-            // emits without a concrete substitution, so the i8
-            // placeholder lets its template bitcode survive.
+            // instantiated copies are). Generics monomorphise per
+            // call site, so a `TypeParam` reaching codegen is a
+            // template emitted without a concrete substitution. Map
+            // to a zero-sized i8 placeholder so the template bitcode
+            // emits without crashing; specialised copies are
+            // generated at call sites with the concrete substitution.
             TypeParam(_) => self.context.i8_type().as_basic_type_enum(),
         };
         Ok(out)

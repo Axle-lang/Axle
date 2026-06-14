@@ -51,8 +51,8 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
 
 /// `RefcountDec { class_id, inner }` — emit the conditional drop
 /// pattern documented in the module header. `class_id` is read
-/// directly from the HIR variant; the previous codegen-side
-/// `peel_class_id()` call on `inner.ty` is gone.
+/// directly from the HIR variant (stamped by sema), not re-derived
+/// from `inner.ty`.
 pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class_id: Option<TypeId>,

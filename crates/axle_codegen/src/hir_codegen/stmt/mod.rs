@@ -1,10 +1,9 @@
 //! Statement-level lowerings.
 //!
-//! `dispatch_stmt.rs` (the single 417-LOC dispatcher) moved here as
-//! `dispatcher.rs`. A follow-up will split per-shape lowerings
-//! (`if_stmt`, `switch_stmt`, `return_stmt`, `var_decl`,
-//! `break_continue`, `block`) into sibling files so the dispatcher
-//! narrows to a pure `match HirStmtKind` router.
+//! `dispatcher.rs` holds the `match HirStmtKind` router; each
+//! per-shape lowering (`if_stmt`, `return_stmt`, `var_decl`,
+//! `break_continue`, …) lives in its own sibling file so the
+//! dispatcher stays a pure router.
 
 pub mod break_continue;
 pub mod cleanup;
@@ -15,9 +14,8 @@ pub mod return_stmt;
 pub mod var_decl;
 
 // Compat re-exports — see `expr/mod.rs` for rationale. The
-// dispatcher reaches every codegen sibling via `super::*`; until
-// it migrates to `crate::*` paths organically, alias them
-// here.
+// dispatcher reaches every codegen sibling via `super::*`, so the
+// siblings are aliased here.
 #[allow(unused_imports)]
 pub(crate) use super::compile_hir_to_module;
 #[allow(unused_imports)]
@@ -36,7 +34,7 @@ pub(crate) use super::{
 pub(crate) use super::{
     alloca, allocation, dispatch_expr, free_stmt, refcount, runtime_call, synchronized,
 };
-// expr-children aliases (pre-J.1 flat-root paths used by the dispatcher).
+// expr-children aliases (flat-root paths used by the dispatcher).
 #[allow(unused_imports)]
 pub(crate) use super::expr::{
     args, calls, casts, control, logic, match_expr, numeric, range_value, rtti, strings, stubs,

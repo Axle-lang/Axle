@@ -50,11 +50,9 @@ pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty, ac.lower_mode)
 }
 
-// `byte_replicable_value` lived here as a re-extraction of the
-// memset byte from `HirArrayFillStmt.value`. Sema's
-// `transforms::array_idioms` now stamps the byte directly on
-// `HirArrayFillStmt.fill_byte`; codegen reads the field and the
-// duplication is gone.
+// The memset byte is stamped on `HirArrayFillStmt.fill_byte` by
+// sema's `transforms::array_idioms`; codegen reads the field rather
+// than re-extracting it from `HirArrayFillStmt.value`.
 
 fn emit_memset_for_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

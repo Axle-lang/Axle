@@ -89,7 +89,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // inserts BEFORE `instr` — so calling it with `&alloca_inst`
         // would land the store BEFORE the alloca and verify would
         // fire "Instruction does not dominate all uses!" on the
-        // alloca's pointer. The fuzz harness caught that miss.
+        // alloca's pointer.
         // Two valid positions for "after the alloca":
         //   (a) before the alloca's *next* instruction (if one exists);
         //   (b) at the end of the parent block (fallback when the

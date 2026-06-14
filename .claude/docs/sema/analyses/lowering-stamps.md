@@ -37,7 +37,7 @@ codegen emits before every array GEP.
 
 | Stamps onto | Field |
 |---|---|
-| `HirIndexExpr` | `idx_signedness: IndexSignedness` (`KnownNonNeg` / `MixedSigned`) |
+| `HirIndexExpr` | `idx_signedness: IndexSignedness` (`KnownNonNeg` / `Signed`) |
 | `HirRangeBinary` | `signedness: RangeSignedness` (`BothNonNeg` / `MixedSigned`) |
 | `HirLocal` | `known_nonneg: bool` |
 
@@ -88,9 +88,25 @@ ABI-attribute surface a parameter carries.
 `nonnull` / `noundef` are type-derived (predicate
 `HirType::is_nonnull_pointer`, the single source of truth shared with
 the load-side analysis below; `noundef` holds universally). `noalias`
-is different: it comes from the source `@noalias` annotation, carried
-into `abi_attrs` at parameter lowering, and this pass **preserves** it
-(re-stamping only the two type-derived fields) rather than resetting it.
+combines two sound sources, OR-ed, and this is the **only** place it is
+decided:
+
+- the explicit source `@noalias` annotation, carried into `abi_attrs`
+  at parameter lowering and preserved by this pass;
+- the **structural** rule: an `own<T>` pointer parameter that is the
+  **lone pointer parameter** of its function. With no sibling pointer
+  parameter there is nothing for it to alias, so `noalias` holds
+  regardless of what the caller passes. A function with two or more
+  pointer parameters gets no structural `noalias` — Axle does not reject
+  mutable aliasing (`let b = a; f(a, b)` hands two parameters one
+  buffer), so stamping every `own<T>` pointer would be a miscompile.
+
+The lone-pointer count is computable here because the pass has the whole
+function in hand; the pointer-ness predicate mirrors codegen's
+`param_abi_type` lowering (pointer-like / `String` / `Array` / raw `Ptr`
+/ function pointer / non-handle `User(class)`; stdlib handle classes
+lower to `i64`, not a pointer). Codegen reads the three booleans and
+applies the matching LLVM attribute without re-inspecting `HirType`.
 
 ## `load_abi_attrs`
 
