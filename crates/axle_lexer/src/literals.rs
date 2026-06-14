@@ -73,7 +73,11 @@ pub fn parse_char(lex: &mut Lexer<Token>) -> char {
 /// Parse doc comment: `/// This is a doc comment`
 pub fn parse_doc_comment(lex: &mut Lexer<Token>) -> String {
     let slice = lex.slice();
-    slice[DOC_COMMENT_PREFIX_LEN..].trim().to_string()
+    slice
+        .get(DOC_COMMENT_PREFIX_LEN..)
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 // === Internal Helper Functions ===

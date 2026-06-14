@@ -137,8 +137,18 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::RefcountDecrement { object } => {
             walk_expression(visitor, object);
         }
-        // Literals and simple identifiers don't have sub-nodes
-        _ => {}
+        // Leaves: literals and simple identifiers carry no sub-nodes.
+        // Enumerated explicitly (no `_`) so a future sub-node-bearing
+        // variant breaks the build instead of being silently skipped.
+        ExpressionKind::IntLiteral(_)
+        | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::StringLiteral(_)
+        | ExpressionKind::CharLiteral(_)
+        | ExpressionKind::BoolLiteral(_)
+        | ExpressionKind::NullLiteral
+        | ExpressionKind::Identifier(_)
+        | ExpressionKind::This
+        | ExpressionKind::Error => {}
     }
 }
 
@@ -171,6 +181,12 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
         AxleType::Future(inner) => {
             walk_type(visitor, inner);
         }
+        AxleType::Range(inner) => {
+            walk_type(visitor, inner);
+        }
+        AxleType::Simd { lane, lanes: _ } => {
+            walk_type(visitor, lane);
+        }
         AxleType::Function {
             params,
             return_type,
@@ -182,8 +198,21 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
             }
             walk_type(visitor, return_type);
         }
-        // Primitive types don't have sub-nodes
-        _ => {}
+        // Primitive / sentinel types carry no sub-nodes. Enumerated
+        // explicitly (no `_`) so a future composite type breaks the
+        // build instead of having its inner type silently skipped.
+        AxleType::I8
+        | AxleType::I16
+        | AxleType::I32
+        | AxleType::I64
+        | AxleType::F32
+        | AxleType::F64
+        | AxleType::Boolean
+        | AxleType::Char
+        | AxleType::String
+        | AxleType::Void
+        | AxleType::Inferred
+        | AxleType::Error => {}
     }
 }
 
@@ -218,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn test_walk_expression() {
+    fn test_walk_expression_leaf_visits_once() {
         let expr = Expression::new(
             ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
@@ -230,5 +259,63 @@ mod tests {
         };
         walk_expression(&mut visitor, &expr);
         assert_eq!(visitor.expression_count, 1);
+    }
+
+    #[test]
+    fn test_walk_expression_composite_visits_subexpressions() {
+        let inner = Expression::new(
+            ExpressionKind::IntLiteral(7),
+            Span::new(0, 1),
+            NodeId::new(1),
+        );
+        let expr = Expression::new(
+            ExpressionKind::AddressOf(Box::new(inner)),
+            Span::new(0, 2),
+            NodeId::new(0),
+        );
+        let mut visitor = CountingVisitor {
+            expression_count: 0,
+            type_count: 0,
+        };
+        walk_expression(&mut visitor, &expr);
+        // Outer AddressOf plus its inner IntLiteral leaf.
+        assert_eq!(visitor.expression_count, 2);
+    }
+
+    #[test]
+    fn test_walk_type_range_visits_inner() {
+        let range = AxleType::Range(Box::new(AxleType::I32));
+        let mut visitor = CountingVisitor {
+            expression_count: 0,
+            type_count: 0,
+        };
+        walk_type(&mut visitor, &range);
+        // Range itself plus its inner element type.
+        assert_eq!(visitor.type_count, 2);
+    }
+
+    #[test]
+    fn test_walk_type_simd_visits_lane() {
+        let simd = AxleType::Simd {
+            lane: Box::new(AxleType::F32),
+            lanes: 4,
+        };
+        let mut visitor = CountingVisitor {
+            expression_count: 0,
+            type_count: 0,
+        };
+        walk_type(&mut visitor, &simd);
+        // Simd itself plus its lane element type.
+        assert_eq!(visitor.type_count, 2);
+    }
+
+    #[test]
+    fn test_walk_type_primitive_visits_once() {
+        let mut visitor = CountingVisitor {
+            expression_count: 0,
+            type_count: 0,
+        };
+        walk_type(&mut visitor, &AxleType::I64);
+        assert_eq!(visitor.type_count, 1);
     }
 }

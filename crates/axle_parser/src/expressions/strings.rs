@@ -62,7 +62,14 @@ impl Parser {
     ) -> Result<Expression, ParseError> {
         let expr_tokens = axle_lexer::tokenize(expr_str).map_err(|lex_errors| {
             use crate::error::lex_errors_to_parse_error;
-            lex_errors_to_parse_error(lex_errors)
+            // The sub-expression spans the bytes `[0, expr_str.len())` in
+            // sub-lexer coordinates; `remap_sub_parser_span` lifts those
+            // back to source coordinates. A real fallback covers the case
+            // where the lexer reports no positioned error.
+            let expr_len = u32::try_from(expr_str.len()).unwrap_or(u32::MAX);
+            let fallback = Span::new(0, expr_len);
+            let err = lex_errors_to_parse_error(lex_errors, fallback);
+            self.remap_sub_parser_span(err, string_start, expr_offset)
         })?;
         let mut sub_parser = Parser::new(expr_tokens);
         sub_parser

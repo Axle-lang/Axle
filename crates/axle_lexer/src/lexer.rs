@@ -314,6 +314,14 @@ mod tests {
     }
 
     #[test]
+    fn test_tokenize_empty_doc_comment_yields_empty_string() {
+        // A bare `///` with no trailing text must lex to an empty
+        // doc-comment payload, never panic on the prefix slice.
+        let tokens = tokenize("///").expect("lex empty doc comment");
+        assert_eq!(tokens[0].token, Token::DocComment(String::new()));
+    }
+
+    #[test]
     fn test_shared_data_identifier() {
         let tokens = tokenize("shared_data").expect("Should tokenize shared_data");
         println!("Tokens: {:?}", tokens);
