@@ -16,7 +16,7 @@ use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::Expression as AstExpression;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirLocal, HirPattern, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirLocal, HirPattern, HirType, HirTypeDef, LocalId, TypeId};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen
 /// does not yet lower surface as [`HirPattern::Unsupported`] so the
@@ -137,7 +137,7 @@ fn convert_variant_pattern(
                     enum_name.clone(),
                     variants
                         .iter()
-                        .map(|v| (v.name.clone(), v.discriminant))
+                        .map(|v| (v.name.clone(), v.discriminant, v.fields.clone()))
                         .collect::<Vec<_>>(),
                 )),
                 _ => None,
@@ -151,10 +151,10 @@ fn convert_variant_pattern(
     // `Enum::Variant` or bare `Variant` — the scrutinee fixes the enum, so
     // only the final segment selects the variant.
     let variant_name = name.rsplit("::").next().unwrap_or(name);
-    let Some((idx, (_, discriminant))) = variants
+    let Some((idx, (_, discriminant, field_tys))) = variants
         .iter()
         .enumerate()
-        .find(|(_, (n, _))| n == variant_name)
+        .find(|(_, (n, _, _))| n == variant_name)
     else {
         ctx.err(SemanticError::unknown_enum_variant(
             &enum_name,
@@ -163,20 +163,60 @@ fn convert_variant_pattern(
         ));
         return HirPattern::Unsupported(pat_msg::VARIANT);
     };
-    if !bindings.is_empty() {
-        ctx.err(SemanticError::variant_pattern_payload_unsupported(
+    // A binding list must match the variant's field count (a nullary
+    // variant binds nothing; `Some(x)` binds its one field).
+    if !bindings.is_empty() && bindings.len() != field_tys.len() {
+        ctx.err(SemanticError::variant_pattern_arity(
             &enum_name,
             variant_name,
+            field_tys.len(),
+            bindings.len(),
             span,
         ));
         return HirPattern::Unsupported(pat_msg::VARIANT);
     }
+    let hir_bindings = bind_payload_locals(ctx, bindings, field_tys, span);
     HirPattern::EnumVariant {
         enum_ty: enum_id,
         variant_index: idx as u32,
         discriminant: *discriminant,
-        bindings: Vec::new(),
+        bindings: hir_bindings,
     }
+}
+
+/// Allocate a fresh local for each payload binder, declared at its field's
+/// type so the arm body resolves references to it — mirrors the
+/// `AstPattern::Binding` allocation. Returns `(field_index, local)` pairs.
+fn bind_payload_locals(
+    ctx: &mut LowerCtx,
+    bindings: &[String],
+    field_tys: &[HirType],
+    span: Span,
+) -> Vec<(u32, LocalId)> {
+    bindings
+        .iter()
+        .enumerate()
+        .map(|(i, bind_name)| {
+            let field_ty = field_tys[i].clone();
+            let local = ctx.alloc_local_id();
+            ctx.fn_ctx.scope.declare(
+                bind_name.clone(),
+                Symbol {
+                    kind: SymbolKind::Local(local),
+                    ty: field_ty.clone(),
+                    mutability: Mutability::Mutable,
+                },
+            );
+            ctx.fn_ctx.current_locals.push(HirLocal {
+                id: local,
+                name: bind_name.clone(),
+                ty: field_ty,
+                span,
+                ..Default::default()
+            });
+            (i as u32, local)
+        })
+        .collect()
 }
 
 /// Lower a struct-destructuring pattern (`Point { x: 0 }`) to its

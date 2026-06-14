@@ -192,6 +192,14 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, a, state);
             }
         }
+        // A variant constructor reads each payload operand into the enum
+        // value. Stage-2 payloads are non-owning (sema gates owning fields),
+        // so walking the operands for readability is the full obligation.
+        HirExprKind::EnumCtor { payload, .. } => {
+            for a in payload {
+                walk_expr(t, a, state);
+            }
+        }
 
         // ── Pure leaves ────────────────────────────────────────────
         HirExprKind::IntLiteral(_)

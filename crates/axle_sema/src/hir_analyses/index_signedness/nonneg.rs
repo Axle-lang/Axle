@@ -238,6 +238,11 @@ impl NonNegCollector {
                     self.collect_expr(a);
                 }
             }
+            HirExprKind::EnumCtor { payload, .. } => {
+                for a in payload {
+                    self.collect_expr(a);
+                }
+            }
             HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => self.collect_block(b),
             HirExprKind::Match(m) => {
                 self.collect_expr(&m.scrutinee);

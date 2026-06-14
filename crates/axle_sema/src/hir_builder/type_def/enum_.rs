@@ -46,11 +46,21 @@ pub(in crate::hir_builder) fn enum_def(
     let mut next: i64 = 0;
     let mut seen_disc: HashMap<i64, String> = HashMap::new();
     for v in &decl.variants {
-        let fields = v
+        let fields: Vec<HirType> = v
             .fields
             .iter()
             .map(|t| resolve_type(ctx, t, v.span))
             .collect();
+        // Only non-owning (scalar) payloads are lowered: owning fields
+        // (`string`, objects) would need tag-keyed drop on the union.
+        for ft in &fields {
+            if !is_pod_scalar(ft) {
+                let pretty = ctx.pretty_type(ft);
+                ctx.err(SemanticError::enum_payload_unsupported(
+                    &decl.name, &v.name, &pretty, v.span,
+                ));
+            }
+        }
         let discriminant = resolve_discriminant(ctx, decl, v, next);
         if !limits::fits(discriminant, &backing) {
             let backing_name = ctx.pretty_type(&backing);
@@ -86,6 +96,23 @@ pub(in crate::hir_builder) fn enum_def(
         variants,
         span,
     }
+}
+
+/// A non-owning scalar payload field — needs no drop glue, so it can be
+/// stored inline in the tagged union. Owning types (`string`, objects,
+/// dynamic arrays) and aggregates are not accepted as payloads.
+fn is_pod_scalar(ty: &HirType) -> bool {
+    matches!(
+        ty,
+        HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+    )
 }
 
 /// Resolve the backing integer type, defaulting to `i32`. A non-integer

@@ -9,7 +9,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -38,6 +38,31 @@ pub(crate) fn check(
             return ctx.make_error(span, HirType::Unit);
         }
     };
+    // A payload-bearing enum's value is the `{ tag, storage }` union, so
+    // even a nullary variant must lower to `EnumCtor` (codegen builds the
+    // struct). A payload-free enum stays a bare-tag `ScopedPath`.
+    if let Some((variant_index, discriminant, arity, enum_name)) =
+        payload_enum_variant(ctx, ns_id, name)
+    {
+        if arity > 0 {
+            // `Color::Mixed` referenced without arguments — it needs a
+            // payload; there is no constructor-as-value form.
+            ctx.err(SemanticError::enum_ctor_arity(
+                &enum_name, name, arity, 0, span,
+            ));
+            return ctx.make_error(span, HirType::User(ns_id));
+        }
+        return ctx.make_expr(
+            span,
+            HirType::User(ns_id),
+            HirExprKind::EnumCtor {
+                enum_ty: ns_id,
+                variant_index,
+                discriminant,
+                payload: Vec::new(),
+            },
+        );
+    }
     ctx.make_expr(
         span,
         HirType::User(ns_id),
@@ -46,6 +71,33 @@ pub(crate) fn check(
             name: name.to_string(),
         },
     )
+}
+
+/// When `ns_id` is a **payload-bearing** enum and `name` one of its
+/// variants, return `(variant_index, discriminant, payload_arity,
+/// enum_name)`. `None` for a payload-free enum (stays a bare-tag
+/// `ScopedPath`) or a non-enum namespace.
+fn payload_enum_variant(
+    ctx: &LowerCtx,
+    ns_id: TypeId,
+    name: &str,
+) -> Option<(u32, i64, usize, String)> {
+    ctx.program
+        .types
+        .iter()
+        .find(|(id, _)| *id == ns_id)
+        .and_then(|(_, def)| match def {
+            HirTypeDef::Enum {
+                name: enum_name,
+                variants,
+                ..
+            } if variants.iter().any(|v| !v.fields.is_empty()) => variants
+                .iter()
+                .enumerate()
+                .find(|(_, v)| v.name == name)
+                .map(|(i, v)| (i as u32, v.discriminant, v.fields.len(), enum_name.clone())),
+            _ => None,
+        })
 }
 
 #[cfg(test)]

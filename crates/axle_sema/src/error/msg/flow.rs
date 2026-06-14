@@ -94,17 +94,6 @@ impl SemanticError {
     );
 
     def_error!(
-        enum_variant_ctor_unsupported(enum_name: &str, variant: &str) = E0001,
-        "`{enum_name}::{variant}(…)` — enum-variant constructors with \
-         payload data are not yet lowered. Today only nullary variants \
-         (`{enum_name}::{variant}` without parentheses) reach codegen as \
-         tag indices.",
-        hint = "Drop the payload arguments to use the variant as a bare \
-                tag, or wait for the enum-with-data feature to ship the \
-                boxed-payload representation."
-    );
-
-    def_error!(
         enum_backing_not_integer(enum_name: &str, ty: &str) = E0001,
         "`enum {enum_name} : {ty}` — the backing type must be a signed \
          integer (`i8`, `i16`, `i32`, `i64`)",
@@ -153,11 +142,31 @@ impl SemanticError {
     );
 
     def_error!(
-        variant_pattern_payload_unsupported(enum_name: &str, variant: &str) = E0001,
-        "`{enum_name}::{variant}` is a nullary variant — it binds no \
-         payload, so `{variant}(…)` can't destructure one",
-        hint = "Match the variant without parentheses (`{enum_name}::{variant}`). \
-                Payload-carrying variants land with the enum-with-data feature."
+        enum_payload_unsupported(enum_name: &str, variant: &str, ty: &str) = E0001,
+        "`{enum_name}::{variant}` carries a `{ty}` payload; only scalar \
+         payloads (`i*` / `f*` / `bool` / `char`) are supported",
+        hint = "Use a scalar payload field; owning payloads such as `string` \
+                or objects are not supported."
+    );
+
+    def_error!(
+        enum_ctor_arity(enum_name: &str, variant: &str, expected: usize, got: usize) = E0001,
+        "`{enum_name}::{variant}` takes {expected} payload value(s), but {got} \
+         were given",
+        hint = "Pass exactly one argument per declared field of the variant."
+    );
+
+    def_error!(
+        enum_ctor_arg_type(enum_name: &str, variant: &str, expected: &str, got: &str) = E0001,
+        "`{enum_name}::{variant}` payload expects `{expected}`, but got `{got}`",
+        hint = "Convert the argument to the variant's declared field type."
+    );
+
+    def_error!(
+        variant_pattern_arity(enum_name: &str, variant: &str, expected: usize, got: usize) = E0001,
+        "pattern `{enum_name}::{variant}` binds {got} value(s), but the variant \
+         has {expected} field(s)",
+        hint = "Bind exactly one name per field, or none to ignore the payload."
     );
 
     def_error!(
