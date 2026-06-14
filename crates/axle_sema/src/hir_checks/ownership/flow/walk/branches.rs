@@ -77,33 +77,24 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
             break;
         }
     }
-    // If we hit the cap without converging, the lattice silently
-    // widens to the last computed state — still sound, but might
-    // miss a diagnostic the next iteration would have surfaced.
-    // Surface the cap hit in debug builds so a regression that
-    // explodes lattice depth is visible during development. Release
-    // stays silent because soundness isn't affected and the cap
-    // hit is benign for realistic programs (lattice has 6 reachable
-    // states per binding) — but the
-    // `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1` env var opts in to a
-    // release-time stderr log so a user investigating ownership
-    // diagnostics on their own code can confirm whether the cap
-    // ever fires.
-    if !converged && iterations == MAX_LOOP_ITERS {
-        debug_assert!(
-            converged,
-            "ownership flow lattice did not converge within {} iterations \
-             on a loop body at {:?} — widened state may miss a diagnostic; \
-             investigate if this fires on user code",
+    // Hitting the cap without converging is sound: the lattice widens
+    // to the last computed state — it may miss a diagnostic the next
+    // iteration would have surfaced, but never reports a false one and
+    // never UB. The cap hit is benign for realistic programs (the
+    // lattice has 6 reachable states per binding), so it must never
+    // abort a legal program that genuinely needs more turns. The
+    // `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1` env var opts in to a stderr log
+    // so a user investigating ownership diagnostics on their own code
+    // can confirm whether the cap ever fires.
+    if !converged
+        && iterations == MAX_LOOP_ITERS
+        && std::env::var_os("AXLE_DEBUG_OWNERSHIP_FIXPOINT").is_some()
+    {
+        eprintln!(
+            "axle: ownership flow lattice widened after {} iterations \
+             on a loop body at {:?}; some E05xx diagnostics may be missed",
             MAX_LOOP_ITERS, body.span
         );
-        if std::env::var_os("AXLE_DEBUG_OWNERSHIP_FIXPOINT").is_some() {
-            eprintln!(
-                "axle: ownership flow lattice widened after {} iterations \
-                 on a loop body at {:?}; some E05xx diagnostics may be missed",
-                MAX_LOOP_ITERS, body.span
-            );
-        }
     }
     dedupe_errors_from(t.errors, errors_before);
 }

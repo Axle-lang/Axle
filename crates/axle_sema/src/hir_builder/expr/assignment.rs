@@ -17,6 +17,7 @@ use super::lvalue;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::null_scope::NullKey;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -33,6 +34,12 @@ pub(crate) fn assign(
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let rhs = convert_expression(ctx, value);
+    // Upstream already diagnosed an invalid target — its type maps to
+    // `Unit`, which would spuriously fail the assignability gate below
+    // and stack a second diagnostic on the same span. Short-circuit.
+    if matches!(lv, HirLValue::Error) {
+        return ctx.make_error(span, HirType::Unit);
+    }
     // The expression type of an assignment is the *target* type,
     // not the RHS: `int_field = 42` where `int_field: i64` must
     // surface as `i64`, not the `i32` of the literal.
@@ -42,6 +49,7 @@ pub(crate) fn assign(
         let lv_p = ctx.pretty_type(&lv_ty);
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
+    invalidate_null_narrowing(ctx, &lv, &rhs);
     ctx.make_expr(
         span,
         lv_ty,
@@ -50,6 +58,25 @@ pub(crate) fn assign(
             value: Box::new(rhs),
         }),
     )
+}
+
+/// Reassigning a `Local` / `Param` to a possibly-null value invalidates
+/// any `x != null` narrowing proven earlier in this scope; without this
+/// a later `x.field` would be accepted on a now-null value (a null
+/// dereference with no diagnostic). A provably non-null RHS leaves an
+/// existing narrowing intact — the binding stays non-null — so valid
+/// `if (x != null) { x = otherNonNull; x.field }` is not rejected.
+fn invalidate_null_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: &HirExpr) {
+    let key = match lv {
+        HirLValue::Local(id) => NullKey::Local(*id),
+        HirLValue::Param(id) => NullKey::Param(*id),
+        _ => return,
+    };
+    let may_be_null =
+        matches!(value.ty, HirType::Nullable(_)) || matches!(value.kind, HirExprKind::NullLiteral);
+    if may_be_null {
+        ctx.fn_ctx.null_scope.clear_non_null(key);
+    }
 }
 
 pub(crate) fn compound(
@@ -61,6 +88,13 @@ pub(crate) fn compound(
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let rhs = convert_expression(ctx, value);
+
+    // Upstream already diagnosed an invalid target. Its type maps to
+    // `Unit`, which the arith / bit assignability gates below would
+    // misread as a mismatch and report a spurious second diagnostic.
+    if matches!(lv, HirLValue::Error) {
+        return ctx.make_error(span, HirType::Unit);
+    }
 
     if let Some(arith) = classify_arith(op) {
         // Same target-type rule as plain `assign` — `x += y`
@@ -184,6 +218,7 @@ fn logical_compound(
         let lv_p = ctx.pretty_type(&ty);
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
+    invalidate_null_narrowing(ctx, &lv, &combined);
     ctx.make_expr(
         span,
         ty,
@@ -372,6 +407,41 @@ mod tests {
         };
         assert_eq!(c.op, CompoundOp::Bit(BitOp::Or));
         assert!(matches!(c.target, HirLValue::Local(id) if id.0 == 1));
+    }
+
+    #[test]
+    fn assign_to_undefined_variable_emits_single_diagnostic() {
+        // Assigning to an undefined target yields `HirLValue::Error`,
+        // whose lvalue-type maps to `Unit`. Without the short-circuit
+        // the `Unit` would also fail the assignability gate and stack
+        // a spurious `assignment_type_mismatch` on top of the real
+        // `undefined_variable`. Exactly one diagnostic must surface.
+        let mut ctx = LowerCtx::new();
+        let e = assign(&mut ctx, &ident("missing"), &int(42), sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(
+            ctx.errors.len(),
+            1,
+            "undefined-target assign must not stack a second diagnostic"
+        );
+    }
+
+    #[test]
+    fn compound_to_undefined_variable_emits_single_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let e = compound(
+            &mut ctx,
+            &ident("missing"),
+            &AstBinaryOp::Add,
+            &int(1),
+            sp(),
+        );
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(
+            ctx.errors.len(),
+            1,
+            "undefined-target compound must not stack a second diagnostic"
+        );
     }
 
     #[test]

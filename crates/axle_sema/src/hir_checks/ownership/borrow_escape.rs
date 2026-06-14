@@ -84,9 +84,11 @@ fn is_escapable_ref(ty: &HirType) -> bool {
 struct BorrowEscapeVisitor<'a> {
     /// `ParamId.0` → name for every tracked borrow parameter.
     borrow_params: HashMap<u32, String>,
-    /// `LocalId.0` → name for locals directly aliasing a borrow
-    /// (`let r = p;`), grown as declarations are walked. Source order
-    /// guarantees a declaration is seen before any escape that uses it.
+    /// `LocalId.0` → name for locals directly aliasing a borrow, via
+    /// either the `let r = p;` initialiser or a later `r = p;`
+    /// assignment; a `r = <non-borrow>;` clears the alias. Grown as
+    /// declarations and assignments are walked in source order, which
+    /// guarantees an alias is seen before any escape that uses it.
     borrow_locals: HashMap<u32, String>,
     errors: &'a mut Vec<SemanticError>,
 }
@@ -159,6 +161,22 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         if let HirExprKind::Assign(a) = &expr.kind {
             if let Some(via) = escape_via(&a.target) {
                 self.flag_if_borrow(&a.value, via);
+            }
+            // `r = p;` — an assignment (alongside the `let r = p`
+            // initialiser) of a tracked borrow into a bare local aliases
+            // the borrow, so escaping `r` afterwards is caught. The dual
+            // `r = <non-borrow>;` clears any stale alias so a freshly
+            // re-bound `r` reads as an ordinary owned local, not a borrow.
+            if let HirLValue::Local(id) = &a.target {
+                let aliased = self.borrow_name(&a.value).map(str::to_owned);
+                match aliased {
+                    Some(name) => {
+                        self.borrow_locals.insert(id.0, name);
+                    }
+                    None => {
+                        self.borrow_locals.remove(&id.0);
+                    }
+                }
             }
         }
         walk_hir_expr(self, expr);
