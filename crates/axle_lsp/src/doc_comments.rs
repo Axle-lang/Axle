@@ -1,16 +1,17 @@
 //! Doc-comment recovery for the open document.
 //!
-//! `/** … */` blocks are skipped by the lexer (see
-//! [`axle_lexer::doc_scan`]), so the LSP re-reads the document source to
-//! recover them and bind each block to the declaration it precedes.
-//! Hover and completion turn the bound lines — description plus
-//! `@param` / `@return` / `@throws` tags — into Markdown.
+//! Both documentation syntaxes are recovered from source and bound to
+//! the declaration each precedes: `/** … */` blocks (skipped by the
+//! lexer) via [`axle_lexer::scan_doc_blocks`], and `///` line runs via
+//! [`axle_lexer::scan_line_doc_blocks`]. Hover and completion turn the
+//! bound lines — description plus `@param` / `@return` / `@throws` tags
+//! — into Markdown.
 //!
 //! Entry invariant: the verbatim document source.
 //! Exit invariant: per-declaration Markdown documentation, keyed by the
 //! declaration's start byte (a `HirFunction` / field / type span).
 
-use axle_lexer::{scan_doc_blocks, DocBlock};
+use axle_lexer::{scan_doc_blocks, scan_line_doc_blocks, DocBlock};
 
 /// Every `/** … */` block in the open document, ready to bind to a
 /// declaration by byte adjacency.
@@ -19,11 +20,14 @@ pub struct DocComments {
 }
 
 impl DocComments {
-    /// Scan `source` for all doc blocks.
+    /// Scan `source` for all doc blocks — both `/** … */` blocks and
+    /// `///` line runs — sorted by start offset so the binding scan in
+    /// [`Self::lines_for`] (closest preceding block wins) stays correct.
     pub fn scan(source: &str) -> Self {
-        Self {
-            blocks: scan_doc_blocks(source),
-        }
+        let mut blocks = scan_doc_blocks(source);
+        blocks.extend(scan_line_doc_blocks(source));
+        blocks.sort_by_key(|b| b.start);
+        Self { blocks }
     }
 
     /// Markdown documentation for the declaration starting at byte

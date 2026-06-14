@@ -99,7 +99,7 @@ pub(super) fn bare_items(
     }
 
     // 3. Keywords + snippets — fuzzy-filtered by the editor on label.
-    for k in KEYWORDS {
+    for k in axle_lexer::KEYWORDS {
         out.push(ranked(
             CompletionItem {
                 label: (*k).into(),
@@ -293,59 +293,6 @@ fn enclosing_function(hir: &HirProgram, source_id: SourceId, offset: u32) -> Opt
     best.map(|(f, _)| f)
 }
 
-/// Keywords proposed by bare-identifier completion. A *curated* subset
-/// of the lexer's keyword set (internal / exotic keywords are left out
-/// on purpose); every entry must still be a real lexer keyword — the
-/// test below feeds each one to `axle_lexer::tokenize` so a renamed or
-/// removed keyword breaks the build instead of completing to a spelling
-/// the parser rejects.
-const KEYWORDS: &[&str] = &[
-    "let",
-    "const",
-    "fn",
-    "return",
-    "if",
-    "else",
-    "while",
-    "do",
-    "for",
-    "of",
-    "break",
-    "continue",
-    "class",
-    "struct",
-    "enum",
-    "interface",
-    "extends",
-    "implements",
-    "throw",
-    "throws",
-    "try",
-    "catch",
-    "finally",
-    "new",
-    "null",
-    "true",
-    "false",
-    "this",
-    "async",
-    "await",
-    "spawn",
-    "match",
-    "mut",
-    "own",
-    "shared",
-    "public",
-    "private",
-    "protected",
-    "static",
-    "abstract",
-    "readonly",
-    "unsafe",
-    "use",
-    "defer",
-];
-
 fn snippet_items() -> Vec<CompletionItem> {
     fn snip(label: &str, body: &str, detail: &str) -> CompletionItem {
         CompletionItem {
@@ -449,11 +396,11 @@ fn primitive_type_items() -> Vec<CompletionItem> {
 mod tests {
     #[test]
     fn test_keywords_are_lexer_keywords_not_identifiers() {
-        for k in super::KEYWORDS {
+        for k in axle_lexer::KEYWORDS {
             let tokens = axle_lexer::tokenize(k).expect("completion keyword must lex");
             assert!(
                 !matches!(tokens[0].token, axle_lexer::Token::Identifier(_)),
-                "completion keyword `{k}` is not a lexer keyword"
+                "lexer keyword `{k}` lexes as an identifier — KEYWORDS drifted from the grammar"
             );
         }
     }
