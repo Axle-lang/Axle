@@ -22,6 +22,10 @@ pub(crate) fn build_command(
         .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
         .to_string();
 
+    // Create the output's parent directory (`-o out/x.ll` with no `out/`)
+    // before emitting, mirroring the project build.
+    ensure_output_parent(output)?;
+
     pipeline::compile_emit_with_opts(&source, &path, output, emit, opts)
         .map_err(|_| String::new())?;
 
@@ -55,6 +59,18 @@ fn default_project_output(name: &str, emit: EmitKind) -> String {
         EmitKind::Ast => format!("{}.ast", name),
     };
     format!("target/{}", file)
+}
+
+/// Create the parent directory of an output artefact (`-o dir/x` with no
+/// `dir/`) before emitting. A bare filename has an empty parent and is a
+/// no-op. Shared by the single-file and project build paths so the
+/// "cannot create" wording lives in one place.
+fn ensure_output_parent(out: &str) -> Result<(), String> {
+    match Path::new(out).parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create output directory {}: {}", parent.display(), e)),
+        _ => Ok(()),
+    }
 }
 
 /// Build a project described by `<project_dir>/axle.toml`: merge the
@@ -96,10 +112,7 @@ pub(crate) fn build_project_command(
             .to_string_lossy()
             .to_string()
     });
-    if let Some(parent) = Path::new(&out).parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create output directory {}: {}", parent.display(), e))?;
-    }
+    ensure_output_parent(&out)?;
 
     let path = entry.to_string_lossy().to_string();
     pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts)
