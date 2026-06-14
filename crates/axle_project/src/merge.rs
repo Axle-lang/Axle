@@ -30,6 +30,10 @@ fn strip_uses(src: &str, uses: &[UseSite], seen: &mut HashSet<String>) -> String
     let mut out = String::with_capacity(src.len());
     let mut pos = 0usize;
     for (start, end) in remove {
+        // Clamp to the source length: a stale or overrun `use` span must
+        // not slice out of bounds (mirror of `blank_uses`).
+        let start = start.min(src.len());
+        let end = end.min(src.len());
         if start > pos {
             out.push_str(&src[pos..start]);
         }

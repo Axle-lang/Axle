@@ -72,13 +72,15 @@ fn copy_comment(chars: &[char], mut i: usize, out: &mut String) -> usize {
 struct IdentScan {
     next: usize,
     prev_ident: bool,
-    /// `Some(len)` (in chars, including the trailing `::`) when an alias
-    /// qualifier should be removed; `None` when the identifier is emitted.
+    /// `Some(len)` (in **bytes**, including the trailing `::`) when an
+    /// alias qualifier should be removed; `None` when the identifier is
+    /// emitted. Bytes, not chars, so `blank_qualifiers` keeps source byte
+    /// offsets aligned for a non-ASCII alias (`café::X`).
     drop_len: Option<usize>,
 }
 
 /// Scan one identifier at `start`. When it is a bound alias immediately
-/// followed by `::`, report `drop_len = ident + 2` and emit nothing;
+/// followed by `::`, report `drop_len = ident bytes + 2` and emit nothing;
 /// otherwise emit the identifier and report `drop_len = None`.
 fn scan_ident(chars: &[char], start: usize, aliases: &[String], out: &mut String) -> IdentScan {
     let mut i = start;
@@ -91,7 +93,9 @@ fn scan_ident(chars: &[char], start: usize, aliases: &[String], out: &mut String
         IdentScan {
             next: i + 2,
             prev_ident: false,
-            drop_len: Some((i - start) + 2),
+            // Byte length of `ident` plus the 2-byte `::`, so the blank
+            // fill matches the dropped source region byte-for-byte.
+            drop_len: Some(ident.len() + 2),
         }
     } else {
         out.push_str(&ident);
@@ -198,5 +202,17 @@ mod tests {
     fn test_blank_qualifiers_keeps_strings() {
         let a = vec!["config".to_string()];
         assert_eq!(blank_qualifiers("\"config::X\"", &a), "\"config::X\"");
+    }
+
+    #[test]
+    fn test_blank_qualifiers_non_ascii_alias_preserves_byte_offsets() {
+        // `café` is 4 chars but 5 bytes; `café::` is therefore 7 bytes. The
+        // blank fill must be byte-accurate so the trailing token keeps its
+        // original byte offset (the LSP "offsets preserved" invariant).
+        let a = vec!["café".to_string()];
+        let src = "return café::WIDTH;";
+        let out = blank_qualifiers(src, &a);
+        assert_eq!(out.len(), src.len());
+        assert_eq!(src.find("WIDTH"), out.find("WIDTH"));
     }
 }
