@@ -12,6 +12,9 @@
 
 use proc_macro::TokenStream;
 
+mod error;
+use error::{compile_error, ERR_ASYNC, ERR_DUP_NO_MANGLE, ERR_EXPLICIT_ABI};
+
 /// Mark a Rust function as an Axle stdlib FFI export.
 ///
 /// Expands `#[axle_native] fn foo(x: i32) -> i64 { … }` into
@@ -31,14 +34,27 @@ pub fn axle_native(_attr: TokenStream, item: TokenStream) -> TokenStream {
     // Re-parse the annotated item as a function definition. If it's
     // anything else (impl method, const, struct) `syn` will emit a
     // compile error pointing at the original span.
-    let func: syn::ItemFn = match syn::parse(item) {
+    let mut func: syn::ItemFn = match syn::parse(item) {
         Ok(f) => f,
         Err(e) => return e.to_compile_error().into(),
     };
 
+    // The macro emits `#[no_mangle] pub extern "C" <sig>`. Reject inputs
+    // where that expansion would be invalid or duplicated, with a pointed
+    // error rather than a confusing downstream failure on the synthesised
+    // tokens.
+    if let Some(async_tok) = func.sig.asyncness {
+        return compile_error(async_tok, ERR_ASYNC);
+    }
+    if let Some(abi) = &func.sig.abi {
+        return compile_error(abi, ERR_EXPLICIT_ABI);
+    }
+    if let Some(attr) = func.attrs.iter().find(|a| a.path().is_ident("no_mangle")) {
+        return compile_error(attr, ERR_DUP_NO_MANGLE);
+    }
+
     // Strip any pre-existing visibility — we always emit `pub` so the
     // symbol is reachable from the static archive.
-    let mut func = func;
     func.vis = syn::Visibility::Public(syn::token::Pub::default());
 
     let attrs = &func.attrs;
