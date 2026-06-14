@@ -168,9 +168,9 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
     // Push onto `current_locals` so the function's HirFunction.locals
     // list carries the catch binding — codegen reads that list to
     // emit the alloca slot the catch handler stores the unwound
-    // exception pointer into. Without this, the bound name would
-    // resolve in scope but would have no backing storage at codegen
-    // time. Catalogued as L06 in `.claude/docs/limitations.md`.
+    // exception pointer into. Without this, the bound name resolves
+    // in scope but has no backing storage at codegen time, so a read
+    // of the caught variable would address an undeclared slot.
     ctx.fn_ctx.current_locals.push(HirLocal {
         id: local,
         name: c.variable_name.clone(),
@@ -211,7 +211,7 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
         },
     );
     // Mirror `var_decl`: push onto `current_locals` so codegen sees
-    // the resource binding when assembling the function. Same L06
+    // the resource binding when assembling the function. Same
     // rationale as `lower_catch` — without this, the name resolves
     // in scope but lacks an alloca slot.
     ctx.fn_ctx.current_locals.push(HirLocal {
@@ -352,7 +352,7 @@ mod tests {
     /// around its body. Without it, range constraints inferred
     /// inside the body would leak into the enclosing scope
     /// (asymmetry vs `block` / `if` / `while` / `for_loop` /
-    /// `for_of` / `for_in`).
+    /// `for_of`).
     #[test]
     fn try_resources_preserves_bounds_scope_depth() {
         let mut ctx = LowerCtx::new();

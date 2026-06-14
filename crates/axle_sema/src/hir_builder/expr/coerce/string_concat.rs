@@ -74,12 +74,11 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
         // Stdlib metadata didn't ship the helper — the running
         // compilation unit is either the stdlib itself
         // (bootstrap, empty metadata) or a test driver that opted
-        // out of the prelude. Pass the operand through untouched
-        // so we preserve the prior (lenient) behaviour; downstream
-        // codegen still produces broken output for these sites,
-        // but stdlib bootstrap code that touches this path is
-        // already unreachable (dead-stub throws preceding the
-        // concat).
+        // out of the prelude. Pass the operand through untouched so
+        // the coercion is lenient here; downstream codegen still
+        // produces broken output for these sites, but stdlib
+        // bootstrap code that touches this path is unreachable
+        // (a dead-stub throw precedes the concat).
         return expr;
     };
     let span = expr.span;

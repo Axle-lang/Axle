@@ -39,10 +39,9 @@ fn build(
     span: Span,
     require_ordered: bool,
 ) -> HirExpr {
-    // Ported from pass2_resolution::expr_binary_cmp. Equality works
-    // on any two compatible types; ordering requires both sides to
-    // be numeric. User↔User is accepted as "trust sema", Unit is
-    // already-errored.
+    // Equality works on any two compatible types; ordering requires
+    // both sides to be numeric. User↔User is accepted as "trust
+    // sema", Unit is already-errored.
     if require_ordered {
         if !is_ordered(&lhs.ty) || !is_ordered(&rhs.ty) {
             let l = ctx.pretty_type(&lhs.ty);

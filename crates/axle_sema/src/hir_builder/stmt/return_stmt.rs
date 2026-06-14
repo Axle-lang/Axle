@@ -45,4 +45,27 @@ mod tests {
         let stmt = check(&mut ctx, None, sp());
         assert!(matches!(stmt.kind, HirStmtKind::Return(None)));
     }
+
+    /// An operand that fails to lower (here, an undefined identifier)
+    /// produces a `HirExpr::Error` sub-expression. `return` must still
+    /// wrap it as `Return(Some(_))` without panicking, so the one
+    /// compile surfaces the underlying diagnostic rather than aborting.
+    #[test]
+    fn return_of_error_expr_yields_return_some_without_panic() {
+        let mut ctx = LowerCtx::new();
+        let undefined = Expression::new(
+            ExpressionKind::Identifier("nope".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let stmt = check(&mut ctx, Some(&undefined), sp());
+        let HirStmtKind::Return(Some(e)) = stmt.kind else {
+            panic!("expected Return(Some(_)) even for an error operand");
+        };
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert!(
+            !ctx.errors.is_empty(),
+            "an undefined identifier must record a diagnostic"
+        );
+    }
 }

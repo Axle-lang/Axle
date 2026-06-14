@@ -301,7 +301,9 @@ pub(crate) fn malloc(
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
     // Floats / strings / objects / null land here as hard errors.
-    if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit) {
+    // `Unit` / `Error` are post-error sentinels (a diagnostic was
+    // already emitted upstream), so skip the redundant cascade.
+    if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit | HirType::Error) {
         let found = ctx.pretty_type(&count_hir.ty);
         ctx.err(SemanticError::malloc_count_not_integer(
             &found,

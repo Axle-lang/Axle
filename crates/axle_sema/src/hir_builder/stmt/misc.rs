@@ -2,11 +2,6 @@
 //! `super(...)`.
 //!
 //! Each one is a thin structural wrapper.
-//!
-//! `Declaration` (nested function / class / struct inside a block)
-//! stays on the error-placeholder path: real HIR assembly for
-//! nested items is P.8d's responsibility, once `HirProgram.functions`
-//! / `.types` are being populated.
 
 use super::{block, convert_statement};
 use crate::error::SemanticError;

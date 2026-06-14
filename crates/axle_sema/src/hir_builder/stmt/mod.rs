@@ -1,10 +1,11 @@
 //! AST statement → HIR statement conversion dispatcher.
 //!
 //! Every `StatementKind` variant routes to a dedicated thematic
-//! module. Variants not yet implemented fall through to
-//! [`error_placeholder`] which produces
+//! module. Statement shapes the language forbids inside a block —
+//! a nested type / `let` / `use` / `impl` declaration — route to
+//! [`error_placeholder`], which produces
 //! `HirStmtKind::Expression(HirExpr::Error)` so the surrounding
-//! block can still be walked.
+//! block can still be walked after the diagnostic.
 
 use super::{ctx, function};
 
@@ -174,7 +175,8 @@ fn lower_nested_function(
 }
 
 /// Emit a statement whose payload is `HirExpr::Error`. Used for
-/// variants that have not been wired yet.
+/// statement shapes the language surface forbids inside a block
+/// (nested type / `let` / `use` / `impl` declarations).
 pub(super) fn error_placeholder(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
     let err = HirExpr::error(ctx.alloc_hir_node_id(), stmt.span, HirType::Unit);
     HirStmt::new(HirStmtKind::Expression(err), stmt.span)
@@ -230,11 +232,11 @@ mod tests {
     }
 
     #[test]
-    fn nested_declaration_falls_through_to_error_until_p8d() {
+    fn nested_let_declaration_lowers_to_error_placeholder() {
         use axle_ast::declaration::{Declaration, DeclarationKind, VariableDecl};
         let mut ctx = LowerCtx::new();
-        // A nested `let` is one of the unsupported decl shapes that
-        // currently lands on the error placeholder.
+        // A nested `let` is one of the decl shapes the language
+        // forbids inside a block; it lands on the error placeholder.
         let var = VariableDecl {
             name: "x".into(),
             var_type: None,
