@@ -53,10 +53,10 @@ fn username() : string {
  * syscall path without adding a sysinfo crate dependency — so it raises
  * `UnsupportedOperationException` rather than silently returning `0`.
  */
-native fn totalMemory() : i64 throws UnsupportedOperationException;
+native fn totalMemory() : i64 ! UnsupportedOperationException;
 /**
  * Free (currently available) physical RAM in bytes. Not wired, for the
  * same reason as `totalMemory`: raises `UnsupportedOperationException`
  * rather than returning `0`.
  */
-native fn availableMemory() : i64 throws UnsupportedOperationException;
+native fn availableMemory() : i64 ! UnsupportedOperationException;

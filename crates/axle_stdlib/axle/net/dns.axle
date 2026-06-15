@@ -19,7 +19,7 @@ use std::lang::IOException;
  * @return the first resolved IP as a string, or `""` if none resolved
  * @throws IOException on a resolver failure
  */
-native fn dnsResolve(host : string) : string throws IOException;
+native fn dnsResolve(host : string) : string ! IOException;
 
 /**
  * Async twin of `dnsResolve` — the lookup runs on a worker thread;
@@ -28,7 +28,7 @@ native fn dnsResolve(host : string) : string throws IOException;
  * @return a `Future<string>` that resolves to the first IP, or `""` on no result
  * @throws IOException on a resolver failure (raised at the await site)
  */
-native fn dnsResolveAsync(host : string) : Future<string> throws IOException;
+native fn dnsResolveAsync(host : string) : Future<string> ! IOException;
 
 /**
  * Whether `host` resolves to at least one IP address.

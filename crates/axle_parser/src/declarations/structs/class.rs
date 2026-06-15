@@ -116,7 +116,18 @@ impl Parser {
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
+        // Optional `! E1, E2` error set — a constructor that may throw
+        // declares it here, mirroring a function's return-type error set.
+        let throws = if self.match_token(&Token::Not) {
+            self.parse_exception_list()?
+        } else {
+            vec![]
+        };
         let body = self.parse_block()?;
-        Ok(ConstructorDecl { params, body })
+        Ok(ConstructorDecl {
+            params,
+            throws,
+            body,
+        })
     }
 }

@@ -112,7 +112,7 @@ fn hexEncode(s : string) : string {
  *
  * @param s    even-length lowercase/uppercase hex text to decode
  */
-fn hexDecode(s : string) : string throws ParseException {
+fn hexDecode(s : string) : string ! ParseException {
     let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) { throw ParseException("hexDecode: odd length"); }
@@ -218,7 +218,7 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
  * @param s        base64 text to decode
  * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
-fn __b64Decode(s : string, urlSafe : bool) : string throws ParseException {
+fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
     const PADDING_CHAR : i32 = 61;   // '='
 
     let srcLen : i64 = strByteLen(s);
@@ -305,7 +305,7 @@ fn base64Encode(s : string) : string {
  *
  * @param s    standard-alphabet base64 text to decode
  */
-fn base64Decode(s : string) : string throws ParseException {
+fn base64Decode(s : string) : string ! ParseException {
     return __b64Decode(s, false);
 }
 
@@ -324,6 +324,6 @@ fn base64UrlEncode(s : string) : string {
  *
  * @param s    URL-safe-alphabet base64 text to decode
  */
-fn base64UrlDecode(s : string) : string throws ParseException {
+fn base64UrlDecode(s : string) : string ! ParseException {
     return __b64Decode(s, true);
 }

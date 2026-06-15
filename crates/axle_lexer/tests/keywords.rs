@@ -95,11 +95,12 @@ fn test_concurrency_keywords() {
 
 #[test]
 fn test_exception_keywords() {
-    let tokens = tokenize("try catch throw throws").unwrap();
+    // `throws` was retired in favour of the `!` error set; `throw`
+    // stays. A bare `throws` now lexes as an ordinary identifier.
+    let tokens = tokenize("try catch throw").unwrap();
     assert_eq!(tokens[0].token, Token::Try);
     assert_eq!(tokens[1].token, Token::Catch);
     assert_eq!(tokens[2].token, Token::Throw);
-    assert_eq!(tokens[3].token, Token::Throws);
 }
 
 #[test]

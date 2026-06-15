@@ -7,16 +7,18 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         unhandled_exception_from_call(callee: &str, exception: &str) = E0005,
-        "Call to `{callee}` may throw `{exception}`, which is neither \
-         caught nor declared in this function's `throws` clause."
+        "call to `{callee}` may raise `{exception}`, which is neither caught \
+         nor declared in this function's `!` error set",
+        hint = "Catch it with `try {{ … }} catch e : {exception} {{ … }}`, or add \
+                `! {exception}` to the enclosing function's return type."
     );
 
     def_error!(
         unhandled_thrown_checked(exception: &str) = E0005,
-        "`throw {exception}(...)` raises a checked exception that is \
-         neither caught nor declared in this function's `throws` clause",
+        "`throw {exception}(...)` raises an exception that is neither caught \
+         nor declared in this function's `!` error set",
         hint = "Wrap the `throw` in a `try {{ … }} catch e : {exception} {{ … }}` \
-                block, or add `throws {exception}` to the enclosing function signature."
+                block, or add `! {exception}` to the enclosing function's return type."
     );
 
     def_error!(
@@ -52,6 +54,21 @@ impl SemanticError {
         hint = "Only classes whose base chain reaches `Exception` can be \
                 caught. Replace the catch type with `Exception` (or a \
                 checked subclass like `IOException`)."
+    );
+
+    def_error!(
+        catch_expr_type_mismatch(expected: &str, actual: &str) = E0001,
+        "the `catch` handler yields `{actual}` but the expression it guards \
+         produces `{expected}` — both arms of a `catch` expression must agree",
+        hint = "Make the handler's final expression a `{expected}`, or exit the \
+                handler with `return` / `throw`."
+    );
+
+    def_error!(
+        catch_expr_no_value() = E0001,
+        "the `catch` handler neither produces a value nor exits",
+        hint = "End the handler block with an expression of the guarded type \
+                (its value replaces the failed call), or exit with `return` / `throw`."
     );
 
     def_error!(

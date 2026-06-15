@@ -143,7 +143,7 @@
             "patterns": [
                 {
                     "name": "keyword.control.axle",
-                    "match": "\\b(if|else|while|do|for|of|match|return|break|continue|try|catch|finally|throw|throws|defer|spawn|await|synchronized|unsafe|as)\\b"
+                    "match": "\\b(if|else|while|do|for|of|match|return|break|continue|try|catch|finally|throw|defer|spawn|await|synchronized|unsafe|as)\\b"
                 },
                 {
                     "name": "storage.type.declaration.axle",
@@ -151,7 +151,7 @@
                 },
                 {
                     "name": "storage.modifier.axle",
-                    "match": "\\b(pub|private|protected|static|final|volatile|atomic|async|native|new|shared|own|mut|extends|implements|const|let)\\b"
+                    "match": "\\b(pub|public|private|protected|static|abstract|readonly|volatile|atomic|async|native|new|shared|own|mut|extends|implements|const|let)\\b"
                 },
                 {
                     "name": "constant.language.axle",

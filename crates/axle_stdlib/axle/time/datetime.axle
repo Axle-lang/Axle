@@ -100,7 +100,7 @@ native fn buildEpochMillis(year : i32, month : i32, day : i32,
  * @param s  ISO-8601 timestamp text, e.g. `"2026-05-10T14:23:45.123Z"`
  * @throws ParseException if `s` is not a valid ISO-8601 timestamp
  */
-native fn parseIso8601(s : string) : i64 throws ParseException;
+native fn parseIso8601(s : string) : i64 ! ParseException;
 
 // ─── LocalDateTime — calendar wrapper ─────────────────────────
 

@@ -275,9 +275,11 @@ fn test_generic_param_with_constraints() {
 fn test_constructor_decl() {
     let ctor = ConstructorDecl {
         params: vec![],
+        throws: vec![],
         body: Block::empty(Span::new(0, 2)),
     };
     assert!(ctor.params.is_empty());
+    assert!(ctor.throws.is_empty());
 }
 
 #[test]

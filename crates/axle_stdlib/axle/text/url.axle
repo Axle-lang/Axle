@@ -125,7 +125,7 @@ fn __pctEncode(s : string, plusForSpace : bool) : string {
  * @param s            percent-encoded text to decode
  * @param plusIsSpace  decode `+` back to a space
  */
-fn __pctDecode(s : string, plusIsSpace : bool) : string throws ParseException {
+fn __pctDecode(s : string, plusIsSpace : bool) : string ! ParseException {
     const PERCENT_CHAR : i32 = 37;   // '%'
     const PLUS_CHAR    : i32 = 43;   // '+'
     const SPACE_CHAR   : i32 = 32;   // ' '
@@ -189,7 +189,7 @@ fn urlEncode(s : string) : string { return __pctEncode(s, false); }
  *
  * @param s    percent-encoded text to decode
  */
-fn urlDecode(s : string) : string throws ParseException { return __pctDecode(s, false); }
+fn urlDecode(s : string) : string ! ParseException { return __pctDecode(s, false); }
 
 /**
  * Like [`urlEncode`] but in `application/x-www-form-urlencoded` form:
@@ -206,7 +206,7 @@ fn urlEncodeForm(s : string) : string { return __pctEncode(s, true); }
  *
  * @param s    form-encoded text to decode
  */
-fn urlDecodeForm(s : string) : string throws ParseException { return __pctDecode(s, true); }
+fn urlDecodeForm(s : string) : string ! ParseException { return __pctDecode(s, true); }
 
 // ─── Component extraction ─────────────────────────────────────
 

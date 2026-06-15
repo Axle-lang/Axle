@@ -65,7 +65,7 @@ fn uuidIsValid(s : string) : bool {
  *
  * @param s   UUID string to validate and canonicalise
  */
-fn uuidNormalize(s : string) : string throws ParseException {
+fn uuidNormalize(s : string) : string ! ParseException {
     const DASH_CHAR : i32 = 45;   // '-'
 
     if (!uuidIsValid(s)) {

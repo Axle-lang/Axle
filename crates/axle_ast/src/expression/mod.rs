@@ -242,6 +242,25 @@ pub enum ExpressionKind {
         else_expr: Box<Expression>,
     },
 
+    // === Error propagation ===
+    /// `expr?` — propagate the failure of a fallible call to the
+    /// enclosing function's error set. A pure surface marker: sema
+    /// verifies visibility / non-silence, then erases it (the runtime
+    /// propagation is already emitted by codegen's post-call poll).
+    TryPropagate(Box<Expression>),
+
+    // === Inline catch ===
+    /// `expr catch e { handler }` (or `catch _ { … }`) — handle a single
+    /// fallible expression in value position: yield `body`'s value on
+    /// success, else bind the exception and run `handler` (which supplies
+    /// a value or exits). `binding` is `None` for `catch _`. Sema
+    /// desugars it to a block wrapping a `try/catch`.
+    CatchExpr {
+        body: Box<Expression>,
+        binding: Option<String>,
+        handler: Block,
+    },
+
     // === Lambda ===
     /// (params) => expr or (params) => { block }
     /// Optional async keyword: async (params) => expr

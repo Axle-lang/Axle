@@ -47,7 +47,7 @@ impl Parser {
             self.expect(Token::Colon)?;
             let return_type = self.parse_type()?;
 
-            let throws = if self.match_token(&Token::Throws) {
+            let throws = if self.match_token(&Token::Not) {
                 self.parse_exception_list()?
             } else {
                 vec![]

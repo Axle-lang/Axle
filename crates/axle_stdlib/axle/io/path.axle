@@ -352,7 +352,7 @@ class Path {
      * Size of the file in bytes.
      * @throws IOException if the path cannot be opened (e.g. missing).
      */
-    fn size() : i64 throws IOException {
+    fn size() : i64 ! IOException {
         let stream : ptr = fs::fopen(this.repr, "rb");
         if (__pathStreamId(stream) == 0) {
             throw IOException("Path.size: cannot open file");
@@ -368,7 +368,7 @@ class Path {
      * Last-modification time as a Unix timestamp in milliseconds.
      * @throws IOException if the path cannot be stat-ed (e.g. missing).
      */
-    fn lastModified() : i64 throws IOException {
+    fn lastModified() : i64 ! IOException {
         let ms : i64 = pathMtimeMs(this.repr);
         if (ms < 0) {
             throw IOException("Path.lastModified: cannot stat path");
@@ -382,7 +382,7 @@ class Path {
      * Read the whole file into a `string`, byte-exact (binary mode).
      * @throws IOException if the file is missing or unreadable.
      */
-    fn readText() : string throws IOException {
+    fn readText() : string ! IOException {
         let stream : ptr = fs::fopen(this.repr, "rb");
         if (__pathStreamId(stream) == 0) {
             throw IOException("Path.readText failed");
@@ -405,7 +405,7 @@ class Path {
      * @param content  text to write; replaces the whole file body
      * @throws IOException if the path cannot be opened for writing.
      */
-    fn writeText(content : string) : void throws IOException {
+    fn writeText(content : string) : void ! IOException {
         let stream : ptr = fs::fopen(this.repr, "wb");
         if (__pathStreamId(stream) == 0) {
             throw IOException("Path.writeText: cannot open for writing");
@@ -419,7 +419,7 @@ class Path {
      * @param content  text appended after the existing file body
      * @throws IOException if the path cannot be opened for writing.
      */
-    fn appendText(content : string) : void throws IOException {
+    fn appendText(content : string) : void ! IOException {
         let stream : ptr = fs::fopen(this.repr, "ab");
         if (__pathStreamId(stream) == 0) {
             throw IOException("Path.appendText: cannot open for writing");
@@ -432,7 +432,7 @@ class Path {
      * Create the directory; the parent must already exist.
      * @throws IOException if the parent is missing or creation fails.
      */
-    fn mkdir() : void throws IOException {
+    fn mkdir() : void ! IOException {
         if (pathMkdir(this.repr) != 0) {
             throw IOException("Path.mkdir: cannot create directory");
         }
@@ -442,7 +442,7 @@ class Path {
      * Create the directory and every missing ancestor.
      * @throws IOException if creation fails.
      */
-    fn mkdirs() : void throws IOException {
+    fn mkdirs() : void ! IOException {
         if (pathMkdirs(this.repr) != 0) {
             throw IOException("Path.mkdirs: cannot create directories");
         }
@@ -454,7 +454,7 @@ class Path {
      *            `Path.from(s).toString()` when it comes from a `Path`.
      * @throws IOException if the move fails.
      */
-    fn rename(to : string) : void throws IOException {
+    fn rename(to : string) : void ! IOException {
         if (fs::rename(this.repr, to) != 0) {
             throw IOException("Path.rename failed");
         }
@@ -466,7 +466,7 @@ class Path {
      *            `Path.from(s).toString()` when it comes from a `Path`.
      * @throws IOException if the copy fails.
      */
-    fn copy(to : string) : void throws IOException {
+    fn copy(to : string) : void ! IOException {
         let src : ptr = fs::fopen(this.repr, "rb");
         if (__pathStreamId(src) == 0) {
             throw IOException("Path.copy: cannot open source");
@@ -492,7 +492,7 @@ class Path {
      * Delete the file or directory (recursively for directories).
      * @throws IOException if nothing exists here or removal fails.
      */
-    fn delete() : void throws IOException {
+    fn delete() : void ! IOException {
         if (pathRemoveRecursive(this.repr) != 0) {
             throw IOException("Path.delete failed");
         }

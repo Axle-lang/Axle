@@ -123,7 +123,7 @@ fn __formatOctal(value : i64, groups : i32) : string {
  * @param s        text to parse, optional leading `+` / `-` then digits
  * @param base     radix, `2`..=`36`
  */
-fn __parseRadix(s : string, base : i32) : i64 throws ParseException {
+fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
     const MINUS_CHAR    : i32 = 45;   // '-'
     const PLUS_CHAR     : i32 = 43;   // '+'
     const ZERO_CHAR     : i32 = 48;   // '0'
@@ -192,7 +192,7 @@ class I32 {
      *
      * @param s    decimal text to parse
      */
-    fn parse(s : string) : i32 throws ParseException {
+    fn parse(s : string) : i32 ! ParseException {
         return parseI32(s);
     }
 
@@ -202,7 +202,7 @@ class I32 {
      * @param s       text to parse in the given radix
      * @param base    radix, `2`..=`36`
      */
-    fn parseBase(s : string, base : i32) : i32 throws ParseException {
+    fn parseBase(s : string, base : i32) : i32 ! ParseException {
         let wide : i64 = __parseRadix(s, base);
         if (wide > 2147483647 || wide < (0 - 2147483648)) {
             throw ParseException("value out of i32 range");
@@ -269,7 +269,7 @@ class I64 {
      *
      * @param s    decimal text to parse
      */
-    fn parse(s : string) : i64 throws ParseException {
+    fn parse(s : string) : i64 ! ParseException {
         return parseI64(s);
     }
 
@@ -279,7 +279,7 @@ class I64 {
      * @param s       text to parse in the given radix
      * @param base    radix, `2`..=`36`
      */
-    fn parseBase(s : string, base : i32) : i64 throws ParseException {
+    fn parseBase(s : string, base : i32) : i64 ! ParseException {
         return __parseRadix(s, base);
     }
 
@@ -335,7 +335,7 @@ class F64 {
      *
      * @param s    floating-point text to parse
      */
-    fn parse(s : string) : f64 throws ParseException {
+    fn parse(s : string) : f64 ! ParseException {
         return parseF64(s);
     }
 
@@ -418,7 +418,7 @@ class Bool {
      *
      * @param s    bool text to parse
      */
-    fn parse(s : string) : bool throws ParseException {
+    fn parse(s : string) : bool ! ParseException {
         return parseBool(s);
     }
 

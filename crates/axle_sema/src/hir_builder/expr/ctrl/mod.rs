@@ -4,6 +4,7 @@
 //! async-block triple stays inline because all three share the
 //! `HirConditional` / block-expression machinery.
 
+pub mod catch_expr;
 pub mod lambda;
 pub mod match_expr;
 

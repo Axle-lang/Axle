@@ -27,14 +27,14 @@
         ],
         "description": "Free function."
     },
-    "fn throws": {
+    "fn error set": {
         "prefix": "fnt",
         "body": [
-            "fn ${1:name}(${2:args}) : ${3:void} throws ${4:Exception} {",
+            "fn ${1:name}(${2:args}) : ${3:void} ! ${4:Exception} {",
             "\t$0",
             "}"
         ],
-        "description": "Free function with a throws clause."
+        "description": "Free function with an error set (`! E` — what it can fail with)."
     },
     "class": {
         "prefix": "class",
@@ -147,7 +147,16 @@
         "body": [
             "throw ${1:Exception}(${2:\"message\"});$0"
         ],
-        "description": "Throw an exception."
+        "description": "Throw an exception (no `new`)."
+    },
+    "catch (inline)": {
+        "prefix": "catche",
+        "body": [
+            "${1:expr} catch ${2:e} {",
+            "\t$0",
+            "}"
+        ],
+        "description": "Inline catch expression — handle one fallible call, yield a value or exit."
     },
     "defer": {
         "prefix": "defer",

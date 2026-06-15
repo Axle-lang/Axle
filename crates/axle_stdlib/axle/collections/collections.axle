@@ -56,19 +56,19 @@ interface List<T> {
      * Element at `index`.
      * @throws IndexOutOfBoundsException when `index` is negative or `>= size`.
      */
-    get(index : i32) : T throws IndexOutOfBoundsException;
+    get(index : i32) : T ! IndexOutOfBoundsException;
     /**
      * Overwrite the element at `index`.
      * @return the value previously held there.
      * @throws IndexOutOfBoundsException when `index` is out of range.
      */
-    set(index : i32, element : T) : T throws IndexOutOfBoundsException;
+    set(index : i32, element : T) : T ! IndexOutOfBoundsException;
     /**
      * Remove the element at `index`, shifting later elements down one.
      * @return the removed element.
      * @throws IndexOutOfBoundsException when `index` is out of range.
      */
-    removeAt(index : i32) : T throws IndexOutOfBoundsException;
+    removeAt(index : i32) : T ! IndexOutOfBoundsException;
     /**
      * Position of the first element equal to `element`.
      * @return its index, or `-1` if absent.
@@ -115,7 +115,7 @@ interface Map<K, V> {
      * Value bound to `key`.
      * @throws NoSuchElementException when `key` is absent.
      */
-    get(key : K) : V throws NoSuchElementException;
+    get(key : K) : V ! NoSuchElementException;
     /** Remove the entry for `key`; returns whether it was present. */
     remove(key : K) : bool;
     /** True when `key` has a bound value. */

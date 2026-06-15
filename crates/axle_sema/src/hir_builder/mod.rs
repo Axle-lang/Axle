@@ -114,6 +114,13 @@ pub struct AnalyzeOptions<'a> {
     /// shouldn't flood diagnostics.
     pub require_main: bool,
 
+    /// Force the strict error model on: every thrown / propagated
+    /// exception (any family) must be declared in the enclosing `!` set
+    /// or caught, else E0005. Already on for user code by default
+    /// (`pipeline::orchestrate`); this opt-in additionally enables it
+    /// for the stdlib path, used by focused tests.
+    pub strict_error_model: bool,
+
     /// Optional pass profiler. When `Some`, the orchestrator records
     /// per-pass wall-clock time + process RSS into it (`axle build
     /// --verbose`). `None` — the default for every path except the
@@ -130,6 +137,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             inline_trivial: true,
             simd_capabilities: None,
             require_main: true,
+            strict_error_model: false,
             profiler: None,
         }
     }
@@ -153,6 +161,7 @@ impl<'a> AnalyzeOptions<'a> {
             inline_trivial: true,
             simd_capabilities: None,
             require_main: false,
+            strict_error_model: false,
             profiler: None,
         }
     }
@@ -167,6 +176,7 @@ impl<'a> AnalyzeOptions<'a> {
             inline_trivial: true,
             simd_capabilities: None,
             require_main: true,
+            strict_error_model: false,
             profiler: None,
         }
     }
@@ -185,6 +195,7 @@ impl<'a> AnalyzeOptions<'a> {
             inline_trivial: true,
             simd_capabilities: None,
             require_main: false,
+            strict_error_model: false,
             profiler: None,
         }
     }
@@ -224,6 +235,15 @@ impl<'a> AnalyzeOptions<'a> {
         self.require_main = enabled;
         self
     }
+
+    /// Builder-style toggle that forces the strict error model
+    /// (every throwable declared-or-caught, E0005) on even for the
+    /// stdlib path. User code already gets it by default; focused tests
+    /// use this to exercise the rule against a stdlib-style fragment.
+    pub fn with_strict_error_model(mut self, enabled: bool) -> Self {
+        self.strict_error_model = enabled;
+        self
+    }
 }
 
 /// Unified entry point — wired through `crate::analyze_with_opts`.
@@ -239,6 +259,7 @@ pub fn build_hir_with_opts(
     ctx.inline_trivial = opts.inline_trivial;
     ctx.simd_capabilities = opts.simd_capabilities;
     ctx.require_main = opts.require_main;
+    ctx.strict_error_model = opts.strict_error_model;
     build_with_ctx(ast, ctx, opts.profiler)
 }
 

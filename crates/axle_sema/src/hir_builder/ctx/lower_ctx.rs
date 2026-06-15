@@ -49,6 +49,11 @@ pub(crate) struct LowerCtx {
     /// codegen turn this on; LSP / partial-edit analysis flips it
     /// off so mid-edit sources don't spam diagnostics.
     pub require_main: bool,
+    /// Force the strict error model (every throwable declared-or-caught,
+    /// E0005) on. OR-ed with `!is_stdlib_module` in
+    /// `pipeline::orchestrate`, so user code is strict regardless; this
+    /// flag only matters for forcing it on the stdlib path (tests).
+    pub strict_error_model: bool,
     /// Grouped naming / layout tables — see [`NamingCache`].
     pub naming: NamingCache,
     /// Serialized stdlib shape used for (1) prelude injection
@@ -131,6 +136,7 @@ impl LowerCtx {
             is_stdlib_module: false,
             inline_trivial: true,
             require_main: true,
+            strict_error_model: false,
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             simd_capabilities: None,

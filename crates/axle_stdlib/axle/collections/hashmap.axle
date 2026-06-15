@@ -349,7 +349,7 @@ class HashMap<K, V> {
      *
      * @param key  key to look up; matched by `==`, must be present
      */
-    fn get(key : K) : V throws NoSuchElementException {
+    fn get(key : K) : V ! NoSuchElementException {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
         let groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;

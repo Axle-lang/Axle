@@ -98,7 +98,7 @@ fn csvFieldCount(line : string) : i32 {
  * @param line    the RFC 4180 CSV row to extract from
  * @param index   zero-based field position within the row
  */
-fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsException {
+fn csvField(line : string, index : i32) : string ! IndexOutOfBoundsException {
     const COMMA_CHAR : i32 = 44;   // ','
     const QUOTE_CHAR : i32 = 34;   // '"'
 

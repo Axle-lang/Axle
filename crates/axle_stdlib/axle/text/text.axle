@@ -172,7 +172,7 @@ native fn __stringToUpperCase(s : string) : string;
  * @param s    decimal text to parse
  * @throws ParseException when the text is empty or not a valid 32-bit integer.
  */
-native fn parseI32(s : string) : i32 throws ParseException;   // trims Unicode whitespace
+native fn parseI32(s : string) : i32 ! ParseException;   // trims Unicode whitespace
 
 /**
  * Parse a base-10 `i64`, trimming surrounding Unicode whitespace first.
@@ -180,7 +180,7 @@ native fn parseI32(s : string) : i32 throws ParseException;   // trims Unicode w
  * @param s    decimal text to parse
  * @throws ParseException when the text is empty or not a valid 64-bit integer.
  */
-native fn parseI64(s : string) : i64 throws ParseException;
+native fn parseI64(s : string) : i64 ! ParseException;
 
 /**
  * Parse an IEEE-754 `f64`, trimming surrounding Unicode whitespace first.
@@ -188,7 +188,7 @@ native fn parseI64(s : string) : i64 throws ParseException;
  * @param s    floating-point text to parse
  * @throws ParseException when the text is not a valid float literal.
  */
-native fn parseF64(s : string) : f64 throws ParseException;   // IEEE-754
+native fn parseF64(s : string) : f64 ! ParseException;   // IEEE-754
 
 /**
  * Parse `"true"` / `"false"` (after trimming Unicode whitespace).
@@ -196,7 +196,7 @@ native fn parseF64(s : string) : f64 throws ParseException;   // IEEE-754
  * @param s    bool text to parse
  * @throws ParseException for any other text.
  */
-native fn parseBool(s : string) : bool throws ParseException;
+native fn parseBool(s : string) : bool ! ParseException;
 
 /**
  * IEEE-754 shortest round-trip text of `v` (the value `parseF64` inverts).
@@ -392,7 +392,7 @@ fn __stringIsEmpty(s : string) : bool {
  * @param start   inclusive start character index, `0`-based
  * @param end     exclusive end character index
  */
-fn __stringSubstring(s : string, start : i32, end : i32) : string throws IndexOutOfBoundsException {
+fn __stringSubstring(s : string, start : i32, end : i32) : string ! IndexOutOfBoundsException {
     if (start < 0 || end < start) {
         throw IndexOutOfBoundsException("substring: range out of bounds");
     }
@@ -413,7 +413,7 @@ fn __stringSubstring(s : string, start : i32, end : i32) : string throws IndexOu
  * @param s       source string
  * @param start   inclusive start character index, `0`-based
  */
-fn __stringSubstringFrom(s : string, start : i32) : string throws IndexOutOfBoundsException {
+fn __stringSubstringFrom(s : string, start : i32) : string ! IndexOutOfBoundsException {
     if (start < 0) {
         throw IndexOutOfBoundsException("substring: negative start");
     }

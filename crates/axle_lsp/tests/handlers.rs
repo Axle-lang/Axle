@@ -196,6 +196,23 @@ fn document_symbols_lists_top_level_function() {
 }
 
 #[test]
+fn document_symbols_detail_shows_error_set() {
+    // `IOException` is auto-imported from `std/lang`; the error set is
+    // part of the function's surface and must reach the outline detail.
+    let doc = doc_with("fn lookup(k : string) : i32 ! IOException { throw IOException(k); }");
+    let syms = document_symbols::symbols(&doc);
+    let lookup = syms
+        .iter()
+        .find(|s| s.name == "lookup")
+        .expect("lookup symbol present");
+    let detail = lookup.detail.clone().unwrap_or_default();
+    assert!(
+        detail.contains("! IOException"),
+        "outline detail should carry the `!` error set, got: {detail:?}"
+    );
+}
+
+#[test]
 fn completion_includes_keywords_and_stdlib_and_user_symbols() {
     use tower_lsp::lsp_types::Position;
     let doc = doc_with("fn my_helper() : void { }");

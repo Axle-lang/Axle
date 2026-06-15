@@ -154,6 +154,13 @@ impl<'a> SemaPipeline<'a> {
             timed(self.prof, "materialize-temps", 1, || {
                 transforms::materialize_temps::run(&mut self.ctx.program)
             });
+            // The strict `!`/`?` error model is the contract for user
+            // code; stdlib modules keep the transitional `throws`
+            // spelling (and declare-only propagation) since their own
+            // surface is the `throws`/`!` alias either way. An explicit
+            // opt-in can still force it on (used by focused tests).
+            self.ctx.program.strict_error_model =
+                self.ctx.strict_error_model || !self.ctx.is_stdlib_module;
             self.run_blocking_checks();
             // FFI-string ownership MUST run before async lowering: it
             // matches `let x : String = <native call>`, but lowering rewrites

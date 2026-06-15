@@ -88,7 +88,7 @@ fn absF64(x : f64) : f64 {
  * Checked abs: throws on i32::MIN where `-x` would overflow.
  * @param x  value whose magnitude is taken; `i32::MIN` throws
  */
-fn absCheckedI32(x : i32) : i32 throws ArithmeticException {
+fn absCheckedI32(x : i32) : i32 ! ArithmeticException {
     // i32::MIN = -(i32::MAX) - 1, where i32::MAX = 0x7FFFFFFF.
     // Negating i32::MIN overflows the i32 range, so reject it.
     if (x == 0 - 0x7FFFFFFF - 1) {
@@ -104,7 +104,7 @@ fn absCheckedI32(x : i32) : i32 throws ArithmeticException {
  * positive literal (0x8000000000000000 exceeds i64::MAX).
  * @param x  value whose magnitude is taken; `i64::MIN` throws
  */
-fn absCheckedI64(x : i64) : i64 throws ArithmeticException {
+fn absCheckedI64(x : i64) : i64 ! ArithmeticException {
     // i64::MIN = -(i64::MAX) - 1, where i64::MAX = 0x7FFFFFFFFFFFFFFF.
     // Negating i64::MIN overflows the i64 range, so reject it.
     if (x == 0 - 0x7FFFFFFFFFFFFFFF - 1) {
@@ -481,7 +481,7 @@ class Math {
      * Checked `i32` abs; throws on `i32::MIN` — see `absCheckedI32`.
      * @param x  value whose magnitude is taken; `i32::MIN` throws
      */
-    fn absCheckedI32(x : i32) : i32 throws ArithmeticException { return absCheckedI32(x); }
+    fn absCheckedI32(x : i32) : i32 ! ArithmeticException { return absCheckedI32(x); }
     /**
      * Absolute value of an `i64` — see `absI64`.
      * @param x  value whose magnitude is taken
@@ -491,7 +491,7 @@ class Math {
      * Checked `i64` abs; throws on `i64::MIN` — see `absCheckedI64`.
      * @param x  value whose magnitude is taken; `i64::MIN` throws
      */
-    fn absCheckedI64(x : i64) : i64 throws ArithmeticException { return absCheckedI64(x); }
+    fn absCheckedI64(x : i64) : i64 ! ArithmeticException { return absCheckedI64(x); }
     /**
      * Absolute value of an `f32` — see `absF32`.
      * @param x  value whose magnitude is taken

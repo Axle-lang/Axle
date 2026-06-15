@@ -92,6 +92,22 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             else_expr,
         } => control::ternary(ctx, condition, then_expr, else_expr, expr.span),
 
+        // `expr?` — an explicit propagation marker. Non-silence is
+        // already guaranteed by the declare-or-catch rule (E0005), and
+        // the runtime propagation is emitted by codegen's post-call poll
+        // after the inner call, so `?` carries no HIR and no codegen:
+        // lower the inner expression and return it unchanged.
+        ExpressionKind::TryPropagate(inner) => convert_expression(ctx, inner),
+
+        // `expr catch e { … }` — desugared in sema to a block wrapping a
+        // `try/catch` over a result temp, reusing existing exception
+        // lowering (no new HIR variant, no codegen).
+        ExpressionKind::CatchExpr {
+            body,
+            binding,
+            handler,
+        } => control::catch_expr::catch_expr(ctx, body, binding, handler, expr.span),
+
         ExpressionKind::Cast {
             expr: inner,
             target_type,

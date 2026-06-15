@@ -215,6 +215,13 @@ pub struct HirProgram {
     /// the registration is dead weight.
     pub uses_exceptions: bool,
 
+    /// Strict error-model toggle (set in `pipeline::orchestrate`, read
+    /// by `exception_check`). When `true`, EVERY thrown / propagated
+    /// exception — any family — must be declared in the enclosing `!`
+    /// set or caught, else E0005 (no unchecked exemption). On for user
+    /// code, off for the stdlib (lenient: only checked families).
+    pub strict_error_model: bool,
+
     /// Per-analysis "has-run" flags. `assert_well_formed` consults
     /// this in debug builds to flag a HirProgram reaching codegen
     /// without every required sema analysis having executed —
