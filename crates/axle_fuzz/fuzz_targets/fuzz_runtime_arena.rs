@@ -52,7 +52,10 @@ fuzz_target!(|data: &[u8]| {
                     // valid distinct locals.
                     unsafe {
                         axle_runtime::arena::axle_arena_reset_to_mark(
-                            mark, &mut cursor, &mut base, &mut end,
+                            mark,
+                            &mut cursor,
+                            &mut base,
+                            &mut end,
                         );
                     }
                 }

@@ -1,4 +1,4 @@
-//! Codegen configuration knobs — `OptLevel`, `MetadataFlags`.
+//! Codegen configuration knobs — `OptLevel`.
 //!
 //! Kept separate from `compiler.rs` so the main file stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
@@ -52,7 +52,7 @@ impl OptLevel {
 
     /// Map to LLVM's `OptimizationLevel` for the target machine's
     /// code-generation phase (instruction selection, scheduling).
-    /// Distinct from the IR-pass pipeline driven by `run_ir_passes`:
+    /// Distinct from the IR-pass pipeline driven by `run_passes`:
     /// `-O3` should make BOTH the IR passes and the code-gen
     /// scheduler maximally aggressive, not just the IR passes.
     pub(crate) fn to_inkwell(self) -> inkwell::OptimizationLevel {
@@ -69,7 +69,7 @@ impl OptLevel {
     }
 
     /// LLVM new-pass-manager pipeline spec (see `opt -passes=...`).
-    /// `O0` returns `""` because `run_ir_passes` short-circuits
+    /// `O0` returns `""` because `run_passes` short-circuits
     /// before consulting the spec — kept consistent for type safety.
     /// Centralised here so the string survives only at the LLVM
     /// boundary, not as a magic literal at the call site.
@@ -85,53 +85,6 @@ impl OptLevel {
             Self::Os => "default<Os>",
             Self::Oz => "default<Oz>",
         }
-    }
-}
-
-/// On/off table for emitting LLVM-level optimisation hints
-/// (metadata + attributes).
-///
-/// Constructors live ahead of their first call site, so the
-/// `unused` lint would otherwise fire — the struct is the public
-/// surface later phases plug into.
-///
-/// Pinning every flag to `false` reproduces today's behaviour:
-/// nothing in `optimization/` actually flips them on yet. The
-/// struct lives so call sites can already accept it without further
-/// churn.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct MetadataFlags {
-    pub tbaa: bool,
-    pub range: bool,
-    pub invariant_load: bool,
-    pub nonnull_load: bool,
-    pub align: bool,
-    pub lifetime: bool,
-    pub branch_weights: bool,
-    pub fast_math: bool,
-}
-
-#[allow(dead_code)] // Reserved for future use.
-impl MetadataFlags {
-    /// Every flag off — exact pre-refonte behaviour.
-    pub const fn all_off() -> Self {
-        Self {
-            tbaa: false,
-            range: false,
-            invariant_load: false,
-            nonnull_load: false,
-            align: false,
-            lifetime: false,
-            branch_weights: false,
-            fast_math: false,
-        }
-    }
-
-    /// Preset for a given `OptLevel`. The table is kept fully off
-    /// today (iso-comportement); later phases will populate the
-    /// higher levels here.
-    pub fn for_opt_level(_level: OptLevel) -> Self {
-        Self::all_off()
     }
 }
 
@@ -180,20 +133,5 @@ mod opt_level_tests {
     fn pass_pipeline_spec_known_for_size_levels() {
         assert_eq!(OptLevel::Os.pass_pipeline_spec(), "default<Os>");
         assert_eq!(OptLevel::Oz.pass_pipeline_spec(), "default<Oz>");
-    }
-
-    #[test]
-    fn metadata_flags_all_off_default() {
-        let flags = MetadataFlags::all_off();
-        assert!(!flags.tbaa);
-        assert!(!flags.range);
-        assert!(!flags.invariant_load);
-        assert!(!flags.nonnull_load);
-        assert!(!flags.align);
-        assert!(!flags.lifetime);
-        assert!(!flags.branch_weights);
-        assert!(!flags.fast_math);
-        // for_opt_level mirrors all_off until P1+.
-        assert_eq!(flags, MetadataFlags::for_opt_level(OptLevel::O3));
     }
 }

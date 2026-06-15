@@ -38,15 +38,16 @@ pub struct HirParameter {
     pub ty: HirType,
     pub ownership: OwnershipKind,
     pub span: Span,
-    pub noalias: bool,
     /// Storage class decided by sema's `slot_class_annotate` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,
-    /// LLVM-ABI parameter attribute summary, stamped by sema's
-    /// `analysis::param_abi_attrs::run`. Codegen reads these
-    /// fields and applies the matching `nonnull` / `noundef`
-    /// LLVM param attributes without re-deriving the rule from
-    /// the `HirType` — "codegen reads, sema decides".
+    /// LLVM-ABI parameter attribute summary. All three booleans are
+    /// stamped by sema's `analysis::param_abi_attrs::run`: `nonnull` /
+    /// `noundef` from the type, `noalias` from the OR of the source
+    /// `@noalias` annotation and the structural lone-`own`-pointer
+    /// rule. Codegen reads these fields and applies the matching LLVM
+    /// param attributes without re-deriving them — "codegen reads,
+    /// sema decides".
     pub abi_attrs: ParamAbiAttrs,
 }
 
@@ -89,6 +90,16 @@ pub struct ParamAbiAttrs {
     /// Axle's `let x : T = …` form requires an initialiser, so
     /// every parameter qualifies.
     pub noundef: bool,
+    /// LLVM `noalias` (C's `restrict`) — this pointer parameter does
+    /// not overlap any other the function accesses. Decided wholly by
+    /// `param_abi_attrs::run`, OR-ing two sound sources: the source
+    /// `@noalias` annotation (the author takes responsibility) and the
+    /// structural rule that a lone `own<T>` pointer parameter has no
+    /// sibling pointer to alias. A function with two or more pointer
+    /// parameters gets no structural `noalias` (Axle does not reject
+    /// mutable aliasing). Codegen applies the attribute only on
+    /// pointer-shaped slots.
+    pub noalias: bool,
 }
 
 /// One local binding introduced inside a function body.

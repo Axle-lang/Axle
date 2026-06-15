@@ -120,15 +120,18 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let decl = EnumDecl {
             name: "Color".into(),
+            backing: None,
             variants: vec![
                 EnumVariant {
                     name: "Red".into(),
                     fields: vec![],
+                    discriminant: None,
                     span: sp(),
                 },
                 EnumVariant {
                     name: "Rgb".into(),
                     fields: vec![AxleType::I32, AxleType::I32, AxleType::I32],
+                    discriminant: None,
                     span: sp(),
                 },
             ],

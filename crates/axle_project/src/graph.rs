@@ -49,14 +49,31 @@ pub enum ResolveError {
 /// disk content.
 pub type ReadFn<'a> = dyn Fn(&Path) -> std::io::Result<String> + 'a;
 
+/// How a top-level `use …;` is treated when forming a translation unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UseKind {
+    /// Resolves to a sibling / `crate::` file **in the same crate**. The
+    /// imported code is folded into this unit, so the line is always
+    /// stripped (resolution is by the shared intra-crate namespace).
+    Local,
+    /// Names a declared cross-crate dependency (`use <dep>::…`). Stripped
+    /// by the legacy flatten merge; **kept** by the per-crate workspace
+    /// merge so sema's crate-aware resolution can see and resolve it.
+    CrossCrate,
+    /// Anything preserved verbatim into the unit (`std::…`, or a path
+    /// that resolves to nothing and will surface as a sema error),
+    /// de-duplicated by [`UseSite::sig`].
+    Kept,
+}
+
 /// One top-level `use …;` occurrence in a file.
 pub(crate) struct UseSite {
     /// Byte range of the whole declaration (covers `use` … `;`).
     pub start: usize,
     pub end: usize,
-    /// `true` when the import resolves to a sibling `.axle` file.
-    pub local: bool,
-    /// De-duplication key (path + tree shape) for stdlib imports.
+    /// How this import is handled when forming the unit.
+    pub kind: UseKind,
+    /// De-duplication key (path + tree shape) for kept imports.
     pub sig: String,
 }
 
@@ -78,22 +95,29 @@ pub fn canon(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// Byte ranges of the `use` declarations to suppress when forming the
-/// single-namespace unit: local imports always (resolution is by the
-/// shared namespace), and any stdlib import already emitted by an earlier
-/// file (`seen` records stdlib signatures — the `||` short-circuits on a
-/// local import, so locals never enter it). Ranges are sorted by start.
-/// Shared by the CLI's delete-merge ([`merge`](crate::merge)) and the
-/// LSP's blank-in-place unit ([`unit`](crate::unit)).
+/// Byte ranges of the `use` declarations to suppress when forming a
+/// translation unit. Local imports are always suppressed (resolution is
+/// by the shared intra-crate namespace); a `Kept` import is suppressed
+/// only as a duplicate (`seen` records its signature); a cross-crate
+/// import is suppressed unless `keep_cross_crate` is set (the per-crate
+/// workspace merge keeps it for sema, the legacy flatten merge folds it
+/// in). Ranges are sorted by start. Shared by the CLI's delete-merge
+/// ([`merge`](crate::merge)) and the LSP's blank-in-place unit
+/// ([`unit`](crate::unit)).
 pub(crate) fn suppressed_use_ranges(
     uses: &[UseSite],
     seen: &mut HashSet<String>,
+    keep_cross_crate: bool,
 ) -> Vec<(usize, usize)> {
     let mut sorted: Vec<&UseSite> = uses.iter().collect();
     sorted.sort_by_key(|u| u.start);
     sorted
         .into_iter()
-        .filter(|u| u.local || !seen.insert(u.sig.clone()))
+        .filter(|u| match u.kind {
+            UseKind::Local => true,
+            UseKind::CrossCrate => !keep_cross_crate,
+            UseKind::Kept => !seen.insert(u.sig.clone()),
+        })
         .map(|u| (u.start, u.end))
         .collect()
 }
@@ -206,7 +230,7 @@ pub(crate) fn parse_file(
                     uses.push(UseSite {
                         start,
                         end,
-                        local: true,
+                        kind: UseKind::Local,
                         sig,
                     });
                     continue;
@@ -215,22 +239,28 @@ pub(crate) fn parse_file(
 
             // Symbol import — `use crate::config::WIDTH;`: the prefix names
             // the module file, the leaf/group names the imported symbols.
-            // A `use` targets in-project code when it names a sibling
-            // module file OR a declared dependency (`use <dep>::…`); both
-            // are merged, so the line is stripped. Only `std::…` survives.
+            // A sibling module file in this crate is `Local` (folded in,
+            // stripped); a leading segment naming a declared dependency is
+            // `CrossCrate` (kept for sema's crate-aware resolution by the
+            // workspace merge); anything else (`std::…` or an unresolved
+            // path) is `Kept` verbatim.
             let module_file = local_module_file(&dir, root, &segs);
-            let local = module_file.is_some()
-                || segs
-                    .first()
-                    .map(|s| dep_names.contains(*s))
-                    .unwrap_or(false);
-            if let Some(mf) = module_file {
-                deps.push(canon(&mf));
-            }
+            let kind = if let Some(mf) = &module_file {
+                deps.push(canon(mf));
+                UseKind::Local
+            } else if segs
+                .first()
+                .map(|s| dep_names.contains(*s))
+                .unwrap_or(false)
+            {
+                UseKind::CrossCrate
+            } else {
+                UseKind::Kept
+            };
             uses.push(UseSite {
                 start,
                 end,
-                local,
+                kind,
                 sig,
             });
         }

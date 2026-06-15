@@ -151,7 +151,9 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             v.visit_expr(&fo.iterable);
             v.visit_block(&fo.body);
         }
-        HirStmtKind::Break | HirStmtKind::Continue => {}
+        // A leaf cleanup stmt: it carries only a LocalId + TypeId, no
+        // sub-expression to descend into.
+        HirStmtKind::DropEnumPayload { .. } | HirStmtKind::Break | HirStmtKind::Continue => {}
         HirStmtKind::Throw(t) => v.visit_expr(&t.value),
         HirStmtKind::TryCatch(tc) => {
             v.visit_block(&tc.try_block);
@@ -222,6 +224,11 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::Error => {}
 
         // Sub-expression holders.
+        HirExprKind::EnumCtor { payload, .. } => {
+            for arg in payload {
+                v.visit_expr(arg);
+            }
+        }
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => v.visit_expr(&f.receiver),
         HirExprKind::TupleAccess { base, .. } => v.visit_expr(base),
         HirExprKind::Index(i) => {
@@ -375,6 +382,9 @@ pub fn walk_hir_pattern<V: HirVisit + ?Sized>(v: &mut V, pattern: &HirPattern) {
         | HirPattern::BoolLiteral(_)
         | HirPattern::CharLiteral(_)
         | HirPattern::NullLiteral
+        // A variant pattern carries only scalar tag info and `LocalId`
+        // binders — no sub-patterns or expressions to descend into.
+        | HirPattern::EnumVariant { .. }
         | HirPattern::Unsupported(_) => {}
         HirPattern::IntRange { lo, hi, .. } => {
             v.visit_expr(lo);

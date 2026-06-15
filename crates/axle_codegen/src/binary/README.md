@@ -15,12 +15,12 @@ Native executable
 
 ## Entry points (`object.rs`)
 
-| Function | Role |
-|---|---|
-| `module_to_binary(context, module, target, output)` | Convenience wrapper: `Generic` CPU + `OptimizationLevel::Default`. |
-| `module_to_binary_with_cpu(context, module, target, cpu, opt, output, link)` | The real entry the CLI uses. `cpu` (`Generic` vs host-`Native`) and `opt` (the user's `-O` level) flow straight to the LLVM code-gen scheduler. |
-| `module_to_binary_with_machine(module, target, machine, output, link)` | Reuses a `TargetMachine` the caller already built, so `Compiler::compile_hir_to_binary` shares one machine across `run_ir_passes` *and* object emit. |
-| `ir_to_binary(ir: &str, target, output)` | Parses a textual IR string into a `Module` and emits it — kept for tests / replays only, **not** the production path. |
+| Function                                                                     | Role                                                                                                                                                 |
+|------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `module_to_binary(context, module, target, output)`                          | Convenience wrapper: `Generic` CPU + `OptimizationLevel::Default`.                                                                                   |
+| `module_to_binary_with_cpu(context, module, target, cpu, opt, output, link)` | The real entry the CLI uses. `cpu` (`Generic` vs host-`Native`) and `opt` (the user's `-O` level) flow straight to the LLVM code-gen scheduler.      |
+| `module_to_binary_with_machine(module, target, machine, output, link)`       | Reuses a `TargetMachine` the caller already built, so `Compiler::compile_hir_to_binary` shares one machine across `run_ir_passes` *and* object emit. |
+| `ir_to_binary(ir: &str, target, output)`                                     | Parses a textual IR string into a `Module` and emits it — kept for tests / replays only, **not** the production path.                                |
 
 Optimisation is **not** hard-coded to `O0`: `Compiler` runs the LLVM pass
 pipeline (`default<O0/1/2/3>`) according to the configured `OptLevel`, and passes

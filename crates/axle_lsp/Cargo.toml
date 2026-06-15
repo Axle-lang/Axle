@@ -14,14 +14,14 @@ name = "axle-lsp"
 path = "src/bin/axle-lsp.rs"
 
 [dependencies]
-axle_common.workspace      = true
+axle_common.workspace = true
 axle_diagnostics.workspace = true
-axle_ast.workspace         = true
-axle_hir.workspace         = true
-axle_lexer.workspace       = true
-axle_parser.workspace      = true
-axle_project.workspace     = true
-axle_sema.workspace        = true
+axle_ast.workspace = true
+axle_hir.workspace = true
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_project.workspace = true
+axle_sema.workspace = true
 # The LSP only reads `STDLIB_METADATA` (a `&'static [u8]` constant) and
 # would prefer to skip the `net` feature (reqwest + hyper + rustls + h2,
 # ~70 s of release compile). Disabling it is not yet possible: the
@@ -33,6 +33,7 @@ axle_stdlib.workspace = true
 bincode.workspace = true
 dashmap.workspace = true
 ropey.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 tower-lsp.workspace = true
 tracing.workspace = true

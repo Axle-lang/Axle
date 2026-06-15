@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0001
+// A variant pattern must bind exactly one name per field. `Of(a)` binds one
+// where the variant has two fields.
+enum Pair {
+    Of(i32, i32),
+}
+
+fn first(p : Pair) : i32 {
+    return match p {
+        Pair::Of(a) => a,
+    };
+}
+
+fn main() : i32 {
+    return first(Pair::Of(3, 4));
+}

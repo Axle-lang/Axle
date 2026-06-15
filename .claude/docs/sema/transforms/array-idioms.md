@@ -40,7 +40,15 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
 
 **Conditions**:
 - `dst` and `src` are arrays / pointers of the same type.
-- No aliasing (checked by sema with a simple `is_same_buffer` text-level analysis).
+- **No aliasing.** `@llvm.memcpy` is undefined behaviour on overlapping
+  operands, and an array value is a pointer — so `let b = a; for i {
+  b[i] = a[i] }` would memcpy a buffer onto itself. `array_idioms`
+  builds a per-function buffer-provenance `AliasMap` (`alias.rs`) and
+  only emits `ArrayCopy` when both receivers are bare locals proven to
+  root at **distinct fresh allocations** (`ArrayRepeat` / `MallocArray`
+  / `ArrayInit`, neither reassigned). When distinctness is not provable
+  the loop is left as a plain element copy (always correct). Codegen
+  additionally rejects the same-SSA-pointer `arr[i] = arr[i]` case.
 
 ## See also
 

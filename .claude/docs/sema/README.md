@@ -11,9 +11,9 @@ pub fn analyze_with_opts(
 ) -> Result<HirProgram, Vec<SemanticError>>;
 ```
 
-`AnalyzeOptions` constructors / builders: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, plus the builder-style toggles `with_inline_trivial(bool)` and `with_require_main(bool)`. The struct also carries `simd_capabilities: Option<SimdCapabilities>` — populated by the CLI from the codegen-side host scrape, defaulted to `None` in tests.
+`AnalyzeOptions` constructors / builders: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, `for_lsp(meta)`, plus the builder-style toggles `with_inline_trivial(bool)` and `with_require_main(bool)`. The struct also carries `simd_capabilities: Option<SimdCapabilities>` — populated by the CLI from the codegen-side host scrape, defaulted to `None` in tests.
 
-Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_user().with_inline_trivial(false).with_require_main(false)` to preserve original Call shapes (hover / signature-help / goto-def need them) and to allow `main`-less snippets in the editor.
+Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_lsp(meta)` — the named preset that sets `inline_trivial = false` (preserving original Call shapes hover / signature-help / goto-def need) and `require_main = false` (so `main`-less snippets don't flood diagnostics). The `inline_trivial = false` signal routes the orchestrator to `PipelineConfig::for_lsp()`.
 
 ## Navigation
 
@@ -21,7 +21,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 - [`lowering/`](lowering/) — AST→HIR contract, LowerCtx, type resolution, stdlib class synthesis, int eval
 - [`typing/`](typing/) — assignability, nullable narrowing, bounds analysis
 - [`transforms/`](transforms/) — pre-check + post-check passes (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`, plus the check-interleaved `refcount_balance`, `drop_insertion/`, `return_widening`, and the `pipeline.rs` driver)
-- [`checks/`](checks/) — blocking diagnostics: `ownership/` (incl. the [`borrow_escape`](checks/borrow-escape.md) rule, E0513), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `closeable_check`, `range_check`, `main_present`, `unsupported_features`, plus the inline raw-pointer [`unsafe` gate](checks/unsafe-gate.md) (E0707 — raised in `hir_builder` lowering, not a separate `hir_checks` pass)
+- [`checks/`](checks/) — blocking diagnostics: `ownership/` (incl. the [`borrow_escape`](checks/borrow-escape.md) rule, E0513), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `closeable_check`, `range_check`, the [`abstract_methods`](checks/abstract-classes.md) contract (E0023/E0024/E0025), `main_present`, `unsupported_features`, plus the inline raw-pointer [`unsafe` gate](checks/unsafe-gate.md) (E0707 — raised in `hir_builder` lowering, not a separate `hir_checks` pass)
 - [`analyses/`](analyses/) — read-only fact gathering, grouped thematically:
   - [`effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`
   - [`shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`
@@ -37,7 +37,7 @@ builder, plus three thematic post-build groupings, so each surface
 | Sub-dir | Role |
 |---|---|
 | `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx`, a one-line delegator to `SemaPipeline::new(ast, ctx).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver, `checks_run.rs` = the `CheckRegistry` blocking-check sequence), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
-| `hir_checks/` | Blocking diagnostics: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `main_present`, `range_check`, `unsupported_features`, `closeable_check` (E0511 — `Closeable` local without `close()`). |
+| `hir_checks/` | Blocking diagnostics: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `main_present`, `range_check`, `unsupported_features`, `closeable_check` (E0511 — `Closeable` local without `close()`), `abstract_methods` (E0023/E0024/E0025 — the `abstract` contract). |
 | `hir_passes/` | HIR rewrites. The pre-check / post-check ones are driven by `hir_passes::pipeline::{run_pre_check, run_post_check}`: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`. The check-interleaved transforms (`refcount_balance`, `drop_insertion/`, `return_widening`) are invoked from the `CheckRegistry`. |
 | `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `ffi_string_ownership`, `alloc_routing/`, `index_signedness/`, `loop_unroll/`, `loop_arena_scope`, `subclass_closure`. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
 | `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories. |
@@ -47,6 +47,7 @@ Entry-point flavours of `AnalyzeOptions`:
 - `for_stdlib` — building stdlib modules themselves; relaxes `E0014` for implicit exception classes; flips `require_main` off.
 - `with_stdlib(meta)` — user program against an externally-supplied stdlib (production CLI / LSP path after `OnceLock` deserialisation).
 - `for_stdlib_with(meta)` — stdlib `.axle` source compiled against externally-supplied metadata (e.g. when stdlib classes extend types declared in `axle_runtime/axle/lang.axle`).
+- `for_lsp(meta)` — editor preset: `with_stdlib(meta)` with `inline_trivial` and `require_main` off, so the orchestrator selects `PipelineConfig::for_lsp()` and IDE queries see the user's original expression shapes.
 
 ## Read-only analyses
 

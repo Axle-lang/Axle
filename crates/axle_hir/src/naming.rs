@@ -12,6 +12,18 @@
 /// Separator between a class name and a member name in a qualified key.
 pub const QUALIFIED_SEP: &str = "::";
 
+/// Return the crate-qualified HIR resolution key for a top-level item.
+///
+/// This is a HIR-internal *resolution key* (note the `::` separator),
+/// distinct from the FFI symbol mangling in
+/// `axle_common::abi::crate_symbol`. Used so two crates can each register
+/// a bare `add` without overwriting one another.
+///
+/// Example: `crate_qualify("mathx", "dot")` → `"mathx::dot"`.
+pub fn crate_qualify(krate: &str, item: &str) -> String {
+    format!("{}{}{}", krate, QUALIFIED_SEP, item)
+}
+
 /// Suffix appended to the class name to form the constructor's HIR key.
 pub const CTOR_SUFFIX: &str = "::__ctor";
 /// Bare constructor name used as method-table key (without class qualifier).
@@ -242,6 +254,12 @@ mod tests {
     }
 
     #[test]
+    fn crate_qualify_prefixes_with_crate() {
+        assert_eq!(crate_qualify("mathx", "dot"), "mathx::dot");
+        assert_eq!(crate_qualify("a", "Point"), "a::Point");
+    }
+
+    #[test]
     fn llvm_name_uses_dot_separator() {
         assert_eq!(llvm_name("Counter", "inc"), "Counter.inc");
         assert_eq!(llvm_name("Box", "__ctor"), "Box.__ctor");
@@ -253,5 +271,20 @@ mod tests {
         assert!(is_internal("__axle_throw"));
         assert!(!is_internal("inc"));
         assert!(!is_internal("_single"));
+    }
+
+    /// `CHECKED_EXCEPTION_NAMES` documents itself as a subset of
+    /// `STDLIB_EXCEPTION_NAMES`, but the two lists are hand-maintained.
+    /// Lock the inclusion so adding a checked exception without also
+    /// registering it as a stdlib exception fails here rather than
+    /// drifting silently.
+    #[test]
+    fn checked_exceptions_are_a_subset_of_stdlib_exceptions() {
+        for name in CHECKED_EXCEPTION_NAMES {
+            assert!(
+                STDLIB_EXCEPTION_NAMES.contains(name),
+                "checked exception `{name}` is missing from STDLIB_EXCEPTION_NAMES",
+            );
+        }
     }
 }

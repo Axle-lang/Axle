@@ -73,7 +73,6 @@ pub(in crate::hir_builder) fn synthesize_interface(
                 ty: HirType::User(type_id),
                 ownership: axle_ast::OwnershipKind::Borrowed,
                 span,
-                noalias: false,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
             });
@@ -84,7 +83,6 @@ pub(in crate::hir_builder) fn synthesize_interface(
                     ty: lower_type_ref(ctx, p_ty, span),
                     ownership: axle_ast::OwnershipKind::default(),
                     span,
-                    noalias: false,
                     slot_class: axle_hir::SlotClass::default(),
                     abi_attrs: axle_hir::ParamAbiAttrs::default(),
                 });

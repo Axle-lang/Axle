@@ -75,9 +75,9 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                     }
                 }
             }
-            // Push the set of exception class names the try covers,
-            // walk the try body + each catch body with that set
-            // visible to `visit_expr`, then pop.
+            // Push the set of exception class names the try covers and
+            // walk ONLY the try body with that set visible to
+            // `visit_expr`, then pop.
             let caught: HashSet<String> = tc
                 .catches
                 .iter()
@@ -86,15 +86,18 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 .collect();
             self.catch_stack.push(caught);
             walk_hir_block(self, &tc.try_block);
+            self.catch_stack.pop();
+            // A catch body is NOT protected by its own try's catch
+            // clauses: an `IOException` re-thrown (or a `throws
+            // IOException` callee invoked) inside `catch e : IOException`
+            // is not re-caught by that same handler — it propagates to
+            // an OUTER catch or the enclosing function's `throws`
+            // clause. The finally block runs outside the protected
+            // region for the same reason. Walk both only after popping
+            // this try's frame.
             for c in &tc.catches {
                 walk_hir_block(self, &c.body);
             }
-            self.catch_stack.pop();
-            // The finally block is NOT covered by this try's own catches —
-            // it runs outside the protected region, so a checked `throw`
-            // (or call to a `throws` callee) inside `finally` must be
-            // handled by an OUTER catch or the enclosing function's
-            // `throws` clause. Walk it only after popping this frame.
             if let Some(finally_block) = &tc.finally_block {
                 walk_hir_block(self, finally_block);
             }
@@ -296,5 +299,96 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
         | HirTypeDef::Interface { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => Some(name.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_checked, is_covered_chain};
+    use std::collections::HashSet;
+
+    fn names(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    fn set(items: &[&str]) -> HashSet<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    /// A throw chain rooted in a checked family (`IOException`) is
+    /// checked — the caller must catch it or declare `throws`.
+    #[test]
+    fn test_is_checked_io_exception_chain_is_checked() {
+        assert!(is_checked(&names(&[
+            "FileNotFoundException",
+            "IOException"
+        ])));
+    }
+
+    /// A throw chain in the unchecked family (`RuntimeException`
+    /// descendant) is NOT checked — it propagates unannotated.
+    #[test]
+    fn test_is_checked_runtime_exception_chain_is_unchecked() {
+        assert!(!is_checked(&names(&[
+            "NullPointerException",
+            "RuntimeException"
+        ])));
+    }
+
+    /// An empty chain (non-class throw) is treated as unchecked — the
+    /// E0005 coverage rule only governs the checked families.
+    #[test]
+    fn test_is_checked_empty_chain_is_unchecked() {
+        assert!(!is_checked(&[]));
+    }
+
+    /// A checked throw covered by the enclosing function's `throws`
+    /// set is covered — no E0005.
+    #[test]
+    fn test_is_covered_chain_own_throws_covers() {
+        let chain = names(&["IOException"]);
+        let own = set(&["IOException"]);
+        assert!(is_covered_chain(&chain, &own, &[]));
+    }
+
+    /// A checked throw covered by an active `catch` frame is covered.
+    #[test]
+    fn test_is_covered_chain_catch_frame_covers() {
+        let chain = names(&["IOException"]);
+        let stack = vec![set(&["IOException"])];
+        assert!(is_covered_chain(&chain, &HashSet::new(), &stack));
+    }
+
+    /// Catching a *parent* in the chain covers the thrown child — the
+    /// coverage is polymorphic upward. `throw FileNotFoundException`
+    /// is covered by `catch e : IOException`.
+    #[test]
+    fn test_is_covered_chain_parent_catch_covers_child() {
+        let chain = names(&["FileNotFoundException", "IOException", "Exception"]);
+        let stack = vec![set(&["Exception"])];
+        assert!(is_covered_chain(&chain, &HashSet::new(), &stack));
+    }
+
+    /// Neither the `throws` set nor any catch frame names a class in
+    /// the chain — the throw is uncovered, so E0005 would fire.
+    #[test]
+    fn test_is_covered_chain_no_handler_is_uncovered() {
+        let chain = names(&["IOException", "Exception"]);
+        let stack = vec![set(&["ParseException"])];
+        assert!(!is_covered_chain(
+            &chain,
+            &set(&["SocketException"]),
+            &stack
+        ));
+    }
+
+    /// Catching the *child* does NOT cover a thrown parent — coverage
+    /// is not polymorphic downward. A bare `Exception` chain is not
+    /// covered by `catch e : IOException`.
+    #[test]
+    fn test_is_covered_chain_child_catch_does_not_cover_parent() {
+        let chain = names(&["Exception"]);
+        let stack = vec![set(&["IOException"])];
+        assert!(!is_covered_chain(&chain, &HashSet::new(), &stack));
     }
 }

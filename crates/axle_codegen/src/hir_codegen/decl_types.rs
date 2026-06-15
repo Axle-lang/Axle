@@ -53,9 +53,9 @@ pub(super) fn declare_all<'ctx, 'hir>(
 ///
 /// Per variant: `Class` appends the trailing hidden `__type_id : i32`
 /// RTTI slot (its offset / read / write are owned by `rtti_tag`);
-/// `Enum` is a lone i32 tag (see `aggregates::scoped_path`); `Alias`
-/// wraps its resolved target in a single field so LLVM has a concrete
-/// layout even though `types::map` resolves the alias directly.
+/// `Enum` is a lone tag at its backing width (see `aggregates::scoped_path`);
+/// `Alias` wraps its resolved target in a single field so LLVM has a
+/// concrete layout even though `types::map` resolves the alias directly.
 fn body_field_types<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     def: &HirTypeDef,
@@ -67,11 +67,67 @@ fn body_field_types<'ctx>(
             tys.push(cg.context.i32_type().as_basic_type_enum());
             tys
         }
-        HirTypeDef::Enum { .. } => vec![cg.context.i32_type().as_basic_type_enum()],
+        HirTypeDef::Enum {
+            backing, variants, ..
+        } => enum_body(cg, backing, variants)?,
         HirTypeDef::Alias { target, .. } => vec![cg.mcg.type_mapper.map(target)?],
         HirTypeDef::Interface { .. } => return Ok(None),
     };
     Ok(Some(body))
+}
+
+/// LLVM body for an enum: `{ iN }` when every variant is nullary, else
+/// `{ iN tag, [K x iA] storage }` — an inline tagged union sized to the
+/// largest variant payload (a value type, never heap-allocated). A
+/// variant's payload is addressed by GEPing its field struct off `storage`.
+fn enum_body<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    backing: &axle_hir::HirType,
+    variants: &[axle_hir::HirEnumVariant],
+) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
+    let tag = cg.mcg.type_mapper.map(backing)?;
+    if variants.iter().all(|v| v.fields.is_empty()) {
+        return Ok(vec![tag]);
+    }
+    let dl = cg.mcg.module.get_data_layout();
+    let td = inkwell::targets::TargetData::create(dl.as_str().to_string_lossy().as_ref());
+    let mut max_size = 0u64;
+    let mut max_align = 1u32;
+    for v in variants {
+        if v.fields.is_empty() {
+            continue;
+        }
+        let field_tys = v
+            .fields
+            .iter()
+            .map(|t| cg.mcg.type_mapper.map(t))
+            .collect::<Result<Vec<_>, _>>()?;
+        let st = cg.context.struct_type(&field_tys, false);
+        max_size = max_size.max(td.get_abi_size(&st));
+        max_align = max_align.max(td.get_abi_alignment(&st));
+    }
+    Ok(vec![
+        tag,
+        union_storage(cg, max_size, max_align).as_basic_type_enum(),
+    ])
+}
+
+/// `[K x iA]` storage covering `size` bytes at `align` alignment — the
+/// classic C-union emulation: an array of the max-alignment integer, so the
+/// block is `align`-aligned and at least `size` bytes wide.
+fn union_storage<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    size: u64,
+    align: u32,
+) -> inkwell::types::ArrayType<'ctx> {
+    let (elem, elem_bytes) = match align {
+        1 => (cg.context.i8_type(), 1u64),
+        2 => (cg.context.i16_type(), 2),
+        4 => (cg.context.i32_type(), 4),
+        _ => (cg.context.i64_type(), 8),
+    };
+    let n = size.div_ceil(elem_bytes).max(1) as u32;
+    elem.array_type(n)
 }
 
 /// Map each `HirField` to its LLVM type, in declaration order.

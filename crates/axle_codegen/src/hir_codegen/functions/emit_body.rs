@@ -13,7 +13,7 @@ use crate::hir_codegen::dispatch_stmt as stmt;
 use crate::hir_codegen::exit::ExitReason;
 use crate::hir_codegen::{EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
-use axle_hir::{HirFunction, HirType};
+use axle_hir::HirFunction;
 
 /// Emit the body of the `index`-th function. Walks `f.body.stmts`,
 /// handles the trailing `result` expression (invariant I11), and
@@ -29,11 +29,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     cg.mcg.builder.position_at_end(entry);
 
     // The per-function lifetime is a `EmitFnCtx<'cg, 'ctx, 'hir>`
-    // guard. `EmitFnCtx::new` resets
-    // the per-function state at construction; the `Drop` impl
-    // resets it again on scope exit. No more explicit
-    // `cg.reset_per_function_state()` book-keeping at body
-    // boundaries.
+    // guard. `EmitFnCtx::new` resets the per-function state at
+    // construction; the `Drop` impl resets it again on scope exit,
+    // so the reset is tied to the body's scope rather than to
+    // explicit book-keeping at each body boundary.
     let mut emit = EmitFnCtx::new(cg);
     // Function-scoped heap-pointer cache uses entry-block defs as
     // its dominance reference: SSA values produced in entry
@@ -59,6 +58,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `owns_ffi_string`, and `static_buf_count` off that record avoids
     // any per-function HashMap mirror of those fields.
     emit.state.bindings.current_fn_id = Some(f.id);
+    // Build the O(1) `LocalId.0 → f.locals position` index once for
+    // this body so `cg.current_local(id)` is a Vec index, not an O(L)
+    // linear scan repeated on every per-expression local read.
+    emit.build_local_index(f);
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on
     // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
@@ -121,7 +124,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
 
     // Insert a fallback terminator if the body didn't branch/return.
     // `emit_default_return` routes Unit / main-promoted exits through
-    // `emit_function_exit`, which now owns the canonical
+    // `emit_function_exit`, which owns the canonical
     // defer → cleanup → arena_reset → ret chain.
     if body_result.is_ok() && !emit.current_block_is_terminated() {
         let effective_return = effective_return_type(f);
@@ -167,11 +170,13 @@ fn lower_body<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
+    // Whether the implicit tail expression must be routed into a
+    // real `ret` is decided by sema's `hir_analyses::tail_expr` and
+    // stamped on `f.tail_expr_returns`; codegen reads the field
+    // (CONV-001) rather than re-deriving it from `body.result` + the
+    // declared / effective return types.
     let tail = f.body.result.as_ref();
-    let tail_returns = tail.is_some()
-        && !matches!(f.return_type, HirType::Unit)
-        && !matches!(*effective_return_type(f), HirType::Unit);
-    if !tail_returns {
+    if !f.tail_expr_returns {
         return stmt::lower_block(cg, &f.body);
     }
     for s in &f.body.stmts {
@@ -183,6 +188,6 @@ fn lower_body<'ctx, 'hir>(
     let v = cg.lower_expr(tail.ok_or_else(|| internal_err(msg::TAIL_RETURNS_NO_RESULT))?)?;
     // Route the tail-expression terminator through the canonical
     // exit chain so synchronized cleanups fire before the mutex-
-    // holding return. Symmetric with `lower_return` now.
+    // holding return. Symmetric with `lower_return`.
     cg.emit_function_exit(ExitReason::TailExpr { value: v })
 }

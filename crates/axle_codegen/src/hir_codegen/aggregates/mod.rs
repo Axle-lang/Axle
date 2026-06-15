@@ -17,14 +17,41 @@
 //! * [`scoped_path`] — `Namespace::variant` resolution.
 
 pub(in crate::hir_codegen) mod array;
+mod enum_ctor;
 mod scoped_path;
 mod this_expr;
 mod tuple;
 
 pub(super) use array::{array_init, array_repeat};
+pub(super) use enum_ctor::enum_ctor;
 pub(super) use scoped_path::scoped_path;
 pub(super) use this_expr::this_expr;
 pub(super) use tuple::{tuple_access, tuple_init};
+
+use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
+use inkwell::values::BasicValueEnum;
+
+/// Normalise an enum operand to its tag value. A variant literal is
+/// already the bare tag; a value loaded from an enum-typed slot is the
+/// single-field `{ iN }` wrapper struct whose field 0 is the tag. Shared
+/// by `ops::cmp` (enum `==`) and `expr::match_expr` (variant patterns) so
+/// both read the tag the same way — no drift.
+pub(in crate::hir_codegen) fn unwrap_enum_tag<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    v: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    match v {
+        BasicValueEnum::StructValue(sv) => {
+            Ok(cg
+                .mcg
+                .builder
+                .build_extract_value(sv, 0, labels::LL_ENUM_TAG)?)
+        }
+        other => Ok(other),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -104,20 +131,24 @@ mod tests {
         let mut hir = HirProgram::new();
         let color_id = hir.add_type(HirTypeDef::Enum {
             name: "Color".into(),
+            backing: HirType::I32,
             variants: vec![
                 HirEnumVariant {
                     name: "Red".into(),
                     fields: vec![],
+                    discriminant: 0,
                     span: Span::dummy(),
                 },
                 HirEnumVariant {
                     name: "Green".into(),
                     fields: vec![],
+                    discriminant: 1,
                     span: Span::dummy(),
                 },
                 HirEnumVariant {
                     name: "Blue".into(),
                     fields: vec![],
+                    discriminant: 2,
                     span: Span::dummy(),
                 },
             ],
@@ -167,15 +198,18 @@ mod tests {
         let mut hir = HirProgram::new();
         let status_id = hir.add_type(HirTypeDef::Enum {
             name: "Status".into(),
+            backing: HirType::I32,
             variants: vec![
                 HirEnumVariant {
                     name: "Ok".into(),
                     fields: vec![],
+                    discriminant: 0,
                     span: Span::dummy(),
                 },
                 HirEnumVariant {
                     name: "Fail".into(),
                     fields: vec![],
+                    discriminant: 1,
                     span: Span::dummy(),
                 },
             ],

@@ -60,10 +60,12 @@ impl std::error::Error for ParseError {}
 
 /// Convert `Vec<LexError>` to a single `ParseError`, aggregating all
 /// errors in the message. The only caller is `strings.rs` when
-/// interpolated sub-expressions fail to lex.
-pub fn lex_errors_to_parse_error(errors: Vec<LexError>) -> ParseError {
+/// interpolated sub-expressions fail to lex; `fallback` is the span of
+/// the interpolation zone, used when the lexer reports no positioned
+/// error so the diagnostic still points at real source bytes.
+pub fn lex_errors_to_parse_error(errors: Vec<LexError>, fallback: Span) -> ParseError {
     if errors.is_empty() {
-        ParseError::new("Unknown lexer error", Span::dummy())
+        ParseError::new("Unknown lexer error", fallback)
     } else {
         let first_error = &errors[0];
         let message = if errors.len() == 1 {

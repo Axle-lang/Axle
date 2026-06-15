@@ -230,6 +230,17 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         u: &axle_ast::declaration::UseDecl,
         span: Span,
     ) {
+        // Cross-crate `use <dep>::Item;` — the path root names a declared
+        // dependency. Resolve each leaf against that crate's exports and
+        // bind it for the call/type resolvers, instead of the stdlib
+        // import path.
+        if let Some(root) = u.path.first().map(|s| s.name.clone()) {
+            if ctx.dep_aliases.contains_key(&root) {
+                super::xcrate::register_xcrate_use(ctx, &root, &u.tree, span);
+                return;
+            }
+        }
+
         // Module-form `use` aliases (`use std::math;` / `use std;`)
         // are already registered in `IdTable::module_aliases` by
         // `synthesize_module_namespace`. Only symbol-form leaves

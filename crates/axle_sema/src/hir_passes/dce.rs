@@ -26,9 +26,10 @@
 //! pathological inputs (no real program needs more).
 
 use axle_hir::visitor::{
-    walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_stmt, HirVisit, HirVisitMut,
+    walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit,
+    HirVisitMut,
 };
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use std::collections::HashSet;
 
 const MAX_FIXEDPOINT_ITERATIONS: u32 = 3;
@@ -103,6 +104,18 @@ impl HirVisit for LocalReadCollector {
         }
         walk_hir_expr(self, expr);
     }
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        // A write target keeps its root local alive: dropping the
+        // `VariableDecl` while an assignment to the same local
+        // survives leaves codegen with an unbound local. A bare
+        // `Local` target is the root directly; `Field` / `Index` /
+        // `Deref` reach their root through a receiver expression that
+        // the canonical descent visits as a `Local(_)` read.
+        if let HirLValue::Local(id) = lvalue {
+            self.0.insert(id.0);
+        }
+        walk_hir_lvalue(self, lvalue);
+    }
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // Reads inside a VariableDecl's init should count as reads
         // of those locals.
@@ -110,5 +123,93 @@ impl HirVisit for LocalReadCollector {
     }
     fn visit_block(&mut self, block: &HirBlock) {
         walk_hir_block(self, block);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirAssignExpr, HirFunction, HirNodeId, HirType, HirVariableDecl, LocalId};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn decl_stmt(id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: "x".into(),
+                ty: HirType::I32,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn assign_stmt(id: u32, value: HirExpr) -> HirStmt {
+        let assign = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(id)),
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), sp())
+    }
+
+    #[test]
+    fn test_dce_keeps_decl_when_local_only_written() {
+        // `let x = 5; x = 7;` — `x` is never read, only written. The
+        // assignment survives (it is not a pure leaf), so the decl that
+        // binds the slot it writes must survive too; otherwise codegen
+        // faces an unbound local.
+        let body = HirBlock::new(vec![decl_stmt(1, int(5)), assign_stmt(1, int(7))], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            body,
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].body.stmts.len(),
+            2,
+            "decl backing a written local must not be eliminated"
+        );
+    }
+
+    #[test]
+    fn test_dce_drops_decl_when_local_never_used() {
+        // `let x = 5;` with no read and no write — pure init, dead.
+        let body = HirBlock::new(vec![decl_stmt(1, int(5))], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            body,
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].body.stmts.len(),
+            0,
+            "pure unused decl should be eliminated"
+        );
     }
 }

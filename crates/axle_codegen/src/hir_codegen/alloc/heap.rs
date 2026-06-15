@@ -183,24 +183,16 @@ fn emit_shared_alloc<'ctx, 'hir>(
 
 /// `true` iff the fresh allocation needs a pre-ctor `memset(self, 0)`.
 ///
-/// We skip the zero-fill when sema's
-/// `axle_sema::hir_builder::analysis::ctor_init` pass proved the ctor
-/// body writes every declared field along the straight-line path —
-/// the result lives on [`axle_hir::HirFunction::ctor_inits_all`].
+/// The decision is made once by sema's `analysis::zero_init` pass and
+/// stamped on [`axle_hir::HirProgram::requires_zero_init`], keyed by
+/// the allocated `TypeId`. Codegen reads the map (CONV-001) rather than
+/// re-combining the `constructors` index with `ctor_inits_all`.
 ///
-/// Returns `true` (= memset required) for the conservative cases:
-/// no registered ctor at all, no flag set, ctor body branches /
-/// throws / leaves a field unassigned. Subclass fields inherited
-/// from a base class are handled by the base ctor's own `memset`,
-/// so a missing flag on a derived ctor still produces correct init.
+/// An absent key reads as `true` (memset required) — the conservative
+/// value the analysis also stamps for types with no ctor or a ctor that
+/// doesn't provably initialise every field.
 fn needs_zero_init(cg: &ProgramCodegen, ty: TypeId) -> bool {
-    let Some(&ctor_fid) = cg.indices.constructors.get(&ty) else {
-        return true;
-    };
-    let Some(ctor) = cg.hir.functions.get(ctor_fid.0 as usize) else {
-        return true;
-    };
-    !ctor.ctor_inits_all
+    cg.hir.requires_zero_init.get(&ty).copied().unwrap_or(true)
 }
 
 // ─────────────────────────────────────────────────────────────────

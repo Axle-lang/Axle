@@ -64,6 +64,16 @@ pub fn scoped_path_unknown_variant(name: &str, id: TypeId) -> String {
     )
 }
 
+/// An enum's stamped backing type mapped to a non-integer LLVM type —
+/// sema guarantees a signed integer backing, so this is a sema↔codegen
+/// drift, not a user error.
+pub fn enum_backing_not_int(id: TypeId) -> String {
+    format!(
+        "enum TypeId({}) backing did not map to an integer type",
+        id.0
+    )
+}
+
 /// The two branches of a ternary/if-expr produced different
 /// LLVM types — symptom of a permissive sema path.
 pub fn diamond_type_mismatch(

@@ -22,6 +22,10 @@ pub(crate) fn build_command(
         .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
         .to_string();
 
+    // Create the output's parent directory (`-o out/x.ll` with no `out/`)
+    // before emitting, mirroring the project build.
+    ensure_output_parent(output)?;
+
     pipeline::compile_emit_with_opts(&source, &path, output, emit, opts)
         .map_err(|_| String::new())?;
 
@@ -57,6 +61,18 @@ fn default_project_output(name: &str, emit: EmitKind) -> String {
     format!("target/{}", file)
 }
 
+/// Create the parent directory of an output artefact (`-o dir/x` with no
+/// `dir/`) before emitting. A bare filename has an empty parent and is a
+/// no-op. Shared by the single-file and project build paths so the
+/// "cannot create" wording lives in one place.
+fn ensure_output_parent(out: &str) -> Result<(), String> {
+    match Path::new(out).parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create output directory {}: {}", parent.display(), e)),
+        _ => Ok(()),
+    }
+}
+
 /// Build a project described by `<project_dir>/axle.toml`: merge the
 /// entry and every dependency's sources into one unit, link the
 /// manifest's `[link]` libraries (plus any from the CLI), and emit to
@@ -70,25 +86,25 @@ pub(crate) fn build_project_command(
     extra_paths: Vec<String>,
 ) -> Result<String, String> {
     let manifest = Manifest::load(project_dir)?;
-    let entry = manifest.entry_path(project_dir);
-    let deps = manifest.dependency_roots(project_dir);
 
-    opts.link_libs = manifest
-        .link
-        .libs
+    // The crate graph: the root package plus every transitive path
+    // dependency (and `[workspace]` member), dependency-first.
+    let ws = axle_cli::project::load_workspace(project_dir).map_err(|_| String::new())?;
+
+    // Native libraries: the union over every crate in the build, plus the
+    // CLI-supplied extras.
+    opts.link_libs = ws
+        .crates
         .iter()
-        .cloned()
+        .flat_map(|c| c.libs.iter().cloned())
         .chain(extra_libs)
         .collect();
-    opts.lib_paths = manifest
-        .link
-        .paths
+    opts.lib_paths = ws
+        .crates
         .iter()
-        .cloned()
+        .flat_map(|c| c.lib_paths.iter().cloned())
         .chain(extra_paths)
         .collect();
-
-    let source = axle_cli::project::resolve_project(&entry, &deps).map_err(|_| String::new())?;
 
     let out = output.unwrap_or_else(|| {
         project_dir
@@ -96,14 +112,23 @@ pub(crate) fn build_project_command(
             .to_string_lossy()
             .to_string()
     });
-    if let Some(parent) = Path::new(&out).parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create output directory {}: {}", parent.display(), e))?;
-    }
+    ensure_output_parent(&out)?;
 
-    let path = entry.to_string_lossy().to_string();
-    pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts)
-        .map_err(|_| String::new())?;
+    if ws.crates.len() == 1 {
+        // Single crate, no dependencies — the legacy local-merge path,
+        // byte-for-byte identical to before the workspace machinery.
+        let entry = manifest.entry_path(project_dir);
+        let source = axle_cli::project::resolve(&entry).map_err(|_| String::new())?;
+        let path = entry.to_string_lossy().to_string();
+        pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts)
+            .map_err(|_| String::new())?;
+    } else {
+        // Multi-crate: each crate keeps its own namespace; sema resolves
+        // cross-crate `use` and mangles per-crate symbols.
+        let sources = axle_cli::project::resolve_workspace(&ws).map_err(|_| String::new())?;
+        pipeline::compile_workspace_emit(&sources, ws.root, &out, emit, &opts)
+            .map_err(|_| String::new())?;
+    }
 
     use colored::*;
     println!("{}", "✓ Build successful".green());

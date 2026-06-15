@@ -192,3 +192,71 @@ impl<'ctx> TbaaTree<'ctx> {
         store_inst.set_metadata(tag, kind).ok();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inkwell::AddressSpace;
+
+    /// A load + store both carrying `!tbaa` for the same primitive
+    /// must keep the module valid. The two distinct-primitive tags
+    /// also stay pointer-equal per class (LLVM TBAA relies on node
+    /// identity), exercised indirectly by reusing the same tree.
+    #[test]
+    fn tbaa_on_load_and_store_keeps_module_valid() {
+        let context = Context::create();
+        let module = context.create_module("tbaa_test");
+        let builder = context.create_builder();
+        let mut tree = TbaaTree::new(&context);
+
+        let i32_ty = context.i32_type();
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = context
+            .void_type()
+            .fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
+        let f = module.add_function("copy_i32", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let src = f.get_nth_param(0).expect("p0").into_pointer_value();
+        let dst = f.get_nth_param(1).expect("p1").into_pointer_value();
+        let loaded = builder.build_load(i32_ty, src, "v").expect("load");
+        tree.attach_load(&context, loaded, &HirType::I32);
+        let store = builder.build_store(dst, loaded).expect("store");
+        tree.attach_store(&context, store, &HirType::I32);
+        builder.build_return(None).expect("ret");
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("!tbaa"),
+            "load/store must carry !tbaa; got:\n{ir}"
+        );
+        module.verify().expect("module with !tbaa must verify");
+    }
+
+    /// Two loads of the same primitive share one access-tag node
+    /// (identity-memoised on the tree) while a different primitive
+    /// gets a distinct one — the property LLVM's alias analysis
+    /// depends on.
+    #[test]
+    fn same_class_shares_tag_distinct_class_differs() {
+        let context = Context::create();
+        let mut tree = TbaaTree::new(&context);
+        let a = tree.tag(&context, TbaaLeafKey::I32);
+        let b = tree.tag(&context, TbaaLeafKey::I32);
+        let c = tree.tag(&context, TbaaLeafKey::F64);
+        assert_eq!(a, b, "same class must reuse the cached tag node");
+        assert_ne!(a, c, "distinct classes must get distinct tags");
+    }
+
+    /// An `Unknown` HIR type opts out of TBAA entirely — no metadata
+    /// is attached, so the value is conservatively assumed to alias
+    /// everything.
+    #[test]
+    fn unknown_type_is_skipped() {
+        assert!(matches!(
+            TbaaLeafKey::from_hir(&HirType::Unit),
+            TbaaLeafKey::Unknown
+        ));
+    }
+}

@@ -2,7 +2,8 @@
 
 **Layer L3** — Standard library shipped with the Axle compiler.
 
-33 `.axle` modules under `crates/axle_stdlib/axle/`, mirrored by ~630 `#[axle_native]` Rust shims under `crates/axle_stdlib/native/`. Linked into every Axle binary.
+33 `.axle` modules under `crates/axle_stdlib/axle/`, mirrored by ~630 `#[axle_native]` Rust shims under
+`crates/axle_stdlib/native/`. Linked into every Axle binary.
 
 ```
 crates/axle_stdlib/
@@ -12,54 +13,77 @@ crates/axle_stdlib/
 
 ## Module paths
 
-Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`.
+Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via
+`use std::text::regex`.
 
-When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path **collapses** to the umbrella (`std/io`).
+When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path **collapses** to the umbrella (
+`std/io`).
 
-The FFI mangling keys on the **trailing path segment alone**, so the symbol shape (`__axle_stdlib_<stem>_*`) is unchanged from the pre-hierarchy build — moving a file between groups does not change its symbol.
+The FFI mangling keys on the **trailing path segment alone**, so the symbol shape (`__axle_stdlib_<stem>_*`) is
+unchanged from the pre-hierarchy build — moving a file between groups does not change its symbol.
 
 ## Coherence
 
-`build.rs` walks `axle/` recursively, lex / parse / sema each `.axle`, scans the matching `native/<group>/<name>.rs` for `#[axle_native]` exports, and fails the build if the two diverge. A green `cargo build -p axle_stdlib` is **proof of stdlib coherence**.
+`build.rs` walks `axle/` recursively, lex / parse / sema each `.axle`, scans the matching `native/<group>/<name>.rs` for
+`#[axle_native]` exports, and fails the build if the two diverge. A green `cargo build -p axle_stdlib` is **proof of
+stdlib coherence**.
 
 ## Conventions
 
-- **Construction**: `new Foo()` direct — no `xxxNew` factory. An explicit `constructor(...)` is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
-- **Handle field**: every handle class has a single `handle : i64` field (§2.2 layout marker — the root `Object` in `runtime/lang` is the only `i32` case). Native methods take it as their first param.
-- **Throwing ABI**: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but ignored — exceptions flow through `AxleException::raise` (TLS slot owned by `axle_runtime::marshal`; codegen's `eh_poll` shim reads it).
-- **Static-style dispatch**: `Math.sqrt(x)` desugars to `(new Math()).sqrt(x)` — handle allocated as 0, method ignores it. Same for `System`, `Random`, `Integer`, `Long`, `Double`, `Boolean`, `Path`.
-- **Naming**: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on sets/maps; `from(s)` for string factories (`of` is reserved); typed-suffix overloads (`absI32` / `absI64` / `absF64`) since the FFI has no overload resolution.
+- **Construction**: `new Foo()` direct — no `xxxNew` factory. An explicit `constructor(...)` is required **only** when
+  the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then
+  routes to the native `_new` directly). Exception classes carry zero fields.
+- **Handle field**: every handle class has a single `handle : i64` field (§2.2 layout marker — the root `Object` in
+  `runtime/lang` is the only `i32` case). Native methods take it as their first param.
+- **Throwing ABI**: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but
+  ignored — exceptions flow through `AxleException::raise` (TLS slot owned by `axle_runtime::marshal`; codegen's
+  `eh_poll` shim reads it).
+- **Static-style dispatch**: `Math.sqrt(x)` desugars to `(new Math()).sqrt(x)` — handle allocated as 0, method ignores
+  it. Same for `System`, `Random`, `Integer`, `Long`, `Double`, `Boolean`, `Path`.
+- **Naming**: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on
+  sets/maps; `from(s)` for string factories (`of` is reserved); typed-suffix overloads (`absI32` / `absI64` / `absF64`)
+  since the FFI has no overload resolution.
 
 ## Sema enforcement
 
 - `throw X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
-- Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require an enclosing `throws` clause or `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (E0005).
-- `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in `throws` / `catch` / `extends` — no `use` needed for exception types.
+- Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require
+  an enclosing `throws` clause or `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (
+  E0005).
+- `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in `throws` / `catch` / `extends` — no
+  `use` needed for exception types.
 
 ## Module groups
 
-| Group | Surface |
-|---|---|
-| `std/lang` | Exception subclass cascade (roots live in `runtime/lang`) |
-| `std/core/{ascii,bits,checks,util}` | ASCII predicates, integer bit ops, precondition helpers, `Pair` / `Optional` |
-| `std/io` + `std/io/path` | `File` / `BufferedReader` / `BufferedWriter` / `PrintWriter` / `Scanner` / `FileInputStream` / `FileOutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `Path` |
-| `std/text` + sub-modules | strings + `StringBuilder`, boxing (`Integer`/`Long`/`Double`/`Boolean`), `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum` |
-| `std/numeric/{math,random}` | Free fns + `class Math` / `class Random` facades |
-| `std/time` + `std/time/datetime` | i64 millis arithmetic, `LocalDateTime` |
-| `std/system` + sub-modules | OS info, `process`, `cli`, `env`, `log`, `sysinfo` |
-| `std/concurrent` | `Thread`, `ReentrantLock`, channels, atomics, latches, semaphores |
-| `std/net` + `std/net/dns` | `Socket` / `ServerSocket` / `HttpClient` / `InetAddress` / `dns` |
-| `std/collections` | Monomorphised `ArrayList<T>` / `HashSet<T>` / `HashMap<K, V>` |
+| Group                               | Surface                                                                                                                                                                       |
+|-------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `std/lang`                          | Exception subclass cascade (roots live in `runtime/lang`)                                                                                                                     |
+| `std/core/{ascii,bits,checks,util}` | ASCII predicates, integer bit ops, precondition helpers, `Pair` / `Optional`                                                                                                  |
+| `std/io` + `std/io/path`            | `File` / `BufferedReader` / `BufferedWriter` / `PrintWriter` / `Scanner` / `FileInputStream` / `FileOutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `Path` |
+| `std/text` + sub-modules            | strings + `StringBuilder`, boxing (`Integer`/`Long`/`Double`/`Boolean`), `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum`        |
+| `std/numeric/{math,random}`         | Free fns + `class Math` / `class Random` facades                                                                                                                              |
+| `std/time` + `std/time/datetime`    | i64 millis arithmetic, `LocalDateTime`                                                                                                                                        |
+| `std/system` + sub-modules          | OS info, `process`, `cli`, `env`, `log`, `sysinfo`                                                                                                                            |
+| `std/concurrent`                    | `Thread`, `ReentrantLock`, channels, atomics, latches, semaphores                                                                                                             |
+| `std/net` + `std/net/dns`           | `Socket` / `ServerSocket` / `HttpClient` / `InetAddress` / `dns`                                                                                                              |
+| `std/collections`                   | Monomorphised `ArrayList<T>` / `HashSet<T>` / `HashMap<K, V>`                                                                                                                 |
 
-Canonical per-method inventory: the `.axle` sources under `crates/axle_stdlib/axle/`, surfaced as the auto-generated reference under `docs/src/stdlib/reference/`.
+Canonical per-method inventory: the `.axle` sources under `crates/axle_stdlib/axle/`, surfaced as the auto-generated
+reference under `docs/src/stdlib/reference/`.
 
 ## Prelude — auto-imported names
 
 `axle/prelude.toml` is the single source of truth. Three sections:
 
-- `[free_functions]` — bare names callable without `use` (`exit`, `sleep`, `now`, `nanoTime`, `argc`, `hasEnv`, `pid`, `parentPid`). Math / Random / Time / Text free fns are **not** auto-imported (would collide too easily; use the facade `Math.sqrt(x)` or `use std::numeric::math`).
-- `[types]` — bare-name resolvable types (`Pair`, `Optional`, `String`, `Array`, `ArrayList`, `HashMap`, `HashSet`, `Future`, `AsyncFuture`, full exception hierarchy).
-- `[builtin_classes]` — auto-synthesised + static-style dispatch (`Console`, `Path`, `Integer`, `Long`, `Double`, `Boolean`, `Math`, `System`, `Random`, `LocalDateTime`, `StringBuilder`, `Scanner`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `FileInputStream`, `FileOutputStream`, `HttpRequest`, `HttpResponse`, `InetAddress`, `CountDownLatch`, `ReadWriteLock`, `Semaphore`, `ProcessBuilder`, `Pattern`).
+- `[free_functions]` — bare names callable without `use` (`exit`, `sleep`, `now`, `nanoTime`, `argc`, `hasEnv`, `pid`,
+  `parentPid`). Math / Random / Time / Text free fns are **not** auto-imported (would collide too easily; use the facade
+  `Math.sqrt(x)` or `use std::numeric::math`).
+- `[types]` — bare-name resolvable types (`Pair`, `Optional`, `String`, `Array`, `ArrayList`, `HashMap`, `HashSet`,
+  `Future`, `AsyncFuture`, full exception hierarchy).
+- `[builtin_classes]` — auto-synthesised + static-style dispatch (`Console`, `Path`, `Integer`, `Long`, `Double`,
+  `Boolean`, `Math`, `System`, `Random`, `LocalDateTime`, `StringBuilder`, `Scanner`, `ByteArrayInputStream`,
+  `ByteArrayOutputStream`, `FileInputStream`, `FileOutputStream`, `HttpRequest`, `HttpResponse`, `InetAddress`,
+  `CountDownLatch`, `ReadWriteLock`, `Semaphore`, `ProcessBuilder`, `Pattern`).
 
 ## ABI
 
@@ -69,18 +93,23 @@ Canonical per-method inventory: the `.axle` sources under `crates/axle_stdlib/ax
 
 ### Class methods
 
-`__axle_stdlib_<stem>_<ClassName>_<methodName>(handle, args…)` — handle first, then user args. Constructors are spelled `_new` (`__axle_stdlib_io_File_new`).
+`__axle_stdlib_<stem>_<ClassName>_<methodName>(handle, args…)` — handle first, then user args. Constructors are spelled
+`_new` (`__axle_stdlib_io_File_new`).
 
 ### Exception class names
 
-Constants in `axle_common::lang::exception_name` so Rust and HIR never drift: `IO_EXCEPTION`, `FILE_NOT_FOUND`, `PARSE_EXCEPTION`, `INDEX_OUT_OF_BOUNDS`, `ILLEGAL_ARGUMENT`, `NULL_POINTER`, `ARITHMETIC`, `NO_SUCH_ELEMENT`, `UNSUPPORTED_OPERATION`.
+Constants in `axle_common::lang::exception_name` so Rust and HIR never drift: `IO_EXCEPTION`, `FILE_NOT_FOUND`,
+`PARSE_EXCEPTION`, `INDEX_OUT_OF_BOUNDS`, `ILLEGAL_ARGUMENT`, `NULL_POINTER`, `ARITHMETIC`, `NO_SUCH_ELEMENT`,
+`UNSUPPORTED_OPERATION`.
 
 ## Build artefacts
 
 `build.rs` emits into `OUT_DIR`:
 
-- `stdlib.bc` — merged LLVM bitcode of every non-native function body. `axle_cli::pipeline` `include_bytes!`s this and links it into the user binary.
-- `stdlib_meta.bin` — bincode-serialised `StdlibMetadata` (modules, prelude, exception classes, internal-role table). Sema reads it once per process.
+- `stdlib.bc` — merged LLVM bitcode of every non-native function body. `axle_cli::pipeline` `include_bytes!`s this and
+  links it into the user binary.
+- `stdlib_meta.bin` — bincode-serialised `StdlibMetadata` (modules, prelude, exception classes, internal-role table).
+  Sema reads it once per process.
 
 Exposed via `STDLIB_BITCODE` + `STDLIB_METADATA` constants from `src/lib.rs`.
 
@@ -91,24 +120,32 @@ cargo test -p axle_stdlib       # FFI shim unit tests + API inventory
 cargo test --workspace          # full suite incl. Euler benches
 ```
 
-The FFI-symbol inventory test (`tests/ffi_symbols.rs`) counts the `#[axle_native]` exports, and `build.rs` fails the build if a `.axle` file declares a `native fn` without a matching Rust shim.
+The FFI-symbol inventory test (`tests/ffi_symbols.rs`) counts the `#[axle_native]` exports, and `build.rs` fails the
+build if a `.axle` file declares a `native fn` without a matching Rust shim.
 
 ## Open gaps
 
 Highlights:
 
 1. `Console.println(boolean)` prints `-1` for `true` — codegen bool→i32 sign-extension. Use `printlnBool`.
-2. `Thread.start()` / `ThreadPoolExecutor.execute(Runnable)` — raise `UnsupportedOperationException`; need Runnable callback ABI (closure conversion + reverse-FFI). Use the built-in `spawn fn()` meanwhile.
-3. `ReentrantLock.lock()` releases its parking_lot guard immediately — no per-thread bookkeeping across FFI. `isLocked()` always reads `false`.
+2. `Thread.start()` / `ThreadPoolExecutor.execute(Runnable)` — raise `UnsupportedOperationException`; need Runnable
+   callback ABI (closure conversion + reverse-FFI). Use the built-in `spawn fn()` meanwhile.
+3. `ReentrantLock.lock()` releases its parking_lot guard immediately — no per-thread bookkeeping across FFI.
+   `isLocked()` always reads `false`.
 4. Lambda-driven `Optional.map` / Stream API — gated on lambdas.
 5. `interface InputStream` / `OutputStream` / `Reader` / `Writer` — gated on interface dispatch.
-6. `enum HttpMethod` and other enums-with-data — gated on enum lowering.
+6. Enum payloads of owning **objects / arrays** — gated on tag-keyed drop for non-`string` owning fields. Tag-only,
+   scalar-payload and `string`-payload enums all work (an `enum HttpMethod` is expressible today).
 7. `class Instant` / `class Duration` / `ZonedDateTime` — free-fn form covers the basics today.
-8. Throwing-i32-return on static methods (`InetAddress.getByName` etc.) — worked around with non-throwing variants + handle 0 sentinel.
-9. Constructor inheritance — empty subclasses inherit field layouts, but subclasses needing a ctor must declare one and assign inherited fields explicitly.
-10. `sysinfo::totalMemory` / `availableMemory` — raise `UnsupportedOperationException` (no platform-agnostic syscall path without a sysinfo crate dep).
+8. Throwing-i32-return on static methods (`InetAddress.getByName` etc.) — worked around with non-throwing variants +
+   handle 0 sentinel.
+9. Constructor inheritance — empty subclasses inherit field layouts, but subclasses needing a ctor must declare one and
+   assign inherited fields explicitly.
+10. `sysinfo::totalMemory` / `availableMemory` — raise `UnsupportedOperationException` (no platform-agnostic syscall
+    path without a sysinfo crate dep).
 
 ## See also
 
-- `crates/axle_stdlib/axle/` — the `.axle` surface (source of truth) + `docs/src/stdlib/reference/` (auto-generated by `axle_doc`)
+- `crates/axle_stdlib/axle/` — the `.axle` surface (source of truth) + `docs/src/stdlib/reference/` (auto-generated by
+  `axle_doc`)
 - `crates/axle_runtime/` — pre-loaded `Object` / `Throwable` / `Exception` / `Error` / `Closeable`

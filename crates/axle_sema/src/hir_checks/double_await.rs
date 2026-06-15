@@ -14,16 +14,24 @@
 //! same id emits E0510 once at the duplicate site (we keep a
 //! `(code, span)` set to dedupe across loop fixpoints).
 //!
-//! Flow-sensitivity is intentionally coarse: the current tracker
-//! treats a single-binding await as "consumed for the rest of the
-//! function" rather than per-branch. Branch-aware widening would
-//! require the full lattice machinery from `ownership::flow`, and
-//! the sequential `await x; await x;` shape — which the simple
-//! walker catches — covers every observed mis-use.
+//! Flow-sensitivity is branch-aware: the `awaited` set tracks the
+//! bindings awaited on **every** control-flow path reaching the
+//! current point. A binding is double-awaited only when it is
+//! already in that set — i.e. awaited on all incoming paths.
+//! Disjoint branches (`if c { await x } else { await x }`, distinct
+//! `match` arms) each start from the pre-branch snapshot and are
+//! processed independently, so awaiting the same handle in two
+//! mutually-exclusive arms is clean. At the join, the set widens to
+//! the intersection of the per-branch results (a binding survives
+//! the merge only if it was awaited on every branch — and, for an
+//! `if` with no `else`, the implicit fall-through path awaits
+//! nothing, so the join collapses to the snapshot). Loops descend
+//! through the main set, conservatively catching `await x` repeated
+//! across iterations.
 
 use crate::error::SemanticError;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -91,19 +99,95 @@ impl<'a> DoubleAwait<'a> {
             _ => None,
         }
     }
+
+    /// Walk `body` from the given entry set and return the set of
+    /// bindings awaited at its exit. Used to process each arm of a
+    /// branching construct in isolation, so an await in one arm does
+    /// not poison a sibling arm.
+    fn run_branch(
+        &mut self,
+        entry: &HashSet<TaskKey>,
+        body: impl FnOnce(&mut Self),
+    ) -> HashSet<TaskKey> {
+        let saved = std::mem::replace(&mut self.awaited, entry.clone());
+        body(self);
+        std::mem::replace(&mut self.awaited, saved)
+    }
+}
+
+/// Intersection of two awaited-sets — the bindings consumed on *both*
+/// incoming paths. A binding survives a control-flow join only when
+/// every branch awaited it.
+fn intersect(a: &HashSet<TaskKey>, b: &HashSet<TaskKey>) -> HashSet<TaskKey> {
+    a.intersection(b).copied().collect()
 }
 
 impl<'a> HirVisit for DoubleAwait<'a> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Await(a) = &expr.kind {
-            if let Some((key, name)) = self.classify(&a.future) {
-                if !self.awaited.insert(key) {
-                    self.errors
-                        .push(SemanticError::await_consumed_future(&name, expr.span));
-                }
-            }
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        // `if` branches are mutually exclusive: each arm is processed
+        // from the same pre-branch snapshot, and the post-`if` set is
+        // the intersection of the arms (plus the implicit no-await
+        // fall-through path when there is no `else`).
+        if let HirStmtKind::If(i) = &stmt.kind {
+            self.visit_expr(&i.condition);
+            let entry = self.awaited.clone();
+            let then_end = self.run_branch(&entry, |v| v.visit_block(&i.then_block));
+            let else_end = match (&i.else_block, &i.else_if) {
+                (Some(b), _) => self.run_branch(&entry, |v| v.visit_block(b)),
+                (None, Some(ei)) => self.run_branch(&entry, |v| v.visit_stmt(ei)),
+                // No `else`: the fall-through path awaits nothing, so
+                // its exit set is the pre-branch snapshot.
+                (None, None) => entry.clone(),
+            };
+            self.awaited = intersect(&then_end, &else_end);
+            return;
         }
-        walk_hir_expr(self, expr);
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Await(a) => {
+                // Descend into the awaited sub-expression first so a
+                // nested await is observed before this one records.
+                self.visit_expr(&a.future);
+                if let Some((key, name)) = self.classify(&a.future) {
+                    if !self.awaited.insert(key) {
+                        self.errors
+                            .push(SemanticError::await_consumed_future(&name, expr.span));
+                    }
+                }
+                self.visit_expr_post(expr);
+            }
+            // `if`/ternary expression branches are mutually exclusive,
+            // exactly like the statement form.
+            HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+                self.visit_expr(&c.cond);
+                let entry = self.awaited.clone();
+                let then_end = self.run_branch(&entry, |v| v.visit_expr(&c.then_expr));
+                let else_end = self.run_branch(&entry, |v| v.visit_expr(&c.else_expr));
+                self.awaited = intersect(&then_end, &else_end);
+                self.visit_expr_post(expr);
+            }
+            // `match` arms are mutually exclusive: each runs from the
+            // snapshot taken after the scrutinee, and the join is the
+            // intersection across all arms.
+            HirExprKind::Match(m) => {
+                self.visit_expr(&m.scrutinee);
+                let entry = self.awaited.clone();
+                let mut joined: Option<HashSet<TaskKey>> = None;
+                for arm in &m.arms {
+                    let end = self.run_branch(&entry, |v| v.visit_match_arm(arm));
+                    joined = Some(match joined {
+                        Some(acc) => intersect(&acc, &end),
+                        None => end,
+                    });
+                }
+                self.awaited = joined.unwrap_or(entry);
+                self.visit_expr_post(expr);
+            }
+            _ => walk_hir_expr(self, expr),
+        }
     }
 }
 
@@ -177,6 +261,107 @@ mod tests {
             HirStmt::new(HirStmtKind::Expression(await_local(1)), sp()),
         ];
         let f = fn_with(stmts, vec![future_local(0), future_local(1)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    fn bool_lit() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
+    }
+
+    fn await_stmt(id: u32) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(await_local(id)), sp())
+    }
+
+    /// `if c { await x } else { await x }` — the two awaits are on
+    /// mutually-exclusive paths, so this must NOT fire E0510 (the
+    /// F-01 false positive the function-global tracker produced).
+    #[test]
+    fn await_in_disjoint_if_branches_is_clean() {
+        use axle_hir::stmt::{HirBlock, HirIfStmt};
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: HirBlock::new(vec![await_stmt(0)], sp()),
+                else_block: Some(HirBlock::new(vec![await_stmt(0)], sp())),
+                else_if: None,
+            }),
+            sp(),
+        );
+        let f = fn_with(vec![if_stmt], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// `await x; if c { await x }` — `x` is awaited unconditionally
+    /// before the branch, so the await inside the branch is a genuine
+    /// double-await on every path that enters it.
+    #[test]
+    fn await_then_await_in_branch_emits_e0510() {
+        use axle_hir::stmt::{HirBlock, HirIfStmt};
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: HirBlock::new(vec![await_stmt(0)], sp()),
+                else_block: None,
+                else_if: None,
+            }),
+            sp(),
+        );
+        let f = fn_with(vec![await_stmt(0), if_stmt], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    /// `if c { await x } else { await x }; await x` — `x` is awaited
+    /// on every path through the `if`, so the trailing await is a
+    /// genuine double-await: the branch results must merge (intersect)
+    /// to keep `x` consumed past the join.
+    #[test]
+    fn await_after_both_branches_consume_emits_e0510() {
+        use axle_hir::stmt::{HirBlock, HirIfStmt};
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: HirBlock::new(vec![await_stmt(0)], sp()),
+                else_block: Some(HirBlock::new(vec![await_stmt(0)], sp())),
+                else_if: None,
+            }),
+            sp(),
+        );
+        let f = fn_with(vec![if_stmt, await_stmt(0)], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    /// `if c { await x }; await x` — `x` is awaited on only one path
+    /// through the `if` (the no-`else` fall-through awaits nothing),
+    /// so the trailing await is NOT guaranteed to be a second consume
+    /// and must stay clean.
+    #[test]
+    fn await_after_conditional_consume_is_clean() {
+        use axle_hir::stmt::{HirBlock, HirIfStmt};
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: HirBlock::new(vec![await_stmt(0)], sp()),
+                else_block: None,
+                else_if: None,
+            }),
+            sp(),
+        );
+        let f = fn_with(vec![if_stmt, await_stmt(0)], vec![future_local(0)]);
         let mut errors = Vec::new();
         check_function(&f, &mut errors);
         assert!(errors.is_empty(), "{:?}", errors);

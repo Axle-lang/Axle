@@ -30,6 +30,13 @@ impl SemanticError {
         "Literal-list constructor for `{vec_type}` expects {expected} lane(s), got {got}"
     );
 
+    def_error!(
+        movemask_lanes_exceed_i32(vec_type: &str, lanes: u32) = E0727,
+        "`{vec_type}.movemask` packs one bit per lane into an `i32`, \
+         but `{vec_type}` has {lanes} lanes (> 32)",
+        hint = "Use a vector type with at most 32 lanes for `movemask`.",
+    );
+
     /// E0718 — FMA / float-only op invoked on an integer-lane vector.
     pub fn vector_op_requires_float(vec_type: &str, op: &str, span: Span) -> Self {
         Self::with_hint(

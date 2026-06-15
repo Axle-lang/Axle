@@ -24,15 +24,15 @@ pub trait VisitorMut { fn visit_*_mut(&mut self, node: &mut T); ... }
 
 ## Module map
 
-| Dir / file | Role |
-|---|---|
-| `program.rs` | `Program` + top-level `Item` |
+| Dir / file     | Role                                                                                 |
+|----------------|--------------------------------------------------------------------------------------|
+| `program.rs`   | `Program` + top-level `Item`                                                         |
 | `declaration/` | `FunctionDecl`, `ClassDecl`, `InterfaceDecl`, `EnumDecl`, `StructDecl`, `ImportDecl` |
-| `expression/` | `Expression` variants (literal, binary, call, member, lambda, ternary, …) |
-| `statement.rs` | `Statement` variants (let, if, while, for, return, throw, try, synchronized, defer) |
-| `pattern.rs` | `Pattern` variants for match arms |
-| `types.rs` | `AxleType` — surface type syntax (pre-resolution) |
-| `visitor/` | `Visitor` + `VisitorMut` traits (default-impl walking) |
+| `expression/`  | `Expression` variants (literal, binary, call, member, lambda, ternary, …)            |
+| `statement.rs` | `Statement` variants (let, if, while, for, return, throw, try, synchronized, defer)  |
+| `pattern.rs`   | `Pattern` variants for match arms                                                    |
+| `types.rs`     | `AxleType` — surface type syntax (pre-resolution)                                    |
+| `visitor/`     | `Visitor` + `VisitorMut` traits (default-impl walking)                               |
 
 ## Invariants
 

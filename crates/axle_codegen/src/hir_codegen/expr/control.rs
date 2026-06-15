@@ -57,18 +57,32 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
         .build_conditional_branch(is_null, coalesce_bb, merge_bb)?;
     branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
 
-    // Coalesce branch — evaluate the fallback. Capture the actual
-    // exit block (sub-expressions may push their own diamonds)
-    // before jumping to merge.
+    // Coalesce branch — evaluate the fallback. The `rhs` may itself
+    // early-terminate (a block-expr ending in `return` / `throw` /
+    // `break`): in that case it never reaches `merge_bb`, so its edge
+    // must be kept out of the phi or the phi's predecessor set
+    // disagrees with the CFG and `verify()` rejects the function.
+    // `branch_if_live` returns `false` exactly when the branch
+    // terminated, which is also when we drop the rhs incoming.
     cg.mcg.builder.position_at_end(coalesce_bb);
     let rhs_val = cg.lower_expr(rhs)?;
-    let rhs_exit = cg.mcg.builder.get_insert_block().unwrap_or(coalesce_bb);
-    cg.branch_if_live(merge_bb)?;
+    let rhs_exit = cg.mcg.builder.get_insert_block();
+    let rhs_live = cg.branch_if_live(merge_bb)?;
 
     cg.mcg.builder.position_at_end(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
-    phi.add_incoming(&[(&lhs_val, lhs_block), (&rhs_val, rhs_exit)]);
+    // The non-null `lhs` edge always reaches `merge_bb` (the conditional
+    // branch's false target), so its incoming is unconditional. The
+    // `rhs` edge is added only when it actually flowed into the merge.
+    match (rhs_live, rhs_exit) {
+        (true, Some(exit)) => {
+            phi.add_incoming(&[(&lhs_val, lhs_block), (&rhs_val, exit)]);
+        }
+        _ => {
+            phi.add_incoming(&[(&lhs_val, lhs_block)]);
+        }
+    }
     Ok(phi.as_basic_value())
 }
 
@@ -213,6 +227,63 @@ mod tests {
         );
         let mut hir = HirProgram::new();
         hir.push_function(wrap(i, HirType::I32));
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
+    }
+
+    /// Regression: a `??` whose `rhs` early-terminates (a block-expr
+    /// ending in `return`) must not feed the dead rhs edge into the
+    /// merge phi. Before the fix the phi listed `(rhs_val, rhs_exit)`
+    /// even though no `br` reached `merge_bb`, so the phi's predecessor
+    /// set disagreed with the CFG and `verify()` rejected the function.
+    #[test]
+    fn null_coalesce_rhs_returns_verifies() {
+        let lhs = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+        );
+        // rhs = { return; } — a String-typed block-expr that never
+        // reaches the merge because it returns out of the function.
+        let rhs_block = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(None), Span::dummy())],
+            Span::dummy(),
+        );
+        let rhs = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::Block(Box::new(rhs_block)),
+        );
+        let coalesce = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            }),
+        );
+        // fn f() : void { s ?? { return; }; }
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Expression(coalesce),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.strings.push("x".into());
+        hir.push_function(f);
         let ctx = Context::create();
         compile_hir_to_module(&hir, &ctx, "t")
             .unwrap()

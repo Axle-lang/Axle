@@ -20,9 +20,20 @@
 //!     `try_extract_byte_from_hir`; codegen still re-asserts on the
 //!     emit path as a defensive guard.
 //!   * For copy: the RHS is `Index(other, i)` over a pointer-like
-//!     receiver of the same element type. Same-buffer copies pass
-//!     the rewrite (the `arr[i] = arr[i]` no-op) — codegen catches
-//!     the SSA-equal case and emits nothing.
+//!     receiver of the same element type, AND sema can prove `dst`
+//!     and `src` denote **distinct, non-aliasing buffers** (each a
+//!     bare local rooted at a different fresh allocation, neither
+//!     reassigned — see [`alias`]). `@llvm.memcpy` is undefined
+//!     behaviour on overlapping operands, and an array value is a
+//!     pointer — so `let b = a; for i { b[i] = a[i] }` would memcpy a
+//!     buffer onto itself. When distinctness is not provable the loop
+//!     is left as a plain element copy (always correct). The
+//!     same-SSA-buffer `arr[i] = arr[i]` case is additionally caught
+//!     at codegen.
+
+mod alias;
+
+use alias::{peel_local, AliasMap};
 
 use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
@@ -33,11 +44,26 @@ use axle_hir::{
 };
 
 pub(super) fn run(program: &mut HirProgram) {
-    let mut p = ArrayIdioms;
-    p.visit_program(program);
+    // Per-body alias map: aliasing is a body-local property, so a
+    // fresh `AliasMap` is built for each function and each top-level
+    // lambda before its block is rewritten.
+    for f in &mut program.functions {
+        let mut p = ArrayIdioms {
+            aliases: AliasMap::build(&f.body),
+        };
+        p.visit_block(&mut f.body);
+    }
+    for lambda in &mut program.lambdas {
+        let mut p = ArrayIdioms {
+            aliases: AliasMap::build(&lambda.body),
+        };
+        p.visit_block(&mut lambda.body);
+    }
 }
 
-struct ArrayIdioms;
+struct ArrayIdioms {
+    aliases: AliasMap,
+}
 
 impl HirVisitMut for ArrayIdioms {
     fn visit_block(&mut self, block: &mut HirBlock) {
@@ -47,7 +73,7 @@ impl HirVisitMut for ArrayIdioms {
         // and the outer for-of (if any) sees the rewritten form.
         walk_hir_block_mut(self, block);
         for i in 0..block.stmts.len() {
-            if let Some(rewritten) = try_rewrite_for_of(&block.stmts[i]) {
+            if let Some(rewritten) = try_rewrite_for_of(&block.stmts[i], &self.aliases) {
                 block.stmts[i] = rewritten;
             }
         }
@@ -135,8 +161,10 @@ fn is_zero_byte_literal(value: &HirExpr, elem_ty: &HirType) -> bool {
 
 /// Returns `Some(stmt)` when `stmt` is a `for i of lo..hi { … }`
 /// whose body matches the fill or copy shape; the returned stmt is
-/// the corresponding `ArrayFill` / `ArrayCopy`.
-fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
+/// the corresponding `ArrayFill` / `ArrayCopy`. The copy shape is
+/// additionally gated on a no-overlap proof via `aliases` —
+/// `@llvm.memcpy` is UB when `dst` and `src` overlap.
+fn try_rewrite_for_of(stmt: &HirStmt, aliases: &AliasMap) -> Option<HirStmt> {
     let HirStmtKind::ForOf(HirForOfStmt {
         pattern,
         iterable,
@@ -189,6 +217,16 @@ fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
         if !same_element_type(&receiver.ty, &src_recv.ty) {
             return None;
         }
+        // `@llvm.memcpy` is UB on overlapping operands. An array value
+        // is a pointer, so `dst` and `src` aliasing the same buffer
+        // (`let b = a; for i { b[i] = a[i] }`) would memcpy a buffer
+        // onto itself. Only rewrite when both receivers are bare
+        // locals proven to root at distinct fresh allocations; any
+        // other shape (a field, a parameter, an unproven local) keeps
+        // the safe element-wise loop.
+        if !receivers_provably_distinct(receiver, src_recv, aliases) {
+            return None;
+        }
         let lower_mode = pick_bulk_mode(range, &elem_ty);
         return Some(HirStmt::new(
             HirStmtKind::ArrayCopy(HirArrayCopyStmt {
@@ -203,6 +241,18 @@ fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
     }
 
     None
+}
+
+/// `true` when the `dst` and `src` array receivers are provably
+/// distinct buffers. Conservative: both must be bare local reads
+/// (`Cast`/rebind peeled) whose `AliasMap` roots are different fresh
+/// allocations. A non-local receiver, an unknown origin, or a shared
+/// root all return `false` (assume overlap, keep the loop).
+fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, aliases: &AliasMap) -> bool {
+    let (Some(d), Some(s)) = (peel_local(dst), peel_local(src)) else {
+        return false;
+    };
+    aliases.provably_distinct(d.0, s.0)
 }
 
 fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {

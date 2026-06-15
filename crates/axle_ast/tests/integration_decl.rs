@@ -15,6 +15,7 @@ fn test_declaration_function() {
         is_native: false,
         is_inline: false,
         is_static: false,
+        is_abstract: false,
         generic_params: vec![],
     };
 
@@ -81,11 +82,13 @@ fn test_declaration_enum() {
     let variant = EnumVariant {
         name: "Red".to_string(),
         fields: vec![],
+        discriminant: None,
         span: Span::new(0, 3),
     };
 
     let enm = EnumDecl {
         name: "Color".to_string(),
+        backing: None,
         variants: vec![variant],
     };
 

@@ -22,6 +22,13 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, PointerValue};
 use std::collections::HashMap;
 
+/// Sentinel stored in [`BindingState::local_index`] for a `LocalId.0`
+/// that has no matching `HirLocal` in the current function's table —
+/// `current_local` returns `None` for it. `u32::MAX` is unreachable as
+/// a real `f.locals` position (a function with 2³²−1 locals is barred
+/// far earlier by `MAX_FUNCTION_PARAMS` / size limits).
+pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
+
 /// Break/continue targets for the currently-enclosing loop.
 ///
 /// `cleanup_depth` snapshots `current_cleanup_depth()` at the moment
@@ -220,6 +227,15 @@ pub(crate) struct BindingState<'ctx> {
     /// duplicating the sema stamps (`slot_class`, `owns_ffi_string`,
     /// `static_buf_count`, …) onto per-function HashMap mirrors.
     pub(crate) current_fn_id: Option<axle_hir::FunctionId>,
+    /// Dense positional index `LocalId.0 → position in f.locals`,
+    /// rebuilt once per function at `emit_body` entry. This is **not**
+    /// a CONV-004 fact mirror: it stores no stamped `HirLocal` field,
+    /// only the *offset* into the HIR's own locals table, so
+    /// `current_local(id)` is an O(1) `Vec` index rather than an O(L)
+    /// linear scan on the per-expression hot path. `LOCAL_INDEX_NONE`
+    /// marks a `LocalId.0` with no matching `HirLocal` (e.g. a
+    /// match-pattern binder the HIR table never registered).
+    pub(crate) local_index: Vec<u32>,
     /// Per-function arena-usage flag, mirrored from
     /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
     pub(crate) current_fn_uses_arena: bool,

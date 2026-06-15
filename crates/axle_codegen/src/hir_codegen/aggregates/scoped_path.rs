@@ -4,13 +4,15 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{HirTypeDef, TypeId};
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
 
 /// `ScopedPath { namespace, name }` — enum variant access.
 ///
-/// The variant index comes from the enum definition registered on
-/// `HirProgram.types` — look up `name` in the enum's `variants`
-/// list and emit its position as an `i32`.
+/// Look up `name` in the enum's `variants` list and emit its
+/// sema-stamped **discriminant** (the runtime tag) as a constant of the
+/// enum's **backing** integer width. Codegen only transcribes the value
+/// sema decided — it never re-derives it from the variant's position.
 ///
 /// Associated constants on a non-enum (`SomeClass::CONST_NAME`)
 /// are still future work; that path surfaces as an internal error
@@ -20,16 +22,22 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
     namespace: TypeId,
     name: &str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // `HirProgram::type_def` is O(1) (`types[id.0 as usize].1`); the
-    // previous `find()` scan was O(N) for the same lookup.
-    let variants = match cg.hir.type_def(namespace) {
-        HirTypeDef::Enum { variants, .. } => variants,
+    // `HirProgram::type_def` is O(1) (`types[id.0 as usize].1`).
+    let (variants, backing) = match cg.hir.type_def(namespace) {
+        HirTypeDef::Enum {
+            variants, backing, ..
+        } => (variants, backing),
         _ => return Err(internal_err(msg::scoped_path_not_enum(namespace))),
     };
-    let idx = variants
+    let variant = variants
         .iter()
-        .position(|v| v.name == name)
-        .ok_or_else(|| internal_err(msg::scoped_path_unknown_variant(name, namespace)))?
-        as u64;
-    Ok(cg.context.i32_type().const_int(idx, false).into())
+        .find(|v| v.name == name)
+        .ok_or_else(|| internal_err(msg::scoped_path_unknown_variant(name, namespace)))?;
+    let BasicTypeEnum::IntType(int_ty) = cg.mcg.type_mapper.map(backing)? else {
+        return Err(internal_err(msg::enum_backing_not_int(namespace)));
+    };
+    // `discriminant as u64` reinterprets a negative tag's two's-complement
+    // bits; `const_int` truncates to the backing width, so the comparison
+    // against this variant in `match` sees the same bit pattern.
+    Ok(int_ty.const_int(variant.discriminant as u64, false).into())
 }

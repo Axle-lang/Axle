@@ -1,8 +1,8 @@
 //! **E0008 / E0013** `break` / `continue` outside a loop.
 //!
 //! Walks the function body with a `loop_depth` counter bumped on
-//! `while` / `do-while` / `for` / `for-of` / `for-in` bodies; both
-//! `break` and `continue` resolve against the innermost loop.
+//! `while` / `do-while` / `for` / `for-of` bodies; both `break` and
+//! `continue` resolve against the innermost loop.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
@@ -49,10 +49,20 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 return;
             }
             HirStmtKind::ForLoop(fl) => {
-                // for init / cond / update run *around* the body; their
-                // break/continue would belong to an enclosing loop.
+                // for init / cond / update run *around* the body; a
+                // `break` / `continue` embedded in any of them (e.g.
+                // `for (;; i = { break; 0 })`) belongs to an enclosing
+                // loop, not this one — so they are walked at the OUTER
+                // depth, before the body bump. Skipping cond / update
+                // would let a stray break there pass unflagged.
                 if let Some(init) = &fl.init {
                     self.visit_stmt(init);
+                }
+                if let Some(cond) = &fl.condition {
+                    self.visit_expr(cond);
+                }
+                if let Some(update) = &fl.update {
+                    self.visit_expr(update);
                 }
                 self.loop_depth += 1;
                 walk_hir_block(self, &fl.body);
@@ -68,5 +78,178 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
             _ => {}
         }
         walk_hir_stmt(self, stmt);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirForLoopStmt, HirNodeId, HirStmt, HirWhileStmt,
+        LoopUnrollDirective,
+    };
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn fun(body: HirBlock) -> HirFunction {
+        HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: axle_hir::HirType::Unit,
+            body,
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn check(body: HirBlock) -> Vec<SemanticError> {
+        let mut errors = Vec::new();
+        check_function(&fun(body), &mut errors);
+        errors
+    }
+
+    fn break_stmt() -> HirStmt {
+        HirStmt::new(HirStmtKind::Break, sp())
+    }
+
+    fn bool_true() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            axle_hir::HirType::Bool,
+            axle_hir::HirExprKind::BoolLiteral(true),
+        )
+    }
+
+    fn while_loop(body: HirBlock) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: bool_true(),
+                body,
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        )
+    }
+
+    /// A `break` at the top level of the function (no enclosing loop)
+    /// fires E0008.
+    #[test]
+    fn test_break_continue_top_level_break_reports_e0008() {
+        let errs = check(HirBlock::new(vec![break_stmt()], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0008);
+    }
+
+    /// `continue;` inside a loop body resolves to that loop — silent.
+    #[test]
+    fn test_break_continue_continue_in_loop_is_silent() {
+        let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::Continue, sp())], sp());
+        let errs = check(HirBlock::new(vec![while_loop(body)], sp()));
+        assert!(
+            errs.is_empty(),
+            "continue in loop must pass, got {:?}",
+            errs
+        );
+    }
+
+    /// A `for` whose `init` carries a `break`, nested inside an outer
+    /// `while`: the for-init runs *around* the for body, so it resolves
+    /// against the OUTER loop (depth 1) and is silent.
+    #[test]
+    fn test_break_continue_for_init_break_resolves_to_outer_loop() {
+        let inner_for = HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: Some(Box::new(break_stmt())),
+                condition: None,
+                update: None,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let outer = while_loop(HirBlock::new(vec![inner_for], sp()));
+        let errs = check(HirBlock::new(vec![outer], sp()));
+        assert!(
+            errs.is_empty(),
+            "for-init break belongs to the enclosing loop, got {:?}",
+            errs
+        );
+    }
+
+    /// Same `for`-init `break` but with NO enclosing loop: the init
+    /// runs at depth 0, so the break is stray and fires E0008. This
+    /// pins down that the init position is checked *before* the for
+    /// body bumps the depth.
+    #[test]
+    fn test_break_continue_for_init_break_without_outer_loop_reports_e0008() {
+        let inner_for = HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: Some(Box::new(break_stmt())),
+                condition: None,
+                update: None,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![inner_for], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0008);
+    }
+
+    /// A `break` embedded in a `for`'s update expression
+    /// (`for (;; { break; })`) with NO enclosing loop runs at depth 0,
+    /// so it is stray and fires E0008. Pins that the update position is
+    /// visited at the outer depth, not skipped.
+    #[test]
+    fn test_break_continue_for_update_break_without_outer_loop_reports_e0008() {
+        let break_block = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            axle_hir::HirType::Unit,
+            axle_hir::HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
+        );
+        let for_loop = HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: None,
+                condition: None,
+                update: Some(break_block),
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![for_loop], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0008);
+    }
+
+    /// A `break` in the body of an inner loop nested in an outer loop
+    /// resolves to the innermost loop — silent (both depths bump).
+    #[test]
+    fn test_break_continue_nested_loop_break_resolves_to_innermost() {
+        let inner = while_loop(HirBlock::new(vec![break_stmt()], sp()));
+        let outer = while_loop(HirBlock::new(vec![inner], sp()));
+        let errs = check(HirBlock::new(vec![outer], sp()));
+        assert!(
+            errs.is_empty(),
+            "nested break resolves to innermost loop, got {:?}",
+            errs
+        );
     }
 }

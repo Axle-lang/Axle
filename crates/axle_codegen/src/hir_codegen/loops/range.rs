@@ -181,8 +181,8 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     phi.add_incoming(&[(&lo_val, preheader_bb), (&next_value, increment_bb)]);
 
     // The induction variable is out of scope past the loop exit.
-    // Surface the binding miss as an internal_err rather than panicking
-    // — a future refactor that recycles LocalIds (or skips the bind) gets a
+    // Surface a missing binding as an internal_err rather than panicking
+    // — a LocalId that was never bound (or already removed) gets a
     // diagnostic instead of a release-mode crash.
     if cg.state.bindings.locals.remove(&local_id.0).is_none() {
         return Err(internal_err(msg::FOR_OF_RANGE_INDUCTION_UNBOUND));
@@ -191,10 +191,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     Ok(())
 }
 
-// `body_contains_outer_continue` / `stmt_has_outer_continue` were
-// retired here — the analysis lives at sema as
-// `axle_sema::hir_builder::analysis::loop_shape::run`, and the
-// bool flows in via `for_of_range`'s `body_has_outer_continue`
+// Whether the loop body contains an outer-targeting `continue` is
+// decided by sema's `axle_sema::hir_builder::analysis::loop_shape::run`
+// and flows in via `for_of_range`'s `body_has_outer_continue`
 // parameter.
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
@@ -220,8 +219,8 @@ fn unpack_range_pattern<'a>(
     Ok((local_id, range))
 }
 
-// `literal_nonneg` retired — the decision now lives on
-// `HirRangeBinary::signedness` (sema's `index_signedness` analysis).
+// The non-negativity decision lives on `HirRangeBinary::signedness`
+// (stamped by sema's `index_signedness` analysis); codegen reads it.
 
 /// Header step — emit `i < hi` (or `i <= hi`) in the current
 /// block and branch to `body_bb` / `exit_bb`. The phi for `i` was

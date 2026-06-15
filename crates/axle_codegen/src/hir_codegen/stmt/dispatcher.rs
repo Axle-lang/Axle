@@ -12,8 +12,8 @@
 use super::dispatch_expr as expr;
 use super::ProgramCodegen;
 use super::{
-    break_continue, cleanup, exceptions, free_stmt, if_stmt, loops, return_stmt, super_call,
-    synchronized, var_decl,
+    break_continue, cleanup, drop_enum, exceptions, free_stmt, if_stmt, loops, return_stmt,
+    super_call, synchronized, var_decl,
 };
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::alloc::array_free;
@@ -123,6 +123,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             has_header,
             free_size,
         } => free_stmt::lower_drop_array(cg, ptr, *has_header, *free_size),
+        HirStmtKind::DropEnumPayload { local, enum_ty } => {
+            drop_enum::lower_drop_enum_payload(cg, local.0, *enum_ty)
+        }
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking

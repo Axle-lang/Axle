@@ -54,7 +54,7 @@ pub(crate) fn validate_coherence(
     rust_symbols: &HashSet<String>,
 ) -> Result<(), BuildError> {
     let text = fs::read_to_string(axle_file).map_err(BuildError::from)?;
-    let axle_natives = collect_axle_native_names(&text);
+    let axle_natives = collect_axle_native_names(&text).map_err(BuildError::from)?;
     let prelude_names: HashSet<String> = metadata::load_prelude_toml()
         .map(|p| p.free_fns.into_iter().map(|(n, _)| n).collect())
         .unwrap_or_default();
@@ -141,6 +141,39 @@ fn mangle_axle_to_ffi(module_path: &str, class: Option<&str>, method: &str) -> S
 }
 
 /// One `native fn` declaration recovered from an `.axle` file.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Happy path: a valid `.axle` snippet with one `native fn` is parsed
+    /// and yields the expected `NativeFnRef`.
+    #[test]
+    fn test_collect_axle_native_names_valid_source_returns_entries() {
+        let src = "class Foo { native fn bar() : void; }";
+        let result = collect_axle_native_names(src);
+        assert!(result.is_ok(), "expected Ok but got: {:?}", result.err());
+        let refs = result.unwrap();
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].method, "bar");
+        assert!(matches!(&refs[0].class, Some((cls, _)) if cls == "Foo"));
+    }
+
+    /// Error path: a malformed `.axle` source must propagate the parse
+    /// failure as `Err` instead of silently returning an empty `Vec`.
+    /// The old code returned `Vec::new()` here, which made
+    /// `validate_coherence` see 0 native fns and pass vacuously, hiding
+    /// any FFI coherence problem.
+    #[test]
+    fn test_collect_axle_native_names_malformed_source_returns_err() {
+        // Deliberately broken Axle — unclosed brace.
+        let src = "class Broken { native fn oops() : void;";
+        let result = collect_axle_native_names(src);
+        assert!(
+            result.is_err(),
+            "expected Err on malformed source but got Ok"
+        );
+    }
+}
 struct NativeFnRef {
     /// `Some((class_name, generic_arity))` for methods, `None` for
     /// free functions. `generic_arity` is the class's `<T, ...>`
@@ -162,13 +195,16 @@ fn has_link_name_attr(decl: &axle_ast::Declaration) -> bool {
 /// `axle_parser`. Running the real parser (rather than a regex
 /// walker) adds ~1 ms per module — negligible against sema +
 /// codegen.
-fn collect_axle_native_names(text: &str) -> Vec<NativeFnRef> {
-    let Ok(tokens) = axle_lexer::tokenize(text) else {
-        return Vec::new();
-    };
-    let Ok(program) = axle_parser::parse(tokens) else {
-        return Vec::new();
-    };
+///
+/// Returns `Err` when the source fails to lex or parse: a malformed
+/// `.axle` file would otherwise yield zero native declarations and
+/// pass `validate_coherence` silently (all FFI checks would be skipped),
+/// leaving the broken module undetected until link time.
+fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
+    let tokens =
+        axle_lexer::tokenize(text).map_err(|e| format!("lex error in .axle source: {:?}", e))?;
+    let program = axle_parser::parse(tokens)
+        .map_err(|errs| format!("parse error(s) in .axle source: {} error(s)", errs.len()))?;
     let mut out = Vec::new();
     for decl in &program.declarations {
         // `@link_name(...)` bypasses the standard
@@ -201,5 +237,5 @@ fn collect_axle_native_names(text: &str) -> Vec<NativeFnRef> {
             _ => {}
         }
     }
-    out
+    Ok(out)
 }

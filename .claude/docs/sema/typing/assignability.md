@@ -62,9 +62,14 @@ such as `StringifyAndConcat`).
 The resolved common type is stamped on the binary node itself —
 `HirArithBinary::unified_ty` and `HirCmpBinary::unified_ty` — so
 codegen reads the field directly. Sema is the sole writer of the
-promotion result; codegen emits `sext` / `zext` / `fpext` / `trunc`
-based solely on `unified_ty` vs the operand type, never re-deriving the
-common type at emit time (CONV-001).
+promotion result; codegen's `expr::numeric::coerce_numeric` emits
+`sext` / `zext` / `fpext` / `trunc` (and the float `sitofp` /
+`fptrunc` cases) based solely on `unified_ty` vs the operand type,
+never re-deriving the common type at emit time (CONV-001). It is a
+pure transcriber of the sema decision — its tolerant pass-throughs
+(a `null` / pointer value sitting in a numeric slot, a SIMD `Vec`
+operand whose lanes already match, an `i1` widened with `zext` not
+`sext`) carry no decision of their own.
 
 ## See also
 

@@ -17,7 +17,7 @@
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerType` (ptr to header + data) |
 | `Tuple([T1, T2, ...])` | anonymous `StructType` |
-| `User(TypeId)` | registered `StructType` (Pass 0) |
+| `User(TypeId)` | registered `StructType` (Pass 0) — class / struct / enum (see §"Enum representation") |
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructType` |
 | `Task<T>` | `IntType(i64)` (OS-thread handle ID — `t.join()` consumes it) |
 | `Future<T>` | `IntType(i64)` (coroutine handle ID — `await f` consumes it) |
@@ -69,6 +69,25 @@ fat-pointer string is not viable). Two production sites:
   (header + bytes + NUL); `axle_string_free` releases the libc base at
   `ptr + STRING_LEN_OFFSET`. See [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)
   for how this interacts with `string[]` storage.
+
+## Enum representation
+
+An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`):
+
+- **Payload-free** (every variant nullary) → `{ iN }`, where `iN` is the
+  backing integer width (`enum E : i8`, default `i32`). A variant value is
+  its sema-stamped **discriminant** as a bare `iN`
+  (`aggregates::scoped_path`).
+- **Payload-bearing** → `{ iN tag, [K x iA] storage }`, an inline **tagged
+  union**: `storage` is sized to the largest variant's payload and aligned
+  to its alignment (the classic "array of the max-alignment integer"
+  emulation). A variant's payload is addressed by GEPing the variant's
+  field struct off the storage pointer (opaque pointers make the
+  reinterpret free). Construction (`aggregates::enum_ctor`) stores the tag
+  then each field; `match` destructuring (`expr::match_enum`) loads them
+  back; an owning (`string`) field is freed by a tag-keyed `DropEnumPayload`
+  at scope exit (`stmt::drop_enum`). See
+  [`../lowering/memory.md`](../lowering/memory.md).
 
 ## Pass 0 declare types
 

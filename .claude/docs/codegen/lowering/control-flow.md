@@ -60,13 +60,20 @@ can reach the same helpers.
 
 ## `match`
 
-`expr/match_expr.rs`. Supported patterns:
-- Literals (int, string, char, bool)
-- Enum variants (with tag dispatch)
-- Wildcard (`_`)
-- Guards (`when cond`)
+`expr/match_expr.rs` (+ `expr/match_enum.rs` for variant patterns).
+Supported patterns:
+- Literals (int, char, bool, null)
+- Enum variants (`E::A` tag dispatch) and payload destructuring
+  (`E::Mixed(r, g, b)` — GEP the variant struct off the union storage and
+  bind each field; see `expr/match_enum.rs`)
+- Struct destructuring (`Point { x: 0 }`)
+- Ranges (`lo..hi` / `lo..=hi`), or-patterns (`a | b`)
+- Wildcard (`_`), guards (`pat if cond`)
 
-Not yet: destructuring (struct patterns, tuple patterns) — gated on enums-with-data, tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
+Enum `match` is checked for exhaustiveness in sema, so a fully-covered
+`match` needs no `_` arm. Not yet: tuple patterns, string / float literal
+patterns — tracked in
+[`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
 
 ## `break` / `continue` / `return`
 

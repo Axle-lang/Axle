@@ -20,7 +20,8 @@ impl Parser {
                 let mut name = self.expect_identifier()?;
 
                 // Handle scoped paths: Color::Red
-                if self.match_token(&Token::ColonColon) {
+                let scoped = self.match_token(&Token::ColonColon);
+                if scoped {
                     let variant_name = self.expect_identifier()?;
                     name = format!("{}::{}", name, variant_name);
                 }
@@ -68,6 +69,14 @@ impl Parser {
                         start: start_expr,
                         end: end_expr,
                         inclusive,
+                    })
+                } else if scoped {
+                    // Qualified `Enum::Variant` with no payload — a nullary
+                    // variant pattern, not a binding (a binding is a single
+                    // bare identifier).
+                    Ok(Pattern::Variant {
+                        name,
+                        bindings: vec![],
                     })
                 } else {
                     // Binding pattern: x

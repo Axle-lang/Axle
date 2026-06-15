@@ -45,7 +45,7 @@ pub fn rename(
     position: Position,
     new_name: &str,
 ) -> Result<Option<WorkspaceEdit>, Error> {
-    if !is_valid_identifier(new_name) {
+    if !axle_lexer::is_identifier(new_name) {
         return Err(invalid_params(format!(
             "`{}` is not a valid Axle identifier",
             new_name
@@ -133,18 +133,6 @@ fn word_at_offset(rope: &ropey::Rope, offset: u32) -> Option<(u32, u32, String)>
         return None;
     }
     Some((start, end, text))
-}
-
-fn is_valid_identifier(s: &str) -> bool {
-    let mut chars = s.chars();
-    let first = match chars.next() {
-        Some(c) => c,
-        None => return false,
-    };
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return false;
-    }
-    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Refuse renames on symbols that live outside the user's source —

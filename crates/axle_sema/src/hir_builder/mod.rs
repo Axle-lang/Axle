@@ -10,6 +10,7 @@
 pub mod bounds;
 pub mod ctx;
 pub mod declaration_visitor;
+pub mod exports;
 pub mod expr;
 pub mod function;
 pub mod int_eval;
@@ -31,8 +32,27 @@ pub(crate) use ctx::LowerCtx;
 
 use crate::SemanticError;
 use axle_ast::Program;
-use axle_hir::HirProgram;
-use pipeline::SemaPipeline;
+use axle_hir::{CrateId, HirProgram};
+use pipeline::{CrateFront, SemaPipeline};
+
+/// One crate of a workspace build, handed to [`build_workspace_with_opts`].
+/// The CLI parses each crate's merged source into a [`Program`] and
+/// supplies the crate identity the workspace resolver assigned.
+pub struct CrateInput {
+    /// Topological crate id (dependencies carry smaller ids).
+    pub id: CrateId,
+    /// Package name — used for cross-crate symbol mangling.
+    pub name: String,
+    /// `(alias, target)` for each direct dependency — the alias a
+    /// `use <alias>::…` in this crate resolves against.
+    pub deps: Vec<(String, CrateId)>,
+    /// `true` for the build's entry crate (the root `bin`). Its symbols
+    /// — most importantly `main` — stay unmangled; only dependency crates
+    /// are crate-symbol-mangled.
+    pub is_root: bool,
+    /// The crate's merged AST.
+    pub program: Program,
+}
 
 /// Entry point — convert an AST program to a `HirProgram`.
 ///
@@ -169,6 +189,19 @@ impl<'a> AnalyzeOptions<'a> {
         }
     }
 
+    /// Editor analysis path: user program against the real stdlib
+    /// metadata, but with the optimisation-oriented relaxations the LSP
+    /// needs in one place. The trivial-function inliner is off (so
+    /// `Call` shapes survive for hover / signature-help / goto) and the
+    /// missing-`main` check is off (an in-progress buffer naturally
+    /// lacks an entry point). The single source of truth for the LSP
+    /// preset — handlers call this instead of chaining the toggles.
+    pub fn for_lsp(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
+        Self::with_stdlib(meta)
+            .with_inline_trivial(false)
+            .with_require_main(false)
+    }
+
     /// Builder-style toggle for the pass profiler. The verbose CLI
     /// path sets this; every other caller leaves it `None`.
     pub fn with_profiler(mut self, profiler: &'a axle_common::Profiler) -> Self {
@@ -215,6 +248,48 @@ fn build_with_ctx(
     profiler: Option<&axle_common::Profiler>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
     SemaPipeline::new(ast, ctx, profiler).run()
+}
+
+/// Workspace entry point — lower N dependency-ordered crates into one
+/// [`HirProgram`]. Each crate keeps its own namespace (two crates may
+/// declare the same bare name), cross-crate `use <dep>::Item` resolves
+/// against the dependencies' `pub` items, and each non-root crate's
+/// symbols are crate-mangled so nothing collides at link time.
+///
+/// `crates` must be dependency-first (the order
+/// `axle_project::resolve_workspace` produces). `opts` configures the
+/// run exactly as [`build_hir_with_opts`] does for a single crate.
+///
+/// # Errors
+/// The accumulated [`SemanticError`] list when any crate fails to lower.
+pub fn build_workspace_with_opts(
+    crates: &[CrateInput],
+    opts: AnalyzeOptions<'_>,
+) -> Result<HirProgram, Vec<SemanticError>> {
+    let mut ctx = match opts.stdlib_meta {
+        Some(m) => LowerCtx::with_stdlib_metadata(m.clone()),
+        None => LowerCtx::new(),
+    };
+    ctx.is_stdlib_module = opts.is_stdlib_module;
+    ctx.inline_trivial = opts.inline_trivial;
+    ctx.simd_capabilities = opts.simd_capabilities;
+    ctx.require_main = opts.require_main;
+
+    let crate_names = crates.iter().map(|c| (c.id, c.name.clone())).collect();
+    let root_bin = crates
+        .iter()
+        .find(|c| c.is_root)
+        .map(|c| c.id)
+        .unwrap_or(CrateId::ROOT);
+    let fronts = crates
+        .iter()
+        .map(|c| CrateFront {
+            id: c.id,
+            deps: c.deps.clone(),
+            ast: &c.program,
+        })
+        .collect();
+    SemaPipeline::new_workspace(fronts, crate_names, root_bin, ctx, opts.profiler).run()
 }
 
 #[cfg(test)]

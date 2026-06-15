@@ -50,6 +50,7 @@
 //! crate.
 
 pub mod analysis;
+pub mod call_hierarchy;
 pub mod capabilities;
 pub mod code_actions;
 pub mod completion;
@@ -71,6 +72,7 @@ pub mod memory;
 pub mod references;
 pub mod rename;
 pub mod render;
+pub mod requests;
 pub mod selection;
 pub mod semantic_tokens;
 pub mod server;

@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// A function holds a live owned local (`box`, a heap object) and its
+// return value is a *tail-expression* — the block's trailing expression,
+// not a statement — that calls a `throws` function which actually
+// throws. drop_insertion must stamp the throwing call in `block.result`
+// so the owned `box` is cleaned up on the unwind path; otherwise it
+// leaks when the exception propagates out of `compute`.
+//
+// The caller catches the exception, so the program exits 0. A leak would
+// not change the exit code, but the runtime sample harness flags the
+// double-free / leak signatures (exit None / SIGSEGV), so this pins the
+// unwind-cleanup of owned locals live across a tail-expression throw.
+
+exception Boom {
+    constructor(message : string) { super(message); }
+}
+
+class Box {
+    n : i32,
+    constructor(v : i32) { this.n = v; }
+}
+
+fn risky(seed : i32) : i32 throws Boom {
+    if (seed > 0) { throw Boom("from risky"); }
+    return seed;
+}
+
+// `box` is an owned local alive at the point of the throwing tail-call.
+// The trailing `risky(box.n)` is the block result (no `return`), so the
+// throwing call lives in `block.result`.
+fn compute() : i32 throws Boom {
+    let box : Box = new Box(7);
+    risky(box.n)
+}
+
+fn main() : i32 {
+    try {
+        let v : i32 = compute();
+        return v + 1;          // not reached: compute always throws
+    } catch e : Boom {
+        return 0;
+    }
+}

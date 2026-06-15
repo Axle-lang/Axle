@@ -77,6 +77,12 @@ pub enum Token {
     Native,
 
     // === KEYWORDS: VISIBILITY ===
+    /// Rust-style export marker — the canonical visibility keyword. On a
+    /// top-level item it exports across the crate boundary; on a field it
+    /// is the public marker. `public` / `private` / `protected` are the
+    /// deprecated Java-style spellings kept parsing during migration.
+    #[token("pub")]
+    Pub,
     #[token("public")]
     Public,
     #[token("private")]

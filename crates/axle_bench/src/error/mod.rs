@@ -59,4 +59,9 @@ pub enum BenchError {
     /// Inferno rejected the perf-script output while building the SVG.
     #[error("flamegraph generation failed: {0}")]
     FlamegraphFailed(String),
+
+    /// Internal routing bug — a step was handed a value its contract
+    /// excludes (e.g. the native-compiler path receiving `Lang::Axle`).
+    #[error("internal: {0}")]
+    Internal(String),
 }

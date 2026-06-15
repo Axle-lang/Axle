@@ -98,6 +98,33 @@ pub fn emit_object_failed(err: impl std::fmt::Display) -> String {
     format!("Failed to emit object file: {}", err)
 }
 
+/// `Could not find lld-link.exe …` — the MSVC-flavoured linker is
+/// absent from PATH on a Windows target. Points the user at both
+/// install paths (LLVM with lld) and the cross-compile escape hatch.
+pub fn linker_not_found() -> &'static str {
+    "Could not find lld-link.exe. Install a recent LLVM (any version with \
+     lld) or ensure lld-link is in PATH. On Linux→Windows cross-compile, \
+     use `clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link` or invoke \
+     `lld -flavor link` directly."
+}
+
+/// `Could not find a C compiler driver …` — no `cc` / `gcc` / `clang`
+/// on PATH to drive the Unix link (the driver supplies CRT objects +
+/// system libs).
+pub fn cc_driver_not_found() -> &'static str {
+    "Could not find a C compiler driver (cc / gcc / clang). \
+     Install one (`sudo apt install gcc`) — Axle uses it to invoke \
+     lld with the right system libs and CRT objects."
+}
+
+/// `Could not find ld.lld on PATH …` — LLD is absent on a Unix
+/// target. Names the candidate spellings probed and the install hint.
+pub fn ld_lld_not_found() -> &'static str {
+    "Could not find ld.lld on PATH (looked for ld.lld, ld.lld-25, \
+     ld.lld-24, … down to ld.lld-14). Install LLD: \
+     `sudo apt install lld` (any version ≥ 14 works)."
+}
+
 /// `Failed to create temp directory: <err>` — base `temp_dir`
 /// creation in `binary::object::create_temp_dir`.
 pub fn temp_dir_create_failed(err: impl std::fmt::Display) -> String {

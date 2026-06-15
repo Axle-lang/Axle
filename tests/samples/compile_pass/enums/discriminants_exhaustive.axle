@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 7
+// Stage-1 C-style enums: a backing type (`: i32`), an explicit
+// discriminant (`Lo = 5`) followed by auto-incremented variants
+// (`Mid` → 6, `Hi` → 7), and an exhaustive `match` that covers every
+// variant — no `_` arm required. `Level::Hi` is constructed and matched;
+// codegen compares the stored tag (7) against each variant's stamped
+// discriminant and runs the `Hi` arm, so the process exits 7.
+enum Level : i32 {
+    Lo = 5,
+    Mid,
+    Hi,
+}
+
+fn level_code(v : Level) : i32 {
+    return match v {
+        Level::Lo => 5,
+        Level::Mid => 6,
+        Level::Hi => 7,
+    };
+}
+
+fn main() : i32 {
+    let v : Level = Level::Hi;
+    return level_code(v);
+}

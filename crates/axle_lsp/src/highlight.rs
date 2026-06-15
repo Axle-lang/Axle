@@ -8,10 +8,16 @@
 
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
-use crate::references::{classify_cursor, collect_reference_spans};
+use crate::references::{classify_cursor, collect_reference_spans, declaration_span, RefTarget};
+use axle_diagnostics::{SourceMap, Span};
 use tower_lsp::lsp_types::{DocumentHighlight, DocumentHighlightKind, Position};
 
 /// Occurrences of the symbol at `position` in `doc`, for the active file.
+///
+/// The binding declaration is painted by [`decl_kind`]; every use is
+/// `READ`. Bare-local assignment writes (`x = …`) can't be told apart
+/// from reads — `HirLValue` carries no source span — so they surface as
+/// `READ` like any other use.
 pub fn highlights_at(doc: &Document, position: Position) -> Option<Vec<DocumentHighlight>> {
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
@@ -21,15 +27,40 @@ pub fn highlights_at(doc: &Document, position: Position) -> Option<Vec<DocumentH
         .smallest_enclosing(report.source_id, offset)?;
     let target = classify_cursor(&analysis.hir, node)?;
 
-    let out = collect_reference_spans(&analysis.hir, target, true)
-        .into_iter()
-        .filter(|span| span.source() == report.source_id)
-        .filter_map(|span| {
-            Some(DocumentHighlight {
-                range: to_tower_range(report.source_map.span_to_lsp_range(span)?),
-                kind: Some(DocumentHighlightKind::TEXT),
-            })
-        })
-        .collect();
+    let mut out = Vec::new();
+    if let Some(decl) = declaration_span(&analysis.hir, target) {
+        if decl.source() == report.source_id {
+            push(&mut out, decl, decl_kind(target), &report.source_map);
+        }
+    }
+    for span in collect_reference_spans(&analysis.hir, target, false) {
+        if span.source() == report.source_id {
+            push(
+                &mut out,
+                span,
+                DocumentHighlightKind::READ,
+                &report.source_map,
+            );
+        }
+    }
     Some(out)
+}
+
+/// The kind to paint a target's declaration with: a local / parameter
+/// binding is a `WRITE`; a function header carries no value semantics,
+/// so it stays `TEXT`.
+fn decl_kind(target: RefTarget) -> DocumentHighlightKind {
+    match target {
+        RefTarget::Local { .. } | RefTarget::Param { .. } => DocumentHighlightKind::WRITE,
+        RefTarget::Function(_) => DocumentHighlightKind::TEXT,
+    }
+}
+
+fn push(out: &mut Vec<DocumentHighlight>, span: Span, kind: DocumentHighlightKind, sm: &SourceMap) {
+    if let Some(range) = sm.span_to_lsp_range(span) {
+        out.push(DocumentHighlight {
+            range: to_tower_range(range),
+            kind: Some(kind),
+        });
+    }
 }

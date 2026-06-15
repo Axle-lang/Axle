@@ -42,7 +42,7 @@ pub mod target;
 
 pub use binary::{ir_to_binary, module_to_binary};
 pub use compiler::Compiler;
-pub use config::{MetadataFlags, OptLevel};
+pub use config::OptLevel;
 pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 

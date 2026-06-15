@@ -149,8 +149,11 @@ fn method_to_op(method: &str) -> Option<VectorOp> {
 }
 
 /// Build the final `HirExpr::Call(VectorBuiltin)` node with the
-/// correct result type per op. Centralised here so adding a new
-/// `VectorOp` variant has a single arm to extend.
+/// correct result type per op. The result shape comes from the single
+/// source [`super::return_ty::vector_builtin_return_type`] so the
+/// stamped call type and codegen emission share one decision (a
+/// lane-wise comparison stamps the integer-mask shape, matching the
+/// `sext` destination codegen uses).
 ///
 /// Also flips `HirProgram::uses_simd` — codegen's
 /// `main_prologue::emit_simd_init` consults that flag to skip
@@ -163,18 +166,7 @@ pub(super) fn make_vec_call(
     span: Span,
 ) -> HirExpr {
     ctx.program.uses_simd = true;
-    let ty = match op {
-        VectorOp::Splat
-        | VectorOp::Load
-        | VectorOp::Fma
-        | VectorOp::Select
-        | VectorOp::Shuffle
-        | VectorOp::LiteralConstruct
-        | VectorOp::Eq => shape.vec(),
-        VectorOp::Sum | VectorOp::Max | VectorOp::Min => shape.elem.to_hir_type(),
-        VectorOp::Store => HirType::Unit,
-        VectorOp::Movemask => HirType::I32,
-    };
+    let ty = super::return_ty::vector_builtin_return_type(shape, op);
     ctx.make_expr(
         span,
         ty,

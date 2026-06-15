@@ -6,9 +6,9 @@
 //! machinery as a regular function — we push a fresh scope frame
 //! for the parameters, walk the body, then pop. The current outer
 //! function's locals buffer is not touched: locals declared
-//! *inside* the lambda end up on the lambda's own local list (for
-//! MVP we leave that list empty since block::convert doesn't
-//! currently track per-scope locals separately).
+//! *inside* the lambda end up on the lambda's own local list, which
+//! stays empty because `block::convert` does not track per-scope
+//! locals separately.
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -86,7 +86,6 @@ fn lower_params(ctx: &mut LowerCtx, params: &[LambdaParam], span: Span) -> Vec<H
                 ty,
                 ownership: Default::default(),
                 span,
-                noalias: false,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
             }
@@ -105,7 +104,14 @@ fn lower_body(ctx: &mut LowerCtx, body: &LambdaBody) -> (HirBlock, HirType) {
         }
         LambdaBody::Block(b) => {
             let hb = block::convert(ctx, b);
-            let ty = HirType::Unit;
+            // A block-bodied lambda yields its trailing-result
+            // expression's type (like `block_expr` / the expression-body
+            // arm); a block with no trailing result yields `Unit`.
+            let ty = hb
+                .result
+                .as_ref()
+                .map(|r| r.ty.clone())
+                .unwrap_or(HirType::Unit);
             (hb, ty)
         }
     }
@@ -153,6 +159,33 @@ mod tests {
         };
         let lambda = &ctx.program.lambdas[id.0 as usize];
         assert!(lambda.body.result.is_none());
+    }
+
+    #[test]
+    fn block_body_lambda_return_type_matches_trailing_expr() {
+        // `() => { 1 }` — a block whose trailing expression is an i32
+        // must type the lambda's return as `i32`, not `Unit`.
+        use axle_ast::statement::{Statement, StatementKind};
+        let mut ctx = LowerCtx::new();
+        let tail = Statement::new(
+            StatementKind::Expression(Expression::new(
+                ExpressionKind::IntLiteral(1),
+                sp(),
+                NodeId::new(0),
+            )),
+            sp(),
+            NodeId::new(0),
+        );
+        let body = LambdaBody::Block(AstBlock::new(vec![tail], sp()));
+        let e = check(&mut ctx, &[], &body, false, sp());
+        let HirType::Function(sig) = e.ty else {
+            panic!("expected Function sig, got {:?}", e.ty);
+        };
+        assert_eq!(
+            *sig.return_type,
+            HirType::I32,
+            "block-bodied lambda must adopt its trailing-result type"
+        );
     }
 
     #[test]

@@ -10,6 +10,13 @@ impl Parser {
         self.expect(Token::Enum)?;
         let name = self.expect_identifier()?;
 
+        // Optional backing type: `enum E : i32 { … }` (tag width).
+        let backing = if self.match_token(&Token::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+
         self.expect(Token::LBrace)?;
         let mut variants = vec![];
 
@@ -34,17 +41,29 @@ impl Parser {
                 vec![]
             };
 
+            // Optional explicit discriminant: `Red = 5`.
+            let discriminant = if self.match_token(&Token::Assign) {
+                Some(self.parse_expression()?)
+            } else {
+                None
+            };
+
             self.match_token(&Token::Comma);
 
             variants.push(EnumVariant {
                 name: variant_name,
                 fields,
+                discriminant,
                 span: variant_start,
             });
         }
 
         self.expect(Token::RBrace)?;
 
-        Ok(DeclarationKind::Enum(EnumDecl { name, variants }))
+        Ok(DeclarationKind::Enum(EnumDecl {
+            name,
+            backing,
+            variants,
+        }))
     }
 }

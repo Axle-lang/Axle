@@ -21,6 +21,25 @@ Rendered via `ariadne` (Severity + spans + coloured labels). `Severity` values a
 
 No multi-line `format!(` inline at diagnostic sites. `grep` must return zero results.
 
+## Machine-readable surface (for tooling)
+
+The rendered `message` is the human-facing text; two fields carry the
+same facts in a form tools (the LSP) can act on without parsing prose:
+
+- **`ErrorCode::stable_id() -> &'static str`** — the stable wire spelling
+  (`"E0002"`). It is the single source of truth for encoding the code
+  across a boundary, decoupled from `Debug`/`Display` so a derive change
+  can't shift it; `from_stable_id` is the inverse. `Display` delegates to
+  it. The mapping is defined once via the `error_code_wire!` macro, whose
+  `stable_id` match is exhaustive — a new `ErrorCode` variant that isn't
+  listed fails to compile.
+- **`SemanticError.data: SemanticErrorData`** — an optional structured
+  payload (serde). Defaults to `None`; factories with an actionable fix
+  set it via `with_data` (today `UndefinedName` and `StdlibTypeNeedsUse`
+  for E0002). The LSP serialises it into `Diagnostic.data` and its
+  `code_actions` provider reads the typed fields instead of pattern-
+  matching the message.
+
 ## Style guide
 
 - **No capital at the start** (ariadne rendering)

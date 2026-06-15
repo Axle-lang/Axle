@@ -71,14 +71,10 @@ pub(crate) fn function_call(
                 }
             }
         }
-        // `Color::Green(args)` — a scoped path applied to arguments.
-        // Today the only legitimate scoped-path kind is an enum variant,
-        // and variant *constructors* (the ones that carry payload data)
-        // aren't lowered yet — `aggregates::scoped_path` only emits the
-        // tag index for nullary variants. Surface a typed E0001 with a
-        // pointed hint instead of letting `callee_not_callable` make the
-        // user think the syntax is wrong; a separate roadmap item ships
-        // the actual `EnumVariantCtor` lowering.
+        // `Enum::Variant(args)` — a scoped path applied to arguments. A
+        // module-qualified function call is resolved first; otherwise the
+        // path is an enum-variant constructor, lowered to `EnumCtor` with
+        // arity + payload-type checks. Anything else is not callable.
         ExpressionKind::ScopedPath { namespace, name } => {
             // Rust-style module imports: if the leftmost identifier
             // of the `ScopedPath` chain is a registered module alias
@@ -110,34 +106,84 @@ pub(crate) fn function_call(
                     ctx.walk_args_for_errors(args);
                     return ctx.make_error(span, HirType::Unit);
                 }
+                // Cross-crate qualified call `<dep>::…::item(args)` — the
+                // root names a declared dependency. The leaf is resolved
+                // against that crate's exported functions.
+                if let Some(&dep_id) = ctx.dep_aliases.get(root) {
+                    let item = segments.last().cloned().unwrap_or_default();
+                    use crate::hir_builder::exports::CrateItem;
+                    match ctx.exports.resolve(dep_id, &item) {
+                        CrateItem::Function(fid) => {
+                            let mut hir_args: Vec<HirExpr> =
+                                args.iter().map(|a| convert_expression(ctx, a)).collect();
+                            check_call_signature(ctx, fid, &mut hir_args, span);
+                            let ty = fn_return_type(ctx, fid);
+                            return ctx.make_expr(
+                                span,
+                                ty,
+                                HirExprKind::Call(HirCallExpr {
+                                    target: HirCallTarget::Function(fid),
+                                    args: hir_args,
+                                    callee_span: callee.span,
+                                    effect: Default::default(),
+                                }),
+                            );
+                        }
+                        CrateItem::Private => ctx.err(SemanticError::crate_item_not_public(
+                            root,
+                            &item,
+                            callee.span,
+                        )),
+                        _ => ctx.err(SemanticError::crate_item_not_found(
+                            root,
+                            &item,
+                            callee.span,
+                        )),
+                    }
+                    ctx.walk_args_for_errors(args);
+                    return ctx.make_error(span, HirType::Unit);
+                }
             }
-            let _ = convert_expression(ctx, callee);
-            ctx.walk_args_for_errors(args);
             let ns_resolved = match &namespace.kind {
                 ExpressionKind::Identifier(n) => ctx.naming.ids.lookup_type(n),
                 _ => None,
             };
             if let Some(ns_id) = ns_resolved {
-                let def_match = ctx
+                // Snapshot the enum variant (name, index, discriminant, field
+                // types) under an immutable borrow before any `ctx.err`.
+                let variant = ctx
                     .program
                     .types
                     .iter()
                     .find(|(id, _)| *id == ns_id)
-                    .map(|(_, d)| d.clone());
-                if let Some(axle_hir::HirTypeDef::Enum {
-                    name: enum_name,
-                    variants,
-                    ..
-                }) = def_match
-                {
-                    if variants.iter().any(|v| v.name == *name) {
-                        ctx.err(SemanticError::enum_variant_ctor_unsupported(
-                            &enum_name, name, span,
-                        ));
-                        return ctx.make_error(span, HirType::Unit);
-                    }
+                    .and_then(|(_, d)| match d {
+                        axle_hir::HirTypeDef::Enum {
+                            name: enum_name,
+                            variants,
+                            ..
+                        } => variants
+                            .iter()
+                            .enumerate()
+                            .find(|(_, v)| v.name == *name)
+                            .map(|(i, v)| {
+                                (
+                                    enum_name.clone(),
+                                    i as u32,
+                                    v.discriminant,
+                                    v.fields.clone(),
+                                )
+                            }),
+                        _ => None,
+                    });
+                if let Some((enum_name, idx, disc, field_tys)) = variant {
+                    return lower_enum_ctor(
+                        ctx, ns_id, &enum_name, name, idx, disc, &field_tys, args, span,
+                    );
                 }
             }
+            // Not an enum variant — diagnose the args, then the bad callee.
+            let _ = convert_expression(ctx, callee);
+            ctx.walk_args_for_errors(args);
             ctx.err(SemanticError::callee_not_callable(callee.span));
             return ctx.make_error(span, HirType::Unit);
         }
@@ -172,6 +218,61 @@ pub(crate) fn function_call(
             callee_span: callee.span,
             effect: Default::default(),
         }),
+    )
+}
+
+/// Lower `Enum::Variant(args)` to a typed `HirExprKind::EnumCtor`, checking
+/// payload arity and per-field assignability against the variant's declared
+/// field types. A mismatch is a typed error but still yields a ctor node
+/// typed `User(enum)` so downstream stays well-typed.
+#[allow(clippy::too_many_arguments)]
+fn lower_enum_ctor(
+    ctx: &mut LowerCtx,
+    enum_id: axle_hir::TypeId,
+    enum_name: &str,
+    variant: &str,
+    variant_index: u32,
+    discriminant: i64,
+    field_tys: &[HirType],
+    args: &[AstExpression],
+    span: Span,
+) -> HirExpr {
+    let payload: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    if payload.len() != field_tys.len() {
+        ctx.err(SemanticError::enum_ctor_arity(
+            enum_name,
+            variant,
+            field_tys.len(),
+            payload.len(),
+            span,
+        ));
+        return ctx.make_error(span, HirType::User(enum_id));
+    }
+    for (arg, fty) in payload.iter().zip(field_tys.iter()) {
+        if matches!(arg.ty, HirType::Error) {
+            continue;
+        }
+        if !ctx.is_assignable_in(
+            &arg.ty,
+            fty,
+            crate::assignability::AssignContext::VariableInit,
+        ) {
+            let expected = ctx.pretty_type(fty);
+            let got = ctx.pretty_type(&arg.ty);
+            ctx.err(SemanticError::enum_ctor_arg_type(
+                enum_name, variant, &expected, &got, arg.span,
+            ));
+        }
+    }
+    ctx.make_expr(
+        span,
+        HirType::User(enum_id),
+        HirExprKind::EnumCtor {
+            enum_ty: enum_id,
+            variant_index,
+            discriminant,
+            payload,
+        },
     )
 }
 

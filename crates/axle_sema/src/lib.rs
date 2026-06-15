@@ -24,8 +24,8 @@ mod tests;
 
 pub use axle_common::NodeId;
 pub use axle_hir::HirProgram;
-pub use error::{ErrorCode, SemanticError};
-pub use hir_builder::AnalyzeOptions;
+pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
+pub use hir_builder::{AnalyzeOptions, CrateInput};
 
 use axle_ast::Program;
 
@@ -46,4 +46,15 @@ pub fn analyze_with_opts(
     opts: AnalyzeOptions<'_>,
 ) -> SemanticResult<HirProgram> {
     hir_builder::build_hir_with_opts(program, opts)
+}
+
+/// Workspace entry point — analyse N dependency-ordered crates into one
+/// [`HirProgram`] with crate-aware name resolution, `pub` visibility,
+/// and crate-mangled symbols. See
+/// [`hir_builder::build_workspace_with_opts`].
+pub fn analyze_workspace(
+    crates: &[CrateInput],
+    opts: AnalyzeOptions<'_>,
+) -> SemanticResult<HirProgram> {
+    hir_builder::build_workspace_with_opts(crates, opts)
 }

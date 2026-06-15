@@ -202,7 +202,9 @@ fn bench_native(
     let (compiler, builder): (&str, CompileBuilder) = match lang {
         Lang::Cpp => (BIN_CLANG, build_cpp_command),
         Lang::Rust => (BIN_RUSTC, build_rust_command),
-        Lang::Axle => unreachable!("bench_native only handles native compilers"),
+        // The Axle pipeline routes through `bench_axle`; reaching here is a
+        // dispatch bug, surfaced as a typed error rather than a crash.
+        Lang::Axle => return Err(BenchError::Internal(msg::native_received_axle())),
     };
 
     if probe_compiler(compiler).is_none() {

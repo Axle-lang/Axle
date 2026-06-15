@@ -110,16 +110,22 @@ impl HirProgram {
         assert!(r.termination, "analysis::termination did not run");
         assert!(r.arena_usage, "analysis::arena_usage did not run");
         assert!(
+            r.returns_owned_string,
+            "analysis::returns_owned_string did not run"
+        );
+        assert!(
             r.ffi_string_ownership,
             "analysis::ffi_string_ownership did not run"
         );
         assert!(r.ctor_init, "analysis::ctor_init did not run");
+        assert!(r.zero_init, "analysis::zero_init did not run");
         assert!(r.loop_shape, "analysis::loop_shape did not run");
         assert!(r.alloc_routing, "analysis::alloc_routing did not run");
         assert!(r.loop_arena_scope, "analysis::loop_arena_scope did not run");
         assert!(r.loop_unroll, "analysis::loop_unroll did not run");
         assert!(r.index_signedness, "analysis::index_signedness did not run");
         assert!(r.main_signature, "analysis::main_signature did not run");
+        assert!(r.tail_expr, "analysis::tail_expr did not run");
         assert!(r.param_abi_attrs, "analysis::param_abi_attrs did not run");
         assert!(r.load_abi_attrs, "analysis::load_abi_attrs did not run");
         assert!(r.inline_decision, "analysis::inline_decision did not run");

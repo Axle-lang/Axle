@@ -10,46 +10,50 @@ const DOC_COMMENT_PREFIX_LEN: usize = 3; // Length of ///
 
 /// Parse decimal integer: `42`, `1_000_000`
 ///
-/// Falls back to `0` if parsing fails (overflow, invalid digits).
-pub fn parse_int_dec(lex: &mut Lexer<Token>) -> i64 {
+/// Returns `Err(())` when the digits don't fit in `i64`; logos turns that
+/// into a lex error rather than silently substituting `0` (a miscompile).
+pub fn parse_int_dec(lex: &mut Lexer<Token>) -> Result<i64, ()> {
     clean_numeric_string(lex.slice())
         .parse::<i64>()
-        .unwrap_or(0)
+        .map_err(|_| ())
 }
 
 /// Parse hexadecimal integer: `0xFF`, `0xFF_FF`
 ///
-/// Falls back to `0` if parsing fails.
-pub fn parse_int_hex(lex: &mut Lexer<Token>) -> i64 {
+/// Returns `Err(())` on overflow (surfaced as a lex error).
+pub fn parse_int_hex(lex: &mut Lexer<Token>) -> Result<i64, ()> {
     let cleaned = clean_numeric_string(lex.slice());
-    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 16).unwrap_or(0)
+    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 16).map_err(|_| ())
 }
 
 /// Parse binary integer: `0b1010`, `0b1010_1010`
 ///
-/// Falls back to `0` if parsing fails.
-pub fn parse_int_bin(lex: &mut Lexer<Token>) -> i64 {
+/// Returns `Err(())` on overflow (surfaced as a lex error).
+pub fn parse_int_bin(lex: &mut Lexer<Token>) -> Result<i64, ()> {
     let cleaned = clean_numeric_string(lex.slice());
-    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 2).unwrap_or(0)
+    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 2).map_err(|_| ())
 }
 
 /// Parse octal integer: `0o77`, `0o123_456`
 ///
-/// Falls back to `0` if parsing fails.
-pub fn parse_int_oct(lex: &mut Lexer<Token>) -> i64 {
+/// Returns `Err(())` on overflow (surfaced as a lex error).
+pub fn parse_int_oct(lex: &mut Lexer<Token>) -> Result<i64, ()> {
     let cleaned = clean_numeric_string(lex.slice());
-    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 8).unwrap_or(0)
+    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 8).map_err(|_| ())
 }
 
 // === String/Char Literal Parsing ===
 
 /// Parse floating-point number: `3.14`, `1.0e10`, `2.5E-3`
 ///
-/// Falls back to `0.0` if parsing fails (overflow, invalid format).
-pub fn parse_float(lex: &mut Lexer<Token>) -> f64 {
-    clean_numeric_string(lex.slice())
-        .parse::<f64>()
-        .unwrap_or(0.0)
+/// Returns `Err(())` when the literal overflows `f64` (parses to `±inf`);
+/// the grammar can't produce a literal `inf`/`NaN`, so a non-finite result
+/// is always an out-of-range literal rather than a silent `0.0`.
+pub fn parse_float(lex: &mut Lexer<Token>) -> Result<f64, ()> {
+    match clean_numeric_string(lex.slice()).parse::<f64>() {
+        Ok(v) if v.is_finite() => Ok(v),
+        _ => Err(()),
+    }
 }
 
 /// Parse string literal: `"hello"`, `"hello\nworld"`, `"escaped \"quote\""`
@@ -69,7 +73,11 @@ pub fn parse_char(lex: &mut Lexer<Token>) -> char {
 /// Parse doc comment: `/// This is a doc comment`
 pub fn parse_doc_comment(lex: &mut Lexer<Token>) -> String {
     let slice = lex.slice();
-    slice[DOC_COMMENT_PREFIX_LEN..].trim().to_string()
+    slice
+        .get(DOC_COMMENT_PREFIX_LEN..)
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 // === Internal Helper Functions ===

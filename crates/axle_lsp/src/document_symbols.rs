@@ -22,6 +22,12 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
         return Vec::new();
     };
 
+    // `documentSymbol` is a per-file request, but the HIR is the merged
+    // multi-file unit. Filter to this document's source id so a sibling
+    // file's (and the stdlib's) symbols don't leak into the outline at
+    // bogus positions — mirrors `lints` / `semantic_tokens`.
+    let source = report.source_id;
+
     let mut out = Vec::new();
     // Classes own their methods; collect method function-ids first
     // so we can skip them when listing top-level functions.
@@ -36,6 +42,9 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
 
     // Types first — classes, structs, enums, interfaces.
     for (tid, def) in &analysis.hir.types {
+        if analysis.hir.type_def_span(*tid).map(|s| s.source()) != Some(source) {
+            continue;
+        }
         if let Some(sym) = type_symbol(*tid, def, &analysis.hir, &report.source_map) {
             out.push(sym);
         }
@@ -45,7 +54,7 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
         if method_fn_ids.contains(&f.id) {
             continue;
         }
-        if f.span.source().is_anonymous() {
+        if f.span.source() != source {
             continue;
         }
         if let Some(sym) =

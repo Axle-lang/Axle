@@ -41,6 +41,31 @@ impl Walker<'_> {
         self.array_drops.remove(&local);
         self.stack_dtor_classes.remove(&local);
         self.owned_array_locals.remove(&local);
+        self.owned_enum_locals.remove(&local);
+    }
+
+    /// Enum analog of [`Self::drop_realiased_array_cleanup`]: a
+    /// reassignment `a = b` between two owning-enum locals would otherwise
+    /// free the same inline string twice at scope exit (both decs load the
+    /// now-shared value). Drop `a`'s cleanup so the canonical owner `b`
+    /// frees it once; `a`'s previous payload leaks (memory-safe, inherent
+    /// to overwriting a value owner without a drop).
+    fn drop_realiased_enum_cleanup(&mut self, e: &HirExpr) {
+        let HirExprKind::Assign(assign) = &e.kind else {
+            return;
+        };
+        let Some(target) = assign.target.as_local() else {
+            return;
+        };
+        if !self.owned_enum_locals.contains(&target) {
+            return;
+        }
+        let Some(src) = peel_to_local(&assign.value) else {
+            return;
+        };
+        if src != target && self.owned_enum_locals.contains(&src) {
+            self.deregister_cleanup(target);
+        }
     }
 
     /// Defuse the array double-free that a reassignment `a = c` opens.
@@ -179,6 +204,29 @@ impl Walker<'_> {
                     }
                     out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                     return;
+                }
+                // A local of an enum that owns a `string` payload needs a
+                // tag-keyed scope-exit `DropEnumPayload`. The inline value is
+                // a single owner: `let b = a` copies the same storage, so
+                // register only the first owner and reuse every anti-double-
+                // free skip (alias, moved-out, explicit free).
+                if let HirType::User(enum_id) = &decl.ty {
+                    if self.owning_enums.contains(enum_id) {
+                        let aliases = decl
+                            .init
+                            .as_ref()
+                            .and_then(peel_to_local)
+                            .is_some_and(|src| self.owned_enum_locals.contains(&src));
+                        let skip = aliases
+                            || self.moved_out.contains(&decl.local)
+                            || self.explicit_freed.contains(&decl.local);
+                        if !skip {
+                            self.owned_enum_locals.insert(decl.local);
+                            self.register_cleanup(decl.local);
+                        }
+                        out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+                        return;
+                    }
                 }
                 // A `Weak<T>` local (`HeapWeak`) needs a scope-exit weak
                 // release; a `Nullable<Shared<T>>` (the value `Weak.upgrade`
@@ -323,6 +371,7 @@ impl Walker<'_> {
                     HirStmtKind::Expression(e) => {
                         self.stamp_throwing_calls(e, span);
                         self.drop_realiased_array_cleanup(e);
+                        self.drop_realiased_enum_cleanup(e);
                     }
                     // An `if (g()) { … }` condition runs with the
                     // current owned locals live; the branches are

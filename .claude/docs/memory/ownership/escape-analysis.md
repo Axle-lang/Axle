@@ -21,6 +21,18 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
 - Bound to a `try-resources` declaration
 - Materialised as either branch of `Ternary` / `If`
 - Passed to `spawn` (auto-promoted shared)
+- **Laundered through a reassigned local then escaped.** The shared
+  `OriginMap` records a binding's heap origin only at its
+  `VariableDecl` (`let q = p`), never at a later `Assign`. So a value
+  reassigned into a local (`let p = new T(); q = p; return q;` or
+  `q = new T(); return q;`) would otherwise slip past the walk and be
+  stack/arena-promoted while its pointer escapes — a use-after-return /
+  use-after-reset. The collector records each local-target reassignment
+  (target slot + the alloc / alias it may now hold) and reconciles it
+  against the set of escaping local slots after the walk (`seal` in
+  `collector.rs`, `seal_reassigns` in `arena/escape.rs`), to a fixpoint
+  that also follows alias chains (`q = p; r = q; return r`). Conservative:
+  a slot that does not escape leaves its reassigned value free to promote.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
 

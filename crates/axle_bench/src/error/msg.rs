@@ -38,6 +38,10 @@ pub(crate) fn compare_axle_rejected() -> String {
     "axle (the baseline is always measured — pass only cpp/rust)".to_string()
 }
 
+pub(crate) fn native_received_axle() -> String {
+    "bench_native received Lang::Axle (Axle routes through bench_axle)".to_string()
+}
+
 pub(crate) fn axle_input_not_utf8() -> String {
     "axle input not utf-8".to_string()
 }

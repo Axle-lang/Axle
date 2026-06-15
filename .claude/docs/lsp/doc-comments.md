@@ -1,31 +1,37 @@
-# Doc comments — `/** … */` recovery pipeline
+# Doc comments — source-recovery pipeline
 
-The lexer **drops** `/** … */` doc blocks: they are treated as ordinary
-block comments and never reach the token stream (only `///` runs survive,
-as `axle_lexer::Token::DocComment`). So any consumer that wants to
-surface documentation — the LSP on hover / completion, the API-reference
-generator — must **re-read the raw source** and recover the blocks. One
-shared primitive does the recovery; two consumers bind the blocks to
-declarations on each side of the compile boundary (user code vs shipped
-stdlib).
+Both documentation syntaxes are **recovered from source**, not carried on
+the HIR. `/** … */` blocks are dropped by the lexer (treated as ordinary
+block comments); `///` runs survive only as
+`axle_lexer::Token::DocComment` tokens the parser doesn't attach to
+declarations. So any consumer that wants to surface documentation — the
+LSP on hover / completion, the API-reference generator — must **re-read
+the raw source** and recover both forms. Two shared primitives do the
+recovery; two consumers bind the recovered blocks to declarations on each
+side of the compile boundary (user code vs shipped stdlib).
 
-## The shared primitive — `axle_lexer::doc_scan`
+## The shared primitives — `axle_lexer::doc_scan`
 
-`scan_doc_blocks(source) -> Vec<DocBlock>` is a light scanner that tracks
-string / char / line-comment state (so a `/*` inside a `"…"` or after
-`//` is not mistaken for a block) and returns every `/** … */` block in
-source order:
+Two light scanners track string / char / line-comment state (so a `/*`
+inside a `"…"`, or a `///` inside a string, is not mistaken for doc) and
+return blocks in source order:
+
+- `scan_doc_blocks(source) -> Vec<DocBlock>` — every `/** … */` block.
+- `scan_line_doc_blocks(source) -> Vec<DocBlock>` — every maximal run of
+  consecutive `///` lines, collapsed into one block (`///` and one
+  following space stripped per line).
 
 ```rust
 pub struct DocBlock {
     pub start: usize,   // byte offset of the opening `/`
-    pub end: usize,     // byte offset just past the closing `*/`
-    pub lines: Vec<String>,  // framing-stripped lines (leading ` * ` removed)
+    pub end: usize,     // byte offset just past the block's last text
+    pub lines: Vec<String>,  // framing-stripped lines
 }
 ```
 
-Plain `/* */`, the empty `/**/`, and prose-less blocks are dropped. The
-`lines` are ready to feed a `@param` / `@return` / `@throws` tag parser.
+Plain `/* */`, the empty `/**/`, normal `//` comments, and prose-less
+blocks are dropped. The `lines` are ready to feed a
+`@param` / `@return` / `@throws` tag parser.
 **Binding rule** (shared by both consumers): a block attaches to the
 declaration that immediately follows it when the gap between them holds
 only whitespace, annotations (`@link_name(…)`), and modifier keywords —
@@ -38,7 +44,8 @@ else.
 per request, binds a block to the hovered / completed declaration by byte
 adjacency:
 
-- `DocComments::scan(source)` → all blocks.
+- `DocComments::scan(source)` → all blocks of both kinds (`/** … */`
+  and `///` runs), merged and sorted by start offset.
 - `markdown_for(source, decl_start)` → Markdown for the declaration
   starting at byte `decl_start` (a `HirFunction` / field / type span),
   or `None`. `lines_for` picks the closest preceding block whose gap

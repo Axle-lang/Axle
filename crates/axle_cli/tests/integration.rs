@@ -500,6 +500,80 @@ fn main() : void {
     );
 }
 
+// =================== workspace (multi-crate) test ===================
+
+/// A `bin` crate that `use`s a `pub fn` from a path-dependency `lib`
+/// crate must build, link, and run to the dependency's result — proving
+/// the whole multi-crate chain (workspace graph → per-crate sema →
+/// crate-symbol mangling → link).
+#[test]
+fn workspace_bin_calls_lib_pub_fn_and_runs() {
+    use std::process::Command;
+
+    let base = workspace_root()
+        .join("target")
+        .join(format!("it_ws_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let lib_src = base.join("mathx").join("src");
+    fs::create_dir_all(&lib_src).unwrap();
+    fs::write(
+        base.join("mathx").join("axle.toml"),
+        "[package]\nname = \"mathx\"\nkind = \"lib\"\n",
+    )
+    .unwrap();
+    fs::write(
+        lib_src.join("lib.axle"),
+        "pub fn triple(x : i32) : i32 { return x * 3; }\n",
+    )
+    .unwrap();
+    let app = base.join("app");
+    let app_src = app.join("src");
+    fs::create_dir_all(&app_src).unwrap();
+    fs::write(
+        app.join("axle.toml"),
+        "[package]\nname = \"app\"\n\n[dependencies]\nmathx = { path = \"../mathx\" }\n",
+    )
+    .unwrap();
+    fs::write(
+        app_src.join("main.axle"),
+        "use mathx::triple;\nfn main() : i32 { return triple(7); }\n",
+    )
+    .unwrap();
+
+    let ws = axle_cli::project::load_workspace(&app).expect("load workspace");
+    assert_eq!(ws.crates.len(), 2, "lib + bin");
+    let sources = axle_cli::project::resolve_workspace(&ws).expect("resolve workspace");
+    // The output binary must not collide with the `app` crate directory,
+    // or the linker cannot open it for writing.
+    let exe = base.join(if cfg!(windows) {
+        "app_bin.exe"
+    } else {
+        "app_bin"
+    });
+
+    {
+        // Serialise the link step with the other build+run tests.
+        let _guard = BUILD_LOCK.lock().unwrap();
+        axle_cli::pipeline::compile_workspace_emit(
+            &sources,
+            ws.root,
+            &exe.to_string_lossy(),
+            EmitKind::Binary,
+            &PipelineOptions::default(),
+        )
+        .expect("workspace build should succeed");
+    }
+
+    let out = Command::new(&exe).output().expect("run workspace binary");
+    assert_eq!(
+        out.status.code(),
+        Some(21),
+        "triple(7) should exit 21; stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&base);
+}
+
 // =================== `--emit` flag tests ===================
 
 const TRIVIAL_SOURCE: &str = r#"

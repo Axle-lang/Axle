@@ -1,10 +1,15 @@
 //! `Tx<L>.eq(a, b)` — lane-wise equality dispatcher.
 //!
-//! Two vector operands, both of `Vec<elem, lanes>`. Returns the same
-//! shape with `-1` (all-bits-set) in matching lanes, `0` elsewhere.
-//! Codegen lowers via `icmp eq` (integer lanes) or `fcmp oeq` (float
-//! lanes) followed by `sext` to the lane integer width — see
-//! `axle_codegen::hir_codegen::vector_builtins::cmp`.
+//! Two vector operands, both of `Vec<elem, lanes>`. Returns the
+//! integer-mask shape (`shape.integer_mask()`) with `-1` (all-bits-set)
+//! in matching lanes, `0` elsewhere — for float lanes that is the
+//! bit-equivalent integer vector (`f32xN` → `i32xN`), since codegen
+//! `sext`s into an integer vector (a float-vector `sext` is illegal).
+//! The stamped result type comes from
+//! `super::return_ty::vector_builtin_return_type` via `make_vec_call`,
+//! the single source shared with codegen. Codegen lowers via `icmp eq`
+//! (integer lanes) or `fcmp oeq` (float lanes) followed by `sext` —
+//! see `axle_codegen::hir_codegen::vector_builtins::cmp`.
 
 use super::{make_vec_call, LowerCtx, SemanticError};
 use axle_ast::Expression as AstExpression;
@@ -27,7 +32,7 @@ pub(super) fn build_eq(
             span,
         ));
         ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, shape.vec());
+        return ctx.make_error(span, shape.integer_mask().vec());
     }
     let hir_args: Vec<HirExpr> = args
         .iter()

@@ -1,0 +1,9 @@
+// EXPECT_ERROR: LEX
+// A decimal literal that exceeds i64 is rejected by the lexer with a
+// span'd "out of range" diagnostic. Previously it silently lexed to 0,
+// so sema range-checked the wrong value and the build miscompiled with
+// no feedback. The literal below is one digit past i64::MAX's width.
+fn main() : i64 {
+    let x : i64 = 99999999999999999999999;
+    return x;
+}

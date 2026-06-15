@@ -24,20 +24,16 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // The callee is opaque to the cache — it might write through any
     // alias we previously gave out via `addr_of`, or read a global
-    // whose value depends on a write we cached. Conservatively drop
-    // everything, UNLESS the call is provably alias-free:
-    //
-    //   1. all args are by-value scalars (no pointer / borrow could
-    //      reach a caller local through an alias), AND
-    //   2. callee is in sema's non-`may_throw` set (i.e. the body
-    //      can be reasoned about — no throw means no path to
-    //      runtime helpers that allocate / free / mutate globals
-    //      we'd care about).
-    //
-    // `lcg(state) : i32 → i32`, `hashStep(h, v)`, etc. are typical
-    // hits; keeping the cache across them in tight loops avoids
-    // re-loading every spilled local immediately after each call.
-    if !call_is_pure(cg, target, args) {
+    // whose value depends on a write we cached. Sema's
+    // `hir_analyses::call_effects` decides whether this specific call
+    // is provably alias-free (all args by-value scalars + non-throwing
+    // callee, or a pure builtin) and stamps `preserves_caller_locals`
+    // on the node; codegen reads the field (CONV-001) and drops the
+    // caches only when the call may clobber them. Keeping the cache
+    // across `lcg(state) : i32 → i32` / `hashStep(h, v)` style helpers
+    // in tight loops avoids re-loading every spilled local after each
+    // call.
+    if !effect.preserves_caller_locals {
         cg.clear_local_load_cache();
     }
     match target {
@@ -89,62 +85,6 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
             std::mem::discriminant(target),
         ))),
-    }
-}
-
-/// `true` when the call cannot mutate any caller-visible state we
-/// cache (locals tracked via `local_load_cache`, heap pointers via
-/// `heap_ptr_cache`). Keeping the caches across such calls is a
-/// pure compile-time win at -O0 — eliminates the immediate-reload
-/// pattern after `lcg(state)` style helper calls in tight loops.
-///
-/// Conservative rule:
-///
-///   - Only `HirCallTarget::Function(id)` participates. Methods,
-///     constructors and builtins use the alias-free path elsewhere
-///     or are too divergent to classify cheaply (we keep the
-///     pre-existing always-clear behaviour for them).
-///   - The callee must be absent from `may_throw` (sema's static
-///     non-throwing set — see `axle_sema::hir_builder::may_throw`).
-///   - Every argument's HIR type must be a by-value scalar. A
-///     pointer / heap-owned / shared / borrow / array / class
-///     argument could carry an alias to a caller local and the
-///     callee could write through it.
-fn call_is_pure<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    target: &HirCallTarget,
-    args: &[HirExpr],
-) -> bool {
-    match target {
-        HirCallTarget::Function(id) => {
-            if cg.callee_may_throw(*id) {
-                return false;
-            }
-            args.iter().all(|a| a.ty.is_by_value_scalar())
-        }
-        // Builtins synthesised by sema lower to LLVM intrinsics or to
-        // stdlib FFI helpers that only touch stdio / process state /
-        // `stderr` — none of them mutate caller-visible memory the
-        // caches track (heap-pointer payloads, locals, GEPs).
-        // `print` / `println` read the format string + scalar args
-        // and write to stdout; `exit` terminates the process; `sleep`
-        // / `now` go through the clock; `abs` is the LLVM intrinsic.
-        // Treating all of them as cache-pure unlocks the hot path
-        // through `for (...) { ... println(...) }` (the cache used
-        // to be wiped by every printf in `intensive`).
-        HirCallTarget::Builtin(_) => true,
-        // VectorBuiltin lowers to LLVM vector intrinsics
-        // (`llvm.fma.vNfM`, `llvm.vector.reduce.*`), pure
-        // `shufflevector` / `select`, or `insertelement` chains —
-        // none of them touch caller-visible memory EXCEPT `Store`,
-        // which writes through the `(buf, idx)` pointer arg and
-        // therefore must clear the load cache.
-        HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
-        // Methods + constructors + lambda + import: keep the existing
-        // pessimistic clear. Method receivers are pointer-typed so
-        // an alias is possible; ctors run user code; lambda /
-        // import rejected upstream.
-        _ => false,
     }
 }
 

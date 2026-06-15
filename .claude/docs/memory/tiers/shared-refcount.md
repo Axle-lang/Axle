@@ -87,7 +87,7 @@ Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, c
 
 ### Refcounted arrays
 
-`Shared<T>[]` is supported. `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec }`, which codegen lowers to a per-element decrement-and-drop walk before `libc::free(arr)` — see [`dynamic-arrays.md`](dynamic-arrays.md) §"Element cleanup walk". Per-store `RefcountInc(new) / RefcountDec(old)` fires through `assignment/assign.rs::lower_assign` for any `arr[i] = x` where the element carries an ownership header.
+`Shared<T>[]` is supported. `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }`, which codegen lowers to a per-element walk before `libc::free(arr)`: each non-null slot is decremented, and on the last-strong drop (`axle_refcount_decrement` returns `1`) the walk runs `T`'s destructor — when `T` has one registered — *before* `axle_shared_free(slot)`. `axle_shared_free` releases only the block, never a user dtor, so the dtor call is the compiler's responsibility here, exactly as in the single-object `RefcountDec` path above. See [`dynamic-arrays.md`](dynamic-arrays.md) §"Element cleanup walk". Per-store `RefcountInc(new) / RefcountDec(old)` fires through `assignment/assign.rs::lower_assign` for any `arr[i] = x` where the element carries an ownership header.
 
 ## Payload shapes
 

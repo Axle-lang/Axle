@@ -109,7 +109,11 @@ fn load_corpus() -> Vec<Vec<u8>> {
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("intensive_fuzz: corpus dir {} unreadable: {} — run `bash seed_corpus.sh` first", dir.display(), e);
+            eprintln!(
+                "intensive_fuzz: corpus dir {} unreadable: {} — run `bash seed_corpus.sh` first",
+                dir.display(),
+                e
+            );
             std::process::exit(2);
         }
     };
@@ -119,7 +123,10 @@ fn load_corpus() -> Vec<Vec<u8>> {
         }
     }
     if out.is_empty() {
-        eprintln!("intensive_fuzz: corpus dir {} is empty — run `bash seed_corpus.sh` first", dir.display());
+        eprintln!(
+            "intensive_fuzz: corpus dir {} is empty — run `bash seed_corpus.sh` first",
+            dir.display()
+        );
         std::process::exit(2);
     }
     out
@@ -142,7 +149,10 @@ fn run_one(input: &[u8]) -> Result<(), String> {
         LLVM_TARGETS_READY.call_once(axle_codegen::ensure_llvm_targets_initialized);
         LLVM_CTX.with(|context| {
             let module = axle_codegen::hir_codegen::compile_hir_to_module_with_meta(
-                &hir, context, "intensive_fuzz", meta,
+                &hir,
+                context,
+                "intensive_fuzz",
+                meta,
             )
             .ok()?;
             module.verify().err().map(|e| {
@@ -247,7 +257,11 @@ fn main() {
                 eprintln!("input ({} bytes utf8):\n{}", input.len(), snippet);
             }
             Err(_) => {
-                eprintln!("input ({} bytes, non-utf8): {:02x?}", input.len(), &input[..input.len().min(64)]);
+                eprintln!(
+                    "input ({} bytes, non-utf8): {:02x?}",
+                    input.len(),
+                    &input[..input.len().min(64)]
+                );
             }
         }
     }

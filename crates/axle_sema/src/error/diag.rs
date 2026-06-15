@@ -9,7 +9,36 @@
 
 use super::code::ErrorCode;
 use axle_ast::Span;
+use serde::{Deserialize, Serialize};
 use std::fmt;
+
+/// Which name-resolution phrasing an [`SemanticErrorData::UndefinedName`]
+/// carries, so a consumer (the LSP quick-fix) can target the right
+/// candidate set — locals/params for a variable, top-level `fn`s for a
+/// function — without re-parsing the rendered message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NameKind {
+    Variable,
+    Function,
+}
+
+/// Machine-readable payload attached to a [`SemanticError`].
+///
+/// The rendered `message` stays the human-facing text; `data` carries
+/// the same facts in a structured form so downstream tools (the LSP
+/// `code_actions` provider) build quick fixes off typed fields instead
+/// of pattern-matching the message string. Most errors carry
+/// [`SemanticErrorData::None`]; only the variants with an actionable
+/// fix populate it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SemanticErrorData {
+    #[default]
+    None,
+    /// An undefined identifier (E0002).
+    UndefinedName { name: String, kind: NameKind },
+    /// A stdlib type referenced without an explicit `use` (E0002).
+    StdlibTypeNeedsUse { name: String, module_path: String },
+}
 
 /// Semantic error with optional hint and additional labeled spans.
 #[derive(Debug, Clone)]
@@ -26,6 +55,11 @@ pub struct SemanticError {
     /// Empty for single-span diagnostics, which still render with the source
     /// snippet + underline of `span` alone.
     pub labels: Vec<(Span, String)>,
+    /// Machine-readable payload for consumers that build a fix off the
+    /// error (the LSP). Defaults to [`SemanticErrorData::None`]; the
+    /// factories that have an actionable structured form set it via
+    /// [`SemanticError::with_data`].
+    pub data: SemanticErrorData,
 }
 
 impl SemanticError {
@@ -37,6 +71,7 @@ impl SemanticError {
             span,
             hint: None,
             labels: Vec::new(),
+            data: SemanticErrorData::None,
         }
     }
 
@@ -54,6 +89,7 @@ impl SemanticError {
             span,
             hint: Some(hint.into()),
             labels: Vec::new(),
+            data: SemanticErrorData::None,
         }
     }
 
@@ -61,6 +97,14 @@ impl SemanticError {
     /// Renders alongside the primary `span` underline.
     pub fn with_label(mut self, span: Span, label: impl Into<String>) -> Self {
         self.labels.push((span, label.into()));
+        self
+    }
+
+    /// Attach a machine-readable [`SemanticErrorData`] payload, consumed
+    /// by tooling that builds a fix off the typed fields rather than the
+    /// rendered message.
+    pub fn with_data(mut self, data: SemanticErrorData) -> Self {
+        self.data = data;
         self
     }
 }

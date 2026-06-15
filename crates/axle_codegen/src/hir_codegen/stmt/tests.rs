@@ -125,6 +125,70 @@ fn for_of_non_range_is_rejected_with_unsupported() {
     );
 }
 
+/// `current_local` resolves a binding through the per-function
+/// positional index (`build_local_index`), which must stay correct
+/// when `LocalId`s are **sparse** — a gap in the id space (here 0 and
+/// 5) must not alias a neighbouring local. Two `Direct` locals with
+/// non-contiguous ids are declared, used, and summed; a wrong index
+/// would read the wrong `HirLocal`'s `slot_class` and produce
+/// malformed IR (or fail `verify`).
+#[test]
+fn sparse_local_ids_resolve_to_correct_binding() {
+    use axle_hir::{HirLocal, HirVariableDecl, LocalId};
+
+    let decl = |id: u32, init: i64| {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("v{id}"),
+                ty: HirType::I32,
+                init: Some(int_lit(init)),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        )
+    };
+    let local = |id: u32| HirLocal {
+        id: LocalId::new(id),
+        name: format!("v{id}"),
+        ty: HirType::I32,
+        // `Direct` so `current_local` must resolve the exact binding
+        // for the no-alloca fast path; a mis-indexed lookup would
+        // mis-classify the slot.
+        slot_class: axle_hir::SlotClass::Direct,
+        ..Default::default()
+    };
+    let sum = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op: axle_hir::ArithOp::Add,
+            lhs: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Local(LocalId::new(0)),
+            )),
+            rhs: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Local(LocalId::new(5)),
+            )),
+            unified_ty: HirType::I32,
+        }),
+    );
+    let stmts = vec![
+        decl(0, 1),
+        decl(5, 2),
+        HirStmt::new(HirStmtKind::Return(Some(sum)), Span::dummy()),
+    ];
+    let mut f = mk("f", HirType::I32, stmts);
+    f.locals = vec![local(0), local(5)];
+    run(f);
+}
+
 #[test]
 fn do_while_with_continue_compiles() {
     let stmts = vec![

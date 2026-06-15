@@ -94,14 +94,79 @@ impl SemanticError {
     );
 
     def_error!(
-        enum_variant_ctor_unsupported(enum_name: &str, variant: &str) = E0001,
-        "`{enum_name}::{variant}(…)` — enum-variant constructors with \
-         payload data are not yet lowered. Today only nullary variants \
-         (`{enum_name}::{variant}` without parentheses) reach codegen as \
-         tag indices.",
-        hint = "Drop the payload arguments to use the variant as a bare \
-                tag, or wait for the enum-with-data feature to ship the \
-                boxed-payload representation."
+        enum_backing_not_integer(enum_name: &str, ty: &str) = E0001,
+        "`enum {enum_name} : {ty}` — the backing type must be a signed \
+         integer (`i8`, `i16`, `i32`, `i64`)",
+        hint = "Drop the annotation to default to `i32`, or name a signed \
+                integer type wide enough for the discriminants."
+    );
+
+    def_error!(
+        enum_discriminant_not_const(enum_name: &str, variant: &str) = E0001,
+        "`{enum_name}::{variant} = …` — an enum discriminant must be a \
+         constant integer expression",
+        hint = "Use an integer literal or a constant fold of literals \
+                (`5`, `1 << 4`); a value that depends on a binding or a \
+                call can't be a compile-time tag."
+    );
+
+    def_error!(
+        enum_discriminant_out_of_range(enum_name: &str, variant: &str, value: i64, backing: &str) = E0001,
+        "`{enum_name}::{variant} = {value}` does not fit the backing type \
+         `{backing}`",
+        hint = "Widen the backing type (`enum {enum_name} : i64`) or pick a \
+                discriminant inside its range."
+    );
+
+    def_error!(
+        duplicate_enum_discriminant(enum_name: &str, variant: &str, previous: &str, value: i64) = E0001,
+        "`{enum_name}::{variant}` reuses discriminant `{value}`, already \
+         assigned to `{enum_name}::{previous}`",
+        hint = "Two variants with the same tag are indistinguishable at \
+                runtime — give one an explicit, distinct discriminant."
+    );
+
+    def_error!(
+        variant_pattern_on_non_enum(ty: &str) = E0001,
+        "a variant pattern (`Name::Variant`) matches an enum, but the \
+         scrutinee has type `{ty}`",
+        hint = "Match a variant only against an enum value; use a literal \
+                or struct pattern for other types."
+    );
+
+    def_error!(
+        unknown_enum_variant(enum_name: &str, variant: &str) = E0001,
+        "enum `{enum_name}` has no variant `{variant}`",
+        hint = "Check the spelling against the enum declaration; variant \
+                names are case-sensitive."
+    );
+
+    def_error!(
+        enum_payload_unsupported(enum_name: &str, variant: &str, ty: &str) = E0001,
+        "`{enum_name}::{variant}` carries a `{ty}` payload; only scalar and \
+         `string` payloads are supported",
+        hint = "Use a scalar (`i*` / `f*` / `bool` / `char`) or `string` \
+                payload; objects, shared/weak refs and arrays are not."
+    );
+
+    def_error!(
+        enum_ctor_arity(enum_name: &str, variant: &str, expected: usize, got: usize) = E0001,
+        "`{enum_name}::{variant}` takes {expected} payload value(s), but {got} \
+         were given",
+        hint = "Pass exactly one argument per declared field of the variant."
+    );
+
+    def_error!(
+        enum_ctor_arg_type(enum_name: &str, variant: &str, expected: &str, got: &str) = E0001,
+        "`{enum_name}::{variant}` payload expects `{expected}`, but got `{got}`",
+        hint = "Convert the argument to the variant's declared field type."
+    );
+
+    def_error!(
+        variant_pattern_arity(enum_name: &str, variant: &str, expected: usize, got: usize) = E0001,
+        "pattern `{enum_name}::{variant}` binds {got} value(s), but the variant \
+         has {expected} field(s)",
+        hint = "Bind exactly one name per field, or none to ignore the payload."
     );
 
     def_error!(
@@ -127,6 +192,14 @@ impl SemanticError {
                 `true` and `false`. Sema can only prove exhaustiveness \
                 for `bool`; other types always require an irrefutable \
                 arm."
+    );
+
+    def_error!(
+        match_not_exhaustive_enum(scrutinee_ty: &str, missing: &str) = E0001,
+        "match on `{scrutinee_ty}` is not exhaustive — unmatched \
+         variant(s): {missing}",
+        hint = "Add an arm for each listed variant, or a wildcard `_ => …` \
+                to catch the rest."
     );
 
     def_error!(

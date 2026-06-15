@@ -31,6 +31,7 @@
 //! capture the user-facing → mangled mapping the codegen extern
 //! emission applies.
 
+pub mod crate_symbol;
 pub mod fn_name;
 pub mod libraries;
 pub mod loop_hints;

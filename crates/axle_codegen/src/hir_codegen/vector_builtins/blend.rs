@@ -67,10 +67,17 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     }
     let v_in = cg.lower_expr(&args[0])?.into_vector_value();
     let mask = cg.lower_expr(&args[1])?.into_vector_value();
-    let undef = vec_llvm_ty(cg, shape)?.get_undef();
+    let want = vec_llvm_ty(cg, shape)?;
+    let undef = want.get_undef();
     let out = cg
         .mcg
         .builder
         .build_shuffle_vector(v_in, undef, mask, labels::LL_VEC_SHUFFLE)?;
+    // Symmetric with `lower_select`: LLVM derives the shuffle result
+    // width from the index mask, so a mask whose lane count drifts from
+    // `shape` would silently yield the wrong vector width.
+    if out.get_type() != want {
+        return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
+    }
     Ok(out.into())
 }

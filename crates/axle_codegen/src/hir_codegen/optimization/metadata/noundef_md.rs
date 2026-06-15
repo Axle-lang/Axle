@@ -1,6 +1,11 @@
-//! `!noundef` metadata on loads — asserts the loaded value is not
-//! `undef` / `poison`. Sound because Axle requires init-at-decl, so
-//! every `typed_load` reads memory the type system already filled.
+//! `!noundef` metadata on loads — asserts the loaded value carries
+//! no `undef` / `poison` bit. Sound only for *scalar* loads (int /
+//! float / pointer): Axle requires init-at-decl, so the whole scalar
+//! was stored before it is read. An aggregate (struct / fixed-array /
+//! tuple) loaded by value carries genuinely-`undef` inter-field
+//! padding, so `!noundef` on such a load is UB. The caller
+//! (`ctx::llvm_helpers::typed_load`) gates this to scalar loads via
+//! `is_scalar_load`; `attach` itself assumes that contract.
 
 use inkwell::context::Context;
 use inkwell::values::InstructionValue;
@@ -9,6 +14,9 @@ const KIND_NOUNDEF: &str = "noundef";
 
 /// Attach `!noundef !{}` to the load instruction. The metadata
 /// node carries no operands — its presence alone is the assertion.
+///
+/// The caller must only invoke this on a *scalar* load (int / float /
+/// pointer); see the module doc for why aggregate loads are excluded.
 pub(in crate::hir_codegen) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>) {
     let node = context.metadata_node(&[]);
     let kind = context.get_kind_id(KIND_NOUNDEF);

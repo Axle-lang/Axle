@@ -23,9 +23,13 @@ match strategy {
 ```
 
 `hir_analyses::alloc_routing` is the sole writer. Common tail: zero-init
-+ `invoke_ctor`. The zero-init is skipped on the class-alloc path when
-`HirFunction::ctor_inits_all` proves the ctor writes every field, and on
-the array-repeat path when sema stamped `uninit_ok`. When the ctor may
++ `invoke_ctor`. The class-alloc zero-init decision is made by
+`hir_analyses::zero_init` and read off `HirProgram::requires_zero_init`
+keyed by the allocated `TypeId` (the map folds in the
+`HirFunction::ctor_inits_all` proof that the ctor writes every field);
+codegen reads the map rather than re-combining its `constructors`
+index with `ctor_inits_all`. The array-repeat path skips zero-init when
+sema stamped `uninit_ok`. When the ctor may
 throw, `invoke_ctor` threads the **alloc expression's node id** into
 `exceptions::emit_post_call_unwind_check`, so the owned locals live at
 `new C(…)` are released on the post-ctor unwind edge (see
@@ -150,6 +154,8 @@ Two HIR shapes reach codegen for dynamic-array release :
 `HirStmtKind::StackDtor { class, ptr }` is the frame-pop destructor for stack-promoted user classes : a direct `<class>::__dtor(ptr)` call without `free` (the alloca is reclaimed by the LLVM frame). A field-bearing stdlib collection (`HashMap`) is stack-promoted and torn down through exactly this path — its synthesised `__dtor` `FreeArray`s the internal buffers.
 
 `HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` frees a single owned heap object — the `Shared.try_unwrap` recovery and any `HeapOwned<class>` binding/field : an optional null-guard (when `nullable`), then the registered `<class>::__dtor(ptr)` (if any), then `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`).
+
+`HirStmtKind::DropEnumPayload { local, enum_ty }` (`stmt/drop_enum.rs`) tears down a payload-bearing enum **local** at scope exit. The enum is an inline value-type union (`{ tag, storage }`), so there is no allocation to free — only the owned resources a variant's payload holds. Codegen loads the tag, `switch`es on the discriminant, and in each variant block that owns a field GEPs the variant struct off `storage` and frees it (a `string` via `axle_string_free`); variants with no owning field fall through the switch default. Drop-insertion registers the local as a single value-owner (`collectors::collect_owning_enums`), so a `let b = a` alias / by-value pass frees the inline string exactly once. Today only `string` payloads are owning; other owning types are gated upstream in sema (`hir_builder::type_def::enum_::is_supported_payload`).
 
 The three `Weak<T>` operations lower the strong ↔ weak boundary :
 

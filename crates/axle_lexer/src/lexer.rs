@@ -1,3 +1,4 @@
+use crate::error::LexError;
 use crate::token::Token;
 use axle_diagnostics::Span;
 use logos::Logos;
@@ -22,41 +23,6 @@ impl fmt::Display for SpannedToken {
         write!(f, "{} @ {}", self.token, self.span)
     }
 }
-
-/// Lexer error with location info
-#[derive(Debug, Clone, PartialEq)]
-pub struct LexError {
-    pub message: String,
-    pub span: Span,
-    /// Additional labeled spans rendered alongside `span`. Empty for
-    /// single-span diagnostics.
-    pub labels: Vec<(Span, String)>,
-}
-
-impl LexError {
-    /// Create a new lex error
-    pub fn new(message: String, span: Span) -> Self {
-        Self {
-            message,
-            span,
-            labels: Vec::new(),
-        }
-    }
-
-    /// Attach a secondary labeled span.
-    pub fn with_label(mut self, span: Span, label: impl Into<String>) -> Self {
-        self.labels.push((span, label.into()));
-        self
-    }
-}
-
-impl fmt::Display for LexError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} @ {}", self.message, self.span)
-    }
-}
-
-impl std::error::Error for LexError {}
 
 /// Type-safe conversion from usize (logos span positions) to u32 (AST span positions).
 /// Saturates to u32::MAX if the position exceeds 2^32 bytes (practical limit for source files).
@@ -112,11 +78,16 @@ pub fn tokenize_with_source(
                 tokens.push(SpannedToken::new(token, span));
             }
             Err(_) => {
-                let char_display = format_error_char(source, start, end);
-                errors.push(LexError::new(
-                    format!("Unexpected character: '{}'", char_display),
-                    span,
-                ));
+                // A rejected token that begins with a digit is a numeric
+                // literal the callback could not fit into its target type
+                // (overflow) — report it instead of letting it lex to 0.
+                let slice = &source[lexer_span.start..lexer_span.end];
+                let message = if slice.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+                    crate::error::msg::number_literal_out_of_range(slice)
+                } else {
+                    crate::error::msg::unexpected_character(&format_error_char(source, start, end))
+                };
+                errors.push(LexError::new(message, span));
             }
         }
     }
@@ -340,6 +311,14 @@ mod tests {
     fn test_error_on_invalid_char() {
         let result = tokenize("const x $ 42");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_tokenize_empty_doc_comment_yields_empty_string() {
+        // A bare `///` with no trailing text must lex to an empty
+        // doc-comment payload, never panic on the prefix slice.
+        let tokens = tokenize("///").expect("lex empty doc comment");
+        assert_eq!(tokens[0].token, Token::DocComment(String::new()));
     }
 
     #[test]

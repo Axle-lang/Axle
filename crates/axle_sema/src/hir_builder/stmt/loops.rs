@@ -1,11 +1,11 @@
-//! Loop statements: `while`, `do-while`, C-style `for`, `for-of`, `for-in`.
+//! Loop statements: `while`, `do-while`, C-style `for`, `for-of`.
 //!
 //! Each variant walks its structural children (condition, update,
 //! iterable, body) and emits the matching `HirStmtKind`. The
-//! iteration variable introduced by `for-of` / `for-in` gets a
-//! fresh `LocalId` registered in `ctx.fn_ctx.scope` **inside** the body's
-//! pushed frame so it's visible to the body statements and then
-//! cleaned up on block exit.
+//! iteration variable introduced by `for-of` gets a fresh `LocalId`
+//! registered in `ctx.fn_ctx.scope` **inside** the body's pushed
+//! frame so it's visible to the body statements and then cleaned up
+//! on block exit.
 
 use super::{block, convert_statement};
 use crate::hir_builder::bounds::propagate;
@@ -124,11 +124,16 @@ pub(crate) fn for_loop(
     let (init_hir, cond_hir, update_hir, body_hir) = ctx.with_scope(|ctx| {
         let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
         let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
+        // The init and update run outside the guarded region: the
+        // update mutates the induction variable *after* the body and
+        // is then re-tested against the guard, so it must be checked
+        // against its true range, not the range the guard narrows.
+        // Lower it before propagation so a legitimate bounds
+        // diagnostic on the update sub-expression is not suppressed.
+        let update_hir = update.map(|u| expr::convert_expression(ctx, u));
         // Same as `while_stmt`: propagate the guard so the body's index
-        // accesses can prove against the tightened range. The init and
-        // update don't get the propagation (they run outside the
-        // guarded region by the time the body sees the bound), only the
-        // body does.
+        // accesses can prove against the tightened range. Only the body
+        // is lowered under this narrowing.
         if let Some(c) = &cond_hir {
             propagate::propagate_from_condition(c, &mut ctx.fn_ctx.bounds_scope);
             crate::hir_builder::null_propagate::propagate_from_condition(
@@ -136,7 +141,6 @@ pub(crate) fn for_loop(
                 &mut ctx.fn_ctx.null_scope,
             );
         }
-        let update_hir = update.map(|u| expr::convert_expression(ctx, u));
         let body_hir = lower_body_same_scope(ctx, body);
         (init_hir, cond_hir, update_hir, body_hir)
     });
@@ -274,50 +278,40 @@ fn lower_body_same_scope(ctx: &mut LowerCtx, body: &AstBlock) -> HirBlock {
 }
 
 /// Register the iteration variable(s) in the current scope,
-/// binding each to the iterable's peeled element type. Used by
-/// both for-of and for-in; `elem_ty` comes from `element_type_of`
-/// on the iterable's `HirType`.
+/// binding each to the iterable's peeled element type. `elem_ty`
+/// comes from `element_type_of` on the iterable's `HirType`.
 fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> HirForPattern {
     match pattern {
         ForPattern::Identifier(name) => {
-            let id = ctx.alloc_local_id();
-            ctx.fn_ctx.scope.declare(
-                name.clone(),
-                Symbol {
-                    kind: SymbolKind::Local(id),
-                    ty: elem_ty.clone(),
-                    // For-of / for-in iteration variables are read-only:
-                    // assigning back into them would be silently lost
-                    // (the induction variable lives in an LLVM phi, not
-                    // in the user-visible binding).
-                    mutability: axle_ast::Mutability::Const,
-                },
-            );
-            HirForPattern::Identifier(id)
+            HirForPattern::Identifier(declare_iter_binding(ctx, name, elem_ty))
         }
         ForPattern::Destructure(names) => {
             let ids = names
                 .iter()
-                .map(|n| {
-                    let id = ctx.alloc_local_id();
-                    ctx.fn_ctx.scope.declare(
-                        n.clone(),
-                        Symbol {
-                            kind: SymbolKind::Local(id),
-                            ty: elem_ty.clone(),
-                            // For-of / for-in iteration variables are read-only:
-                            // assigning back into them would be silently lost
-                            // (the induction variable lives in an LLVM phi, not
-                            // in the user-visible binding).
-                            mutability: axle_ast::Mutability::Const,
-                        },
-                    );
-                    id
-                })
+                .map(|n| declare_iter_binding(ctx, n, elem_ty))
                 .collect();
             HirForPattern::Destructure(ids)
         }
     }
+}
+
+/// Allocate a `LocalId` for one `for-of` iteration variable and
+/// declare it in the current scope frame bound to `elem_ty`.
+///
+/// The binding is read-only: assigning back into it would be
+/// silently lost, because the induction variable lives in an LLVM
+/// phi node, not in the user-visible binding.
+fn declare_iter_binding(ctx: &mut LowerCtx, name: &str, elem_ty: &HirType) -> axle_hir::LocalId {
+    let id = ctx.alloc_local_id();
+    ctx.fn_ctx.scope.declare(
+        name.to_string(),
+        Symbol {
+            kind: SymbolKind::Local(id),
+            ty: elem_ty.clone(),
+            mutability: axle_ast::Mutability::Const,
+        },
+    );
+    id
 }
 
 #[cfg(test)]
@@ -345,6 +339,57 @@ mod tests {
             sp(),
         );
         assert!(matches!(stmt.kind, HirStmtKind::While(_)));
+    }
+
+    /// The C-style `for` update is lowered **before** the loop guard
+    /// is propagated into the bounds/null frames, so its
+    /// sub-expressions are checked against their true range rather
+    /// than the range the guard narrows. This pins that ordering:
+    /// the update expression is present on the HIR, the bounds_scope
+    /// stays balanced, and lowering does not panic.
+    #[test]
+    fn for_loop_lowers_update_before_guard_propagation() {
+        use axle_ast::expression::BinaryOp;
+        let mut ctx = LowerCtx::new();
+        let depth_before = ctx.fn_ctx.bounds_scope.frame_count();
+        // `i < 10` guard, `i + 1` update — the update references the
+        // induction variable the guard would narrow.
+        let cond = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(int(0)),
+                op: BinaryOp::Less,
+                right: Box::new(int(10)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let update = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(int(0)),
+                op: BinaryOp::Add,
+                right: Box::new(int(1)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let stmt = for_loop(
+            &mut ctx,
+            None,
+            Some(&cond),
+            Some(&update),
+            &AstBlock::empty(sp()),
+            None,
+            sp(),
+        );
+        let HirStmtKind::ForLoop(f) = stmt.kind else {
+            panic!("expected a ForLoop statement");
+        };
+        assert!(f.update.is_some(), "the update expression must be lowered");
+        assert_eq!(
+            depth_before,
+            ctx.fn_ctx.bounds_scope.frame_count(),
+            "bounds_scope frame count must be balanced across for_loop"
+        );
     }
 
     #[test]

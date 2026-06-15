@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 7
+// A `pub` marker on a top-level function is accepted and has no effect
+// in a single-crate build: the function is callable exactly as a bare
+// one. `pub` exports across the crate boundary (a no-op here, where
+// there is only the entry crate).
+pub fn add(a : i32, b : i32) : i32 {
+    return a + b;
+}
+
+fn main() : i32 {
+    return add(3, 4);
+}

@@ -68,25 +68,37 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
         // any cloned body that touches `this.<field>` segfaults at
         // run time when codegen GEPs through the wrong layout. Same
         // applies to `HeapAlloc.ty` / `StackAlloc.ty` etc.
+        let template = self.template_id;
+        let instance = self.instance_id;
+        // Exhaustive on purpose (no `_` arm): a new `HirExprKind`
+        // carrying an embedded `TypeId` / `HirType` must break
+        // compilation here so its substitution is considered, mirroring
+        // the dispatcher-exhaustiveness contract (CONV-003/028). The
+        // outer `expr.ty` rewrite above covers the common case; these
+        // arms catch the type annotations the visitor's `walk` can't
+        // reach. Variants with nothing embedded carry an empty body.
         match &mut expr.kind {
-            HirExprKind::Field(f) if f.origin == self.template_id => {
-                f.origin = self.instance_id;
-            }
-            HirExprKind::SafeField(f) if f.origin == self.template_id => {
-                f.origin = self.instance_id;
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
+                if f.origin == template {
+                    f.origin = instance;
+                }
             }
             HirExprKind::HeapAlloc(a)
             | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a)
-                if a.ty == self.template_id =>
-            {
-                a.ty = self.instance_id;
+            | HirExprKind::SharedAlloc(a) => {
+                if a.ty == template {
+                    a.ty = instance;
+                }
             }
-            HirExprKind::ArenaAlloc(a) if a.ty == self.template_id => {
-                a.ty = self.instance_id;
+            HirExprKind::ArenaAlloc(a) => {
+                if a.ty == template {
+                    a.ty = instance;
+                }
             }
-            HirExprKind::StructInit(s) if s.ty == self.template_id => {
-                s.ty = self.instance_id;
+            HirExprKind::StructInit(s) => {
+                if s.ty == template {
+                    s.ty = instance;
+                }
             }
             // `malloc<T>(n)` — the element type drives the per-slot
             // sizeof at codegen. Without this rewrite, a generic
@@ -111,7 +123,85 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             HirExprKind::CmpBinary(c) => {
                 c.unified_ty = self.rewrite_ty(&c.unified_ty);
             }
-            _ => {}
+            // `Enum::Variant` / `Namespace::name` carry the enclosing
+            // type id; an instantiation of a generic class never names
+            // the template's own id here (the template is a class, not
+            // an enum), so the embedded id needs no remap — but the
+            // payload sub-expressions are reached by the descent walk.
+            HirExprKind::EnumCtor { enum_ty, .. } => {
+                if *enum_ty == template {
+                    *enum_ty = instance;
+                }
+            }
+            HirExprKind::ScopedPath { namespace, .. } => {
+                if *namespace == template {
+                    *namespace = instance;
+                }
+            }
+            // `expr as T` — the target type is an embedded annotation
+            // codegen reads to pick the conversion; a generic `x as T`
+            // must carry the substituted type, not `TypeParam(i)`.
+            HirExprKind::Cast(c) => {
+                c.to = self.rewrite_ty(&c.to);
+            }
+            // `expr is T` — the checked-against id drives the RTTI
+            // compare; remap it when it names the template.
+            HirExprKind::TypeCheck(t) => {
+                if t.against == template {
+                    t.against = instance;
+                }
+            }
+            // The remaining variants embed no `TypeId` / `HirType`
+            // annotation beyond `expr.ty` (already rewritten) and their
+            // sub-expressions (reached by `walk_hir_expr_mut` below).
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::If(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
         }
         axle_hir::visitor::walk_hir_expr_mut(self, expr);
     }

@@ -249,6 +249,10 @@ pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no compu
 pub const SPAWN_ARGS_NO_SIZE: &str = "spawn args struct has no computable size";
 pub const SPAWN_RETURN_NO_SIZEOF: &str = "spawn return composite has no computable size_of";
 
+pub const DROP_ENUM_NO_BLOCK: &str =
+    "internal: DropEnumPayload emitted with no current basic block — the \
+     drop-insertion pass placed the cleanup outside a function body";
+
 // ── Control-flow invariants ──────────────────────────────────────────────
 
 pub const BREAK_OUTSIDE_LOOP: &str = "break outside loop";

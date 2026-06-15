@@ -17,8 +17,9 @@ use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine, TargetTriple
 impl Compiler {
     /// Lower HIR to a fresh module with stdlib metadata routed and
     /// per-fn `target-cpu` / `target-features` attrs sourced from the
-    /// host (only at `-O ≥ 1`; `-O0` keeps the attrs empty for
-    /// host-reproducible unoptimised builds).
+    /// host — only at `-O ≥ 1` AND when the effective target is the
+    /// host (`host_tuned_cpu_attrs`). `-O0` and cross-compile targets
+    /// keep the attrs empty (generic CPU) for portable codegen.
     pub(crate) fn compile_module<'ctx>(
         &self,
         hir: &axle_hir::HirProgram,
@@ -32,11 +33,7 @@ impl Compiler {
                 &default_meta
             }
         };
-        let (target_cpu, target_features) = if self.opt_level.enables_passes() {
-            host_cpu_attrs()
-        } else {
-            (None, None)
-        };
+        let (target_cpu, target_features) = self.host_tuned_cpu_attrs();
         crate::hir_codegen::compile_hir_to_module_with_meta_and_opts(
             hir,
             context,
@@ -159,7 +156,7 @@ impl Compiler {
         let target = Target::from_triple(&triple).map_err(|e| {
             codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
         })?;
-        let (cpu, features) = host_cpu_attrs();
+        let (cpu, features) = self.host_tuned_cpu_attrs();
         target
             .create_target_machine(
                 &triple,
@@ -191,13 +188,36 @@ impl Compiler {
             )
             .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
     }
+
+    /// CPU + feature attribute pair to stamp on the module / target
+    /// machine. Returns the host CPU + features only when optimising
+    /// (`-O ≥ 1`) AND the effective target is the host; otherwise
+    /// `(None, None)` for a generic CPU.
+    ///
+    /// The host CPU name + feature string (e.g. `+avx512f`) describe
+    /// the machine running the compiler. Stamping them on a
+    /// cross-compile target (`--target aarch64-…` from an x86-64 host,
+    /// or vice versa) tells the backend to emit instructions the
+    /// *target* CPU may not implement — a `SIGILL` at runtime on the
+    /// target, with no diagnostic. The tuning is therefore gated on
+    /// `effective_target() == TargetSpec::host()`; a cross target
+    /// falls back to the generic CPU, matching the `TargetCpu::Generic`
+    /// object-emit path.
+    fn host_tuned_cpu_attrs(&self) -> (Option<String>, Option<String>) {
+        if self.opt_level.enables_passes() && self.effective_target() == crate::TargetSpec::host() {
+            host_cpu_attrs()
+        } else {
+            (None, None)
+        }
+    }
 }
 
 /// Host CPU + feature attribute pair, cached for the process lifetime.
-/// Called from both `compile_module` (per-fn attrs) and
-/// `pass_target_machine` (machine ctor); the LLVM scrape isn't free,
-/// so amortising the two callers behind one cache matters in
-/// long-running consumers (LSP, test harnesses driving many compiles).
+/// Consulted by `host_tuned_cpu_attrs` for both the per-fn attrs
+/// (`compile_module`) and the machine ctor (`pass_target_machine`); the
+/// LLVM scrape isn't free, so amortising the callers behind one cache
+/// matters in long-running consumers (LSP, test harnesses driving many
+/// compiles).
 fn host_cpu_attrs() -> (Option<String>, Option<String>) {
     static CACHE: std::sync::OnceLock<(Option<String>, Option<String>)> =
         std::sync::OnceLock::new();

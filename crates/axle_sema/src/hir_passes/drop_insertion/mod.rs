@@ -77,9 +77,8 @@ use std::collections::{HashMap, HashSet};
 
 use collectors::{
     collect_exit_escaping_locals, collect_explicit_freed, collect_locals, collect_moved_out,
-    collect_transition_consumed,
+    collect_owning_enums, collect_transition_consumed,
 };
-use terminates::stmt_exits;
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
 
@@ -91,8 +90,8 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{
-    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
-    HirStmt, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
+    ArraySize, HirBlock, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirType,
+    LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
 
 /// `true` for heap-allocated array types — `T[]` with
@@ -141,8 +140,13 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // borrow, before the mutable per-function rewrite loop.
     let (callee_ownership, method_fids) = build_lookup_tables(program);
     let returns_owned_fresh = returns_fresh::compute(program);
+    // Enums with an owning (`string`) payload field: a local of one needs a
+    // tag-keyed `DropEnumPayload` at scope exit to free the active variant's
+    // string. A payload-free / scalar-only enum has nothing to drop.
+    let owning_enums = collect_owning_enums(program);
     let tables = ProgramTables {
         destructors: &destructors,
+        owning_enums: &owning_enums,
         callee_ownership: &callee_ownership,
         method_fids: &method_fids,
         returns_owned_fresh: &returns_owned_fresh,
@@ -171,6 +175,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
 #[derive(Clone, Copy)]
 struct ProgramTables<'a> {
     destructors: &'a HashMap<TypeId, ()>,
+    owning_enums: &'a HashSet<TypeId>,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
     returns_owned_fresh: &'a [bool],
@@ -206,6 +211,8 @@ fn rewrite_function(
         owned_origins: HashSet::new(),
         owned_array_locals: HashSet::new(),
         destructors: tables.destructors,
+        owning_enums: tables.owning_enums,
+        owned_enum_locals: HashSet::new(),
         stack_dtor_classes: HashMap::new(),
         next_local_id: next_id,
         new_locals: Vec::new(),
@@ -324,6 +331,13 @@ pub(super) struct Walker<'a> {
     /// with their tier-aware drop plan (header + libc/huge size). Filled
     /// in `handle_stmt`, read by `emit_dec`.
     pub(super) array_drops: HashMap<LocalId, ArrayBufferDrop>,
+    /// Enum `TypeId`s with at least one owning (`string`) payload field.
+    /// A local of such an enum gets a scope-exit `DropEnumPayload`.
+    pub(super) owning_enums: &'a HashSet<TypeId>,
+    /// Owning-enum locals registered for cleanup — the registry the
+    /// `let b = a` alias / reassignment defuse consults so the inline
+    /// value's owned fields are freed exactly once.
+    pub(super) owned_enum_locals: HashSet<LocalId>,
     /// Per-callee parameter ownership, shared with the escape passes.
     /// Lets the `Return` handler tell a borrowed argument (which the
     /// callee cannot hand back) from one that may alias the returned
@@ -362,64 +376,104 @@ impl HirStmtRewrite for Walker<'_> {
             self.rewrite_stmt(stmt, &mut rewritten);
         }
 
-        // A trailing statement that diverges on every path (a bare
-        // terminator, or a nested block / `if` / `try` / `synchronized`
-        // whose every path returns) means control never reaches the
-        // fall-through — and its inner `return` already flushed the decs.
-        // Appending decs here would be unreachable IR (and a spurious
-        // missing-return). See [`stmt_exits`].
-        let ends_on_terminator = rewritten.last().is_some_and(stmt_exits);
-
-        let scope = match self.scopes.pop() {
-            Some(s) => s,
-            None => {
-                self.errors
-                    .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
-                Vec::new()
-            }
-        };
-        if !ends_on_terminator {
-            // `block.result` is the block's value expression, evaluated
-            // AFTER these statements. Emitting the scope-exit drops here
-            // would run them BEFORE the result — freeing a binding the
-            // result still reads (use-after-free). When the result reads
-            // an owning binding being dropped, evaluate it into a temp
-            // first, then drop, then yield the temp (mirror of the
-            // `Return` POD-hoist in `handle_stmt`).
-            // Check against the just-popped `scope` (not `self.scopes`,
-            // which no longer holds these locals): does the result read
-            // a binding this frame is about to drop?
-            let hoist = !scope.is_empty()
-                && block.result.as_ref().is_some_and(|r| {
-                    let read = collect_locals(r);
-                    scope.iter().any(|id| read.contains(id))
-                });
-            if hoist {
-                if let Some(result) = block.result.take() {
-                    let ty = result.ty.clone();
-                    let (tmp, decl) = self.hoist_into_temp(*result, block.span);
-                    rewritten.push(decl);
-                    for &local in scope.iter().rev() {
-                        rewritten.push(self.mk_dec_stmt(local, block.span));
-                    }
-                    block.result = Some(Box::new(HirExpr::new(
-                        self.fresh_id(),
-                        block.span,
-                        ty,
-                        HirExprKind::Local(tmp),
-                    )));
-                }
-            } else {
-                for &local in scope.iter().rev() {
-                    let dec = self.mk_dec_stmt(local, block.span);
-                    rewritten.push(dec);
-                }
-            }
-        }
+        self.finalize_block_tail(block, &mut rewritten);
         block.stmts = rewritten;
     }
 
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         self.handle_stmt(stmt, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::Mutability;
+    use axle_hir::{
+        HirAllocStrategy, HirAllocation, HirExpr, HirExprKind, HirFunction, HirLocal, HirNodeId,
+        HirStmtKind, HirVariableDecl, TypeId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn shared_ty() -> HirType {
+        HirType::HeapShared(Box::new(HirType::I32))
+    }
+
+    /// `fn f() : Shared<i32> { let s : Shared<i32> = SharedAlloc; s }`
+    /// — the trailing `s` is the implicit return, so `s`'s ownership
+    /// flows out to the caller. Codegen must NOT decrement its refcount
+    /// at scope exit: the value the caller receives would then carry a
+    /// count one too low, freeing it under the caller (use-after-free).
+    fn function_yielding_owned_local() -> HirFunction {
+        let s = LocalId::new(0);
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::SharedAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: s,
+                name: "s".into(),
+                ty: shared_ty(),
+                init: Some(alloc),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let tail = HirExpr::new(HirNodeId::new(0), sp(), shared_ty(), HirExprKind::Local(s));
+        HirFunction {
+            name: "f".into(),
+            return_type: shared_ty(),
+            body: HirBlock::with_result(vec![decl], tail, sp()),
+            locals: vec![HirLocal {
+                id: s,
+                name: "s".into(),
+                ty: shared_ty(),
+                span: sp(),
+                ..Default::default()
+            }],
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// Count the `RefcountDec` statements emitted in `block` (the shape
+    /// `mk_dec_stmt` produces for a `Shared<T>` binding at scope exit).
+    fn count_refcount_decs(block: &HirBlock) -> usize {
+        block
+            .stmts
+            .iter()
+            .filter(|s| match &s.kind {
+                HirStmtKind::Expression(e) => {
+                    matches!(e.kind, HirExprKind::RefcountDec { .. })
+                }
+                _ => false,
+            })
+            .count()
+    }
+
+    /// A block whose tail result *is* an owned local must transfer that
+    /// binding to the caller, not free it under the hoisted temp.
+    #[test]
+    fn test_block_yielding_owned_local_emits_no_dec() {
+        let mut prog = HirProgram::new();
+        prog.push_function(function_yielding_owned_local());
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_refcount_decs(&prog.functions[0].body),
+            0,
+            "the returned owned local must not be decremented at scope exit"
+        );
     }
 }

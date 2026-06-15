@@ -249,17 +249,36 @@ impl AxleString {
         self.ptr as i64
     }
 
+    /// Borrowed UTF-8 view of the `len` payload bytes. Returns `""` on a
+    /// null pointer. On invalid UTF-8 it returns the valid prefix (the
+    /// bytes up to the first ill-formed sequence) rather than discarding
+    /// the whole payload — corruption truncates the view, it does not
+    /// erase it.
     pub fn as_str(&self) -> &str {
         if self.ptr.is_null() {
             return "";
         }
         let len = self.len();
-        // SAFETY: header invariant — `len` UTF-8 bytes follow `ptr`
-        // (built by `alloc_string`). UTF-8 validity is not asserted —
-        // corrupt input surfaces the replacement sentinel instead of an
-        // empty string so boundary-layer corruption stays visible.
+        // SAFETY: header invariant — `len` bytes follow `ptr` (built by
+        // `alloc_string`). UTF-8 validity is checked below, not assumed.
         let bytes = unsafe { std::slice::from_raw_parts(self.ptr as *const u8, len) };
-        std::str::from_utf8(bytes).unwrap_or("\u{FFFD}")
+        match std::str::from_utf8(bytes) {
+            Ok(s) => s,
+            // On invalid UTF-8, return the valid prefix rather than
+            // collapsing the entire payload to a single replacement char:
+            // the bytes up to `valid_up_to()` are guaranteed well-formed
+            // UTF-8, so this borrow is sound and preserves as much of the
+            // string as the corruption allows. An empty prefix (corruption
+            // at byte 0) yields `""`, still distinguishable from a genuine
+            // empty string only by callers that check `len()` — but no
+            // longer silently discards a long valid prefix.
+            Err(e) => {
+                let valid = e.valid_up_to();
+                // SAFETY: `bytes[..valid]` is valid UTF-8 by the contract
+                // of `Utf8Error::valid_up_to`.
+                unsafe { std::str::from_utf8_unchecked(&bytes[..valid]) }
+            }
+        }
     }
 
     /// Borrowed raw payload bytes — an O(1) view of the `len` bytes after
@@ -441,6 +460,33 @@ mod tests {
     }
 
     #[test]
+    fn test_as_str_on_large_invalid_payload_preserves_valid_prefix() {
+        // A long valid ASCII prefix followed by a lone UTF-8 continuation
+        // byte (0x80) is invalid UTF-8. `as_str` must return the valid
+        // prefix, not collapse the whole 200-byte payload to a single
+        // replacement char.
+        const PREFIX_LEN: usize = 200;
+        let s = AxleString::build(PREFIX_LEN + 1, |buf| {
+            for b in buf[..PREFIX_LEN].iter_mut() {
+                *b = b'a';
+            }
+            // 0x80 is a continuation byte with no leading byte — invalid.
+            buf[PREFIX_LEN] = 0x80;
+        });
+        let view = s.as_str();
+        assert_eq!(view.len(), PREFIX_LEN, "valid prefix must be preserved");
+        assert!(view.bytes().all(|b| b == b'a'));
+    }
+
+    #[test]
+    fn test_as_str_invalid_at_first_byte_is_empty_not_replacement() {
+        // Corruption at byte 0 yields an empty prefix — not a 1-char
+        // replacement that masquerades as content.
+        let s = AxleString::build(1, |buf| buf[0] = 0xFF);
+        assert_eq!(s.as_str(), "");
+    }
+
+    #[test]
     fn axle_string_as_bytes_matches_payload() {
         let s = AxleString::from_rust("héllo".to_string());
         // Raw bytes — UTF-8 encoded, length in bytes (é is 2 bytes).
@@ -472,18 +518,19 @@ mod tests {
     }
 
     #[test]
-    fn as_str_returns_replacement_on_invalid_utf8() {
-        // Header-prefixed buffer: `[ i64 len=3 | 0xFF 0xFE 0xC2 | NUL ]`,
-        // pointer at the bytes. `len()` reads the header, `as_str` sees
-        // the deliberately invalid UTF-8 and yields the replacement.
-        let mut buf = [0u8; HEADER + 4];
-        buf[..HEADER].copy_from_slice(&3i64.to_ne_bytes());
-        buf[HEADER..HEADER + 3].copy_from_slice(&[0xFF, 0xFE, 0xC2]);
+    fn as_str_returns_valid_prefix_on_invalid_utf8() {
+        // Header-prefixed buffer: `[ i64 len=4 | 'h' 'i' 0xFF 0xFE | NUL ]`,
+        // pointer at the bytes. `len()` reads the header; `as_str` returns
+        // the valid UTF-8 prefix ("hi") up to the first ill-formed byte,
+        // not a single replacement char that erases the whole payload.
+        let mut buf = [0u8; HEADER + 5];
+        buf[..HEADER].copy_from_slice(&4i64.to_ne_bytes());
+        buf[HEADER..HEADER + 4].copy_from_slice(&[b'h', b'i', 0xFF, 0xFE]);
         let s = AxleString {
             ptr: unsafe { buf.as_ptr().add(HEADER) } as *const c_char,
         };
-        assert_eq!(s.len(), 3);
-        assert_eq!(s.as_str(), "\u{FFFD}");
+        assert_eq!(s.len(), 4);
+        assert_eq!(s.as_str(), "hi");
     }
 
     #[test]

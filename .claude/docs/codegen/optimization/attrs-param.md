@@ -1,12 +1,12 @@
 # Parameter attributes — `noalias` / `nonnull` / `nocapture` / `dereferenceable`
 
-`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters. Split into sub-modules by concern: `aliasing.rs` (`noalias` / `nocapture`), `nullness.rs` (the `pointer_is_nonnull(ty)` predicate), and `annotated.rs` (reads the sema-stamped `ParamAbiAttrs` and lowers them to LLVM `nonnull` / `noundef`).
+`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters. Split into sub-modules by concern: `aliasing.rs` (`noalias` / `nocapture`), `nullness.rs` (the `pointer_is_nonnull(ty)` predicate), and `annotated.rs` (reads the sema-stamped `ParamAbiAttrs` and lowers them to LLVM `nonnull` / `noundef` / `noalias`).
 
 ## Attached attributes
 
 | Attribute | When | Source |
 |---|---|---|
-| `noalias` | `own` params (sole caller) | ownership keyword |
+| `noalias` | `@noalias`-annotated params, and the lone `own<T>` pointer param of a function | sema `param_abi_attrs` (via `ParamAbiAttrs.noalias`) |
 | `nonnull` | params whose non-`Nullable` type is pointer-like | type inference |
 | `nocapture` | params escape analysis proves don't escape past call | escape analysis (future) |
 | `dereferenceable(N)` | pointer params with known layout | type size lookup |
@@ -26,10 +26,17 @@ Computes `nonnull` from the type. `pointer_is_nonnull(ty)` returns `true` for:
 
 The sema-stamped path is `annotated.rs`: it reads
 `HirParameter.abi_attrs: ParamAbiAttrs` (populated by
-`axle_sema::hir_analyses::param_abi_attrs::run`) and lowers
-the booleans to the matching LLVM attribute. Codegen does not
-re-derive the rule from `HirType` when the sema annotation is
-available — "sema decides, codegen transcribes".
+`axle_sema::hir_analyses::param_abi_attrs::run`) and lowers each
+boolean — `nonnull`, `noundef`, `noalias` — to the matching LLVM
+attribute. `ParamAbiAttrs` is the single ABI-attribute surface a
+parameter carries: `nonnull` / `noundef` are type-derived, and
+`noalias` is fully decided in `param_abi_attrs::run` — the OR of the
+source `@noalias` annotation and the structural lone-`own<T>`-pointer
+rule (a function with one pointer parameter has nothing for it to alias;
+two-or-more-pointer functions get no structural `noalias`, since Axle
+does not reject mutable aliasing). Codegen does not re-derive the rule
+from `HirType` — "sema decides, codegen transcribes". See
+[`../../memory/runtime/abi-attributes.md`](../../memory/runtime/abi-attributes.md).
 
 ## Why attach
 

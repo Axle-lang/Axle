@@ -61,6 +61,26 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
                 name
             );
         }
+        HirExprKind::EnumCtor {
+            enum_ty,
+            variant_index,
+            payload,
+            ..
+        } => {
+            let _ = write!(
+                out,
+                "{}#{}(",
+                pretty_type_id(&program.types, *enum_ty),
+                variant_index
+            );
+            for (i, a) in payload.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_expr(out, program, a);
+            }
+            out.push(')');
+        }
         HirExprKind::ArithBinary(b) => write_arith(out, program, b),
         HirExprKind::CmpBinary(b) => write_cmp(out, program, b),
         HirExprKind::LogicBinary(b) => write_logic(out, program, b),

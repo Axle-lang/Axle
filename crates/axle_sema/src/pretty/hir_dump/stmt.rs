@@ -86,7 +86,7 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                 axle_hir::ArrayElementCleanup::None => {
                     let _ = writeln!(out, "free_array({});", expr_to_str(program, ptr));
                 }
-                axle_hir::ArrayElementCleanup::RefcountDec => {
+                axle_hir::ArrayElementCleanup::RefcountDec(_) => {
                     let _ = writeln!(
                         out,
                         "free_array({}) [refcount_dec];",
@@ -125,6 +125,10 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                 if *nullable { ", nullable" } else { "" },
                 expr_to_str(program, ptr)
             );
+        }
+        HirStmtKind::DropEnumPayload { local, enum_ty } => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "drop_enum[enum#{}](local#{});", enum_ty.0, local.0);
         }
         HirStmtKind::DropArray {
             ptr,

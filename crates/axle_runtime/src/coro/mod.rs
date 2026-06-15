@@ -75,6 +75,20 @@ pub unsafe extern "C" fn axle_coro_create(
     owned_str_offsets: *const i64,
     owned_str_count: i64,
 ) -> i64 {
+    // The scheduler reads word 0 of the frame (`*(frame as *const i64)`,
+    // the `__state` field) on every resume. That read is only in-bounds
+    // when the frame is at least 8 bytes. A frame smaller than the state
+    // word is a malformed descriptor: reject it here so the scheduler's
+    // word-0 access is always backed by a verified invariant, rather than
+    // becoming an out-of-bounds read at resume time. `0` is the
+    // "never spawned" sentinel, distinct from any real handle.
+    if frame.is_null() || frame_size < 8 {
+        crate::marshal::raise(
+            exception_class_name::ILLEGAL_STATE,
+            "axle_coro_create: coroutine frame is smaller than the state word",
+        );
+        return 0;
+    }
     let id = next_handle();
     tasks().lock().insert_coro(
         id,
@@ -329,6 +343,25 @@ mod tests {
             assert!(crate::exception::axle_has_exception());
             crate::exception::axle_take_exception();
             assert_eq!(axle_coro_await(h2), 5);
+        }
+    }
+
+    #[test]
+    fn test_coro_create_rejects_undersized_frame() {
+        // A frame smaller than the 8-byte state word is malformed: the
+        // scheduler would read word 0 out of bounds on resume. `create`
+        // must reject it by raising IllegalState and returning the
+        // never-spawned sentinel (0), never registering the machine.
+        unsafe {
+            let frame = axle_spawn_args_alloc(8);
+            // Declare a sub-word frame_size even though the allocation is
+            // larger — the descriptor's size is what the scheduler trusts.
+            let h = axle_coro_create(one_state_resume, frame, 4, std::ptr::null(), 0);
+            assert_eq!(h, 0, "undersized frame must not yield a real handle");
+            assert!(crate::exception::axle_has_exception());
+            crate::exception::axle_take_exception();
+            // Release the test allocation (create did not take ownership).
+            crate::thread::axle_spawn_args_free(frame, 8);
         }
     }
 

@@ -74,6 +74,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::ScopedPath { namespace, name } => {
             aggregates::scoped_path(cg, *namespace, name)
         }
+        HirExprKind::EnumCtor {
+            enum_ty,
+            discriminant,
+            payload,
+            ..
+        } => aggregates::enum_ctor(cg, *enum_ty, *discriminant, payload),
 
         HirExprKind::Field(f) => {
             mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
@@ -91,7 +97,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, a.ty, &a.args, expr.id),
-        HirExprKind::MallocArray(m) => mem::malloc_array(cg, &m.elem, &m.count, m.runtime_check),
+        HirExprKind::MallocArray(m) => {
+            mem::malloc_array(cg, &m.elem, &m.count, m.strategy, m.runtime_check)
+        }
 
         HirExprKind::RefcountInc { class_id, inner } => {
             refcount::refcount_inc(cg, *class_id, inner)

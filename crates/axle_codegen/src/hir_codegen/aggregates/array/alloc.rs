@@ -263,12 +263,16 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     // emitted as bitcode (the stdlib build path). A real runtime
     // `count` keeps the `mul` a genuine instruction either way.
     let i64_ty = cg.context.i64_type();
+    // Sign-extend (matching `malloc_array`'s widening) so the count's
+    // i64 value is its true signed value; the shared checked-size helper
+    // then traps on an overflowing `count * sizeof(elem)` product rather
+    // than under-allocating a header-less buffer.
     let count_i64 = if count_v.get_type().get_bit_width() == 64 {
         count_v
     } else {
         cg.mcg
             .builder
-            .build_int_z_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
+            .build_int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
     };
     let size_v = match static_size_bytes(elem_ty) {
         Some(sz) => i64_ty.const_int(sz, false),
@@ -281,10 +285,8 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
             .size_of()
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
     };
-    let total_bytes = cg
-        .mcg
-        .builder
-        .build_int_mul(count_i64, size_v, labels::LL_MALLOC_ARR)?;
+    let total_bytes =
+        crate::hir_codegen::mem::emit_checked_total_bytes(cg, count_i64, size_v, None)?;
     cg.emit_libc_malloc(total_bytes, elem_ty)
 }
 

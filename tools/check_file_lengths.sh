@@ -35,6 +35,7 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_stdlib/native/system/process.rs'  # process-spawn shim — platform branches, split tracked in ledger
     'crates/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
     'crates/axle_bench/src/runner.rs'         # benchmark harness
+    'crates/axle_sema/src/pretty/hir_dump/expr.rs'  # one render arm per HirExprKind — flat dispatcher, no natural split
 )
 
 HITS=$(mktemp)

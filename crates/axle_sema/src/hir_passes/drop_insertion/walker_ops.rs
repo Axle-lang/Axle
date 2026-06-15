@@ -9,7 +9,10 @@
 
 use std::collections::HashSet;
 
-use super::{collectors::collect_locals, Walker};
+use super::{
+    collectors::{collect_exit_escaping_locals, collect_locals},
+    Walker,
+};
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
@@ -82,6 +85,118 @@ impl Walker<'_> {
                 self.unwind_stamps.insert(id, decs);
             }
         }
+    }
+
+    /// Stamp the throwing call(s) in a block's tail-expression
+    /// (`block.result`) with the unwind cleanups active *now*. The caller
+    /// times the invocation against the scope stack: with this block's
+    /// frame still pushed when the result is evaluated before its decs
+    /// (hoist), or after the pop when the fall-through decs already
+    /// released the frame — so the snapshot never re-frees a local the
+    /// fall-through path already dropped.
+    pub(super) fn stamp_tail_throw(&mut self, block: &HirBlock) {
+        if let Some(result) = &block.result {
+            let result = result.clone();
+            self.stamp_throwing_calls(&result, block.span);
+        }
+    }
+
+    /// Finalize a block after its statements are rewritten: stamp the
+    /// tail-expression's throwing calls, pop this scope frame, then emit
+    /// its fall-through decs (or hoist the result past them). Splits the
+    /// scope-exit mechanics out of [`super::Walker::rewrite_block`].
+    pub(super) fn finalize_block_tail(
+        &mut self,
+        block: &mut HirBlock,
+        rewritten: &mut Vec<HirStmt>,
+    ) {
+        // A trailing statement that diverges on every path means control
+        // never reaches the fall-through — its inner `return` already
+        // flushed the decs, so appending decs here would be unreachable IR
+        // (and a spurious missing-return). See [`super::terminates::stmt_exits`].
+        let ends_on_terminator = rewritten.last().is_some_and(super::terminates::stmt_exits);
+
+        // `hoist`: the tail result reads a binding this frame drops, so it
+        // is evaluated *before* those decs (bound into a temp first). The
+        // same flag says whether this frame's owned locals are still live
+        // if the result's call throws. Computed off the still-pushed frame.
+        let hoist = !ends_on_terminator
+            && block.result.as_ref().is_some_and(|r| {
+                let read = collect_locals(r);
+                self.scopes
+                    .last()
+                    .is_some_and(|s| s.iter().any(|id| read.contains(id)))
+            });
+
+        // Stamp the tail-expression's throwing call so its owned-local
+        // cleanups run on the unwind edge instead of leaking. Hoist case:
+        // the frame is still live, stamp before the pop. Otherwise the
+        // fall-through decs already released this frame — stamp after the
+        // pop, enclosing scopes only, or a restamp would double-free.
+        if hoist {
+            self.stamp_tail_throw(block);
+        }
+        let scope = match self.scopes.pop() {
+            Some(s) => s,
+            None => {
+                self.errors
+                    .push(crate::error::SemanticError::drop_insertion_scope_imbalance(
+                        self.fn_span,
+                    ));
+                Vec::new()
+            }
+        };
+        if !ends_on_terminator && !hoist {
+            self.stamp_tail_throw(block);
+        }
+        if ends_on_terminator {
+            return;
+        }
+        // The result is evaluated AFTER these statements, so a scope-exit
+        // drop emitted here runs BEFORE it — freeing a binding the result
+        // still reads (UAF). When the result reads such a binding, hoist it
+        // into a temp first, then drop, then yield the temp (mirror of the
+        // `Return` hoist in `handle_stmt`).
+        if hoist {
+            self.hoist_result_past_decs(block, &scope, rewritten);
+        } else {
+            for &local in scope.iter().rev() {
+                let dec = self.mk_dec_stmt(local, block.span);
+                rewritten.push(dec);
+            }
+        }
+    }
+
+    /// Bind the block result into a temp, emit this frame's fall-through
+    /// decs (skipping any binding the result *aliases* — ownership
+    /// transfers into the temp, so dropping it would free live storage),
+    /// and replace the result with a read of the temp.
+    fn hoist_result_past_decs(
+        &mut self,
+        block: &mut HirBlock,
+        scope: &[LocalId],
+        rewritten: &mut Vec<HirStmt>,
+    ) {
+        let Some(result) = block.result.take() else {
+            return;
+        };
+        let ty = result.ty.clone();
+        let escaping =
+            collect_exit_escaping_locals(&result, self.callee_ownership, self.method_fids);
+        let (tmp, decl) = self.hoist_into_temp(*result, block.span);
+        rewritten.push(decl);
+        for &local in scope.iter().rev() {
+            if escaping.contains(&local) {
+                continue;
+            }
+            rewritten.push(self.mk_dec_stmt(local, block.span));
+        }
+        block.result = Some(Box::new(HirExpr::new(
+            self.fresh_id(),
+            block.span,
+            ty,
+            HirExprKind::Local(tmp),
+        )));
     }
 
     /// Walk a loop body : push the current scope depth so any

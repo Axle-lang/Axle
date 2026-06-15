@@ -125,6 +125,7 @@ impl HirExpr {
             // a new variant lands.
             HirExprKind::Global(_)
             | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Call(_)
@@ -207,6 +208,7 @@ impl HirExpr {
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
             | HirExprKind::LogicBinary(_)
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
@@ -277,6 +279,7 @@ impl HirExpr {
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
             | HirExprKind::LogicBinary(_)
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }

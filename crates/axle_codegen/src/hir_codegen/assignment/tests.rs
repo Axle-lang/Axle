@@ -171,7 +171,6 @@ fn assign_to_field_of_heap_pointer_compiles() {
             ty: HirType::HeapOwned(Box::new(HirType::User(point_id))),
             ownership: OwnershipKind::Borrowed,
             span: Span::dummy(),
-            noalias: false,
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
         }],

@@ -10,9 +10,6 @@
 //! Const-fold path emits a `const_named_struct` when all three
 //! fields are LLVM constants, which skips the alloca + 3 stores +
 //! load round-trip a `0..10` literal would otherwise pay at -O0.
-//!
-//! Until this commit the lowering lived in `stubs.rs` despite
-//! being production code — the rename addresses that misnomer.
 
 use super::numeric;
 use super::ProgramCodegen;

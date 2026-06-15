@@ -60,7 +60,13 @@ pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirPar
         ty,
         ownership: p.ownership,
         span: p.span,
-        noalias: p.noalias,
+        // `noalias` is a source annotation, carried here and
+        // preserved by `param_abi_attrs::run`; the rest of
+        // `abi_attrs` is type-derived by that same pass.
+        abi_attrs: axle_hir::ParamAbiAttrs {
+            noalias: p.noalias,
+            ..Default::default()
+        },
         ..Default::default()
     }
 }

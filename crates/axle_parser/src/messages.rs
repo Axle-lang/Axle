@@ -18,6 +18,9 @@ pub const ERR_WHERE_CLAUSES_UNIMPLEMENTED: &str =
     "'where' clauses are not yet supported (phase 05)";
 pub const HINT_WHERE_CLAUSES: &str = "remove the 'where' clause";
 pub const ERR_EXPECTED_FUNCTION_IN_IMPL: &str = "Expected function declaration in impl block";
+pub const ERR_ABSTRACT_NATIVE_CONFLICT: &str =
+    "a method cannot be both 'abstract' and 'native' — 'abstract' has no body to override, \
+     'native' is backed by an FFI shim";
 
 // === `async` on a declaration that doesn't accept it ===
 // One full pre-formatted message per declaration kind. Routed
@@ -36,6 +39,12 @@ pub const ERR_ASYNC_ON_TYPE_ALIAS: &str = "async cannot be applied to type alias
 pub const ERR_ASYNC_ON_IMPL_BLOCK: &str = "async cannot be applied to impl block";
 pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
 pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
+
+// === `pub` on a declaration that cannot be exported ===
+// `use` brings names in, `impl` attaches methods — neither defines an
+// exportable item, so a leading `pub` is meaningless on them.
+pub const ERR_PUB_ON_USE: &str = "'pub' cannot be applied to a use declaration";
+pub const ERR_PUB_ON_IMPL_BLOCK: &str = "'pub' cannot be applied to an impl block";
 
 // === Expression messages ===
 pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";

@@ -119,6 +119,17 @@ pub enum HirExprKind {
         namespace: TypeId,
         name: String,
     },
+    /// `Enum::Variant(payload…)` — construct a payload-carrying variant.
+    /// `variant_index` / `discriminant` are stamped by sema; `payload`
+    /// holds the already-lowered, type-checked field expressions. Codegen
+    /// builds the `{ tag, storage }` value, sets the tag, and stores the
+    /// payload into the variant's slice of the inline union.
+    EnumCtor {
+        enum_ty: TypeId,
+        variant_index: u32,
+        discriminant: i64,
+        payload: Vec<HirExpr>,
+    },
     /// `this` / `self`.
     This,
 

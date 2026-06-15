@@ -71,6 +71,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     is_async: bool,
     is_native: bool,
     is_inline: bool,
+    is_abstract: bool,
     /// Class `TypeId` to pin into `ctx.fn_ctx.current_class` around the body
     /// walk. Set for methods, constructors, and destructors.
     pin_class: Option<TypeId>,
@@ -108,6 +109,7 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async: false,
             is_native: false,
             is_inline: false,
+            is_abstract: false,
             pin_class: None,
             kind_template: KindTemplate::Free,
             link_name: None,
@@ -178,6 +180,15 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
+    /// `abstract fn` — a bodyless class method. The flag is carried to
+    /// the `HirFunction` so the `abstract_methods` checks can enforce
+    /// the override obligation (E0024) and reject calls that resolve
+    /// here (E0025).
+    pub(in super::super) fn abstract_flag(mut self, is_abstract: bool) -> Self {
+        self.is_abstract = is_abstract;
+        self
+    }
+
     /// Pin `ctx.fn_ctx.current_class` to the given class `TypeId` during
     /// the body walk so bare-name references to class fields resolve
     /// as implicit `this.field`.
@@ -201,6 +212,7 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async,
             is_native,
             is_inline,
+            is_abstract,
             pin_class,
             kind_template,
             link_name,
@@ -286,6 +298,7 @@ impl<'a> HirFunctionBuilder<'a> {
             id: FunctionId::new(0),
             name,
             kind,
+            crate_id: ctx.current_crate,
             params,
             return_type,
             body: hir_body,
@@ -293,6 +306,7 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async,
             is_native,
             is_inline,
+            is_abstract,
             locals,
             span,
             link_name,

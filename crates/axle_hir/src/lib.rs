@@ -59,8 +59,8 @@ pub use expr::{
     VectorOp, VectorShape,
 };
 pub use ids::{
-    ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
-    ParamId, StringId, TypeId,
+    ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
+    MethodId, ParamId, StringId, TypeId,
 };
 pub use indices::TypeIndices;
 pub mod pattern;

@@ -18,9 +18,10 @@ use crate::hir_builder::expr::convert_expression;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, HirTypeDef};
+use std::collections::HashSet;
 
-use pattern_lower::convert_pattern;
+use pattern_lower::{convert_pattern, peel_user_id};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -84,8 +85,24 @@ pub(crate) fn check(
     // upstream `HirType::Error` so we don't pile diagnostics on
     // top of an existing error.
     if !matches!(scrutinee_ty, HirType::Error) && !is_match_exhaustive(&hir_arms, &scrutinee_ty) {
-        let pretty = ctx.pretty_type(&scrutinee_ty);
-        ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+        match missing_enum_variants(ctx, &hir_arms, &scrutinee_ty) {
+            // Enum scrutinee with every variant covered — exhaustive, no `_`.
+            Some(missing) if missing.is_empty() => {}
+            // Enum scrutinee with gaps — name them.
+            Some(missing) => {
+                let pretty = ctx.pretty_type(&scrutinee_ty);
+                ctx.err(SemanticError::match_not_exhaustive_enum(
+                    &pretty,
+                    &missing.join(", "),
+                    span,
+                ));
+            }
+            // Non-enum, non-bool, no irrefutable arm — generic.
+            None => {
+                let pretty = ctx.pretty_type(&scrutinee_ty);
+                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+            }
+        }
     }
     // Once an irrefutable unguarded arm has fired, every subsequent
     // arm is dead code: the codegen builds the if/else chain in
@@ -142,6 +159,59 @@ fn is_match_exhaustive(arms: &[HirMatchArm], scrutinee_ty: &HirType) -> bool {
         return has_true && has_false;
     }
     false
+}
+
+/// For an enum scrutinee, the variant names not covered by any unguarded
+/// arm (empty ⇒ exhaustive). `None` when the scrutinee isn't an enum — the
+/// caller falls back to the generic non-exhaustive diagnostic. A guarded
+/// arm never contributes coverage (its guard may reject the value).
+fn missing_enum_variants(
+    ctx: &LowerCtx,
+    arms: &[HirMatchArm],
+    scrutinee_ty: &HirType,
+) -> Option<Vec<String>> {
+    let enum_id = peel_user_id(scrutinee_ty)?;
+    let variant_names: Vec<String> = ctx
+        .program
+        .types
+        .iter()
+        .find(|(id, _)| *id == enum_id)
+        .and_then(|(_, def)| match def {
+            HirTypeDef::Enum { variants, .. } => {
+                Some(variants.iter().map(|v| v.name.clone()).collect())
+            }
+            _ => None,
+        })?;
+    let mut covered = HashSet::new();
+    for arm in arms {
+        if arm.guard.is_none() {
+            collect_covered_variants(&arm.pattern, &mut covered);
+        }
+    }
+    Some(
+        variant_names
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| !covered.contains(&(*i as u32)))
+            .map(|(_, name)| name)
+            .collect(),
+    )
+}
+
+/// Collect the variant indices an enum pattern covers, descending into
+/// or-pattern branches. Used by [`missing_enum_variants`].
+fn collect_covered_variants(pat: &HirPattern, covered: &mut HashSet<u32>) {
+    match pat {
+        HirPattern::EnumVariant { variant_index, .. } => {
+            covered.insert(*variant_index);
+        }
+        HirPattern::Or(branches) => {
+            for b in branches {
+                collect_covered_variants(b, covered);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Walk a pattern looking for `BoolLiteral` leaves (including those

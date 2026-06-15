@@ -70,7 +70,9 @@
 | `getHostName` / `getHostAddress` | `() : string` | |
 | `isReachable(timeoutMillis)` | `(i32) : bool` | TCP probe of port 7/80/443 |
 
-> ❌ Missing: `enum HttpMethod` (gated on enums-with-data).
+> Note: `method` is a free-form `string` (any HTTP verb passes through).
+> A tag-only `enum HttpMethod` is expressible today; the string is kept so
+> non-standard / future methods need no stdlib change.
 
 ## `std/net/dns`
 

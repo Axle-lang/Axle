@@ -55,6 +55,11 @@ pub(crate) enum Commands {
     New {
         /// Project name (a directory of this name is created)
         name: String,
+
+        /// Scaffold a library crate (`src/lib.axle`, `kind = "lib"`,
+        /// exporting a `pub fn`) instead of an executable.
+        #[arg(long)]
+        lib: bool,
     },
 
     /// Compile an Axle source file, or a project (a directory, or the

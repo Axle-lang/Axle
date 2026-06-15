@@ -28,6 +28,32 @@ use axle_hir::{
 };
 use std::collections::HashSet;
 
+/// Collect every candidate `Local` read anywhere in `expr`'s subtree
+/// into `out`. Used to disqualify a candidate whose pointer escapes
+/// into a longer-lived location (an aggregate slot or a non-local
+/// lvalue): the buffer would then be referenced past the scope-exit
+/// `axle_string_free`, a use-after-free / double-free. Dropping the
+/// flag leaks the buffer instead — a leak is safe, a dangling pointer
+/// is not, so the conservative direction is always to drop.
+fn collect_candidate_reads(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut HashSet<u32>) {
+    struct Reads<'a> {
+        candidates: &'a HashSet<u32>,
+        out: &'a mut HashSet<u32>,
+    }
+    impl HirVisit for Reads<'_> {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Local(LocalId(id)) = expr.kind {
+                if self.candidates.contains(&id) {
+                    self.out.insert(id);
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut r = Reads { candidates, out };
+    r.visit_expr(expr);
+}
+
 pub(crate) fn compute(program: &mut HirProgram) {
     // Snapshot which functions are `is_native` + return `String` so
     // the per-function walk can match a `Call(Function(id))` without
@@ -144,6 +170,22 @@ fn produces_owned_string(
     }
 }
 
+/// `true` when storing into `target` parks the value in a location that
+/// outlives the current scope — a field, an array element, a deref, or a
+/// parameter (passed by reference from the caller). A bare body-`Local`
+/// target does not escape (that local is never itself a candidate, so no
+/// second free is emitted for it). `Error` never reaches codegen.
+fn escapes_via_lvalue(target: &HirLValue) -> bool {
+    match target {
+        HirLValue::Local(_) => false,
+        HirLValue::Param(_)
+        | HirLValue::Field { .. }
+        | HirLValue::Index { .. }
+        | HirLValue::Deref(_) => true,
+        HirLValue::Error => false,
+    }
+}
+
 /// Locals from `candidates` that must NOT be flagged because they are
 /// reassigned or returned somewhere in the body.
 fn disqualified_locals(f: &HirFunction, candidates: &HashSet<u32>) -> HashSet<u32> {
@@ -186,6 +228,42 @@ fn disqualified_locals(f: &HirFunction, candidates: &HashSet<u32>) -> HashSet<u3
                     self.out.insert(id);
                 }
             }
+            // A candidate read whose value escapes into a longer-lived
+            // location — the value subtree of an assignment / compound to
+            // a non-body-local target (`obj.field = s`, `arr[i] = s`,
+            // `*p = s`), or any aggregate-initialiser field value
+            // (`StructInit`, `ArrayInit`, `ArrayRepeat`, `EnumCtor`) — is
+            // dropped: that aggregate keeps the buffer pointer past the
+            // scope-exit free, which would dangle. Reassign / return are
+            // handled above and in `visit_stmt` / `visit_block`; a plain
+            // call argument is a borrow and stays owned.
+            match &expr.kind {
+                HirExprKind::Assign(a) if escapes_via_lvalue(&a.target) => {
+                    collect_candidate_reads(&a.value, self.candidates, &mut self.out);
+                }
+                HirExprKind::Compound(c) if escapes_via_lvalue(&c.target) => {
+                    collect_candidate_reads(&c.value, self.candidates, &mut self.out);
+                }
+                HirExprKind::StructInit(init) => {
+                    for fld in &init.fields {
+                        collect_candidate_reads(&fld.value, self.candidates, &mut self.out);
+                    }
+                }
+                HirExprKind::ArrayInit(elems) => {
+                    for el in elems {
+                        collect_candidate_reads(el, self.candidates, &mut self.out);
+                    }
+                }
+                HirExprKind::ArrayRepeat { value, .. } => {
+                    collect_candidate_reads(value, self.candidates, &mut self.out);
+                }
+                HirExprKind::EnumCtor { payload, .. } => {
+                    for p in payload {
+                        collect_candidate_reads(p, self.candidates, &mut self.out);
+                    }
+                }
+                _ => {}
+            }
             walk_hir_expr(self, expr);
         }
     }
@@ -203,7 +281,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFunction, HirLValue, HirLocal, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl,
+        HirFunction, HirLValue, HirLocal, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl, TypeId,
     };
 
     fn sp() -> Span {
@@ -371,5 +449,91 @@ mod tests {
         prog.push_function(user);
         compute(&mut prog);
         assert!(!prog.functions[0].locals[0].owns_ffi_string);
+    }
+
+    /// Storing the owned local into an aggregate field (`obj.f = s`)
+    /// parks the buffer pointer past the scope-exit free — flagging the
+    /// local for free would dangle the field. Must NOT be flagged.
+    #[test]
+    fn stored_into_field_not_flagged() {
+        let mut prog = HirProgram::new();
+        prog.push_function(dummy_fn(
+            "axle_native_cwd",
+            HirBlock::new(vec![], sp()),
+            true,
+            HirType::String,
+        ));
+        let class = TypeId::new(0);
+        let field_store = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(HirExpr::new(
+                        HirNodeId::new(2),
+                        sp(),
+                        HirType::User(class),
+                        HirExprKind::This,
+                    )),
+                    index: 0,
+                    origin: class,
+                },
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(3),
+                    sp(),
+                    HirType::String,
+                    HirExprKind::Local(LocalId::new(0)),
+                )),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![
+                local_decl_stmt(0, call_expr(0, HirType::String), HirType::String),
+                HirStmt::new(HirStmtKind::Expression(field_store), sp()),
+            ],
+            sp(),
+        );
+        let mut user = dummy_fn("set_cwd", body, false, HirType::Unit);
+        user.locals.push(user_local(0, HirType::String));
+        prog.push_function(user);
+        compute(&mut prog);
+        assert!(!prog.functions[1].locals[0].owns_ffi_string);
+    }
+
+    /// Storing the owned local into an array literal element parks the
+    /// buffer in the array — must NOT be flagged.
+    #[test]
+    fn stored_into_array_init_not_flagged() {
+        let mut prog = HirProgram::new();
+        prog.push_function(dummy_fn(
+            "axle_native_cwd",
+            HirBlock::new(vec![], sp()),
+            true,
+            HirType::String,
+        ));
+        let arr = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::String,
+            HirExprKind::ArrayInit(vec![HirExpr::new(
+                HirNodeId::new(2),
+                sp(),
+                HirType::String,
+                HirExprKind::Local(LocalId::new(0)),
+            )]),
+        );
+        let body = HirBlock::new(
+            vec![
+                local_decl_stmt(0, call_expr(0, HirType::String), HirType::String),
+                HirStmt::new(HirStmtKind::Expression(arr), sp()),
+            ],
+            sp(),
+        );
+        let mut user = dummy_fn("main", body, false, HirType::Unit);
+        user.locals.push(user_local(0, HirType::String));
+        prog.push_function(user);
+        compute(&mut prog);
+        assert!(!prog.functions[1].locals[0].owns_ffi_string);
     }
 }

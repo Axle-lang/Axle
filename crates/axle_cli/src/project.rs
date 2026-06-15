@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use axle_project::ResolveError;
+use axle_project::{CrateSource, ResolveError, Workspace, WorkspaceError};
 
 use crate::errors;
 
@@ -44,4 +44,39 @@ pub fn resolve(entry: &Path) -> Result<String, ()> {
 #[allow(clippy::result_unit_err)]
 pub fn resolve_project(entry: &Path, deps: &[(String, PathBuf)]) -> Result<String, ()> {
     axle_project::merge::resolve_project(entry, deps).map_err(report)
+}
+
+/// Render a workspace-resolution error.
+fn report_ws(e: WorkspaceError) {
+    match e {
+        WorkspaceError::Manifest { dir, msg } => {
+            eprintln!("error: {}: {}", dir.display(), msg)
+        }
+        WorkspaceError::MissingDependency { from, name, dir } => eprintln!(
+            "error: dependency `{}` of `{}` has no axle.toml at {}",
+            name,
+            from.display(),
+            dir.display()
+        ),
+        WorkspaceError::Cycle { path } => {
+            eprintln!(
+                "error: dependency cycle between crates: {}",
+                path.join(" → ")
+            )
+        }
+    }
+}
+
+/// Build the crate dependency graph rooted at `project_dir`.
+#[allow(clippy::result_unit_err)]
+pub fn load_workspace(project_dir: &Path) -> Result<Workspace, ()> {
+    axle_project::load_workspace(project_dir).map_err(report_ws)
+}
+
+/// Resolve every crate of a workspace into its own merged source (cross-
+/// crate `use` kept). Lex / parse failures are printed and surface as
+/// `Err(())`.
+#[allow(clippy::result_unit_err)]
+pub fn resolve_workspace(ws: &Workspace) -> Result<Vec<CrateSource>, ()> {
+    axle_project::resolve_workspace(ws).map_err(report)
 }

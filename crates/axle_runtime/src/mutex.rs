@@ -16,10 +16,10 @@
 //! ```
 //!
 //! The `lock_ptr` is treated purely as an opaque key — the runtime
-//! never dereferences it. A `HashMap<usize, Arc<PerKey>>` holds one
-//! mutex per live lock pointer; the outer `Mutex<HashMap<_, _>>`
-//! serialises registry access, which is off the hot path once a lock
-//! is already in the map.
+//! never dereferences it. A `HashMap<usize, Entry>` holds one mutex
+//! per live lock pointer; the outer `Mutex<HashMap<_, _>>` serialises
+//! registry access, which is off the hot path once a lock is already
+//! in the map.
 //!
 //! Debug counters (`LOCKS` / `UNLOCKS`) are preserved so the existing
 //! balance test in `axle_codegen` still works — every
@@ -27,11 +27,14 @@
 //!
 //! ## Lifetime of registry entries
 //!
-//! Each distinct `lock_ptr` address stays in the map until a matching
-//! [`axle_mutex_destroy`] runs. A program that mints fresh lock
-//! addresses without ever destroying them grows `KEYS` linearly. Debug
-//! builds assert against a 64 Ki entry cap so stress tests surface the
-//! leak; in release the map is unbounded.
+//! Each map entry carries a `refs` liveness count: the number of
+//! `axle_mutex_lock` calls on that key not yet balanced by an
+//! `axle_mutex_unlock`. The final unlock (count back to zero) evicts
+//! the entry. The registry is therefore bounded by the number of
+//! locks held **concurrently**, not by the total number of distinct
+//! lock addresses ever seen — a long-running program that mints fresh
+//! monitors does not leak. Debug builds assert against a 64 Ki
+//! live-entry cap as a tripwire for a runaway concurrent fan-out.
 
 use parking_lot::lock_api::RawMutex as _;
 use parking_lot::{Mutex, RawMutex};
@@ -73,9 +76,20 @@ impl PerKey {
     }
 }
 
-static KEYS: OnceLock<Mutex<HashMap<usize, Arc<PerKey>>>> = OnceLock::new();
+/// A live registry slot: the shared per-key state plus a `refs`
+/// liveness count. `refs` is the number of `axle_mutex_lock` calls on
+/// this key not yet balanced by an `axle_mutex_unlock`; it is mutated
+/// **only** under the registry map lock. When it falls back to zero
+/// the slot is evicted, so the map never outgrows the concurrently
+/// held lock set.
+struct Entry {
+    state: Arc<PerKey>,
+    refs: u64,
+}
 
-fn keys() -> &'static Mutex<HashMap<usize, Arc<PerKey>>> {
+static KEYS: OnceLock<Mutex<HashMap<usize, Entry>>> = OnceLock::new();
+
+fn keys() -> &'static Mutex<HashMap<usize, Entry>> {
     KEYS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -114,30 +128,36 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
     LOCKS.fetch_add(1, Ordering::Relaxed);
 
-    let entry = {
+    let state = {
         let mut map = keys().lock();
-        // Dev-only cap: a long-running program minting fresh
-        // `lock_ptr` addresses without `axle_mutex_destroy` leaks
-        // entries silently otherwise. 64 Ki is well past any
-        // realistic live-lock fan-out.
+        // Dev-only cap: trips only on an unrealistically high number of
+        // locks held *concurrently* — the registry self-evicts on the
+        // final unlock, so a fresh-address-minting loop never grows it.
         debug_assert!(
             map.len() < 65_536,
-            "mutex registry exceeded 64Ki entries — missing axle_mutex_destroy?"
+            "mutex registry exceeded 64Ki live entries — runaway concurrent lock fan-out?"
         );
-        map.entry(key)
-            .or_insert_with(|| Arc::new(PerKey::new()))
-            .clone()
+        // Count this acquisition toward the key's liveness *before*
+        // releasing the map lock: a waiter that bumps `refs` here keeps
+        // the entry alive across its park on `raw`, so the owner's final
+        // unlock cannot evict the slot out from under it.
+        let entry = map.entry(key).or_insert_with(|| Entry {
+            state: Arc::new(PerKey::new()),
+            refs: 0,
+        });
+        entry.refs += 1;
+        entry.state.clone()
     };
 
     let tid = axle_thread_id();
-    if entry.owner_tid.load(Ordering::Acquire) == tid {
-        entry.reentries.fetch_add(1, Ordering::Relaxed);
+    if state.owner_tid.load(Ordering::Acquire) == tid {
+        state.reentries.fetch_add(1, Ordering::Relaxed);
         return;
     }
     // Slow path: contend for the raw mutex, then record ownership.
-    entry.raw.lock();
-    entry.owner_tid.store(tid, Ordering::Release);
-    entry.reentries.store(1, Ordering::Relaxed);
+    state.raw.lock();
+    state.owner_tid.store(tid, Ordering::Release);
+    state.reentries.store(1, Ordering::Relaxed);
 }
 
 /// Release the lock for `lock_ptr`. The caller must have previously
@@ -152,10 +172,10 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
     UNLOCKS.fetch_add(1, Ordering::Relaxed);
 
-    let entry = {
+    let state = {
         let map = keys().lock();
         match map.get(&key) {
-            Some(e) => e.clone(),
+            Some(e) => e.state.clone(),
             None => {
                 // Drop the map lock before raising — `axle_native_throw`
                 // touches thread-local state and must not run while the
@@ -171,35 +191,63 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     };
 
     let tid = axle_thread_id();
-    if entry.owner_tid.load(Ordering::Acquire) != tid {
+    if state.owner_tid.load(Ordering::Acquire) != tid {
         crate::marshal::raise(
             axle_common::lang::exception_name::ILLEGAL_STATE,
             "axle_mutex_unlock: unlock called by non-owner thread",
         );
         return;
     }
-    let prev = entry.reentries.fetch_sub(1, Ordering::AcqRel);
+    let prev = state.reentries.fetch_sub(1, Ordering::AcqRel);
+    // The non-owner path returned above, so the owner always holds at
+    // least one re-entry here; a zero `prev` would mean the counter
+    // underflowed (unlock without a matching lock).
+    debug_assert!(
+        prev >= 1,
+        "axle_mutex_unlock: reentries underflow — unlock without a matching lock"
+    );
     if prev == 1 {
-        entry.owner_tid.store(0, Ordering::Release);
+        state.owner_tid.store(0, Ordering::Release);
         // SAFETY: `raw` was acquired earlier in `axle_mutex_lock`
         // (slow path) from this thread — see the paired balancing
         // test. `RawMutex::unlock` is unsafe because it requires a
         // prior `lock` on the same thread; that invariant holds.
-        entry.raw.unlock();
+        state.raw.unlock();
+    }
+
+    // Drop this acquisition's liveness contribution and evict the slot
+    // when the key has no live locks left. Done in its own map-lock
+    // section *after* `raw.unlock()` so the registry lock is never held
+    // across `raw.unlock` — that ordering (raw inside map) would invert
+    // the lock the slow-path acquire takes (map then raw) and risk a
+    // deadlock. `state` (a cloned `Arc<PerKey>`) keeps the per-key
+    // block alive past the `remove`, so no in-flight op can see a UAF.
+    {
+        let mut map = keys().lock();
+        let evict = match map.get_mut(&key) {
+            Some(entry) => {
+                entry.refs -= 1;
+                entry.refs == 0
+            }
+            None => false,
+        };
+        if evict {
+            map.remove(&key);
+        }
     }
 }
 
 /// Remove the lock associated with `lock_ptr` from the runtime
-/// registry. Codegen emits this at the end of the lock's owning
-/// scope so the per-key `HashMap` doesn't grow unbounded for the
-/// program's lifetime. Idempotent: a destroy on an unknown key is
-/// a silent no-op (covers double-destroy and never-locked paths).
+/// registry. The registry is self-evicting — the final
+/// [`axle_mutex_unlock`] already drops the entry once no live locks
+/// remain — so this is a defensive, idempotent removal retained for
+/// the runtime ABI: a destroy on an unknown (or already-evicted) key
+/// is a silent no-op.
 ///
 /// # Safety
 /// `lock_ptr` is used as an opaque key. It need not dereference.
 /// Caller must ensure no other thread is mid-`axle_mutex_lock` /
-/// `_unlock` on the same key — the source-level scope-exit ordering
-/// (`synchronized` exit followed by destroy) provides that.
+/// `_unlock` on the same key.
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
@@ -209,10 +257,10 @@ pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
         // re-entrance state and silently break the next acquire if
         // the same key address gets reused.
         debug_assert!(
-            entry.owner_tid.load(Ordering::Acquire) == 0,
+            entry.state.owner_tid.load(Ordering::Acquire) == 0,
             "axle_mutex_destroy: lock {:p} still held by tid={}",
             lock_ptr,
-            entry.owner_tid.load(Ordering::Acquire),
+            entry.state.owner_tid.load(Ordering::Acquire),
         );
     }
     map.remove(&key);
@@ -303,16 +351,91 @@ mod tests {
     }
 
     #[test]
-    fn destroy_removes_registry_entry() {
+    fn lock_then_unlock_self_evicts_entry() {
         with_fresh_state(|| {
             let ptr = 0x5000 as *const c_void;
             unsafe {
                 axle_mutex_lock(ptr);
-                axle_mutex_unlock(ptr);
                 assert_eq!(registry_len(), 1);
-                axle_mutex_destroy(ptr);
+                axle_mutex_unlock(ptr);
+                // The final unlock drops the liveness count to zero, so
+                // the slot is evicted without any `axle_mutex_destroy`.
                 assert_eq!(registry_len(), 0);
             }
+        });
+    }
+
+    #[test]
+    fn test_mutex_held_lock_keeps_entry() {
+        with_fresh_state(|| {
+            let a = 0x6000 as *const c_void;
+            let b = 0x6008 as *const c_void;
+            unsafe {
+                axle_mutex_lock(a);
+                assert_eq!(registry_len(), 1);
+                axle_mutex_lock(b);
+                // Both keys held concurrently — neither is evicted.
+                assert_eq!(registry_len(), 2);
+                axle_mutex_unlock(a);
+                assert_eq!(registry_len(), 1);
+                axle_mutex_unlock(b);
+                assert_eq!(registry_len(), 0);
+            }
+        });
+    }
+
+    #[test]
+    fn test_mutex_reentrant_evicts_only_after_final_unlock() {
+        with_fresh_state(|| {
+            let ptr = 0x6100 as *const c_void;
+            unsafe {
+                axle_mutex_lock(ptr);
+                axle_mutex_lock(ptr);
+                assert_eq!(registry_len(), 1);
+                axle_mutex_unlock(ptr);
+                // One acquisition still outstanding — entry stays.
+                assert_eq!(registry_len(), 1);
+                axle_mutex_unlock(ptr);
+                assert_eq!(registry_len(), 0);
+            }
+        });
+    }
+
+    #[test]
+    fn test_mutex_fresh_address_loop_stays_bounded() {
+        with_fresh_state(|| {
+            // A long-running program minting fresh monitors: each is
+            // locked then unlocked, so the registry self-evicts and
+            // never approaches the 64 Ki debug cap.
+            for i in 0..100_000usize {
+                let ptr = (0x10_0000 + i * 8) as *const c_void;
+                unsafe {
+                    axle_mutex_lock(ptr);
+                    axle_mutex_unlock(ptr);
+                }
+            }
+            assert_eq!(registry_len(), 0);
+        });
+    }
+
+    #[test]
+    fn test_mutex_double_unlock_raises() {
+        with_fresh_state(|| {
+            let ptr = 0x6200 as *const c_void;
+            crate::marshal::AxleException::reset_last_raised();
+            unsafe {
+                axle_mutex_lock(ptr);
+                axle_mutex_unlock(ptr);
+                // Second unlock has no matching live lock: the key was
+                // evicted, so the registry lookup misses and raises.
+                axle_mutex_unlock(ptr);
+            }
+            let raised = crate::marshal::AxleException::last_raised();
+            assert!(
+                raised.is_some(),
+                "double unlock should raise an IllegalStateException"
+            );
+            assert_eq!(registry_len(), 0);
         });
     }
 

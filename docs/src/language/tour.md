@@ -27,9 +27,10 @@ interface Greeter {                  // interface — the shape contract ;
     greet(name : string) : string;   // classes opt in via `implements`
 }
 
-enum Mode {                          // tag-only variants — access with
-    Fast,                            // `Mode::Fast`, compare with `==`
-    Safe,
+enum Shape {                         // value-type enums — access a variant
+    Circle(i32),                     // as `Shape::Circle(5)`, compare with
+    Rect(i32, i32),                  // `==`, and `match` on it (destructuring
+    Empty,                           // the payload). `match` is exhaustive.
 }
 ```
 
@@ -37,6 +38,26 @@ Free functions, classes, [structs](#structs--value-semantics),
 interfaces, and `enum` declarations all live at the top level of a
 `.axle` file. Inside classes : fields first (each terminated by
 `,`), then `constructor` / `destructor`, then methods.
+
+An `enum` is a value type (a named integer tag, never heap-allocated). The
+optional `: T` annotation picks the backing integer type (`i8`–`i64`,
+default `i32`); a variant may take an explicit discriminant (`Green = 5`,
+auto-incremented otherwise). Variants may also **carry data** — scalar or
+`string` payloads, stored inline (no allocation):
+
+```axle
+enum Shape { Circle(i32), Rect(i32, i32), Empty }
+
+let s : Shape = Shape::Rect(4, 5);
+match s {
+    Shape::Circle(r) => r * r,
+    Shape::Rect(w, h) => w * h,      // binds the payload fields
+    Shape::Empty => 0,
+}
+```
+
+A `match` that names every variant needs no `_` arm; a missing variant is a
+compile error.
 
 ## Primitive types
 

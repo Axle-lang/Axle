@@ -4,11 +4,11 @@
 //! dispatcher narrows to a pure `match HirExprKind` router. The
 //! leaves split by shape:
 //!
-//!   * `literals` — `IntLiteral` / `FloatLiteral`. The 1-line
-//!     `BoolLiteral` / `CharLiteral` / `NullLiteral` cases
-//!     stay inline at the dispatcher; extracting them would
-//!     trade one match arm for one function call without a
-//!     readability win.
+//!   * `literals` — every scalar literal: `IntLiteral`,
+//!     `FloatLiteral`, `BoolLiteral`, `CharLiteral`,
+//!     `NullLiteral`. Routing even the one-line bool / char /
+//!     null cases here keeps the dispatcher a pure router that
+//!     emits no IR itself.
 //!   * `string_literal` — `StringLiteral` + the shared
 //!     `intern_cstring` helper used by `builtins/print.rs`.
 //!   * `locals` — `Local` / `Param` reads, dispatching through

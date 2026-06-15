@@ -63,6 +63,21 @@ pub const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
 /// bounds guard (`mem::index`).
 pub const ARRAY_HEADER_SIZE: u64 = 16;
 
+/// Byte size of the refcount header (`[ strong | weak | size | pad ]`)
+/// that precedes every `Shared<T>` allocation. The user pointer points
+/// past it, so `user_ptr - SHARED_HEADER_SIZE` recovers the header (and
+/// the libc allocation base). The single source for both the runtime
+/// (`axle_runtime::refcount`, which lays out and frees the block) and any
+/// compiler-side reasoning about the shared layout — keeping the two from
+/// drifting silently (a mismatch corrupts the 16-byte alignment the user
+/// payload's SIMD loads rely on, with no diagnostic).
+pub const SHARED_HEADER_SIZE: usize = 16;
+
+/// Alignment of a `Shared<T>` allocation — covers the refcount header and
+/// any user struct, and matches the 16-byte SIMD-load alignment the array
+/// header guarantees. Paired with [`SHARED_HEADER_SIZE`].
+pub const SHARED_ALLOC_ALIGN: usize = 16;
+
 /// Byte offset from the user-visible dynamic-array pointer to its `i64`
 /// length slot — the count of live elements, read by the dynamic
 /// bounds guard and the `FreeArray` element-cleanup walk.
@@ -133,6 +148,11 @@ const _: () = assert!(ARRAY_LEN_OFFSET - ARRAY_CAP_OFFSET == 8);
 // 16-byte aligned so the returned user pointer keeps `i8x16` alignment.
 #[allow(clippy::manual_is_multiple_of)]
 const _: () = assert!(ARRAY_HEADER_SIZE % 16 == 0);
+// The shared and array headers share one 16-byte, 16-aligned shape so a
+// user payload keeps SIMD-load alignment under either allocator. Tie them
+// here so a change to one without the other fails the build.
+const _: () = assert!(SHARED_HEADER_SIZE as u64 == ARRAY_HEADER_SIZE);
+const _: () = assert!(SHARED_ALLOC_ALIGN == SHARED_HEADER_SIZE);
 
 // The baseline vector width must be a power of two and at least 64 bits:
 // a power-of-two width ≥ 64 divides evenly into a lane count for every

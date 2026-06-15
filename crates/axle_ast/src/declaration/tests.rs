@@ -16,6 +16,7 @@ fn test_declaration_creation() {
         is_native: false,
         is_inline: false,
         is_static: false,
+        is_abstract: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(
@@ -82,6 +83,7 @@ fn test_function_decl() {
         is_native: false,
         is_inline: false,
         is_static: false,
+        is_abstract: false,
         generic_params: vec![],
     };
     assert_eq!(func.name, "add");
@@ -107,15 +109,18 @@ fn test_class_decl() {
 fn test_enum_decl() {
     let enm = EnumDecl {
         name: "Status".to_string(),
+        backing: None,
         variants: vec![
             EnumVariant {
                 name: "Active".to_string(),
                 fields: vec![],
+                discriminant: None,
                 span: Span::new(0, 6),
             },
             EnumVariant {
                 name: "Inactive".to_string(),
                 fields: vec![],
+                discriminant: None,
                 span: Span::new(8, 16),
             },
         ],

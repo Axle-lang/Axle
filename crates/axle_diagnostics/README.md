@@ -18,12 +18,12 @@ pub use span::{SourceSpan, Span, SyntheticReason};
 
 ## Module map
 
-| File | Role |
-|---|---|
-| `span.rs` | `Span` — a three-variant enum, **not** a struct with a `dummy()` sentinel: `Source(SourceSpan)` (real source bytes), `Inherited { from, reason }` (a node synthesised from another, e.g. a strength-reduce rewrite), `RuntimeSynth { function }` (a node with no source origin). The variant *encodes why* a HIR node carries the span it does. |
-| `source.rs` | `SourceMap` / `SourceId` / `SourceFile` + LSP position/range conversions — colocated with the renderer so position math has one home. |
-| `diagnostic.rs` | `Diagnostic` / `Severity` / `DiagResult` — the phase-agnostic diagnostic shape (message + primary span + optional labelled secondary spans + hint). |
-| `code.rs` | `ErrorCode` — the `E0xxx` newtype. |
+| File            | Role                                                                                                                                                                                                                                                                                                                                            |
+|-----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `span.rs`       | `Span` — a three-variant enum, **not** a struct with a `dummy()` sentinel: `Source(SourceSpan)` (real source bytes), `Inherited { from, reason }` (a node synthesised from another, e.g. a strength-reduce rewrite), `RuntimeSynth { function }` (a node with no source origin). The variant *encodes why* a HIR node carries the span it does. |
+| `source.rs`     | `SourceMap` / `SourceId` / `SourceFile` + LSP position/range conversions — colocated with the renderer so position math has one home.                                                                                                                                                                                                           |
+| `diagnostic.rs` | `Diagnostic` / `Severity` / `DiagResult` — the phase-agnostic diagnostic shape (message + primary span + optional labelled secondary spans + hint).                                                                                                                                                                                             |
+| `code.rs`       | `ErrorCode` — the `E0xxx` newtype.                                                                                                                                                                                                                                                                                                              |
 
 ## Invariants
 

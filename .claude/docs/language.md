@@ -84,9 +84,10 @@ confined".
 
 | Modifier | Effect |
 |---|---|
-| `public` | Cross-file visible |
-| `private` | File-private |
-| `protected` | Subclass-visible |
+| `pub` | **Canonical visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker. See [Crates & workspaces](#crates--workspaces). |
+| `public` | Deprecated Java-style spelling of `pub` (still parses). |
+| `private` | File/crate-private (the default; deprecated as an explicit field marker). |
+| `protected` | Subclass-visible (field marker). |
 | `static` | Class-level (not instance) |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
@@ -184,6 +185,34 @@ class MyClass extends Parent implements Iface1, Iface2 {
 - Destructors named `~ClassName`
 - Static members with one-time init guard
 
+### Abstract classes & methods
+
+```axle
+abstract class Biome {
+    abstract fn surface() : i32;   // no body — subclasses must supply it
+
+    fn rank() : i32 { return 10; } // concrete, inherited as-is
+}
+
+class Dirt extends Biome {
+    fn surface() : i32 { return 1; }
+}
+```
+
+- An `abstract class` cannot be instantiated — `new Biome()` is **E0022**.
+- An `abstract fn` is a bodyless contract written `abstract fn f(…) : T ;`
+  (semicolon, no block). It is legal **only** inside an `abstract class`;
+  in a concrete class it is **E0023**.
+- A non-abstract class must implement every abstract method it inherits,
+  or it is **E0024**.
+- Dispatch is **static** — Axle has no virtual table. A call is resolved
+  on the receiver's *concrete* type at compile time. Calling an abstract
+  method through a base-typed binding (`let b : Biome = dirt; b.surface()`)
+  resolves to the bodyless base method and is **E0025**; call it on the
+  concrete type instead (e.g. hold each implementation in a
+  concrete-typed field). Because the override is selected by the static
+  type, `dirt.surface()` correctly runs `Dirt.surface`.
+
 ## Interfaces & enums
 
 ```axle
@@ -198,7 +227,50 @@ enum Color : i32 {
 }
 ```
 
-Exhaustive match on enum bodies supported.
+An enum is a value type — a named integer tag, never heap-allocated. The
+optional `: T` annotation sets the **backing** integer type (`i8` / `i16` /
+`i32` / `i64`, default `i32`); the tag is stored at that width.
+
+Each variant carries a **discriminant** (its runtime tag): an explicit
+`= <const int>` (a literal or a constant fold of literals, e.g. `1 << 4`),
+otherwise one more than the previous variant (`Red` → 0, `Green` → 5,
+`Blue` → 6). Two variants may not share a discriminant, and each must fit
+the backing type.
+
+A variant is referenced as `Color::Green` and compared with `==` / `!=`.
+`match` dispatches on the tag and supports per-variant patterns:
+
+```axle
+match c {
+    Color::Red => 0,
+    Color::Green => 1,
+    Color::Blue => 2,
+}
+```
+
+A `match` that names every variant is **exhaustive** — no `_` arm is
+required, and a missing variant is a compile error that names the gap.
+
+A variant may **carry data** (`Circle(i32)`, `Rect(i32, i32)`):
+
+```axle
+enum Shape { Circle(i32), Rect(i32, i32), Empty }
+
+let s : Shape = Shape::Rect(4, 5);
+match s {
+    Shape::Circle(r) => r * r,
+    Shape::Rect(w, h) => w * h,   // binds the payload fields
+    Shape::Empty => 0,
+}
+```
+
+A payload enum is still a **value type** — an inline tagged union
+(`{ tag, storage }`) sized to the largest variant, never heap-allocated.
+Payload fields may be scalar (`i*` / `f*` / `bool` / `char`) or `string`. A
+`string` field is owned by the enum value: it is freed exactly once by a
+tag-keyed teardown at scope exit (a `let`-alias or a by-value pass does not
+double-free). Other owning payloads — objects, shared/weak refs, dynamic
+arrays — are not yet accepted.
 
 ## Operators
 
@@ -491,6 +563,53 @@ native fn libc_strlen(s : ptr<u8>) : i64;
 Axle-side name.
 
 `ptr<T>` is the FFI bridge and is **unchecked**: dereferencing it or casting `i64 ↔ ptr<T>` is only allowed inside an `unsafe { … }` block (E0707 otherwise), so the raw-pointer surface stays confined and grep-exhaustive. ABI names come from `axle_common::abi`.
+
+## Crates & workspaces
+
+A **crate** is one `axle.toml` package. It builds to a binary (`bin` —
+has `main`, the default) or a library (`lib` — exports `pub` items, entry
+`src/lib.axle`). The kind is `[package] kind = "bin"|"lib"` (inferred from
+whether `src/main.axle` or `src/lib.axle` exists when omitted).
+
+```toml
+# app/axle.toml
+[package]
+name = "app"
+
+[dependencies]
+mathx = { path = "../mathx" }   # a path dependency on a sibling lib crate
+```
+
+A crate's `pub` top-level items are visible to crates that depend on it;
+everything else is crate-private. A dependent reaches them Rust-style —
+either bring a name into scope with `use`, or call it by its qualified
+path:
+
+```axle
+// mathx/src/lib.axle
+pub fn triple(x : i32) : i32 { return x * 3; }
+fn helper() : i32 { return 9; }          // crate-private
+
+// app/src/main.axle
+use mathx::triple;
+fn main() : i32 {
+    let a : i32 = triple(7);             // via `use`
+    let b : i32 = mathx::triple(7);      // qualified, no `use`
+    return a + b;
+}
+```
+
+Each crate keeps its **own namespace**: two crates may each declare a
+bare `add` / `Point` without colliding — a dependent disambiguates by the
+crate it imports from. Diagnostics: **E0027** when a dependency has no
+such item, **E0028** when the item exists but isn't `pub`.
+
+`[workspace] members = ["app", "mathx"]` in a root manifest ties a set of
+member crates into one build. `axle build <dir>` compiles the whole crate
+graph (dependency-first, cycles rejected) into one binary; each
+dependency crate's symbols are mangled (`__axle_crate_<crate>_<item>`) so
+nothing clashes at link, while the entry bin's `main` stays `main`.
+Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 
 ## See also
 

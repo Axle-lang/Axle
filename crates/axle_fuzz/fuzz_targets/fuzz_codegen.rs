@@ -55,9 +55,9 @@ fuzz_target!(|data: &[u8]| {
     // `verify()` failure here is the fuzz signal.
     ensure_llvm_ready();
     LLVM_CONTEXT.with(|context| {
-        let Ok(module) = axle_codegen::hir_codegen::compile_hir_to_module_with_meta(
-            &hir, context, "fuzz", meta,
-        ) else {
+        let Ok(module) =
+            axle_codegen::hir_codegen::compile_hir_to_module_with_meta(&hir, context, "fuzz", meta)
+        else {
             // Returning Err from codegen is fine (the user might
             // have hit an Unsupported case). Crashes / panics are
             // not.

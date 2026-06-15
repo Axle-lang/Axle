@@ -102,10 +102,13 @@ reproduced with a minimal program through `axle build` + run):
   metadata/stdlib-archive version stamp checked at CLI startup (or a
   build.rs dependency tightening) would turn the silent degradation
   into a loud error.
-- **Enum surface gaps.** A backing-type annotation (`enum E : i32`),
-  explicit discriminants (`A = 5`) and enum-variant *match patterns*
-  (`E::A =>`) all fail to parse / lower; only tag-only enums with
-  `==` comparison work. The book documents the tag-only subset.
+- **Enum owning payloads.** C-style enums (backing type, discriminants,
+  variant match patterns, exhaustiveness) and **scalar payload variants**
+  (`Circle(i32)`, `Rect(i32, i32)` — construction + destructuring via an
+  inline tagged union, no allocation) are implemented. The remaining gap is
+  **owning payloads** (`string`, objects, dynamic arrays): they need a
+  tag-keyed drop (`DropEnumPayload`) + escape integration, so the enum
+  declaration currently rejects a non-scalar payload field with E0001.
 - **`new shared <stdlib handle class>(…)` broken at runtime.** The
   handle written by the native constructor is not the one methods
   read back — `Shared<BoundedChannel>` aborts cross-thread. Either
@@ -191,6 +194,22 @@ reproduced with a minimal program through `axle build` + run):
   every native fn through a `Result`-returning shim.
 - **Cross-platform codegen (Windows MSVC vs Linux ELF vs macOS
   Mach-O)** — tests thin ; gated on CI matrix expansion.
+- **A `throw` inside a `spawn`ed function is swallowed on the worker
+  thread.** The exception slot is thread-local: the spawned function
+  arms the worker thread's slot, but the thunk (`concurrency/thunk.rs`)
+  emits no post-call `axle_has_exception` poll, widens the raw return
+  and returns; `axle_thread_await` `join()`s an `Ok(v)` and the worker's
+  TLS slot dies with the thread, so the awaiter's `catch` never fires.
+  Unlike coroutines (which stash the exception in the task entry and
+  re-raise on consume), threads have **no channel** to carry the throw
+  from worker to joiner — a codegen-only fix is impossible. The fix is
+  cross-crate: (1) `axle_runtime::thread` worker captures
+  `axle_has_exception()` and stores the `StashedException` in the
+  `Thread`/`Done` task entry; (2) `axle_thread_await` re-stashes it in
+  the joiner's TLS slot before returning, so the existing
+  `await_op.rs` poll routes it to the `catch`; (3) the thunk then needs
+  no change. Merge gate: a `compile_pass` sample `spawn f()` where `f`
+  throws, `await`ed in a `try/catch`.
 
 ---
 
@@ -1708,6 +1727,51 @@ axle-website route consuming the latest bench output :
   benchmark regresses > N% vs the last published baseline.
 - Continuous-perf graphs (perf-over-time per benchmark) on the
   dashboard so a regression has a single landing page.
+
+---
+
+## 19. Multi-crate / workspaces — follow-ups
+
+Rust-style multi-crate landed: `axle.toml` `[workspace] members` +
+`[package] kind = "bin"|"lib"`, the crate dependency graph
+(`axle_project::workspace`, cycle-detected + topo-ordered),
+`resolve_workspace` (per-crate merge keeping cross-crate `use`),
+`axle_sema::analyze_workspace` (per-crate namespace via the IdTable
+`base`/`local` split, `ExportTable` for `pub` visibility, cross-crate
+`use dep::Item` + qualified `dep::item(..)`, crate-symbol mangling
+`__axle_crate_<crate>_<item>` for non-root crates), `axle build` workspace
+path, `axle new --lib`. Two crates may declare the same bare name; E0027
+(item not found) / E0028 (item not `pub`) gate cross-crate references.
+
+Open follow-ups (none blocking):
+- **LSP cross-crate** (Phase 6, deferred): the LSP per-file model
+  (`axle_project::unit` / `model::build_unit`) still folds cross-crate
+  `use` in with `keep_cross_crate=false` (blanked), so hover/completion
+  resolve **within** a crate but not across the boundary. Needs the
+  workspace graph + `ExportTable` threaded into the span-preserving unit
+  builder. No regression today — cross-crate editor resolution simply
+  isn't offered yet.
+- **`axle new --workspace`**: scaffold a root `[workspace] members = […]`
+  + member dirs. Pure sugar — a workspace already works by hand
+  (`axle new` bin + `axle new --lib` deps wired via `[dependencies]`).
+- **Qualified cross-crate *type* without `use`** (`dep::Type` in type
+  position): only the `use dep::Type;` form resolves cross-crate types
+  today; the inline qualified-type path falls through to E0014. Wire it
+  in `types::resolve_named` via `ctx.resolve_crate_item` when a path
+  root is a dep alias.
+- **E0026 (unknown crate alias)**: retired before landing — an unknown
+  `use foo::x` root falls back to the opaque-import path and a qualified
+  `foo::x()` to callee-not-callable. Re-introduce a dedicated diagnostic
+  if the fall-through proves confusing in practice.
+- **Stdlib `use` aliases are workspace-global** in a multi-crate build
+  (the `base` view is shared): `use std::io::println as p` in crate A
+  makes `p` visible in crate B too. Benign (same stdlib everywhere); make
+  per-crate if it ever bites.
+- **git / registry dependencies**: `Dependency` is path-only; the enum is
+  shaped for future `git`/registry sources + SemVer resolution.
+- **Java-style visibility deprecation**: `public`/`private`/`protected`
+  still parse (mapped to the same `Visibility`); migrate samples to `pub`
+  and eventually drop the Java keywords.
 
 ---
 

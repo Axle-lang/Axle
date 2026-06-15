@@ -121,7 +121,6 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         ty: HirType::I32,
         ownership: axle_common::OwnershipKind::Borrowed,
         span: Span::dummy(),
-        noalias: false,
         slot_class: axle_hir::SlotClass::default(),
         abi_attrs: axle_hir::ParamAbiAttrs::default(),
     });
@@ -176,7 +175,6 @@ fn arith_int_plus_float_converts_int_to_float() {
         ty: HirType::I32,
         ownership: axle_common::OwnershipKind::Borrowed,
         span: Span::dummy(),
-        noalias: false,
         slot_class: axle_hir::SlotClass::default(),
         abi_attrs: axle_hir::ParamAbiAttrs::default(),
     });
@@ -195,6 +193,89 @@ fn arith_int_plus_float_converts_int_to_float() {
         "expected fadd (not add) once the int is widened; IR was:\n{}",
         ir,
     );
+}
+
+/// `!b` on a plain bool lowers through the general `build_not` path
+/// (the operand is an `i1` that is not a `trunc i8 → i1`, so the
+/// `bool[i]` peephole does not fire) and produces verifiable IR.
+#[test]
+fn unary_logical_not_bool_compiles() {
+    let ctx = Context::create();
+    let not = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Bool,
+        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            op: axle_hir::UnaryOp::LogicalNot,
+            operand: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::Bool,
+                HirExprKind::BoolLiteral(true),
+            )),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(not)), Span::dummy());
+    let mut hir = HirProgram::new();
+    hir.push_function(fn_with("f", HirType::Bool, vec![ret]));
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+}
+
+/// Reading a `bool[N]` element yields the `trunc i8 → i1` shape the
+/// `!`-peephole rewrites to `icmp eq i8 src, 0`. The peephole erases
+/// the bypassed `trunc` only when it has no remaining uses; the IR
+/// must verify either way. Here the trunc feeds only the `!`, so the
+/// erase fires and the module stays well-formed.
+#[test]
+fn unary_logical_not_over_bool_index_verifies() {
+    use axle_hir::{ArraySize, HirParameter, ParamId};
+    let ctx = Context::create();
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::Bool),
+        size: ArraySize::Static(4),
+    };
+    // `arr[0]` — produces `load i8` + `trunc i8 → i1`.
+    let index = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Bool,
+        HirExprKind::Index(axle_hir::HirIndexExpr {
+            receiver: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                arr_ty.clone(),
+                HirExprKind::Param(ParamId::new(0)),
+            )),
+            idx: Box::new(int_lit(0)),
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::Elided,
+        }),
+    );
+    let not = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Bool,
+        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            op: axle_hir::UnaryOp::LogicalNot,
+            operand: Box::new(index),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(not)), Span::dummy());
+    let mut f = fn_with("f", HirType::Bool, vec![ret]);
+    f.params.push(HirParameter {
+        id: ParamId::new(0),
+        name: "arr".into(),
+        ty: arr_ty,
+        ownership: axle_common::OwnershipKind::Borrowed,
+        span: Span::dummy(),
+        slot_class: axle_hir::SlotClass::default(),
+        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+    });
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
 }
 
 #[test]

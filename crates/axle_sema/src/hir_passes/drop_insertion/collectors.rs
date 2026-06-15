@@ -19,9 +19,30 @@ use crate::hir_passes::escape::{
 };
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, LocalId, TypeId,
 };
 use std::collections::HashSet;
+
+/// Enum `TypeId`s with ≥1 owning (`string`) payload field — a local of one
+/// gets a scope-exit `DropEnumPayload`. A scalar-only / payload-free enum
+/// has nothing to drop, so it is excluded.
+pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
+    program
+        .types
+        .iter()
+        .filter_map(|(id, def)| match def {
+            HirTypeDef::Enum { variants, .. }
+                if variants
+                    .iter()
+                    .any(|v| v.fields.iter().any(|t| matches!(t, HirType::String))) =>
+            {
+                Some(*id)
+            }
+            _ => None,
+        })
+        .collect()
+}
 
 /// Collect every `LocalId` referenced (read) anywhere inside `expr`.
 pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {

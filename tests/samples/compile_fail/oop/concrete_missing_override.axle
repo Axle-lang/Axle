@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0024
+// `Rock` is concrete (instances can exist) but inherits the abstract
+// method `legs` from `Animal` without overriding it. A call would
+// resolve to the bodyless ancestor, so the class must implement it or
+// be declared `abstract` itself.
+abstract class Animal {
+    abstract fn legs() : i32;
+}
+
+class Rock extends Animal {
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -31,18 +31,18 @@ Outputs:
 
 ## Module map
 
-| Dir / file | Role |
-|---|---|
-| `lib.rs` | Re-exports + library API for embedding |
-| `consts.rs` | Tunables (default iters, warmup, timeout) |
-| `meta.rs` | Source metadata extraction (line count, hash) |
-| `process.rs` | Subprocess spawning + I/O capture + timeout enforcement |
-| `runner.rs` | Bench loop (warmup → measure → aggregate) |
-| `stats.rs` | min/median/p95/max/std-dev + outlier rejection |
-| `lang/` | Per-language adapters (`axle.rs`, `cpp.rs`, `rust.rs`) — for cross-lang comparisons |
-| `profile/` | perf-based profiler integration (Linux only) — captures samples + materialises flamegraph SVG via `inferno` |
-| `report/` | Human + JSON + markdown formatting |
-| `error/` | Bench-specific error types |
+| Dir / file   | Role                                                                                                        |
+|--------------|-------------------------------------------------------------------------------------------------------------|
+| `lib.rs`     | Re-exports + library API for embedding                                                                      |
+| `consts.rs`  | Tunables (default iters, warmup, timeout)                                                                   |
+| `meta.rs`    | Source metadata extraction (line count, hash)                                                               |
+| `process.rs` | Subprocess spawning + I/O capture + timeout enforcement                                                     |
+| `runner.rs`  | Bench loop (warmup → measure → aggregate)                                                                   |
+| `stats.rs`   | min/median/p95/max/std-dev + outlier rejection                                                              |
+| `lang/`      | Per-language adapters (`axle.rs`, `cpp.rs`, `rust.rs`) — for cross-lang comparisons                         |
+| `profile/`   | perf-based profiler integration (Linux only) — captures samples + materialises flamegraph SVG via `inferno` |
+| `report/`    | Human + JSON + markdown formatting                                                                          |
+| `error/`     | Bench-specific error types                                                                                  |
 
 ## Invariants
 
@@ -53,9 +53,11 @@ Outputs:
 
 ## Dependencies
 
-No Axle internal deps (`axle_cli` invokes us, not the reverse — we just spawn `axle` as a subprocess for the actual build).
+No Axle internal deps (`axle_cli` invokes us, not the reverse — we just spawn `axle` as a subprocess for the actual
+build).
 
-External: `serde` + `serde_json` (JSON output), `thiserror` (`BenchError`), `tempfile` (scratch dirs), `inferno` (flamegraph SVG), `colored` (table rendering).
+External: `serde` + `serde_json` (JSON output), `thiserror` (`BenchError`), `tempfile` (scratch dirs), `inferno` (
+flamegraph SVG), `colored` (table rendering).
 
 ## See also
 

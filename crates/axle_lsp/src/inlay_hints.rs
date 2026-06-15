@@ -14,7 +14,9 @@
 use crate::conversions::to_tower_range;
 use crate::document::Document;
 use axle_diagnostics::Span;
-use axle_hir::{walk_hir_program, HirBlock, HirFunction, HirStmt, HirStmtKind, HirVisit};
+use axle_hir::{
+    walk_hir_program, HirBlock, HirFunction, HirStmt, HirStmtKind, HirVariableDecl, HirVisit,
+};
 use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
 
@@ -46,13 +48,14 @@ pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
     collector.hints
 }
 
+/// Byte offset of an LSP position, with the document end as the fallback
+/// for a position past the last line (the visible range is clamped to the
+/// buffer either way). Delegates to `conversions::position_to_offset` so
+/// the UTF-16 `character` column is decoded to a UTF-8 byte column — adding
+/// it raw drifts every hint after the first multi-byte char on a line.
 fn position_to_byte_offset(rope: &Rope, pos: Position) -> u32 {
-    let line = pos.line as usize;
-    if line >= rope.len_lines() {
-        return rope.len_bytes() as u32;
-    }
-    let line_start = rope.line_to_byte(line);
-    u32::try_from(line_start + pos.character as usize).unwrap_or(u32::MAX)
+    crate::conversions::position_to_offset(rope, pos)
+        .unwrap_or_else(|| u32::try_from(rope.len_bytes()).unwrap_or(u32::MAX))
 }
 
 struct Collector<'a> {
@@ -78,7 +81,7 @@ impl<'a> HirVisit for Collector<'a> {
             if s.span.start() >= self.visible_end || s.span.end() <= self.visible_start {
                 return;
             }
-            if let Some(hint) = build_hint(s.span, &decl.ty, self.rope, self.source_map, self.hir) {
+            if let Some(hint) = build_hint(s.span, decl, self.rope, self.source_map, self.hir) {
                 self.hints.push(hint);
             }
         }
@@ -88,31 +91,36 @@ impl<'a> HirVisit for Collector<'a> {
 
 fn build_hint(
     stmt_span: Span,
-    ty: &axle_hir::HirType,
+    decl: &HirVariableDecl,
     rope: &Rope,
     source_map: &axle_diagnostics::SourceMap,
     hir: &axle_hir::HirProgram,
 ) -> Option<InlayHint> {
-    // Find the byte offset of the first `=` inside the statement.
-    let snippet = rope_slice(rope, stmt_span.start(), stmt_span.end())?;
-    let eq_off = snippet.find('=')?;
+    // Anchor the hint just before the assignment `=`. Bound the search
+    // to the declaration's left-hand side — statement start up to the
+    // initializer's start — so the only `=` it can find is the
+    // assignment one. A `=` inside a string / char literal on the RHS
+    // (`let s = "a=b";`) lives past `lhs_end` and can't be mistaken for
+    // it. Without an initializer there's no `=`, hence no hint.
+    let lhs_end = decl.init.as_ref().map(|e| e.span.start())?;
+    let head = rope_slice(rope, stmt_span.start(), lhs_end)?;
+    let eq_off = head.find('=')?;
     // Skip a declaration that already carries an explicit type: in the
     // `let`/`const` grammar the only `:` before the `=` is the
     // type-annotation separator (`let x : i64 = …`). Inferred
     // declarations (`let x = …`) have none, and only those get a hint —
     // otherwise the label would just echo the type already on screen.
-    if snippet.get(..eq_off).is_some_and(|head| head.contains(':')) {
+    if head.get(..eq_off).is_some_and(|h| h.contains(':')) {
         return None;
     }
-    let anchor_byte = stmt_span.start() + u32::try_from(eq_off).unwrap_or(0);
-
+    let ty = &decl.ty;
+    // A zero-width span at the `=` byte; the hint renders just before it.
+    // Drop the hint (rather than mis-anchor at column 0) if the offset
+    // can't be represented — unreachable for a real LHS, but cheap.
+    let anchor_byte = stmt_span.start() + u32::try_from(eq_off).ok()?;
     let anchor_span = Span::with_source(stmt_span.source(), anchor_byte, anchor_byte);
-    let pos = source_map.span_to_lsp_range(anchor_span)?.start;
-    let ty_str = crate::render::render_type(hir, ty);
-
     let range_start = to_tower_range(source_map.span_to_lsp_range(anchor_span)?).start;
-    // Position must point at the `=` so the hint renders just before it.
-    let _ = pos;
+    let ty_str = crate::render::render_type(hir, ty);
 
     Some(InlayHint {
         position: Position {

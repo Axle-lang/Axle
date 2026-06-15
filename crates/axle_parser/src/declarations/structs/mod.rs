@@ -20,6 +20,7 @@ mod interface;
 mod struct_decl;
 mod type_alias;
 
+use crate::declarations::functions::FnModifiers;
 use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::{DeclarationKind, Mutability, Visibility};
@@ -40,7 +41,7 @@ impl Parser {
     /// modifiers on a struct / class field. `readonly` and `volatile`
     /// may appear in any order after the optional `const`.
     pub(crate) fn parse_field_modifiers(&mut self) -> FieldModifiers {
-        let visibility = if self.match_token(&Token::Public) {
+        let visibility = if self.match_token(&Token::Pub) || self.match_token(&Token::Public) {
             Visibility::Public
         } else if self.match_token(&Token::Private) {
             Visibility::Private
@@ -91,21 +92,32 @@ impl Parser {
     /// field — the caller is then responsible for parsing the field.
     /// Errors if `async` was consumed but no method shape follows.
     pub(crate) fn try_parse_method(&mut self) -> Result<Option<DeclarationKind>, ParseError> {
-        // Optional `static` modifier (class-level only). Consumed
-        // here so the rest of the method-parsing path doesn't have
-        // to thread the flag through every entry point.
+        // Optional `static` / `abstract` modifiers (class-level only).
+        // Consumed here so the rest of the method-parsing path doesn't
+        // have to thread the flags through every entry point. Both
+        // canonical orders (`static fn`, `abstract fn`) are accepted;
+        // `abstract static` is rejected downstream by sema (E0023).
         let is_static = self.match_token(&Token::Static);
+        let is_abstract = self.match_token(&Token::Abstract);
 
         if self.check(&Token::Native) || self.check(&Token::Fn) || self.check(&Token::Inline) {
-            return Ok(Some(
-                self.parse_fn_function_decl_with_static(false, is_static)?,
-            ));
+            return Ok(Some(self.parse_fn_function_decl_with_modifiers(
+                FnModifiers {
+                    is_static,
+                    is_abstract,
+                    ..FnModifiers::default()
+                },
+            )?));
         }
         let is_async = self.match_token(&Token::Async);
         if self.check(&Token::Native) || self.check(&Token::Fn) || self.check(&Token::Inline) {
-            return Ok(Some(
-                self.parse_fn_function_decl_with_static(is_async, is_static)?,
-            ));
+            return Ok(Some(self.parse_fn_function_decl_with_modifiers(
+                FnModifiers {
+                    is_async,
+                    is_static,
+                    is_abstract,
+                },
+            )?));
         }
         self.deny_async(is_async, "field")?;
         Ok(None)

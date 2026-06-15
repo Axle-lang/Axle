@@ -5,6 +5,7 @@
 //! loudly via `CodegenError::Unsupported` so uncovered patterns never
 //! silently compile as "never match".
 
+use super::match_enum::match_enum_variant;
 use super::ProgramCodegen;
 use super::{mem, slot};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -47,7 +48,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // struct pattern). Each entry records the LocalId and
         // whatever slot was previously bound to that id so we can
         // restore on arm exit, keeping every binding scoped to its
-        // arm. Catalogued as L13 in `.claude/docs/limitations.md`.
+        // arm.
         let mut bindings: Vec<(u32, Option<slot::LocalSlot<'ctx>>)> = Vec::new();
         let matches = pattern_matches(cg, &arm.pattern, scrutinee_val, &mut bindings)?;
 
@@ -175,6 +176,20 @@ fn pattern_matches<'ctx, 'hir>(
         HirPattern::Struct { class_id, fields } => {
             match_struct(cg, scrutinee, *class_id, fields, bindings)
         }
+        HirPattern::EnumVariant {
+            enum_ty,
+            variant_index,
+            discriminant,
+            bindings: binds,
+        } => match_enum_variant(
+            cg,
+            scrutinee,
+            *enum_ty,
+            *variant_index,
+            *discriminant,
+            binds,
+            bindings,
+        ),
         HirPattern::Unsupported(what) => Err(unsupported(
             crate::error::msg::match_arm_pattern_unsupported(what),
         )),
@@ -234,9 +249,9 @@ fn match_struct<'ctx, 'hir>(
         });
     }
     // The `fields.is_empty()` fast-path above guarantees `acc` is `Some` by the
-    // time the loop exits. If a future refactor drops the early return, the
-    // semantically correct fallback for "no fields to compare" is "always
-    // matches" — same answer the fast-path returns — rather than a panic.
+    // time the loop exits. The fallback for "no fields to compare" is
+    // "always matches" — the same answer the fast-path returns — rather
+    // than a panic, so a missing `acc` degrades safely.
     Ok(acc.unwrap_or_else(|| cg.const_bool(true)))
 }
 

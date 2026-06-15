@@ -28,14 +28,14 @@ pub use vectorize::VectorizeHint;
 
 ## Module map
 
-| Dir / file | Role |
-|---|---|
-| `abi/` | The single source of truth for every `__axle_*` FFI symbol (`symbol`, `runtime_symbol`, `stdlib_symbol`, `fn_name`, mangling helpers). Codegen imports these constants — never hand-typed string literals (CONV-005). |
-| `lang.rs` | `Mutability`, `OwnershipKind` (with `retains_argument()`), `exception_name::*` constants so Rust and HIR never drift on class names. |
-| `limits.rs` | Routing thresholds sema and codegen must share (`STACK_ALLOC_*`, `MAX_INHERITANCE_DEPTH`, array-header offsets …). One home, no local copies (CONV-007). |
-| `node_id.rs` | `NodeId` newtype — opaque AST node identity. |
-| `target_features.rs` | `SimdCapabilities` — host SIMD feature set for auto-vectorize / `target-features`. |
-| `vectorize.rs` | `VectorizeHint` — the `@vectorize` source annotation carried through to codegen loop metadata. |
+| Dir / file           | Role                                                                                                                                                                                                                  |
+|----------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `abi/`               | The single source of truth for every `__axle_*` FFI symbol (`symbol`, `runtime_symbol`, `stdlib_symbol`, `fn_name`, mangling helpers). Codegen imports these constants — never hand-typed string literals (CONV-005). |
+| `lang.rs`            | `Mutability`, `OwnershipKind` (with `retains_argument()`), `exception_name::*` constants so Rust and HIR never drift on class names.                                                                                  |
+| `limits.rs`          | Routing thresholds sema and codegen must share (`STACK_ALLOC_*`, `MAX_INHERITANCE_DEPTH`, array-header offsets …). One home, no local copies (CONV-007).                                                              |
+| `node_id.rs`         | `NodeId` newtype — opaque AST node identity.                                                                                                                                                                          |
+| `target_features.rs` | `SimdCapabilities` — host SIMD feature set for auto-vectorize / `target-features`.                                                                                                                                    |
+| `vectorize.rs`       | `VectorizeHint` — the `@vectorize` source annotation carried through to codegen loop metadata.                                                                                                                        |
 
 ## Invariants
 

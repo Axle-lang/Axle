@@ -39,7 +39,9 @@ pub mod purity;
 pub mod returns_owned_string;
 pub mod subclass_closure;
 pub mod tail_call;
+pub mod tail_expr;
 pub mod termination;
+pub mod zero_init;
 
 use axle_common::{timed, Profiler};
 use axle_hir::HirProgram;
@@ -91,6 +93,11 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // the skip-pre-ctor-memset optimisation.
     analysis!("ctor_init", ctor_init::run(program));
     program.analyses_run.ctor_init = true;
+    // Per-type "needs pre-ctor memset" decision — codegen's
+    // `alloc/heap.rs` reads `HirProgram::requires_zero_init`. Must
+    // run AFTER `ctor_init` (it reads `ctor_inits_all`).
+    analysis!("zero_init", zero_init::run(program));
+    program.analyses_run.zero_init = true;
     // Per-loop "body has outer-continue" classification — drives
     // codegen's increment-folded vs dedicated update-bb choice.
     analysis!("loop_shape", loop_shape::run(program));
@@ -119,6 +126,11 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // `void main` → `i32 main` promotion).
     analysis!("main_signature", main_signature::run(program));
     program.analyses_run.main_signature = true;
+    // Per-fn implicit-tail-return shape — codegen's `lower_body`
+    // reads `HirFunction::tail_expr_returns`. Must run AFTER
+    // `main_signature` (it reads `effective_return_type`).
+    analysis!("tail_expr", tail_expr::run(program));
+    program.analyses_run.tail_expr = true;
     // Per-parameter LLVM-ABI attribute summary — codegen reads
     // `HirParameter::abi_attrs` for `nonnull` / `noundef`.
     analysis!("param_abi_attrs", param_abi_attrs::run(program));

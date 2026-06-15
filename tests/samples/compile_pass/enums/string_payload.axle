@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 8
+// Stage-3 enums carry an owning `string` payload. The enum is still a
+// value-type inline union (no allocation for the tag), but a `string`
+// field is freed by a tag-keyed `DropEnumPayload` at scope exit — exactly
+// once, even across the `let`-alias and the by-value pass into `classify`.
+// `Msg::Text("hello")` matches arm 1, `Msg::Code(7)` returns 7 → exit 8.
+enum Msg {
+    Text(string),
+    Code(i32),
+    Empty,
+}
+
+fn classify(m : Msg) : i32 {
+    return match m {
+        Msg::Text(s) => 1,
+        Msg::Code(c) => c,
+        Msg::Empty => 0,
+    };
+}
+
+fn main() : i32 {
+    let a : Msg = Msg::Text("hello");
+    let b : Msg = Msg::Code(7);
+    return classify(a) + classify(b);
+}

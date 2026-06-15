@@ -5,7 +5,7 @@
 
 use super::binding;
 use super::binding::HirParameter;
-use crate::ids::{FunctionId, LambdaId, ParamId, TypeId};
+use crate::ids::{CrateId, FunctionId, LambdaId, ParamId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
 use axle_diagnostics::Span;
@@ -130,6 +130,13 @@ impl HirFunctionKind {
 pub struct HirFunction {
     pub id: FunctionId,
     pub name: String,
+    /// Which crate this function was declared in. [`CrateId::ROOT`] in a
+    /// single-crate build; stamped per-member during workspace
+    /// resolution so the symbol-mangling and name-resolution layers can
+    /// distinguish two crates' identically-named free functions.
+    /// Defaults to [`CrateId::ROOT`] — a function built before workspace
+    /// resolution belongs to the entry crate.
+    pub crate_id: CrateId,
     /// Free / Method / Constructor / Destructor + class & self param.
     /// Replaces the former pattern of re-parsing the function name
     /// to recover the class context.
@@ -145,6 +152,14 @@ pub struct HirFunction {
     /// `Hint`. A source fact (carried from the AST), not an analysis
     /// output — defaults to `false`.
     pub is_inline: bool,
+    /// `true` when the source declared `abstract fn` — a class method
+    /// with no body that a concrete subclass must override. A source
+    /// fact carried from the AST, not an analysis output. The body is
+    /// empty and the function is never emitted as a call target:
+    /// `abstract_methods` (sema) rejects any call that statically
+    /// resolves here (E0025) and any non-abstract class that fails to
+    /// override it (E0024). Defaults to `false`.
+    pub is_abstract: bool,
     /// Locals introduced in the body, addressed by `LocalId`.
     pub locals: Vec<binding::HirLocal>,
     pub span: Span,
@@ -230,6 +245,21 @@ pub struct HirFunction {
     /// `return_type` (no promotion) — the analysis overrides the
     /// `main` slot when it runs.
     pub effective_return_type: HirType,
+    /// `true` when the body ends in an implicit tail expression
+    /// (`body.result`) whose value must be routed into a real `ret`
+    /// — i.e. both the declared `return_type` and the promoted
+    /// `effective_return_type` are non-Unit. Codegen's `lower_body`
+    /// reads this to decide between the tail-return path and the
+    /// fall-through default-return path, instead of re-deriving the
+    /// shape from `body.result` + the two return types.
+    ///
+    /// Computed by
+    /// [`axle_sema::hir_analyses::tail_expr::run`], which must run
+    /// **after** `main_signature` (it reads `effective_return_type`).
+    /// Defaults to `false` — a fresh `HirFunction` built before the
+    /// analysis ran routes its tail through the fall-through path,
+    /// matching the pre-analysis conservative behaviour.
+    pub tail_expr_returns: bool,
     /// LLVM inline hint stamped by sema's
     /// `analysis::inline_decision::run`. Codegen applies the
     /// matching attribute (`alwaysinline` / `inlinehint`) without

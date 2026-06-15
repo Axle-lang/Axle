@@ -27,7 +27,9 @@ pub extern "C" fn __axle_exit(code: i32) -> ! {
 /// sleep(millis) - pause execution for N milliseconds
 #[no_mangle]
 pub extern "C" fn __axle_sleep(millis: i64) {
-    std::thread::sleep(std::time::Duration::from_millis(millis as u64))
+    // A negative duration is a no-op, not a ~584-million-year hang from
+    // wrapping the sign bit into `u64`.
+    std::thread::sleep(std::time::Duration::from_millis(millis.max(0) as u64))
 }
 
 /// now() - current time in milliseconds since Unix epoch
@@ -60,6 +62,18 @@ fn unescape_char(byte: u8) -> Option<char> {
     }
 }
 
+/// Copy the whole UTF-8 character starting at byte `i` of `fmt` into
+/// `output` and return its byte width. The scanner indexes bytes (the
+/// `%`/`\` directives are ASCII), but a literal byte may be the lead of a
+/// multi-byte sequence: pushing `byte as char` would mojibake every
+/// non-ASCII char into Latin-1. `fmt` is a `&str`, so `i` is a char
+/// boundary and `chars().next()` yields the full character.
+fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
+    let ch = fmt[i..].chars().next().unwrap_or('\u{FFFD}');
+    output.push(ch);
+    ch.len_utf8()
+}
+
 /// Interpolate format string with arguments: replaces %s/%d/%f placeholders and handles escapes.
 fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut output = String::new();
@@ -90,30 +104,25 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
                         }
                         i += 3;
                     } else {
-                        output.push(bytes[i] as char);
-                        i += 1;
+                        // `%l` not followed by a known spec: literal text.
+                        i += push_literal_char(&mut output, fmt, i);
                     }
                 }
                 b'%' => {
                     output.push('%');
                     i += 2;
                 }
-                _ => {
-                    output.push(bytes[i] as char);
-                    i += 1;
-                }
+                _ => i += push_literal_char(&mut output, fmt, i),
             }
         } else if bytes[i] == b'\\' && i + 1 < bytes.len() {
             if let Some(ch) = unescape_char(bytes[i + 1]) {
                 output.push(ch);
                 i += 2;
             } else {
-                output.push(bytes[i] as char);
-                i += 1;
+                i += push_literal_char(&mut output, fmt, i);
             }
         } else {
-            output.push(bytes[i] as char);
-            i += 1;
+            i += push_literal_char(&mut output, fmt, i);
         }
     }
 
@@ -360,10 +369,27 @@ pub extern "C" fn axle_string_concat(
         }
         return;
     }
-    let a_len = a_len as usize;
-    let b_len = b_len as usize;
-    let mut result = Vec::with_capacity(a_len + b_len);
-    // SAFETY: pointers are non-null and lengths are provided by codegen.
+    // A negative length is a corrupt input: clamp to 0 rather than wrap the
+    // sign bit into a gigantic `from_raw_parts` span.
+    let a_len = a_len.max(0) as usize;
+    let b_len = b_len.max(0) as usize;
+    // Refuse a combined capacity that overflows `usize` or exceeds the
+    // `isize::MAX` ceiling a single allocation/slice may describe; either
+    // would under-allocate and let the copies overrun the heap.
+    let cap = match a_len
+        .checked_add(b_len)
+        .filter(|&n| n <= isize::MAX as usize)
+    {
+        Some(c) => c,
+        None => {
+            write_string_struct(out, String::new());
+            return;
+        }
+    };
+    let mut result = Vec::with_capacity(cap);
+    // SAFETY: `a`/`b` are non-null (guarded above); the lengths are clamped
+    // non-negative and their sum fits `isize::MAX`, so each `from_raw_parts`
+    // describes a valid span.
     unsafe {
         result.extend_from_slice(std::slice::from_raw_parts(a as *const u8, a_len));
         result.extend_from_slice(std::slice::from_raw_parts(b as *const u8, b_len));
@@ -421,3 +447,32 @@ pub use crate::thread::{
 
 // ============ Exception Handling ============
 // `__axle_throw` lives in `crate::exception` (setjmp/longjmp-backed).
+
+#[cfg(test)]
+mod tests {
+    use super::interpolate_format;
+
+    #[test]
+    fn test_printf_preserves_utf8_in_format_literal() {
+        // A format literal with multi-byte UTF-8 (é, €, 🦀) must round-trip
+        // verbatim — the old byte-by-byte `as char` path re-encoded each
+        // continuation byte as a separate Latin-1 codepoint (mojibake).
+        let fmt = "café €1 🦀 %s end";
+        let out = interpolate_format(fmt, &[&"X"]);
+        assert_eq!(out, "café €1 🦀 X end");
+    }
+
+    #[test]
+    fn test_printf_directives_still_interpolate() {
+        // The UTF-8-safe literal copy must not disturb directive handling.
+        let out = interpolate_format("%d + %d = %d (%%)", &[&1i32, &2i32, &3i32]);
+        assert_eq!(out, "1 + 2 = 3 (%)");
+    }
+
+    #[test]
+    fn test_printf_escape_and_unknown_percent_l_are_literal() {
+        // `\t` unescapes; a bare `%l` with no spec is copied as literal text.
+        let out = interpolate_format("a\\tb %lz", &[] as &[&dyn std::fmt::Display]);
+        assert_eq!(out, "a\tb %lz");
+    }
+}

@@ -10,15 +10,15 @@
 //!   4. terminator (`ret <value>` / `ret void`)
 //!
 //! Routing every site through [`ProgramCodegen::emit_function_exit`]
-//! makes step 2 impossible to forget. Before this consolidation, the
-//! tail-expression path in [`super::functions::emit_body`] skipped
-//! `emit_pending_cleanups`. The bug is unreachable today
-//! (`Synchronized` is always a stmt, never an expr) but the fragile
-//! branching invited a regression as soon as a future construct could
+//! makes step 2 impossible to forget: a tail-expression path that
+//! emitted its own terminator could otherwise skip
+//! `emit_pending_cleanups`. That skip is unreachable while
+//! `Synchronized` is always a stmt, never an expr, but the single
+//! exit funnel guards against a regression should a construct ever
 //! push a cleanup frame in expression position.
 //!
 //! `Throw` is **not** routed through here. The unwind chain
-//! ([`super::ctx::cleanup::unwind_chain::run`]) now uses the same
+//! ([`super::ctx::cleanup::unwind_chain::run`]) uses the same
 //! defers → cleanups → arena_reset order as this clean-exit chain,
 //! but the throw site still needs to branch on try-scope presence
 //! (dispatch vs propagate) before emitting the chain — folding it

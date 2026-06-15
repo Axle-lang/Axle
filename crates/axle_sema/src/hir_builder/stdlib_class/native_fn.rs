@@ -54,7 +54,6 @@ pub(super) fn make_native_params(
             ownership,
             ty,
             span,
-            noalias: false,
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
         });

@@ -6,7 +6,23 @@ use crate::hir_checks::ownership::flow::diagnostics::{
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
+
+/// Project a compound / inc-dec lvalue **root** to the binding key it
+/// reads-then-writes. A `Local` / `Param` target is the read half of a
+/// read-modify-write (`x += y`, `x++`); a `Field` / `Index` / `Deref`
+/// target mutates an already-live binding through a pointer, so it
+/// carries no single tracked binding to check for readability here.
+fn rmw_target_key(lv: &HirLValue) -> Option<BindingKey> {
+    match lv {
+        HirLValue::Local(id) => Some(BindingKey::Local(id.0)),
+        HirLValue::Param(id) => Some(BindingKey::Param(id.0)),
+        HirLValue::Field { .. }
+        | HirLValue::Index { .. }
+        | HirLValue::Deref(_)
+        | HirLValue::Error => None,
+    }
+}
 
 pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     match &expr.kind {
@@ -30,11 +46,22 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::Compound(c) => {
             walk_expr(t, &c.value, state);
-            // Compound is a read-then-write of the same target — keep
-            // it readable.
+            // Compound is a read-then-write of the same target: the read
+            // half must observe a use-after-free / use-after-consume
+            // before the write restores liveness, so check the target
+            // binding's readability first.
+            if let Some(key) = rmw_target_key(&c.target) {
+                check_readable(t, key, expr.span, state);
+            }
             apply_lvalue_write(&c.target, state);
         }
         HirExprKind::IncDec(d) => {
+            // `x++` / `--x` read-modify-write `x`: the read half can hit
+            // a consumed / dropped binding, so check readability before
+            // the write restores liveness.
+            if let Some(key) = rmw_target_key(&d.target) {
+                check_readable(t, key, expr.span, state);
+            }
             apply_lvalue_write(&d.target, state);
         }
         HirExprKind::RefcountInc { inner, .. } => {
@@ -192,6 +219,14 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, a, state);
             }
         }
+        // A variant constructor reads each payload operand into the enum
+        // value. Stage-2 payloads are non-owning (sema gates owning fields),
+        // so walking the operands for readability is the full obligation.
+        HirExprKind::EnumCtor { payload, .. } => {
+            for a in payload {
+                walk_expr(t, a, state);
+            }
+        }
 
         // ── Pure leaves ────────────────────────────────────────────
         HirExprKind::IntLiteral(_)
@@ -213,5 +248,127 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             *state = state.meet(&rhs_state);
         }
         HirExprKind::Error => {} // sema diagnostic already emitted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_checks::ownership::flow::check_function;
+    use crate::hir_checks::test_support::fn_with_locals;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, CompoundOp, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue,
+        HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn local_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn int(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn one_local(id: u32) -> Vec<HirLocal> {
+        vec![HirLocal {
+            id: LocalId::new(id),
+            name: "x".into(),
+            ty: HirType::I32,
+            span: sp(),
+            slot_class: axle_hir::SlotClass::default(),
+            owns_ffi_string: false,
+            static_buf_count: None,
+            known_nonneg: false,
+            load_nonnull: false,
+        }]
+    }
+
+    #[test]
+    fn test_walk_expr_compound_read_after_free_emits_e0506() {
+        // `free(x); x += 1;` — the read half of the read-modify-write
+        // must observe the dropped binding before the write restores it.
+        let compound = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(int(1)),
+            }),
+        );
+        let stmts = vec![
+            HirStmt::new(HirStmtKind::Free(local_expr(0)), sp()),
+            HirStmt::new(HirStmtKind::Expression(compound), sp()),
+        ];
+        let f = fn_with_locals(stmts, one_local(0));
+        let mut errors = Vec::new();
+        check_function(&HirProgram::new(), &f, &mut errors);
+        let e0506 = errors
+            .iter()
+            .filter(|e| e.code == crate::error::ErrorCode::E0506)
+            .count();
+        assert_eq!(e0506, 1, "expected one E0506, got: {:?}", errors);
+    }
+
+    #[test]
+    fn test_walk_expr_incdec_read_after_free_emits_e0506() {
+        // `free(x); x++;` — the inc-dec read half must surface E0506.
+        let incdec = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IncDec(HirIncDecExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                op: IncDecOp::PostInc,
+            }),
+        );
+        let stmts = vec![
+            HirStmt::new(HirStmtKind::Free(local_expr(0)), sp()),
+            HirStmt::new(HirStmtKind::Expression(incdec), sp()),
+        ];
+        let f = fn_with_locals(stmts, one_local(0));
+        let mut errors = Vec::new();
+        check_function(&HirProgram::new(), &f, &mut errors);
+        let e0506 = errors
+            .iter()
+            .filter(|e| e.code == crate::error::ErrorCode::E0506)
+            .count();
+        assert_eq!(e0506, 1, "expected one E0506, got: {:?}", errors);
+    }
+
+    #[test]
+    fn test_walk_expr_compound_without_prior_free_is_clean() {
+        // `x += 1;` on a live binding must not flag anything — the
+        // readability check only fires on a consumed / dropped slot.
+        let compound = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(int(1)),
+            }),
+        );
+        let stmts = vec![HirStmt::new(HirStmtKind::Expression(compound), sp())];
+        let f = fn_with_locals(stmts, one_local(0));
+        let mut errors = Vec::new();
+        check_function(&HirProgram::new(), &f, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
     }
 }

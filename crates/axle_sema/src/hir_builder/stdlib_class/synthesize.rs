@@ -6,8 +6,9 @@
 
 use super::free_function;
 use super::register::{
-    register_exception_ctor, register_external_ctor, register_methods, register_synthetic_ctor,
+    register_empty_ctor, register_exception_ctor, register_external_ctor, register_synthetic_ctor,
 };
+use super::register_methods::register_methods;
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_diagnostics::Span;
@@ -176,15 +177,20 @@ pub(in crate::hir_builder) fn synthesize(
                 idx as u32,
                 span,
             )),
-            None => register_synthetic_ctor(
+            // A heap-lowered throwable with no `message` field (the
+            // field-less root `Object`, or a user class `extends Object`)
+            // has nothing to store and no native `_new` symbol — the
+            // native stub `register_synthetic_ctor` emits would be an
+            // undefined symbol at link time. Synthesise a defined, empty
+            // real ctor with the heap-pointer self ABI instead.
+            None => Some(register_empty_ctor(
                 ctx,
                 type_id,
                 class_name,
-                &module_path,
                 ctor_method_idx,
                 &class_export.ctor_params,
                 span,
-            ),
+            )),
         }
     } else if is_regular_heap {
         // Body-bearing stdlib class: bind to the `__ctor` symbol compiled

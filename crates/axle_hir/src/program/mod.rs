@@ -167,6 +167,19 @@ pub struct HirProgram {
     /// Sema's `analysis::subclass_closure::run` is the sole writer.
     pub subclass_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
 
+    /// For each class `TypeId`, whether a fresh allocation of it needs
+    /// a pre-ctor `memset(self, 0)`. `true` (the conservative value,
+    /// also returned for any absent key) when the type has no
+    /// registered ctor or its ctor does not provably initialise every
+    /// field (`!ctor_inits_all`); `false` when the ctor writes every
+    /// field on the straight-line path. Codegen's `alloc/heap.rs`
+    /// reads this by `TypeId` at every `new T(args)` site — both the
+    /// `*Alloc` HIR nodes and the bare-`Foo(args)` constructor-call
+    /// path — instead of re-combining the `constructors` index with
+    /// `ctor_inits_all`. Sema's `analysis::zero_init::run` is the sole
+    /// writer; it must run after `ctor_init` (it reads `ctor_inits_all`).
+    pub requires_zero_init: std::collections::HashMap<TypeId, bool>,
+
     /// `true` when at least one `HirCallTarget::VectorBuiltin` exists
     /// in the program — i.e. the user code actually invokes a SIMD
     /// op via the surface syntax (`f32x8.splat(...)` etc.).
@@ -225,14 +238,17 @@ pub struct AnalysesRun {
     pub purity: bool,
     pub termination: bool,
     pub arena_usage: bool,
+    pub returns_owned_string: bool,
     pub ffi_string_ownership: bool,
     pub ctor_init: bool,
+    pub zero_init: bool,
     pub loop_shape: bool,
     pub alloc_routing: bool,
     pub loop_arena_scope: bool,
     pub loop_unroll: bool,
     pub index_signedness: bool,
     pub main_signature: bool,
+    pub tail_expr: bool,
     pub param_abi_attrs: bool,
     pub load_abi_attrs: bool,
     pub inline_decision: bool,

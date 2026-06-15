@@ -35,7 +35,14 @@ pub use variable::{Mutability, OwnershipKind, VariableDecl};
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 
-/// Field visibility: public, private, or protected.
+/// Visibility of a top-level item or a struct/class field.
+///
+/// The canonical surface keyword is `pub` (→ [`Visibility::Public`]);
+/// `public` / `private` / `protected` are the deprecated Java-style
+/// spellings still accepted during migration. On a **top-level item**
+/// `Public` means *exported across the crate boundary*; the absence of a
+/// marker is `Private`, i.e. crate-private — visible only within the
+/// declaring crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
     Public,
@@ -61,15 +68,26 @@ pub struct Declaration {
     pub span: Span,
     pub id: NodeId,
     pub annotations: Vec<Annotation>,
+    /// Item-level visibility, stamped by the parser from an optional
+    /// leading `pub`. [`Visibility::Private`] (crate-private) is the
+    /// default; [`Visibility::Public`] marks an item exported across the
+    /// crate boundary. Read by sema's workspace resolution to gate
+    /// cross-crate access. `Protected` is never produced here (it is a
+    /// field-only marker).
+    pub visibility: Visibility,
 }
 
 impl Declaration {
+    /// Construct a declaration with the default crate-private
+    /// visibility. The parser overrides [`Declaration::visibility`] when
+    /// a leading `pub` is present.
     pub fn new(kind: DeclarationKind, span: Span, id: NodeId) -> Self {
         Self {
             kind,
             span,
             id,
             annotations: vec![],
+            visibility: Visibility::Private,
         }
     }
 }

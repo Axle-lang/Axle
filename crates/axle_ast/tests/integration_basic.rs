@@ -13,6 +13,7 @@ fn test_create_simple_program() {
         is_native: false,
         is_inline: false,
         is_static: false,
+        is_abstract: false,
         generic_params: vec![],
     };
 
@@ -87,6 +88,7 @@ fn test_create_function_with_parameters() {
         is_native: false,
         is_inline: false,
         is_static: false,
+        is_abstract: false,
         generic_params: vec![],
     };
 

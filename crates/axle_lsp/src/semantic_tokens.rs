@@ -28,7 +28,7 @@ use axle_hir::{
 };
 use ropey::Rope;
 use tower_lsp::lsp_types::{
-    SemanticToken, SemanticTokenType, SemanticTokens, SemanticTokensLegend,
+    Range, SemanticToken, SemanticTokenType, SemanticTokens, SemanticTokensLegend,
 };
 
 /// Legend advertised in `initialize`'s capabilities. Indices below
@@ -76,7 +76,24 @@ const T_ENUM_MEMBER: u32 = 12;
 #[allow(dead_code)] // reserved for `use std::…` import-path tokens
 const T_NAMESPACE: u32 = 13;
 
+/// `textDocument/semanticTokens/full` — every classifiable token in
+/// the document.
 pub fn tokens(doc: &Document) -> SemanticTokens {
+    build(doc, None)
+}
+
+/// `textDocument/semanticTokens/range` — the tokens on any line that
+/// falls inside `range`. Filtering is **line-granular**: a token on a
+/// boundary line is kept regardless of its column, so the result is a
+/// superset of the strict range (the client re-clips — the LSP spec
+/// permits this). Shares the full walk and the UTF-16 encoding, so a
+/// range request and a full request never disagree on a token's colour
+/// or position.
+pub fn tokens_in_range(doc: &Document, range: Range) -> SemanticTokens {
+    build(doc, Some(range))
+}
+
+fn build(doc: &Document, range: Option<Range>) -> SemanticTokens {
     let Some(report) = &doc.report else {
         return SemanticTokens::default();
     };
@@ -92,7 +109,7 @@ pub fn tokens(doc: &Document) -> SemanticTokens {
     walk_hir_program(&mut collector, &analysis.hir);
     SemanticTokens {
         result_id: None,
-        data: encode_tokens(&collector.raw, &report.source_map, report.source_id),
+        data: encode_tokens(&collector.raw, &report.source_map, range),
     }
 }
 
@@ -208,29 +225,38 @@ impl<'a> HirVisit for TokenCollector<'a> {
 
 /// Resolve each `RawToken` into `(line, character, length, type)`
 /// via the SourceMap, then encode as delta-compressed LSP tokens.
+///
+/// Positions and length go through [`SourceMap::span_to_lsp_range`],
+/// the one UTF-16-aware conversion the diagnostics path already uses —
+/// so a multi-byte character before (or inside) a token shifts neither
+/// its column nor its length. The wire format counts UTF-16 code units,
+/// not bytes.
 fn encode_tokens(
     raw: &[RawToken],
     source_map: &axle_diagnostics::SourceMap,
-    source: SourceId,
+    window: Option<Range>,
 ) -> Vec<SemanticToken> {
     let mut resolved: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(raw.len());
     for t in raw {
-        let start = match source_map.locate(source, t.span.start()) {
-            Some(l) => l,
-            None => continue,
-        };
-        let end = match source_map.locate(source, t.span.end()) {
-            Some(l) => l,
+        let range = match source_map.span_to_lsp_range(t.span) {
+            Some(r) => r,
             None => continue,
         };
         // Require single-line tokens — LSP's delta format can't
         // encode multi-line tokens directly.
-        if start.line != end.line {
+        if range.start.line != range.end.line {
             continue;
         }
-        let line = start.line.saturating_sub(1);
-        let character = start.column.saturating_sub(1);
-        let length = end.column.saturating_sub(start.column);
+        let line = range.start.line;
+        // For a range request, keep only tokens on a line inside the
+        // requested window (inclusive of both endpoints).
+        if let Some(w) = window {
+            if line < w.start.line || line > w.end.line {
+                continue;
+            }
+        }
+        let character = range.start.character;
+        let length = range.end.character.saturating_sub(range.start.character);
         if length == 0 {
             continue;
         }

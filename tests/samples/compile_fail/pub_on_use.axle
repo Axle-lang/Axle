@@ -1,0 +1,7 @@
+// EXPECT_ERROR: PARSE
+// `pub` only marks an exportable item. A `use` brings names in, it
+// defines none, so a leading `pub` on it is a parse error.
+pub use std::io::println;
+
+fn main() : void {
+}

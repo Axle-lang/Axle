@@ -62,6 +62,13 @@ const HUGE_THRESHOLD: usize = 2 * 1024 * 1024;
 /// release primitive.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_runtime_huge_alloc(size: usize) -> *mut c_void {
+    // `libc::malloc(0)` is implementation-defined (it may return null or a
+    // unique non-null pointer that must still be freed) — neither is a
+    // sensible array backing. A zero-size request returns null directly so
+    // the contract is uniform across platforms and callers.
+    if size == 0 {
+        return std::ptr::null_mut();
+    }
     #[cfg(target_os = "linux")]
     {
         if size >= HUGE_THRESHOLD {
@@ -154,9 +161,19 @@ unsafe fn malloc_fallback(size: usize, zeroed: bool) -> *mut c_void {
     p as *mut c_void
 }
 
+/// Round `size` up to a multiple of `HUGE_THRESHOLD` (2 MiB). Saturating
+/// so a `size` near `usize::MAX` can't wrap to a tiny value — allocation
+/// would under-map and the paired free would `munmap` a mismatched length.
+/// Alloc and free share this so their rounding can never diverge.
+#[cfg(target_os = "linux")]
+#[inline]
+fn round_up_to_huge(size: usize) -> usize {
+    size.saturating_add(HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1)
+}
+
 #[cfg(target_os = "linux")]
 unsafe fn mmap_aligned(size: usize, zeroed: bool) -> *mut c_void {
-    let aligned_size = (size + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
+    let aligned_size = round_up_to_huge(size);
 
     // Fast path: ask for the exact aligned size and check whether
     // the kernel happened to return a 2 MiB-aligned address. Saves
@@ -182,7 +199,7 @@ unsafe fn mmap_aligned(size: usize, zeroed: bool) -> *mut c_void {
     // so we can carve out a 2 MiB-aligned subregion.
     let _ = libc::munmap(ptr, aligned_size);
 
-    let oversize = aligned_size + HUGE_THRESHOLD;
+    let oversize = aligned_size.saturating_add(HUGE_THRESHOLD);
     let raw = libc::mmap(
         std::ptr::null_mut(),
         oversize,
@@ -267,11 +284,39 @@ pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize)
     #[cfg(target_os = "linux")]
     {
         if size >= HUGE_THRESHOLD {
-            let aligned = (size + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
+            let aligned = round_up_to_huge(size);
             libc::munmap(ptr, aligned);
             return;
         }
     }
     let _ = size;
     libc::free(ptr);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_huge_alloc_zero_size_returns_null() {
+        // `malloc(0)` is implementation-defined; the wrapper must give a
+        // deterministic null so no freeable garbage pointer escapes.
+        // SAFETY: a zero-size request never dereferences anything.
+        let p = unsafe { __axle_runtime_huge_alloc(0) };
+        assert!(p.is_null());
+    }
+
+    #[test]
+    fn test_huge_alloc_small_size_is_usable_and_freeable() {
+        // A sub-threshold request falls through to libc malloc; it must
+        // return a writable block that frees cleanly through the pair.
+        // SAFETY: 64 bytes are allocated, written within bounds, then freed
+        // exactly once with the matching size.
+        unsafe {
+            let p = __axle_runtime_huge_alloc(64) as *mut u8;
+            assert!(!p.is_null());
+            std::ptr::write_bytes(p, 0xAB, 64);
+            __axle_runtime_huge_free(p as *mut c_void, 64);
+        }
+    }
 }

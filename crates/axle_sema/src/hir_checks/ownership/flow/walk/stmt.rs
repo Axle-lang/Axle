@@ -108,8 +108,12 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         //     entry state and meets the post-arm states, the same
         //     branch-merge shape used for If.
         //   - TryResources: walks the resource init exprs, then the
-        //     body, sequentially (resources stay live for the body).
-        //   - Synchronized: walks the lock expression and the body.
+        //     body sequentially (resources stay live for the body),
+        //     then forgets the resource + body locals so a consume
+        //     inside the construct cannot smear past it (notably
+        //     across loop iterations).
+        //   - Synchronized: walks the lock expression and the body,
+        //     then forgets the body locals for the same reason.
         //   - SuperCall: walks every argument.
         //   - Defer: walked on a cloned state, result discarded —
         //     `defer` fires at scope exit, so consumes inside it
@@ -148,12 +152,21 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 walk_expr(t, &r.init, state);
             }
             walk_block(t, &tr.body, state);
+            // Resource locals are bound by `HirResourceDecl`, not by a
+            // `VariableDecl` inside the body, so `collect_block_locals`
+            // misses them — seed the list from `tr.resources` first.
+            let mut locals: Vec<u32> = tr.resources.iter().map(|r| r.local.0).collect();
+            collect_block_locals(&tr.body, &mut locals);
+            state.forget_local_keys(&locals);
         }
         HirStmtKind::Synchronized(s) => {
             if let Some(lock) = &s.lock {
                 walk_expr(t, lock, state);
             }
             walk_block(t, &s.body, state);
+            let mut body_locals: Vec<u32> = Vec::new();
+            collect_block_locals(&s.body, &mut body_locals);
+            state.forget_local_keys(&body_locals);
         }
         HirStmtKind::SuperCall(sc) => {
             for a in &sc.args {
@@ -183,6 +196,8 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         | HirStmtKind::MutexDestroy(ptr) => walk_expr(t, ptr, state),
         HirStmtKind::StackDtor { ptr, .. } => walk_expr(t, ptr, state),
         HirStmtKind::DropOwnedObject { ptr, .. } => walk_expr(t, ptr, state),
+        // Compiler-inserted after this pass; carries a LocalId, no expr.
+        HirStmtKind::DropEnumPayload { .. } => {}
         HirStmtKind::DropArray { ptr, .. } => walk_expr(t, ptr, state),
         HirStmtKind::Error => {} // sema diagnostic already emitted
     }

@@ -6,10 +6,12 @@
 //!
 //! * `None` — POD element type. Collapses to a single
 //!   `libc::free(ptr)` (same as [`super::free::lower_free`]).
-//! * `RefcountDec` — `Shared<U>` element. Codegen emits
-//!   `axle_refcount_decrement(slot)` on every non-null slot ; the
-//!   strong count's `== 1` branch fires `axle_shared_free(slot)`
-//!   before the buffer is freed.
+//! * `RefcountDec(class)` — `Shared<U>` element. Codegen emits
+//!   `axle_refcount_decrement(slot)` on every non-null slot ; on the
+//!   strong count's `== 1` branch it calls U's destructor (when `class`
+//!   is `Some` — U has one registered) and then `axle_shared_free(slot)`
+//!   before the buffer is freed. `axle_shared_free` only releases the
+//!   block, so the dtor call is the compiler's responsibility here.
 //! * `DtorThenFree(class)` — user class with `~Class()`. Codegen
 //!   emits `<class>::__dtor(slot) + libc::free(slot)` on every
 //!   non-null slot before the buffer is freed.
@@ -43,8 +45,11 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 
     match element_cleanup {
         ArrayElementCleanup::None => {}
-        ArrayElementCleanup::RefcountDec => {
-            emit_element_walk(cg, arr_ptr, emit_refcount_dec_slot)?;
+        ArrayElementCleanup::RefcountDec(class) => {
+            let class = *class;
+            emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
+                emit_refcount_dec_slot(cg, class, slot_ptr)
+            })?;
         }
         ArrayElementCleanup::DtorThenFree(class) => {
             let class = *class;
@@ -65,11 +70,16 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 }
 
 /// Per-slot `RefcountDec + drop` shape for `Shared<U>` elements.
-/// Mirrors `alloc::refcount::refcount_dec` minus the dtor lookup —
-/// the dtor for a class in a `Shared<T>` slot fires through the
-/// runtime's own drop path, not from this site.
+/// Mirrors `alloc::refcount::emit_dec_with_drop`: on the last-strong
+/// drop (`axle_refcount_decrement` returns `1`) it calls U's destructor
+/// — when `class` is `Some` and U has one registered — before
+/// `axle_shared_free(slot)`. The runtime's `axle_shared_free` only
+/// releases storage and never runs a user destructor, so the dtor call
+/// must come from here or U's RAII resources leak on the array's last
+/// owning drop.
 fn emit_refcount_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    class: Option<axle_hir::TypeId>,
     slot_ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
@@ -111,6 +121,20 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
         .build_conditional_branch(is_zero, drop_bb, end_bb)?;
 
     cg.mcg.builder.position_at_end(drop_bb);
+    // Run U's destructor before releasing the storage — `axle_shared_free`
+    // frees the block but never invokes the user dtor, so without this the
+    // element's RAII resources leak on the array's last owning drop. Mirrors
+    // the single-object path in `alloc::refcount::emit_dec_with_drop`.
+    if let Some(class) = class {
+        if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
+            let dtor_fn = cg.resolve_function(dtor_fid)?;
+            cg.mcg.builder.build_call(
+                dtor_fn,
+                &[slot_ptr.into()],
+                labels::LL_REFCOUNT_DTOR_CALL,
+            )?;
+        }
+    }
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(slot_ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;

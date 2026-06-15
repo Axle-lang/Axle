@@ -25,12 +25,13 @@
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::static_size_bytes;
+use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
-use axle_hir::{HirExpr, HirType, MallocRuntimeCheck};
+use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
 use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
 /// `malloc<T>(count)` — array allocation on the heap via the libc
@@ -41,10 +42,22 @@ use inkwell::IntPredicate;
 ///
 /// Emits a runtime `count > 0` guard when sema stamped
 /// `MallocRuntimeCheck::RequireNonZero` — see module docs.
+///
+/// `strategy` is the sema-stamped allocation tier. A constant
+/// `malloc<T>(N)` whose total reaches `HUGE_PAGE_MIN_BYTES` is stamped
+/// [`HirAllocStrategy::HugeAlloc`]: the buffer must come from the
+/// huge-page allocator (`__axle_runtime_huge_alloc`) because the paired
+/// scope-exit free sema inserts (`DropArray { free_size: Some(total) }`)
+/// releases it via `__axle_runtime_huge_free` (an `munmap` on Linux).
+/// Allocating such a buffer with libc `malloc` while freeing it with
+/// `munmap` is a deallocator mismatch — silent heap corruption on
+/// Linux. Codegen reads the stamped tier (CONV-001) rather than
+/// re-deriving it from the size.
 pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
     count: &HirExpr,
+    strategy: HirAllocStrategy,
     runtime_check: MallocRuntimeCheck,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let count_raw = cg.lower_expr(count)?.into_int_value();
@@ -56,12 +69,56 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     let count = widen_count_to_i64(cg, count_raw)?;
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     let total = array_total_bytes(cg, count, elem_ty)?;
-    // `total` is the exact byte request; route it through the shared
-    // `malloc(i64)` choke point the dynamic-array path uses so the
-    // module carries one `malloc` signature. The header is laid out by
+    // `total` is the exact byte request. The header is laid out by
     // hand below; alignment tracks the real element type.
-    let base = cg.emit_libc_malloc(total, elem_ty)?;
+    let base = emit_buffer_alloc(cg, strategy, total, elem_ty)?;
     write_array_header(cg, base, count).map(Into::into)
+}
+
+/// Allocate the raw `[ header | data ]` buffer for the sema-stamped
+/// tier. `HugeAlloc` routes through `__axle_runtime_huge_alloc(i64)`
+/// so the buffer is freed by the matching `__axle_runtime_huge_free`
+/// (`munmap` on Linux) sema pairs at scope exit. Every other stamped
+/// tier goes through the shared `malloc(i64)` choke point so the module
+/// carries one `malloc` signature — `malloc<T>(count)` is never a
+/// calloc / huge-calloc site (the data is uninitialised by contract,
+/// only the header prefix is written), and the stack / shared / arena /
+/// FFI tiers never back a dynamic heap array, so they too collapse to
+/// libc malloc rather than re-deriving a tier codegen has no business
+/// inventing.
+fn emit_buffer_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    strategy: HirAllocStrategy,
+    total: IntValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    // Enumerated (no wildcard) so a future `HirAllocStrategy` variant
+    // forces an explicit decision here rather than silently defaulting
+    // to libc malloc and risking a deallocator mismatch with the paired
+    // scope-exit free.
+    let use_huge = match strategy {
+        HirAllocStrategy::HugeAlloc => true,
+        HirAllocStrategy::LibcMalloc
+        | HirAllocStrategy::LibcCalloc
+        | HirAllocStrategy::HugeCalloc
+        | HirAllocStrategy::StackAlloca
+        | HirAllocStrategy::SharedAlloc
+        | HirAllocStrategy::ArenaBump
+        | HirAllocStrategy::StdlibFfiHandle => false,
+    };
+    if use_huge {
+        let i64_ty = cg.context.i64_type();
+        let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
+        let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty);
+        let site = cg
+            .mcg
+            .builder
+            .build_call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
+        return Ok(llvm_helpers::call_site_basic(site)
+            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
+            .into_pointer_value());
+    }
+    cg.emit_libc_malloc(total, elem_ty)
 }
 
 /// Sign-extend a `malloc<T>(count)` count to the i64 width used for the
@@ -114,15 +171,103 @@ fn array_total_bytes<'ctx, 'hir>(
             .size_of()
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
     };
-    let data_bytes = cg
+    emit_checked_total_bytes(cg, count, size_v, Some(ARRAY_HEADER_SIZE))
+}
+
+/// Dynamic-count byte size `count * sizeof(T) (+ header)`, computed with
+/// the checked-arithmetic intrinsics (`@llvm.umul.with.overflow.i64` /
+/// `@llvm.uadd.with.overflow.i64`) so a wrapping product aborts at the
+/// call site instead of under-allocating. `header` is the prefix byte
+/// count to add (`Some(ARRAY_HEADER_SIZE)` for the `[cap|len]`-prefixed
+/// `malloc<T>(n)` buffer, `None` for a raw header-less data buffer).
+///
+/// `count` is the positive element count (the `count > 0` guard runs
+/// ahead of this, so its unsigned interpretation is its true value) and
+/// `size_v` the element storage size. Without this guard a large runtime
+/// `count` wraps the i64 product to a small value, the buffer is sized
+/// for that wrapped total while the header records the full `count`, and
+/// every subsequent indexed write runs past the allocation — silent heap
+/// corruption. The const-count path folds with `checked_mul`/`checked_add`
+/// (above); this is its dynamic-count twin, shared by both heap-array
+/// allocation paths so the overflow policy lives in one place.
+pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    count: IntValue<'ctx>,
+    size_v: IntValue<'ctx>,
+    header: Option<u64>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
+
+    let i64_ty = cg.context.i64_type();
+    let ovf_ty = cg
+        .context
+        .struct_type(&[i64_ty.into(), cg.context.bool_type().into()], false);
+    let fn_ty = ovf_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
+
+    // product = count * sizeof(T), with the overflow bit.
+    let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty);
+    let mul_site = cg.mcg.builder.build_call(
+        umul,
+        &[count.into(), size_v.into()],
+        labels::LL_ARR_SIZE_MUL,
+    )?;
+    let mul_res = llvm_helpers::call_site_basic(mul_site)
+        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
+        .into_struct_value();
+    let product = cg
         .mcg
         .builder
-        .build_int_mul(count, size_v, labels::LL_ARR_DATA_BYTES)?;
-    let header = i64_ty.const_int(ARRAY_HEADER_SIZE, false);
-    Ok(cg
+        .build_extract_value(mul_res, 0, labels::LL_ARR_SIZE_MUL_VAL)?
+        .into_int_value();
+    let mul_ovf = cg
         .mcg
         .builder
-        .build_int_add(data_bytes, header, labels::LL_ARR_TOTAL_BYTES)?)
+        .build_extract_value(mul_res, 1, labels::LL_ARR_SIZE_MUL_OVF)?
+        .into_int_value();
+
+    // total = product + header, with the overflow bit (header-less
+    // buffers skip the add and trap on the multiply alone).
+    let (total, bad) = match header {
+        None => (product, mul_ovf),
+        Some(hdr) => {
+            let header_v = i64_ty.const_int(hdr, false);
+            let uadd = cg.declare_runtime_fn(labels::LL_UADD_OVF_I64, fn_ty);
+            let add_site = cg.mcg.builder.build_call(
+                uadd,
+                &[product.into(), header_v.into()],
+                labels::LL_ARR_SIZE_ADD,
+            )?;
+            let add_res = llvm_helpers::call_site_basic(add_site)
+                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
+                .into_struct_value();
+            let total = cg
+                .mcg
+                .builder
+                .build_extract_value(add_res, 0, labels::LL_ARR_SIZE_ADD_VAL)?
+                .into_int_value();
+            let add_ovf = cg
+                .mcg
+                .builder
+                .build_extract_value(add_res, 1, labels::LL_ARR_SIZE_ADD_OVF)?
+                .into_int_value();
+            // Abort if either step overflowed: an under-sized buffer is a
+            // heap-corruption primitive, so it must trap, not wrap.
+            let bad = cg
+                .mcg
+                .builder
+                .build_or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
+            (total, bad)
+        }
+    };
+    emit_runtime_guard(
+        cg,
+        bad,
+        labels::LL_ARR_SIZE_OVF_PANIC,
+        labels::LL_ARR_SIZE_OVF_OK,
+        labels::LL_ARR_SIZE_OVF_ABORT,
+        "array allocation: size overflow",
+    )?;
+    Ok(total)
 }
 
 /// Lay the `[ capacity | length ]` header out ahead of the user data

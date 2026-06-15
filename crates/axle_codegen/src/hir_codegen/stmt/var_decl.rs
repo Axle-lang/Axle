@@ -28,9 +28,8 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     // `LocalSlot::Direct`.
     // Read the sema-stamped fields straight off `HirLocal` for the
     // current function. Bindings absent from the table (match-arm
-    // binders never go through var_decl, but a future refactor that
-    // shares this code path would land here) default to `Alloca`
-    // and non-owning.
+    // binders never go through var_decl) default to `Alloca` and
+    // non-owning.
     let hir_local = cg.current_local(axle_hir::LocalId::new(local_id));
     let slot_class = hir_local
         .map(|l| l.slot_class)
@@ -98,8 +97,8 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     Ok(())
 }
 
-// `static_array_count` moved to
-// `axle_sema::hir_builder::stmt::var_decl` so the constant element
-// count is stamped on `HirLocal::static_buf_count` once at lowering.
-// Codegen reads the value through `cg.current_local(id)` — no
-// per-function HashMap mirror anymore.
+// The constant element count of a static array is stamped on
+// `HirLocal::static_buf_count` by
+// `axle_sema::hir_builder::stmt::var_decl`. Codegen reads the value
+// through `cg.current_local(id)` rather than mirroring it in a
+// per-function map.

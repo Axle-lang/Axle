@@ -29,10 +29,10 @@ use crate::labels::LL_ARENA_RESET_CALL;
 /// addresses of the three thread-local globals
 /// (`@axle_arena_cursor` / `@axle_arena_chunk_base` /
 /// `@axle_arena_chunk_end`) so the runtime recycles chunks AND
-/// zeroes the cursor/base/end in one call. A previous design split
-/// this into a no-arg reset plus three IR-side stores, which left
-/// a window where a non-codegen caller of `axle_arena_reset` could
-/// leave a stale cursor and produce a use-after-free on the next
+/// zeroes the cursor/base/end in one call. Folding the reset and
+/// the cursor/base/end zeroing into one runtime call leaves no
+/// window where a caller of `axle_arena_reset` could observe a
+/// stale cursor and produce a use-after-free on the next
 /// allocation.
 ///
 /// When no `ArenaAlloc` was emitted in this module the lazy

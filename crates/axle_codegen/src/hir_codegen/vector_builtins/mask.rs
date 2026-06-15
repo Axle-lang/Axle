@@ -34,8 +34,7 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
     let v = cg.lower_expr(&args[0])?.into_vector_value();
-    let lane_ty = v.get_type().get_element_type();
-    let zero = lane_ty.into_int_type().vec_type(shape.lanes).const_zero();
+    let zero = v.get_type().const_zero();
     let cmp =
         cg.mcg
             .builder

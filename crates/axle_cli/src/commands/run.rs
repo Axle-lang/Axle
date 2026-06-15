@@ -21,18 +21,24 @@ pub(crate) fn run_command(input: &Path, opts: PipelineOptions) -> Result<(), Str
 }
 
 fn execute_ir_with_lli(ir: &str) -> Result<(), String> {
-    // Write IR to a temporary file
-    let temp_dir = std::env::temp_dir().join("axle_run");
+    // Per-process temp directory: two concurrent `axle run` invocations
+    // must not clobber a shared `module.ll` or delete each other's dir.
+    let temp_dir = std::env::temp_dir().join(format!("axle_run_{}", std::process::id()));
     fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp directory: {}", e))?;
 
-    let ll_file = temp_dir.join("module.ll");
-    fs::write(&ll_file, ir).map_err(|e| format!("Failed to write IR file: {}", e))?;
+    let outcome = write_ir_and_run(&temp_dir, ir);
 
-    // Execute with lli
-    let output = Command::new("lli")
-        .arg(&ll_file)
-        .output()
-        .map_err(|e| format!("Failed to run lli: {}", e))?;
+    // Clean up on every path (write/spawn failure included); the
+    // `std::process::exit` below would skip any RAII drop guard.
+    if let Err(e) = fs::remove_dir_all(&temp_dir) {
+        eprintln!(
+            "warning: failed to clean up temp directory {}: {}",
+            temp_dir.display(),
+            e
+        );
+    }
+
+    let output = outcome?;
 
     // Print stdout and stderr
     if !output.stdout.is_empty() {
@@ -40,15 +46,6 @@ fn execute_ir_with_lli(ir: &str) -> Result<(), String> {
     }
     if !output.stderr.is_empty() {
         eprint!("{}", String::from_utf8_lossy(&output.stderr));
-    }
-
-    // Clean up temp directory; log any failures but don't stop execution
-    if let Err(e) = fs::remove_dir_all(&temp_dir) {
-        eprintln!(
-            "warning: failed to clean up temp directory {}: {}",
-            temp_dir.display(),
-            e
-        );
     }
 
     // Exit with the same code as lli, or 1 if the process was killed by a
@@ -69,4 +66,16 @@ fn execute_ir_with_lli(ir: &str) -> Result<(), String> {
         1
     });
     std::process::exit(exit_code);
+}
+
+/// Write the module IR into `dir/module.ll` and execute it with `lli`,
+/// returning the captured process output. Split out so the caller can
+/// clean `dir` up on both the success and failure paths.
+fn write_ir_and_run(dir: &Path, ir: &str) -> Result<std::process::Output, String> {
+    let ll_file = dir.join("module.ll");
+    fs::write(&ll_file, ir).map_err(|e| format!("Failed to write IR file: {}", e))?;
+    Command::new("lli")
+        .arg(&ll_file)
+        .output()
+        .map_err(|e| format!("Failed to run lli: {}", e))
 }

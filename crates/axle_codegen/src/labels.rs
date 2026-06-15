@@ -42,6 +42,21 @@ pub const LL_ARR_SIZE_CMP: &str = "arr.size.cmp";
 pub const LL_ARR_SIZE_PANIC: &str = "arr.size.panic";
 pub const LL_ARR_SIZE_OK: &str = "arr.size.ok";
 pub const LL_ARR_SIZE_ABORT: &str = "arr.size.abort";
+// Dynamic-array byte-size overflow guard: `count * sizeof(T) + header`
+// computed with the checked-arithmetic intrinsics so a wrapping product
+// aborts instead of under-allocating (heap corruption on the next write).
+pub const LL_UMUL_OVF_I64: &str = "llvm.umul.with.overflow.i64";
+pub const LL_UADD_OVF_I64: &str = "llvm.uadd.with.overflow.i64";
+pub const LL_ARR_SIZE_MUL: &str = "arr.size.mul";
+pub const LL_ARR_SIZE_MUL_VAL: &str = "arr.size.mul.val";
+pub const LL_ARR_SIZE_MUL_OVF: &str = "arr.size.mul.ovf";
+pub const LL_ARR_SIZE_ADD: &str = "arr.size.add";
+pub const LL_ARR_SIZE_ADD_VAL: &str = "arr.size.add.val";
+pub const LL_ARR_SIZE_ADD_OVF: &str = "arr.size.add.ovf";
+pub const LL_ARR_SIZE_OVF_OR: &str = "arr.size.ovf.or";
+pub const LL_ARR_SIZE_OVF_PANIC: &str = "arr.size.ovf.panic";
+pub const LL_ARR_SIZE_OVF_OK: &str = "arr.size.ovf.ok";
+pub const LL_ARR_SIZE_OVF_ABORT: &str = "arr.size.ovf.abort";
 pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
 pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
 pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
@@ -274,6 +289,16 @@ pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_TUPLE_EXTRACT: &str = "tuple.elem";
 pub const LL_ENUM_TAG: &str = "enum.tag";
 pub const LL_ARR_LOAD: &str = "arr.load";
+// ── Enum value construction / payload destructuring ──────────────────────────
+pub const LL_ENUM_CTOR_ALLOCA: &str = "enum.ctor";
+pub const LL_ENUM_TAG_GEP: &str = "enum.tag.ptr";
+pub const LL_ENUM_PAYLOAD_GEP: &str = "enum.payload.ptr";
+pub const LL_ENUM_FIELD_GEP: &str = "enum.field.ptr";
+pub const LL_ENUM_CTOR_LOAD: &str = "enum.val";
+pub const LL_ENUM_PAYLOAD_LOAD: &str = "enum.field";
+pub const LL_ENUM_SPILL: &str = "enum.spill";
+pub const LL_DROP_ENUM_CASE: &str = "drop_enum.case";
+pub const LL_DROP_ENUM_CONT: &str = "drop_enum.cont";
 
 // ── Range<T> struct lowering ─────────────────────────────────────────────────
 pub const LL_RANGE_ALLOCA: &str = "range.tmp";
@@ -403,6 +428,32 @@ pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.fma.v{}{}", lanes, scalar)
 }
 
+/// LLVM count-trailing-zeros intrinsic for a scalar integer of
+/// `bits` width — e.g. `llvm.cttz.i32`. Lowered by the bit-counting
+/// builtins (`builtins::bits`).
+pub fn ll_cttz_intrinsic(bits: u32) -> String {
+    format!("llvm.cttz.i{}", bits)
+}
+
+/// LLVM count-leading-zeros intrinsic for a scalar integer of `bits`
+/// width — e.g. `llvm.ctlz.i64`.
+pub fn ll_ctlz_intrinsic(bits: u32) -> String {
+    format!("llvm.ctlz.i{}", bits)
+}
+
+/// LLVM population-count intrinsic for a scalar integer of `bits`
+/// width — e.g. `llvm.ctpop.i32`.
+pub fn ll_ctpop_intrinsic(bits: u32) -> String {
+    format!("llvm.ctpop.i{}", bits)
+}
+
+/// LLVM absolute-value intrinsic for a scalar integer of `bits`
+/// width — e.g. `llvm.abs.i32`. Lowered by the `abs` builtin
+/// synthesised from sema's `srem` peephole.
+pub fn ll_abs_intrinsic(bits: u32) -> String {
+    format!("llvm.abs.i{}", bits)
+}
+
 /// LLVM saturating float→signed-int intrinsic name — e.g.
 /// `llvm.fptosi.sat.i32.f64`. The sanctioned float→int conversion
 /// lowers through this so out-of-range inputs clamp to the int bounds
@@ -470,6 +521,8 @@ pub const LL_SUB: &str = "sub";
 pub const LL_MUL: &str = "mul";
 pub const LL_SDIV: &str = "sdiv";
 pub const LL_SREM: &str = "srem";
+/// SSA name for the `@llvm.abs.iN` call site (the `abs` builtin).
+pub const LL_ABS: &str = "abs";
 
 // ── Arithmetic — float ───────────────────────────────────────────────────────
 pub const LL_FADD: &str = "fadd";

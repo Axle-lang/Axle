@@ -2,12 +2,60 @@
 //! / shadowing / reserved-prefix / immutability.
 
 use crate::error::diag::def_error;
-use crate::error::{ErrorCode, SemanticError};
+use crate::error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
 use axle_ast::Span;
 
 impl SemanticError {
-    def_error!(undefined_variable(name: &str) = E0002, "Undefined variable: {name}");
-    def_error!(undefined_function(name: &str) = E0002, "Undefined function: {name}");
+    /// E0002 — identifier used in value position resolves to no binding.
+    /// Carries [`SemanticErrorData::UndefinedName`] so the LSP can offer
+    /// a typo-replacement quick fix off the typed name.
+    pub fn undefined_variable(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0002,
+            format!("Undefined variable: {name}"),
+            span,
+        )
+        .with_data(SemanticErrorData::UndefinedName {
+            name: name.to_string(),
+            kind: NameKind::Variable,
+        })
+    }
+
+    /// E0002 — call target resolves to no top-level function.
+    pub fn undefined_function(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0002,
+            format!("Undefined function: {name}"),
+            span,
+        )
+        .with_data(SemanticErrorData::UndefinedName {
+            name: name.to_string(),
+            kind: NameKind::Function,
+        })
+    }
+
+    /// E0027 — a cross-crate reference names an item the dependency does
+    /// not declare.
+    pub fn crate_item_not_found(dep: &str, item: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0027,
+            format!("crate `{dep}` has no item named `{item}`"),
+            span,
+            format!("check the spelling, or that `{item}` is declared in `{dep}`"),
+        )
+    }
+
+    /// E0028 — a cross-crate reference names an item that exists in the
+    /// dependency but is not `pub`.
+    pub fn crate_item_not_public(dep: &str, item: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0028,
+            format!("`{item}` is private to crate `{dep}`"),
+            span,
+            format!("mark `{item}` as `pub` in crate `{dep}` to export it"),
+        )
+    }
+
     def_error!(duplicate_declaration(name: &str) = E0003, "Duplicate declaration: {name}");
     def_error!(
         duplicate_variable_in_scope(name: &str) = E0003,
@@ -63,6 +111,10 @@ impl SemanticError {
             span,
             format!("Add `use {use_path}::{name};` at the top of the file."),
         )
+        .with_data(SemanticErrorData::StdlibTypeNeedsUse {
+            name: name.to_string(),
+            module_path: module_path.to_string(),
+        })
     }
 
     /// LHS of `=` isn't one of the five allowed lvalue shapes.

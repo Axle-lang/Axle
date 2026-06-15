@@ -71,7 +71,11 @@ pub fn compilation_unit(
 /// of each stdlib import survives so the merged program imports each
 /// stdlib symbol once.
 fn blank_uses(src: &str, info: &FileInfo, seen: &mut HashSet<String>) -> String {
-    let blank = crate::graph::suppressed_use_ranges(&info.uses, seen);
+    // The LSP per-file model does not yet do cross-crate resolution, so
+    // it folds cross-crate imports in like the legacy merge
+    // (`keep_cross_crate = false`); span-preserving cross-crate support
+    // is a later step.
+    let blank = crate::graph::suppressed_use_ranges(&info.uses, seen, false);
     if blank.is_empty() {
         return src.to_string();
     }

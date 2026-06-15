@@ -15,6 +15,7 @@ mod globals;
 pub mod internal;
 mod memory;
 mod name;
+mod oop;
 mod ownership;
 pub mod pattern;
 mod simd;

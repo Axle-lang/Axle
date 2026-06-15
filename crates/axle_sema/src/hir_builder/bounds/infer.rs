@@ -28,7 +28,18 @@ pub(crate) fn infer_range(expr: &HirExpr, scope: &BoundsScope) -> IntRange {
                 IntRange {
                     lo: Some(lo),
                     hi: Some(hi),
-                } => IntRange::from_range(-(hi - 1), -lo + 1),
+                } => {
+                    // Negating `[lo, hi)` yields `[-(hi-1), -lo+1)`.
+                    // Each signed op overflows at `i64::MIN`, so any
+                    // step that can't be represented degrades the
+                    // whole range to `unknown` rather than wrapping.
+                    let new_lo = hi.checked_sub(1).and_then(i64::checked_neg);
+                    let new_hi = lo.checked_neg().and_then(|x| x.checked_add(1));
+                    match (new_lo, new_hi) {
+                        (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
+                        _ => IntRange::unknown(),
+                    }
+                }
                 _ => IntRange::unknown(),
             }
         }
@@ -62,20 +73,33 @@ fn apply_arith(op: ArithOp, l: &IntRange, r: &IntRange) -> IntRange {
     };
     match op {
         // [a, b[ + [c, d[  =  [a+c, (b-1)+(d-1)+1[
-        ArithOp::Add => match (llo.checked_add(rlo), lhi.checked_add(rhi).map(|x| x - 1)) {
-            (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
-            _ => IntRange::unknown(),
-        },
+        ArithOp::Add => {
+            match (
+                llo.checked_add(rlo),
+                lhi.checked_add(rhi).and_then(|x| x.checked_sub(1)),
+            ) {
+                (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
+                _ => IntRange::unknown(),
+            }
+        }
         // [a, b[ - [c, d[  =  [a-(d-1), (b-1)-c+1[  =  [a-d+1, b-c[
-        ArithOp::Sub => match (llo.checked_sub(rhi - 1), lhi.checked_sub(rlo)) {
-            (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
-            _ => IntRange::unknown(),
-        },
+        ArithOp::Sub => {
+            let Some(rhi_dec) = rhi.checked_sub(1) else {
+                return IntRange::unknown();
+            };
+            match (llo.checked_sub(rhi_dec), lhi.checked_sub(rlo)) {
+                (Some(lo), Some(hi)) => IntRange::from_range(lo, hi),
+                _ => IntRange::unknown(),
+            }
+        }
         // Multiplication is only monotonic on non-negative ranges.
         // Mixed signs would require min/max over the four corner
         // products; punt to `unknown` until a real use case lands.
         ArithOp::Mul if llo >= 0 && rlo >= 0 => {
-            match (llo.checked_mul(rlo), (lhi - 1).checked_mul(rhi - 1)) {
+            let (Some(lhi_dec), Some(rhi_dec)) = (lhi.checked_sub(1), rhi.checked_sub(1)) else {
+                return IntRange::unknown();
+            };
+            match (llo.checked_mul(rlo), lhi_dec.checked_mul(rhi_dec)) {
                 (Some(lo), Some(hi)) => IntRange::from_range(lo, hi + 1),
                 _ => IntRange::unknown(),
             }
@@ -87,12 +111,14 @@ fn apply_arith(op: ArithOp, l: &IntRange, r: &IntRange) -> IntRange {
         // Anything else (divisor range includes 0, negative operands)
         // punts to `unknown` rather than guessing.
         ArithOp::Div if rlo > 0 && llo >= 0 => {
-            let div_max = rhi - 1;
+            let (Some(div_max), Some(lhi_dec)) = (rhi.checked_sub(1), lhi.checked_sub(1)) else {
+                return IntRange::unknown();
+            };
             if div_max <= 0 {
                 return IntRange::unknown();
             }
             let lo = llo / div_max;
-            let hi = (lhi - 1) / rlo;
+            let hi = lhi_dec / rlo;
             IntRange::from_range(lo, hi + 1)
         }
         // `n % m` on positive `m` and non-negative `n` lives in
@@ -152,21 +178,41 @@ fn apply_bit(op: BitOp, l: &IntRange, r: &IntRange) -> IntRange {
         }
         // `a << b` on a non-negative dividend and known constant
         // shift count is exact-ish: shift the whole range by the
-        // max count for the upper bound. Anything else punts.
-        BitOp::Shl if llo >= 0 && rlo >= 0 && rhi <= 64 => {
+        // max count for the upper bound. `checked_shl` only rejects a
+        // shift count ≥ the type width — it still *truncates* bits
+        // shifted past bit 63, yielding a falsely-low `hi` (e.g.
+        // `(2^62) << 4` wraps to 0). A too-low `hi` would license a
+        // bounds-check elision on an actually-OOB index, so reconstruct
+        // the value (`hi >> shift_max`) and demand it round-trips back
+        // to `lhi-1`; any bit loss degrades to `unknown` (= Checked).
+        BitOp::Shl if llo >= 0 && rlo >= 0 && rhi > 0 && rhi <= 64 => {
             let shift_max = (rhi - 1) as u32;
-            match (lhi - 1).checked_shl(shift_max) {
-                Some(hi) => IntRange::from_range(0, hi + 1),
-                None => IntRange::unknown(),
+            let Some(top) = lhi.checked_sub(1) else {
+                return IntRange::unknown();
+            };
+            match top.checked_shl(shift_max) {
+                Some(hi) if hi.checked_shr(shift_max) == Some(top) => match hi.checked_add(1) {
+                    Some(hi_excl) => IntRange::from_range(0, hi_excl),
+                    None => IntRange::unknown(),
+                },
+                _ => IntRange::unknown(),
             }
         }
         // `a >> b` on a non-negative dividend shrinks: the largest
         // result is `lhi-1 >> rlo` (smallest shift), the smallest is
-        // `0` (or `llo >> (rhi-1)`).
-        BitOp::Shr if llo >= 0 && rlo >= 0 && rhi <= 64 => {
+        // `0` (or `llo >> (rhi-1)`). `checked_shr` guards the case where
+        // the smallest shift equals the type width (`rlo == 64`), which a
+        // plain `>>` would turn into a shift-count-overflow panic.
+        BitOp::Shr if llo >= 0 && rlo >= 0 && rhi > 0 && rhi <= 64 => {
             let shift_min = rlo as u32;
-            let hi = (lhi - 1) >> shift_min;
-            IntRange::from_range(0, hi + 1)
+            let Some(top) = lhi.checked_sub(1) else {
+                return IntRange::unknown();
+            };
+            let hi = top.checked_shr(shift_min).unwrap_or(0);
+            match hi.checked_add(1) {
+                Some(hi_excl) => IntRange::from_range(0, hi_excl),
+                None => IntRange::unknown(),
+            }
         }
         _ => IntRange::unknown(),
     }
@@ -250,6 +296,100 @@ mod tests {
             }),
         );
         assert_eq!(infer_range(&masked, &s), IntRange::from_range(0, 8));
+    }
+
+    #[test]
+    fn shift_by_degenerate_range_does_not_panic() {
+        use axle_hir::{BitOp, HirBitBinary};
+        // A contradictory constraint set (`i >= 64 && i < 10`) can pin a
+        // shift count to an empty `[64, 64)` range whose `lo` equals the
+        // i64 width. The `checked_shr` guard must absorb that rather than
+        // panic on `100 >> 64`.
+        let mut s = BoundsScope::new();
+        s.bind_local(LocalId::new(7), IntRange::from_range(64, 64));
+        let count = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(7)),
+        );
+        let shifted = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::BitBinary(HirBitBinary {
+                op: BitOp::Shr,
+                lhs: Box::new(lit(100)),
+                rhs: Box::new(count),
+            }),
+        );
+        // No panic; an over-wide shift collapses the result to `[0, 1)`.
+        assert_eq!(infer_range(&shifted, &s), IntRange::from_range(0, 1));
+    }
+
+    #[test]
+    fn test_neg_of_i64_min_literal_yields_unknown() {
+        use axle_hir::HirUnaryExpr;
+        // `-(i64::MIN)` is not representable; the Neg fold must degrade
+        // to `unknown` rather than overflow on the `checked_neg` step.
+        let s = BoundsScope::new();
+        let neg = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(lit(i64::MIN)),
+            }),
+        );
+        assert_eq!(infer_range(&neg, &s), IntRange::unknown());
+    }
+
+    #[test]
+    fn test_add_at_i64_max_yields_unknown() {
+        // `[i64::MAX, ?) + [1, ?)` overflows the upper-bound addition;
+        // the arm must bail to `unknown` instead of wrapping. The
+        // `exact(i64::MAX)` lhs already has `hi == None`, so the range
+        // is one-sided and `both_bounded` short-circuits — assert the
+        // safe degradation either way.
+        let s = BoundsScope::new();
+        let add = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op: ArithOp::Add,
+                lhs: Box::new(lit(i64::MAX)),
+                rhs: Box::new(lit(1)),
+                unified_ty: HirType::I64,
+            }),
+        );
+        assert_eq!(infer_range(&add, &s), IntRange::unknown());
+    }
+
+    #[test]
+    fn test_apply_bit_shl_lossy_shift_yields_unknown() {
+        use axle_hir::BitOp;
+        // `[0, 2^62] << 4`: the top value `2^62 - 1`... actually use a
+        // range whose `hi-1` carries a set bit that the 4-bit shift
+        // pushes past bit 63. `checked_shl` succeeds but truncates, so
+        // the naive arm would report a falsely-low `hi`. The
+        // round-trip guard must degrade to `unknown` (= Checked, safe).
+        let big = 1i64 << 62; // exclusive hi; top operand = 2^62 - 1
+        let l = IntRange::from_range(0, big + 1); // hi-1 == 2^62
+        let r = IntRange::from_range(4, 5); // shift count exactly 4
+                                            // 2^62 << 4 = 2^66, which truncates to 0 in i64 — lossy.
+        assert_eq!(apply_bit(BitOp::Shl, &l, &r), IntRange::unknown());
+    }
+
+    #[test]
+    fn test_apply_bit_shl_exact_shift_propagates() {
+        use axle_hir::BitOp;
+        // `[0, 9) << 2`: top operand 8, shifted to 32, no bit loss.
+        // Result range is `[0, 33)`.
+        let l = IntRange::from_range(0, 9); // hi-1 == 8
+        let r = IntRange::from_range(2, 3); // shift count exactly 2
+        assert_eq!(apply_bit(BitOp::Shl, &l, &r), IntRange::from_range(0, 33));
     }
 
     #[test]

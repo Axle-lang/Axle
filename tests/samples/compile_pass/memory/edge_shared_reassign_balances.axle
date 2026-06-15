@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// Reassigning one shared local to another: `a = b` between two
+// `new shared Cell(...)` bindings (a store, not a `let` alias). The
+// assignment must inc the new referent (b's Cell) and dec the Cell
+// `a` previously held, so the old object is freed exactly once at the
+// store and the survivor is freed exactly once at scope exit. A
+// missing inc would double-free the survivor (abort); a missing dec
+// would leak the old object.
+class Cell {
+    n: i32,
+
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn main() : i32 {
+    let a = new shared Cell(11);
+    let b = new shared Cell(22);
+
+    a = b;                      // a's old Cell(11) released; a, b alias Cell(22)
+
+    if (a.n != 22) { return 1; }
+    if (b.n != 22) { return 2; }
+    return 0;
+}

@@ -139,6 +139,23 @@ pub fn bit_intrinsic_no_value(intrinsic: impl std::fmt::Display) -> String {
     format!("{}: LLVM intrinsic returned void unexpectedly", intrinsic)
 }
 
+/// `cttz_iN` / `ctlz_iN` / `popcnt_iN` lowering received an operand
+/// whose width doesn't match the monomorphic intrinsic. Sema's
+/// implicit-widening cast brings the operand to the exact width at
+/// the call site, so a mismatch here is a sema↔codegen drift —
+/// surfaced rather than silently widened (a `ctlz` zext would inflate
+/// the leading-zero count).
+pub fn bit_intrinsic_width_mismatch(
+    intrinsic: impl std::fmt::Display,
+    operand_bits: u32,
+    intrinsic_bits: u32,
+) -> String {
+    format!(
+        "{}: operand width {} does not match intrinsic width {}",
+        intrinsic, operand_bits, intrinsic_bits
+    )
+}
+
 /// `string_byte_at(s, i)` / `string_len(s)` reached codegen with
 /// the wrong arity. Sema enforces 2 / 1 args respectively; another
 /// count is a builder bug.

@@ -122,6 +122,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropEnumPayload { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::ArrayFill(_)
@@ -302,6 +303,32 @@ impl<'a> HirVisit for Checker<'a> {
                     return;
                 }
             }
+            // An arena ref embedded in an aggregate (`{ f: ref }`,
+            // `[ref]`, `(ref, …)`) or behind `&ref` can be smuggled
+            // past the per-iteration reset: the *containing*
+            // value's type is the struct / array / tuple / pointer,
+            // not `ArenaRef`, so the `Assign`-value gate above never
+            // sees it. The aggregate may then be returned, stored in
+            // an outer-scope binding, or handed to a callee, leaving
+            // a dangling pointer into the reset region. Conservatively
+            // reject the loop whenever an arena-typed child appears
+            // in one of these container positions.
+            HirExprKind::StructInit(s)
+                if s.fields.iter().any(|fi| self.is_arena_typed(&fi.value.ty)) =>
+            {
+                self.escapes = true;
+                return;
+            }
+            HirExprKind::ArrayInit(elems) | HirExprKind::TupleInit(elems)
+                if elems.iter().any(|e| self.is_arena_typed(&e.ty)) =>
+            {
+                self.escapes = true;
+                return;
+            }
+            HirExprKind::AddrOf(inner) if self.is_arena_typed(&inner.ty) => {
+                self.escapes = true;
+                return;
+            }
             _ => {}
         }
         walk_hir_expr(self, expr);
@@ -467,6 +494,73 @@ mod tests {
         assert!(
             !w.arena_per_iteration,
             "outer must not qualify when a nested loop body carries ArenaAlloc"
+        );
+    }
+
+    #[test]
+    fn arena_ref_embedded_in_struct_assigned_to_outer_disqualifies() {
+        // `let outer; while (cond) { outer = Wrapper { f: arena T() }; }`
+        // — the arena ref is smuggled into `outer` (declared outside
+        // the loop) inside a struct literal whose own type is `User`,
+        // not `ArenaRef`. Mis-firing the per-iteration reset here would
+        // leave `outer.f` dangling after the loop. The container guard
+        // must reject the loop.
+        use axle_hir::{HirAssignExpr, HirFieldInit, HirLValue, HirStructInit};
+        let struct_init = mk_expr(
+            HirExprKind::StructInit(HirStructInit {
+                ty: TypeId::new(1),
+                fields: vec![HirFieldInit {
+                    index: 0,
+                    value: mk_arena_alloc(),
+                    span: sp(),
+                }],
+                name_span: sp(),
+            }),
+            HirType::User(TypeId::new(1)),
+        );
+        let assign = HirStmt::new(
+            HirStmtKind::Expression(mk_expr(
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(struct_init),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        );
+        let inner_body = HirBlock::new(vec![assign], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: inner_body,
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        // `outer` (LocalId 0) is declared BEFORE the loop, so it is an
+        // outer local from the loop body's vantage point.
+        let outer_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "outer".into(),
+                ty: HirType::User(TypeId::new(1)),
+                init: None,
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![outer_decl, while_stmt], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::While(w) = &prog.functions[0].body.stmts[1].kind else {
+            panic!("expected While")
+        };
+        assert!(
+            !w.arena_per_iteration,
+            "loop must not qualify when an arena ref is smuggled out via a struct literal"
         );
     }
 

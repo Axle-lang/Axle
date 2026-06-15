@@ -97,7 +97,8 @@ one match arm per `VectorOp` calling into the matching file.
 
 | Op | Result |
 |---|---|
-| `Splat`, `Load`, `Fma`, `Select`, `Shuffle`, `LiteralConstruct`, `Eq` | `Vec<elem, lanes>` (= `shape.vec()`) |
+| `Splat`, `Load`, `Fma`, `Select`, `Shuffle`, `LiteralConstruct` | `Vec<elem, lanes>` (= `shape.vec()`) |
+| `Eq` | integer-mask `Vec<int_elem, lanes>` (= `shape.integer_mask().vec()`) — `f32xN` → `i32xN`, `f64xN` → `i64xN`; integer shapes stay themselves |
 | `Sum`, `Max`, `Min` | `elem` (= `shape.elem.to_hir_type()`) |
 | `Store` | `Unit` |
 | `Movemask` | `i32` |
@@ -218,7 +219,10 @@ Permute lanes of `v` by a compile-time const `i32[lanes]` index array.
 
 ### `Eq` — `Tx<L>.eq(a, b)`
 
-Lane-wise equality.
+Lane-wise equality. Result is the **integer-mask** shape
+`shape.integer_mask()` — `f32xN` → `i32xN`, `f64xN` → `i64xN`, integer
+shapes unchanged. Sema stamps that shape on the call type and codegen
+emits the matching `sext`, so the two crates agree.
 
 - **Arity**: 2.
 - **Args**: each `Vec<elem, lanes>`.
@@ -226,8 +230,14 @@ Lane-wise equality.
 - **Codegen**: `vector_builtins/cmp.rs::lower_eq`:
   - Float lanes: `fcmp oeq` (**O**rdered — both operands non-NaN) → `<Nxi1>`.
   - Integer lanes: `icmp eq` → `<Nxi1>`.
-  - Both followed by `sext <Nxi1>` to the operand's lane width — the result vector carries `-1` (all-bits-set) in matching lanes and `0` elsewhere. For float lanes the sign-extended width is `i<bits>` (so `f32xN` → result fits in `i32xN`; we keep `Vec<elem, lanes>` typing by sign-extending into the same elem width).
-  - The shape design is deliberate: the `-1 / 0` mask shape feeds directly into [`Movemask`] without an intermediate bitcast.
+  - Both followed by `sext <Nxi1>` to the **integer-mask** lane width
+    (`shape.integer_mask()`): for float lanes the bit-equivalent integer
+    vector (`f32xN` → `i32xN`, `f64xN` → `i64xN`), since `sext` into a
+    float vector is illegal IR; for an already-integer shape the mask
+    shape equals the operand shape. The result carries `-1`
+    (all-bits-set) in matching lanes and `0` elsewhere.
+  - The shape design is deliberate: the `-1 / 0` integer mask feeds
+    directly into [`Movemask`] without an intermediate bitcast.
 
 ### `Movemask` — `Tx<L>.movemask(v)`
 

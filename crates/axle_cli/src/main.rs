@@ -48,8 +48,8 @@ fn main() {
     let cli = Cli::parse();
 
     match cli.command {
-        Some(Commands::New { name }) => {
-            if let Err(e) = new_command(&name) {
+        Some(Commands::New { name, lib }) => {
+            if let Err(e) = new_command(&name, lib) {
                 eprintln!("{}", format!("error: {}", e).red());
                 std::process::exit(1);
             }

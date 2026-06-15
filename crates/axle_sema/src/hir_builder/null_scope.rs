@@ -66,6 +66,22 @@ impl NullScope {
         }
     }
 
+    /// Drop any "proven non-null" narrowing for `key` across **every**
+    /// frame on the stack. Called when the binding is reassigned to a
+    /// possibly-null value: the prior `x != null` proof ceases to
+    /// describe the live value, so leaving the narrowing in place would
+    /// accept `x.field` on a statically-null value with no diagnostic.
+    /// Clearing every frame (not just the top) is required for soundness
+    /// when the reassignment sits in a block nested below the frame that
+    /// established the proof, e.g. `if (x != null) { if (c) { x = null; }
+    /// x.field }` — the proof lives in the `if`-body frame, the
+    /// reassignment in the inner one.
+    pub(crate) fn clear_non_null(&mut self, key: NullKey) {
+        for frame in &mut self.frames {
+            frame.remove(&key);
+        }
+    }
+
     /// `true` if any frame on the stack proves `key` non-null.
     pub(crate) fn is_non_null(&self, key: NullKey) -> bool {
         self.frames.iter().any(|f| f.contains(&key))
@@ -113,6 +129,41 @@ mod tests {
         s.push();
         assert!(s.is_non_null(NullKey::Param(ParamId::new(1))));
         s.pop();
+    }
+
+    #[test]
+    fn clear_non_null_reassign_drops_top_frame_narrowing() {
+        // Models `if (x != null) { x = null; }`: the narrowing proven
+        // by the condition must be dropped when `x` is reassigned, so a
+        // later `x.field` reads as a full `T?` again, not non-null.
+        let mut s = NullScope::new();
+        s.push();
+        s.mark_non_null(NullKey::Local(LocalId::new(5)));
+        assert!(s.is_non_null(NullKey::Local(LocalId::new(5))));
+        s.clear_non_null(NullKey::Local(LocalId::new(5)));
+        assert!(!s.is_non_null(NullKey::Local(LocalId::new(5))));
+    }
+
+    #[test]
+    fn clear_non_null_reassign_in_nested_frame_drops_outer_narrowing() {
+        // Models `if (x != null) { if (c) { x = null; } x.field }`: the
+        // proof lives in the outer (`if`-body) frame, the reassignment in
+        // the inner one. Clearing must reach the outer frame so the later
+        // `x.field` is no longer treated as non-null.
+        let mut s = NullScope::new();
+        s.push();
+        s.mark_non_null(NullKey::Local(LocalId::new(5)));
+        s.push();
+        s.clear_non_null(NullKey::Local(LocalId::new(5)));
+        s.pop();
+        assert!(!s.is_non_null(NullKey::Local(LocalId::new(5))));
+    }
+
+    #[test]
+    fn clear_non_null_untracked_key_is_noop() {
+        let mut s = NullScope::new();
+        s.clear_non_null(NullKey::Param(ParamId::new(9)));
+        assert!(!s.is_non_null(NullKey::Param(ParamId::new(9))));
     }
 
     #[test]

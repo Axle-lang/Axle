@@ -52,61 +52,60 @@ pub(crate) struct MethodEntry {
 /// name → id after lowering starts fails loudly. Fields are
 /// module-private to force callers through the typed setters
 /// / lookups (`insert_*` / `lookup_*`).
+/// The five top-level name → id maps, grouped so the table can hold a
+/// shared `base` (stdlib / prelude) and a per-crate `local` view without
+/// duplicating six fields twice. A bare `lookup_*` probes `local` then
+/// `base`, so intra-crate resolution stays O(1) and the single live
+/// `local` *is* the current crate's namespace.
+#[derive(Default)]
+struct NameMaps {
+    /// Top-level type name → `TypeId`.
+    types_by_name: HashMap<String, TypeId>,
+    /// Top-level function name → `FunctionId`.
+    functions_by_name: HashMap<String, FunctionId>,
+    /// `use`-bound name (leaf or `as`-aliased) → original symbol name.
+    imports_by_name: HashMap<String, String>,
+    /// Module-form `use` alias → stdlib path prefix (`"std/numeric/math"`).
+    module_aliases: HashMap<String, String>,
+    /// Top-level `let`/`const` global → `(GlobalId, declared_ty)`.
+    globals_by_name: HashMap<String, (GlobalId, HirType)>,
+    /// Mirror of `types_by_name`'s value set for O(1) `contains_type_id`.
+    type_ids: HashSet<u32>,
+}
+
+/// Phase-1 output: maps every top-level *name* to its identifier.
+///
+/// Holds two views: `base` (stdlib / prelude symbols, shared across every
+/// crate of a workspace build and never cleared) and `local` (the crate
+/// currently being lowered — cleared between crates by
+/// [`Self::snapshot_and_clear`] so two crates' identically-named items
+/// never collide). A single-crate build leaves `base` empty and keeps
+/// everything in `local`, so its behaviour is byte-for-byte the legacy
+/// flat table. Every `lookup_*` probes `local` then `base`; collision
+/// checks consult both.
+///
+/// A `frozen` flag is flipped by [`IdTable::freeze`] at the end of the
+/// pre-passes; every post-freeze insertion trips an `assert!`.
 #[derive(Default)]
 pub(crate) struct IdTable {
-    /// Top-level type name → `TypeId`. Populated by the pre-pass in
-    /// `build_hir` so declaration order no longer matters.
-    types_by_name: HashMap<String, TypeId>,
-    /// Top-level function name → `FunctionId`. Same pre-pass as
-    /// `types_by_name`.
-    functions_by_name: HashMap<String, FunctionId>,
-    /// Top-level `use`-bound name (either leaf or `as`-aliased) →
-    /// original symbol name. `use std::io::println as log;`
-    /// registers `"log" → "println"`; subsequent `log(…)` calls in
-    /// `function_call` look up their target through this map before
-    /// surfacing an undefined-variable diagnostic. Non-stdlib `use`
-    /// targets stay opaque — they resolve to a placeholder
-    /// `HirCallTarget::Import` at link time.
-    imports_by_name: HashMap<String, String>,
-    /// Rust-style module path imports — `use std::numeric::math;`
-    /// registers the alias `math` mapped to the stdlib path prefix
-    /// `"std/numeric/math"`. `use std;` registers `std → "std"` so
-    /// `std::numeric::math::sqrt(...)` resolves to its function.
-    ///
-    /// Resolution flattens the `ScopedPath` chain at the call site
-    /// (`a::b::c::name`) into a single qualified key
-    /// (`"a::b::c::name"`) and looks that key up in
-    /// `functions_by_name`. The qualified entries are pre-synthesised
-    /// by `stdlib_class::synthesize_module_namespace` for every
-    /// matching stdlib module function.
-    module_aliases: HashMap<String, String>,
-    /// Top-level `let x : T = …;` declarations — seeded as the
-    /// `HirGlobal` entries get pushed to `HirProgram::globals`.
-    /// Identifier resolution in nested scopes reads this map to
-    /// emit `HirExprKind::Global(id)`. Value: `(GlobalId,
-    /// declared_ty)`.
-    globals_by_name: HashMap<String, (GlobalId, HirType)>,
-    /// Mirror of `types_by_name`'s value set, indexed by `TypeId.0`,
-    /// so [`Self::contains_type_id`] runs in O(1) instead of scanning
-    /// every entry. Maintained in lockstep by [`Self::insert_type`] /
-    /// [`Self::try_insert_type`] — the freeze guard ensures no other
-    /// path adds entries after the pre-passes.
-    type_ids: HashSet<u32>,
-    /// Dedup index for synthesised cross-module stdlib bindings,
-    /// keyed by the binding's **final FFI symbol** (its
-    /// `@link_name`, or the owner-module mangling). Kept separate
-    /// from `functions_by_name` on purpose: a `@link_name` binding's
-    /// symbol is a bare libc/libm name (`"pow"`, `"sqrt"`) that must
-    /// NOT enter the user-callable namespace — otherwise importing
-    /// libm's `pow` (symbol `"pow"`) would shadow / collide with a
-    /// same-module `fn pow`. Consulted by the free-function
-    /// synthesiser so a symbol reached through several import names
-    /// still maps to a single `FunctionId` (one extern in codegen).
+    /// Stdlib / prelude names — shared across crates, never cleared.
+    base: NameMaps,
+    /// The current crate's user names — archived and cleared between
+    /// crates so a sibling crate starts with a fresh namespace.
+    local: NameMaps,
+    /// When set, `insert_*` target [`Self::base`] (stdlib synthesis);
+    /// otherwise [`Self::local`] (user pre-registration). Default
+    /// `false`, so the single-crate path keeps everything in `local`.
+    registering_base: bool,
+    /// Dedup index for synthesised cross-module stdlib bindings, keyed by
+    /// the binding's final FFI symbol (its `@link_name`, or the
+    /// owner-module mangling). Kept separate from `functions_by_name` so
+    /// a bare libc/libm symbol never enters the user-callable namespace.
+    /// Shared across crates (stdlib is one set of externs).
     synth_ffi_symbols: HashMap<String, FunctionId>,
-    /// Flipped by [`Self::freeze`] once the pre-passes have populated all
-    /// four maps. The lower pass must not insert new name → id
-    /// mappings; the [`Self::insert_function`] / [`Self::insert_type`]
-    /// / … helpers `assert!` this flag stays `false`.
+    /// Flipped by [`Self::freeze`] once the pre-passes have populated the
+    /// maps. The lower pass must not insert new name → id mappings; the
+    /// `insert_*` helpers `assert!` this flag stays `false`.
     frozen: bool,
 }
 
@@ -116,6 +115,31 @@ impl IdTable {
     /// surfacing any post-freeze drift loudly.
     pub(crate) fn freeze(&mut self) {
         self.frozen = true;
+    }
+
+    /// Route subsequent `insert_*` calls into the shared `base` view
+    /// (stdlib / prelude synthesis) or back into the per-crate `local`
+    /// view. The workspace pipeline sets this around its synthesis phase;
+    /// the single-crate path never flips it, so everything stays in
+    /// `local`.
+    pub(crate) fn set_registering_base(&mut self, base: bool) {
+        self.registering_base = base;
+    }
+
+    /// Discard the current crate's `local` view so the next crate's
+    /// pre-pass starts from an empty namespace (its bare names can't
+    /// collide with this crate's). The shared `base` view is untouched.
+    pub(crate) fn clear_crate_view(&mut self) {
+        self.local = NameMaps::default();
+    }
+
+    /// The map `insert_*` writes to, per [`Self::registering_base`].
+    fn writable(&mut self) -> &mut NameMaps {
+        if self.registering_base {
+            &mut self.base
+        } else {
+            &mut self.local
+        }
     }
 
     /// Guard fired by every typed inserter. `assert!` (not
@@ -133,11 +157,11 @@ impl IdTable {
         );
     }
 
-    /// Insert `name → id` into `functions_by_name`, asserting the
-    /// table is still unfrozen.
+    /// Insert `name → id` into the active view's `functions_by_name`,
+    /// asserting the table is still unfrozen.
     pub(crate) fn insert_function(&mut self, name: String, id: FunctionId) {
         self.assert_unfrozen(&format!("insert_function({:?})", name));
-        self.functions_by_name.insert(name, id);
+        self.writable().functions_by_name.insert(name, id);
     }
 
     /// Record `ffi_symbol → id` for a synthesised cross-module
@@ -161,106 +185,129 @@ impl IdTable {
     /// [`Self::insert_function`], asserts the table is unfrozen.
     pub(crate) fn try_insert_function(&mut self, name: String, id: FunctionId) -> bool {
         self.assert_unfrozen(&format!("try_insert_function({:?})", name));
-        self.functions_by_name.insert(name, id).is_some()
+        let taken = self.local.functions_by_name.contains_key(&name)
+            || self.base.functions_by_name.contains_key(&name);
+        self.writable().functions_by_name.insert(name, id);
+        taken
     }
 
-    /// Insert `name → id` into `types_by_name`, asserting the
-    /// table is still unfrozen.
+    /// Insert `name → id` into the active view's `types_by_name`,
+    /// asserting the table is still unfrozen.
     pub(crate) fn insert_type(&mut self, name: String, id: TypeId) {
         self.assert_unfrozen(&format!("insert_type({:?})", name));
-        self.types_by_name.insert(name, id);
-        self.type_ids.insert(id.0);
+        let m = self.writable();
+        m.types_by_name.insert(name, id);
+        m.type_ids.insert(id.0);
     }
 
     /// Insert `name → id` and return `true` when the name was
     /// already taken. Symmetric with [`Self::try_insert_function`].
     pub(crate) fn try_insert_type(&mut self, name: String, id: TypeId) -> bool {
         self.assert_unfrozen(&format!("try_insert_type({:?})", name));
-        self.type_ids.insert(id.0);
-        self.types_by_name.insert(name, id).is_some()
+        let taken = self.local.types_by_name.contains_key(&name)
+            || self.base.types_by_name.contains_key(&name);
+        let m = self.writable();
+        m.type_ids.insert(id.0);
+        m.types_by_name.insert(name, id);
+        taken
     }
 
-    /// Insert `alias → original` into `imports_by_name`, asserting
-    /// the table is still unfrozen.
+    /// Insert `alias → original` into the active view's `imports_by_name`,
+    /// asserting the table is still unfrozen.
     pub(crate) fn insert_import(&mut self, alias: String, original: String) {
         self.assert_unfrozen(&format!("insert_import({:?})", alias));
-        self.imports_by_name.insert(alias, original);
+        self.writable().imports_by_name.insert(alias, original);
     }
 
     /// Register a module-form `use` alias (`use std::numeric::math;` →
     /// `("math", "std/numeric/math")`). Asserts the table is unfrozen.
     pub(crate) fn insert_module_alias(&mut self, alias: String, prefix: String) {
         self.assert_unfrozen(&format!("insert_module_alias({:?})", alias));
-        self.module_aliases.insert(alias, prefix);
+        self.writable().module_aliases.insert(alias, prefix);
     }
 
-    /// Look up a module-form `use` alias. Returns the stdlib path
-    /// prefix (e.g. `"std/numeric/math"`).
+    /// Look up a module-form `use` alias (`local` then `base`). Returns
+    /// the stdlib path prefix (e.g. `"std/numeric/math"`).
     pub(crate) fn lookup_module_alias(&self, alias: &str) -> Option<&str> {
-        self.module_aliases.get(alias).map(String::as_str)
+        self.local
+            .module_aliases
+            .get(alias)
+            .or_else(|| self.base.module_aliases.get(alias))
+            .map(String::as_str)
     }
 
-    /// Insert `name → (id, ty)` into `globals_by_name`, asserting
-    /// the table is still unfrozen.
+    /// Insert `name → (id, ty)` into the active view's `globals_by_name`,
+    /// asserting the table is still unfrozen.
     pub(crate) fn insert_global(&mut self, name: String, id: GlobalId, ty: HirType) {
         self.assert_unfrozen(&format!("insert_global({:?})", name));
-        self.globals_by_name.insert(name, (id, ty));
+        self.writable().globals_by_name.insert(name, (id, ty));
     }
 
-    /// Look up a top-level function by name. Replaces the
-    /// `ctx.naming.ids.functions_by_name.get(name).copied()` pattern
-    /// scattered across the lowering passes.
+    /// Look up a top-level function by name (`local` then `base`).
     pub(crate) fn lookup_function(&self, name: &str) -> Option<FunctionId> {
-        self.functions_by_name.get(name).copied()
+        self.local
+            .functions_by_name
+            .get(name)
+            .or_else(|| self.base.functions_by_name.get(name))
+            .copied()
     }
 
     /// Look up a top-level type (struct / class / interface / enum /
-    /// alias) by name.
+    /// alias) by name (`local` then `base`).
     pub(crate) fn lookup_type(&self, name: &str) -> Option<TypeId> {
-        self.types_by_name.get(name).copied()
+        self.local
+            .types_by_name
+            .get(name)
+            .or_else(|| self.base.types_by_name.get(name))
+            .copied()
     }
 
     /// Look up a `use`-bound name and return the original symbol it
-    /// aliases (e.g. `use std::io::println as log;` →
-    /// `lookup_import("log") == Some("println")`).
+    /// aliases (`local` then `base`).
     pub(crate) fn lookup_import(&self, alias: &str) -> Option<&str> {
-        self.imports_by_name.get(alias).map(String::as_str)
+        self.local
+            .imports_by_name
+            .get(alias)
+            .or_else(|| self.base.imports_by_name.get(alias))
+            .map(String::as_str)
     }
 
-    /// Look up a top-level global declaration. Returns its id and
-    /// declared type without cloning.
+    /// Look up a top-level global declaration (`local` then `base`).
+    /// Returns its id and declared type without cloning.
     pub(crate) fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
-        self.globals_by_name.get(name).map(|(id, ty)| (*id, ty))
+        self.local
+            .globals_by_name
+            .get(name)
+            .or_else(|| self.base.globals_by_name.get(name))
+            .map(|(id, ty)| (*id, ty))
     }
 
-    /// `true` if `id` is the type-id of any registered named type
-    /// (struct / class / interface / enum / alias). Used by the
-    /// field-visibility check (`access::is_field_visible_here`) to
-    /// decide whether the owning class was declared in the same
-    /// compilation unit.
+    /// `true` if `id` is the type-id of any registered named type, in
+    /// either view. Used by the field-visibility check to decide whether
+    /// the owning class was declared in the same compilation unit.
     pub(crate) fn contains_type_id(&self, id: TypeId) -> bool {
-        self.type_ids.contains(&id.0)
+        self.local.type_ids.contains(&id.0) || self.base.type_ids.contains(&id.0)
     }
 
-    /// Look up `name` across **every** top-level identifier map and
-    /// return the kind of pre-existing binding, if any.
+    /// Look up `name` across **every** top-level identifier map (both
+    /// views) and return the kind of pre-existing binding, if any.
     ///
-    /// The four maps — `functions_by_name`,
-    /// `types_by_name`, `globals_by_name`, `imports_by_name` —
-    /// share a single namespace at the source level (`fn foo` and
-    /// `let foo = …` and `use std::io::foo` can't all coexist).
-    /// Funnel every collision check through this helper so the
-    /// rule lives in one call site, not four repeated `contains_key`
-    /// chains scattered across the pre-pass.
+    /// The maps share a single namespace at the source level (`fn foo`
+    /// and `let foo = …` and `use std::io::foo` can't all coexist).
+    /// Funnel every collision check through this helper so the rule lives
+    /// in one call site. Both `local` (this crate) and `base` (stdlib)
+    /// count, so a user item can't shadow a stdlib name.
     pub(crate) fn is_name_taken(&self, name: &str) -> Option<ConflictKind> {
-        if self.functions_by_name.contains_key(name) {
+        let has = |sel: &dyn Fn(&NameMaps) -> bool| sel(&self.local) || sel(&self.base);
+        if has(&|m| m.functions_by_name.contains_key(name)) {
             Some(ConflictKind::Function)
-        } else if self.types_by_name.contains_key(name) {
+        } else if has(&|m| m.types_by_name.contains_key(name)) {
             Some(ConflictKind::Type)
-        } else if self.globals_by_name.contains_key(name) {
+        } else if has(&|m| m.globals_by_name.contains_key(name)) {
             Some(ConflictKind::Global)
-        } else if self.imports_by_name.contains_key(name) || self.module_aliases.contains_key(name)
-        {
+        } else if has(&|m| {
+            m.imports_by_name.contains_key(name) || m.module_aliases.contains_key(name)
+        }) {
             Some(ConflictKind::Import)
         } else {
             None
@@ -381,11 +428,12 @@ mod tests {
     #[test]
     fn naming_cache_default_is_empty() {
         let nc = NamingCache::default();
-        assert!(nc.ids.types_by_name.is_empty());
-        assert!(nc.ids.functions_by_name.is_empty());
-        assert!(nc.ids.imports_by_name.is_empty());
-        assert!(nc.ids.module_aliases.is_empty());
-        assert!(nc.ids.globals_by_name.is_empty());
+        assert!(nc.ids.local.types_by_name.is_empty());
+        assert!(nc.ids.local.functions_by_name.is_empty());
+        assert!(nc.ids.local.imports_by_name.is_empty());
+        assert!(nc.ids.local.module_aliases.is_empty());
+        assert!(nc.ids.local.globals_by_name.is_empty());
+        assert!(nc.ids.base.functions_by_name.is_empty());
         assert!(nc.sigs.field_layouts.is_empty());
         assert!(nc.sigs.method_tables.is_empty());
         assert!(nc.sigs.class_type_ids.is_empty());
