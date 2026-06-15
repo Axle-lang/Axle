@@ -19,8 +19,10 @@
 //!    - Placed in a collection (`ArrayInit`, `TupleInit`)
 //!    - Passed to `spawn` (crosses task boundary)
 //!    - Bound to a `try-resources` declaration
-//!    - Materialised as either branch of a `Ternary` / `If`
-//!      expression
+//!    - Materialised as a value-position branch of any conditional
+//!      form — either branch of a `Ternary` / `If`, any arm body of a
+//!      `Match`, or either operand of a `??` (NullCoalesce) — routed
+//!      through `HirExpr::for_each_conditional_branch`
 //!
 //! 2. **Stack promotion** ([`promoter::StackPromoter`] via
 //!    `HirVisitMut`) — in-place rewrite. For every `HeapAlloc`

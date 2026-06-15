@@ -1,6 +1,6 @@
 # Sema pipeline — 6-stage orchestration
 
-`SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator; `build_with_ctx` (in `hir_builder/mod.rs`) is a one-line delegator to `SemaPipeline::new(ast, ctx).run()`. `run()` drives one method per phase, gating the optimise / check / analyse phases on `errors.is_empty()`. The order below is non-negotiable — every step's position is justified by an invariant a later step depends on. Each phase method carries a doc comment documenting that rationale.
+`SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator; `build_with_ctx` (in `hir_builder/mod.rs`) is a one-line delegator to `SemaPipeline::new(ast, ctx).run()`. `run()` drives one method per phase behind two `errors.is_empty()` gates: the first guards the optimise/escape half (it runs only when lowering left no errors), the second guards the post-check transforms / analyses / debug invariant asserts (they run only when the blocking checks then left no errors, so no phase ever runs on a HIR a check has already rejected). The order below is non-negotiable — every step's position is justified by an invariant a later step depends on. Each phase method carries a doc comment documenting that rationale.
 
 ```
 ┌────────────────────────────────────────────────────────────┐

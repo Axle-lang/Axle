@@ -277,7 +277,17 @@ impl Walker<'_> {
                 // frees this pushes, so any owning binding the value reads
                 // must either outlive the frees (it aliases the result) or
                 // be hoisted into a temp computed *before* them. Three
-                // cases, freeing as much as is provably safe:
+                // cases, freeing as much as is provably safe.
+                //
+                // The block-tail mirror lives in
+                // `walker_ops::hoist_result_past_decs`: same two rules —
+                // `is_returnable_pod` ⇒ free every owning binding (a scalar
+                // copy cannot alias freed storage), else keep the
+                // `collect_exit_escaping_locals` set alive — but applied to
+                // the single block frame rather than the whole scope stack
+                // (a `return` flushes every frame; a fall-through tail flushes
+                // only its own). The two stay coherent on the shared rules;
+                // they differ only in which frames they flush.
                 match expr {
                     // POD value reading an owning binding: a scalar copy
                     // can't alias freed storage — hoist it, free EVERY

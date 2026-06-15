@@ -372,8 +372,21 @@ impl HirStmtRewrite for Walker<'_> {
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
         let stmts = std::mem::take(&mut block.stmts);
-        for stmt in stmts {
+        for mut stmt in stmts {
+            // Reach the value-position blocks (a `match` arm body, a block
+            // expression) that `walk_stmt_rewrite` skips, so their owning
+            // bindings get scope-exit cleanup. Each inner block is rewritten
+            // through its own pushed scope frame (balanced), so this never
+            // disturbs the enclosing scope stack.
+            axle_hir::visitor::rewrite_value_blocks_in_stmt(self, &mut stmt);
             self.rewrite_stmt(stmt, &mut rewritten);
+        }
+        // The tail result may itself host a value-position block
+        // (`fn f() { … match k { … } }`); clean those arm bodies too. The
+        // enclosing-binding hoist for the result is handled by
+        // `finalize_block_tail`.
+        if let Some(result) = block.result.as_mut() {
+            axle_hir::visitor::rewrite_value_blocks(self, result);
         }
 
         self.finalize_block_tail(block, &mut rewritten);
@@ -474,6 +487,130 @@ mod tests {
             count_refcount_decs(&prog.functions[0].body),
             0,
             "the returned owned local must not be decremented at scope exit"
+        );
+    }
+
+    /// Count `RefcountDec` expressions anywhere in `block`, descending into
+    /// value-position `Block` expressions (where a flattened arm body's dec
+    /// lands).
+    fn count_decs_deep(block: &HirBlock) -> usize {
+        fn in_expr(e: &HirExpr) -> usize {
+            match &e.kind {
+                HirExprKind::RefcountDec { .. } => 1,
+                HirExprKind::Block(b) => count_decs_deep(b),
+                _ => 0,
+            }
+        }
+        let stmt_decs: usize = block
+            .stmts
+            .iter()
+            .map(|s| match &s.kind {
+                HirStmtKind::Expression(e) => in_expr(e),
+                HirStmtKind::VariableDecl(d) => d.init.as_ref().map_or(0, in_expr),
+                _ => 0,
+            })
+            .sum();
+        stmt_decs + block.result.as_ref().map_or(0, |r| in_expr(r))
+    }
+
+    /// A `Shared` binding declared inside a value-position block — the shape a
+    /// `match` arm body `=> { let s = …; s.n }` lowers to — must be
+    /// decremented exactly once. Before the value-block descent the inner `s`
+    /// was invisible to `drop_insertion` (a silent leak); the rewriter now
+    /// descends into the block and cleans it.
+    #[test]
+    fn test_value_block_owning_binding_gets_one_dec() {
+        use axle_hir::HirFieldExpr;
+        let s = LocalId::new(0);
+        let n = LocalId::new(1);
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::SharedAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        );
+        let inner_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: s,
+                name: "s".into(),
+                ty: shared_ty(),
+                init: Some(alloc),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let field = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    shared_ty(),
+                    HirExprKind::Local(s),
+                )),
+                index: 0,
+                origin: TypeId::new(1),
+                load_attrs: Default::default(),
+            }),
+        );
+        let value_block = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Block(Box::new(HirBlock::with_result(
+                vec![inner_decl],
+                field,
+                sp(),
+            ))),
+        );
+        let n_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: n,
+                name: "n".into(),
+                ty: HirType::I32,
+                init: Some(value_block),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![n_decl], sp()),
+            locals: vec![
+                HirLocal {
+                    id: s,
+                    name: "s".into(),
+                    ty: shared_ty(),
+                    span: sp(),
+                    ..Default::default()
+                },
+                HirLocal {
+                    id: n,
+                    name: "n".into(),
+                    ty: HirType::I32,
+                    span: sp(),
+                    ..Default::default()
+                },
+            ],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_decs_deep(&prog.functions[0].body),
+            1,
+            "the owning binding inside the value-block must be decremented once"
         );
     }
 }

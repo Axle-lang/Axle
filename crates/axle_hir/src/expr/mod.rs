@@ -77,6 +77,99 @@ impl HirExpr {
             kind: HirExprKind::Error,
         }
     }
+
+    /// Invoke `f` on every sub-expression that becomes this expression's value
+    /// through a runtime branch choice — the arms of a `Match`, the two
+    /// branches of an `If` / `Ternary`, the operands of `??`
+    /// ([`HirExprKind::NullCoalesce`]). These are the positions where a value
+    /// (e.g. a `new T()`) *flows out* as the conditional's result, so it
+    /// escapes wherever the conditional does and an escape / arena analysis
+    /// must treat each branch as an escape point.
+    ///
+    /// Exhaustive on [`HirExprKind`] (no wildcard): a new control-flow-by-value
+    /// variant breaks the build here, forcing every consumer to decide its
+    /// branch set rather than silently treating it as having none — the blind
+    /// spot that let an allocation returned through a `match` arm be unsoundly
+    /// stack-promoted. A `Block`'s tail result is *not* reported here; it is an
+    /// escape point handled at the block level by the walkers themselves.
+    pub fn for_each_conditional_branch(&self, mut f: impl FnMut(&HirExpr)) {
+        match &self.kind {
+            HirExprKind::Ternary(c) | HirExprKind::If(c) => {
+                f(&c.then_expr);
+                f(&c.else_expr);
+            }
+            HirExprKind::Match(m) => {
+                for arm in &m.arms {
+                    f(&arm.body);
+                }
+            }
+            HirExprKind::NullCoalesce(nc) => {
+                f(&nc.lhs);
+                f(&nc.rhs);
+            }
+
+            // No conditional value-branch: the value is not one of these
+            // sub-expressions chosen at runtime. Enumerated (no wildcard) so a
+            // new control-flow-by-value `HirExprKind` forces a decision above.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
+        }
+    }
 }
 
 /// Discriminant of the expression. `Box<HirExpr>` is used

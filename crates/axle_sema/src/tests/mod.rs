@@ -46,4 +46,5 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
 mod core;
 mod error_cases;
 mod invariants;
+mod pipeline_gating;
 mod workspace;

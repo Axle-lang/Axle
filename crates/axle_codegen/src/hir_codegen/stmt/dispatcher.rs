@@ -148,9 +148,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed
             // in LIFO order by `lower_return` / `emit_body` fallback.
-            if let Some(frame) = cg.state.scopes.defer_stack.last_mut() {
-                frame.push((**inner).clone());
-            }
+            // `emit_body` pushes exactly one frame per function body before
+            // lowering, so a missing frame means the push/pop discipline
+            // broke — fail loudly rather than silently dropping the deferred
+            // body (a leaked resource / never-released lock).
+            let Some(frame) = cg.state.scopes.defer_stack.last_mut() else {
+                return Err(internal_err(msg::DEFER_WITHOUT_FRAME));
+            };
+            frame.push((**inner).clone());
             // Statement itself emits no IR — the body is deferred.
             Ok(())
         }

@@ -118,9 +118,11 @@ impl<'a> SemaPipeline<'a> {
         }
     }
 
-    /// Drive the full pipeline: name registration always runs; the
-    /// optimise / check / analyse phases run only when the pre-pass
-    /// left no errors; diagnostics are sorted on every exit path.
+    /// Drive the full pipeline: name registration always runs. Two gates
+    /// guard the rest — the optimise/escape half runs only when lowering
+    /// left no errors, and the post-check transforms / analyses / debug
+    /// invariant asserts run only when the blocking checks then left no
+    /// errors. Diagnostics are sorted on every exit path.
     pub(crate) fn run(mut self) -> Result<HirProgram, Vec<SemanticError>> {
         let prof = self.prof;
         timed(prof, "register-names", 1, || self.lower_all_crates());
@@ -158,13 +160,22 @@ impl<'a> SemaPipeline<'a> {
             // that into a frame-field store the matcher can't see. Flagging
             // the locals here lets `async_lowering` record which frame fields
             // own a string so the coroutine frees them at completion / cancel
-            // (otherwise every owned string in an `async fn` leaks).
+            // (otherwise every owned string in an `async fn` leaks). Read-only,
+            // so it is safe to run before the post-check gate even on a HIR a
+            // blocking check has rejected.
             self.run_ffi_string_ownership();
-            self.lower_async();
-            self.run_post_check();
-            self.run_analyses();
-            self.assert_invariants();
+
+            // Once a blocking check reports an error the HIR is known invalid.
+            // The optimisation / analysis / assertion phases assume invariants
+            // those checks establish, so running them on a rejected program is
+            // wasted work at best and a debug-assert crash at worst. Nothing
+            // past this point runs unless `self.errors` is empty — when it is,
+            // the program is returned with every late phase having run.
             if self.errors.is_empty() {
+                self.lower_async();
+                self.run_post_check();
+                self.run_analyses();
+                self.assert_invariants();
                 return Ok(self.ctx.program);
             }
         }

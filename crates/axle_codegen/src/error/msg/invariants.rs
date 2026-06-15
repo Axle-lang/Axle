@@ -105,6 +105,8 @@ pub const FFI_STRING_FREE_NON_PTR: &str =
 pub const FLOAT_BITS_NON_F32_F64: &str =
     "float_bits: Axle's HIR only emits F32 / F64 — an unexpected float type \
      (f16 / f128 / bfloat) reached codegen, which means a sema invariant broke";
+pub const DEFER_WITHOUT_FRAME: &str =
+    "internal: `defer` reached codegen with no enclosing defer frame — emit_body pushes one frame per function body, so a missing frame is a broken push/pop discipline, not a user error";
 
 // ── "Unlowered HIR variant leaked past sema" markers.
 //

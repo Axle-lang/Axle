@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// A2 regression: a `match` arm body block declares an owning `Shared` binding.
+// Before the value-block descent in `drop_insertion`, the inner `s` was
+// invisible (the rewriter never entered the arm body) → leak; an inner alias →
+// double-free (SIGSEGV). The arm body is now rewritten as its own scope, so `s`
+// is dropped exactly once inside the arm. Looping crashes on any miscount.
+class Cell {
+    n: i32,
+
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn pick(k: i32) : i32 {
+    return match k {
+        0 => { let s = new shared Cell(1); s.n },
+        _ => { let s = new shared Cell(2); s.n },
+    };
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    let acc : i32 = 0;
+    while (i < 200) {
+        acc = acc + pick(i % 2);
+        i = i + 1;
+    }
+    // 100 * 1 + 100 * 2 = 300
+    return acc == 300 ? 0 : 1;
+}

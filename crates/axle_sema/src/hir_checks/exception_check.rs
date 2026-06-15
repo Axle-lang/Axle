@@ -12,6 +12,19 @@
 //! `Builtin`, `Lambda`, and `Import` targets do not carry a
 //! checked-throws clause yet.
 //!
+//! ## Invariant — name-based coverage must stay equivalent to id-based catch
+//!
+//! Coverage is decided here by *name* membership
+//! (`axle_hir::naming::CHECKED_EXCEPTION_NAMES`, `is_covered_chain`), while
+//! codegen decides *catch* by a `TypeId` subclass closure
+//! (`HirProgram::catch_closure`, seeded by `hir_analyses::subclass_closure`).
+//! These two identity models must stay equivalent: the id-based throwable
+//! gate runs upstream of the name match for both `throw` and `catch`, and
+//! cross-module id divergence is reconciled at the runtime `throw` boundary.
+//! A user exception subtyping a stdlib exception and caught by a parent
+//! exercises that alignment — see
+//! `tests/samples/compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
+//!
 //! Implemented as a `HirVisit`: recursion into sub-expressions /
 //! sub-blocks is delegated to `walk_hir_*`; only the two arms that
 //! need custom logic (`HirStmtKind::TryCatch` for stack push/pop and
