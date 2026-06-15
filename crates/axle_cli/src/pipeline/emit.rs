@@ -141,12 +141,15 @@ pub(super) fn emit_hir(
             })
         }
         EmitKind::Llvm => {
-            let ir = prof.time(CODEGEN, 0, || make_compiler(path, opts).compile_hir_to_ir_str(hir));
+            let ir = prof.time(CODEGEN, 0, || {
+                make_compiler(path, opts).compile_hir_to_ir_str(hir)
+            });
             consume_codegen(ir, path, source, |ir| write_artifact(output, ir))
         }
         EmitKind::Bitcode => {
-            let bytes =
-                prof.time(CODEGEN, 0, || make_compiler(path, opts).compile_hir_to_bitcode(hir));
+            let bytes = prof.time(CODEGEN, 0, || {
+                make_compiler(path, opts).compile_hir_to_bitcode(hir)
+            });
             consume_codegen(bytes, path, source, |bytes| write_artifact(output, bytes))
         }
         EmitKind::Hir => write_artifact(output, axle_sema::pretty::pretty_hir(hir)),

@@ -16,12 +16,7 @@ use axle_diagnostics::Span;
 /// Resolve a cross-crate `use <dep>::…;` against the dependency's
 /// exports. The caller has already confirmed `dep_alias` is a declared
 /// dependency of the current crate.
-pub(super) fn register_xcrate_use(
-    ctx: &mut LowerCtx,
-    dep_alias: &str,
-    tree: &UseTree,
-    span: Span,
-) {
+pub(super) fn register_xcrate_use(ctx: &mut LowerCtx, dep_alias: &str, tree: &UseTree, span: Span) {
     let mut leaves = Vec::new();
     collect_use_leaves(tree, &mut leaves);
     for (local, item) in leaves {

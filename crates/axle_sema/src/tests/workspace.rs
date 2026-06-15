@@ -56,7 +56,12 @@ fn test_workspace_cross_crate_use_resolves() {
 #[test]
 fn test_workspace_cross_crate_qualified_call_resolves() {
     // The qualified form `mathx::triple(..)` resolves without a `use`.
-    let lib = crate_input(0, "mathx", &[], "pub fn triple(x : i32) : i32 { return x * 3; }\n");
+    let lib = crate_input(
+        0,
+        "mathx",
+        &[],
+        "pub fn triple(x : i32) : i32 { return x * 3; }\n",
+    );
     let app = crate_input(
         1,
         "app",
@@ -70,8 +75,18 @@ fn test_workspace_cross_crate_qualified_call_resolves() {
 fn test_workspace_two_crates_same_fn_name_coexist() {
     // Two independent libs each declare `add`; `app` depends on both and
     // calls each via its qualified path — no collision.
-    let a = crate_input(0, "a", &[], "pub fn add(x : i32, y : i32) : i32 { return x + y; }\n");
-    let b = crate_input(1, "b", &[], "pub fn add(x : i32, y : i32) : i32 { return x - y; }\n");
+    let a = crate_input(
+        0,
+        "a",
+        &[],
+        "pub fn add(x : i32, y : i32) : i32 { return x + y; }\n",
+    );
+    let b = crate_input(
+        1,
+        "b",
+        &[],
+        "pub fn add(x : i32, y : i32) : i32 { return x - y; }\n",
+    );
     let app = crate_input(
         2,
         "app",
@@ -105,7 +120,12 @@ fn test_workspace_non_pub_item_is_rejected() {
 #[test]
 fn test_workspace_missing_cross_crate_item_is_rejected() {
     // `mathx` exposes no `nope` item (E0027).
-    let lib = crate_input(0, "mathx", &[], "pub fn triple(x : i32) : i32 { return x * 3; }\n");
+    let lib = crate_input(
+        0,
+        "mathx",
+        &[],
+        "pub fn triple(x : i32) : i32 { return x * 3; }\n",
+    );
     let app = crate_input(
         1,
         "app",

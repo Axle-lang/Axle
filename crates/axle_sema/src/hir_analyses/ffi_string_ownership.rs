@@ -238,15 +238,11 @@ fn disqualified_locals(f: &HirFunction, candidates: &HashSet<u32>) -> HashSet<u3
             // handled above and in `visit_stmt` / `visit_block`; a plain
             // call argument is a borrow and stays owned.
             match &expr.kind {
-                HirExprKind::Assign(a) => {
-                    if escapes_via_lvalue(&a.target) {
-                        collect_candidate_reads(&a.value, self.candidates, &mut self.out);
-                    }
+                HirExprKind::Assign(a) if escapes_via_lvalue(&a.target) => {
+                    collect_candidate_reads(&a.value, self.candidates, &mut self.out);
                 }
-                HirExprKind::Compound(c) => {
-                    if escapes_via_lvalue(&c.target) {
-                        collect_candidate_reads(&c.value, self.candidates, &mut self.out);
-                    }
+                HirExprKind::Compound(c) if escapes_via_lvalue(&c.target) => {
+                    collect_candidate_reads(&c.value, self.candidates, &mut self.out);
                 }
                 HirExprKind::StructInit(init) => {
                     for fld in &init.fields {

@@ -59,7 +59,10 @@ fn report_ws(e: WorkspaceError) {
             dir.display()
         ),
         WorkspaceError::Cycle { path } => {
-            eprintln!("error: dependency cycle between crates: {}", path.join(" → "))
+            eprintln!(
+                "error: dependency cycle between crates: {}",
+                path.join(" → ")
+            )
         }
     }
 }
