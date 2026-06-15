@@ -13,7 +13,7 @@ exception HttpError {
     }
 }
 
-fn notFound() : void throws HttpError {
+fn notFound() : void ! HttpError {
     throw HttpError("not found", 404)
 }
 

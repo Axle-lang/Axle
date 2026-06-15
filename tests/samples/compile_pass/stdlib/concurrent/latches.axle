@@ -3,7 +3,7 @@
 use std::concurrent::CountDownLatch;
 use std::concurrent::Semaphore;
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let latch : CountDownLatch = new CountDownLatch(2)
     if (latch.getCount() != 2) { return 1; }
     latch.countDown()

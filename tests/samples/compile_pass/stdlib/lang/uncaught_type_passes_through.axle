@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A catch clause for the wrong class lets the matching one downstream
 // handle it — class-id dispatch picks the right handler.
-fn raise() : void throws IOException {
+fn raise() : void ! IOException {
     throw IOException("IOException")
 }
 

@@ -2,7 +2,7 @@
 // HashMap<string,i64> — string-keyed lookups.
 use std::collections::HashMap;
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 ! NoSuchElementException {
     let m : HashMap<string, i64> = new HashMap<string, i64>()
     m.put("alpha", 1)
     m.put("beta", 2)

@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // std/text — substring, substringFrom, trimStart/End, lastIndexOf, concat.
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     if (!"hello".substring(1, 4).equals("ell"))     { return 1; }
     if (!"hello".substringFrom(2).equals("llo"))    { return 2; }
     if (!"  x  ".trimStart().equals("x  "))           { return 3; }

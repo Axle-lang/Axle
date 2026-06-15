@@ -3,7 +3,7 @@
 // without catching it or re-declaring `throws` on the caller lets the
 // checked exception escape unhandled.
 
-fn read_it() : void throws IOException {
+fn read_it() : void ! IOException {
     throw IOException("IOException")
 }
 

@@ -137,7 +137,7 @@ Refcount operations are atomic, so a `Shared<T>` is safe to send
 through `spawn`:
 
 ```axle
-fn worker(cache : Shared<Cache>) : void throws InterruptedException {
+fn worker(cache : Shared<Cache>) : void ! InterruptedException {
     while (true) {
         let key = next_key();
         let val = cache.lookup(key);
@@ -145,7 +145,7 @@ fn worker(cache : Shared<Cache>) : void throws InterruptedException {
     }
 }
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let cache = new shared Cache();
     let h : Task<i32> = spawn worker(cache);
     do_other_work(cache);    // both threads hold a live ref

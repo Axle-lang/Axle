@@ -5,7 +5,7 @@ use std::text::csv::csvField;
 use std::text::csv::csvEncode;
 use std::text::csv::csvJoin2;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     // Quoted field containing a comma is one field.
     let row : string = "\"a,b\",c"
     if (csvFieldCount(row) != 2)                          { return 1; }

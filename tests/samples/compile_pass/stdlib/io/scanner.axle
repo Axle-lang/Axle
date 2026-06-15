@@ -5,7 +5,7 @@
 // regular-heap ctor path plus every read method and `close`.
 use std::io::Scanner;
 
-fn main() : i32 throws IOException, ParseException {
+fn main() : i32 ! IOException, ParseException {
     let sc : Scanner = new Scanner()
     while (sc.hasNextLine()) {
         let line : string = sc.nextLine()

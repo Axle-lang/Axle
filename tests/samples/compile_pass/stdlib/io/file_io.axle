@@ -4,7 +4,7 @@
 // scratch directory so collisions are unlikely.
 use std::io::File;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let path : string = "axle_sample_file_io.tmp"
     let f : File = new File(path)
     f.writeAll("hello stdlib")

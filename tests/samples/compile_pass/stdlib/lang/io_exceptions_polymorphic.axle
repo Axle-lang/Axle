@@ -8,8 +8,8 @@
 // thrown class's `base` chain so no spurious E0005 fires even though
 // the enclosing function declares no `throws`.
 
-fn raise_fnf() : void throws FileNotFoundException { throw FileNotFoundException("FileNotFoundException") }
-fn raise_eof() : void throws EOFException { throw EOFException("EOFException") }
+fn raise_fnf() : void ! FileNotFoundException { throw FileNotFoundException("FileNotFoundException") }
+fn raise_eof() : void ! EOFException { throw EOFException("EOFException") }
 
 fn main() : i32 {
     // A FileNotFoundException is caught by its stdlib parent IOException.

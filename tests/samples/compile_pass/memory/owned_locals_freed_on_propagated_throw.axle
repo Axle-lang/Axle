@@ -17,11 +17,11 @@ class Cell {
     }
 }
 
-fn boom() : void throws IOException {
+fn boom() : void ! IOException {
     throw IOException("boom")
 }
 
-fn holder() : void throws IOException {
+fn holder() : void ! IOException {
     let s : Shared<Cell> = new shared Cell(1);
     let buf : i32[] = malloc<i32>(4);
     buf[0] = s.n;

@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // std/boxing — I64/F64 constants + toString conversions not in boxing.axle.
 
-fn main() : i32 throws ParseException {
+fn main() : i32 ! ParseException {
     if (!I32.toString(42).equals("42"))          { return 1; }
 
     if (I64.parseBase("ff", 16) != 255)                { return 2; }

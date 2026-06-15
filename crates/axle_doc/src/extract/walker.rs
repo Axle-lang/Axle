@@ -386,7 +386,7 @@ impl<'a> Walker<'a> {
         };
         let start = self.tokens[self.idx].span.start() as usize;
         self.idx += 1;
-        // Read the parameter list and an optional `throws T`.
+        // Read the parameter list and an optional `! E` error set.
         let mut end = start;
         while self.idx < self.tokens.len() {
             match &self.tokens[self.idx].token {

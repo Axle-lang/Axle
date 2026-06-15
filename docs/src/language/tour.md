@@ -301,7 +301,7 @@ for the refcount lifecycle in detail.
 ## Exceptions
 
 ```axle
-fn divide(a : i32, b : i32) : i32 throws ArithmeticException {
+fn divide(a : i32, b : i32) : i32 ! ArithmeticException {
     if (b == 0) { throw ArithmeticException("division by zero"); }
     return a / b;
 }
@@ -315,10 +315,15 @@ fn safe() : i32 {
 }
 ```
 
-`throws` is part of the signature — every callee whose throws set
-isn't a subset of the caller's must be wrapped in `try` / `catch`.
-The compiler enforces it statically ; no silently-propagated
-exceptions.
+The failure component lives **in the return type**: `: i32 ! ArithmeticException`
+reads "returns `i32`, or fails with `ArithmeticException`". A call that
+fails with an error already in the enclosing `!` set propagates
+automatically; mark the site explicitly with a postfix `?`
+(`divide(a, b)?`) or handle it inline with `expr catch e { … }`. Any
+failure a function doesn't list in its `!` set must be caught — the
+compiler enforces it statically (E0005), and that holds for **every**
+family (`RuntimeException` and `Error` included): there is no unchecked
+exemption. Use `panic` for a bug you never want to surface.
 
 Declare your own exception types with the `exception` keyword — the
 body uses the same grammar as a class. An exception implicitly
@@ -335,7 +340,7 @@ exception NotFound {
     }
 }
 
-fn lookup(path : string) : i32 throws NotFound {
+fn lookup(path : string) : i32 ! NotFound {
     if (path.isEmpty()) { throw NotFound(path); }
     return 0;
 }
@@ -368,7 +373,7 @@ exception hierarchy.
 ## Deferred cleanup
 
 ```axle
-fn read(path : string) : string throws IOException {
+fn read(path : string) : string ! IOException {
     let f = openFile(path);
     defer f.close();              // runs at every exit of `read`
     return f.readAll();

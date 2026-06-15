@@ -27,7 +27,7 @@ fine for tens or low hundreds of concurrent file/DNS/HTTP operations.
 // only restricted in an `async fn` (E0721). Here each `await
 // acceptAsync()` drives the event loop, which in turn advances every
 // in-flight client coroutine — so the loop is the event-loop driver.
-fn serve(port : i32) : void throws IOException {
+fn serve(port : i32) : void ! IOException {
     let srv : ServerSocket = new ServerSocket(port);
     srv.bind();
     while (true) {
@@ -36,14 +36,14 @@ fn serve(port : i32) : void throws IOException {
     }
 }
 
-async fn handleClient(peer : Socket) : void throws IOException {
+async fn handleClient(peer : Socket) : void ! IOException {
     let req  : string = await peer.readAsync(4096);
     let resp : string = buildResponse(req);
     await peer.writeAsync(resp);
     peer.close();
 }
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     serve(8080);
     return 0;
 }
@@ -87,7 +87,7 @@ async fn echoClient(peer : Socket) : void {
 }
 
 // Plain `fn` accept loop (await-in-loop is legal outside an `async fn`).
-fn echoServer(port : i32) : void throws IOException {
+fn echoServer(port : i32) : void ! IOException {
     let srv : ServerSocket = new ServerSocket(port);
     srv.bind();
     while (true) {
@@ -97,7 +97,7 @@ fn echoServer(port : i32) : void throws IOException {
     }
 }
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     echoServer(9000);
     return 0;
 }
@@ -117,12 +117,12 @@ a worker thread:
 
 ```axle
 // Two sequential awaits, no loop → a valid `async fn` leaf.
-async fn copyFile(src : string, dst : string) : void throws IOException {
+async fn copyFile(src : string, dst : string) : void ! IOException {
     let content : string = await File.readAsync(src);
     await File.writeAsync(dst, content);
 }
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let srcs : string[] = ["a.txt", "b.txt", "c.txt"];
     let dsts : string[] = ["a.bak", "b.bak", "c.bak"];
     let jobs : Future<void>[3];
@@ -153,7 +153,7 @@ DNS lookups have no fd to watch, so they run on a worker thread:
 ```axle
 use std::dns::dnsResolveAsync;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let hosts : string[] = [
         "api.example.com",
         "cdn.example.com",
@@ -190,10 +190,10 @@ worker thread; the driving loop suspends until each resolves.
 (including DNS + TLS + body) on a worker thread:
 
 ```axle
-// `throws IOException`: minting a future with `getAsync` is itself a
+// `! IOException`: minting a future with `getAsync` is itself a
 // throwing call (its signature declares it), so the call sites need the
-// clause; the per-future error at the `await` is handled by the `try`.
-fn main() : i32 throws IOException {
+// error set; the per-future error at the `await` is handled by the `try`.
+fn main() : i32 ! IOException {
     let urls : string[] = [
         "https://api.service-a.com/data",
         "https://api.service-b.com/data",
@@ -270,8 +270,8 @@ async fn safeGet(url : string) : string {
 }
 ```
 
-You can also let the error propagate up by declaring `throws` on the
-`async fn` — the caller's `await` will re-throw it.
+You can also let the error propagate up by declaring it in the `!`
+error set on the `async fn` — the caller's `await` will re-throw it.
 
 ---
 

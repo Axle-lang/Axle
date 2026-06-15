@@ -2,7 +2,7 @@
 // Smoke-test std/boxing — I32 / I64 / F64 / Bool
 // static-utility facades (parse / toString / constants).
 
-fn main() : i32 throws ParseException {
+fn main() : i32 ! ParseException {
     if (I32.parse("42") != 42)                   { return 1; }
     if (I32.parseBase("ff", 16) != 255)          { return 2; }
     if (!I32.hex(255).equals("ff"))  { return 3; }

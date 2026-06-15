@@ -187,7 +187,7 @@ class Cache {
         this.data = new HashMap<string, string>();
     }
 
-    fn get(key : string) : string throws NoSuchElementException {
+    fn get(key : string) : string ! NoSuchElementException {
         this.rw.readLock();
         defer this.rw.readUnlock();
         return this.data.get(key);
@@ -220,20 +220,20 @@ functions :
 ```axle
 use std::concurrent::BoundedChannel;
 
-fn produce(ch : BoundedChannel) : i32 throws InterruptedException {
+fn produce(ch : BoundedChannel) : i32 ! InterruptedException {
     ch.send(1);
     ch.send(2);
     ch.send(3);                                // blocks until consumer drains
     return 0;
 }
 
-fn consume(ch : BoundedChannel) : i32 throws InterruptedException {
+fn consume(ch : BoundedChannel) : i32 ! InterruptedException {
     let sum : i32 = 0;
     for (i of 0..3) { sum = sum + ch.receive(); }
     return sum;
 }
 
-fn main() : i32 throws InterruptedException, IOException {
+fn main() : i32 ! InterruptedException, IOException {
     let ch : BoundedChannel = new BoundedChannel(2);
 
     let producer : Task<i32> = spawn produce(ch);
@@ -289,7 +289,7 @@ fn initWorker(ready : CountDownLatch) : i32 {
     return 0;
 }
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let ready : CountDownLatch = new CountDownLatch(3);
 
     let i : i32 = 0;
@@ -316,14 +316,14 @@ Cap the number of concurrent operations :
 ```axle
 use std::concurrent::Semaphore;
 
-fn handleOne(connPool : Semaphore) : i32 throws InterruptedException {
+fn handleOne(connPool : Semaphore) : i32 ! InterruptedException {
     connPool.acquire();
     defer connPool.release();
     handleRequest();
     return 0;
 }
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let connPool : Semaphore = new Semaphore(8);
 
     let i : i32 = 0;
@@ -352,7 +352,7 @@ for shutdown :
 ```axle
 use std::concurrent::BoundedChannel;
 
-fn workerLoop(jobs : BoundedChannel) : i32 throws InterruptedException {
+fn workerLoop(jobs : BoundedChannel) : i32 ! InterruptedException {
     let done : i32 = 0;
     let job : i32 = jobs.receive();
     while (job != -1) {                  // -1 is the shutdown sentinel
@@ -363,7 +363,7 @@ fn workerLoop(jobs : BoundedChannel) : i32 throws InterruptedException {
     return done;
 }
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let jobs : BoundedChannel = new BoundedChannel(8);
 
     let pool : Task<i32>[4];

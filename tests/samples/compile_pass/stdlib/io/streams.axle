@@ -9,7 +9,7 @@ use std::io::FileOutputStream;
 use std::io::ByteArrayInputStream;
 use std::io::ByteArrayOutputStream;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     // ── ByteArrayOutputStream: append bytes, materialise as string.
     let baos : ByteArrayOutputStream = new ByteArrayOutputStream()
     baos.write(72)    // 'H'

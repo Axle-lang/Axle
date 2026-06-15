@@ -9,7 +9,7 @@
 // dropping a fresh map, proves a single release per scope exit.
 use std::collections::HashMap;
 
-fn fill_and_count() : i32 throws NoSuchElementException {
+fn fill_and_count() : i32 {
     // Inner block scope: the map is dropped at the `}` below, before the
     // function returns — its buffers must be freed exactly once here.
     let total : i32 = 0;
@@ -25,7 +25,7 @@ fn fill_and_count() : i32 throws NoSuchElementException {
     return total;
 }
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 {
     let round : i32 = 0;
     while (round < 40) {
         if (fill_and_count() != 50) {

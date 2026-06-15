@@ -2,7 +2,7 @@
 // ArrayList<string> — AxleString marshal across the generic FFI.
 use std::collections::ArrayList;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let lst : ArrayList<string> = new ArrayList<string>()
     lst.add("alpha")
     lst.add("beta")

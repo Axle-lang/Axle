@@ -263,7 +263,7 @@ class Cache {
     constructor() { this.map = new HashMap<string, i32>(); }
 
     fn put(key : string, value : i32) : void { this.map.put(key, value); }
-    fn get(key : string) : i32 throws NoSuchElementException {
+    fn get(key : string) : i32 ! NoSuchElementException {
         return this.map.get(key);
     }
 }
@@ -279,7 +279,7 @@ class AnimalBase {
     name : string,
     constructor(name : string) { this.name = name; }
 
-    fn sound() : string throws UnsupportedOperationException {
+    fn sound() : string ! UnsupportedOperationException {
         throw UnsupportedOperationException("subclass must override sound()");
     }
 }

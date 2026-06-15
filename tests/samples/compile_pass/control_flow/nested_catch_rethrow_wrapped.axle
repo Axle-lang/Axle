@@ -7,11 +7,11 @@ exception Inner {}
 
 exception Outer {}
 
-fn deep() : void throws Inner {
+fn deep() : void ! Inner {
     throw Inner("inner")
 }
 
-fn mid() : void throws Outer {
+fn mid() : void ! Outer {
     try {
         deep()
     } catch e : Inner {

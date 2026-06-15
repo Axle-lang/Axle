@@ -3,7 +3,7 @@
 use std::concurrent::UnboundedChannel;
 use std::concurrent::BoundedChannel;
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let uc : UnboundedChannel = new UnboundedChannel()
     uc.send(1)
     uc.send(2)

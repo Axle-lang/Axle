@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// `expr?` propagation. `load` propagates `readRaw`'s failure with `?`;
+// the error set `! ConfigError` declares it. The successful call returns
+// its value; the failing one rides the existing post-call unwind path
+// up through `load` to `main`'s try/catch. Exit 2 if propagation breaks.
+
+exception ConfigError extends ParseException {
+    constructor(message : string) { super(message); }
+}
+
+fn readRaw(fail : bool) : i32 ! ConfigError {
+    if (fail) {
+        throw ConfigError("bad input");
+    }
+    return 7;
+}
+
+fn load(fail : bool) : i32 ! ConfigError {
+    let v : i32 = readRaw(fail)?;   // propagate on failure
+    return v;
+}
+
+fn main() : i32 {
+    try {
+        let a : i32 = load(false);   // 7
+        let b : i32 = load(true);    // throws, propagated out of load
+        return 2;                     // not reached
+    } catch e : Exception {
+        return 0;
+    }
+}

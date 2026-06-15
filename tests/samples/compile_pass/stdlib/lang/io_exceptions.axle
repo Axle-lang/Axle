@@ -3,14 +3,14 @@
 // the standalone checked Interrupted/Timeout/Parse exceptions can be
 // thrown and caught by their own static type.
 
-fn raise_fnf() : void throws FileNotFoundException { throw FileNotFoundException("FileNotFoundException") }
-fn raise_eof() : void throws EOFException { throw EOFException("EOFException") }
-fn raise_sock() : void throws SocketException { throw SocketException("SocketException") }
-fn raise_conn() : void throws ConnectException { throw ConnectException("ConnectException") }
-fn raise_http() : void throws HttpException { throw HttpException("HttpException") }
-fn raise_interrupted() : void throws InterruptedException { throw InterruptedException("InterruptedException") }
-fn raise_timeout() : void throws TimeoutException { throw TimeoutException("TimeoutException") }
-fn raise_parse() : void throws ParseException { throw ParseException("ParseException") }
+fn raise_fnf() : void ! FileNotFoundException { throw FileNotFoundException("FileNotFoundException") }
+fn raise_eof() : void ! EOFException { throw EOFException("EOFException") }
+fn raise_sock() : void ! SocketException { throw SocketException("SocketException") }
+fn raise_conn() : void ! ConnectException { throw ConnectException("ConnectException") }
+fn raise_http() : void ! HttpException { throw HttpException("HttpException") }
+fn raise_interrupted() : void ! InterruptedException { throw InterruptedException("InterruptedException") }
+fn raise_timeout() : void ! TimeoutException { throw TimeoutException("TimeoutException") }
+fn raise_parse() : void ! ParseException { throw ParseException("ParseException") }
 
 fn main() : i32 {
     let a : i32 = 0;

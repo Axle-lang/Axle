@@ -11,11 +11,11 @@
 
 exception FatalError {}
 
-fn boom() : void {
+fn boom() : void ! FatalError {
     defer Console.println("deferred-cleanup")
     throw FatalError("FatalError")
 }
 
-fn main() : void {
+fn main() : void ! FatalError {
     boom()
 }

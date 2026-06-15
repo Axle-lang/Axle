@@ -7,11 +7,11 @@ use std::lang::lang::NullPointerException;
 use std::lang::lang::IndexOutOfBoundsException;
 use std::lang::lang::ArithmeticException;
 
-fn raise_iae() : void { throw IllegalArgumentException("IllegalArgumentException") }
-fn raise_ise() : void { throw IllegalStateException("IllegalStateException") }
-fn raise_npe() : void { throw NullPointerException("NullPointerException") }
-fn raise_ioob() : void { throw IndexOutOfBoundsException("IndexOutOfBoundsException") }
-fn raise_arith() : void { throw ArithmeticException("ArithmeticException") }
+fn raise_iae() : void ! IllegalArgumentException { throw IllegalArgumentException("IllegalArgumentException") }
+fn raise_ise() : void ! IllegalStateException { throw IllegalStateException("IllegalStateException") }
+fn raise_npe() : void ! NullPointerException { throw NullPointerException("NullPointerException") }
+fn raise_ioob() : void ! IndexOutOfBoundsException { throw IndexOutOfBoundsException("IndexOutOfBoundsException") }
+fn raise_arith() : void ! ArithmeticException { throw ArithmeticException("ArithmeticException") }
 
 fn main() : i32 {
     let a : i32 = 0;

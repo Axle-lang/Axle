@@ -42,7 +42,7 @@ class Base64 implements Encoder {
 }
 
 // 4. Free functions
-fn loadConfig(path : string) : ArrayList<string> throws IOException {
+fn loadConfig(path : string) : ArrayList<string> ! IOException {
     // …
 }
 
@@ -117,23 +117,25 @@ details.
 
 ## Error handling
 
-Axle uses checked exceptions. A function that may throw
-**must** declare it in the signature ; callers must either propagate
-or catch :
+A function's failure set lives in its return type — `: R ! E1, E2`. A
+function that can fail **must** list it there ; callers must either
+propagate (declare it onward, or mark the site with `?`) or catch. This
+holds for every family — there is no unchecked exemption ; use `panic`
+for a bug you never want to surface.
 
 ```axle
-// Declares what it throws — checked at compile time.
-fn parseConfig(text : string) : Config throws ParseException {
+// Declares what it can fail with — checked at compile time.
+fn parseConfig(text : string) : Config ! ParseException {
     if (text.isEmpty()) {
         throw ParseException("config is empty");
     }
     // …
 }
 
-// Caller propagates.
-fn load() : Config throws ParseException, IOException {
-    let text : string = readFile("/etc/app.conf");
-    return parseConfig(text);
+// Caller propagates (the `!` set lists both; `?` marks each site).
+fn load() : Config ! ParseException, IOException {
+    let text : string = readFile("/etc/app.conf")?;
+    return parseConfig(text)?;
 }
 
 // Caller catches — must restore a meaningful state.
@@ -167,7 +169,7 @@ Pair every acquisition with a `defer` for the release, immediately
 after acquisition :
 
 ```axle
-fn copyFile(src : string, dst : string) : void throws IOException {
+fn copyFile(src : string, dst : string) : void ! IOException {
     let input : File = new File(src);
     defer input.close();                    // releases on every exit path
 
@@ -207,7 +209,7 @@ fn worker(c : Shared<Counter>) : i32 {
     return 0;
 }
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let c : Shared<Counter> = new shared Counter();
 
     let f1 : Task<i32> = spawn worker(c);

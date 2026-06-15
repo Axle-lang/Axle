@@ -6,7 +6,7 @@ use std::io::File;
 use std::io::BufferedReader;
 use std::io::BufferedWriter;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let read_path : string = "axle_sample_buffered_in.tmp"
     let f : File = new File(read_path)
     f.writeAll("alpha\nbeta\n")

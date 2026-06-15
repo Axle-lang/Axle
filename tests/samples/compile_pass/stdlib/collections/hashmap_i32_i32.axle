@@ -2,7 +2,7 @@
 // HashMap<i32,i32> — the i32 mono dimension.
 use std::collections::HashMap;
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 ! NoSuchElementException {
     let m : HashMap<i32, i32> = new HashMap<i32, i32>()
     let i : i32 = 0;
     while (i < 50) {

@@ -6,11 +6,11 @@
 
 exception MyError {}
 
-fn raise_user() : void {
+fn raise_user() : void ! MyError {
     throw MyError("MyError")
 }
 
-fn raise_io() : void throws IOException {
+fn raise_io() : void ! IOException {
     throw IOException("IOException")
 }
 

@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// The `!` error-set spelling: `fn f() : R ! E` declares the failure
+// component in the return type (a surface alias of `throws E`). A
+// checked exception thrown through such a function is caught by a
+// parent type in the caller. Pins that `!` parses and feeds the same
+// machinery as `throws` (exit 1 if the catch is missed, 2 if no throw).
+
+exception ConfigError extends ParseException {
+    constructor(message : string) { super(message); }
+}
+
+fn parseConfig(src : string) : i32 ! ConfigError {
+    if (src == "") {
+        throw ConfigError("empty config");
+    }
+    return 42;
+}
+
+fn main() : i32 {
+    try {
+        let n : i32 = parseConfig("");   // throws ConfigError
+        return 2;                         // not reached
+    } catch e : Exception {               // parent catch matches ConfigError
+        return 0;
+    }
+}

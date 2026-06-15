@@ -6,10 +6,10 @@ use std::lang::lang::UnsupportedOperationException;
 use std::lang::lang::NoSuchElementException;
 use std::lang::lang::ConcurrentModificationException;
 
-fn raise_cast() : void { throw ClassCastException("ClassCastException") }
-fn raise_unsupported() : void { throw UnsupportedOperationException("UnsupportedOperationException") }
-fn raise_nosuch() : void { throw NoSuchElementException("NoSuchElementException") }
-fn raise_concmod() : void { throw ConcurrentModificationException("ConcurrentModificationException") }
+fn raise_cast() : void ! ClassCastException { throw ClassCastException("ClassCastException") }
+fn raise_unsupported() : void ! UnsupportedOperationException { throw UnsupportedOperationException("UnsupportedOperationException") }
+fn raise_nosuch() : void ! NoSuchElementException { throw NoSuchElementException("NoSuchElementException") }
+fn raise_concmod() : void ! ConcurrentModificationException { throw ConcurrentModificationException("ConcurrentModificationException") }
 
 fn main() : i32 {
     let a : i32 = 0;

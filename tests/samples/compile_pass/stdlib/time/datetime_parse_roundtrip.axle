@@ -5,7 +5,7 @@ use std::time::datetime::parseIso8601;
 use std::time::datetime::formatIso8601;
 use std::time::datetime::LocalDateTime;
 
-fn main() : i32 throws ParseException {
+fn main() : i32 ! ParseException {
     let ms : i64 = buildEpochMillis(2026, 5, 10, 14, 23, 45, 0)
     let parsed : i64 = parseIso8601("2026-05-10T14:23:45.000Z")
     if (parsed != ms)  { return 1; }

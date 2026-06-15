@@ -22,7 +22,7 @@ section covers it.
 | Operators + compound assigns (`+=` … `??=` `&&=` `\|\|=`) | [Language tour → Operators](./tour.md#operators) |
 | `as` (numeric cast) · `is` / `!is` (type test) | [Language tour → Operators](./tour.md#operators) |
 | `break` / `continue` | [Language tour → Control flow](./tour.md#control-flow) |
-| `try` / `catch` / `finally` / `throw` / `throws` | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
+| `try` / `catch` / `finally` / `throw` / `!` (error set) / `?` (propagate) / `panic` | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `exception` (declare a throwable type) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `defer` | [Language tour → Deferred cleanup](./tour.md#deferred-cleanup) · [Memory model → defer](../memory/memory.md#defer-for-ad-hoc-cleanup) |
 | `spawn` / `Task<T>` / `.join()` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Multithreading](../concurrency/multithreading.md) |

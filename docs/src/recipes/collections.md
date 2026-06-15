@@ -16,7 +16,7 @@ their source-level types distinct.
 ```axle
 use std::collections::ArrayList;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let list : ArrayList<i32> = new ArrayList<i32>();
     list.add(10);
     list.add(20);
@@ -53,7 +53,7 @@ API surface :
 ### Iteration
 
 ```axle
-fn sum(list : ArrayList<i64>) : i64 throws IndexOutOfBoundsException {
+fn sum(list : ArrayList<i64>) : i64 ! IndexOutOfBoundsException {
     let total : i64 = 0;
     let i : i32 = 0;
     while (i < list.size()) {
@@ -89,7 +89,7 @@ fn fibs(n : i32) : ArrayList<i64> {
 No combinator API — write the loop :
 
 ```axle
-fn evens(list : ArrayList<i32>) : ArrayList<i32> throws IndexOutOfBoundsException {
+fn evens(list : ArrayList<i32>) : ArrayList<i32> ! IndexOutOfBoundsException {
     let out : ArrayList<i32> = new ArrayList<i32>();
     let i : i32 = 0;
     while (i < list.size()) {
@@ -100,7 +100,7 @@ fn evens(list : ArrayList<i32>) : ArrayList<i32> throws IndexOutOfBoundsExceptio
     return out;
 }
 
-fn squared(list : ArrayList<i32>) : ArrayList<i32> throws IndexOutOfBoundsException {
+fn squared(list : ArrayList<i32>) : ArrayList<i32> ! IndexOutOfBoundsException {
     let out : ArrayList<i32> = new ArrayList<i32>();
     let i : i32 = 0;
     while (i < list.size()) {
@@ -117,7 +117,7 @@ fn squared(list : ArrayList<i32>) : ArrayList<i32> throws IndexOutOfBoundsExcept
 use std::collections::HashMap;
 use std::lang::NoSuchElementException;
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 ! NoSuchElementException {
     let scores : HashMap<string, i32> = new HashMap<string, i32>();
     scores.put("alice", 90);
     scores.put("bob", 85);
@@ -168,7 +168,7 @@ form) is the alternative if you need to distinguish "absent" from
 
 ```axle
 fn lookupOrError(map : HashMap<string, i32>, key : string) : i32
-    throws NoSuchElementException
+    ! NoSuchElementException
 {
     if (!map.containsKey(key)) {
         return -1;
@@ -186,7 +186,7 @@ when the sentinel-vs-absent distinction matters.
 use std::collections::HashMap;
 
 fn wordCount(words : ArrayList<string>) : HashMap<string, i32>
-    throws IndexOutOfBoundsException
+    ! IndexOutOfBoundsException
 {
     let counts : HashMap<string, i32> = new HashMap<string, i32>();
     let i : i32 = 0;
@@ -248,7 +248,7 @@ API surface :
 
 ```axle
 fn unique(list : ArrayList<string>) : ArrayList<string>
-    throws IndexOutOfBoundsException
+    ! IndexOutOfBoundsException
 {
     let seen : HashSet<string> = new HashSet<string>();
     let out  : ArrayList<string> = new ArrayList<string>();
@@ -283,7 +283,7 @@ class Task {
     }
 }
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let tasks : ArrayList<Task> = new ArrayList<Task>();
     tasks.add(new Task(1, "first"));
     tasks.add(new Task(2, "second"));
@@ -314,11 +314,11 @@ class Index {
         this.byName.put(name, id);
     }
 
-    fn lookupById(id : i64) : string throws NoSuchElementException {
+    fn lookupById(id : i64) : string ! NoSuchElementException {
         return this.byId.get(id);
     }
 
-    fn lookupByName(name : string) : i64 throws NoSuchElementException {
+    fn lookupByName(name : string) : i64 ! NoSuchElementException {
         return this.byName.get(name);
     }
 }
@@ -341,7 +341,7 @@ enforce the invariant, so wrap mutation in a single helper.
 ## Fixed arrays — built-in, no `use` needed
 
 ```axle
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let buf : i32[16] = i32[16](0);              // 16 zeros
     buf[0] = 7;
     buf[15] = 42;

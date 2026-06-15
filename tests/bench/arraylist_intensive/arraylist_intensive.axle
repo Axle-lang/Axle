@@ -17,7 +17,7 @@
 
 use std::collections::ArrayList;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let inserts : i64 = 2000000;
     let reads   : i64 = 2000000;
     let writes  : i64 = 500000;

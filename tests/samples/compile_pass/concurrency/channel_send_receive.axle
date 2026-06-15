@@ -4,11 +4,11 @@
 // - Main thread receives it and returns the value as exit code.
 use std::concurrent::UnboundedChannel;
 
-fn producer(ch: UnboundedChannel) : void throws InterruptedException {
+fn producer(ch: UnboundedChannel) : void ! InterruptedException {
     ch.send(123);
 }
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let ch : UnboundedChannel = new UnboundedChannel();
     let p : Task<void> = spawn producer(ch);
     p.join();

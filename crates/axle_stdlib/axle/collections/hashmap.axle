@@ -30,7 +30,7 @@
  *   0xFE        tombstone (removed; probing must walk over it)
  *
  * Hashing dispatches statically per K via the `hash_key` compiler
- * builtin — i32/i64/User<class> inline a double-keyed SplitMix64;
+ * builtin — i32/i64 and user classes inline a double-keyed SplitMix64;
  * string routes to a keyed mix (`hashStringSeeded`). Both pull the
  * 128-bit OS-CSPRNG `@axle_hash_seed_lo/_hi` key (HashDoS-safe).
  * Load factor target 7/8 (hashbrown convention) ; `len +

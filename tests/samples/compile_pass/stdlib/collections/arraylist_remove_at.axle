@@ -2,7 +2,7 @@
 // removeAt() shifts subsequent elements down.
 use std::collections::ArrayList;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let l : ArrayList<i32> = new ArrayList<i32>()
     l.add(1)
     l.add(2)

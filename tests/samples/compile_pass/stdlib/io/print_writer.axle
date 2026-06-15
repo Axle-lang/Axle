@@ -3,7 +3,7 @@
 use std::io::File;
 use std::io::PrintWriter;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let path : string = "axle_sample_print_writer.tmp"
     let fos : FileOutputStream = new FileOutputStream(path, false)
     let pw : PrintWriter = new PrintWriter(fos)

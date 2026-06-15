@@ -8,7 +8,7 @@ use std::core::checks::requireInRange;
 use std::core::checks::requireNonEmpty;
 use std::core::checks::checkState;
 
-fn main() : i32 {
+fn main() : i32 ! IllegalArgumentException, IllegalStateException {
     // Non-throwing calls — must not raise.
     requireTrue(true, "ok")
     requireFalse(false, "ok")

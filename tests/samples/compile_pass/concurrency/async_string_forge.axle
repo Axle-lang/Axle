@@ -30,7 +30,7 @@ async fn mangle(s : string) : string {
     return back;                           // must equal the input
 }
 
-fn main() : i32 {
+fn main() : i32 ! IndexOutOfBoundsException {
     // "ab" x 10000 = 20000 bytes, + "|" = 20001.
     let f1 : Future<string> = forge("ab", 10000);
     let r1 : string = await f1;

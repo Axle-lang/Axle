@@ -20,7 +20,7 @@ class Box {
     constructor(v : i32) { this.n = v; }
 }
 
-fn risky(seed : i32) : i32 throws Boom {
+fn risky(seed : i32) : i32 ! Boom {
     if (seed > 0) { throw Boom("from risky"); }
     return seed;
 }
@@ -28,7 +28,7 @@ fn risky(seed : i32) : i32 throws Boom {
 // `box` is an owned local alive at the point of the throwing tail-call.
 // The trailing `risky(box.n)` is the block result (no `return`), so the
 // throwing call lives in `block.result`.
-fn compute() : i32 throws Boom {
+fn compute() : i32 ! Boom {
     let box : Box = new Box(7);
     risky(box.n)
 }

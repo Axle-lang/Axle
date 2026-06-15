@@ -11,7 +11,7 @@
 class Bomb {
     n: i32,
 
-    constructor(v: i32) {
+    constructor(v: i32) ! RuntimeException {
         if (v > 0) {
             throw RuntimeException("ctor boom")
         }
@@ -19,7 +19,7 @@ class Bomb {
     }
 }
 
-fn holder() : void {
+fn holder() : void ! RuntimeException {
     let buf : i32[] = malloc<i32>(4);
     buf[0] = 7;
     let b : Bomb = new Bomb(buf[0]);

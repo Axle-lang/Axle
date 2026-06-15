@@ -47,7 +47,7 @@ same class, and the name lookup canonicalises across that boundary.
 ## Post-call poll
 
 After every call to a function the compiler has proven may throw
-(through its declared `throws` set or an uncaught throwing call it
+(through its declared `!` error set or an uncaught throwing call it
 makes), the emitted IR includes a poll :
 
 ```llvm
@@ -136,7 +136,7 @@ A `finally` that itself exits abruptly **supersedes** the original
 transfer: once `F` returns / throws, the block is terminated and the
 pending transfer is dropped. A `throw` inside `F` is *not* covered
 by the same try's catches (it runs outside the protected region), so
-an uncaught checked throw there is a compile error (E0005).
+an uncaught throw there is a compile error (E0005).
 
 ## Runtime ABI symbols
 
