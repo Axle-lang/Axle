@@ -1,5 +1,29 @@
 # Consolidation `axle_runtime` / `axle_stdlib` — audit, architecture cible, plan algorithmique
 
+> **⚠️ Substantiellement LANDÉ (vérifié 2026-06-15) — document conservé pour
+> son architecture cible, pas comme worklist.** Les étapes E0–E7, E11 et la
+> logique IO d'E9/E10 sont faites : ABI runtime renommée
+> (`axle_thread_spawn`/`_await`, `axle_spawn_args_{alloc,free}`,
+> `live_task_count`), `exception_name` hissé dans `axle_common::lang`,
+> façades `System`/`Random`/`Math` qui délèguent (plus de `native fn` ni de
+> champ `handle`), alias d'import courts (`MODULE_PATH_ALIASES`),
+> `ffi/libc/fs.axle`, IO migré en Axle (`native/io/{file,streams,buffered,
+> scanner,path}.rs` supprimés ; ne reste qu'`async_io.rs`), et les trois
+> watchdogs `check_{facade_delegates,single_libc_binding,no_vestigial_handle}.sh`.
+> Deltas de mécanisme : `invalid_handle_for` dédupliqué dans
+> `handles.rs::diag` (pas un nouveau `native/diagnostics.rs`) ; les constantes
+> libc repliées dans `ffi/libc/fs.axle` (pas de `constants.axle`/`string.axle`
+> séparés).
+>
+> **Seul reliquat réel** : le split CONV-018 de `axle/io/io.axle` (726 lignes,
+> 9 classes en un fichier → `io/streams/`, `io/buffered/`, `io/scanner.axle`)
+> — suivi dans `.claude/roadmap/remaining.md` §10.1. Les optionnels dédup
+> (`HandleOps<T>`, `Registry<V>`, split module diagnostics) y figurent aussi.
+> Les follow-ups explicitement différés en §7.3 (text/datetime/collections)
+> sont couverts par la migration native→Axle (roadmap §3).
+>
+> ---
+>
 > **Statut** : document de conception. Aucune implémentation dans ce livrable.
 > **Périmètre** : `crates/axle_runtime`, `crates/axle_stdlib`, `crates/axle_stdlib_macros`,
 > et les points de contact ABI dans `axle_common::abi` / `axle_hir::stdlib_metadata`.
@@ -37,8 +61,10 @@ groupes `net`, `system`, `text`.
 `.claude/docs/overview/{crate-layout,pipeline,philosophy}.md`, `.claude/docs/stdlib/**`,
 `.claude/docs/runtime/**`, `tools/check_file_lengths.sh`.
 
-**Audits antérieurs** (réutilisés, non recopiés) : `sprint-03/STDLIB_MIGRATION_18_05_2026.md`,
-et l'audit sprint-02 async/multithread/IO (git history).
+**Audits antérieurs** (réutilisés, non recopiés) : l'audit de migration stdlib
+(retiré comme substantiellement landé — la classification A/B/C/D des modules vit
+désormais dans `.claude/roadmap/remaining.md` §3.3) et l'audit sprint-02
+async/multithread/IO (git history).
 
 ### 0.2 Fait structurant n°1 — le mangling FFI ne dépend que du *stem*
 

@@ -1,0 +1,188 @@
+//! Shared helpers for the integration test binary: workspace / path
+//! discovery, sample-header parsing (`// EXPECTED_EXIT` / `// EXPECT_ERROR`),
+//! the single-sample compile-to-exe helper, analysis-outcome matching,
+//! and the real-time `live_log` console stream. The sample harnesses in
+//! [`crate::samples`] drive these; nothing here runs a test itself.
+
+use axle_cli::pipeline::AnalysisOutcome;
+use std::fs;
+use std::path::PathBuf;
+
+pub(crate) fn workspace_root() -> PathBuf {
+    // CARGO_MANIFEST_DIR is crates/axle_cli, go up two levels to workspace root
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+/// Recursively collect all .axle files from a directory
+pub(crate) fn collect_axle_files(dir: &PathBuf) -> Vec<PathBuf> {
+    let mut files = vec![];
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && path.extension().map(|x| x == "axle").unwrap_or(false) {
+                files.push(path);
+            } else if path.is_dir() {
+                files.extend(collect_axle_files(&path));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Extract the optional `// EXPECTED_EXIT: N` header from an Axle
+/// source. Samples that set this opt into the build+run pass — the
+/// harness compiles them to an executable, runs it, and asserts the
+/// exit code matches.
+///
+/// Returns `None` when the directive is absent **or** when the source
+/// carries `// UNIX_ONLY` and the current host is Windows — the
+/// sample then participates in the compile-only pass but is skipped
+/// for execution (path assumptions like `/tmp/` don't hold on Windows).
+pub(crate) fn expected_exit_code(source: &str) -> Option<i32> {
+    let mut unix_only = false;
+    let mut exit_code: Option<i32> = None;
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if trimmed == "// UNIX_ONLY" {
+            unix_only = true;
+        } else if let Some(rest) = trimmed.strip_prefix("// EXPECTED_EXIT:") {
+            exit_code = rest.trim().parse::<i32>().ok();
+        }
+        if !(trimmed.is_empty() || trimmed.starts_with("//")) {
+            break;
+        }
+    }
+    if unix_only && cfg!(windows) {
+        return None;
+    }
+    exit_code
+}
+
+/// Extract the optional `// EXPECT_ERROR: <CODE>` header from an
+/// Axle source. The code is a simple identifier (e.g. `E0008`,
+/// `E0506`, `LEX`, `PARSE`) compared case-sensitively against the
+/// codes the analyser produces — sema codes are matched against
+/// `SemanticError::code` (formatted as `E0NNN` via
+/// `fmt::Display`); the synthetic codes `LEX` / `PARSE` match a
+/// lexer / parser failure regardless of message.
+///
+/// Tightens the `compile_fail` harness so a regression that flips a
+/// sample from one error to another (e.g. a sema-rejection becoming a
+/// parse error) breaks the build instead of silently passing the
+/// `is_err()` check.
+pub(crate) fn expected_error_code(source: &str) -> Option<String> {
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("// EXPECT_ERROR:") {
+            return Some(rest.trim().to_string());
+        }
+        if !(trimmed.is_empty() || trimmed.starts_with("//")) {
+            break;
+        }
+    }
+    None
+}
+
+/// Compile `source` to a fresh executable in a per-sample temp dir and
+/// return the resulting path.
+///
+/// The compile + link pipeline is concurrency-safe by construction:
+/// LLVM target init is `Once`-guarded, the layout cache is `Mutex`-
+/// guarded, the linker runs as a subprocess, and each compile gets a
+/// scratch dir keyed by thread id + sequence (`axle_codegen` object
+/// emission). Each sample owns a distinct stem-named output dir and the
+/// exe carries a PID + nonce suffix, so concurrent workers never collide
+/// and a stale orphan handle from a killed run never blocks the link.
+pub(crate) fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> PathBuf {
+    use axle_cli::pipeline::compile_to_binary;
+    let stem = std::path::Path::new(name)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace(['/', '\\'], "_");
+    let out_dir = std::env::temp_dir().join("axle_samples_exec").join(&stem);
+    let _ = fs::create_dir_all(&out_dir);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let exe_stem = format!("{}_{}_{}", stem, std::process::id(), nonce);
+    // `.exe` only matters on Windows; on Unix the executable carries
+    // no extension.
+    let exe_name = if cfg!(windows) {
+        format!("{}.exe", exe_stem)
+    } else {
+        exe_stem
+    };
+    let exe = out_dir.join(exe_name);
+    let out_str = exe.to_string_lossy().to_string();
+    compile_to_binary(source, source_path, &out_str)
+        .unwrap_or_else(|_| panic!("compile_to_binary failed for {}", name));
+    exe
+}
+
+/// Match an [`AnalysisOutcome`] against an `EXPECT_ERROR:` code.
+/// `LEX` / `PARSE` accept any lex / parse failure; an `E0NNN` code
+/// requires a sema failure carrying that exact code.
+pub(crate) fn outcome_matches_expected(outcome: &AnalysisOutcome, expected: &str) -> bool {
+    match (outcome, expected) {
+        (AnalysisOutcome::Lexer(_), "LEX") => true,
+        (AnalysisOutcome::Parser(_), "PARSE") => true,
+        (AnalysisOutcome::Sema(errs), code) => errs.iter().any(|e| format!("{}", e.code) == code),
+        _ => false,
+    }
+}
+
+/// Render an [`AnalysisOutcome`] for diagnostic logging on
+/// mismatch — short summary, no full error bodies, so the test
+/// log stays scannable.
+pub(crate) fn outcome_summary(outcome: &AnalysisOutcome) -> String {
+    match outcome {
+        AnalysisOutcome::Passed => "PASSED".into(),
+        AnalysisOutcome::Lexer(es) => format!("LEX ({} error[s])", es.len()),
+        AnalysisOutcome::Parser(es) => format!("PARSE ({} error[s])", es.len()),
+        AnalysisOutcome::Sema(es) => {
+            let codes: Vec<String> = es.iter().map(|e| format!("{}", e.code)).collect();
+            format!("SEMA codes={:?}", codes)
+        }
+    }
+}
+
+/// Per-file progress for the long-running sample harnesses.
+///
+/// `cargo test` captures stdout/stderr by default — `eprintln!`
+/// only surfaces *after* the test finishes (or never, on success).
+/// To make the per-sample names actually scroll in real time
+/// without forcing every contributor to remember `-- --nocapture`,
+/// write through the OS console device (`CONOUT$` on Windows,
+/// `/dev/tty` on Unix), which bypasses cargo's stdio redirection.
+/// Falls back to plain `eprintln!` when the device can't be opened
+/// (CI runners without a controlling terminal).
+///
+/// Set `AXLE_TEST_QUIET=1` to suppress the stream entirely.
+pub(crate) fn live_log(line: &str) {
+    if std::env::var_os("AXLE_TEST_QUIET").is_some() {
+        return;
+    }
+    use std::io::Write;
+    static CON: std::sync::OnceLock<std::sync::Mutex<Option<std::fs::File>>> =
+        std::sync::OnceLock::new();
+    let path = if cfg!(windows) { "CONOUT$" } else { "/dev/tty" };
+    let cell = CON.get_or_init(|| {
+        std::sync::Mutex::new(std::fs::OpenOptions::new().write(true).open(path).ok())
+    });
+    if let Ok(mut guard) = cell.lock() {
+        if let Some(f) = guard.as_mut() {
+            let _ = writeln!(f, "{}", line);
+            let _ = f.flush();
+            return;
+        }
+    }
+    eprintln!("{}", line);
+}

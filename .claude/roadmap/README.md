@@ -51,9 +51,8 @@ See [`remaining.md`](remaining.md) for the full breakdown.
 | File | Role |
 |---|---|
 | `.claude/docs/overview/crate-layout.md` | Architecture map + layering (R-01…R-08) for sema + codegen |
-| `.claude/audit/sprint-03/STDLIB_MIGRATION_18_05_2026.md` | Multi-phase stdlib redesign |
 | `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, profiling, debugging |
-| `.claude/audit/axle_simd_spec.md` | SIMD spec (Phase 0/1/2/4 done; Phase 3 open) |
+| `.claude/audit/AXLE_SIMD.md` | SIMD surface (subsystem shipped; instance-form + lane extract/insert open) |
 
 ---
 

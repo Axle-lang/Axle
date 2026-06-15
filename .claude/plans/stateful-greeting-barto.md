@@ -2,8 +2,17 @@
 
 ## Context
 
-L'audit `.claude/audit/sprint-01/audit-axle-sema-codegen.md` (2026-05-25) décrivait un
-recentrage « sema décide, codegen transcrit » en 16 étapes (G.1–G.16). La recherche
+> ⚠️ **Mise à jour 2026-06-15.** Le chemin **`malloc<T>(n)`** est désormais résolu —
+> mais **dans le sens inverse** de ce que ce plan proposait : `mem/malloc_array.rs::emit_buffer_alloc`
+> **honore maintenant `HugeAlloc`** (match exhaustif sans wildcard → appelle `HUGE_ALLOC`),
+> au lieu de l'ignorer. Du coup la violation #4 et le **Commit 1** (« rendre `decide_malloc_array`
+> honnête en supprimant `HugeAlloc` ») sont **caducs** : codegen implémente le tier huge sur ce
+> chemin, donc sema a raison de le stamper. **Le reliquat réel se réduit au chemin tableau-`repeat`**
+> (violations #1/#2 : `should_use_huge_allocator` dupliqué + fusion `LibcCalloc|HugeCalloc`),
+> traité par le **Commit 2** (`ArrayAllocEmitter`). L'audit source `.claude/audit/sprint-01/…`
+> **n'existe plus** (répertoire vidé).
+
+L'audit décrivait un recentrage « sema décide, codegen transcrit » en 16 étapes (G.1–G.16). La recherche
 montre qu'il est **implémenté à ~90 %** : tous les champs HIR (`HirAllocStrategy`,
 `LoopUnrollDirective`, `IndexSignedness`/`RangeSignedness`, `InlineHint` 3 niveaux,
 `thrown_class`, `static_buf_count`, `unified_ty`, `LoadAbiAttrs`, `subclass_closure`,
@@ -44,16 +53,16 @@ décision complète (`StackAlloca` / `LibcCalloc` / `HugeCalloc` / `LibcMalloc` 
 2. `aggregates/array/repeat.rs` fusionne `LibcCalloc|HugeCalloc` et `LibcMalloc|HugeAlloc`
    et laisse `try_calloc_buffer` / `malloc_array_buffer` **re-décider** huge-vs-libc.
 3. `try_stack_alloc_buffer` **re-valide** `total ≤ STACK_ALLOC_BYTES_MAX` (renvoie `None`
-   → `internal_err` si le recheck échoue).
-4. `mem/malloc_array.rs` **ignore `strategy`** : la variante `HugeAlloc` estampée sur
-   `malloc<T>(n)` est morte (toujours `build_array_malloc` libc).
+   → `internal_err` si le recheck échoue). *(Acceptable : const-fold défensif d'émission, cf. § Hors périmètre.)*
+4. ~~`mem/malloc_array.rs` **ignore `strategy`**~~ — **CORRIGÉ** : `emit_buffer_alloc`
+   match exhaustivement sur `HirAllocStrategy` et route `HugeAlloc → HUGE_ALLOC`. Plus une violation.
 
 ## Décisions de périmètre (validées avec l'utilisateur)
 
-- **Fix CONV-001 + refactor `ArrayAllocEmitter` (F-P2).**
-- **Rendre `HirMallocArray.strategy` honnête** : sema ne stampe plus `HugeAlloc` sur
-  `malloc<T>(n)` (toujours `LibcMalloc`), conforme à ce que codegen émet réellement.
-  (Pas d'implémentation huge-alloc + header `[cap|len]` sur ce chemin.)
+- **Fix CONV-001 + refactor `ArrayAllocEmitter` (F-P2)** sur le chemin **tableau-`repeat`** (le seul reste).
+- ~~**Rendre `HirMallocArray.strategy` honnête**~~ — **CADUC** : codegen honore désormais
+  `HugeAlloc` sur le chemin `malloc<T>(n)` (`HUGE_ALLOC`), donc le stamp sema est correct.
+  Ne pas toucher `decide_malloc_array` (voir Commit 1, supprimé).
 
 `byte_replicable_fill_byte` **reste en codegen** : il matérialise le `i8` LLVM pour
 `build_memset` (nécessité d'émission, opère sur la valeur lowered, pas sur le HIR). Seule
@@ -61,16 +70,11 @@ la *décision de tier* est dédupliquée. Le commentaire de lockstep avec sema e
 
 ## Plan d'exécution
 
-### Commit 1 — Sema : rendre `decide_malloc_array` honnête
-Fichier : `crates/axle_sema/src/hir_analyses/alloc_routing/strategy.rs`
-- Dans `decide_malloc_array`, supprimer la branche `HugeAlloc` → renvoyer toujours
-  `LibcMalloc` (le `runtime_check` est inchangé).
-- Mettre à jour la cascade du doc-module (retirer le point 4 « `malloc<T>(N)` … ≥ huge »).
-- Ajuster tout test de la passe qui asserterait `HugeAlloc` sur un `malloc<T>(n)`
-  (`alloc_routing/tests.rs`).
-- Vert : `cargo test -p axle_sema`.
+### ~~Commit 1 — Sema : rendre `decide_malloc_array` honnête~~ — **SUPPRIMÉ (caduc)**
+Codegen honore désormais `HugeAlloc` sur `malloc<T>(n)` ; `decide_malloc_array`
+(`strategy.rs:215-229`) le stampe à juste titre. Aucun changement sema à faire ici.
 
-### Commit 2 — Codegen : `ArrayAllocEmitter` + suppression de la re-dérivation
+### Commit 2 — Codegen : `ArrayAllocEmitter` + suppression de la re-dérivation (chemin `repeat`)
 Fichiers : `crates/axle_codegen/src/hir_codegen/aggregates/array/{emitter.rs (NEW),
 alloc.rs, repeat.rs, fill.rs, mod.rs}`, `error/msg/invariants.rs`.
 

@@ -107,9 +107,13 @@ struct ArenaChunk {
     legacy_cursor: usize,
 }
 
-// Validated at compile time: CHUNK_SIZE/ALIGN come from `axle_common::limits`
-// and are both non-zero powers of two. Editing those constants to invalid
-// values fails the build instead of panicking at runtime.
+// Validated at compile time: CHUNK_SIZE and ALIGN are both non-zero
+// powers of two, so the chunk layout is statically valid — editing
+// either to an invalid value fails the build instead of panicking at
+// runtime. Both are local constants (the runtime takes only
+// `axle_common` as a build-dependency, not a runtime one); ALIGN is
+// kept in lock-step with `axle_common::abi::symbol::ARENA_ALIGN` by
+// `tests::abi_align_matches`.
 const CHUNK_LAYOUT: Layout = match Layout::from_size_align(CHUNK_SIZE, ALIGN) {
     Ok(l) => l,
     Err(_) => panic!("arena chunk layout is statically invalid"),

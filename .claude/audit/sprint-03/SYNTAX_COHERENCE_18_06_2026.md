@@ -1,5 +1,32 @@
 # Audit de cohérence du langage Axle
 
+> **⚠️ Tier P0 LARGEMENT LANDÉ (vérifié 2026-06-15) — ne pas ré-exécuter le
+> bloc P0.** Sont faits : PROP-001 (`boolean`→`bool` surface), 003 (plus de
+> décl. de fonction C-style — `fn` requis), 004 (drop `for-in`), 005 (drop
+> `~`-wildcard), 010 (`final` absent), 013 (`auto` absent), 014 (drop `->`),
+> 019 (drop `unset`), 028 (drop `switch`), 040 (visibilité top-level/méthode :
+> `pub`/`public`/`private`/`protected`), 046 (path scopé → `Pattern::Variant`),
+> 048 (compound assigns), 011 (E0022 abstract), 059 (E0713 spawn-builtin), plus
+> le batch doc P0 (006/007/008/025/045).
+>
+> **Deux corrections à acter avant de suivre ce doc :**
+> - **PROP-021** : les globals top-level sont désormais **supportés** (codegen
+>   `globals.rs`) ; seul l'init non-const est rejeté (E0720, avec span). Le code
+>   E0706 proposé n'a jamais été alloué — ne pas l'allouer.
+> - **PROP-023** : **premisse inversée**. Le catch matche maintenant les
+>   sous-classes (`language.md` le documente) ; le caveat « ne catche pas les
+>   sous-classes » est faux contre le code courant.
+>
+> **Restent ouverts** (P1/P2, ce doc est la source de détail) : PROP-002
+> (parser `T?`), 027 (`let mut`), 029 (`;` champ), 030 (interface `fn`), 036
+> (`impl T{}`), 041 (`static field`), 047 (sous-patterns dans variant), 049
+> (`?.()`/`?.[]`), 052 (type `fn(T)->R`), 012/022/024/057 (sema), et les
+> manques doc 024/042/043/044/055/056/058. Faits nouveaux que le doc précède :
+> les mots-clés `pub`/`readonly`/`exception`/`unsafe` existent, et `inline` est
+> consommé (PROP-009 n'est plus orphelin). Suivi : `remaining.md` §15.5.
+>
+> ---
+>
 > Livrable d'audit pré-stabilisation. **Aucune implémentation ici** — uniquement
 > détection d'incohérences et propositions actionnables que Claude Code
 > exécutera dans des tickets ultérieurs. Chaque proposition porte un

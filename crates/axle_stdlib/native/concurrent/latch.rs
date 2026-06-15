@@ -54,7 +54,7 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitFor(handle: i64, _err: *mut AxleE
     handles::with_some_or_raise::<CountDownLatch, bool>(
         handle,
         handles::HandleRaise::io("CountDownLatch"),
-        &handles::diag::invalid_handle_for("CountDownLatch"),
+        || handles::diag::invalid_handle_for("CountDownLatch"),
         false,
         |latch| {
             let mut guard = latch.count.lock();

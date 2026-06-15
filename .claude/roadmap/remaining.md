@@ -109,6 +109,68 @@ reproduced with a minimal program through `axle build` + run):
   **owning payloads** (`string`, objects, dynamic arrays): they need a
   tag-keyed drop (`DropEnumPayload`) + escape integration, so the enum
   declaration currently rejects a non-scalar payload field with E0001.
+- **Call-site arg type ≠ callee param type → invalid stdlib bitcode (meta-bug class).**
+  A call whose lowered argument type disagrees with the callee signature is
+  tolerated in memory and at user link (object emit), but the bitcode reader
+  rejects it on the `merge_bitcodes` re-parse during the stdlib build with an
+  opaque `Invalid record`. Two instances fixed: (1) a nullary enum-variant
+  literal passed where the param is the `{ i32 }` wrapper struct
+  (`aggregates::wrap_enum_tag` in codegen `expr/args`); (2) an interface-method
+  call not widening a narrower numeric literal to the contract's param width
+  (`check_contract_args` now calls `wrap_implicit_widening`, mirroring regular
+  calls). **Still open:** an **instance method returning a heap class** lowers
+  its return type to the by-value struct (`%T.Class`) while the body returns a
+  `ptr` — the LLVM verifier flags "Function return type does not match operand
+  type of return inst" (`File.openRead`/`openWrite`/`openAppend`), but the
+  merge tolerates it and it runs (the ptr is in `rax`, the bogus second
+  register ignored). Root cause is a sema pass (scalar-opt / escape) demoting
+  `HeapOwned(User)`→`User` on an *escaping* instance-method return; static
+  methods (`fromFile`) keep `HeapOwned`→`ptr` and verify clean. Fix the
+  demotion, then add a fatal `module.verify()` gate to `compile_hir_to_bitcode`
+  so the whole class is caught loudly at its source module instead of as a
+  cryptic merge `Invalid record`.
+- **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
+  / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
+  via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
+  SIGSEGV when run. The net async path works, so the suspect is marshalling an
+  `i8[]` buffer argument to an instance `native fn` on a handle class (net
+  passes scalars/strings, not arrays). The architecture is settled — async on
+  the concrete file streams, never on `File` — and the native shims live in
+  `git log` (removed from `native/io/` until the runtime path is fixed). The
+  `.axle` methods are withheld so no segfaulting API ships.
+- **`own` / `shared` interface-typed fields are parse-only.** A field like
+  `source : own InputStream` parses (commit 98b9f37c) but has no sema/codegen
+  lowering, so storing an interface value in an owned field + dispatching
+  through it SIGSEGVs codegen. This blocks the polymorphic `BufferedInputStream`
+  / `BufferedOutputStream` (wrap any `InputStream` / `OutputStream`); `std/io`
+  ships file-only text wrappers (`BufferedReader` / `BufferedWriter` /
+  `PrintWriter` over a `FileInputStream` / `FileOutputStream`, handle-steal) as
+  the stopgap.
+- **`Path.readText` / `writeText` / `appendText` load whole files into RAM** —
+  the same anti-pattern `File.readAll` / `writeAll` shed in the `std/io` stream
+  refactor. Port them onto `FileInputStream` / `FileOutputStream`.
+- **Enum modernization — remaining blockers.** The `enum as <int>` cast +
+  facade pattern (shipped for `LogLevel`) modernizes a native-fn module
+  cleanly, but three cases are still blocked:
+  - **Enum-typed builder method on a native handle class** (e.g.
+    `HttpRequest.setMethod(HttpMethod)`). A pure-Axle facade method delegating
+    to a `native fn __…Raw` flips the class out of handle-class status: the
+    detector in `stdlib_class::synthesize` keys "regular heap vs native i64
+    handle" on *"has any non-native method"*, so the facade makes `new` take
+    the struct-alloc path with an uninitialised handle → double-free at
+    runtime. A field-shape discriminator doesn't work either (regular classes
+    like `FileInputStream` also have a single `handle : i64` field + compiled
+    methods). Needs a real discriminator (native `_new` presence, or
+    facade-over-native vs real-body). `HttpMethod` is parked until then.
+  - **Cross-module enum referenced during the stdlib self-build** (e.g.
+    `SeekOrigin` in `ffi/libc/fs` used by `io`/`path`): the build's
+    pre-discovery (`build.rs::prediscover_stdlib_classes`) captures classes /
+    interfaces / functions but NOT enums, and the scoped-path expr resolver
+    doesn't synthesise an enum from metadata on demand — so `fs::SeekOrigin::END`
+    won't resolve at self-build. The shipped `stdlib_meta.bin` DOES carry enums
+    (user side works); only the self-build path is missing it.
+  - **DayOfWeek** (datetime) deferred — low value vs the 7-branch int→enum
+    facade + native-shim rename boilerplate.
 - **`new shared <stdlib handle class>(…)` broken at runtime.** The
   handle written by the native constructor is not the one methods
   read back — `Shared<BoundedChannel>` aborts cross-thread. Either
@@ -565,13 +627,6 @@ migration in `8c713994`. Three remaining shapes:
 
 Tracked as a single mechanical commit; not blocking.
 
-### 4.3 Eager-format of `with_some_or_raise` diagnostic strings
-
-Several call sites pass `&handles::diag::invalid_handle_for("X")`
-as the `not_found_msg`. The `format!` runs on every call, even
-on the happy path. Either pass `&str` literal where the message
-is static, or make `with_some_or_raise` take a closure.
-
 ## 5. Sema work
 
 (Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
@@ -714,6 +769,47 @@ Open follow-ups:
   frame frees its `AxleString` fields but not other heap values
   (`coro/consume.rs` teardown). Non-string heap held across a cancellable await
   leaks.
+
+### 5.11 Escape-collector soundness gaps (from the sema-pipeline audit)
+
+Source : `.claude/audit/sprint-03/securite-memoire-promotion-pile-et-pipeline-sema.md`
+(kept — full repro lives there). Status against HEAD:
+
+- **BUG-01 — unsound stack promotion through `match` / `??` arms
+  (soundness-critical). FIXED.** Both escape collectors
+  (`escape/collector.rs` stack pass, `escape/arena/escape.rs` arena pass) now
+  route each conditional value-branch through the single exhaustive
+  `HirExpr::for_each_conditional_branch` classifier (`axle_hir`), which covers
+  `Match` arms and `NullCoalesce` operands alongside `If` / `Ternary`. Being
+  exhaustive (no wildcard) it is the compile-time guard that makes a new
+  control-flow-by-value variant break the build rather than silently
+  reintroduce the hole. Regression tests (TEST-01):
+  `returned_heap_alloc_via_match_arm_stays_heap_alloc` +
+  `returned_heap_alloc_via_null_coalesce_stays_heap_alloc` (escape unit tests)
+  and `escape_match_arm_returns_heap_object.axle` (compile+run).
+- **BUG-02 — analyses run after blocking checks pushed errors. FIXED.**
+  `hir_builder/.../orchestrate.rs::run()` now carries a second
+  `errors.is_empty()` gate after `run_blocking_checks()` /
+  `run_ffi_string_ownership()`: `lower_async` / `run_post_check` /
+  `run_analyses` / `assert_invariants` + the `Ok` return run only when no
+  blocking check errored, so no transform/analysis/debug-assert ever touches a
+  rejected HIR. Tests: `pipeline_gating.rs`
+  (`test_pipeline_clean_program_runs_all_post_check_analyses` locks every
+  post-check `analyses_run` bit on the success path;
+  `test_pipeline_blocking_error_skips_post_check_without_panic` locks the
+  error path). Doc synced (`sema/pipeline/overview.md`).
+- **HARD-02 — `Defer` lost silently on an empty defer frame. FIXED.**
+  `hir_codegen/stmt/dispatcher.rs` returns `internal_err(DEFER_WITHOUT_FRAME)`
+  on the `None` branch instead of dropping the deferred body (the frame is
+  pushed once per function body by `emit_body`, so `None` is a broken
+  push/pop discipline, not a user error).
+- **HARD-01 — exception coverage name-based (sema) vs id-based (catch,
+  codegen). DOCUMENTED + PINNED.** Invariant written into
+  `hir_checks/exception_check.rs` `//!`; sample
+  `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
+  (`exception MyIO extends IOException`, caught by `catch e : Exception`)
+  fixes that a user subtype of a stdlib exception caught by a parent compiles
+  and runs (exit 0).
 
 ---
 
@@ -1008,12 +1104,17 @@ Client-side editor packagings, distinct from the server-side LSP work
 
 The SIMD subsystem is landed end-to-end (`.claude/docs/simd/README.md`
 status table, all ✅): `HirType::Vec` + the `f32x8`-family type names,
-method-surface dispatch (`v.splat` / `fma` / `sum` / `max` / `min` /
-`select` / `shuffle` / `load` / `store` / `eq` / `movemask` + the
-literal constructor), vector `+ - * /` with the lane-wise div/mod
-guard, `@vectorize` / `@unroll` hints + heuristic `loop_unroll`
-stamping, the sema-side `auto_vectorize` rewrite, and the
-`__axle_simd_init` runtime CPU dispatch (Baseline/V2/V3/V4).
+method-surface dispatch in three forms — value receiver
+(`v.sum()` / `v.fma(b,c)` / `v.store(buf,i)` / `v.lane(k)` /
+`v.withLane(k,x)` via `dispatch_vec_instance`), index sugar `v[k]`, and
+the producer/static form (`f32x8.splat` / `load` / literal +
+`f32x8.sum(v)` alias) — covering `splat` / `fma` / `sum` / `max` /
+`min` / `select` / `shuffle` / `load` / `store` / `eq` / `movemask` /
+`lane` (extract) / `withLane` (insert) + the literal constructor;
+vector `+ - * /` with the lane-wise div/mod guard, `@vectorize` /
+`@unroll` hints + heuristic `loop_unroll` stamping, the sema-side
+`auto_vectorize` rewrite, and the `__axle_simd_init` runtime CPU
+dispatch (Baseline/V2/V3/V4).
 
 Open follow-ups:
 
@@ -1093,7 +1194,7 @@ Source : `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md`.
 
 | Fichier                                       | LoC | Recommandation |
 |-----------------------------------------------|-----|----------------|
-| `axle_sema/transforms/uninit_alloc.rs`        | 515 | pattern-match-loop dans `uninit_alloc/loop_overwrite_match.rs` |
+| `axle_stdlib/axle/io/io.axle`                 | 726 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Not caught by `check_file_lengths.sh` (it scans only `.rs`); soft/judgment item. |
 
 (Most >400 files from the V1 audit have shipped their splits.
 Track new oversize as they appear.)
@@ -1179,15 +1280,6 @@ the sprint-01 DRY helpers audit (now folded here).
   `assignability::promote_numeric`) re-implement the same i8→i64
   / f32→f64 widening lattice. Unify into
   `axle_hir::numeric_promotion::promote`.
-- **`BasicMetadataValueEnum` builder helper** (4.1.6). Multiple
-  codegen sites hand-build the `BasicMetadataValueEnum`
-  variant from a `BasicValueEnum`. A helper in
-  `optimization/metadata/build.rs` collapses the boilerplate.
-- **`loops/idiom.rs` memset threshold** → const in
-  `axle_common::limits`. The magic 32-byte cutoff for inline
-  memset vs intrinsic call is hard-coded today.
-- **`runtime/arena.rs` 64 KiB chunk size** — document + export
-  the constant so codegen doesn't carry a redefined magic number.
 
 ### 10.7 Naming + visibility opportunistic cleanups
 
@@ -1272,8 +1364,6 @@ residuals stay open as opportunistic pickup :
 
 ### 11.4 Known gaps (cosmetic / dependent)
 
-- `Console.println(boolean)` prints `-1` for `true` — codegen
-  bool→i32 sign extension. Use `printlnBool` as workaround.
 - Ctor-throw with `extends Exception` skips the user ctor body.
   Gated on heap-alloc + cross-module inheritance lowering.
 - `std/collections` exception placeholders shadow `std/lang`
@@ -1422,7 +1512,7 @@ when starting one for the full algorithmic plan.
 
 ### 15.1 Exception capture `!` postfix + `Result<T, E>` / `Option<T>`
 
-Source : `.claude/audit/sprint-04/AXLE_CAPTURE_README.md`. ~9 days.
+Source : `.claude/audit/exceptions/AXLE_CAPTURE_README.md`. ~9 days.
 
 Add `expr!` postfix that captures a throwing expression into
 `Result<T, E>`, with `E` inferred from the inner `throws` clause
@@ -1435,7 +1525,7 @@ from the syntax-coherence sweep.
 
 ### 15.2 Incremental build / function-level cache
 
-Source : `.claude/audit/sprint-03/INCREMENTAL_BUILD_18_05_2026.md`.
+Source : `.claude/audit/sprint-05/INCREMENTAL_BUILD_18_05_2026.md`.
 Multi-week.
 
 Query system + fingerprinting that lets a re-compile after a
@@ -1449,15 +1539,26 @@ compiler.
 
 ### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
 
-Source : `.claude/audit/sprint-03/FUZZING_18_05_2026.md`. ~2 weeks.
+Source : `.claude/audit/sprint-03/FUZZING_18_05_2026.md` (trimmed to the
+residue — the base infra shipped). The `crates/axle_fuzz` workspace
+exists (excluded from `--workspace`), with eight harnesses
+(`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
+exception}`, `fuzz_hir_meta_roundtrip`), the HIR structural oracle
+(`fuzz_targets/invariants.rs`, `assert_hir_well_formed` riding
+`HirVisit`), corpus seeding from `tests/samples` (`seed_corpus.sh`), and
+a GitLab CI `fuzz` stage. The known-panic tickets the audit found (T1–T5)
+are all fixed. Remaining, genuinely unbuilt:
 
-`fuzz/` workspace next to the main one (kept out of `--workspace`
-to preserve Rust stable), one `[[bin]]` per harness :
-`parser_source`, `sema_program`, `codegen_ir`, `runtime_arena`.
-Cargo-fuzz with `--sanitizer={address,thread,memory,leak}` matrix
-in CI. Triage scripts (`triage.sh`, `update_regression.sh`)
-auto-promote minimised crashes to `tests/regression/`. The §5
-catalogue of invariants doubles as oracle list.
+- **Structured/type-directed generators** (`arbitrary`-based `ast_gen` /
+  `hir_gen` / `ty_gen`) — the audit's largest deliverable; the shipped
+  harnesses drive raw bytes through the real pipeline instead. (Also
+  tracked in §0.2.)
+- **`fuzz_roundtrip_source`** — O0-vs-O3 self-differential miscompile
+  harness.
+- **Triage tooling** (`triage.sh`, `classify.sh`, `update_regression.sh`)
+  + auto-promotion of minimised crashes to `tests/regression/`.
+- **Fuller oracle coverage** — only I-SEMA-3/5 and I-CG-3 are enforced
+  today; the rest of the §5 invariant catalogue is aspirational.
 
 ### 15.4 Async follow-ups — reactor, scheduler, lifted gates
 
@@ -1558,14 +1659,17 @@ audit table includes the suggested prompt and tests to touch.
 
 ### 15.6 Stdlib Rust→Axle migration — detailed plan
 
-Source : `.claude/audit/sprint-03/STDLIB_MIGRATION_18_05_2026.md`.
-Long-term, gated on §3.2 language blockers.
-
-§3.3 here lists the *immediately tractable* modules (bits, ascii,
-checksum, version, escape) ; the audit's §2 is the full target
-architecture for the migration (per-module split, FFI boundary
-slimming, escape-analysis-friendly impl patterns) and §5 is the
-per-module ordered plan with effort estimates.
+Long-term, gated on §3.2 language blockers. (The standalone migration
+audit was retired as substantially landed — the `@link_name` / `ptr` /
+`unsafe` blockers all shipped and `core/*`, `text/*`, `io/*`,
+collections, `StringBuilder` are pure Axle.) The live tracking is
+§3.3 here (per-module state: what is pure Axle, what stays native) and
+§3.7 (pure-Axle stdlib classes). What still has a live `native/*.rs`:
+`numeric/{math,random}`, `time/{time,datetime}`,
+`system/{cli,env,log,process,sysinfo,system}` — each migrates onto the
+§3.4 syscall layer when reached. Permanent-native (design decision, not
+pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
+`handles.rs` / runtime.
 
 ### 15.7 LSP handler taxonomy (optional)
 
@@ -1672,9 +1776,19 @@ every area). Open items:
 
 ## 18. Multi-language benchmark infrastructure
 
-Source : `.claude/audit/PLAN_BENCHMARK_MULTILANG.md`. Phased
-delivery ; Phase C is in-tree as `crates/axle_bench/`, the rest
-is greenfield.
+Phase C (the benchmark runner) is shipped in-tree as `crates/axle_bench/`
+(`axle bench --compare cpp,rust`, `axle profile`), and a multi-language
+corpus already lives under `tests/bench/` (`mandelbrot`, `nucleotides`,
+`http_server`, `arena_micro`, `simd_sort`, …). The standalone phased plan
+was retired: Phases A and D–G assumed a 3-repo **GitLab** topology
+(`axle-dev` / `axle-benchmarks` / `axle-website`) that was not adopted —
+this repo ships the runner in-tree and uses GitHub Actions. The only live
+backlog is **Phase B's named comparable suite** (`matmul_128`,
+`primes_sieve`, `string_concat`, `fibonacci_recursive`, `nbody` + the
+`ownership_chain` / `exception_polling` / `arena_alloc` micros), which do
+not yet exist under those names. The greenfield sister-repo / website
+phases below are kept only as the original sketch — treat the GitLab/CI
+specifics as obsolete.
 
 ### 18.1 Phase A — `axle-benchmarks` repository init
 

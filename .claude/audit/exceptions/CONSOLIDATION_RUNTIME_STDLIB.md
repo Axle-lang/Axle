@@ -26,55 +26,21 @@
 
 ## Reliquat
 
-### E3 — Façades `System` / `Random` : déléguer au lieu de re-déclarer (§2.2)
-
-`axle/system/system.axle` et `axle/numeric/random.axle` exposent les bonnes
-fns libres **mais** la classe statique re-déclare des `native fn` indépendantes
-pointant vers le même symbole FFI (deux contrats pour une implémentation).
-Aligner sur la forme `Math` / `Console` : la classe **délègue** à la fn libre
-homonyme du même fichier, jamais de `native fn` dans la façade. (Le champ
-`handle` vestigial est déjà retiré sur ces deux classes.)
-
-### E5 — Chemins d'import courts (alias, zéro churn ABI) (§2.6)
-
-Le mangling ne dépend que du **stem** (nom de fichier) → on peut exposer des
-chemins courts sans déplacer aucun fichier ni changer un symbole. Déclarer les
-alias (`prelude.toml` et/ou `axle_sema::hir_builder::tables::module_aliases`) :
-
-| Actuel | Alias court |
-|---|---|
-| `std::numeric::math` | `std::math` |
-| `std::numeric::random` | `std::random` |
-| `std::system::process` | `std::process` |
-| `std::system::{env,sysinfo,cli,log}` | `std::env` / `std::sysinfo` / … |
-| `std::text::regex` | `std::regex` |
-| `std::text::boxing` | `std::boxing` |
-| `std::core::util` | `std::util` |
-| `std::io::path` | `std::path` |
-
-Garder les dossiers thématiques sur disque ; n'exposer que l'alias. Anciens
-chemins toujours valides. `assert_zero_symbol_change` : aucun mangling ne bouge.
-
-### E9/E10 (fin) — `Path` en Axle, ou justifier qu'il reste natif
-
-Dernier `native/io/path.rs` restant. Deux options :
-- **migrer** `Path` en Axle sur `ffi/libc/fs` (factories + méthodes chaînables
-  immuables, mêmes énumérations d'errno que `File`) → supprimer `native/io/`
-  entièrement ;
-- **ou** acter qu'il reste natif (il n'a que des `native fn`, donc reste une
-  classe handle correcte) et documenter ce choix.
-
-### E11 — Watchdogs + resserrement de l'allowlist
-
-- `tools/check_file_lengths.sh` : remplacer le joker `crates/axle_stdlib/native/`
-  par des entrées individuelles justifiées (puis les retirer à mesure).
-- Créer (mécanisation des décisions ci-dessus) :
-  - `check_facade_delegates.sh` — interdit un `native fn` dans une classe
-    `[builtin_classes]` quand une fn libre homonyme existe (verrouille E3).
-  - `check_single_libc_binding.sh` — interdit un `@link_name` dupliquant un
-    binding déjà déclaré dans `ffi/libc/*`.
-  - `check_no_vestigial_handle.sh` — signale un champ `handle : i64` sur une
-    classe sans constructeur ni méthode d'instance.
+> **Landé depuis (vérifié 2026-06-15) — ne pas refaire :**
+> - **E3** (façades `System` / `Random` délèguent à la fn libre, plus de
+>   `native fn` dans la classe, champ `handle` retiré) — fait, verrouillé par
+>   `check_facade_delegates.sh`.
+> - **E5** (chemins d'import courts `std::math` / `std::random` / `std::path`
+>   …) — fait via `MODULE_PATH_ALIASES` (`axle_hir::stdlib_metadata`).
+> - **E9/E10** (`Path` en Axle) — fait : `native/io/path.rs` supprimé,
+>   `axle/io/path.axle` en place ; `native/io/` ne garde que l'async
+>   (`async_io.rs`).
+> - **E11** (watchdogs + allowlist) — fait : `check_facade_delegates.sh`,
+>   `check_single_libc_binding.sh`, `check_no_vestigial_handle.sh` existent ;
+>   le joker `crates/axle_stdlib/native/` de `check_file_lengths.sh` est
+>   remplacé par des entrées individuelles.
+>
+> Ne reste que les optionnels ci-dessous (dédup / lisibilité, sans impact ABI).
 
 ### Optionnels (dédup / lisibilité — P1/P3, sans impact ABI)
 

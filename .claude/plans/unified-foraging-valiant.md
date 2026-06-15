@@ -2,9 +2,16 @@
 
 ## Context
 
-`.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md` reported 2 bugs and 8
-coverage gaps. The audit is **two weeks stale** — a line-by-line re-verification
-of the current branch (`consolidation/exceptions-runtime-stdlib`) shows **both
+> ⚠️ **Update 2026-06-15.** The source audit `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md`
+> **no longer exists** (the `sprint-02/` directory has been emptied), and
+> `.claude/roadmap/remaining.md` carries no `BUG-008`/`BUG-015` reference. So **Part A2
+> below is moot** — there is no audit file to annotate and nothing to move in the roadmap.
+> The two headline bugs remain verified-fixed in code (below). The still-actionable work is
+> **A1** (regression sample) and **B1/B2/B3** (the three coverage-gap fixes) — all confirmed
+> still pending.
+
+`.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md` (now deleted) reported 2 bugs and 8
+coverage gaps. A line-by-line re-verification of the current code shows **both
 headline bugs are already fixed**:
 
 - **BUG-008** (field-write on a by-value temporary, silent no-op): now rejected
@@ -57,13 +64,10 @@ The sema sample harness (`crates/axle_sema/tests/samples.rs`) asserts purely on
 directory placement (`compile_fail/` ⇒ ≥1 diagnostic), so dropping the file in
 is sufficient; the `EXPECT_ERROR` comment is documentary.
 
-### A2. Mark the audit + roadmap as resolved (CONV-035, timeless per CONV-031)
-- In `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md`: add a short
-  **Resolution** note to the BUG-008 and BUG-015 entries pointing at the fix
-  sites and (for BUG-008) the new regression sample. Keep the wording timeless —
-  state the current resolved state, no "fixed in this commit" narration.
-- If `.claude/roadmap/remaining.md` references BUG-008 / BUG-015, move them to a
-  resolved state there (the roadmap is the live ledger per CONV-031).
+### ~~A2. Mark the audit + roadmap as resolved~~ — **MOOT (no targets exist)**
+The audit file `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md` has been deleted
+and `.claude/roadmap/remaining.md` carries no `BUG-008`/`BUG-015` reference, so there
+is nothing to annotate or move. Skip this step. (Only A1 remains for Part A.)
 
 ---
 
