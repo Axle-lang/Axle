@@ -1,8 +1,8 @@
 # SIMD — vector types + builtins + CPU dispatch + auto-vectorize
 
 Axle exposes a fully-typed SIMD surface (`f32x8.splat(0.0)`,
-`f32x8.fma(a, b, c)`, `f32x8.sum(v)`, `f32x8(1.0, …)`, vector
-arithmetic `a + b`) lowered through one HIR variant
+`a.fma(b, c)`, `v.sum()`, `v[k]`, `v.withLane(k, x)`, `f32x8(1.0, …)`,
+vector arithmetic `a + b`) lowered through one HIR variant
 ([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for
 the four wired float shapes, to multi-versioned runtime kernels
 selected at process startup via `cpuid`. For ordinary scalar loops,
@@ -24,8 +24,8 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 | Capability | Pipeline reach | Status |
 |---|---|---|
 | Type-level `Vec<elem, lanes>` (`HirType::Vec`) — six elem kinds × four bit widths | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | ✅ |
-| Method dispatch `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/vector_builtins/` → codegen `hir_codegen/vector_builtins/` | ✅ |
-| Surface ops | `splat`, `load`, `store`, `fma`, `sum`, `max`, `min`, `select`, `shuffle`, `eq`, `movemask` + the bare `f32x8(…)` literal constructor | ✅ |
+| Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/vector_builtins/` → codegen `hir_codegen/vector_builtins/` | ✅ |
+| Surface ops | `splat`, `load`, `store`, `fma`, `sum`, `max`, `min`, `select`, `shuffle`, `eq`, `movemask`, `lane` (`v[k]`), `withLane` + the bare `f32x8(…)` literal constructor | ✅ |
 | Vector arithmetic | `+` / `-` / `*` / `/` on matching `(elem, lanes)` shapes (no broadcasting, no cross-shape arith) — lowers through the scalar arith path (inkwell `build_*_add` accepts vector operands) | ✅ |
 | Cross-platform CPU dispatch | `__axle_simd_init` probes the host at startup, installs the best variant per shape into `AtomicPtr<()>` slots; every call from generated IR is one `Relaxed` load + indirect call | ✅ |
 | Wired runtime kernels | FMA + `sum` / `max` / `min` for `f32x4`, `f32x8`, `f64x2`, `f64x4` (V3 = AVX2+FMA path) | ✅ |

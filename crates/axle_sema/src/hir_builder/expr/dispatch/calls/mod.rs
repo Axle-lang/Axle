@@ -13,9 +13,10 @@ mod free_function;
 mod method;
 mod primitives;
 mod return_ty;
+mod shared_call;
 mod signature;
 mod task_methods;
-mod vector_builtins;
+pub(crate) mod vector_builtins;
 mod weak_call;
 
 pub(crate) use free_function::function_call;

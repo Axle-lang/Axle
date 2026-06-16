@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0716
+// Lane 4 is out of range for an f64x4 (valid lanes 0..4).
+
+fn main() : i32 {
+    let v : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
+    let x : f64 = v[4];
+    return 0;
+}

@@ -588,6 +588,8 @@ pub const LL_VEC_SHUFFLE: &str = "vec.shuffle";
 pub const LL_VEC_EQ: &str = "vec.eq";
 pub const LL_VEC_MOVEMASK: &str = "vec.movemask";
 pub const LL_VEC_MOVEMASK_PACKED: &str = "vec.movemask.packed";
+pub const LL_VEC_EXTRACT: &str = "vec.extract";
+pub const LL_VEC_INSERT: &str = "vec.insert";
 
 // ── Builtins ─────────────────────────────────────────────────────────────────
 /// LLVM call-site label for the `printf` wrapper emitted by

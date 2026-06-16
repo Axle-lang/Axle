@@ -1,6 +1,6 @@
 # SIMD builtins — every `VectorOp` variant end-to-end
 
-Each of the 12 [`axle_hir::VectorOp`] variants is documented below
+Each of the 14 [`axle_hir::VectorOp`] variants is documented below
 with its surface syntax, sema arity / arg validators, codegen
 lowering (LLVM op or runtime trampoline), result type, and the error
 codes it can mint.
@@ -49,17 +49,31 @@ let m : i32x4 = i32x4.eq(a, b);
 
 // Pack each lane's MSB into the low `lanes` bits of an `i32`.
 let bits : i32 = i32x4.movemask(m);
+
+// Lane extraction — pull lane `k` out as the scalar `elem`. `k` is a
+// const in `[0, lanes)` (sema-checked). Three equivalent spellings.
+let x2 : f64 = v[2];               // index form
+let x0 : f64 = v.lane(0);          // instance form
+let xs : f64 = f64x4.lane(v, 1);   // static form
+
+// Lane insertion — a NEW vector equal to `v` with lane `k` set to `x`
+// (`v` is unchanged; SSA value).
+let w : f64x4 = v.withLane(2, 9.0);
 ```
 
-> **Receiver convention.** Every method form spelled here uses the
-> **static-style** receiver — `Tx<L>.method(args)` — because sema's
-> dispatch (`try_vector_method`) keys on the receiver type *name*
-> (`Identifier("f32x8")`), not on the type of a local. An instance
-> form like `v.sum()` on a `f64x4` local would need a separate
-> primitive-method dispatch arm and is not wired today. The doc
-> comments in `axle_hir/src/expr/vector_op.rs` describing
-> `v.sum()` / `v.max()` / `v.min()` reflect the future surface;
-> the working form today is `f64x4.sum(v)` etc.
+> **Receiver convention.** Operations on an existing vector take the
+> **value** as the receiver — `v.sum()`, `a.fma(b, c)`,
+> `v.store(buf, i)`, `v.lane(k)`, `v.withLane(k, x)` — dispatched by
+> `method.rs`'s `Vec` branch via `vector_builtins::dispatch_vec_instance`
+> (keyed on the receiver's `HirType::Vec`). Producers that fabricate a
+> vector (`splat`, `load`, and the bare `f32x8(…)` literal constructor)
+> take the **vector type name** — `f32x8.splat(0.0)` — keyed on the
+> receiver *name* (`Identifier("f32x8")`) by `try_vector_method` /
+> `try_vector_construct`. `Select` keeps the static form too (its
+> receiver is the *mask*, an integer shape). The static spelling
+> `f64x4.sum(v)` still resolves via `dispatch_method` as a transitional
+> alias. `v[k]` is the index sugar for `v.lane(k)`, intercepted in
+> `mem::collections::index_access` before the array path.
 
 See [`vec-types.md`](vec-types.md) for the supported `(elem, lanes)`
 shapes.
@@ -77,13 +91,20 @@ Detection at the call site:
 
 | Source | Sema entry |
 |---|---|
-| `Tx<L>.method(args)` | `vector_builtins::try_vector_method` (off `dispatch::calls::method_call`) |
+| `Tx<L>.method(args)` (producers + static alias) | `vector_builtins::try_vector_method` (off `dispatch::calls::method_call`) |
+| `v.method(args)` (value receiver) | `vector_builtins::dispatch_vec_instance` (off `method_call`'s `Vec` branch, via `vec_shape`) |
+| `v[k]` (lane index sugar) | `vector_builtins::build_lane_extract` (off `mem::collections::index_access`) |
 | `Tx<L>(args…)` (literal-list) | `vector_builtins::try_vector_construct` (off `dispatch::calls::function_call`) |
 | `vec ⊕ vec` (arith) | `expr::binary::arith::check` — see [`vector-arith.md`](vector-arith.md) |
 
 `vector_builtins/mod.rs` does the `method` → `VectorOp` resolution
 via `method_to_op`, then delegates to a per-op file (`splat.rs`,
-`fma.rs`, `reduce.rs`, `memory.rs`, `blend.rs`, `cmp.rs`, `mask.rs`).
+`fma.rs`, `reduce.rs`, `memory.rs`, `blend.rs`, `cmp.rs`, `mask.rs`,
+`lane.rs`). The instance dispatcher `dispatch_vec_instance` assembles
+the HIR args in the order codegen reads them (e.g. `v.store(buf, i)` →
+`[buf, idx, v]`) and rejects producers + `Select` with **E0714**. Lane
+ops converge on the SSOT builders `lane::build_lane_extract` /
+`build_lane_insert` (shared by the index, instance and static forms).
 Shared validators live in `shape.rs` (`type_matches_scalar`,
 `check_array_buf_arg`, `check_integer_index_arg`,
 `check_shuffle_indices_arg`).
@@ -97,9 +118,9 @@ one match arm per `VectorOp` calling into the matching file.
 
 | Op | Result |
 |---|---|
-| `Splat`, `Load`, `Fma`, `Select`, `Shuffle`, `LiteralConstruct` | `Vec<elem, lanes>` (= `shape.vec()`) |
+| `Splat`, `Load`, `Fma`, `Select`, `Shuffle`, `LiteralConstruct`, `Insert` | `Vec<elem, lanes>` (= `shape.vec()`) |
 | `Eq` | integer-mask `Vec<int_elem, lanes>` (= `shape.integer_mask().vec()`) — `f32xN` → `i32xN`, `f64xN` → `i64xN`; integer shapes stay themselves |
-| `Sum`, `Max`, `Min` | `elem` (= `shape.elem.to_hir_type()`) |
+| `Sum`, `Max`, `Min`, `Extract` | `elem` (= `shape.elem.to_hir_type()`) |
 | `Store` | `Unit` |
 | `Movemask` | `i32` |
 
@@ -254,6 +275,41 @@ post-comparison reducer for SwissTable probing.
   - LLVM folds the chain to the host's native bit-mask instruction
     (`pmovmskb` for `i8x16`, NEON `vqmovn` / `vshrn` shapes, etc.).
 
+### `Extract` — `v[k]` / `v.lane(k)` / `f64x4.lane(v, k)`
+
+Pull the scalar in lane `k` out of a vector (`extractelement`).
+
+- **Arity**: instance/index forms take 1 trailing arg (`k`); the static
+  form takes 2 (`v`, `k`).
+- **Args**: `k` must be an integer that const-folds (via
+  `int_eval::try_eval`) to a value in `[0, lanes)`. A non-integer fires
+  **E0716** (`vector_method_arg_type`); a non-const fires **E0716**
+  (`vector_lane_index_not_const`); out-of-range fires **E0716**
+  (`vector_lane_index_out_of_range`).
+- **Sema**: `vector_builtins/lane.rs::build_lane_extract` (the SSOT,
+  shared by all three spellings) + `build_lane` (static entry).
+- **Codegen**: `vector_builtins/extract.rs::lower_extract` —
+  `extractelement <lanes x elem> %v, %k`. Codegen reads the already-typed
+  index expression directly; the const-ness was decided in sema
+  (CONV-001).
+- **Result**: the lane scalar `elem`.
+
+### `Insert` — `v.withLane(k, x)` / `f64x4.withLane(v, k, x)`
+
+Non-destructive lane insertion: a NEW `Vec<elem, lanes>` equal to `v`
+with lane `k` replaced by `x` (`insertelement`). The original `v` is an
+unchanged SSA value.
+
+- **Arity**: instance form takes 2 trailing args (`k`, `x`); the static
+  form takes 3 (`v`, `k`, `x`).
+- **Args**: `k` validated identically to `Extract`; `x` must be the lane
+  scalar (`type_matches_scalar`, **E0716** on mismatch).
+- **Sema**: `vector_builtins/lane.rs::build_lane_insert` (SSOT) +
+  `build_with_lane` (static entry).
+- **Codegen**: `vector_builtins/insert.rs::lower_insert` —
+  `insertelement <lanes x elem> %v, %x, %k`.
+- **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
+
 ## Errors — E0714 … E0718
 
 | Code | Factory (`axle_sema::error::msg::simd`) | Trigger |
@@ -261,6 +317,8 @@ post-comparison reducer for SwissTable probing.
 | **E0714** | `vector_method_unknown(vec_type, method)` | `f32x8.frobnicate()` — method name not in the table |
 | **E0715** | `vector_method_arity(vec_type, method, expected, got)` | `f32x8.fma(a, b)` — wrong number of arguments |
 | **E0716** | `vector_method_arg_type(vec_type, method, expected, got)` | `f32x8.fma(i32, f32x8, f32x8)` — arg type mismatch |
+| **E0716** | `vector_lane_index_out_of_range(vec_type, idx, lanes)` | `v[4]` on an `f64x4` — lane index outside `[0, lanes)` |
+| **E0716** | `vector_lane_index_not_const(vec_type)` | `v[i]` with a non-const `i` — dynamic lane access unsupported |
 | **E0717** | `vector_literal_lane_mismatch(vec_type, expected, got)` | `f32x8(1.0, 2.0)` — literal-list arity ≠ `lanes` |
 | **E0718** | `vector_op_requires_float(vec_type, op)` | `i32x4.fma(...)` — float-only op on integer lanes (carries a hint suggesting scalar arithmetic on integer-lane vectors) |
 
@@ -316,7 +374,7 @@ on sema rejecting bad shapes earlier.
 - [`vector-arith.md`](vector-arith.md) — `a + b` etc.
 - [`cpu-dispatch.md`](cpu-dispatch.md) — the runtime trampoline implementation
 - [`../errors/catalogue.md`](../errors/catalogue.md) §"SIMD vector method dispatch"
-- `tests/samples/compile_pass/simd/{splat_fma_sum,load_store_reduce,dot_product}.axle` — working end-to-end fixtures
+- `tests/samples/compile_pass/simd/{splat_fma_sum,load_store_reduce,dot_product,lane_extract,withlane_roundtrip,instance_reduce}.axle` — working end-to-end fixtures
 
 [`axle_hir::VectorOp`]: ../../../crates/axle_hir/src/expr/vector_op.rs
 [`Movemask`]: #movemask--vmovemask

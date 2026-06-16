@@ -215,6 +215,8 @@ impl VectorElem {
 /// | `LiteralConstruct` | `lanes × elem` scalars | `Vec<elem, lanes>` |
 /// | `Eq` | `(a, b: Vec<elem, lanes>)` | `Vec<elem, lanes>` (`-1` / `0` per lane) |
 /// | `Movemask` | `(v: Vec<elem, lanes>)` | `i32` (low `lanes` bits = lane MSBs) |
+/// | `Extract` | `(v: Vec<elem, lanes>, k: const int)` | `elem` |
+/// | `Insert` | `(v: Vec<elem, lanes>, k: const int, x: elem)` | `Vec<elem, lanes>` |
 ///
 /// `Sum` / `Max` / `Min` take the receiver as their single argument
 /// (built by sema; the receiver isn't physically a separate slot at
@@ -250,6 +252,14 @@ pub enum VectorOp {
     /// bits of an `i32`. The canonical post-comparison reducer for
     /// SwissTable probing and similar bit-mask scans.
     Movemask,
+    /// `v[k]` / `v.lane(k)` — extract the scalar in lane `k`
+    /// (`extractelement`). `k` is a const in `[0, lanes)` (sema-checked).
+    /// Result is the lane scalar `elem`.
+    Extract,
+    /// `v.withLane(k, x)` — non-destructive lane insertion
+    /// (`insertelement`): a NEW `Vec<elem, lanes>` equal to `v` with
+    /// lane `k` replaced by `x`. `k` is a const in `[0, lanes)`.
+    Insert,
 }
 
 impl VectorOp {
@@ -287,6 +297,8 @@ impl VectorOp {
             VectorOp::LiteralConstruct => "literal",
             VectorOp::Eq => "eq",
             VectorOp::Movemask => "movemask",
+            VectorOp::Extract => "lane",
+            VectorOp::Insert => "withLane",
         }
     }
 
@@ -308,7 +320,9 @@ impl VectorOp {
             | VectorOp::Shuffle
             | VectorOp::LiteralConstruct
             | VectorOp::Eq
-            | VectorOp::Movemask => None,
+            | VectorOp::Movemask
+            | VectorOp::Extract
+            | VectorOp::Insert => None,
         }
     }
 }
@@ -362,6 +376,8 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::Extract,
+            VectorOp::Insert,
         ] {
             assert!(!op.has_side_effect(), "{:?}", op);
         }
@@ -421,6 +437,8 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::Extract,
+            VectorOp::Insert,
         ] {
             assert_eq!(op.reduce_op_tag(), None, "{:?}", op);
         }
@@ -441,6 +459,8 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::Extract,
+            VectorOp::Insert,
         ] {
             assert!(!op.requires_float(), "{:?}", op);
         }

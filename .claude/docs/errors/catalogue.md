@@ -163,7 +163,7 @@ Sema-time rejections at the surface call site for vector builtins. See [`../simd
 |---|---|
 | E0714 | Unknown method on a vector type (`f32x8.frobnicate()`) — name not in the SIMD builtin table |
 | E0715 | Wrong number of arguments for a SIMD vector builtin (`f32x8.fma(a, b)`) |
-| E0716 | Argument type doesn't match the SIMD builtin's expected signature (`f32x8.fma(i32, f32x8, f32x8)`) |
+| E0716 | Argument type doesn't match the SIMD builtin's expected signature (`f32x8.fma(i32, f32x8, f32x8)`), or a lane index (`v[k]` / `v.lane(k)` / `v.withLane(k, x)`) is outside `[0, lanes)` or non-const |
 | E0717 | Literal-list constructor lane count mismatch (`f32x8(1.0, 2.0)`) |
 | E0718 | FMA / float-only op invoked on an integer-lane vector (`i32x4.fma(...)`) — promotes the codegen-side `VECTOR_BUILTIN_FMA_INTEGER_*` invariant to a sema-time diagnostic |
 

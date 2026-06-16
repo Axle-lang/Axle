@@ -1,0 +1,9 @@
+// SIMD non-destructive lane insertion (`withLane`) round-trip.
+//   - `v.withLane(k, x)` returns a NEW vector; `v` is unchanged (SSA).
+fn main() : i32 {
+    let v : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
+    let w : f64x4 = v.withLane(1, 9.0);   // <1.0, 9.0, 3.0, 4.0>
+    let lane1 : f64 = w[1];               // 9.0
+    let orig1 : f64 = v[1];               // 2.0 (v unchanged)
+    return 0;
+}

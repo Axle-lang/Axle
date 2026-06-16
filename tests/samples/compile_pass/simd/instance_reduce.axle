@@ -1,0 +1,11 @@
+// Instance-form vector operations: `v.fma(b,c)` / `v.sum()` / `v.max()`.
+// The static `f64x4.op(v, …)` form stays as a transitional alias.
+fn main() : i32 {
+    let a : f64x4 = f64x4.splat(2.0);
+    let b : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
+    let c : f64x4 = f64x4.splat(0.5);
+    let r : f64x4 = a.fma(b, c);   // instance fma
+    let s : f64 = r.sum();         // instance reduction
+    let hi : f64 = r.max();
+    return 0;
+}

@@ -73,10 +73,15 @@ The full method set, with the receiver implied as `Tx<L>` (e.g.
 | `shuffle(v, idx)` | `(Tx<L>, i32[L]) → Tx<L>` | permute lanes by a compile-time index array |
 | `eq(a, b)` | `(Tx<L>, Tx<L>) → Tx<L>` | lane-wise equality — result carries `-1` (all-bits-set) in matching lanes, `0` elsewhere, in the same-width lane type (a float-lane `eq` yields a `-1`/`0` bit-mask in `f32`/`f64` lanes) |
 | `movemask(v)` | `(Tx<L>) → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes today |
+| `v[k]` / `lane(k)` | `(Tx<L>, const int) → elem` | extract lane `k` (`extractelement`) ; `k` is a literal const in `[0, lanes)` |
+| `withLane(k, x)` | `(Tx<L>, const int, elem) → Tx<L>` | non-destructive lane insert → new vector ; `k` const in `[0, lanes)`, `v` unchanged |
 
-Every method takes the receiver as the **vector type name**, not an
-instance — `f32x8.sum(v)`, not `v.sum()`. The instance form is on
-the roadmap.
+Operations on an existing vector take the **value** as the receiver —
+`v.sum()`, `a.fma(b, c)`, `v.store(buf, i)`, `v.lane(k)`. Producers
+that fabricate a vector (`splat`, `load`, and the literal constructor)
+take the **vector type name** — `f32x8.splat(0.0)`, `f32x8.load(buf, i)`,
+`f32x8(…)`. The static `f32x8.sum(v)` spelling still resolves as a
+transitional alias.
 
 The `eq` + `movemask` pair is the canonical SwissTable probe
 shape :
@@ -145,13 +150,32 @@ compiler falls back to `mulpd + addpd` automatically. **You don't
 recompile or ship a different binary per CPU level** — the dispatch
 happens at process startup based on the actual host capabilities.
 
+### Reading scalars back out
+
+A vector is opaque ; there are four ways to pull values into locals,
+by intent :
+
+| You want… | Approach | Cost |
+|---|---|---|
+| an aggregate (sum / max / min) | `v.sum()` | one horizontal reduction |
+| every lane in locals | `v.store(buf, 0)` then `buf[k]` | one store + N loads (often elided) |
+| one lane known at compile time | `v[k]` / `v.lane(k)` | one `extractelement` |
+| the match pattern of a comparison | `m.movemask()` | one pack op |
+
+```axle
+let v : f64x4 = f64x4(10.0, 20.0, 30.0, 40.0);
+let total : f64 = v.sum();   // 100.0  — aggregate
+let third : f64 = v[2];      //  30.0  — one lane, no buffer
+let w : f64x4 = v.withLane(2, 99.0);   // <10, 20, 99, 40>, v unchanged
+```
+
 ### Errors you might see
 
 | Code | Trigger |
 |---|---|
 | **E0714** | Unknown method on a vector type (`f32x8.frobnicate()`). |
 | **E0715** | Wrong number of arguments (`f32x8.fma(a, b)`). |
-| **E0716** | Argument type doesn't match the expected signature. |
+| **E0716** | Argument type doesn't match the expected signature, or a lane index (`v[k]` / `lane` / `withLane`) is non-const or outside `[0, lanes)`. |
 | **E0717** | Literal-list constructor with the wrong lane count (`f32x8(1.0, 2.0)`). |
 | **E0718** | `fma` on an integer-lane vector — float-only op. |
 

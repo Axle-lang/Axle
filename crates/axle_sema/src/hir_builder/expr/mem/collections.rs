@@ -152,6 +152,20 @@ pub(crate) fn index_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+
+    // SIMD lane extraction: `v[k]` on a `Vec` receiver lowers to an
+    // `extractelement` (VectorBuiltin Extract), not an array GEP. The
+    // lane index must be a const in `[0, lanes)` — validated in
+    // `build_lane_extract` (E0716 family on miss).
+    if let Some(shape) =
+        crate::hir_builder::expr::dispatch::calls::vector_builtins::vec_shape(&receiver.ty)
+    {
+        let idx = convert_expression(ctx, index);
+        return crate::hir_builder::expr::dispatch::calls::vector_builtins::build_lane_extract(
+            ctx, shape, receiver, idx, span,
+        );
+    }
+
     let idx = convert_expression(ctx, index);
     // The index must be an integer.
     if !matches!(

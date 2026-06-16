@@ -31,6 +31,18 @@ impl SemanticError {
     );
 
     def_error!(
+        vector_lane_index_out_of_range(vec_type: &str, idx: i64, lanes: u32) = E0716,
+        "Lane index {idx} is out of range for `{vec_type}` (valid lanes: 0..{lanes})",
+        hint = "Lane indices are 0-based; use a literal in `[0, lanes)`.",
+    );
+
+    def_error!(
+        vector_lane_index_not_const(vec_type: &str) = E0716,
+        "Lane index for `{vec_type}` must be a compile-time constant",
+        hint = "Write a literal like `v[2]` / `v.lane(2)`; dynamic lane access is not supported.",
+    );
+
+    def_error!(
         movemask_lanes_exceed_i32(vec_type: &str, lanes: u32) = E0727,
         "`{vec_type}.movemask` packs one bit per lane into an `i32`, \
          but `{vec_type}` has {lanes} lanes (> 32)",
