@@ -186,7 +186,9 @@ impl<'a> HirVisit for EscapeCollector<'a> {
         // Routed through the single `for_each_conditional_branch` classifier so
         // a new such variant cannot silently reintroduce the unsound
         // stack-promotion blind spot (an alloc returned via a `match` arm).
-        expr.for_each_conditional_branch(|b| self.mark_if_heap(b));
+        if let Some(cf) = expr.as_control_flow() {
+            cf.for_each_branch(|b| self.mark_if_heap(b));
+        }
         match &expr.kind {
             HirExprKind::Call(c) => {
                 // Only mark args the callee keeps (an `own` param) —

@@ -41,9 +41,9 @@
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    ArithOp, BuiltinId, CmpOp, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
-    HirExpr, HirExprKind, HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirUnaryExpr, HirVariableDecl, LocalId, UnaryOp,
+    ArithOp, BuiltinId, CmpOp, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
+    HirExprKind, HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+    LocalId, OperatorRef, UnaryOp,
 };
 
 pub(super) fn run(program: &mut HirProgram) {
@@ -134,7 +134,7 @@ fn match_intro(stmt: &HirStmt) -> Option<Intro> {
             init: Some(init),
             ..
         }) => {
-            let divisor = match_mod_divisor(init)?;
+            let divisor = init.as_operator().and_then(match_mod_divisor)?;
             Some(Intro {
                 local: *local,
                 ty: ty.clone(),
@@ -148,7 +148,7 @@ fn match_intro(stmt: &HirStmt) -> Option<Intro> {
                 let HirLValue::Local(local) = target else {
                     return None;
                 };
-                let divisor = match_mod_divisor(value)?;
+                let divisor = value.as_operator().and_then(match_mod_divisor)?;
                 Some(Intro {
                     local: *local,
                     ty: expr.ty.clone(),
@@ -164,16 +164,16 @@ fn match_intro(stmt: &HirStmt) -> Option<Intro> {
     }
 }
 
-fn match_mod_divisor(expr: &HirExpr) -> Option<HirExpr> {
-    if let HirExprKind::ArithBinary(HirArithBinary {
-        op: ArithOp::Mod,
-        rhs,
-        ..
-    }) = &expr.kind
-    {
-        Some((**rhs).clone())
-    } else {
-        None
+fn match_mod_divisor(op: OperatorRef) -> Option<HirExpr> {
+    match op {
+        OperatorRef::Arith(ab) if ab.op == ArithOp::Mod => Some((*ab.rhs).clone()),
+        OperatorRef::Arith(_)
+        | OperatorRef::Cmp(_)
+        | OperatorRef::Logic(_)
+        | OperatorRef::Bit(_)
+        | OperatorRef::Range(_)
+        | OperatorRef::StringConcat(_)
+        | OperatorRef::Unary(_) => None,
     }
 }
 
@@ -190,17 +190,28 @@ fn match_abs_if(stmt: &HirStmt, target: LocalId) -> bool {
     if else_block.is_some() || else_if.is_some() {
         return false;
     }
-    if !is_local_lt_zero(condition, target) {
+    if !condition
+        .as_operator()
+        .is_some_and(|op| is_local_lt_zero(op, target))
+    {
         return false;
     }
     is_solo_negation_assign(then_block, target)
 }
 
-fn is_local_lt_zero(expr: &HirExpr, target: LocalId) -> bool {
-    if let HirExprKind::CmpBinary(cb) = &expr.kind {
-        cb.op == CmpOp::Less && is_local_with_id(&cb.lhs, target) && is_int_literal_zero(&cb.rhs)
-    } else {
-        false
+fn is_local_lt_zero(op: OperatorRef, target: LocalId) -> bool {
+    match op {
+        OperatorRef::Cmp(cb) => {
+            cb.op == CmpOp::Less
+                && is_local_with_id(&cb.lhs, target)
+                && is_int_literal_zero(&cb.rhs)
+        }
+        OperatorRef::Arith(_)
+        | OperatorRef::Logic(_)
+        | OperatorRef::Bit(_)
+        | OperatorRef::Range(_)
+        | OperatorRef::StringConcat(_)
+        | OperatorRef::Unary(_) => false,
     }
 }
 
@@ -222,18 +233,17 @@ fn is_solo_negation_assign(block: &HirBlock, target: LocalId) -> bool {
     if *id != target {
         return false;
     }
-    is_negation_of(value, target)
+    value
+        .as_operator()
+        .is_some_and(|op| is_negation_of(op, target))
 }
 
-fn is_negation_of(expr: &HirExpr, target: LocalId) -> bool {
-    match &expr.kind {
-        HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Sub => {
+fn is_negation_of(op: OperatorRef, target: LocalId) -> bool {
+    match op {
+        OperatorRef::Arith(ab) if ab.op == ArithOp::Sub => {
             is_int_literal_zero(&ab.lhs) && is_local_with_id(&ab.rhs, target)
         }
-        HirExprKind::Unary(HirUnaryExpr {
-            op: UnaryOp::Neg,
-            operand,
-        }) => is_local_with_id(operand, target),
+        OperatorRef::Unary(u) if u.op == UnaryOp::Neg => is_local_with_id(&u.operand, target),
         _ => false,
     }
 }

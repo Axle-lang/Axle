@@ -42,7 +42,7 @@ use axle_ast::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, HirVisit, HirVisitMut};
 use axle_hir::{
     ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId, UnaryOp,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, MutationRef, NodeIdAllocator, ParamId, UnaryOp,
 };
 
 use super::{next_local_id, record_binding_write};
@@ -260,10 +260,12 @@ fn stmt_top_exprs_mut(stmt: &mut HirStmt) -> Vec<&mut HirExpr> {
 /// The right-hand value of an assignment / compound-assignment, else the
 /// expression itself — the part that holds a CSE-able computation.
 fn value_of(e: &HirExpr) -> &HirExpr {
-    match &e.kind {
-        HirExprKind::Assign(a) => &a.value,
-        HirExprKind::Compound(c) => &c.value,
-        _ => e,
+    // Unwrap a store's RHS, else pass the expression through. Matched on
+    // the mutation family — no generic-kind enumeration, no wildcard.
+    match e.as_mutation() {
+        Some(MutationRef::Assign(a)) => &a.value,
+        Some(MutationRef::Compound(c)) => &c.value,
+        Some(MutationRef::IncDec(_)) | None => e,
     }
 }
 

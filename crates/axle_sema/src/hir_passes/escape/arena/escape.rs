@@ -270,7 +270,9 @@ impl<'a> HirVisit for FrameWalker<'a> {
         // an arena alloc reaching one stays heap-resident. Same single
         // `for_each_conditional_branch` classifier the stack pass
         // (`escape/collector.rs`) uses, so the two never diverge.
-        expr.for_each_conditional_branch(|b| self.mark_frame(b));
+        if let Some(cf) = expr.as_control_flow() {
+            cf.for_each_branch(|b| self.mark_frame(b));
+        }
         match &expr.kind {
             HirExprKind::Call(c) => {
                 // Frame-escape only the args the callee keeps (an `own`

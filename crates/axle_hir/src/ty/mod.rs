@@ -174,6 +174,17 @@ mod tests {
     }
 
     #[test]
+    fn range_elem_reads_payload_else_none() {
+        let range = HirType::Range(Box::new(HirType::I64));
+        assert_eq!(range.range_elem(), Some(&HirType::I64));
+        // Non-range types — including a pointer-wrapped range — yield
+        // None (the accessor does not peel; sema stamps a bare Range).
+        assert_eq!(HirType::I32.range_elem(), None);
+        let wrapped = HirType::HeapOwned(Box::new(HirType::Range(Box::new(HirType::I32))));
+        assert_eq!(wrapped.range_elem(), None);
+    }
+
+    #[test]
     fn pointer_like_classification() {
         let arena = HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0));
         assert!(arena.is_pointer_like());

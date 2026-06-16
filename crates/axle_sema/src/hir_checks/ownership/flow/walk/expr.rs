@@ -66,13 +66,13 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::RefcountInc { inner, .. } => {
             walk_expr(t, inner, state);
-            if let Some(key) = key_of(inner) {
+            if let Some(key) = inner.as_place().and_then(key_of) {
                 *t.retain_counts.entry(key).or_insert(0) += 1;
             }
         }
         HirExprKind::RefcountDec { inner, .. } => {
             walk_expr(t, inner, state);
-            if let Some(key) = key_of(inner) {
+            if let Some(key) = inner.as_place().and_then(key_of) {
                 *t.release_counts.entry(key).or_insert(0) += 1;
             }
         }
@@ -82,7 +82,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // `Consumed` so a subsequent read of the same local
             // surfaces the use-after-move diagnostic.
             walk_expr(t, inner, state);
-            if let Some(key) = key_of(inner) {
+            if let Some(key) = inner.as_place().and_then(key_of) {
                 state.set(key, BindingState::Consumed { at: expr.span });
             }
         }
@@ -95,7 +95,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // a later read surfaces use-after-move (E0501) and
             // drop-insertion must not emit a second scope-exit release.
             walk_expr(t, inner, state);
-            if let Some(key) = key_of(inner) {
+            if let Some(key) = inner.as_place().and_then(key_of) {
                 state.set(key, BindingState::Consumed { at: expr.span });
             }
         }

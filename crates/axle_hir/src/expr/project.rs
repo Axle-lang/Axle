@@ -1,0 +1,244 @@
+//! Family projection views over the flat [`HirExprKind`].
+//!
+//! `HirExprKind` is flat (no nesting at construction). A pass that only
+//! handles one family still wants to take a typed argument and match it
+//! exhaustively — that is what a *borrow view* gives: [`HirExpr::as_place`]
+//! returns a [`PlaceRef`] borrowing the place variants' payloads, so a
+//! place-only helper is `fn(p: PlaceRef)` and matches `PlaceRef` with no
+//! catch-all. Adding a place variant to [`HirExprKind`] forces it to be
+//! added here (and to [`super::family`]) before the crate builds.
+//!
+//! The `as_*` projections carry `#[allow(clippy::wildcard_enum_match_arm)]`:
+//! the trailing `_ => None` is the *non-family* case, the one place a
+//! controlled wildcard is correct (it pairs with the exhaustive positive
+//! arms, which the build still checks).
+
+use super::{
+    HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirCompoundExpr, HirConditional,
+    HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirIndexExpr, HirLogicBinary, HirMatch,
+    HirNullCoalesce, HirRangeBinary, HirUnaryExpr,
+};
+use crate::ids::{GlobalId, LocalId, ParamId, StringId, TypeId};
+use crate::stmt::HirBlock;
+
+/// Borrowed view of a place-read expression — the family projected by
+/// [`HirExpr::as_place`]. Matching it is exhaustive over the place variants
+/// (no wildcard), so a new place variant breaks every consumer until handled.
+#[derive(Debug, Clone, Copy)]
+pub enum PlaceRef<'a> {
+    /// `Local` — a local binding read.
+    Local(&'a LocalId),
+    /// `Param` — a parameter read.
+    Param(&'a ParamId),
+    /// `Global` — a top-level binding read.
+    Global(&'a GlobalId),
+    /// `Field` — `receiver.field`.
+    Field(&'a HirFieldExpr),
+    /// `SafeField` — `receiver?.field`.
+    SafeField(&'a HirFieldExpr),
+    /// `Index` — `receiver[idx]`.
+    Index(&'a HirIndexExpr),
+    /// `ScopedPath` — `Namespace::name`.
+    ScopedPath {
+        /// The namespace type id.
+        namespace: &'a TypeId,
+        /// The member name.
+        name: &'a str,
+    },
+    /// `This` — `this` / `self`.
+    This,
+    /// `TupleAccess` — `tuple.N`.
+    TupleAccess {
+        /// The tuple value.
+        base: &'a HirExpr,
+        /// The element index.
+        index: u32,
+    },
+}
+
+impl HirExpr {
+    /// The [`PlaceRef`] view when `self` is a place read; `None` otherwise.
+    /// Lets a place-only pass take `PlaceRef` and match it exhaustively
+    /// instead of threading a generic `&HirExpr`.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn as_place(&self) -> Option<PlaceRef<'_>> {
+        match &self.kind {
+            HirExprKind::Local(id) => Some(PlaceRef::Local(id)),
+            HirExprKind::Param(id) => Some(PlaceRef::Param(id)),
+            HirExprKind::Global(id) => Some(PlaceRef::Global(id)),
+            HirExprKind::Field(f) => Some(PlaceRef::Field(f)),
+            HirExprKind::SafeField(f) => Some(PlaceRef::SafeField(f)),
+            HirExprKind::Index(i) => Some(PlaceRef::Index(i)),
+            HirExprKind::ScopedPath { namespace, name } => {
+                Some(PlaceRef::ScopedPath { namespace, name })
+            }
+            HirExprKind::This => Some(PlaceRef::This),
+            HirExprKind::TupleAccess { base, index } => Some(PlaceRef::TupleAccess {
+                base,
+                index: *index,
+            }),
+            // Non-place: the controlled wildcard (see module docs).
+            _ => None,
+        }
+    }
+
+    /// The [`ControlFlowRef`] view when `self` is control flow in value
+    /// position; `None` otherwise. Lets a control-flow-only pass match the
+    /// five control-flow variants exhaustively instead of enumerating every
+    /// other `HirExprKind` variant just to ignore it.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn as_control_flow(&self) -> Option<ControlFlowRef<'_>> {
+        match &self.kind {
+            HirExprKind::Block(b) => Some(ControlFlowRef::Block(b)),
+            HirExprKind::If(c) => Some(ControlFlowRef::If(c)),
+            HirExprKind::Ternary(c) => Some(ControlFlowRef::Ternary(c)),
+            HirExprKind::Match(m) => Some(ControlFlowRef::Match(m)),
+            HirExprKind::NullCoalesce(n) => Some(ControlFlowRef::NullCoalesce(n)),
+            _ => None,
+        }
+    }
+}
+
+impl HirExpr {
+    /// The [`LiteralRef`] view when `self` is a primitive literal; `None`
+    /// otherwise. Lets a literal-only pass match the six literal kinds
+    /// exhaustively instead of enumerating every other variant.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn as_literal(&self) -> Option<LiteralRef> {
+        match &self.kind {
+            HirExprKind::IntLiteral(v) => Some(LiteralRef::Int(*v)),
+            HirExprKind::FloatLiteral(v) => Some(LiteralRef::Float(*v)),
+            HirExprKind::BoolLiteral(v) => Some(LiteralRef::Bool(*v)),
+            HirExprKind::CharLiteral(v) => Some(LiteralRef::Char(*v)),
+            HirExprKind::StringLiteral(id) => Some(LiteralRef::Str(*id)),
+            HirExprKind::NullLiteral => Some(LiteralRef::Null),
+            _ => None,
+        }
+    }
+}
+
+/// Value view of a primitive literal (every payload is `Copy`) — the family
+/// projected by [`HirExpr::as_literal`]. Exhaustive over the six literals.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LiteralRef {
+    /// `IntLiteral`.
+    Int(i64),
+    /// `FloatLiteral`.
+    Float(f64),
+    /// `BoolLiteral`.
+    Bool(bool),
+    /// `CharLiteral`.
+    Char(char),
+    /// `StringLiteral` — interned id.
+    Str(StringId),
+    /// `NullLiteral`.
+    Null,
+}
+
+/// Borrowed view of a control-flow-in-value-position expression — the
+/// family projected by [`HirExpr::as_control_flow`]. Matching it is
+/// exhaustive over the five control-flow variants (no wildcard).
+#[derive(Debug, Clone, Copy)]
+pub enum ControlFlowRef<'a> {
+    /// `Block` — a block whose tail is its value.
+    Block(&'a HirBlock),
+    /// `If` — an `if` expression.
+    If(&'a HirConditional),
+    /// `Ternary` — `c ? a : b`.
+    Ternary(&'a HirConditional),
+    /// `Match` — a `match` expression.
+    Match(&'a HirMatch),
+    /// `NullCoalesce` — `a ?? b`.
+    NullCoalesce(&'a HirNullCoalesce),
+}
+
+impl ControlFlowRef<'_> {
+    /// Invoke `f` on every sub-expression that becomes the value through a
+    /// runtime branch choice — the `Match` arms, the `If` / `Ternary`
+    /// branches, the `??` operands. These are the positions a value flows
+    /// out of, so an escape / arena analysis must treat each as an escape
+    /// point. A `Block`'s tail result is *not* reported here; it is handled
+    /// at the block level by the walkers. The argument is already a
+    /// `ControlFlowRef`, so there is nothing to project away — the caller
+    /// projected once via [`HirExpr::as_control_flow`].
+    pub fn for_each_branch(self, mut f: impl FnMut(&HirExpr)) {
+        match self {
+            ControlFlowRef::Ternary(c) | ControlFlowRef::If(c) => {
+                f(&c.then_expr);
+                f(&c.else_expr);
+            }
+            ControlFlowRef::Match(m) => {
+                for arm in &m.arms {
+                    f(&arm.body);
+                }
+            }
+            ControlFlowRef::NullCoalesce(nc) => {
+                f(&nc.lhs);
+                f(&nc.rhs);
+            }
+            ControlFlowRef::Block(_) => {}
+        }
+    }
+}
+
+impl HirExpr {
+    /// The [`OperatorRef`] view when `self` is an operator expression;
+    /// `None` otherwise.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn as_operator(&self) -> Option<OperatorRef<'_>> {
+        match &self.kind {
+            HirExprKind::ArithBinary(b) => Some(OperatorRef::Arith(b)),
+            HirExprKind::CmpBinary(b) => Some(OperatorRef::Cmp(b)),
+            HirExprKind::LogicBinary(b) => Some(OperatorRef::Logic(b)),
+            HirExprKind::BitBinary(b) => Some(OperatorRef::Bit(b)),
+            HirExprKind::RangeBinary(b) => Some(OperatorRef::Range(b)),
+            HirExprKind::StringConcat { parts } => Some(OperatorRef::StringConcat(parts)),
+            HirExprKind::Unary(u) => Some(OperatorRef::Unary(u)),
+            _ => None,
+        }
+    }
+
+    /// The [`MutationRef`] view when `self` is a store expression; `None`
+    /// otherwise.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn as_mutation(&self) -> Option<MutationRef<'_>> {
+        match &self.kind {
+            HirExprKind::Assign(a) => Some(MutationRef::Assign(a)),
+            HirExprKind::Compound(c) => Some(MutationRef::Compound(c)),
+            HirExprKind::IncDec(d) => Some(MutationRef::IncDec(d)),
+            _ => None,
+        }
+    }
+}
+
+/// Borrowed view of an operator expression — the family projected by
+/// [`HirExpr::as_operator`]. Exhaustive over the seven operator variants.
+#[derive(Debug, Clone, Copy)]
+pub enum OperatorRef<'a> {
+    /// `ArithBinary` — `+ - * / %`.
+    Arith(&'a HirArithBinary),
+    /// `CmpBinary` — `== != < <= > >=`.
+    Cmp(&'a HirCmpBinary),
+    /// `LogicBinary` — `&& ||`.
+    Logic(&'a HirLogicBinary),
+    /// `BitBinary` — `& | ^ << >>`.
+    Bit(&'a HirBitBinary),
+    /// `RangeBinary` — `lo..hi` / `lo..=hi`.
+    Range(&'a HirRangeBinary),
+    /// `StringConcat` — the concatenated `String`-typed parts.
+    StringConcat(&'a [HirExpr]),
+    /// `Unary` — `- ! ~`.
+    Unary(&'a HirUnaryExpr),
+}
+
+/// Borrowed view of a store expression — the family projected by
+/// [`HirExpr::as_mutation`]. Exhaustive over the three mutation variants.
+#[derive(Debug, Clone, Copy)]
+pub enum MutationRef<'a> {
+    /// `Assign` — `x = v`.
+    Assign(&'a HirAssignExpr),
+    /// `Compound` — `x += v` / `x &= v` / …
+    Compound(&'a HirCompoundExpr),
+    /// `IncDec` — `x++` / `--x`.
+    IncDec(&'a HirIncDecExpr),
+}

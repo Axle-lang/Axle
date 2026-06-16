@@ -13,7 +13,7 @@ use super::{
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind};
 use inkwell::values::BasicValueEnum;
 
 /// Lower a `HirExpr` into an LLVM value.
@@ -116,13 +116,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::RangeBinary(r) => {
             // Lower as a `{ T, T, i1 }` struct value. The element
             // type comes from `expr.ty`'s `Range(elem)` payload set
-            // by sema.
-            let elem_ty = match &expr.ty {
-                HirType::Range(e) => e.as_ref(),
-                _ => {
-                    return Err(internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE));
-                }
-            };
+            // by sema (read via the `range_elem` accessor).
+            let elem_ty = expr
+                .ty
+                .range_elem()
+                .ok_or_else(|| internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE))?;
             range_value::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
         }
         HirExprKind::StringConcat { parts } => strings::string_concat(cg, parts),

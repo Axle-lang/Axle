@@ -34,7 +34,9 @@ use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType};
+use axle_hir::{
+    HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, PlaceRef,
+};
 use std::collections::HashMap;
 
 /// Run the borrow-escape check on one user function.
@@ -98,10 +100,10 @@ impl BorrowEscapeVisitor<'_> {
     /// (a bare `Param`/`Local` reference). A value read out of the
     /// borrow (`p.field`, `p.method()`, `p as T`) is NOT a binding —
     /// copying a value out of a borrow is always legal.
-    fn borrow_name(&self, expr: &HirExpr) -> Option<&str> {
-        match &expr.kind {
-            HirExprKind::Param(id) => self.borrow_params.get(&id.0).map(String::as_str),
-            HirExprKind::Local(id) => self.borrow_locals.get(&id.0).map(String::as_str),
+    fn borrow_name(&self, place: PlaceRef) -> Option<&str> {
+        match place {
+            PlaceRef::Param(id) => self.borrow_params.get(&id.0).map(String::as_str),
+            PlaceRef::Local(id) => self.borrow_locals.get(&id.0).map(String::as_str),
             _ => None,
         }
     }
@@ -109,7 +111,7 @@ impl BorrowEscapeVisitor<'_> {
     /// Push E0513 when `expr` is a tracked borrow binding escaping
     /// through `via` (the escape position, phrased for the diagnostic).
     fn flag_if_borrow(&mut self, expr: &HirExpr, via: &'static str) {
-        if let Some(name) = self.borrow_name(expr) {
+        if let Some(name) = expr.as_place().and_then(|p| self.borrow_name(p)) {
             self.errors
                 .push(SemanticError::borrow_escapes_owner(name, via, expr.span));
         }
@@ -135,7 +137,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
             // binding joins the tracked set, so escaping `r` is caught.
             HirStmtKind::VariableDecl(decl) => {
                 if let Some(init) = &decl.init {
-                    if let Some(name) = self.borrow_name(init) {
+                    if let Some(name) = init.as_place().and_then(|p| self.borrow_name(p)) {
                         let name = name.to_string();
                         self.borrow_locals.insert(decl.local.0, name);
                     }
@@ -168,7 +170,11 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
             // `r = <non-borrow>;` clears any stale alias so a freshly
             // re-bound `r` reads as an ordinary owned local, not a borrow.
             if let HirLValue::Local(id) = &a.target {
-                let aliased = self.borrow_name(&a.value).map(str::to_owned);
+                let aliased = a
+                    .value
+                    .as_place()
+                    .and_then(|p| self.borrow_name(p))
+                    .map(str::to_owned);
                 match aliased {
                     Some(name) => {
                         self.borrow_locals.insert(id.0, name);

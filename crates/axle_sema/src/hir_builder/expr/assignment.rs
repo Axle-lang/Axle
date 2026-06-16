@@ -23,7 +23,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind,
-    HirIncDecExpr, HirLValue, HirType, IncDecOp, LogicOp,
+    HirIncDecExpr, HirLValue, HirType, IncDecOp, LogicOp, PlaceRef,
 };
 
 pub(crate) fn assign(
@@ -237,15 +237,15 @@ fn logical_compound(
 fn lvalue_is_pure(lv: &HirLValue) -> bool {
     match lv {
         HirLValue::Local(_) | HirLValue::Param(_) => true,
-        HirLValue::Field { receiver, .. } => expr_is_pure_chain(receiver),
+        HirLValue::Field { receiver, .. } => receiver.as_place().is_some_and(expr_is_pure_chain),
         HirLValue::Index { .. } | HirLValue::Deref(_) | HirLValue::Error => false,
     }
 }
 
-fn expr_is_pure_chain(e: &HirExpr) -> bool {
-    match &e.kind {
-        HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::This => true,
-        HirExprKind::Field(f) => expr_is_pure_chain(&f.receiver),
+fn expr_is_pure_chain(place: PlaceRef) -> bool {
+    match place {
+        PlaceRef::Local(_) | PlaceRef::Param(_) | PlaceRef::This => true,
+        PlaceRef::Field(f) => f.receiver.as_place().is_some_and(expr_is_pure_chain),
         _ => false,
     }
 }
