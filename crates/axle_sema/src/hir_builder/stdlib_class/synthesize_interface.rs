@@ -15,7 +15,7 @@ use super::free_function::with_saved_fn_counters;
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
-use axle_hir::{HirInterfaceMethod, HirParameter, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirInterfaceMethod, HirParameter, HirTypeDef, TypeId};
 
 /// Synthesise the interface named `iface_name` if the stdlib
 /// metadata knows about it. Returns the newly-allocated [`TypeId`]
@@ -66,16 +66,12 @@ pub(in crate::hir_builder) fn synthesize_interface(
     let mut methods: Vec<HirInterfaceMethod> = Vec::with_capacity(export.methods.len());
     for m in &export.methods {
         let method = with_saved_fn_counters(ctx, |ctx| {
-            let mut params: Vec<HirParameter> = Vec::with_capacity(m.params.len() + 1);
-            params.push(HirParameter {
-                id: ctx.alloc_param_id(),
-                name: axle_hir::naming::SELF_PARAM_NAME.to_string(),
-                ty: HirType::User(type_id),
-                ownership: axle_ast::OwnershipKind::Borrowed,
-                span,
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
-            });
+            // Interface method params are the contract arguments only;
+            // the receiver is implicit, exactly as the local-interface
+            // lowering (`type_def::interface`) records them. Injecting a
+            // synthetic `self` here would make the arg-count check at
+            // every `recv.method()` call site expect one extra argument.
+            let mut params: Vec<HirParameter> = Vec::with_capacity(m.params.len());
             for (i, p_ty) in m.params.iter().enumerate() {
                 params.push(HirParameter {
                     id: ctx.alloc_param_id(),
@@ -130,4 +126,29 @@ pub(in crate::hir_builder) fn synthesize_interface(
     }
 
     Some(type_id)
+}
+
+/// Materialise every stdlib class that directly implements `iface_name`,
+/// so `interface_vtables` can build a dispatch row per concrete receiver.
+/// A dispatch may be the only mention of the interface (a decorator over
+/// an interface-typed field never names a concrete class), so nothing else
+/// pulls the implementors in. Called from the dispatch call site to stay
+/// scoped to this interface (no cascade into parents); already-registered
+/// classes are a no-op via `synthesize`.
+pub(in crate::hir_builder) fn synthesize_implementors(
+    ctx: &mut LowerCtx,
+    iface_name: &str,
+    span: Span,
+) {
+    let implementors: Vec<String> = ctx
+        .stdlib_meta
+        .modules
+        .iter()
+        .flat_map(|m| m.hir.classes.iter())
+        .filter(|c| c.implements.iter().any(|i| i == iface_name))
+        .map(|c| c.name.clone())
+        .collect();
+    for name in implementors {
+        let _ = super::synthesize(ctx, &name, span);
+    }
 }

@@ -97,6 +97,21 @@ fn pointer_wrapper_compatible(
     class_base: &dyn Fn(TypeId, TypeId) -> bool,
 ) -> Option<bool> {
     match (from, to) {
+        // `HeapOwned<Cls>` / `HeapShared<Cls>` flowing into a **bare**
+        // class- or interface-typed slot `User(_)`: defer to the
+        // hierarchy walker on the inner class ids, so a class pointer
+        // flows into a base- or interface-typed slot (`Mem*` → `Reader`,
+        // `Cat*` → `Animal`). The target is restricted to a bare `User`
+        // so a *wrapped* target (`Shared<Cell*>` = `HeapShared<Cell*>`)
+        // falls through to the same-wrapper arms below, which unwrap both
+        // sides — matching the inner whole wrapper here would wrongly
+        // reject `Shared<Cell> = new shared Cell()`.
+        (HirType::HeapOwned(a), to @ HirType::User(_))
+        | (HirType::HeapShared(a), to @ HirType::User(_))
+            if a.peel_class_id().is_some() =>
+        {
+            Some(is_assignable_dyn(a, to, ctx, class_base))
+        }
         (HirType::HeapOwned(a), b) if a.as_ref() == b => Some(true),
         (a, HirType::HeapOwned(b)) if a == b.as_ref() => Some(true),
         (HirType::HeapShared(a), b) if a.as_ref() == b => Some(true),

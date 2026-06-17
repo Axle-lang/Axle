@@ -150,6 +150,10 @@ fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
                 .find(|f| f.name == qualified)
                 .map(|f| f.id)
         }
+        // An interface call resolves to a class body only at the
+        // RTTI dispatch site; there is no single static signature to
+        // read ownership annotations from here.
+        HirCallTarget::InterfaceMethod { .. } => None,
         HirCallTarget::Builtin(_)
         | HirCallTarget::VectorBuiltin { .. }
         | HirCallTarget::Lambda(_)

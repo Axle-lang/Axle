@@ -3,15 +3,18 @@
 //! Both lower to `HirExprKind::Call` with a `HirCallTarget` tag.
 //!
 //! Split into per-concern submodules:
-//! * [`free_function`] — `function_call` + scoped-path flattening
-//! * [`method`]        — `method_call`, `static_method_call`,
-//!                       method-resolution + overload-pick helpers
-//! * [`signature`]     — arity / arg-type checks + implicit widening
-//! * [`return_ty`]     — `resolve_return_type` / `fn_return_type`
+//! * [`free_function`]      — `function_call` + scoped-path flattening
+//! * [`method`]             — `method_call`, `static_method_call`,
+//!                            method-resolution + overload-pick helpers
+//! * [`interface_dispatch`] — interface-typed receiver method calls
+//! * [`signature`]          — arity / arg-type checks + implicit widening
+//! * [`return_ty`]          — `resolve_return_type` / `fn_return_type`
 
 mod free_function;
+mod interface_dispatch;
 mod method;
 mod primitives;
+mod resolution;
 mod return_ty;
 mod shared_call;
 mod signature;

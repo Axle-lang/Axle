@@ -14,7 +14,7 @@ use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::types;
 use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
-use axle_hir::{naming, FunctionId, TypeId};
+use axle_hir::{naming, FunctionId, HirTypeDef, TypeId};
 
 /// Bumps `next_type` / `next_fn` as it walks the AST and pushes a
 /// placeholder `HirFunction` for every reserved fn slot. Has to
@@ -32,8 +32,20 @@ impl RegisterVisitor {
         Self { next_type, next_fn }
     }
 
-    fn take_type(&mut self) -> TypeId {
-        let id = TypeId::new(self.next_type);
+    /// Reserve a `TypeId` by pushing a placeholder `HirTypeDef`, like
+    /// `take_fn`. A real slot up-front (not a bare counter bump) stops a
+    /// type synthesised lazily mid-lowering from `push_type`-ing onto this
+    /// not-yet-committed id. `LowerDeclarationsVisitor` overwrites it via
+    /// `set_type`.
+    fn take_type(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> TypeId {
+        let placeholder = HirTypeDef::Struct {
+            name: name.to_string(),
+            fields: Vec::new(),
+            implements: Vec::new(),
+            span,
+        };
+        let id = ctx.program.push_type(placeholder);
+        debug_assert_eq!(id.0, self.next_type, "type placeholder drift");
         self.next_type += 1;
         id
     }
@@ -97,7 +109,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         s: &axle_ast::declaration::StructDecl,
         span: Span,
     ) {
-        let id = self.take_type();
+        let id = self.take_type(ctx, &s.name, span);
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,
@@ -114,7 +126,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
     ) {
-        let id = self.take_type();
+        let id = self.take_type(ctx, &c.name, span);
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,
@@ -165,7 +177,18 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         i: &axle_ast::declaration::InterfaceDecl,
         span: Span,
     ) {
-        let id = self.take_type();
+        // A stdlib interface may be synthesised from metadata before this
+        // pass runs: `synthesize_user_class_bases` pulls in a class that
+        // `implements` it, which calls `synthesize_interface` and registers
+        // the name at the synthesised TypeId. Pushing another placeholder
+        // and re-registering would hit E0003. Skip both; the existing TypeId
+        // is reused — `lower_declarations::on_interface` looks it up via
+        // `lookup_type` and overwrites the synthesised skeleton with the
+        // source-declared definition.
+        if ctx.is_stdlib_module && ctx.naming.ids.lookup_type(&i.name).is_some() {
+            return;
+        }
+        let id = self.take_type(ctx, &i.name, span);
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,
@@ -182,7 +205,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         e: &axle_ast::declaration::EnumDecl,
         span: Span,
     ) {
-        let id = self.take_type();
+        let id = self.take_type(ctx, &e.name, span);
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,
@@ -199,7 +222,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         a: &axle_ast::declaration::TypeAliasDecl,
         span: Span,
     ) {
-        let id = self.take_type();
+        let id = self.take_type(ctx, &a.name, span);
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,

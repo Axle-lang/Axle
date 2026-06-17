@@ -56,6 +56,20 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             let (fn_val, fid) = cg.resolve_method_with_id(*class, *method)?;
             lower_llvm_call(cg, fn_val, args, result_ty, Some(fid), effect, expr_id)
         }
+        // RTTI-backed interface dispatch: sema typed the receiver as an
+        // interface and resolved the contract slot. Select the concrete
+        // body at runtime by the receiver's `__type_id`.
+        HirCallTarget::InterfaceMethod {
+            interface,
+            method_index,
+        } => super::interface_dispatch::lower(
+            cg,
+            *interface,
+            *method_index,
+            args,
+            result_ty,
+            expr_id,
+        ),
         HirCallTarget::Constructor(ty) => {
             // `Foo(args)` as a call expression — treat as
             // `new Foo(args)`: allocate, then let

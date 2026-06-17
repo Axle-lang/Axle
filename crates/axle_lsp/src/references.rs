@@ -97,6 +97,7 @@ impl HirVisit for CursorClassifier {
                 HirExprKind::Call(call) => match call.target {
                     HirCallTarget::Function(fid) => Some(RefTarget::Function(fid)),
                     HirCallTarget::Method { .. }
+                    | HirCallTarget::InterfaceMethod { .. }
                     | HirCallTarget::Builtin(_)
                     | HirCallTarget::VectorBuiltin { .. }
                     | HirCallTarget::Constructor(_)

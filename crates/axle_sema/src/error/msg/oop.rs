@@ -1,10 +1,12 @@
 //! Object-orientation diagnostics — the `abstract` contract family
-//! (`E0022`..`E0025`). Abstract classes and methods are a
-//! compile-time obligation: Axle resolves method calls statically, so
-//! an abstract base method can never be selected at runtime. These
-//! factories turn each way of breaking that contract into a span'd,
-//! hinted diagnostic routed through the standard `SemanticError::*`
-//! surface (CONV-008).
+//! (`E0022`..`E0025`) and the interface-conformance family
+//! (`E0026`, `E0029`, `E0030`). Abstract classes, abstract methods,
+//! and interface contracts are compile-time obligations: Axle
+//! resolves method calls statically, so an abstract base method can
+//! never be selected at runtime and an interface receiver may only
+//! call methods the contract declares. These factories turn each way
+//! of breaking those contracts into a span'd, hinted diagnostic
+//! routed through the standard `SemanticError::*` surface (CONV-008).
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
@@ -38,5 +40,29 @@ impl SemanticError {
          selected through the abstract base type",
         hint = "Call `{method}` on a value of the concrete subclass type (e.g. a \
                 concrete-typed field), not through the abstract base type."
+    );
+
+    def_error!(
+        class_missing_interface_method(class: &str, interface: &str, method: &str) = E0026,
+        "class `{class}` declares `implements {interface}` but does not provide \
+         the method `{method}` that the interface requires",
+        hint = "Add a concrete `fn {method}(...)` to `{class}` matching the \
+                signature declared in interface `{interface}`."
+    );
+
+    def_error!(
+        interface_method_signature_mismatch(class: &str, interface: &str, method: &str) = E0029,
+        "method `{method}` on class `{class}` does not match the signature \
+         declared by interface `{interface}`",
+        hint = "Make the parameter types and return type of `{method}` on \
+                `{class}` match the contract in interface `{interface}`."
+    );
+
+    def_error!(
+        method_not_in_interface_contract(interface: &str, method: &str) = E0030,
+        "interface `{interface}` declares no method `{method}` — a value typed \
+         as `{interface}` can only call methods in the interface contract",
+        hint = "Add `{method}` to interface `{interface}`, or call it on a \
+                value of the concrete class type instead."
     );
 }

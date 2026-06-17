@@ -130,6 +130,10 @@ impl HirProgram {
         assert!(r.load_abi_attrs, "analysis::load_abi_attrs did not run");
         assert!(r.inline_decision, "analysis::inline_decision did not run");
         assert!(r.subclass_closure, "analysis::subclass_closure did not run");
+        assert!(
+            r.interface_vtables,
+            "analysis::interface_vtables did not run"
+        );
     }
 
     /// Verify that every `FunctionId` referenced inside type definitions

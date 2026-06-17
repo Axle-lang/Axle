@@ -247,11 +247,10 @@ fn invoke_ctor<'ctx, 'hir>(
     Ok(())
 }
 
-/// Stamp the most-derived `TypeId.0` at the trailing `__type_id`
-/// slot appended by `decl_types::declare_all`. The slot is always
-/// at field index `fields.len()` (i.e. one past the last user
-/// field). Called AFTER [`invoke_ctor`] so the derived class's tag
-/// overwrites whatever a `super(...)` chain stamped at the same
+/// Stamp the most-derived `TypeId.0` at the leading `__type_id`
+/// header slot prepended by `decl_types::declare_all` (index 0, owned
+/// by `rtti_tag`). Called AFTER [`invoke_ctor`] so the derived class's
+/// tag overwrites whatever a `super(...)` chain stamped at the same
 /// slot during base-class construction.
 fn stamp_type_id<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -262,11 +261,10 @@ fn stamp_type_id<'ctx, 'hir>(
     // Only a class carries the RTTI slot; `lower_alloc`'s `is_class`
     // guard already gates this call, so a non-class miss is a
     // defensive silent skip.
-    let field_count = match cg.type_def(ty) {
-        Some(HirTypeDef::Class { fields, .. }) => fields.len(),
-        _ => return Ok(()),
-    };
-    cg.stamp_tag(st, ptr, field_count, ty)
+    if !is_class(cg, ty) {
+        return Ok(());
+    }
+    cg.stamp_tag(st, ptr, ty)
 }
 
 // ─────────────────────────────────────────────────────────────────

@@ -8,8 +8,9 @@ fn producer(ch: UnboundedChannel) : void ! InterruptedException {
     ch.send(123);
 }
 
-fn main() : i32 ! InterruptedException {
+fn main() : i32 ! InterruptedException, IOException {
     let ch : UnboundedChannel = new UnboundedChannel();
+    defer ch.close()
     let p : Task<void> = spawn producer(ch);
     p.join();
     return ch.tryReceive();

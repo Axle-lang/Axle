@@ -26,6 +26,7 @@ pub mod closeable_check;
 pub mod double_await;
 pub mod exception_check;
 pub mod flow;
+pub mod interface_conformance;
 pub mod main_present;
 pub mod ownership;
 pub mod range_check;

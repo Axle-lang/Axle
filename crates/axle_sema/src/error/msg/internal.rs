@@ -102,4 +102,13 @@ pub mod pre_pass_label {
     pub fn impl_method(key: &str) -> String {
         format!("impl-block method `{}`", key)
     }
+    pub fn interface(name: &str) -> String {
+        format!("interface `{}`", name)
+    }
+    pub fn enum_decl(name: &str) -> String {
+        format!("enum `{}`", name)
+    }
+    pub fn type_alias(name: &str) -> String {
+        format!("type alias `{}`", name)
+    }
 }

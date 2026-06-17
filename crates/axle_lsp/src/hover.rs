@@ -322,6 +322,10 @@ fn describe_call_target(target: &axle_hir::HirCallTarget, hir: &axle_hir::HirPro
             "call — method on {}",
             crate::render::render_type_id(hir, *class)
         ),
+        InterfaceMethod { interface, .. } => format!(
+            "call — interface method on {}",
+            crate::render::render_type_id(hir, *interface)
+        ),
         Builtin(_) => "call — builtin".into(),
         Constructor(id) => format!(
             "call — constructor {}",

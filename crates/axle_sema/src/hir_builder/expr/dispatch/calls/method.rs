@@ -6,10 +6,9 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId,
-};
+use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
 
+use super::resolution::{resolve_method, resolve_overload};
 use super::return_ty::fn_return_type;
 use super::signature::{check_call_signature, check_call_signature_subst};
 use super::{primitives, shared_call, task_methods, vector_builtins, weak_call};
@@ -123,6 +122,32 @@ pub(crate) fn method_call(
         ctx.err(SemanticError::method_not_found(&recv_ty_str, method, span));
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
+    }
+    // Interface-typed receiver: `r.read()` where `r : Reader`. The
+    // method is resolved against the interface contract (not a class
+    // method table), and the call lowers to a RTTI-backed
+    // `HirCallTarget::InterfaceMethod`. Sits before the class path
+    // because the interface id peels through `peel_class_id` too, but
+    // its `method_overloads` table is empty — falling through would
+    // mis-diagnose a contract method as `method_not_found`.
+    if let Some(iface_id) = receiver.ty.peel_class_id() {
+        // Bounds-safe lookup: `peel_class_id` can yield an id not in the
+        // table for a malformed / minimal program (a direct `type_def`
+        // would panic).
+        if matches!(
+            ctx.program.types.get(iface_id.0 as usize).map(|(_, d)| d),
+            Some(axle_hir::HirTypeDef::Interface { .. })
+        ) {
+            return super::interface_dispatch::interface_method_call(
+                ctx,
+                receiver,
+                iface_id,
+                method,
+                method_span,
+                args,
+                span,
+            );
+        }
     }
     // Peel the receiver type to a concrete `User(TypeId)` so we can
     // look up the method table for that class. Anything else — a
@@ -271,111 +296,4 @@ fn static_method_call(
             effect: Default::default(),
         }),
     )
-}
-
-/// Look up a method on `class`, falling through to its base
-/// classes if not declared locally. Returns the `(defining_class,
-/// MethodId, FunctionId)` triple the codegen expects. Walking the
-/// chain here (rather than copying base methods into derived
-/// tables at registration time) keeps class_def order-independent:
-/// a derived class can be declared before its base and still
-/// resolve its inherited methods.
-fn resolve_method(
-    ctx: &LowerCtx,
-    class: TypeId,
-    method: &str,
-) -> Option<(TypeId, MethodId, FunctionId)> {
-    // First overload wins when the caller doesn't disambiguate by
-    // arg types (constructor lookup, super-call resolution).
-    // `resolve_overload` is the type-aware variant for call sites.
-    // `base_chain` walks the inheritance chain most-derived-first,
-    // already bounded against a cyclic `base` link.
-    ctx.program.base_chain(class).find_map(|c| {
-        let entry = ctx.naming.sigs.method_overloads(c, method)?.first()?;
-        Some((c, entry.method, entry.function))
-    })
-}
-
-/// Resolve a method on `class` by name AND user-arg types. Walks
-/// the inheritance chain. Returns the unique overload whose
-/// user-visible parameter types match the supplied `user_args`
-/// (the args excluding the implicit receiver — uniform for both
-/// static and instance methods). When multiple overloads match
-/// we pick the first (no ambiguity detection yet) ; when none
-/// match the caller falls back to `resolve_method` for a generic
-/// "method not found" diagnostic.
-///
-/// `receiver_class` is the user-typed class identifier from the
-/// call site (`ClassName.method(...)`); it is the slack-match
-/// fallback for non-static methods whose declared `self`
-/// parameter type may not be `User(class)` exactly after generic
-/// instantiation.
-fn resolve_overload(
-    ctx: &LowerCtx,
-    class: TypeId,
-    method: &str,
-    receiver_class: TypeId,
-    user_args: &[HirExpr],
-) -> Option<(TypeId, MethodId, FunctionId)> {
-    // `base_chain` is bounded against a cyclic `base` link.
-    ctx.program.base_chain(class).find_map(|c| {
-        let entry = ctx
-            .naming
-            .sigs
-            .method_overloads(c, method)?
-            .iter()
-            .find(|e| method_matches_args(ctx, e.function, receiver_class, user_args))?;
-        Some((c, entry.method, entry.function))
-    })
-}
-
-/// Compare the user-visible parameter types of `fn_id` against
-/// `user_args` (the call-site args, excluding any implicit
-/// receiver). For instance methods, `func.params[0]` is the
-/// `self` receiver — checked separately against `receiver_class`
-/// — and the user-visible params start at index 1. For static
-/// methods, every entry in `func.params` is a user param, so the
-/// receiver-skip is unnecessary. Compatibility is "exact match"
-/// today — a future pass adds widening (i32 → i64, implicit
-/// string coercion) here.
-fn method_matches_args(
-    ctx: &LowerCtx,
-    fn_id: FunctionId,
-    _receiver_class: TypeId,
-    user_args: &[HirExpr],
-) -> bool {
-    let Some(func) = ctx.program.functions.get(fn_id.0 as usize) else {
-        return false;
-    };
-    // Instance methods carry `self` as `func.params[0]`; static
-    // methods (or `Free`) don't. The receiver itself is implicit
-    // at the call site for both shapes (the call-site dispatch
-    // synthesises one when needed), so we only compare the user-
-    // visible params against the user-visible args here. The
-    // owning class has already filtered the candidate set through
-    // the `method_tables` lookup keyed by `class`, so we don't
-    // need to re-validate the receiver type here.
-    let skip = if func.kind.is_static_method() { 0 } else { 1 };
-    let user_params: Vec<&HirType> = func.params.iter().skip(skip).map(|p| &p.ty).collect();
-    if user_params.len() != user_args.len() {
-        return false;
-    }
-    for (param_ty, arg) in user_params.iter().zip(user_args.iter()) {
-        if !types_compatible(ctx, param_ty, &arg.ty) {
-            return false;
-        }
-    }
-    true
-}
-
-/// Is `arg` acceptable where the overload's parameter declares
-/// `param`? Exact match plus subclass widening (a `Derived` arg
-/// satisfies a `Base` param). Two *unrelated* classes never match —
-/// that would pick the wrong overload and miscompile the call.
-fn types_compatible(ctx: &LowerCtx, param: &HirType, arg: &HirType) -> bool {
-    match (param.peel_class_id(), arg.peel_class_id()) {
-        (Some(param_cls), Some(arg_cls)) => ctx.is_subclass_or_same(arg_cls, param_cls),
-        // Non-class shapes (primitives, arrays, …) match on identity.
-        _ => param == arg,
-    }
 }

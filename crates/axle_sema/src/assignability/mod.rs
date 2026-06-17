@@ -27,10 +27,12 @@ use axle_hir::{HirType, HirTypeDef, TypeId};
 /// resolve. New code should reach for the canonical home.
 pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
-/// Is `sub` the same type as `sup`, or a (transitive) subclass of
-/// it? Walks the `base` chain on `types[sub]`. Non-class user types
-/// (struct / interface / enum / alias) accept only the identity
-/// case. Bails after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
+/// Is `sub` the same type as `sup`, a (transitive) subclass of it, or
+/// — when `sup` names an interface — a class that implements it? Walks
+/// the `base` chain on `types[sub]`; on a `sup` interface it also
+/// consults the implements/extends graph via [`class_implements`].
+/// Non-class user types accept only the identity case otherwise. Bails
+/// after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
 ///
 /// Free-function form so both
 /// [`LowerCtx::is_subclass_or_same`](crate::hir_builder::ctx::LowerCtx::is_subclass_or_same)
@@ -39,6 +41,16 @@ pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) -> bool {
     if sub == sup {
         return true;
+    }
+    // Interface target: a class flows into an interface-typed slot when
+    // it (or a base) implements that interface. The receiver stays a
+    // plain object pointer — interface assignability is RTTI-backed, no
+    // ABI change (see `HirCallTarget::InterfaceMethod`).
+    if matches!(
+        types.get(sup.0 as usize).map(|(_, d)| d),
+        Some(HirTypeDef::Interface { .. })
+    ) {
+        return class_implements(types, sub, sup);
     }
     let mut cur = sub;
     for _ in 0..MAX_INHERITANCE_DEPTH {
@@ -58,6 +70,57 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
                 cur = *base;
             }
             _ => return false,
+        }
+    }
+    false
+}
+
+/// `true` iff `class_id` (or any of its base classes) implements the
+/// interface `iface`, walking transitively through `interface … extends
+/// …` chains. Mirrors [`axle_hir::HirProgram::class_implements`] but
+/// over the bare `&[(TypeId, HirTypeDef)]` table the late checkers hold.
+/// A non-class `class_id` or a non-interface `iface` yields `false`.
+pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface: TypeId) -> bool {
+    let def = |id: TypeId| types.get(id.0 as usize).map(|(_, d)| d);
+    // Walk the class base chain; at each class, check its `interfaces`
+    // list against `iface` through the interface `extends` graph.
+    let mut cur = Some(class_id);
+    for _ in 0..MAX_INHERITANCE_DEPTH {
+        let Some(class) = cur else { return false };
+        let Some(HirTypeDef::Class {
+            interfaces, base, ..
+        }) = def(class)
+        else {
+            return false;
+        };
+        if interfaces
+            .iter()
+            .any(|&i| interface_chain_reaches(types, i, iface))
+        {
+            return true;
+        }
+        cur = *base;
+    }
+    false
+}
+
+/// `true` iff walking `extends` from interface `start` reaches
+/// `target` (reflexive). Depth-capped against a malformed cyclic
+/// interface graph.
+fn interface_chain_reaches(types: &[(TypeId, HirTypeDef)], start: TypeId, target: TypeId) -> bool {
+    let mut stack = vec![start];
+    let mut depth = 0;
+    while let Some(i) = stack.pop() {
+        if i == target {
+            return true;
+        }
+        if depth > MAX_INHERITANCE_DEPTH {
+            return false;
+        }
+        depth += 1;
+        if let Some(HirTypeDef::Interface { extends, .. }) = types.get(i.0 as usize).map(|(_, d)| d)
+        {
+            stack.extend_from_slice(extends);
         }
     }
     false

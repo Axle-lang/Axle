@@ -24,8 +24,8 @@ pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
         .trim_start_matches("runtime/")
         .replace('/', "_")
         .to_ascii_lowercase();
-    let method_flat = method.replace('.', "_");
-    format!("{}{}_{}_{}", PREFIX, module_flat, class, method_flat)
+    let suffix = super::symbol_dispatch::method_symbol_suffix(class, method);
+    format!("{}{}{}", PREFIX, module_flat, suffix)
 }
 
 #[cfg(test)]

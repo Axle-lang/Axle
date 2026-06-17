@@ -81,6 +81,24 @@ pub(in crate::hir_builder) fn synthesize(
         span,
     );
 
+    // Re-link the interfaces the metadata records this class as
+    // implementing, resolving each name to its `TypeId` (synthesising
+    // the interface first if a user reference hasn't already). Without
+    // this the synthesised class would carry an empty `interfaces`
+    // list, so assignability (`class_implements`) and the
+    // interface-vtable pass would deny that e.g. a `FileInputStream` is
+    // an `InputStream` — the subtype relation the source declares.
+    let interfaces: Vec<TypeId> = class_export
+        .implements
+        .iter()
+        .filter_map(|iface_name| {
+            ctx.naming
+                .ids
+                .lookup_type(iface_name)
+                .or_else(|| super::synthesize_interface(ctx, iface_name, span))
+        })
+        .collect();
+
     let type_id = ctx.program.push_type(HirTypeDef::Class {
         name: class_name.to_string(),
         is_abstract: false,
@@ -92,7 +110,7 @@ pub(in crate::hir_builder) fn synthesize(
         // immediate type. The flattened `fields` below already hold every
         // inherited field, so `base` drives RTTI / dispatch only, never layout.
         base: parent_id,
-        interfaces: Vec::new(),
+        interfaces,
         fields: fields.clone(),
         methods: Vec::new(),
         type_params: class_export.generic_params.clone(),

@@ -28,6 +28,7 @@ pub mod ctor_init;
 pub mod ffi_string_ownership;
 pub mod index_signedness;
 pub mod inline_decision;
+pub mod interface_vtables;
 pub mod load_abi_attrs;
 pub mod loop_arena_scope;
 pub mod loop_shape;
@@ -149,4 +150,10 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // the transitive `extends` closure per catch arm.
     analysis!("subclass_closure", subclass_closure::run(program));
     program.analyses_run.subclass_closure = true;
+    // Per-`(interface, class)` dispatch row — codegen's interface
+    // dispatch reads `interface_vtables[(iface, recv_class)]` instead of
+    // re-walking method tables per call site. Depends only on the type
+    // table being finalised; conformance has already been checked.
+    analysis!("interface_vtables", interface_vtables::run(program));
+    program.analyses_run.interface_vtables = true;
 }

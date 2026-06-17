@@ -37,7 +37,7 @@ use crate::error::SemanticError;
 use axle_ast::Program;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{FunctionId, TypeId};
 
 // ── Pass entry points (pub(super) — called from `build_with_ctx`) ─────────
 
@@ -106,16 +106,6 @@ pub(super) fn reg_type(
     }
 }
 
-/// Push a `HirTypeDef` to `program.types`, allocating its `TypeId`
-/// from the current vector length. Lower-pass uses this to commit
-/// the resolved type definition once a struct / class / interface /
-/// enum / alias has been walked.
-pub(super) fn push_type(program: &mut HirProgram, def: HirTypeDef) {
-    // Route through `add_type` so the `id == index` invariant
-    // is enforced at the public API boundary.
-    let _id = program.add_type(def);
-}
-
 /// Register an `(alias_in_scope, original_name)` pair produced by
 /// either an `import` or a `use` directive. Shared alias-collision /
 /// dedup logic so the two front-ends stay in lockstep: stdlib-
@@ -132,6 +122,7 @@ pub(super) fn register_import_binding(
     span: Span,
 ) {
     let is_stdlib_synth = stdlib.find_class_any_module(orig).is_some()
+        || stdlib.find_interface_any_module(orig).is_some()
         || stdlib
             .modules
             .iter()
@@ -196,7 +187,7 @@ pub(super) fn classify_use_bindings(
 fn walk_use_classify(
     prefix: &[String],
     tree: &axle_ast::declaration::UseTree,
-    stdlib: &axle_hir::stdlib_metadata::StdlibMetadata,
+    stdlib: &StdlibMetadata,
     symbols: &mut Vec<(String, String)>,
     modules: &mut Vec<(String, String)>,
 ) {
@@ -226,7 +217,7 @@ fn classify_leaf(
     prefix: &[String],
     name: &str,
     alias: &Option<String>,
-    stdlib: &axle_hir::stdlib_metadata::StdlibMetadata,
+    stdlib: &StdlibMetadata,
     symbols: &mut Vec<(String, String)>,
     modules: &mut Vec<(String, String)>,
 ) {

@@ -78,6 +78,23 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
                 ));
             }
             let _ = stdlib_class::synthesize(ctx, &name, span);
+        } else if let Some((module_path, _)) = ctx.stdlib_meta.find_interface_any_module(&name) {
+            // Lazy synthesis for an interface-typed annotation
+            // (`fn drain(s : InputStream)`), inside the stdlib too so a
+            // module can name a sibling module's interface as a field /
+            // param type. A locally-declared interface is already
+            // registered by `preregister_ids`, so the `lookup_type` guard
+            // above short-circuits it here — no second copy shadows it.
+            if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.is_stdlib_module {
+                // Non-prelude library type — require explicit `use`.
+                let module_path = module_path.to_owned();
+                ctx.err(SemanticError::stdlib_type_needs_use(
+                    &name,
+                    &module_path,
+                    span,
+                ));
+            }
+            let _ = stdlib_class::synthesize_interface(ctx, &name, span);
         }
     }
     // Type-param scope intercept: walk the AST tree and rewrite

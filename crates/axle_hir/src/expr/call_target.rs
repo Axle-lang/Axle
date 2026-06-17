@@ -27,6 +27,18 @@ pub enum HirCallTarget {
     Function(FunctionId),
     /// Method on a class/interface.
     Method { class: TypeId, method: MethodId },
+    /// Method invoked through an interface-typed receiver. Sema typed
+    /// the receiver as `User(interface)` and resolved the call to the
+    /// `method_index`-th entry of that interface's `methods` contract.
+    /// The concrete body to run is selected at codegen via the
+    /// receiver's runtime `__type_id` against `interface_vtables` —
+    /// the receiver stays a plain object pointer (no fat pointer, zero
+    /// ABI change). `interface` indexes `HirProgram::types`;
+    /// `method_index` indexes `HirTypeDef::Interface.methods`.
+    InterfaceMethod {
+        interface: TypeId,
+        method_index: u32,
+    },
     /// Built-in function (`print`, `println`, …).
     Builtin(BuiltinId),
     /// Constructor for a class.
@@ -54,6 +66,7 @@ impl HirCallTarget {
         match self {
             HirCallTarget::Function(id) => Some(*id),
             HirCallTarget::Method { .. }
+            | HirCallTarget::InterfaceMethod { .. }
             | HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }

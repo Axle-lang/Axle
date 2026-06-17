@@ -137,6 +137,17 @@ pub const LL_MATCH_VAL: &str = "match.val";
 pub const LL_MATCH_BIND: &str = "match.bind";
 pub const LL_MATCH_NONEXHAUSTIVE_ABORT: &str = "match.nonexhaustive.abort";
 
+// ── Interface dispatch (RTTI switch on the receiver's `__type_id`) ───────────
+pub const LL_IFACE_TAG_LOAD: &str = "iface.tag";
+pub const LL_IFACE_DISPATCH_SLOT: &str = "iface.slot";
+pub const LL_IFACE_DISPATCH_MERGE: &str = "iface.merge";
+pub const LL_IFACE_DISPATCH_DEFAULT: &str = "iface.default";
+pub const LL_IFACE_DISPATCH_VAL: &str = "iface.val";
+
+pub fn ll_iface_case(i: usize) -> String {
+    format!("iface.case{}", i)
+}
+
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────
 pub const LL_SAFE_SLOT: &str = "safe.slot";
 pub const LL_SAFE_NULL: &str = "safe.null";

@@ -171,17 +171,16 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
-    // Look up the user-field count, then stamp the most-derived id into
-    // the RTTI slot via `cg.stamp_tag`. Unlike the guarded `new`
-    // path (which silently skips a non-class), `class_id` here is always
-    // a `SpawnKind::Constructor` class, so a miss means sema and codegen
-    // drifted — surface it as `internal_err` so CI sees a diagnostic
-    // instead of an unstamped tag (later wrong-class RTTI dispatch / UB).
-    let field_count = match cg.class_def(class_id) {
-        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields.len(),
-        _ => return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS)),
-    };
-    cg.stamp_tag(struct_ty, self_ptr, field_count, class_id)?;
+    // Stamp the most-derived id into the leading RTTI slot via
+    // `cg.stamp_tag`. Unlike the guarded `new` path (which silently skips
+    // a non-class), `class_id` here is always a `SpawnKind::Constructor`
+    // class, so a miss means sema and codegen drifted — surface it as
+    // `internal_err` so CI sees a diagnostic instead of an unstamped tag
+    // (later wrong-class RTTI dispatch / UB).
+    if cg.class_def(class_id).is_none() {
+        return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS));
+    }
+    cg.stamp_tag(struct_ty, self_ptr, class_id)?;
     Ok(self_ptr)
 }
 

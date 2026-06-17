@@ -131,12 +131,12 @@ pub const TRY_RESOURCES_LEAKED_PAST_SEMA: &str =
 pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::NestedItem(Type) reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0705";
-
-// ── Legacy aliases — kept for compatibility with codegen sites that
-//    haven't been migrated yet (no-op if the sema check ran).
-
-pub const UNSUPPORTED_TRY_RESOURCES: &str = TRY_RESOURCES_LEAKED_PAST_SEMA;
-pub const UNSUPPORTED_NESTED_TYPE: &str = NESTED_TYPE_LEAKED_PAST_SEMA;
+pub const INTERFACE_DISPATCH_NO_IMPLEMENTORS: &str =
+    "HirCallTarget::InterfaceMethod reached codegen with an empty dispatch table — \
+     sema's `interface_vtables` analysis and the type checker drifted";
+pub const INTERFACE_DISPATCH_NO_RECEIVER: &str =
+    "interface dispatch call has no receiver argument — sema must prepend the \
+     interface-typed receiver as the first HIR argument";
 
 // ── `super(...)` lowering — see `hir_codegen::super_call`.
 

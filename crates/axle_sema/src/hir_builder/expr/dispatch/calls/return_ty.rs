@@ -30,6 +30,19 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
                 .unwrap_or(HirType::Unit),
             _ => HirType::Unit,
         },
+        // The interface contract's `methods[method_index]` carries the
+        // declared return type — the call types by the contract, not by
+        // any one implementing class body.
+        HirCallTarget::InterfaceMethod {
+            interface,
+            method_index,
+        } => match ctx.program.type_def(*interface) {
+            axle_hir::HirTypeDef::Interface { methods, .. } => methods
+                .get(*method_index as usize)
+                .map(|m| m.return_type.clone())
+                .unwrap_or(HirType::Unit),
+            _ => HirType::Unit,
+        },
         HirCallTarget::Builtin(id) => {
             axle_hir::builtins::return_type_for(*id).unwrap_or(HirType::Unit)
         }

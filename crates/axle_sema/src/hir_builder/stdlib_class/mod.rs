@@ -48,7 +48,9 @@ mod type_ref;
 pub(in crate::hir_builder) use instantiate::try_instantiate;
 pub(super) use instantiate::{method_substitution, substitute};
 pub(in crate::hir_builder) use synthesize::synthesize;
-pub(in crate::hir_builder) use synthesize_interface::synthesize_interface;
+pub(in crate::hir_builder) use synthesize_interface::{
+    synthesize_implementors, synthesize_interface,
+};
 
 use super::ctx::LowerCtx;
 use axle_diagnostics::Span;

@@ -1,4 +1,4 @@
-//! Coroutine frame synthesis — one `HirTypeDef::Class` per async fn.
+//! Coroutine frame synthesis — one `HirTypeDef::Struct` per async fn.
 //!
 //! Layout contract (word 0 is load-bearing — the runtime pump reads
 //! it without knowing the rest):
@@ -32,7 +32,7 @@ pub(super) struct FrameLayout {
 
 impl FrameLayout {
     /// Append a `__pend_k` slot of `handle_ty` (the awaited
-    /// `Task<T>` / `Future<T>`) to the frame class and return its
+    /// `Task<T>` / `Future<T>`) to the frame struct and return its
     /// field index.
     pub(super) fn add_pend_slot(
         &mut self,
@@ -42,7 +42,7 @@ impl FrameLayout {
     ) -> u32 {
         let idx = self.next_index;
         self.next_index += 1;
-        if let Some((_, HirTypeDef::Class { fields, .. })) =
+        if let Some((_, HirTypeDef::Struct { fields, .. })) =
             program.types.get_mut(self.type_id.0 as usize)
         {
             fields.push(HirField {
@@ -90,16 +90,17 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
     }
     let next_index = fields.len() as u32;
     let name = async_frame_name(&f.name);
-    let type_id = program.push_type(HirTypeDef::Class {
+    // The coroutine frame is a pure data layout — state word, moved-in
+    // params, frame-resident locals, pending-handle slots — accessed only
+    // through the frame pointer by the resume machine. It is never `new`'d,
+    // `is`-checked, or interface-dispatched, so it is a `Struct`, not a
+    // `Class`: it carries no `__type_id` RTTI header, keeping its field
+    // indices 0-based exactly as the coro lowering (`coro_create`, the
+    // resume state machine) addresses them.
+    let type_id = program.push_type(HirTypeDef::Struct {
         name,
-        is_abstract: false,
-        base: None,
-        interfaces: Vec::new(),
         fields,
-        methods: Vec::new(),
-        type_params: Vec::new(),
-        type_args: Vec::new(),
-        template_id: None,
+        implements: Vec::new(),
         span,
     });
     FrameLayout {

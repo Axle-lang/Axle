@@ -29,6 +29,13 @@ pub(crate) struct HirTypeMapper<'ctx> {
     /// by value. Records (`HirTypeDef::Struct`) are absent from this
     /// set and keep their by-value ABI.
     class_value_type_ids: HashSet<u32>,
+    /// TypeIds whose `HirTypeDef` is an `Interface`. An interface is a
+    /// reference type with no layout of its own: a value typed as the
+    /// interface is a plain pointer to the concrete object (RTTI-backed
+    /// dispatch, no fat pointer). Its LLVM struct stays opaque, so a
+    /// bare `User(interface)` lowers to an opaque pointer everywhere —
+    /// never the bodyless struct by value.
+    interface_type_ids: HashSet<u32>,
 }
 
 impl<'ctx> HirTypeMapper<'ctx> {
@@ -38,6 +45,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             user_types: HashMap::new(),
             stdlib_handle_classes: HashSet::new(),
             class_value_type_ids: HashSet::new(),
+            interface_type_ids: HashSet::new(),
         }
     }
 
@@ -57,6 +65,12 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 matches!(def, axle_hir::HirTypeDef::Class { .. }).then_some(id.0)
             })
             .collect();
+        self.interface_type_ids = types
+            .iter()
+            .filter_map(|(id, def)| {
+                matches!(def, axle_hir::HirTypeDef::Interface { .. }).then_some(id.0)
+            })
+            .collect();
     }
 
     /// `true` when `ty` is a bare `User(class)` whose ABI shape is a
@@ -67,7 +81,8 @@ impl<'ctx> HirTypeMapper<'ctx> {
         matches!(
             ty,
             HirType::User(id)
-                if self.class_value_type_ids.contains(&id.0)
+                if (self.class_value_type_ids.contains(&id.0)
+                    || self.interface_type_ids.contains(&id.0))
                     && !self.stdlib_handle_classes.contains(&id.0)
         )
     }
@@ -174,6 +189,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 // native FFI expects (`handles::register` → `i64`).
                 if self.stdlib_handle_classes.contains(&id.0) {
                     return Ok(self.context.i64_type().as_basic_type_enum());
+                }
+                // An interface has no layout of its own — a value typed
+                // as the interface is a pointer to the concrete object.
+                // Its named struct stays opaque, so map it straight to an
+                // opaque pointer rather than the bodyless struct.
+                if self.interface_type_ids.contains(&id.0) {
+                    return Ok(self.opaque_ptr_type().as_basic_type_enum());
                 }
                 match self.user_types.get(&id.0) {
                     Some(st) => st.as_basic_type_enum(),

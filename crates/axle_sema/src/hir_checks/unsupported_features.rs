@@ -133,6 +133,7 @@ impl<'a> UnsupportedCheck<'a> {
                     self.errors.push(SemanticError::spawn_builtin(span));
                 }
                 HirCallTarget::Constructor(_)
+                | HirCallTarget::InterfaceMethod { .. }
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
                     self.errors

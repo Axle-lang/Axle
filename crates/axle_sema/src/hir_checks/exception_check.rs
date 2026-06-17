@@ -227,6 +227,11 @@ impl<'a> ExceptionVisitor<'a> {
                 }
             }
             HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
+            // An interface call has no single static callee — its
+            // checked-throws clause is the union over implementors,
+            // resolved when the dispatch table lands. No static
+            // signature to inspect here.
+            HirCallTarget::InterfaceMethod { .. } => None,
             HirCallTarget::Builtin(_)
             | HirCallTarget::VectorBuiltin { .. }
             | HirCallTarget::Lambda(_)

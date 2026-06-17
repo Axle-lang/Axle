@@ -167,6 +167,16 @@ pub struct HirProgram {
     /// Sema's `analysis::subclass_closure::run` is the sole writer.
     pub subclass_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
 
+    /// Interface dispatch table, keyed by `(interface, class)`. For a
+    /// class that implements `interface`, the entry lists the concrete
+    /// `FunctionId` to run for each interface method, indexed in the
+    /// same order as `HirTypeDef::Interface.methods`. Codegen selects
+    /// the row by the receiver's runtime `__type_id` and indexes it by
+    /// the call's `method_index`. Empty until the interface-vtable
+    /// analysis fills it; the field exists ahead of that so call sites
+    /// don't churn. Sema's interface-vtable pass is the sole writer.
+    pub interface_vtables: std::collections::HashMap<(TypeId, TypeId), Vec<FunctionId>>,
+
     /// For each class `TypeId`, whether a fresh allocation of it needs
     /// a pre-ctor `memset(self, 0)`. `true` (the conservative value,
     /// also returned for any absent key) when the type has no
@@ -260,6 +270,7 @@ pub struct AnalysesRun {
     pub load_abi_attrs: bool,
     pub inline_decision: bool,
     pub subclass_closure: bool,
+    pub interface_vtables: bool,
 }
 
 impl HirProgram {
@@ -305,6 +316,14 @@ impl HirProgram {
         let id = TypeId::new(self.types.len() as u32);
         self.types.push((id, def));
         id
+    }
+
+    /// Overwrite the type definition at `id`, preserving the id — the
+    /// type counterpart of [`Self::set_function`]. Pairs with the
+    /// placeholder slot `RegisterVisitor` reserves so a type synthesised
+    /// mid-lowering can't take a not-yet-committed id. Panics out of range.
+    pub fn set_type(&mut self, id: TypeId, def: HirTypeDef) {
+        self.types[id.0 as usize] = (id, def);
     }
 
     /// Add a type definition and return its [`TypeId`]. Alias for
@@ -361,64 +380,6 @@ impl HirProgram {
             cur = self.class_base(next);
             Some(next)
         })
-    }
-
-    /// `true` iff `id` is a stdlib-synthesised throwable class or
-    /// transitively extends one. User-declared classes are
-    /// recognised iff their `extends` chain reaches a stdlib
-    /// throwable root — a bare `class Foo {}` returns `false` even
-    /// if its name shadows a stdlib exception.
-    pub fn class_is_throwable(&self, id: TypeId) -> bool {
-        self.base_chain(id)
-            .any(|c| self.stdlib_exception_classes.contains(&c))
-    }
-
-    /// `true` iff `id`'s `base` chain reaches `ancestor`. Strict —
-    /// `class_extends(id, id) == false`.
-    pub fn class_extends(&self, id: TypeId, ancestor: TypeId) -> bool {
-        self.base_chain(id).skip(1).any(|c| c == ancestor)
-    }
-
-    /// `true` iff `class_id` (or any of its base classes) implements
-    /// `iface`, walking transitively through `interface … extends …`
-    /// chains. A `class Pattern implements Closeable { … }` returns
-    /// `true` for `iface = Closeable`; a `class Foo extends Pattern`
-    /// also returns `true` (inherits the implementation).
-    pub fn class_implements(&self, class_id: TypeId, iface: TypeId) -> bool {
-        for cls in self.base_chain(class_id) {
-            let HirTypeDef::Class { interfaces, .. } = self.type_def(cls) else {
-                continue;
-            };
-            if interfaces
-                .iter()
-                .any(|&i| self.interface_chain_reaches(i, iface))
-            {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// `true` iff starting from interface `start` and walking
-    /// `extends` reaches `target`. Reflexive (`start == target` →
-    /// `true`). Depth-capped to keep a malformed cyclic interface
-    /// graph from spinning forever.
-    fn interface_chain_reaches(&self, start: TypeId, target: TypeId) -> bool {
-        let mut stack = vec![start];
-        let mut depth = 0;
-        while let Some(i) = stack.pop() {
-            if i == target {
-                return true;
-            }
-            if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
-                return false;
-            }
-            depth += 1;
-            if let HirTypeDef::Interface { extends, .. } = self.type_def(i) {
-                stack.extend_from_slice(extends);
-            }
-        }
-        false
     }
 
     /// Add a lambda body and return its [`LambdaId`].
