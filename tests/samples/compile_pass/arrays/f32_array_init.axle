@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A typed array constructor with a narrow element annotation. `f32[N]`
+// (zero-init) and `f32[N](fill)` must carry `f32` elements — the
+// synthesised `0.0` / fill value is re-typed to the declared element
+// width instead of defaulting to `f64` (which tripped a spurious
+// `f64* vs f32` E0001 at the declaration site). `i8` / `i16` exercise
+// the same path for narrow ints. The scalar `let half : f32 = 0.5`
+// declarations exercise the matching float-literal target propagation.
+fn main() : i32 {
+    let zero : f32 = 0.0;
+    let half : f32 = 0.5;
+
+    // Zero-init f32 array — previously rejected as `initializer is f64*`.
+    let a : f32[8] = f32[8];
+    let a0 : f32 = a[0];
+    if (a0 != zero) { return 1; }
+
+    // Explicit f32 fill — the fill value carries the f32 element type.
+    let b : f32[4] = f32[4](half);
+    let b3 : f32 = b[3];
+    if (b3 != half) { return 2; }
+
+    // Narrow int element zero-init.
+    let c : i8[8] = i8[8];
+    let n : i8 = c[0];
+    if (n != 0) { return 3; }
+
+    // Narrow int fill.
+    let d : i16[4] = i16[4](7);
+    let m : i16 = d[3];
+    if (m != 7) { return 4; }
+
+    return 0;
+}

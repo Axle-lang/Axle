@@ -41,12 +41,23 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     let declared_ty: Option<HirType> = declared.map(|t| resolve_type(ctx, t, span));
 
     let init = decl.initializer.as_ref().map(|e| {
-        // Only IntLiteral benefits from target-type propagation
-        // today; other expression kinds ignore it.
-        if let AstExprKind::IntLiteral(v) = &e.kind {
-            expr::literals::int_literal_with_target(ctx, *v, declared_ty.as_ref(), e.span)
-        } else {
-            expr::convert_expression(ctx, e)
+        // Propagate the declared type into the initializer as target
+        // context. An `IntLiteral` adopts the declared int width; an
+        // `ArrayRepeat` (`T[N]` / `T[N](v)`) re-types its fill literal
+        // to the declared element type so a narrow element annotation
+        // (`f32`, `i8`) isn't shadowed by the literal's wider default.
+        match &e.kind {
+            AstExprKind::IntLiteral(v) => {
+                expr::literals::int_literal_with_target(ctx, *v, declared_ty.as_ref(), e.span)
+            }
+            AstExprKind::FloatLiteral(v) => {
+                expr::literals::float_literal_with_target(ctx, *v, declared_ty.as_ref(), e.span)
+            }
+            AstExprKind::ArrayRepeat { value, count } => {
+                let target_elem = declared_ty.as_ref().and_then(declared_array_elem);
+                expr::collections::array_repeat_with_target(ctx, value, count, target_elem, e.span)
+            }
+            _ => expr::convert_expression(ctx, e),
         }
     });
 
@@ -143,6 +154,18 @@ fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
         }
     }
     None
+}
+
+/// Element type of a declared array slot — the `T` of `T[N]` / `T[]`
+/// (`Array { elem, .. }`) or of the heap-backed `HeapOwned<T>` form a
+/// typed array constructor lowers to. `None` for any non-array slot,
+/// so the array-repeat target hint stays absent and the fill keeps its
+/// default type.
+fn declared_array_elem(ty: &HirType) -> Option<&HirType> {
+    match ty {
+        HirType::Array { elem, .. } | HirType::HeapOwned(elem) => Some(elem),
+        _ => None,
+    }
 }
 
 /// E0001 if `init.ty` is not assignable to the declared `slot_ty`.

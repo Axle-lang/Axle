@@ -49,8 +49,28 @@ pub(crate) fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr
     int_literal_with_target(ctx, value, None, span)
 }
 
+/// Lower a float literal, honouring an optional target type.
+///
+/// A bare float literal defaults to `f64`. When the declared slot is
+/// `f32`, the literal adopts that width instead, so an `f32` binding
+/// (`let x : f32 = 1.5`) or a typed array fill (`f32[N]` / `f32[N](1.5)`)
+/// carries `f32` rather than defaulting to `f64` and tripping a spurious
+/// `f64 vs f32` mismatch at the declaration site.
+pub(crate) fn float_literal_with_target(
+    ctx: &mut LowerCtx,
+    value: f64,
+    target: Option<&HirType>,
+    span: Span,
+) -> HirExpr {
+    let ty = match target {
+        Some(HirType::F32) => HirType::F32,
+        _ => HirType::F64,
+    };
+    ctx.make_expr(span, ty, HirExprKind::FloatLiteral(value))
+}
+
 pub(crate) fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {
-    ctx.make_expr(span, HirType::F64, HirExprKind::FloatLiteral(value))
+    float_literal_with_target(ctx, value, None, span)
 }
 
 pub(crate) fn bool_literal(ctx: &mut LowerCtx, value: bool, span: Span) -> HirExpr {
