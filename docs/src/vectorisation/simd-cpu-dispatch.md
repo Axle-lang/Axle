@@ -84,7 +84,7 @@ cycles of `cpuid` probing or the 16 atomic stores at startup.
 
 ## What an FMA call looks like in the emitted IR
 
-When the compiler lowers `f32x8.fma(a, b, c)`, the produced LLVM
+When the compiler lowers `a.fma(b, c)` (an `f32x8`), the produced LLVM
 IR is:
 
 ```llvm

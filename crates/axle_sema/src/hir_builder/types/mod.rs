@@ -315,6 +315,11 @@ impl<'a> ResolveCtx<'a> {
                 HirType::Vec {
                     elem: Box::new(lane_hir),
                     lanes: *lanes,
+                    // The `Vec<elem, lanes>` generic form resolves `elem`
+                    // to a scalar primitive, all of which are signed in
+                    // Axle; the unsigned lanes are spelled `u8x16` and
+                    // built by `parse_simd_vec_name`.
+                    signed: true,
                 }
             }
 

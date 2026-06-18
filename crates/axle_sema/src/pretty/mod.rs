@@ -62,8 +62,25 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
                 pretty_type(types, &sig.return_type)
             )
         }
-        HirType::Vec { elem, lanes } => {
-            format!("{}x{}", pretty_type(types, elem), lanes)
+        HirType::Vec {
+            elem,
+            lanes,
+            signed,
+        } => {
+            // Unsigned lanes have no scalar spelling — print the `u<bits>`
+            // surface name (`u8x16`), not the bit type's `i8`.
+            let lane: String = if *signed {
+                pretty_type(types, elem)
+            } else {
+                match **elem {
+                    HirType::I8 => "u8".into(),
+                    HirType::I16 => "u16".into(),
+                    HirType::I32 => "u32".into(),
+                    HirType::I64 => "u64".into(),
+                    _ => pretty_type(types, elem),
+                }
+            };
+            format!("{}x{}", lane, lanes)
         }
         HirType::Ptr(None) => "ptr".into(),
         HirType::Ptr(Some(inner)) => format!("ptr<{}>", pretty_type(types, inner)),

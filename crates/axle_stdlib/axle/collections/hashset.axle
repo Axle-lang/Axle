@@ -121,8 +121,7 @@ class HashSet<T> {
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
 
-            let matchMask : i32 =
-                i8x16.movemask(i8x16.eq(group, needle));
+            let matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -133,15 +132,14 @@ class HashSet<T> {
             }
 
             if (claimedSlot < 0) {
-                let holeMask : i32 = i8x16.movemask(group);
+                let holeMask : i32 = group.movemask();
                 if (holeMask != 0) {
                     let lane : i64 = cttz_i32(holeMask) as i64;
                     claimedSlot = (pos + lane) & this.mask;
                 }
             }
 
-            let emptyMask : i32 =
-                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
                 let slot : i64 = claimedSlot;
                 let prior : i8 = this.meta[slot];
@@ -184,8 +182,7 @@ class HashSet<T> {
 
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
-            let emptyMask : i32 =
-                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
                 let lane : i64 = cttz_i32(emptyMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -272,8 +269,7 @@ class HashSet<T> {
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
 
-            let matchMask : i32 =
-                i8x16.movemask(i8x16.eq(group, needle));
+            let matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -283,8 +279,7 @@ class HashSet<T> {
                 matchMask = matchMask & (matchMask - 1);
             }
 
-            let emptyMask : i32 =
-                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
                 return false;
             }
@@ -325,8 +320,7 @@ class HashSet<T> {
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
 
-            let matchMask : i32 =
-                i8x16.movemask(i8x16.eq(group, needle));
+            let matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -342,8 +336,7 @@ class HashSet<T> {
                 matchMask = matchMask & (matchMask - 1);
             }
 
-            let emptyMask : i32 =
-                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            let emptyMask : i32 = group.eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
                 return false;
             }

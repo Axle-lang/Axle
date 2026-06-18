@@ -6,7 +6,7 @@ fn main() : i32 {
     let a : f64x4 = f64x4(8.0, 9.0, 10.0, 12.0);
     let b : f64x4 = f64x4(2.0, 3.0, 5.0, 4.0);
     let q : f64x4 = a / b;
-    let s : f64 = f64x4.sum(q);
+    let s : f64 = q.sum();
     if (s != 12.0) {
         return 1;
     }
@@ -17,8 +17,8 @@ fn main() : i32 {
     let ra : i32x4 = i32x4(9, 9, 9, 9);
     let rb : i32x4 = i32x4(2, 4, 5, 7);
     let irem : i32x4 = ra % rb;
-    let qs : i32 = i32x4.sum(iq);
-    let rs : i32 = i32x4.sum(irem);
+    let qs : i32 = iq.sum();
+    let rs : i32 = irem.sum();
     if (qs != 12) {
         return 2;
     }

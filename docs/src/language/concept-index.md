@@ -78,13 +78,14 @@ section covers it.
 |---|---|---|
 | Broadcast scalar to all lanes | `Tx<L>.splat(v)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Literal-list constructor | `Tx<L>(v0, v1, …)` | [SIMD → Construction](../vectorisation/simd.md#construction) |
-| Typed load / store | `Tx<L>.load(buf, i)` / `Tx<L>.store(buf, i, v)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
-| Fused multiply-add | `Tx<L>.fma(a, b, c)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
-| Horizontal reductions | `Tx<L>.sum(v)` / `.max(v)` / `.min(v)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Typed load / store | `Tx<L>.load(buf, i)` (producer) / `v.store(buf, i)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Fused multiply-add | `a.fma(b, c)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Horizontal reductions | `v.sum()` / `v.max()` / `v.min()` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Masked blend | `Tx<L>.select(mask, a, b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
-| Lane permutation | `Tx<L>.shuffle(v, indices)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
-| Lane equality | `Tx<L>.eq(a, b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
-| Movemask | `Tx<L>.movemask(v)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Lane permutation | `v.shuffle(indices)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Lane equality | `a.eq(b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Movemask | `v.movemask()` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Unsigned lanes | `u8x16` / `u32x4` … (`umax` / `udiv` semantics) | [SIMD → Unsigned lanes](../vectorisation/simd.md#unsigned-lanes) |
 | Vector arithmetic | `a + b`, `a - b`, `a * b`, `a / b`, `a % b` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 
 ## Standard library — by topic

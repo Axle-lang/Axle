@@ -239,14 +239,16 @@ pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
         HirType::Vec {
             elem: ea,
             lanes: la,
+            signed: sa,
         },
         HirType::Vec {
             elem: eb,
             lanes: lb,
+            signed: sb,
         },
     ) = (a, b)
     {
-        if la == lb && ea == eb {
+        if la == lb && ea == eb && sa == sb {
             return Some(a.clone());
         }
         return None;

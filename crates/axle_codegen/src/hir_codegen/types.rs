@@ -232,8 +232,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
             }
             // SIMD vector lane type. Falls through to the integer /
             // float vector mapping; a non-scalar element type is
-            // rejected loudly rather than silently emitting an i8.
-            HirType::Vec { elem, lanes } => {
+            // rejected loudly rather than silently emitting an i8. The
+            // `signed` flag is irrelevant here — LLVM integer vector
+            // types are sign-agnostic; signedness selects the op, not
+            // the type (`umax`/`smax`, `udiv`/`sdiv`).
+            HirType::Vec { elem, lanes, .. } => {
                 let elem_ll = self.map(elem)?;
                 match elem_ll {
                     BasicTypeEnum::IntType(t) => t.vec_type(*lanes).as_basic_type_enum(),
@@ -412,6 +415,7 @@ mod tests {
         let v8f32 = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 8,
+            signed: true,
         };
         let lowered = m.map(&v8f32).unwrap();
         let vt = lowered.into_vector_type();
@@ -428,6 +432,7 @@ mod tests {
         let v4i32 = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 4,
+            signed: true,
         };
         let lowered = m.map(&v4i32).unwrap();
         let vt = lowered.into_vector_type();
@@ -443,6 +448,7 @@ mod tests {
         let bad = HirType::Vec {
             elem: Box::new(HirType::String),
             lanes: 4,
+            signed: true,
         };
         assert!(m.map(&bad).is_err());
     }

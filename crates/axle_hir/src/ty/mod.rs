@@ -124,11 +124,17 @@ pub enum HirType {
     Range(Box<HirType>),
 
     // === SIMD vector types ===
-    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, … Lowers to LLVM
-    /// `<lanes x elem>`. `elem` must be a numeric scalar primitive.
+    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, `u8x16`, … Lowers to
+    /// LLVM `<lanes x elem>`. `elem` must be a numeric scalar primitive
+    /// and carries only the *bit* type (Axle has no unsigned scalar, so
+    /// `u8x16` and `i8x16` both carry `elem = I8`). `signed` distinguishes
+    /// them: it selects the signed vs unsigned LLVM op where the two
+    /// differ (`smax`/`umax`, `sdiv`/`udiv`, …). Float lanes are always
+    /// `signed = true` (the flag is meaningless for them).
     Vec {
         elem: Box<HirType>,
         lanes: u32,
+        signed: bool,
     },
 
     // === User-defined types ===
@@ -307,6 +313,7 @@ mod tests {
         let v = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 8,
+            signed: true,
         };
         assert_eq!(v.clone(), v);
         assert!(!v.is_pointer_like());

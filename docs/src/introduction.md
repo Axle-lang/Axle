@@ -50,7 +50,7 @@ compiler does the optimisations a hand-tuned C version would.
   or catch every listed failure — no silent escapes, and no unchecked
   exemption. A value that may be absent is a nullable `T | null`; `panic`
   is for bugs. See [Error handling](./errors/error-handling.md).
-- **First-class SIMD.** `f32x8.fma(a, b, c)`, `f32x8.sum(v)`,
+- **First-class SIMD.** `a.fma(b, c)`, `v.sum()`,
   vector arithmetic `a + b`, with the same binary running
   AVX2+FMA on Haswell and the SSE2 fallback on Westmere. See
   [SIMD and auto-vectorisation](./vectorisation/simd.md).

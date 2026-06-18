@@ -71,7 +71,7 @@ fn emit_llvm_fma<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     inputs: &FmaInputs<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let intrinsic_name = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.name());
+    let intrinsic_name = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.bit_tag());
     let module = &cg.mcg.module;
     let vec_ty = inputs.vec_ty;
     let func = module.get_function(&intrinsic_name).unwrap_or_else(|| {
@@ -119,7 +119,7 @@ fn emit_runtime_fma<'ctx, 'hir>(
         &[ptr_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
         false,
     );
-    let sym = symbol::simd_fma_symbol(inputs.shape.elem.name(), inputs.shape.lanes);
+    let sym = symbol::simd_fma_symbol(inputs.shape.elem.bit_tag(), inputs.shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty);
     let _ = cg.mcg.builder.build_call(
         f,

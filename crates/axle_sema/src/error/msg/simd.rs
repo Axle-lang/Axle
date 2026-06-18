@@ -16,6 +16,12 @@ impl SemanticError {
     );
 
     def_error!(
+        vector_op_needs_instance_receiver(vec_type: &str, method: &str) = E0714,
+        "`{method}` operates on a vector value, not the `{vec_type}` type",
+        hint = "Call it on the vector value: `v.{method}(…)` instead of `{vec_type}.{method}(v, …)`.",
+    );
+
+    def_error!(
         vector_method_arity(vec_type: &str, method: &str, expected: usize, got: usize) = E0715,
         "`{vec_type}.{method}` expects {expected} argument(s), got {got}"
     );

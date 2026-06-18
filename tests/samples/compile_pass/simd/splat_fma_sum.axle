@@ -2,14 +2,14 @@
 //
 // Exercises:
 //   - `f64x4.splat(0.0)` (broadcast scalar)
-//   - `f64x4.fma(a, b, c)` (fused multiply-add → llvm.fma.v4f64)
-//   - `f64x4.sum(v)` (horizontal reduction → llvm.vector.reduce.fadd.v4f64)
+//   - `a.fma(b, c)` (fused multiply-add → llvm.fma.v4f64)
+//   - `v.sum()` (horizontal reduction → llvm.vector.reduce.fadd.v4f64)
 //   - `f64x4(1.0, 2.0, 3.0, 4.0)` (literal-list constructor)
 fn main() : i32 {
     let a : f64x4 = f64x4.splat(1.0);
     let b : f64x4 = f64x4.splat(2.0);
     let c : f64x4 = f64x4(0.1, 0.2, 0.3, 0.4);
-    let r : f64x4 = f64x4.fma(a, b, c);
-    let s : f64 = f64x4.sum(r);
+    let r : f64x4 = a.fma(b, c);
+    let s : f64 = r.sum();
     return 0;
 }

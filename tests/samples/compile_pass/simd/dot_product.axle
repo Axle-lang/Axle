@@ -12,13 +12,13 @@ fn main() : i32 {
     // Two chunks of 4 lanes each.
     let va0 : f64x4 = f64x4.load(a, 0);
     let vb0 : f64x4 = f64x4.load(b, 0);
-    let acc1 : f64x4 = f64x4.fma(va0, vb0, acc);
+    let acc1 : f64x4 = va0.fma(vb0, acc);
 
     let va1 : f64x4 = f64x4.load(a, 4);
     let vb1 : f64x4 = f64x4.load(b, 4);
-    let acc2 : f64x4 = f64x4.fma(va1, vb1, acc1);
+    let acc2 : f64x4 = va1.fma(vb1, acc1);
 
-    let s : f64 = f64x4.sum(acc2);
+    let s : f64 = acc2.sum();
 
     // Expected: (1+2+3+4) + (5+6+7+8)*2 = 10 + 52 = 62.
     return 0;

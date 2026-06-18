@@ -23,7 +23,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 
 | Capability | Pipeline reach | Status |
 |---|---|---|
-| Type-level `Vec<elem, lanes>` (`HirType::Vec`) — six elem kinds × four bit widths | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | ✅ |
+| Type-level `Vec<elem, lanes>` (`HirType::Vec`) — ten elem kinds (signed/unsigned ints + floats) × four bit widths | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | ✅ |
 | Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/vector_builtins/` → codegen `hir_codegen/vector_builtins/` | ✅ |
 | Surface ops | `splat`, `load`, `store`, `fma`, `sum`, `max`, `min`, `select`, `shuffle`, `eq`, `movemask`, `lane` (`v[k]`), `withLane` + the bare `f32x8(…)` literal constructor | ✅ |
 | Vector arithmetic | `+` / `-` / `*` / `/` on matching `(elem, lanes)` shapes (no broadcasting, no cross-shape arith) — lowers through the scalar arith path (inkwell `build_*_add` accepts vector operands) | ✅ |
@@ -36,7 +36,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 
 | Page | Topic |
 |---|---|
-| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the six lane elem kinds, the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), `VectorElem` / `VectorShape` helpers in `axle_hir::expr::vector_op` |
+| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the ten lane elem kinds (signed/unsigned ints + floats), the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), `VectorElem` / `VectorShape` helpers in `axle_hir::expr::vector_op` |
 | [`builtins.md`](builtins.md) | Every `VectorOp` variant — arity, sema validators, codegen lowering, LLVM intrinsics, error codes |
 | [`vector-arith.md`](vector-arith.md) | `a + b` / `a - b` / `a * b` / `a / b` on `Vec<elem, lanes>` — shape rule + sema check + codegen path |
 | [`cpu-dispatch.md`](cpu-dispatch.md) | `axle_runtime::simd_dispatch` — `cpuid` probe, `CpuLevel` (Baseline / V2 / V3 / V4), per-shape `AtomicPtr<()>` install/load, trampoline ABI, `uses_simd` gate |

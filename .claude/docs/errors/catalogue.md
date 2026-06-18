@@ -155,17 +155,18 @@ Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into 
 | E0712 | `spawn new HandleClass(...)` — constructor ABI on an `i32`-handle class doesn't match the spawn thunk |
 | E0713 | `spawn target` where `target` is not `Free`, `Method`, or `new ClassName(...)` (constructor / builtin / lambda / import callees are not lowered) |
 
-## SIMD vector method dispatch (E0714-E0718)
+## SIMD vector method dispatch (E0714-E0718, E0727)
 
 Sema-time rejections at the surface call site for vector builtins. See [`../simd/builtins.md`](../simd/builtins.md) §"Errors" for the per-shape detail.
 
 | Code | Trigger |
 |---|---|
-| E0714 | Unknown method on a vector type (`f32x8.frobnicate()`) — name not in the SIMD builtin table |
-| E0715 | Wrong number of arguments for a SIMD vector builtin (`f32x8.fma(a, b)`) |
-| E0716 | Argument type doesn't match the SIMD builtin's expected signature (`f32x8.fma(i32, f32x8, f32x8)`), or a lane index (`v[k]` / `v.lane(k)` / `v.withLane(k, x)`) is outside `[0, lanes)` or non-const |
+| E0714 | Unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance op (`f32x8.sum(v)` — call it on the value, `v.sum()`) |
+| E0715 | Wrong number of arguments for a SIMD vector builtin (`a.fma(b)` — `fma` takes two operands) |
+| E0716 | Argument type doesn't match the SIMD builtin's expected signature (`a.fma(b, 7)`), or a lane index (`v[k]` / `v.lane(k)` / `v.withLane(k, x)`) is outside `[0, lanes)` or non-const |
 | E0717 | Literal-list constructor lane count mismatch (`f32x8(1.0, 2.0)`) |
-| E0718 | FMA / float-only op invoked on an integer-lane vector (`i32x4.fma(...)`) — promotes the codegen-side `VECTOR_BUILTIN_FMA_INTEGER_*` invariant to a sema-time diagnostic |
+| E0718 | Lane-kind op on the wrong lane family — a float-only op (`fma`) on integer lanes, or an integer-only op (`movemask`) on float lanes; promotes the codegen-side lane-type invariant to a sema-time diagnostic |
+| E0727 | `v.movemask()` on a shape with more than 32 lanes (`i8x64`) — one bit per lane cannot pack into the result `i32` |
 
 ## Concurrency verbs (E0719)
 

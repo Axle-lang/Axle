@@ -14,10 +14,12 @@ use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType, VectorElem, VectorOp, VectorShape};
 
-/// `true` when `ty` is the scalar form of `elem` — e.g. `HirType::F32`
-/// for `VectorElem::F32`.
+/// `true` when `ty` is the scalar (bit) form of `elem` — e.g.
+/// `HirType::F32` for `VectorElem::F32`. Unsigned lanes share their
+/// signed counterpart's bit type (`u8` lane ↔ `i8` scalar), since Axle
+/// has no unsigned scalar.
 pub(super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
-    VectorElem::from_hir_type(ty) == Some(elem)
+    elem.to_hir_type() == *ty
 }
 
 /// Validate that `arg` is an array of the lane scalar — `elem[]` or
@@ -32,8 +34,7 @@ pub(super) fn check_array_buf_arg(
     let elem_match = arg
         .ty
         .peel_indexable()
-        .and_then(VectorElem::from_hir_type)
-        .map(|e| e == shape.elem)
+        .map(|e| *e == shape.elem.to_hir_type())
         .unwrap_or(false);
     if !elem_match {
         let expected = format!("{}[]", shape.elem.name());

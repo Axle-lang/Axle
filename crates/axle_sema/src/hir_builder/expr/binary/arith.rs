@@ -48,14 +48,16 @@ pub(crate) fn check(
         HirType::Vec {
             elem: ea,
             lanes: la,
+            signed: sa,
         },
         HirType::Vec {
             elem: eb,
             lanes: lb,
+            signed: sb,
         },
     ) = (&lhs.ty, &rhs.ty)
     {
-        if la != lb || ea != eb {
+        if la != lb || ea != eb || sa != sb {
             let l = ctx.pretty_type(&lhs.ty);
             let r = ctx.pretty_type(&rhs.ty);
             ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));

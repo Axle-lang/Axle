@@ -11,72 +11,43 @@
 //! Codegen lowers via `icmp slt v, 0` + bitcast to `i<lanes>` + zext
 //! to `i32` — see `axle_codegen::hir_codegen::vector_builtins::mask`.
 
-use super::{make_vec_call, LowerCtx, SemanticError};
-use axle_ast::Expression as AstExpression;
+use super::{LowerCtx, SemanticError};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirType, VectorOp, VectorShape};
+use axle_hir::{VectorOp, VectorShape};
 
 /// Widest lane count `movemask` can represent: one bit per lane packed
 /// into the result `i32`. A vector with more lanes has no valid mask.
 const MOVEMASK_MAX_LANES: u32 = 32;
 
-pub(super) fn build_movemask(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
+/// Validate the receiver shape of `v.movemask()` — integer lanes only,
+/// at most 32 of them. Returns `true` when admissible; otherwise emits
+/// the matching diagnostic and returns `false` so the instance
+/// dispatcher recovers with an `i32`-typed error node.
+///
+/// Both checks stop a breach in sema rather than letting it trip a
+/// codegen invariant: float lanes have no MSB sign-bit pack
+/// (`icmp slt v, 0` needs an integer lane), and above 32 lanes the
+/// `i<lanes>` bitcast cannot `zext` into the result `i32`.
+pub(super) fn check_movemask_shape(ctx: &mut LowerCtx, shape: VectorShape, span: Span) -> bool {
     let op = VectorOp::Movemask;
-    // Integer lanes only: codegen packs lane MSBs via `icmp slt v, 0`
-    // with no float-lane sign-bit bitcast. Mirror `build_fma`'s E0718
-    // guard so a float-lane receiver is a typed diagnostic rather than
-    // a codegen invariant trip; the lane-kind code (E0718) is shared
-    // with Fma, reframed as "integer-only".
     if shape.elem.is_float() {
+        // Lane-kind code (E0718) shared with Fma, reframed as "integer-only".
         ctx.err(SemanticError::vector_op_requires_float(
             &shape.name(),
             op.method_name(),
             span,
         ));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::I32);
+        return false;
     }
-    // The result packs one bit per lane into the low `lanes` bits of an
-    // `i32`. Above 32 lanes the mask cannot fit, and codegen's `zext` of
-    // the `i<lanes>` bitcast into `i32` would be an invalid widen
-    // (`i64 -> i32` is a truncation). Reject the over-wide shape here so
-    // the breach is a typed diagnostic, not a codegen invariant trip.
     if shape.lanes > MOVEMASK_MAX_LANES {
         ctx.err(SemanticError::movemask_lanes_exceed_i32(
             &shape.name(),
             shape.lanes,
             span,
         ));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::I32);
+        return false;
     }
-    if args.len() != 1 {
-        ctx.err(SemanticError::vector_method_arity(
-            &shape.name(),
-            op.method_name(),
-            1,
-            args.len(),
-            span,
-        ));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::I32);
-    }
-    let arg = crate::hir_builder::expr::convert_expression(ctx, &args[0]);
-    if !shape.matches_vec(&arg.ty) {
-        ctx.err(SemanticError::vector_method_arg_type(
-            &shape.name(),
-            op.method_name(),
-            &shape.name(),
-            &ctx.pretty_type(&arg.ty),
-            span,
-        ));
-    }
-    make_vec_call(ctx, shape, op, vec![arg], span)
+    true
 }
 
 #[cfg(test)]
@@ -86,38 +57,39 @@ mod tests {
     use axle_lexer::tokenize;
     use axle_parser::parse;
 
-    /// `f32x8.movemask(v)` must be rejected: codegen has no float-lane
-    /// MSB pack, so sema stops it with the integer-only (E0718)
-    /// diagnostic before it can trip the codegen invariant.
+    /// `v.movemask()` on a float-lane vector must be rejected: codegen
+    /// has no float-lane MSB pack, so sema stops it with the
+    /// integer-only (E0718) diagnostic before it can trip the codegen
+    /// invariant.
     #[test]
-    fn test_build_movemask_float_lanes_rejected_e0718() {
+    fn test_movemask_float_lanes_rejected_e0718() {
         let src = "fn main() : void { \
                        let v : f32x8 = f32x8.splat(0.0); \
-                       let m : i32 = f32x8.movemask(v); \
+                       let m : i32 = v.movemask(); \
                    }";
         let tokens = tokenize(src).expect("test fixture must tokenize");
         let program = parse(tokens).expect("test fixture must parse");
         let result = analyze_with_opts(&program, AnalyzeOptions::default());
-        let errors = result.expect_err("f32x8.movemask(v) must be rejected");
+        let errors = result.expect_err("v.movemask() on f32x8 must be rejected");
         assert!(
             errors.iter().any(|e| e.code == ErrorCode::E0718),
             "expected E0718 (integer-only), got {errors:?}"
         );
     }
 
-    /// `i8x64.movemask(v)` must be rejected: 64 lanes cannot pack into
-    /// the result `i32`, so sema stops it with E0727 before codegen
-    /// emits an invalid `zext` to `i32`.
+    /// `v.movemask()` on a 64-lane vector must be rejected: 64 lanes
+    /// cannot pack into the result `i32`, so sema stops it with E0727
+    /// before codegen emits an invalid `zext` to `i32`.
     #[test]
-    fn test_build_movemask_over_wide_lanes_rejected_e0727() {
+    fn test_movemask_over_wide_lanes_rejected_e0727() {
         let src = "fn main() : void { \
                        let v : i8x64 = i8x64.splat(0); \
-                       let m : i32 = i8x64.movemask(v); \
+                       let m : i32 = v.movemask(); \
                    }";
         let tokens = tokenize(src).expect("test fixture must tokenize");
         let program = parse(tokens).expect("test fixture must parse");
         let result = analyze_with_opts(&program, AnalyzeOptions::default());
-        let errors = result.expect_err("i8x64.movemask(v) must be rejected");
+        let errors = result.expect_err("v.movemask() on i8x64 must be rejected");
         assert!(
             errors.iter().any(|e| e.code == ErrorCode::E0727),
             "expected E0727 (lanes > 32), got {errors:?}"

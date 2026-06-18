@@ -1,7 +1,5 @@
-//! `Tx<L>.select(mask, a, b)` and `.shuffle(v, indices)` — lane
-//! blending and permutation.
+//! `Tx<L>.select(mask, a, b)` — masked lane blend.
 
-use super::shape::check_shuffle_indices_arg;
 use super::{make_vec_call, LowerCtx, SemanticError};
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -60,43 +58,5 @@ pub(super) fn build_select(
             ));
         }
     }
-    make_vec_call(ctx, shape, op, hir_args, span)
-}
-
-/// `Tx<L>.shuffle(v, indices)` — permute lanes by a compile-time
-/// `i32[lanes]` index array. Per-entry range check is deferred until
-/// int-eval extends to array literals.
-pub(super) fn build_shuffle(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
-    let op = VectorOp::Shuffle;
-    if args.len() != 2 {
-        ctx.err(SemanticError::vector_method_arity(
-            &shape.name(),
-            op.method_name(),
-            2,
-            args.len(),
-            span,
-        ));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, shape.vec());
-    }
-    let hir_args: Vec<HirExpr> = args
-        .iter()
-        .map(|a| crate::hir_builder::expr::convert_expression(ctx, a))
-        .collect();
-    if !shape.matches_vec(&hir_args[0].ty) {
-        ctx.err(SemanticError::vector_method_arg_type(
-            &shape.name(),
-            op.method_name(),
-            &shape.name(),
-            &ctx.pretty_type(&hir_args[0].ty),
-            span,
-        ));
-    }
-    check_shuffle_indices_arg(ctx, &hir_args[1], shape, span);
     make_vec_call(ctx, shape, op, hir_args, span)
 }
