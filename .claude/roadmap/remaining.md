@@ -118,22 +118,20 @@ reproduced with a minimal program through `axle build` + run):
   (`aggregates::wrap_enum_tag` in codegen `expr/args`); (2) an interface-method
   call not widening a narrower numeric literal to the contract's param width
   (`check_contract_args` now calls `wrap_implicit_widening`, mirroring regular
-  calls). **Still open:** an **instance method returning a heap class** lowers
-  its return type to the by-value struct (`%T.Class`) while the body returns a
-  `ptr` — the LLVM verifier flags "Function return type does not match operand
-  type of return inst" (`File.openRead`/`openWrite`/`openAppend`), but the
-  merge tolerates it and it runs (the ptr is in `rax`, the bogus second
-  register ignored). Root cause is a sema pass (scalar-opt / escape) demoting
-  `HeapOwned(User)`→`User` on an *escaping* instance-method return; static
-  methods (`fromFile`) keep `HeapOwned`→`ptr` and verify clean. Fix the
-  demotion, then add a fatal `module.verify()` gate to `compile_hir_to_bitcode`
-  so the whole class is caught loudly at its source module instead of as a
-  cryptic merge `Invalid record`. **Root cause not yet localized** — a
-  read-pass over the obvious sema sites (return-type resolution, the
-  metadata `HirTypeRef` round-trip, `return_widening` / `main_signature` /
-  escape) did not find the demotion; start the next attempt from a concrete
-  `--emit hir` / `--emit llvm` diff of an instance vs a static heap-class
-  return, not a blind search.
+  calls). The **heap-class return-type demotion** (`File.openRead`/`openWrite`/
+  `openAppend` returned a by-value `%T.Class` struct while the body returned a
+  `ptr`) is **fixed**: the root cause was a **forward reference** — a return
+  type naming a class declared later in the file resolved to a bare `User`
+  because the class was not yet in `class_type_ids` when the signature was
+  resolved. `passes::preregister_ids::on_class` now flags every class in
+  `class_type_ids` in the pre-pass, so forward-referenced returns resolve to
+  `HeapOwned<User>`. **Still open:** a fatal `module.verify()` gate on
+  `compile_hir_to_bitcode` would catch this class of mismatch at its source
+  module instead of as a downstream `Invalid record` — but landing it is
+  blocked on a *separate* pre-existing mismatch it surfaces: C-style enum
+  returns (`LogLevel`) declare `%T.LogLevel = { i32 }` yet `ret i32 <tag>`
+  (value = bare backing scalar, type = `{ i32 }` wrapper). Fix the enum
+  return-type representation, then the gate lands.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
@@ -1247,14 +1245,6 @@ the sprint-01 DRY helpers audit (now folded here).
   `set` / `len` skeleton. A declarative macro replaces ~600
   lines of boilerplate across `stdlib/native/collections/`.
 
-**Resolved-by-doc / shared-constants residual**
-
-- **Numeric promotion consolidation** (4.1.2). Three sites
-  (`coerce_numeric`, `promote_pair`,
-  `assignability::promote_numeric`) re-implement the same i8→i64
-  / f32→f64 widening lattice. Unify into
-  `axle_hir::numeric_promotion::promote`.
-
 ### 10.7 Naming + visibility opportunistic cleanups
 
 Dispatcher-handler `lower_<HirStmtKind>` sweep landed (`lower_while`,
@@ -1712,10 +1702,6 @@ every area). Open items:
   + `legacy_name`, W-codes never emitted) coexists with
   `axle_sema::error::code::ErrorCode` (the E0xxx scheme the catalogue
   documents). Worth a consolidation decision.
-- Sprint-04 syntax-coherence proposals PROP-006 / PROP-008 /
-  PROP-015 / PROP-016 / PROP-017 / PROP-018 / PROP-020 / PROP-022
-  / PROP-023 / PROP-025 / PROP-026 are pure doc fixes — bundle
-  into one doc PR.
 - `language.md` Error-handling section to be authored when `!`
   capture lands (§15.1).
 - `simd/auto-vectorize.md` defers its not-covered list here — keep it
