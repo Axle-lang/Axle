@@ -134,6 +134,10 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             id,
             span,
         );
+        // Flag the class as a reference type now, so a signature
+        // resolved later sees `HeapOwned<User>` even when the class is
+        // declared after the referrer (forward-referenced return type).
+        ctx.naming.sigs.class_type_ids.insert(id);
         for m in &c.members {
             match m {
                 ClassMember::Method(meth) => {
