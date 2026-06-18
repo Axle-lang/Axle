@@ -216,9 +216,11 @@ fn __numComponent(s : string, srcLen : i64, which : i32) : i64 {
     let numericEnd : i64 = __numericEnd(s, srcLen);
     let dot1 : i64 = findByte(s, 0, numericEnd, DOT_CHAR);
     let dot2 : i64 = findByte(s, dot1 + 1, numericEnd, DOT_CHAR);
-    if (which == 0) { return __parseNumericId(s, 0, dot1); }
-    if (which == 1) { return __parseNumericId(s, dot1 + 1, dot2); }
-    return __parseNumericId(s, dot2 + 1, numericEnd);
+    return match which {
+        0 => __parseNumericId(s, 0, dot1),            // major
+        1 => __parseNumericId(s, dot1 + 1, dot2),     // minor
+        _ => __parseNumericId(s, dot2 + 1, numericEnd), // patch
+    };
 }
 
 /**

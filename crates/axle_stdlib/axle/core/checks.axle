@@ -13,6 +13,8 @@
  *   - `ensure*`  = postcondition (throws IllegalStateException)
  */
 
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
+
 // ─── Preconditions (IllegalArgumentException) ─────────────────
 
 /**
@@ -89,7 +91,6 @@ fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
     if (value < min) {
         throw IllegalArgumentException(message);
     }
-
     if (value > max) {
         throw IllegalArgumentException(message);
     }
@@ -123,8 +124,6 @@ fn fail(message : string) : void ! IllegalStateException {
 }
 
 // ─── Non-empty string ─────────────────────────────────────────
-
-use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 
 /**
  * Require `s` to be non-empty; throw `IllegalArgumentException`

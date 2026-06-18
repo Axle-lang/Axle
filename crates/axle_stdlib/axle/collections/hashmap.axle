@@ -131,7 +131,8 @@ class HashMap<K, V> {
         // Load factor 7/8: rehash once (len + tombstones) * 8 >= cap * 7.
         let loadNum : i64 = 7;
         let loadDen : i64 = 8;
-        if (((this.len + this.tombstones) * loadDen) >= (this.cap * loadNum)) {
+        let occupied : i64 = this.len + this.tombstones;
+        if ((occupied * loadDen) >= (this.cap * loadNum)) {
             this.__rehashInto(this.cap * 2);
         }
 
@@ -153,7 +154,7 @@ class HashMap<K, V> {
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
-                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     this.values[slot] = value;
@@ -170,7 +171,7 @@ class HashMap<K, V> {
             if (claimedSlot < 0) {
                 let holeMask : i32 = i8x16.movemask(group);
                 if (holeMask != 0) {
-                    let lane : i64 = (cttz_i32(holeMask)) as i64;
+                    let lane : i64 = cttz_i32(holeMask) as i64;
                     claimedSlot = (pos + lane) & this.mask;
                 }
             }
@@ -226,7 +227,7 @@ class HashMap<K, V> {
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
-                let lane : i64 = (cttz_i32(emptyMask)) as i64;
+                let lane : i64 = cttz_i32(emptyMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
 
                 this.meta[slot] = h2;
@@ -322,7 +323,7 @@ class HashMap<K, V> {
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
-                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     return true;
@@ -370,7 +371,7 @@ class HashMap<K, V> {
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
-                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     return this.values[slot];
@@ -422,7 +423,7 @@ class HashMap<K, V> {
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
-                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     return this.values[slot];
@@ -474,7 +475,7 @@ class HashMap<K, V> {
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
-                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     this.meta[slot] = ctrlTombstone;

@@ -103,7 +103,8 @@ class HashSet<T> {
 
         let LOAD_NUM : i64 = 7;
         let LOAD_DEN : i64 = 8;
-        if (((this.len + this.tombstones) * LOAD_DEN) >= (this.cap * LOAD_NUM)) {
+        let occupied : i64 = this.len + this.tombstones;
+        if ((occupied * LOAD_DEN) >= (this.cap * LOAD_NUM)) {
             this.__rehashInto(this.cap * 2);
         }
 
@@ -123,7 +124,7 @@ class HashSet<T> {
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
-                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == value) {
                     return false;
@@ -134,7 +135,7 @@ class HashSet<T> {
             if (claimedSlot < 0) {
                 let holeMask : i32 = i8x16.movemask(group);
                 if (holeMask != 0) {
-                    let lane : i64 = (cttz_i32(holeMask)) as i64;
+                    let lane : i64 = cttz_i32(holeMask) as i64;
                     claimedSlot = (pos + lane) & this.mask;
                 }
             }
@@ -186,7 +187,7 @@ class HashSet<T> {
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
-                let lane : i64 = (cttz_i32(emptyMask)) as i64;
+                let lane : i64 = cttz_i32(emptyMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 this.meta[slot] = h2;
                 if (slot < MIRROR_WIDTH) {
@@ -274,7 +275,7 @@ class HashSet<T> {
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
-                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == value) {
                     return true;
@@ -327,7 +328,7 @@ class HashSet<T> {
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
-                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == value) {
                     this.meta[slot] = CTRL_TOMB;

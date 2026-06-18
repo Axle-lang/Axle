@@ -22,7 +22,7 @@ native fn nextI32() : i32;
 native fn nextI64() : i64;
 
 /** Next uniform `f64` in `[0.0, 1.0)`. */
-native fn nextF64() : f64;          // [0.0, 1.0)
+native fn nextF64() : f64;
 
 /** Next `bool`, true or false with equal probability. */
 native fn nextBool() : bool;

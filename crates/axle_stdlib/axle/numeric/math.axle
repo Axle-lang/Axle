@@ -425,13 +425,14 @@ fn round(x : f64) : i64 {
     return libm::round(x) as i64;
 }
 
-/**
- * Explicit float→int conversions. A surface `f as i32` is rejected
- * for user code; these are the sanctioned entry points. The boundary
- * `as i64` is the single sanctioned float→int cast — it lowers through
- * the saturating `fptosi.sat` intrinsic, so out-of-range inputs clamp
- * to the i64 bounds and NaN maps to 0 (never undefined).
- */
+// ─── Float → int conversions ──────────────────────────────────
+//
+// A surface `f as i32` is rejected for user code; these are the
+// sanctioned entry points. The boundary `as i64` is the single
+// sanctioned float→int cast — it lowers through the saturating
+// `fptosi.sat` intrinsic, so out-of-range inputs clamp to the i64
+// bounds and NaN maps to 0 (never undefined).
+
 /**
  * Truncates `x` toward zero and returns it as `i64`.
  * @param x  value to truncate; out-of-range clamps, `NaN` maps to `0`

@@ -54,11 +54,10 @@ fn getLevel() : LogLevel {
 }
 
 // ─── Emitters (one per level) ──────────────────────────────────
+//
+// Each prepends the `[timestamp] [LEVEL]` prefix and writes to stderr,
+// dropping the message unformatted when `setLevel` gates that level out.
 
-/**
- * Emit `message` at the named level (gated by `setLevel`). Each
- * prepends the `[timestamp] [LEVEL]` prefix and writes to stderr.
- */
 /**
  * Log `message` at `TRACE` (`0`) — finest detail; dropped unless level `<= 0`.
  * @param message  text to emit; not formatted at all when the level gates it out.

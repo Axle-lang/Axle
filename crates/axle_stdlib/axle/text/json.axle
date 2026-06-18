@@ -117,10 +117,10 @@ fn jsonQuoteString(s : string) : string {
     let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
-    bufferStore[outLen] = (QUOTE_CHAR) as i8;
+    bufferStore[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1;   // opening "
     outLen = __escapeInto(buffer, outLen, s);
-    bufferStore[outLen] = (QUOTE_CHAR) as i8;
+    bufferStore[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1;   // closing "
 
     let result : string = bytesToString(bufferStore, outLen);

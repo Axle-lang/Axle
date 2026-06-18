@@ -101,11 +101,9 @@ fn byteSwap64(x : i64) : i64 {
 }
 
 // ─── Rotates ────────────────────────────────────────────────
-
-/**
- * `n` is taken modulo the operand width ; matches the standard
- * rotate semantics where rotating by the full width is a no-op.
- */
+//
+// `n` is taken modulo the operand width, matching the standard rotate
+// semantics where rotating by the full width is a no-op.
 
 /**
  * Rotate the 32-bit value left by `n` bits.

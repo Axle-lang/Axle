@@ -246,11 +246,10 @@ class HttpResponse {
 class InetAddress {
     handle : i64,
 
-    /**
-     * The static factories don't surface `throws IOException`:
-     * failure surfaces as a zero handle, which the caller can detect
-     * via `getHostAddress() == ""`.
-     */
+    // The factories below don't surface `throws IOException`: failure
+    // surfaces as a zero handle, which the caller detects via
+    // `getHostAddress() == ""`.
+
     /**
      * Resolves `host` to an address. On failure the returned handle is
      * zero — detect via `getHostAddress() == ""`.

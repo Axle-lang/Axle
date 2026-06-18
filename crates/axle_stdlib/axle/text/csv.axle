@@ -189,18 +189,18 @@ fn csvEncode(field : string) : string {
     let buffer : i8[] = malloc<i8>(srcLen * 2 + 2);
 
     let outLen : i64 = 0;
-    buffer[outLen] = (QUOTE_CHAR) as i8;
+    buffer[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1;   // opening "
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = field.byteAt(pos) & 0xFF;
-        buffer[outLen] = (byte) as i8;
+        buffer[outLen] = byte as i8;
         outLen = outLen + 1;
         if (byte == QUOTE_CHAR) {
-            buffer[outLen] = (QUOTE_CHAR) as i8;
+            buffer[outLen] = QUOTE_CHAR as i8;
             outLen = outLen + 1;   // double it
         }
     }
-    buffer[outLen] = (QUOTE_CHAR) as i8;
+    buffer[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1;   // closing "
 
     let result : string = bytesToString(buffer, outLen);
@@ -226,7 +226,7 @@ fn csvJoin2(a : string, b : string) : string {
     let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = putStr(buffer, 0, a);
-    bufferStore[outLen] = (COMMA_CHAR) as i8;
+    bufferStore[outLen] = COMMA_CHAR as i8;
     outLen = outLen + 1;
     outLen = putStr(buffer, outLen, b);
 

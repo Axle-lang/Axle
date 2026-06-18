@@ -26,7 +26,7 @@ native fn instantMinusMillis(t : i64, ms : i64) : i64;
  * @param start  start instant, milliseconds since the Unix epoch (UTC)
  * @param end    end instant, milliseconds since the Unix epoch (UTC)
  */
-native fn instantUntil(start : i64, end : i64) : i64;     // millis between two instants
+native fn instantUntil(start : i64, end : i64) : i64;
 
 // ─── Duration helpers (everything in millis) ──────────────────
 
