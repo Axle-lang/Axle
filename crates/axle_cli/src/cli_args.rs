@@ -60,6 +60,12 @@ pub(crate) enum Commands {
         /// exporting a `pub fn`) instead of an executable.
         #[arg(long)]
         lib: bool,
+
+        /// Scaffold a multi-crate workspace: a root `[workspace]`
+        /// manifest plus an `app` binary depending on a `core` library.
+        /// Mutually exclusive with `--lib`.
+        #[arg(long, conflicts_with = "lib")]
+        workspace: bool,
     },
 
     /// Compile an Axle source file, or a project (a directory, or the
