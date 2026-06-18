@@ -660,7 +660,7 @@ Lambdas are gated on closure conversion + dispatch ABI; async *blocks*
 
 ```axle
 @link_name("strlen")
-native fn libc_strlen(s : ptr<u8>) : i64;
+native fn libc_strlen(s : ptr<i8>) : i64;
 ```
 
 `native fn` declares a foreign function resolved at link time;
