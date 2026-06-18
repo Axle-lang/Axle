@@ -38,6 +38,12 @@ Axle resolves method calls statically (no virtual dispatch), so `abstract` is a 
 | E0024 | A non-abstract class inherits an abstract method without overriding it |
 | E0025 | A method call statically resolves to an abstract method (receiver typed as the abstract base) — call it on the concrete subclass type |
 
+## Shared allocation of a handle class (E0031)
+
+| Code | Trigger |
+|---|---|
+| E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
+
 ## Enums (E0001 factories)
 
 Enum declaration, construction and pattern diagnostics share the generic

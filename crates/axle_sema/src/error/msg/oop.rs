@@ -65,4 +65,13 @@ impl SemanticError {
         hint = "Add `{method}` to interface `{interface}`, or call it on a \
                 value of the concrete class type instead."
     );
+
+    def_error!(
+        shared_handle_class_rejected(name: &str) = E0031,
+        "`new shared {name}(...)` is not supported — `{name}` is a stdlib handle \
+         class (an `i64` registry handle), which cannot live inside a refcounted \
+         `Shared<...>` header",
+        hint = "Drop `shared` (`new {name}(...)`), or wrap a user-defined class \
+                in `Shared<...>` instead."
+    );
 }
