@@ -199,8 +199,8 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     // friends (binary mode → byte-exact, libc maps the mode string to
     // each OS's native open flags). Same link-time-resolved model.
     const LIBC_STDIO_EXTERNS: &[&str] = &[
-        "fopen", "fclose", "fflush", "fread", "fwrite", "fputs", "fgetc", "fputc", "fseek",
-        "ftell", "feof", "remove", "rename",
+        "fopen", "fclose", "fflush", "fread", "fwrite", "fputs", "fgetc", "ungetc", "fputc",
+        "fseek", "ftell", "feof", "remove", "rename",
     ];
     let bad: Vec<&String> = fns
         .iter()

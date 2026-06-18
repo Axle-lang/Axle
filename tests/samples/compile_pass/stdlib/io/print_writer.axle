@@ -1,21 +1,40 @@
 // EXPECTED_EXIT: 0
-// std/io::PrintWriter — formatted file-output writer roundtrip.
+// std/io::PrintWriter — text file-output writer roundtrip. Content is
+// read back through a streaming `FileInputStream`, not a whole-file
+// `readAll`.
 use std::io::File;
 use std::io::PrintWriter;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::ByteArrayOutputStream;
 
-fn main() : i32 ! IOException {
+fn readBack(path : string) : string ! IOException, FileNotFoundException {
+    let fis : FileInputStream = new FileInputStream(path)
+    let acc : ByteArrayOutputStream = new ByteArrayOutputStream()
+    let b : i32 = fis.read()
+    while (b >= 0) {
+        acc.write(b)
+        b = fis.read()
+    }
+    fis.close()
+    let text : string = acc.toString()
+    acc.close()
+    return text;
+}
+
+fn main() : i32 ! IOException, FileNotFoundException {
     let path : string = "axle_sample_print_writer.tmp"
-    let fos : FileOutputStream = new FileOutputStream(path, false)
-    let pw : PrintWriter = new PrintWriter(fos)
+    let pw : PrintWriter = new PrintWriter(new FileOutputStream(path, false))
     pw.print("line one")
     pw.println("")
     pw.println("line two")
     pw.close()
 
     let f : File = new File(path)
-    if (!f.exists())                            { return 1; }
-    if (!f.readAll().equals("line one\nline two\n")) { return 2; }
+    if (!f.exists())                                 { return 1; }
+    if (!readBack(path).equals("line one\nline two\n")) { return 2; }
     f.delete()
-    if (f.exists())                             { return 3; }
+    if (f.exists())                                  { return 3; }
+    f.close()
     return 0;
 }

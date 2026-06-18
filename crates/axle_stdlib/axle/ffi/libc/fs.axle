@@ -50,6 +50,14 @@
  */
 @link_name("fgetc")  native fn fgetc(stream : ptr) : i32;
 /**
+ * Push the low byte of `c` back onto `stream` so the next `fgetc`
+ * returns it. At most one byte of pushback is guaranteed.
+ * @param c       byte value to push back (its low 8 bits)
+ * @param stream  open FILE* the byte is pushed back onto
+ * @return the byte pushed back, or `EOF` on error.
+ */
+@link_name("ungetc")  native fn ungetc(c : i32, stream : ptr) : i32;
+/**
  * Write the low byte of `c` to `stream`.
  * @return the byte written, or `EOF` on error.
  */

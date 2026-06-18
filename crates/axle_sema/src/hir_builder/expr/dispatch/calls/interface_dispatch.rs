@@ -72,8 +72,8 @@ pub(super) fn interface_method_call(
         crate::hir_builder::stdlib_class::synthesize_implementors(ctx, &iface_name, method_span);
     }
 
-    let user_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    check_contract_args(ctx, &contract, &user_args);
+    let mut user_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    check_contract_args(ctx, &contract, &mut user_args);
 
     // The receiver leads the HIR arg list so codegen has the object
     // pointer whose `__type_id` selects the concrete row in
@@ -133,7 +133,11 @@ fn resolve_in_interface_closure(
 /// interface `contract` (whose `params` carry no implicit `self`).
 /// Emits `wrong_argument_count` / `argument_type_mismatch` rather than
 /// failing the whole call, so one bad arg surfaces one diagnostic.
-fn check_contract_args(ctx: &mut LowerCtx, contract: &HirInterfaceMethod, user_args: &[HirExpr]) {
+fn check_contract_args(
+    ctx: &mut LowerCtx,
+    contract: &HirInterfaceMethod,
+    user_args: &mut [HirExpr],
+) {
     let expected = contract.params.len();
     let found = user_args.len();
     if expected != found {
@@ -142,11 +146,19 @@ fn check_contract_args(ctx: &mut LowerCtx, contract: &HirInterfaceMethod, user_a
         return;
     }
     let params: Vec<HirType> = contract.params.iter().map(|p| p.ty.clone()).collect();
-    for (arg, pty) in user_args.iter().zip(params.iter()) {
+    for (arg, pty) in user_args.iter_mut().zip(params.iter()) {
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             let exp = ctx.pretty_type(pty);
             let got = ctx.pretty_type(&arg.ty);
             ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
+            continue;
         }
+        // Widen a narrower numeric literal/operand to the contract's
+        // parameter width (e.g. an `i32` literal `0` into an `i64`
+        // slot). Mirrors the regular-call (`check_call_signature`) and
+        // `new` sites; without it the interface call emits an argument
+        // whose type disagrees with the callee signature — invalid IR
+        // the stdlib bitcode merge rejects on re-parse.
+        super::wrap_implicit_widening(arg, pty);
     }
 }

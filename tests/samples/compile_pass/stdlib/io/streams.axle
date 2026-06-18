@@ -1,24 +1,38 @@
 // EXPECTED_EXIT: 0
-// Byte-oriented stream classes (Java-style: read() -> int 0..255 / -1,
-// write(int)). FileInputStream / FileOutputStream / ByteArrayInputStream
-// / ByteArrayOutputStream are low-level byte streams; high-level text
-// access stays on `File` / buffered readers.
+// Byte-oriented stream classes (Java-style: read() -> i32 0..255 / -1,
+// write(i32)). FileInputStream / FileOutputStream / ByteArrayInputStream
+// / ByteArrayOutputStream are low-level byte streams; the same
+// `InputStream` contract drives a file stream and an in-memory stream
+// alike.
 use std::io::File;
 use std::io::FileInputStream;
 use std::io::FileOutputStream;
 use std::io::ByteArrayInputStream;
 use std::io::ByteArrayOutputStream;
+use std::io::InputStream;
 
-fn main() : i32 ! IOException {
+// Polymorphism at the interface boundary: counts bytes from any source.
+fn countBytes(s : InputStream) : i64 ! IOException {
+    let n : i64 = 0
+    let b : i32 = s.read()
+    while (b >= 0) {
+        n = n + 1
+        b = s.read()
+    }
+    return n;
+}
+
+fn main() : i32 ! IOException, FileNotFoundException {
     // ── ByteArrayOutputStream: append bytes, materialise as string.
     let baos : ByteArrayOutputStream = new ByteArrayOutputStream()
     baos.write(72)    // 'H'
     baos.write(105)   // 'i'
     if (!baos.toString().equals("Hi")) { return 1; }
     if (baos.size() != 2)              { return 2; }
+    baos.close()
 
     // ── ByteArrayInputStream: read bytes, hit EOF, reset.
-    let bais : ByteArrayInputStream = new ByteArrayInputStream("abc")
+    let bais : ByteArrayInputStream = ByteArrayInputStream.fromString("abc")
     if (bais.read() != 97)        { return 3; }   // 'a'
     if (bais.read() != 98)        { return 4; }   // 'b'
     if (bais.available() != 1)    { return 5; }
@@ -26,6 +40,7 @@ fn main() : i32 ! IOException {
     if (bais.read() != (0 - 1))   { return 7; }   // EOF
     bais.reset()
     if (bais.available() != 3)    { return 8; }
+    bais.close()
 
     // ── FileOutputStream / FileInputStream byte roundtrip.
     let path : string = "axle_sample_stream_io.tmp"
@@ -42,9 +57,13 @@ fn main() : i32 ! IOException {
     if (fis.read() != (0 - 1))  { return 12; }   // EOF
     fis.close()
 
-    // High-level convenience still works on the same file.
+    // The same interface counts a file stream too.
+    let fis2 : FileInputStream = new FileInputStream(path)
+    if (countBytes(fis2) != 3)  { return 13; }
+    fis2.close()
+
     let f : File = new File(path)
-    if (!f.readAll().equals("ABC")) { return 13; }
     f.delete()
+    f.close()
     return 0;
 }
