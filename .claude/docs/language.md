@@ -80,6 +80,16 @@ confined".
 ### SIMD (PARTIAL)
 - `f32x4`, `f32x8`, `i32x4`, etc. — see [`simd/`](simd/)
 
+### Type aliases
+- `type Name = Target;` declares a named alias. Shipped end-to-end:
+  lexed (`Token::TypeAlias`), parsed (`TypeAliasDecl`), and lowered to
+  `HirTypeDef::Alias { target }` with `Target` resolved at sema time, so
+  the alias name is usable in type annotations.
+- It is **not a transparent typedef**: the alias gets its own `TypeId`
+  and codegen materialises it as a single-field struct wrapping the
+  target's layout (rather than substituting the target outright). Treat
+  it as a documented convenience name, not a zero-cost synonym.
+
 ## Visibility / modifiers
 
 | Modifier | Effect |
