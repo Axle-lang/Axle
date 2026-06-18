@@ -186,9 +186,6 @@ reproduced with a minimal program through `axle build` + run):
   the fault is in the out-param marshalling for string-returning
   *throwing* natives, not argv access itself. The benchmark routes its
   config through `getEnv` to dodge this.
-  `let a : f32[100] = f32[100];` is rejected with E0001
-  "initializer is f64*" — the array-alloc initializer path seems to
-  produce f64 regardless of the element annotation. f64 arrays work.
 - **No virtual dispatch (documented behaviour, design pending).** A
   base-typed receiver always calls the base method — including
   `this.method()` inside a base-class method. User `interface`s are
@@ -632,21 +629,7 @@ Tracked as a single mechanical commit; not blocking.
 (Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
 — is shipped; closed items live in `git log`.)
 
-### 5.2 `string` + `null` diagnostic polish
-
-- `s = s + 55;` (s : string) — **rejected**. Add implicit
-  `i32 → string` coercion in binop typing for `String + T`, or
-  surface a hint pointing at `i32ToString`.
-- `s = s + null;` (s : string) — **accepted** silently, produces
-  `"null"` literal à la Java. Either document or reject in
-  parallel with the `T + null` case.
-- `s = null;` (s : string) — message wrong:
-  `Cannot assign void? to a slot of type String` (capital S = the
-  boxed class form that doesn't exist in surface syntax).
-  Special-case the source-side `null`-literal type; render target
-  with its surface spelling.
-
-### 5.3 Multi-day sema features
+### 5.2 Multi-day sema features
 
 - `consume::check` is **branch-blind**. False positive E0280 on
   `if/else` branches that each consume an `own<T>` exactly once.
@@ -657,7 +640,7 @@ Tracked as a single mechanical commit; not blocking.
   when stack-allocated args reach a thread.
 - Double `await` on the same future — sema linear analysis.
 
-### 5.4 Checked vs unchecked exception refinement
+### 5.3 Checked vs unchecked exception refinement
 
 Sema accepts any `throw e` deriving from `Exception` without
 distinguishing checked / unchecked. Refine E0005 to require the
@@ -665,7 +648,7 @@ distinguishing checked / unchecked. Refine E0005 to require the
 (`IOException` / `ParseException` / `InterruptedException`
 families). `RuntimeException` and descendants stay unchecked.
 
-### 5.5 Definite-assignment check (E0502)
+### 5.4 Definite-assignment check (E0502)
 
 Source (folded) : sprint-01 sema checks audit, item C5.
 
@@ -676,7 +659,7 @@ and is a precondition for sprint-01 F-03 (ctor-throw with uninit
 fields). Touches `checks/ownership/flow/` and adds a new
 `checks/definite_assignment.rs`.
 
-### 5.6 Type-test narrowing (`is T` pattern)
+### 5.5 Type-test narrowing (`is T` pattern)
 
 Source (folded) : sprint-01 sema checks audit, item A6.
 
@@ -686,7 +669,7 @@ codegen for heap classes) and a sema-side `type_test_state` keyed
 by `LocalId`. Unlocks ergonomic catch handlers and pattern
 guards that currently force a cast.
 
-### 5.7 Match exhaustiveness beyond `bool`
+### 5.6 Match exhaustiveness beyond `bool`
 
 Source (folded) : sprint-01 sema checks audit, item C9.
 
@@ -695,7 +678,7 @@ The exhaustiveness checker handles `Bool` only ; extend to enums
 hierarchies for exhaustive catch arms. Gated on RTTI dispatch +
 enum support.
 
-### 5.8 Loose-numeric `Return` / `CallArgument` (design discussion)
+### 5.7 Loose-numeric `Return` / `CallArgument` (design discussion)
 
 Source (folded) : sprint-01 sema checks audit (sema A1).
 
@@ -708,7 +691,7 @@ the stdlib for legitimate-but-loose call sites before refining
 the rules. Closing this means either accepting the looseness as
 permanent or doing a stdlib-wide migration to typed widths.
 
-### 5.9 Scalar-optimisation transform follow-ups
+### 5.8 Scalar-optimisation transform follow-ups
 
 The post-check scalar optimisers (`self_tail_call`, `licm`, `cse`,
 peephole) landed conservatively; each leaves a documented "not wired"
@@ -737,7 +720,7 @@ edge worth a future increment. Docs:
 These are throughput wins, not correctness gaps — each is sound by
 omission today.
 
-### 5.10 Async — remaining ergonomic & cooperative work
+### 5.9 Async — remaining ergonomic & cooperative work
 
 The single-channel exception model is landed: a bare `try`/`catch`
 catches across an `await` (E0722 narrowed), and `Future.timeout(ms)`
@@ -770,7 +753,7 @@ Open follow-ups:
   (`coro/consume.rs` teardown). Non-string heap held across a cancellable await
   leaks.
 
-### 5.11 Escape-collector soundness gaps (from the sema-pipeline audit)
+### 5.10 Escape-collector soundness gaps (from the sema-pipeline audit)
 
 Source : `.claude/audit/sprint-03/securite-memoire-promotion-pile-et-pipeline-sema.md`
 (kept — full repro lives there). Status against HEAD:
@@ -900,14 +883,6 @@ Three high-value annotations missing from codegen's emission path:
   alias scope on distinct `calloc` / `arena_alloc` results so LLVM
   can vectorise loops over independent buffers without falling
   back to runtime checks. Expected +1–3% on matmul / GEMV.
-- **`cold` attribute on user fns ending in an unconditional
-  throw** (B-5). The runtime helpers are stamped today via the
-  `runtime_attrs` catalog (`axle_unhandled_exception`,
-  `__axle_throw`, `axle_native_throw`, `axle_panic_msg`).
-  Remaining work : sema populates
-  `HirProgram.cold_functions: HashSet<FunctionId>` for user
-  fns whose body terminates in `throw`, codegen stamps via the
-  same `FN_COLD` attribute name in `functions/declare.rs`.
 - **`nofree` on user functions provably non-freeing** (B-7). New
   sema analysis : a function is `nofree` iff its transitive callee
   set contains no `axle_arena_reset`, no `axle_shared_free`, no
@@ -1467,36 +1442,20 @@ For any pass touching HIR / stdlib / runtime :
 (P3c — retraits `auto` / `unset` / `~`-wildcard / `for-in` — et P3e —
 compound assigns `??=` / `&&=` / `||=`, clôt PROP-048 — sont landés.)
 
-- **P3d — enforcement sema** : E0022 `abstract class` non instanciable
-  (site : `hir_builder/expr/mem/allocation.rs`, code à ajouter dans
-  `error/code.rs` après E0021) ; rejet `string + null`
-  (`expr/coerce/string_concat.rs::ensure_string` — vérifier d'abord le
-  type HIR du littéral null sur ce chemin) ; rendu `string` au lieu de
-  `String` dans les messages (chercher le site qui n'utilise pas
-  `pretty_type`). PROP-012 (warning `volatile`) est bloqué : sema n'a
-  pas de canal warning — décision de design préalable.
+- **PROP-012 (warning `volatile`)** est bloqué : sema n'a pas de canal
+  warning — décision de design préalable. (Les autres items P3d —
+  E0022 `abstract class`, rejet `string + null`, rendu `string` minuscule
+  dans les messages — sont landés ; vérifiés par les samples / probes.)
 - **P4 — incremental build** : rien de commencé. Stage 0 = scaffold
   `crates/axle_db` (Query/Db/MemoryCache + détection de cycles), puis
   blockers S (B-04/B-07/B-08/B-11), puis Stage 1 (TokenizeQ/
   ParseModuleQ derrière `AXLE_DB_DISABLED=1`). Plan : §15.2 +
   l'audit INCREMENTAL_BUILD_18_05_2026.md.
-- **Review finale du diff `main..dev`** (demandée, non faite) :
-  repasse anti-conneries — notamment les commentaires en prose
-  anglaise dégradés par le sed `boolean`→`bool` dans les `.rs`
-  (« a single bool back », « Legacy bool shortcut » : remettre le mot
-  anglais *boolean* là où ce n'est pas le mot-clé Axle). La partie
-  sync `.claude/docs` (CONV-035/036) est faite.
-- **Commentaires de code périmés** (repérés au sync docs, une passe
-  mécanique) : `axle_codegen/src/config.rs:3` (« Kept separate from
-  `compiler.rs` » — le fichier est devenu `compiler/`) ;
-  `exceptions/post_call_check.rs:135` (« A `None` id (e.g. a
-  constructor invoke) » — les ctors passent `Some` désormais) ;
-  `native/numeric/math.rs` doc de module (« absExactI32 », « inline
-  @link_name bindings » — c'est `absCheckedI32/I64` via `ffi/libm`) ;
-  commentaires citant « E0292 » (`axle_common/src/target_features.rs`,
-  `lower_ctx.rs`, `hir_builder/mod.rs`, `axle_cli/pipeline/mod.rs`)
-  alors que la factory mint E0001 — minter E0292 ou corriger ;
-  `hir_checks/unsupported_features.rs:23` cite E0706 retiré.
+- **Review finale du diff `main..dev`** (demandée) : repasse
+  anti-conneries restante. La partie sync `.claude/docs`
+  (CONV-035/036) est faite, et la chasse aux commentaires en prose
+  anglaise prétendument dégradés par un sed `boolean`→`bool` est close
+  — aucun tel commentaire n'existe dans `crates/`.
 - **U-004 suivi perf** : `__txtFormatDecimal` alloue un `i8[]` de
   20 octets par appel (ex-scratch pile) — à surveiller au prochain
   passage bench ; si chaud, réintroduire un scratch pile sûr.
@@ -1749,15 +1708,10 @@ Once fuzz lands, this section becomes the home for cross-referencing.
 The sprint-02 STALE list is cleared (full `.claude/docs` ↔ code sync,
 every area). Open items:
 
-- **`language.md` has no `struct` section** despite
-  `tests/samples/compile_pass/structs/` (12 samples: value semantics,
-  copy independence, nested field writes); the spec mentions `struct`
-  only in passing (E0705 row, destructuring patterns).
-- **`?.` (SafeNav) and `type` aliases** are lexed (`Token::SafeNav`,
-  `Token::TypeAlias`) but undocumented in `language.md` — pin the
-  implementation status and document the shipped surface.
-- **`axle_project` has no README** while every other workspace crate
-  has one (its `lib.rs` module doc is the only surface).
+- **`type` aliases** are lexed (`Token::TypeAlias`) but undocumented in
+  `language.md` — pin the implementation status and document the shipped
+  surface. (`?.` safe navigation is now documented — field form shipped,
+  call/index forms gated; the `struct` section is authored.)
 - **Dual `ErrorCode` enums** :
   `axle_diagnostics::code::ErrorCode` (family-numbered E0101…, W0101…
   + `legacy_name`, W-codes never emitted) coexists with
