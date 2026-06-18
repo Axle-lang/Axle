@@ -60,6 +60,11 @@ pub enum ErrorCode {
     // so old snapshot tests and external references keep resolving.
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    /// `@vectorize(width: N)` requests a lane width the target CPU
+    /// cannot execute (`N` exceeds the host's / `--target`'s maximum
+    /// lane count). Raised by `vectorize_width_unsupported` in
+    /// `error::msg::flow`.
+    E0292,
     // ── Bounds checking.
     /// Index proven out of bounds (literal or static range overflows).
     E0293,
@@ -227,9 +232,9 @@ macro_rules! error_code_wire {
 error_code_wire!(
     E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0013, E0014, E0015, E0016, E0017,
     E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030, E0281,
-    E0282, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513,
-    E0517, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714, E0715, E0716,
-    E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727,
+    E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511, E0512,
+    E0513, E0517, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714, E0715,
+    E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727,
 );
 
 impl fmt::Display for ErrorCode {

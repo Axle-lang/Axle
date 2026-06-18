@@ -84,7 +84,7 @@ impl SemanticError {
     );
 
     def_error!(
-        vectorize_width_unsupported(width: u32, max: u32) = E0001,
+        vectorize_width_unsupported(width: u32, max: u32) = E0292,
         "`@vectorize(width: {width})` exceeds the target's maximum lane \
          count (max {max})",
         hint = "Drop the explicit width to let LLVM pick a supported \

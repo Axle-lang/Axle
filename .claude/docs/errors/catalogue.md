@@ -155,6 +155,12 @@ Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into 
 | E0712 | `spawn new HandleClass(...)` — constructor ABI on an `i32`-handle class doesn't match the spawn thunk |
 | E0713 | `spawn target` where `target` is not `Free`, `Method`, or `new ClassName(...)` (constructor / builtin / lambda / import callees are not lowered) |
 
+## Vectorize loop hint (E0292)
+
+| Code | Trigger |
+|---|---|
+| E0292 | `@vectorize(width: N)` requests a lane width the target CPU cannot execute — `N` exceeds the host's (or `--target`'s) maximum lane count. Raised by `vectorize_width_unsupported` in `error::msg::flow`; the hint suggests dropping the width, lowering it, or passing a `--target` whose feature set covers it. |
+
 ## SIMD vector method dispatch (E0714-E0718, E0727)
 
 Sema-time rejections at the surface call site for vector builtins. See [`../simd/builtins.md`](../simd/builtins.md) §"Errors" for the per-shape detail.
