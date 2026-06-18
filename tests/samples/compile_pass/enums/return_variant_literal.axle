@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 10
+// A function returning an enum variant literal directly. The bare tag
+// must be lifted into the enum's `{ iN }` wrapper struct to match the
+// return slot's type (the return path is the one site that doesn't
+// normalise otherwise — params wrap, loads/ctors produce the struct).
+enum Level : i32 {
+    Off = 0,
+    Warn = 10,
+    Err = 20,
+}
+
+fn pick() : Level {
+    return Level::Warn;
+}
+
+fn main() : i32 {
+    let v : Level = pick();
+    return match v {
+        Level::Off => 0,
+        Level::Warn => 10,
+        Level::Err => 20,
+    };
+}

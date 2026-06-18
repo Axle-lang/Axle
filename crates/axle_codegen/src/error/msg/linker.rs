@@ -39,6 +39,14 @@ pub fn failed_to_parse_stdlib_bitcode(err: impl std::fmt::Display) -> String {
     format!("failed to parse stdlib bitcode: {}", err)
 }
 
+/// `bitcode failed LLVM verification: <errors>` — a freshly-emitted
+/// module is malformed (e.g. a return type that disagrees with its
+/// `ret` operand). Caught at its source module instead of as a
+/// downstream `merge_bitcodes` `Invalid record`.
+pub fn bitcode_verify_failed(errors: impl std::fmt::Display) -> String {
+    format!("bitcode failed LLVM verification:\n{}", errors)
+}
+
 /// `failed to parse <name>: <err>` — invalid bitcode buffer
 /// (other than the dedicated stdlib path).
 pub fn failed_to_parse_bitcode(

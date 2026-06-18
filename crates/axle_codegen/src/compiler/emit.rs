@@ -86,6 +86,11 @@ impl Compiler {
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
+        if let Err(errors) = module.verify() {
+            return Err(codegen_err_vec(crate::error::msg::bitcode_verify_failed(
+                errors.to_string(),
+            )));
+        }
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         Ok(module.write_bitcode_to_memory().as_slice().to_vec())
     }
