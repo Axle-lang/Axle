@@ -24,6 +24,7 @@
 pub mod alloc_routing;
 pub mod arena_usage;
 pub mod call_effects;
+pub mod cold_fn;
 pub mod ctor_init;
 pub mod ffi_string_ownership;
 pub mod index_signedness;
@@ -84,6 +85,10 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // Per-fn termination — drives `willreturn` / `mustprogress`.
     analysis!("termination", termination::compute(program));
     program.analyses_run.termination = true;
+    // Per-fn "always throws" — user functions whose body exits via
+    // `throw` on every path. Drives the LLVM `cold` attribute.
+    analysis!("cold_fn", cold_fn::run(program));
+    program.analyses_run.cold_fn = true;
     // Per-fn arena usage — drives `emit_arena_reset_if_used`.
     analysis!("arena_usage", arena_usage::compute(program));
     program.analyses_run.arena_usage = true;

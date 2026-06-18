@@ -115,6 +115,16 @@ pub struct HirProgram {
     /// instruments every call.
     pub may_throw: std::collections::HashSet<FunctionId>,
 
+    /// User functions whose body unconditionally terminates in a
+    /// `throw` on every path — error-reporting helpers that never
+    /// return normally. Codegen stamps the LLVM `cold` attribute on
+    /// these (`functions/declare.rs`) so the optimiser lays their
+    /// call sites out of the hot path and weights branches that reach
+    /// them as unlikely. Populated by `axle_sema::hir_analyses::cold_fn`;
+    /// empty just means "no analysis ran" — `cold` is advisory, so a
+    /// miss only costs a layout hint, never correctness.
+    pub cold_functions: std::collections::HashSet<FunctionId>,
+
     // Placeholders populated by the analyses. Today every map is
     // empty and codegen ignores them. Defined ahead of time so call
     // sites don't churn when the analyses light up.
@@ -254,6 +264,7 @@ pub struct AnalysesRun {
     pub call_effects: bool,
     pub purity: bool,
     pub termination: bool,
+    pub cold_fn: bool,
     pub arena_usage: bool,
     pub returns_owned_string: bool,
     pub ffi_string_ownership: bool,

@@ -55,6 +55,20 @@ Codegen attaches `willreturn` + `mustprogress`.
 LLVM uses this to hoist calls to fns proven terminating out of loops
 (otherwise it could introduce UB if the fn didn't terminate).
 
+## `analyses/cold_fn.rs`
+
+Computes whether a user function's body leaves via `throw` on **every**
+path — an error-reporting helper that never returns normally. Stored on
+`HirProgram::cold_functions: HashSet<FunctionId>`. The classifier scans
+statements for the first guaranteed exit: a `throw` (cold), a `return` /
+any non-throw divergence (not cold), or fall-through (not cold); an
+`if`/`else` is cold only when both arms are. Codegen attaches the LLVM
+`cold` attribute (`functions/declare.rs::apply_cold_attr`), so the
+optimiser sinks the call sites off the hot path and weights branches
+reaching them as unlikely. Advisory — a miss only forgoes a layout hint.
+Transitive coldness (a body that unconditionally calls a cold fn) is a
+deliberate follow-up; this pass only sees a syntactic `throw`.
+
 ## Codegen projection
 
 `functions/declare.rs::apply_purity_attrs` projects every
