@@ -8,11 +8,12 @@ use std::io::BufferedReader;
 use std::io::BufferedWriter;
 use std::io::FileInputStream;
 use std::io::FileOutputStream;
+use std::io::FileOpenMode;
 
 fn main() : i32 ! IOException, FileNotFoundException {
     let path : string = "axle_sample_buffered.tmp"
 
-    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, false))
+    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE))
     bw.writeLine("alpha")
     bw.writeLine("beta")
     bw.close()

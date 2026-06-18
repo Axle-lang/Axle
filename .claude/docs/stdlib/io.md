@@ -63,9 +63,16 @@ caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path, append)` | `(string, bool)` — `true` → `"ab"`, `false` → `"wb"` | `IOException` |
+| `constructor(path, mode)` | `(string, FileOpenMode)` — `APPEND` → `"ab"`, else `"wb"` | `IOException` |
 | `static fromFile(file)` | `(File) : FileOutputStream` (truncate) | `IOException` |
 | `write` / `writeBytes` / `flush` / `close` | (the `OutputStream` contract) | `IOException` |
+
+## `enum FileOpenMode : i32`
+
+`READ = 0`, `WRITE = 1`, `APPEND = 2`. The write-open mode for
+`FileOutputStream` (`File.openWrite` passes `WRITE`, `File.openAppend`
+passes `APPEND`). The first stdlib enum exposed across the module
+boundary — `use std::io::FileOpenMode` resolves it in user code.
 
 ## `class ByteArrayInputStream implements InputStream`
 
@@ -139,8 +146,6 @@ These await front-end / runtime work and are intentionally absent today:
   wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
   `own` / `shared` interface-typed fields (currently parse-only). The text
   wrappers above are the file-only stopgap.
-- **`enum FileOpenMode`** in place of the `append : bool` flag. Blocked on enum
-  codegen producing valid bitcode through the stdlib merge.
 
 ## `std/io/path` — `class Path`
 

@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 /// Current on-disk schema version. Increment on any breaking
 /// change to the shapes below.
-pub const CURRENT_SCHEMA_VERSION: u32 = 4;
+pub const CURRENT_SCHEMA_VERSION: u32 = 5;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -82,8 +82,14 @@ pub struct HirTypeExport {
 pub enum HirTypeExportKind {
     /// Struct with named fields.
     Struct { fields: Vec<(String, HirTypeRef)> },
-    /// Enum with positional variants.
-    Enum { variants: Vec<String> },
+    /// Enum with its backing integer type and `(variant, discriminant)`
+    /// pairs in declaration order. The discriminants are carried (not
+    /// re-derived positionally) so an explicit `Red = 5` survives the
+    /// round-trip into a user compilation unit.
+    Enum {
+        backing: HirTypeRef,
+        variants: Vec<(String, i64)>,
+    },
     /// Type alias to another type.
     Alias { target: HirTypeRef },
     /// Opaque: user code never sees the inside — e.g. runtime

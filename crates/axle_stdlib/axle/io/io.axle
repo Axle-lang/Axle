@@ -54,6 +54,17 @@ fn streamHandle(s : ptr) : i64 {
     unsafe { return s as i64; }
 }
 
+/**
+ * How a file is opened for writing. `WRITE` truncates any existing
+ * content (`"wb"`); `APPEND` keeps it and writes past the end (`"ab"`).
+ * Backed by `i32` for a stable ABI.
+ */
+enum FileOpenMode : i32 {
+    READ = 0,
+    WRITE = 1,
+    APPEND = 2,
+}
+
 // ─── Stream contracts ─────────────────────────────────────────
 
 /**
@@ -201,7 +212,7 @@ class File implements Closeable {
      * @throws IOException if the path cannot be opened for writing.
      */
     fn openWrite() : FileOutputStream ! IOException {
-        return new FileOutputStream(this.path, false);
+        return new FileOutputStream(this.path, FileOpenMode::WRITE);
     }
 
     /**
@@ -211,7 +222,7 @@ class File implements Closeable {
      * @throws IOException if the path cannot be opened for appending.
      */
     fn openAppend() : FileOutputStream ! IOException {
-        return new FileOutputStream(this.path, true);
+        return new FileOutputStream(this.path, FileOpenMode::APPEND);
     }
 
     /**
@@ -344,15 +355,18 @@ class FileOutputStream implements OutputStream {
 
     /**
      * Open `path` for binary writing.
-     * @param path    filesystem path to open
-     * @param append  true → `"ab"` (append, keep existing content);
-     *                false → `"wb"` (truncate)
+     * @param path  filesystem path to open
+     * @param mode  `FileOpenMode::APPEND` writes past the end (`"ab"`);
+     *              any other mode truncates (`"wb"`)
      * @throws IOException if the path cannot be opened.
      */
-    constructor(path : string, append : bool) ! IOException {
-        let mode : string = "wb";
-        if (append) { mode = "ab"; }
-        let stream : ptr = fs::fopen(path, mode);
+    constructor(path : string, mode : FileOpenMode) ! IOException {
+        let openMode : string = match mode {
+            FileOpenMode::READ   => "rb",
+            FileOpenMode::WRITE  => "wb",
+            FileOpenMode::APPEND => "ab",
+        };
+        let stream : ptr = fs::fopen(path, openMode);
         this.handle = streamHandle(stream);
         if (this.handle == 0) {
             throw IOException("FileOutputStream: cannot open for writing");
@@ -365,7 +379,7 @@ class FileOutputStream implements OutputStream {
      * @throws IOException if the path cannot be opened.
      */
     static fn fromFile(file : File) : FileOutputStream ! IOException {
-        return new FileOutputStream(file.path, false);
+        return new FileOutputStream(file.path, FileOpenMode::WRITE);
     }
 
     /**

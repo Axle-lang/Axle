@@ -28,9 +28,10 @@ pub(super) use scoped_path::scoped_path;
 pub(super) use this_expr::this_expr;
 pub(super) use tuple::{tuple_access, tuple_init};
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_hir::TypeId;
 use inkwell::values::BasicValueEnum;
 
 /// Normalise an enum operand to its tag value. A variant literal is
@@ -51,6 +52,38 @@ pub(in crate::hir_codegen) fn unwrap_enum_tag<'ctx>(
         }
         other => Ok(other),
     }
+}
+
+/// Inverse of [`unwrap_enum_tag`]: lift a bare tag value into the
+/// single-field `%T.<Enum>` wrapper struct so it matches the LLVM type
+/// of an enum-typed parameter or field. A value already in the wrapper
+/// shape (a loaded enum slot) passes through unchanged.
+///
+/// A nullary variant literal (`Enum::Variant` on a payload-free enum)
+/// materialises as the bare tag, but a callee's enum parameter has the
+/// wrapper-struct type. Passing the bare tag through would emit a call
+/// whose argument type disagrees with the signature — tolerated in
+/// memory and at direct object emit, but rejected by the bitcode reader
+/// when the stdlib merge re-parses the module. Wrapping here keeps the
+/// argument's LLVM type equal to the parameter's.
+pub(in crate::hir_codegen) fn wrap_enum_tag<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    enum_ty: TypeId,
+    v: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if matches!(v, BasicValueEnum::StructValue(_)) {
+        return Ok(v);
+    }
+    let enum_st = cg
+        .mcg
+        .type_mapper
+        .user_type(enum_ty.0)
+        .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))?;
+    let agg = cg
+        .mcg
+        .builder
+        .build_insert_value(enum_st.get_undef(), v, 0, labels::LL_ENUM_TAG)?;
+    Ok(agg.into_struct_value().into())
 }
 
 #[cfg(test)]

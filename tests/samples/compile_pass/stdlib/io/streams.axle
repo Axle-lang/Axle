@@ -10,6 +10,7 @@ use std::io::FileOutputStream;
 use std::io::ByteArrayInputStream;
 use std::io::ByteArrayOutputStream;
 use std::io::InputStream;
+use std::io::FileOpenMode;
 
 // Polymorphism at the interface boundary: counts bytes from any source.
 fn countBytes(s : InputStream) : i64 ! IOException {
@@ -44,7 +45,7 @@ fn main() : i32 ! IOException, FileNotFoundException {
 
     // ── FileOutputStream / FileInputStream byte roundtrip.
     let path : string = "axle_sample_stream_io.tmp"
-    let fos : FileOutputStream = new FileOutputStream(path, false)
+    let fos : FileOutputStream = new FileOutputStream(path, FileOpenMode::WRITE)
     fos.write(65)   // 'A'
     fos.write(66)   // 'B'
     fos.write(67)   // 'C'

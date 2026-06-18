@@ -82,13 +82,13 @@ OS-standard dirs. XDG / Apple / Win conventions.
 
 ## `std/system/log`
 
-Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-threshold calls short-circuit before formatting). Levels: TRACE=0, DEBUG=10, INFO=20, WARN=30, ERROR=40.
+Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-threshold calls short-circuit before formatting). Level is the `enum LogLevel : i32 { TRACE=0, DEBUG=10, INFO=20, WARN=30, ERROR=40 }`; the public fns take/return it (pure-Axle facades over the i32 `native fn __…Raw` shims, unwrapping the discriminant with `level as i32`).
 
 | fn | sig |
 |---|---|
-| `setLevel(level)` / `getLevel()` | `(i32) : void` / `() : i32` |
+| `setLevel(level)` / `getLevel()` | `(LogLevel) : void` / `() : LogLevel` |
 | `trace(message)` / `debug` / `info` / `warn` / `error` | `(string) : void` |
-| `isEnabled(level)` | `(i32) : bool` |
+| `isEnabled(level)` | `(LogLevel) : bool` |
 
 ## `std/system/sysinfo`
 

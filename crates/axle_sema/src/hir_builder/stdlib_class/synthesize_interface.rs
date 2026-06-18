@@ -15,7 +15,8 @@ use super::free_function::with_saved_fn_counters;
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
-use axle_hir::{HirInterfaceMethod, HirParameter, HirTypeDef, TypeId};
+use axle_hir::stdlib_metadata::HirTypeExportKind;
+use axle_hir::{HirEnumVariant, HirInterfaceMethod, HirParameter, HirTypeDef, TypeId};
 
 /// Synthesise the interface named `iface_name` if the stdlib
 /// metadata knows about it. Returns the newly-allocated [`TypeId`]
@@ -151,4 +152,46 @@ pub(in crate::hir_builder) fn synthesize_implementors(
     for name in implementors {
         let _ = super::synthesize(ctx, &name, span);
     }
+}
+
+/// Synthesise the `enum` named `enum_name` from the stdlib metadata's
+/// type exports — registering an in-program [`HirTypeDef::Enum`] with
+/// its backing type and `(variant, discriminant)` table so user code
+/// can name the type, write `Enum::Variant`, and pass it to an
+/// enum-typed stdlib signature. Mirrors [`synthesize_interface`] but for
+/// a value type with no methods. Idempotent: a name already registered
+/// returns its existing id.
+pub(in crate::hir_builder) fn synthesize_enum(
+    ctx: &mut LowerCtx,
+    enum_name: &str,
+    span: Span,
+) -> Option<TypeId> {
+    if let Some(id) = ctx.naming.ids.lookup_type(enum_name) {
+        return Some(id);
+    }
+    let (backing_ref, raw_variants) = match ctx.stdlib_meta.find_enum_any_module(enum_name) {
+        Some((_, t)) => match &t.kind {
+            HirTypeExportKind::Enum { backing, variants } => (backing.clone(), variants.clone()),
+            _ => return None,
+        },
+        None => return None,
+    };
+    let backing = lower_type_ref(ctx, &backing_ref, span);
+    let variants: Vec<HirEnumVariant> = raw_variants
+        .iter()
+        .map(|(vname, disc)| HirEnumVariant {
+            name: vname.clone(),
+            fields: Vec::new(),
+            discriminant: *disc,
+            span,
+        })
+        .collect();
+    let type_id = ctx.program.push_type(HirTypeDef::Enum {
+        name: enum_name.to_string(),
+        backing,
+        variants,
+        span,
+    });
+    ctx.naming.ids.insert_type(enum_name.to_string(), type_id);
+    Some(type_id)
 }

@@ -4,7 +4,7 @@
 //! synthesis pipeline.
 
 use super::LowerCtx;
-use super::{synthesize, synthesize_interface};
+use super::{synthesize, synthesize_enum, synthesize_interface};
 use crate::error::SemanticError;
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
@@ -56,6 +56,16 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
                 // pushing `stdlib_metadata_unknown_type`.
                 if ctx.stdlib_meta.find_interface_any_module(name).is_some() {
                     let _ = synthesize_interface(ctx, name, span);
+                    if let Some(ty) = ctx.naming.resolve_user_type(name) {
+                        return ty;
+                    }
+                }
+                // Enum fallback — an enum-typed stdlib signature (e.g.
+                // `FileOutputStream(path, FileOpenMode)`) reaches here with
+                // `User("FileOpenMode")`. Synthesise the enum from
+                // `stdlib_meta.bin` so it resolves to a real `User(TypeId)`.
+                if ctx.stdlib_meta.find_enum_any_module(name).is_some() {
+                    let _ = synthesize_enum(ctx, name, span);
                     if let Some(ty) = ctx.naming.resolve_user_type(name) {
                         return ty;
                     }

@@ -27,6 +27,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::FloatWidening => fpext(cg, v, target_ty),
         CastKind::FloatTruncation => fptrunc(cg, v, target_ty),
         CastKind::Reinterpret => reinterpret(cg, v, target_ty),
+        // `enum → int` — unwrap the single-field `{ tag }` wrapper to its
+        // discriminant, then reconcile the tag width with the target int.
+        CastKind::EnumToInt => {
+            let tag = crate::hir_codegen::aggregates::unwrap_enum_tag(cg, v)?;
+            cg.match_int_width(tag.into_int_value(), target_ty.into_int_type())
+                .map(Into::into)
+        }
         // Upcast (child → parent) is a no-op since the child's LLVM
         // struct layout is a prefix of the parent's by construction.
         CastKind::Upcast => Ok(v),

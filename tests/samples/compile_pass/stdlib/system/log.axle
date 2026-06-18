@@ -1,7 +1,8 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/log — leveled emission to stderr.
+// Smoke-test std/log — leveled emission to stderr via the `LogLevel` enum.
 // (stderr output isn't checked by the harness; this sample only
 // verifies the calls compile and the level state is consistent.)
+use std::system::log::LogLevel;
 use std::system::log::setLevel;
 use std::system::log::getLevel;
 use std::system::log::info;
@@ -10,11 +11,11 @@ use std::system::log::error;
 use std::system::log::isEnabled;
 
 fn main() : i32 {
-    setLevel(20)                       // INFO
-    if (getLevel() != 20)    { return 1; }
-    if (!isEnabled(20))      { return 2; }
-    if (!isEnabled(40))      { return 3; }
-    if (isEnabled(0))        { return 4; }   // TRACE below INFO
+    setLevel(LogLevel::INFO)
+    if (getLevel() != LogLevel::INFO)  { return 1; }
+    if (!isEnabled(LogLevel::INFO))    { return 2; }
+    if (!isEnabled(LogLevel::ERROR))   { return 3; }
+    if (isEnabled(LogLevel::TRACE))    { return 4; }   // TRACE below INFO
 
     info("info msg")
     warn("warn msg")

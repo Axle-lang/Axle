@@ -83,6 +83,10 @@ pub enum CastKind {
     Upcast,
     /// Class → child-class pointer (runtime check required).
     Downcast,
+    /// `enum → integer` — unwrap the enum to its discriminant tag, then
+    /// match the target integer width. Lets a pure-Axle facade hand the
+    /// raw discriminant to a `native fn` that takes the backing int.
+    EnumToInt,
 }
 
 #[cfg(test)]

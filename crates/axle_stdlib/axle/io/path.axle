@@ -191,6 +191,17 @@ fn __pathOsQuery(wantExe : bool) : string {
 
 // ─── Path — the public surface ───────────────────────────────
 
+/**
+ * Classification of a filesystem entry, matching the runtime
+ * `pathKind` shim's return convention: `MISSING = 0`, `FILE = 1`,
+ * `DIRECTORY = 2`.
+ */
+enum PathKind : i32 {
+    MISSING   = 0,
+    FILE      = 1,
+    DIRECTORY = 2,
+}
+
 class Path {
     repr : string,
 
@@ -333,17 +344,17 @@ class Path {
 
     /** Whether anything (file or directory) exists at this path. */
     fn exists() : bool {
-        return pathKind(this.repr) != 0;
+        return pathKind(this.repr) != PathKind::MISSING as i32;
     }
 
     /** Whether this path exists and is a regular file. */
     fn isFile() : bool {
-        return pathKind(this.repr) == 1;
+        return pathKind(this.repr) == PathKind::FILE as i32;
     }
 
     /** Whether this path exists and is a directory. */
     fn isDirectory() : bool {
-        return pathKind(this.repr) == 2;
+        return pathKind(this.repr) == PathKind::DIRECTORY as i32;
     }
 
     // ─── Metadata ─────────────────────────────────────────────

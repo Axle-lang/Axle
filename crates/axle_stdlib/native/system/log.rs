@@ -46,12 +46,12 @@ fn emit(level: i32, message: &str) {
 }
 
 #[axle_native]
-fn __axle_stdlib_log_setLevel(level: i32) {
+fn __axle_stdlib_log___setLevelRaw(level: i32) {
     MIN_LEVEL.store(level, Ordering::Relaxed);
 }
 
 #[axle_native]
-fn __axle_stdlib_log_getLevel() -> i32 {
+fn __axle_stdlib_log___getLevelRaw() -> i32 {
     MIN_LEVEL.load(Ordering::Relaxed)
 }
 
@@ -81,7 +81,7 @@ fn __axle_stdlib_log_error(message: AxleString) {
 }
 
 #[axle_native]
-fn __axle_stdlib_log_isEnabled(level: i32) -> bool {
+fn __axle_stdlib_log___isEnabledRaw(level: i32) -> bool {
     level >= MIN_LEVEL.load(Ordering::Relaxed)
 }
 

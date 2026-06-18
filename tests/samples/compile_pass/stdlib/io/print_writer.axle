@@ -7,6 +7,7 @@ use std::io::PrintWriter;
 use std::io::FileInputStream;
 use std::io::FileOutputStream;
 use std::io::ByteArrayOutputStream;
+use std::io::FileOpenMode;
 
 fn readBack(path : string) : string ! IOException, FileNotFoundException {
     let fis : FileInputStream = new FileInputStream(path)
@@ -24,7 +25,7 @@ fn readBack(path : string) : string ! IOException, FileNotFoundException {
 
 fn main() : i32 ! IOException, FileNotFoundException {
     let path : string = "axle_sample_print_writer.tmp"
-    let pw : PrintWriter = new PrintWriter(new FileOutputStream(path, false))
+    let pw : PrintWriter = new PrintWriter(new FileOutputStream(path, FileOpenMode::WRITE))
     pw.print("line one")
     pw.println("")
     pw.println("line two")

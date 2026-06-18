@@ -123,6 +123,7 @@ pub(super) fn register_import_binding(
 ) {
     let is_stdlib_synth = stdlib.find_class_any_module(orig).is_some()
         || stdlib.find_interface_any_module(orig).is_some()
+        || stdlib.find_enum_any_module(orig).is_some()
         || stdlib
             .modules
             .iter()
