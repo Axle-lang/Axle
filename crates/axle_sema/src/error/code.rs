@@ -243,3 +243,43 @@ impl fmt::Display for ErrorCode {
         write!(f, "{}", self.stable_id())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ErrorCode;
+
+    // A representative spread across the families, including the most
+    // recently allocated slots (E0031, E0292) and the async/spawn tail.
+    const SAMPLE: &[ErrorCode] = &[
+        ErrorCode::E0001,
+        ErrorCode::E0022,
+        ErrorCode::E0031,
+        ErrorCode::E0292,
+        ErrorCode::E0294,
+        ErrorCode::E0501,
+        ErrorCode::E0707,
+        ErrorCode::E0719,
+        ErrorCode::E0727,
+    ];
+
+    #[test]
+    fn stable_id_round_trips_through_from_stable_id() {
+        for &c in SAMPLE {
+            assert_eq!(ErrorCode::from_stable_id(c.stable_id()), Some(c), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn display_matches_stable_id() {
+        for &c in SAMPLE {
+            assert_eq!(c.to_string(), c.stable_id(), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn unknown_wire_spelling_is_none() {
+        assert_eq!(ErrorCode::from_stable_id("E9999"), None);
+        assert_eq!(ErrorCode::from_stable_id("nonsense"), None);
+        assert_eq!(ErrorCode::from_stable_id(""), None);
+    }
+}

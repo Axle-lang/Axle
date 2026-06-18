@@ -117,3 +117,53 @@ impl HirLValue {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::expr::vector_op::{VectorElem, VectorOp, VectorShape};
+
+    #[test]
+    fn referenceable_function_id_only_for_function_target() {
+        assert_eq!(
+            HirCallTarget::Function(FunctionId::new(7)).referenceable_function_id(),
+            Some(FunctionId::new(7))
+        );
+    }
+
+    #[test]
+    fn referenceable_function_id_none_for_non_function_targets() {
+        let shape = VectorShape::new(VectorElem::F32, 8);
+        let non_function = [
+            HirCallTarget::Method {
+                class: TypeId::new(1),
+                method: MethodId::new(0),
+            },
+            HirCallTarget::InterfaceMethod {
+                interface: TypeId::new(1),
+                method_index: 0,
+            },
+            HirCallTarget::Builtin(BuiltinId::new(0)),
+            HirCallTarget::Constructor(TypeId::new(1)),
+            HirCallTarget::VectorBuiltin {
+                shape,
+                op: VectorOp::Splat,
+            },
+            HirCallTarget::Lambda(LocalId::new(0)),
+            HirCallTarget::Import(ImportId::new(0)),
+        ];
+        for t in non_function {
+            assert_eq!(t.referenceable_function_id(), None, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn as_local_extracts_only_local_lvalue() {
+        assert_eq!(
+            HirLValue::Local(LocalId::new(3)).as_local(),
+            Some(LocalId::new(3))
+        );
+        assert_eq!(HirLValue::Param(ParamId::new(0)).as_local(), None);
+        assert_eq!(HirLValue::Error.as_local(), None);
+    }
+}

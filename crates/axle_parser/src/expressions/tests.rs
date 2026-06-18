@@ -115,4 +115,62 @@ mod tests {
         let expr = parse_expr_ok("arr[5]");
         assert!(matches!(expr.kind, ExpressionKind::IndexAccess { .. }));
     }
+
+    fn parse_expr_is_err(source: &str) -> bool {
+        match tokenize(source) {
+            Ok(tokens) => Parser::new(tokens).parse_expression().is_err(),
+            Err(_) => true,
+        }
+    }
+
+    #[test]
+    fn string_without_interpolation_is_a_plain_literal() {
+        let expr = parse_expr_ok("\"hello world\"");
+        assert!(matches!(expr.kind, ExpressionKind::StringLiteral(s) if s == "hello world"));
+    }
+
+    #[test]
+    fn string_interpolation_splits_literal_and_expression_parts() {
+        use axle_ast::StringPart;
+        let expr = parse_expr_ok("\"Hello ${name}!\"");
+        let ExpressionKind::StringInterpolation(parts) = expr.kind else {
+            panic!("expected StringInterpolation, got {:?}", expr.kind);
+        };
+        assert_eq!(parts.len(), 3);
+        assert!(matches!(&parts[0], StringPart::Literal(s) if s == "Hello "));
+        assert!(matches!(&parts[1], StringPart::Expression(_)));
+        assert!(matches!(&parts[2], StringPart::Literal(s) if s == "!"));
+    }
+
+    #[test]
+    fn string_interpolation_with_no_surrounding_literal() {
+        use axle_ast::StringPart;
+        let expr = parse_expr_ok("\"${x}\"");
+        let ExpressionKind::StringInterpolation(parts) = expr.kind else {
+            panic!("expected StringInterpolation");
+        };
+        assert_eq!(parts.len(), 1);
+        assert!(matches!(&parts[0], StringPart::Expression(_)));
+    }
+
+    #[test]
+    fn string_interpolation_handles_multiple_holes() {
+        use axle_ast::StringPart;
+        let expr = parse_expr_ok("\"a${x}b${y}c\"");
+        let ExpressionKind::StringInterpolation(parts) = expr.kind else {
+            panic!("expected StringInterpolation");
+        };
+        // a · ${x} · b · ${y} · c
+        assert_eq!(parts.len(), 5);
+        assert!(matches!(&parts[0], StringPart::Literal(s) if s == "a"));
+        assert!(matches!(&parts[1], StringPart::Expression(_)));
+        assert!(matches!(&parts[2], StringPart::Literal(s) if s == "b"));
+        assert!(matches!(&parts[3], StringPart::Expression(_)));
+        assert!(matches!(&parts[4], StringPart::Literal(s) if s == "c"));
+    }
+
+    #[test]
+    fn unterminated_string_interpolation_is_an_error() {
+        assert!(parse_expr_is_err("\"${x\""));
+    }
 }
