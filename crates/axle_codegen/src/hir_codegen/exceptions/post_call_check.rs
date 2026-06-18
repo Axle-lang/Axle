@@ -133,8 +133,8 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
 
 /// Re-emit the owned-local scope-exit cleanups sema stamped for the
 /// throwing call `call_id`, in LIFO drop order, on the post-call unwind
-/// edge. A `None` id (e.g. a constructor invoke) or an unstamped call
-/// (nothing owned at that point) is a no-op.
+/// edge. A `None` id or an unstamped call (nothing owned at that point)
+/// is a no-op.
 fn emit_call_site_unwind_cleanups(
     cg: &mut ProgramCodegen,
     call_id: Option<HirNodeId>,

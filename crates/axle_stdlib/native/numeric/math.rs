@@ -2,9 +2,9 @@
 //!
 //! Constants, abs / min / max, sign / classification, transcendentals,
 //! AND the `Math.X(...)` facade methods are all pure Axle in
-//! `axle/numeric/math.axle`. `absExactI32` throws
+//! `axle/numeric/math.axle`. `absCheckedI32` / `absCheckedI64` throw
 //! `ArithmeticException` directly, transcendentals delegate to libm
-//! via inline `@link_name` bindings, facade methods delegate to
+//! through the `std/ffi/libm` bindings, facade methods delegate to
 //! same-file free fns.
 //!
 //! What's left here: the `Math` zero-arg factory ctor. User-side

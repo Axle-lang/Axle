@@ -111,7 +111,7 @@ pub const DEFER_WITHOUT_FRAME: &str =
 // ── "Unlowered HIR variant leaked past sema" markers.
 //
 // Sema's `checks::unsupported_features` rejects each of these with a
-// pointed E0700-E0706 diagnostic. The codegen sites below fire
+// pointed E0700-E0705 diagnostic. The codegen sites below fire
 // `internal_err(*)` only in the event the check was bypassed (test
 // fixture that builds HIR directly, or a sema regression that forgets
 // to run the check) — users never see them in normal compilation.
