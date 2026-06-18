@@ -213,6 +213,37 @@ class Dirt extends Biome {
   concrete-typed field). Because the override is selected by the static
   type, `dirt.surface()` correctly runs `Dirt.surface`.
 
+## Structs
+
+A `struct` is a **value type**: a plain aggregate of named fields with no
+identity, no constructor, no methods, and no inheritance.
+
+```axle
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+let p : Point = Point { x: 3, y: 4 };   // struct literal
+let s : i32   = p.x + p.y;              // field read
+```
+
+- **Value semantics.** Assigning a struct, passing it to a function, or
+  reading it into a derived literal **copies** every field. Mutating one
+  binding never affects another (`tests/samples/compile_pass/structs/value_copy_independence.axle`).
+- **Field writes** through a local persist (`p.x = 7;`) and may reach into
+  nested struct fields (`outer.inner.x = 1;` —
+  `nested_field_write.axle`). The write mutates that local's copy only.
+- **Partial literals** are rejected — every field must be supplied in the
+  `Struct { … }` literal.
+- A struct is laid out inline (no heap allocation, no refcount); it is the
+  right shape for small POD bundles. Reach for a `class` when you need a
+  constructor, methods, identity, or inheritance.
+
+The behaviour is pinned by the 12 samples under
+`tests/samples/compile_pass/structs/` (value semantics, copy
+independence, nested field writes, whole-field replacement).
+
 ## Interfaces & enums
 
 ```axle
@@ -296,6 +327,19 @@ null). Because they desugar to `x = x op e`, the target must be a
 plain variable or a field chain; an indexed target (whose receiver or
 index could re-run user code) is rejected with a hint to stage the
 receiver in a local first.
+
+### Safe navigation `?.`
+
+`receiver?.field` reads a field through a possibly-null receiver: when
+`receiver` is null the whole expression short-circuits to `null` instead
+of dereferencing, so the result type is the field's type made nullable.
+This is the sanctioned way to reach into a `T?` without first narrowing
+it — a plain `nullable.field` is **E0001** (the hint points here).
+
+**Shipped surface: field access only.** `obj?.field` is lexed, parsed,
+and lowered (the null guard is materialised by a desugar pass). The
+call and index forms — `obj?.method()` and `obj?.[i]` — are **not** yet
+implemented; chain through an intermediate non-null binding for those.
 
 ## Pattern matching
 
