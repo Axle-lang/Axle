@@ -168,7 +168,18 @@ impl Parser {
         Ok(self.make_expr(ExpressionKind::Identifier(name), start))
     }
 
-    /// Lookahead to distinguish struct init from block
+    /// Lookahead to distinguish a struct initialiser (`User { x: 1 }`)
+    /// from an identifier that merely precedes a brace block — most
+    /// importantly a `match` scrutinee (`match rl { 1 => … }`), where
+    /// `rl` must stay a bare identifier and the `{` opens the arm list.
+    ///
+    /// The scan is bounded to the candidate `{…}` opened at the cursor:
+    /// a `field:` colon at brace depth 1 before that brace closes marks
+    /// a struct initialiser; a depth-1 `;` (a block statement) or the
+    /// matching `}` closing with no such colon marks a plain block. The
+    /// scan must NOT run past the matching brace — tokens after it
+    /// belong to following statements (e.g. a later `let x : T`), and
+    /// counting their colons would misread a block as a struct init.
     pub(super) fn is_struct_init_lookahead(&self) -> bool {
         let mut depth = 0;
         let mut i = self.pos();
@@ -176,10 +187,10 @@ impl Parser {
             match self.token_at(i) {
                 Token::LBrace => depth += 1,
                 Token::RBrace => {
+                    depth -= 1;
                     if depth == 0 {
                         return false;
                     }
-                    depth -= 1;
                 }
                 Token::Colon if depth == 1 => return true,
                 Token::Semicolon if depth == 1 => return false,

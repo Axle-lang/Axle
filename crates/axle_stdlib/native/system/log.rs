@@ -91,12 +91,12 @@ mod tests {
 
     #[test]
     fn level_filter_round_trip() {
-        let original = __axle_stdlib_log_getLevel();
-        __axle_stdlib_log_setLevel(LEVEL_WARN);
-        assert_eq!(__axle_stdlib_log_getLevel(), LEVEL_WARN);
-        assert!(!__axle_stdlib_log_isEnabled(LEVEL_INFO));
-        assert!(__axle_stdlib_log_isEnabled(LEVEL_ERROR));
-        __axle_stdlib_log_setLevel(original); // restore for other tests
+        let original = __axle_stdlib_log___getLevelRaw();
+        __axle_stdlib_log___setLevelRaw(LEVEL_WARN);
+        assert_eq!(__axle_stdlib_log___getLevelRaw(), LEVEL_WARN);
+        assert!(!__axle_stdlib_log___isEnabledRaw(LEVEL_INFO));
+        assert!(__axle_stdlib_log___isEnabledRaw(LEVEL_ERROR));
+        __axle_stdlib_log___setLevelRaw(original); // restore for other tests
     }
 
     #[test]

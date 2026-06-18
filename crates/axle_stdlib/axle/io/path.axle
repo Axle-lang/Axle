@@ -121,10 +121,12 @@ fn __pathLastSegIsDotDot(joined : string) : bool {
  */
 fn __pathNormalize(s : string) : string {
     let rl : i64 = __pathRootLen(s);
-    let root : string = "";
-    if (rl == 1) { root = "/"; }
-    if (rl == 2) { root = __pathSlice(s, 0, 2); }
-    if (rl == 3) { root = __pathSlice(s, 0, 2) + "/"; }
+    let root : string = match rl {
+        1 => "/",                          // POSIX root
+        2 => __pathSlice(s, 0, 2),         // Windows drive, e.g. "C:"
+        3 => __pathSlice(s, 0, 2) + "/",   // Windows drive + separator
+        _ => "",                           // relative path, no root
+    };
 
     let out : string = "";
     let l : i64 = strByteLen(s);
