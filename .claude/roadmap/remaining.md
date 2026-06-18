@@ -109,29 +109,19 @@ reproduced with a minimal program through `axle build` + run):
   **owning payloads** (`string`, objects, dynamic arrays): they need a
   tag-keyed drop (`DropEnumPayload`) + escape integration, so the enum
   declaration currently rejects a non-scalar payload field with E0001.
-- **Call-site arg type ≠ callee param type → invalid stdlib bitcode (meta-bug class).**
-  A call whose lowered argument type disagrees with the callee signature is
-  tolerated in memory and at user link (object emit), but the bitcode reader
-  rejects it on the `merge_bitcodes` re-parse during the stdlib build with an
-  opaque `Invalid record`. Two instances fixed: (1) a nullary enum-variant
-  literal passed where the param is the `{ i32 }` wrapper struct
-  (`aggregates::wrap_enum_tag` in codegen `expr/args`); (2) an interface-method
-  call not widening a narrower numeric literal to the contract's param width
-  (`check_contract_args` now calls `wrap_implicit_widening`, mirroring regular
-  calls). The **heap-class return-type demotion** (`File.openRead`/`openWrite`/
-  `openAppend` returned a by-value `%T.Class` struct while the body returned a
-  `ptr`) is **fixed**: the root cause was a **forward reference** — a return
-  type naming a class declared later in the file resolved to a bare `User`
-  because the class was not yet in `class_type_ids` when the signature was
-  resolved. `passes::preregister_ids::on_class` now flags every class in
-  `class_type_ids` in the pre-pass, so forward-referenced returns resolve to
-  `HeapOwned<User>`. **Still open:** a fatal `module.verify()` gate on
-  `compile_hir_to_bitcode` would catch this class of mismatch at its source
-  module instead of as a downstream `Invalid record` — but landing it is
-  blocked on a *separate* pre-existing mismatch it surfaces: C-style enum
-  returns (`LogLevel`) declare `%T.LogLevel = { i32 }` yet `ret i32 <tag>`
-  (value = bare backing scalar, type = `{ i32 }` wrapper). Fix the enum
-  return-type representation, then the gate lands.
+- **Call-site arg type ≠ callee param type → invalid stdlib bitcode — CLOSED.**
+  A lowered value whose LLVM type disagreed with its slot was tolerated in
+  memory and at object emit but rejected on the `merge_bitcodes` re-parse with
+  an opaque `Invalid record`. All known instances are fixed: nullary
+  enum-variant wrap (`aggregates::wrap_enum_tag` in `expr/args`); interface-method
+  literal widening (`check_contract_args` → `wrap_implicit_widening`);
+  forward-referenced heap-class return demotion (`preregister_ids::on_class`
+  flags every class in `class_type_ids` in the pre-pass); and C-style enum
+  returns (`exit.rs::wrap_enum_return` lifts the bare tag into the `{ iN }`
+  wrapper, the one return site that didn't already normalise). A fatal
+  `module.verify()` gate on `compile_hir_to_bitcode` (`compiler/emit.rs`) now
+  rejects any new return/operand-type mismatch at its source module instead of
+  as a downstream `Invalid record`.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
@@ -190,13 +180,6 @@ reproduced with a minimal program through `axle build` + run):
   interface-typed values are rejected. The book presents inheritance
   as field/API reuse and avoids claiming polymorphism; revisit both
   together when RTTI-based dispatch lands.
-
-- **`process::argAt` — possible SIGSEGV.** A defensive null-check
-  on the `out: *mut AxleString` parameter landed in `8c713994`.
-  If the segfault persists, root cause is deeper — codegen-side
-  stack-slot alignment for the out-param, or interaction with
-  `_err`. Re-test under the new null-check; escalate as a codegen
-  bug if still firing.
 
 - **`ThreadPoolExecutor` — sema wiring landed, dispatch still
   missing.** `stdlib_meta.bin` carries `interface` declarations
@@ -1800,9 +1783,6 @@ Open follow-ups (none blocking):
   workspace graph + `ExportTable` threaded into the span-preserving unit
   builder. No regression today — cross-crate editor resolution simply
   isn't offered yet.
-- **`axle new --workspace`**: scaffold a root `[workspace] members = […]`
-  + member dirs. Pure sugar — a workspace already works by hand
-  (`axle new` bin + `axle new --lib` deps wired via `[dependencies]`).
 - **Qualified cross-crate *type* without `use`** (`dep::Type` in type
   position): only the `use dep::Type;` form resolves cross-crate types
   today; the inline qualified-type path falls through to E0014. Wire it
