@@ -17,7 +17,7 @@
  * before the corresponding release.
  *
  * The structural ASCII bytes are named in each function (module-level
- * `const` isn't emitted yet).
+ * `const` is unsupported).
  */
 
 use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`

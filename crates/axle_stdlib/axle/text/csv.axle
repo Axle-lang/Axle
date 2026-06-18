@@ -31,7 +31,7 @@ use std::text::{bytesToString, bufferAddr};
 use std::lang::IndexOutOfBoundsException;
 
 // The structural CSV bytes, named so the parser reads in characters
-// rather than ASCII decimals (module-level `const` isn't emitted yet,
+// rather than ASCII decimals (module-level `const` is unsupported,
 // so each function declares the few it uses at the top of its body).
 //   COMMA_CHAR   44   ','   field separator
 //   QUOTE_CHAR   34   '"'   field delimiter
@@ -219,10 +219,10 @@ fn csvEncode(field : string) : string {
 fn csvJoin2(a : string, b : string) : string {
     const COMMA_CHAR : i32 = 44;   // ','
 
-    let la : i64 = strByteLen(a);
-    let lb : i64 = strByteLen(b);
+    let lenA : i64 = strByteLen(a);
+    let lenB : i64 = strByteLen(b);
 
-    let bufferStore : i8[] = malloc<i8>(la + lb + 1);
+    let bufferStore : i8[] = malloc<i8>(lenA + lenB + 1);
     let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = putStr(buffer, 0, a);

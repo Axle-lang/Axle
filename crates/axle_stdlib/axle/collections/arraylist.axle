@@ -67,7 +67,7 @@ class ArrayList<T> {
      * @param newCap  size of the replacement buffer, in elements; must
      *                be ≥ the current length so every live slot copies
      */
-    fn growTo(newCap : i64) : void {
+    fn __growTo(newCap : i64) : void {
         let oldData : T[] = this.data;
         this.data = malloc<T>(newCap);
         this.cap = newCap;
@@ -81,16 +81,19 @@ class ArrayList<T> {
 
     /**
      * Append to the end, doubling the backing store first when it is
-     * full.
+     * full. Always grows the list, so the `List`/`Collection` contract's
+     * "changed?" result is `true`.
      *
      * @param value  element to append after the current last slot
+     * @return `true` — the append always changes the list
      */
-    fn add(value : T) : void {
+    fn add(value : T) : bool {
         if (this.len >= this.cap) {
-            this.growTo(this.cap * 2);
+            this.__growTo(this.cap * 2);
         }
         this.data[this.len] = value;
         this.len = this.len + 1;
+        return true;
     }
 
     /**

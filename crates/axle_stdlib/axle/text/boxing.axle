@@ -378,12 +378,12 @@ class F64 {
     }
 
     /** Smallest positive normal `f64`. */
-    fn minValue() : f64 {
+    fn min() : f64 {
         return __f64FromBits(0x0010000000000000);
     }
 
     /** Largest finite `f64`. */
-    fn maxValue() : f64 {
+    fn max() : f64 {
         return __f64FromBits(0x7FEFFFFFFFFFFFFF);
     }
 

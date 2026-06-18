@@ -17,7 +17,7 @@ T ∈ {i32, i64, f64, string}.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `add(value)` | `(T) : void` | — |
+| `add(value)` | `(T) : bool` — always `true` (matches `List`/`Collection`) | — |
 | `get(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
 | `set(index, value)` | `(i32, T) : T` | `IndexOutOfBoundsException` |
 | `removeAt(index)` | `(i32) : T` | `IndexOutOfBoundsException` |

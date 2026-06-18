@@ -343,13 +343,13 @@ class AtomicI32 {
      * Atomically add one.
      * @return the value after the increment.
      */
-    native fn increment() : i32;
+    native fn incrementAndGet() : i32;
 
     /**
      * Atomically subtract one.
      * @return the value after the decrement.
      */
-    native fn decrement() : i32;
+    native fn decrementAndGet() : i32;
 
     /**
      * Atomically add `delta`.

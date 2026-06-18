@@ -117,9 +117,9 @@ fn rotateLeft32(x : i32, n : i32) : i32 {
     let shift : i32 = n & 31;
     if (shift == 0) { return x; }
     let mask32 : i64 = 0xFFFFFFFF;
-    let wide : i64 = (x as i64) & mask32;
-    let left : i64 = (wide << shift) & mask32;
-    let right : i64 = wide >> (32 - shift);
+    let xWide : i64 = (x as i64) & mask32;
+    let left : i64 = (xWide << shift) & mask32;
+    let right : i64 = xWide >> (32 - shift);
     return (left | right) as i32;
 }
 

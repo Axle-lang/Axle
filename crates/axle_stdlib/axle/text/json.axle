@@ -14,7 +14,7 @@
  * `jsonValidate` stays native (recursive-descent parser) and
  * `jsonF64ToString` stays native (exact IEEE-754 float formatting,
  * with NaN / ∞ mapped to `null`). The structural ASCII bytes are
- * named in each function (module-level `const` isn't emitted yet).
+ * named in each function (module-level `const` is unsupported).
  */
 
 use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`

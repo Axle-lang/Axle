@@ -6,7 +6,7 @@ use std::concurrent::AtomicBoolean;
 
 fn main() : i32 {
     let ai : AtomicI32 = new AtomicI32(5)
-    ai.decrement()
+    ai.decrementAndGet()
     if (ai.get() != 4)              { return 1; }
     if (ai.addAndGet(0 - 2) != 2)   { return 2; }
 

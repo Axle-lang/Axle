@@ -8,7 +8,7 @@ use std::concurrent::AtomicI32;
 
 fn main() : i32 {
     let ai : AtomicI32 = new AtomicI32(7);
-    ai.increment();
-    ai.increment();
+    ai.incrementAndGet();
+    ai.incrementAndGet();
     return ai.get();
 }

@@ -83,6 +83,7 @@ fn putStrLen(buffer : i64, offset : i64, lit : string, litLen : i64) : i64 {
  * @param start    inclusive lower byte index of the search window
  * @param end      exclusive upper byte index of the search window
  * @param target   byte value 0..255 to match (compared masked with 0xFF)
+ * @return byte index of the first matching byte, or -1 if none in the window
  */
 fn findByte(s : string, start : i64, end : i64, target : i32) : i64 {
     for (pos of start..end) {
@@ -99,6 +100,7 @@ fn findByte(s : string, start : i64, end : i64, target : i32) : i64 {
  * @param start    inclusive lower byte index bounding the scan
  * @param end      exclusive upper byte index; scanning begins at `end - 1`
  * @param target   byte value 0..255 to match (compared masked with 0xFF)
+ * @return byte index of the last matching byte, or -1 if none in the window
  */
 fn rfindByte(s : string, start : i64, end : i64, target : i32) : i64 {
     let pos : i64 = end - 1;
@@ -117,14 +119,15 @@ fn rfindByte(s : string, start : i64, end : i64, target : i32) : i64 {
  * @param s       string whose bytes are scanned
  * @param start   inclusive lower byte index of the search window
  * @param end     exclusive upper byte index; also the not-found sentinel
- * @param a       first candidate byte 0..255 (or -1 to disable)
- * @param b       second candidate byte 0..255 (or -1 to disable)
- * @param c       third candidate byte 0..255 (or -1 to disable)
+ * @param targetA  first candidate byte 0..255 (or -1 to disable)
+ * @param targetB  second candidate byte 0..255 (or -1 to disable)
+ * @param targetC  third candidate byte 0..255 (or -1 to disable)
+ * @return byte index of the first matching byte, or `end` if none matches
  */
-fn findFirstOf3(s : string, start : i64, end : i64, a : i32, b : i32, c : i32) : i64 {
+fn findFirstOf3(s : string, start : i64, end : i64, targetA : i32, targetB : i32, targetC : i32) : i64 {
     for (pos of start..end) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
-        if (byte == a || byte == b || byte == c) { return pos; }
+        if (byte == targetA || byte == targetB || byte == targetC) { return pos; }
     }
     return end;
 }

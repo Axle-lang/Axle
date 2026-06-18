@@ -48,7 +48,7 @@ Methods don't touch the synthesised handle.
 |---|---|---|
 | `parseInt(s)` / `parseIntBase(s, base)` | `(string) : i32` / `(string, i32) : i32` | `ParseException` |
 | `toString(v)` / `toBinaryString` / `toHexString` / `toOctalString` | `(i32) : string` | — |
-| `minValue` / `maxValue` | `() : i32` | — |
+| `min` / `max` | `() : i32` | — |
 
 ### `class Long`
 
@@ -56,7 +56,7 @@ Methods don't touch the synthesised handle.
 |---|---|---|
 | `parseLong(s)` / `parseLongBase(s, base)` | `(string) : i64` / `(string, i32) : i64` | `ParseException` |
 | `toString(v)` / `toBinaryString` / `toHexString` | `(i64) : string` | — |
-| `minValue` / `maxValue` | `() : i64` | — |
+| `min` / `max` | `() : i64` | — |
 
 ### `class Double`
 
@@ -64,7 +64,7 @@ Methods don't touch the synthesised handle.
 |---|---|---|
 | `parseDouble(s)` | `(string) : f64` | `ParseException` |
 | `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f64) : string`/`bool` | — |
-| `minValue` / `maxValue` / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f64` | — |
+| `min` / `max` / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f64` | — |
 
 ### `class Boolean`
 

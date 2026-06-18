@@ -52,10 +52,10 @@
  * Write the current working directory into `buf` (at most `cap`
  * bytes, no NUL). Returns the byte length written, or -1 on failure.
  */
-@link_name("axle_rt_getcwd") native fn rtGetCwd(buf : ptr, cap : i64) : i64;
+@link_name("axle_rt_getcwd") native fn getCwd(buf : ptr, cap : i64) : i64;
 
 /**
  * Write the running executable's path into `buf` (at most `cap`
  * bytes, no NUL). Returns the byte length written, or -1 on failure.
  */
-@link_name("axle_rt_exe_path") native fn rtExePath(buf : ptr, cap : i64) : i64;
+@link_name("axle_rt_exe_path") native fn getExePath(buf : ptr, cap : i64) : i64;

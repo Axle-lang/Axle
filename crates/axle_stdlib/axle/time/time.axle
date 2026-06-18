@@ -31,35 +31,35 @@ native fn instantUntil(start : i64, end : i64) : i64;     // millis between two 
 // ─── Duration helpers (everything in millis) ──────────────────
 
 /**
- * Converts `s` seconds to a duration in milliseconds.
- * @param s  duration in whole seconds
+ * Converts `seconds` whole seconds to a duration in milliseconds.
+ * @param seconds  duration in whole seconds
  */
-native fn durationFromSeconds(s : i64) : i64;
+native fn durationFromSeconds(seconds : i64) : i64;
 /**
- * Converts `m` minutes to a duration in milliseconds.
- * @param m  duration in whole minutes
+ * Converts `minutes` whole minutes to a duration in milliseconds.
+ * @param minutes  duration in whole minutes
  */
-native fn durationFromMinutes(m : i64) : i64;
+native fn durationFromMinutes(minutes : i64) : i64;
 /**
- * Converts `h` hours to a duration in milliseconds.
- * @param h  duration in whole hours
+ * Converts `hours` whole hours to a duration in milliseconds.
+ * @param hours  duration in whole hours
  */
-native fn durationFromHours(h : i64) : i64;
+native fn durationFromHours(hours : i64) : i64;
 /**
- * Whole seconds in a `ms`-millisecond duration (truncated).
- * @param ms  duration in milliseconds
+ * Whole seconds in a `millis`-millisecond duration (truncated).
+ * @param millis  duration in milliseconds
  */
-native fn durationToSeconds(ms : i64) : i64;
+native fn durationToSeconds(millis : i64) : i64;
 /**
- * Whole minutes in a `ms`-millisecond duration (truncated).
- * @param ms  duration in milliseconds
+ * Whole minutes in a `millis`-millisecond duration (truncated).
+ * @param millis  duration in milliseconds
  */
-native fn durationToMinutes(ms : i64) : i64;
+native fn durationToMinutes(millis : i64) : i64;
 /**
- * Whole hours in a `ms`-millisecond duration (truncated).
- * @param ms  duration in milliseconds
+ * Whole hours in a `millis`-millisecond duration (truncated).
+ * @param millis  duration in milliseconds
  */
-native fn durationToHours(ms : i64) : i64;
+native fn durationToHours(millis : i64) : i64;
 
 // ─── Monotonic clock for benchmarks ───────────────────────────
 

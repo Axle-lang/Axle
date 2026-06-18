@@ -106,9 +106,9 @@ native fn __stringRepeat(s : string, n : i32) : string;
  * @param b    right operand, appended after `a`
  */
 fn __stringConcat(a : string, b : string) : string {
-    let la : i64 = strByteLen(a);
-    let lb : i64 = strByteLen(b);
-    let total : i64 = la + lb;
+    let lenA : i64 = strByteLen(a);
+    let lenB : i64 = strByteLen(b);
+    let total : i64 = lenA + lenB;
     if (total == 0) { return ""; }
 
     let bufferStore : i8[] = malloc<i8>(total);
@@ -336,18 +336,18 @@ fn __txtPutUtf8(buffer : i64, offset : i64, codepoint : i32) : i64 {
  * `from`, or -1. An empty needle matches at `from` (mirrors
  * `str::find("")`).
  *
- * @param s      haystack string
- * @param sl     byte length of `s`
- * @param sub    needle substring to search for
- * @param subl   byte length of `sub`
- * @param from   byte offset at which the search starts
+ * @param s          haystack string
+ * @param sourceLen  byte length of `s`
+ * @param sub        needle substring to search for
+ * @param subLen     byte length of `sub`
+ * @param from       byte offset at which the search starts
  */
-fn __byteIndexOf(s : string, sl : i64, sub : string, subl : i64, from : i64) : i64 {
-    if (subl == 0) { return from; }
-    if (subl > sl) { return -1; }
-    let last : i64 = sl - subl;
+fn __byteIndexOf(s : string, sourceLen : i64, sub : string, subLen : i64, from : i64) : i64 {
+    if (subLen == 0) { return from; }
+    if (subLen > sourceLen) { return -1; }
+    let last : i64 = sourceLen - subLen;
     for (i of from..(last + 1)) {
-        if (bytesMatchAt(s, sub, subl, i)) { return i; }
+        if (bytesMatchAt(s, sub, subLen, i)) { return i; }
     }
     return -1;
 }
@@ -434,9 +434,9 @@ fn __stringSubstringFrom(s : string, start : i32) : string ! IndexOutOfBoundsExc
  * @param prefix   candidate leading substring
  */
 fn __stringStartsWith(s : string, prefix : string) : bool {
-    let pl : i64 = strByteLen(prefix);
-    if (pl > strByteLen(s)) { return false; }
-    return bytesMatchAt(s, prefix, pl, 0);
+    let prefixLen : i64 = strByteLen(prefix);
+    if (prefixLen > strByteLen(s)) { return false; }
+    return bytesMatchAt(s, prefix, prefixLen, 0);
 }
 
 /**
@@ -446,10 +446,10 @@ fn __stringStartsWith(s : string, prefix : string) : bool {
  * @param suffix   candidate trailing substring
  */
 fn __stringEndsWith(s : string, suffix : string) : bool {
-    let sufl : i64 = strByteLen(suffix);
-    let sl : i64 = strByteLen(s);
-    if (sufl > sl) { return false; }
-    return bytesMatchAt(s, suffix, sufl, sl - sufl);
+    let suffixLen : i64 = strByteLen(suffix);
+    let sourceLen : i64 = strByteLen(s);
+    if (suffixLen > sourceLen) { return false; }
+    return bytesMatchAt(s, suffix, suffixLen, sourceLen - suffixLen);
 }
 
 /**
@@ -459,8 +459,8 @@ fn __stringEndsWith(s : string, suffix : string) : bool {
  * @param sub   needle substring to search for
  */
 fn __stringContains(s : string, sub : string) : bool {
-    let sl : i64 = strByteLen(s);
-    return __byteIndexOf(s, sl, sub, strByteLen(sub), 0) >= 0;
+    let sourceLen : i64 = strByteLen(s);
+    return __byteIndexOf(s, sourceLen, sub, strByteLen(sub), 0) >= 0;
 }
 
 /**
@@ -470,10 +470,10 @@ fn __stringContains(s : string, sub : string) : bool {
  * @param sub   needle substring to search for
  */
 fn __stringIndexOf(s : string, sub : string) : i32 {
-    let sl : i64 = strByteLen(s);
-    let b : i64 = __byteIndexOf(s, sl, sub, strByteLen(sub), 0);
-    if (b < 0) { return -1; }
-    return __charCountPrefix(s, b);
+    let sourceLen : i64 = strByteLen(s);
+    let bytePos : i64 = __byteIndexOf(s, sourceLen, sub, strByteLen(sub), 0);
+    if (bytePos < 0) { return -1; }
+    return __charCountPrefix(s, bytePos);
 }
 
 /**
@@ -483,13 +483,13 @@ fn __stringIndexOf(s : string, sub : string) : i32 {
  * @param sub   needle substring to search for
  */
 fn __stringLastIndexOf(s : string, sub : string) : i32 {
-    let sl : i64 = strByteLen(s);
-    let subl : i64 = strByteLen(sub);
-    if (subl == 0) { return __charCountPrefix(s, sl); }   // rfind("") = end
-    if (subl > sl) { return -1; }
-    let i : i64 = sl - subl;
+    let sourceLen : i64 = strByteLen(s);
+    let subLen : i64 = strByteLen(sub);
+    if (subLen == 0) { return __charCountPrefix(s, sourceLen); }   // rfind("") = end
+    if (subLen > sourceLen) { return -1; }
+    let i : i64 = sourceLen - subLen;
     while (i >= 0) {
-        if (bytesMatchAt(s, sub, subl, i)) { return __charCountPrefix(s, i); }
+        if (bytesMatchAt(s, sub, subLen, i)) { return __charCountPrefix(s, i); }
         i = i - 1;
     }
     return -1;
@@ -507,14 +507,14 @@ fn __stringLastIndexOf(s : string, sub : string) : i32 {
  * @param to     replacement substring
  */
 fn __stringReplace(s : string, from : string, to : string) : string {
-    let sl : i64 = strByteLen(s);
-    let fl : i64 = strByteLen(from);
-    let tl : i64 = strByteLen(to);
+    let sourceLen : i64 = strByteLen(s);
+    let fromLen : i64 = strByteLen(from);
+    let toLen : i64 = strByteLen(to);
 
-    if (fl == 0) {
+    if (fromLen == 0) {
         // `to` before the string, after each character, and at the end.
-        let charCount : i64 = __charCountPrefix(s, sl) as i64;
-        let cap : i64 = sl + tl * (charCount + 1) + 1;
+        let charCount : i64 = __charCountPrefix(s, sourceLen) as i64;
+        let cap : i64 = sourceLen + toLen * (charCount + 1) + 1;
 
         let bufferStore : i8[] = malloc<i8>(cap);
         let buffer : i64 = bufferAddr(bufferStore);
@@ -522,9 +522,9 @@ fn __stringReplace(s : string, from : string, to : string) : string {
         let out : i64 = putStr(buffer, 0, to);   // leading `to`
 
         let pos : i64 = 0;
-        while (pos < sl) {
+        while (pos < sourceLen) {
             let width : i64 = __charWidth(s.byteAt(pos) & 0xFF);
-            if (width > sl - pos) { width = sl - pos; }
+            if (width > sourceLen - pos) { width = sourceLen - pos; }
 
             for (w of (0 as i64)..width) {
                 bufferStore[out] = (s.byteAt(pos + w) & 0xFF) as i8;
@@ -542,27 +542,27 @@ fn __stringReplace(s : string, from : string, to : string) : string {
     // Count occurrences to size the output buffer exactly.
     let occurrences : i64 = 0;
     let scan : i64 = 0;
-    while (scan + fl <= sl) {
-        if (bytesMatchAt(s, from, fl, scan)) {
+    while (scan + fromLen <= sourceLen) {
+        if (bytesMatchAt(s, from, fromLen, scan)) {
             occurrences = occurrences + 1;
-            scan = scan + fl;
+            scan = scan + fromLen;
         } else {
             scan = scan + 1;
         }
     }
     if (occurrences == 0) { return s; }
 
-    let cap : i64 = sl + occurrences * (tl - fl);
+    let cap : i64 = sourceLen + occurrences * (toLen - fromLen);
     if (cap <= 0) { cap = 1; }
     let bufferStore : i8[] = malloc<i8>(cap);
     let buffer : i64 = bufferAddr(bufferStore);
 
     let out : i64 = 0;
     let pos : i64 = 0;
-    while (pos < sl) {
-        if (pos + fl <= sl && bytesMatchAt(s, from, fl, pos)) {
+    while (pos < sourceLen) {
+        if (pos + fromLen <= sourceLen && bytesMatchAt(s, from, fromLen, pos)) {
             out = putStr(buffer, out, to);
-            pos = pos + fl;
+            pos = pos + fromLen;
         } else {
             bufferStore[out] = (s.byteAt(pos) & 0xFF) as i8;
             out = out + 1;
@@ -580,16 +580,16 @@ fn __stringReplace(s : string, from : string, to : string) : string {
  * @param s    string to reverse
  */
 fn __stringReverse(s : string) : string {
-    let sl : i64 = strByteLen(s);
-    if (sl <= 1) { return s; }
+    let sourceLen : i64 = strByteLen(s);
+    if (sourceLen <= 1) { return s; }
 
-    let buffer : i8[] = malloc<i8>(sl);
+    let buffer : i8[] = malloc<i8>(sourceLen);
 
     let src : i64 = 0;
-    let dst : i64 = sl;
-    while (src < sl) {
+    let dst : i64 = sourceLen;
+    while (src < sourceLen) {
         let width : i64 = __charWidth(s.byteAt(src) & 0xFF);
-        if (width > sl - src) { width = sl - src; }
+        if (width > sourceLen - src) { width = sourceLen - src; }
         dst = dst - width;
         let w : i64 = 0;
         while (w < width) {
@@ -599,7 +599,7 @@ fn __stringReverse(s : string) : string {
         src = src + width;
     }
 
-    let result : string = bytesToString(buffer, sl);
+    let result : string = bytesToString(buffer, sourceLen);
     return result;
 }
 
@@ -700,9 +700,9 @@ fn __stringHashCode(s : string) : i32 {
  * @param b    second string to compare
  */
 fn __stringEquals(a : string, b : string) : bool {
-    let la : i64 = strByteLen(a);
-    if (la != strByteLen(b)) { return false; }
-    return bytesMatchAt(a, b, la, 0);
+    let lenA : i64 = strByteLen(a);
+    if (lenA != strByteLen(b)) { return false; }
+    return bytesMatchAt(a, b, lenA, 0);
 }
 
 /**
@@ -713,9 +713,9 @@ fn __stringEquals(a : string, b : string) : bool {
  * @param b    second string to compare
  */
 fn __stringEqualsIgnoreCase(a : string, b : string) : bool {
-    let la : i64 = strByteLen(a);
-    if (la != strByteLen(b)) { return false; }
-    for (i of (0 as i64)..la) {
+    let lenA : i64 = strByteLen(a);
+    if (lenA != strByteLen(b)) { return false; }
+    for (i of (0 as i64)..lenA) {
         let ca : i32 = toLowerAscii(a.byteAt(i) & 0xFF);
         let cb : i32 = toLowerAscii(b.byteAt(i) & 0xFF);
         if (ca != cb) { return false; }
@@ -731,11 +731,11 @@ fn __stringEqualsIgnoreCase(a : string, b : string) : bool {
  * @param b    right operand of the comparison
  */
 fn __stringCompare(a : string, b : string) : i32 {
-    let la : i64 = strByteLen(a);
-    let lb : i64 = strByteLen(b);
-    let min : i64 = la;
-    if (lb < min) { min = lb; }
-    for (i of (0 as i64)..min) {
+    let lenA : i64 = strByteLen(a);
+    let lenB : i64 = strByteLen(b);
+    let minLen : i64 = lenA;
+    if (lenB < minLen) { minLen = lenB; }
+    for (i of (0 as i64)..minLen) {
         let ca : i32 = a.byteAt(i) & 0xFF;
         let cb : i32 = b.byteAt(i) & 0xFF;
         if (ca != cb) {
@@ -743,8 +743,8 @@ fn __stringCompare(a : string, b : string) : i32 {
             return 1;
         }
     }
-    if (la == lb) { return 0; }
-    if (la < lb) { return -1; }
+    if (lenA == lenB) { return 0; }
+    if (lenA < lenB) { return -1; }
     return 1;
 }
 

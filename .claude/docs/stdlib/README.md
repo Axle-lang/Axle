@@ -50,6 +50,39 @@ sources sits in an `unsafe { … }` block), and
 as a free fn; it delegates, so one FFI symbol keeps one Axle-side
 contract).
 
+## Dispatch doctrine — who is the subject of the action?
+
+Every stdlib surface answers one question: *who is the subject?* The
+same rule that governs the compiler's `method`-vs-`free-fn` choice
+(CONV-010/011) governs the library's shape.
+
+- **Free function** — `f(subject, …)` — when the value is *transformed*
+  and there is no stateful carrier. The first parameter is the subject,
+  not a receiver that owns coherent state. `std/text` is the archetype:
+  `__stringConcat(a, b)`, `bytesToString(buf, len)` — pure byte
+  operations over a passed-in `string`. `copy(src, dst)` in `std/io`
+  transfers between two streams; neither owns the transfer.
+- **Instance method** — `obj.action(…)` — when the receiver *is* the
+  subject and owns the mutable state the call reads or writes. A
+  `FileInputStream` owns its handle and position; `read()` / `skip(n)`
+  are about that object. The body-bearing stream / collection classes
+  are the archetype.
+- **Static method (façade)** — `Class.action(…)` — a stateless namespace
+  that *delegates* to a module free fn or native shim, carrying no
+  instance state. `Math.sqrt(x)`, `System.getenv(k)`, `I32.max()`,
+  `BufferedReader.open(path)`. `check_facade_delegates.sh` enforces that
+  a façade never re-declares a `native fn` its module already exposes —
+  one FFI symbol keeps one Axle-side contract.
+- **Static factory** — `Class.fromX(v)` / `Class.open(…)` — a *named
+  conversion* constructor when a bare `new` would be ambiguous or a
+  conversion reads better as a verb (`from(s)`; `of` is reserved).
+
+The choice is never "everything is a method". A numeric boxing helper
+(`I32.parseInt`) is static because there is no `I32` instance; a stream
+read is an instance method because the stream is the subject; a string
+slice is a free fn because the `string` is plumbing, not a stateful
+owner.
+
 ## Conventions
 
 - `new Foo()` direct — no `xxxNew` factory.

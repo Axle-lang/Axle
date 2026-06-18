@@ -34,7 +34,7 @@ fn crc32Update(seed : i64, data : string) : i64 {
     for (i of 0..length) {
         let byte : i64 = data.byteAt(i as i64) as i64;
         crc = crc ^ byte;
-        for (k of 0..8) {
+        for (bit of 0..8) {
             let lsb : i64 = crc & 1;
             crc = (crc >> 1) & CRC32_MASK;
             if (lsb != 0) {

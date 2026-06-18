@@ -20,7 +20,7 @@ use std::ffi::libc::fs;                       // fopen / fread / fwrite / rename
 use std::ffi::libc::cstr::strByteLen;         // O(1) byte length of a `string`
 use std::text::{bytesToString, bufferAddr};   // byte-array → string / address bridges
 use std::ffi::runtime::{pathKind, pathMtimeMs, pathMkdir, pathMkdirs,
-                        pathRemoveRecursive, rtGetCwd, rtExePath};
+                        pathRemoveRecursive, getCwd, getExePath};
 use std::lang::IOException;
 
 // ─── Byte-level helpers (lexical path logic) ─────────────────
@@ -181,9 +181,9 @@ fn __pathOsQuery(wantExe : bool) : string {
     let buf : i8[] = malloc<i8>(PATH_BUF_CAP);
     let n : i64 = 0;
     if (wantExe) {
-        n = rtExePath(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
+        n = getExePath(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
     } else {
-        n = rtGetCwd(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
+        n = getCwd(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
     }
     if (n < 0) { return ""; }
     return bytesToString(buf, n);

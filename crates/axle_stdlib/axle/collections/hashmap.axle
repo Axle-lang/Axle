@@ -132,7 +132,7 @@ class HashMap<K, V> {
         let loadNum : i64 = 7;
         let loadDen : i64 = 8;
         if (((this.len + this.tombstones) * loadDen) >= (this.cap * loadNum)) {
-            this.rehashInto(this.cap * 2);
+            this.__rehashInto(this.cap * 2);
         }
 
         let h : i64 = hash_key(key);
@@ -143,7 +143,7 @@ class HashMap<K, V> {
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let claimed : i64 = 0 - 1;
+        let claimedSlot : i64 = 0 - 1;
 
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
@@ -167,18 +167,18 @@ class HashMap<K, V> {
             // a single `pmovmskb`). When the probe terminates on an
             // empty, we insert there and dec the tombstone counter
             // if the chosen slot was actually a tomb.
-            if (claimed < 0) {
+            if (claimedSlot < 0) {
                 let holeMask : i32 = i8x16.movemask(group);
                 if (holeMask != 0) {
                     let lane : i64 = (cttz_i32(holeMask)) as i64;
-                    claimed = (pos + lane) & this.mask;
+                    claimedSlot = (pos + lane) & this.mask;
                 }
             }
 
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
-                let slot : i64 = claimed;
+                let slot : i64 = claimedSlot;
                 let prior : i8 = this.meta[slot];
                 if ((prior as i32) != ctrlEmptyI32) {
                     this.tombstones = this.tombstones - 1;
@@ -207,7 +207,7 @@ class HashMap<K, V> {
      * @param value  value carried alongside `key`
      * @param h      precomputed `hash_key(key)`, reused to avoid rehashing
      */
-    fn insertRaw(key : K, value : V, h : i64) : void {
+    fn __insertRaw(key : K, value : V, h : i64) : void {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
         let groupWidth : i64 = 16;
         let metaMirror : i64 = 16;
@@ -250,7 +250,7 @@ class HashMap<K, V> {
      * @param newCap  slot count of the replacement table; a power of two
      *                so `newCap - 1` is the new probe mask
      */
-    fn rehashInto(newCap : i64) : void {
+    fn __rehashInto(newCap : i64) : void {
         // META_MIRROR = GROUP_WIDTH trailing mirror bytes.
         let metaMirror : i64 = 16;
         // CTRL_EMPTY = 0x80 sentinel splatted across the fresh meta.
@@ -287,7 +287,7 @@ class HashMap<K, V> {
                 let key   : K   = oldKeys[oldSlot];
                 let value : V   = oldVals[oldSlot];
                 let h     : i64 = hash_key(key);
-                this.insertRaw(key, value, h);
+                this.__insertRaw(key, value, h);
             }
             oldSlot = oldSlot + 1;
         }

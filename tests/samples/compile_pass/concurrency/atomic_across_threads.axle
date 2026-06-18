@@ -6,11 +6,11 @@
 use std::concurrent::AtomicI32;
 
 fn worker(ai: AtomicI32) : void {
-    ai.increment();
-    ai.increment();
-    ai.increment();
-    ai.increment();
-    ai.increment();
+    ai.incrementAndGet();
+    ai.incrementAndGet();
+    ai.incrementAndGet();
+    ai.incrementAndGet();
+    ai.incrementAndGet();
 }
 
 fn main() : i32 {

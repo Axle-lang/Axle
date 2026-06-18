@@ -104,7 +104,7 @@ class HashSet<T> {
         let LOAD_NUM : i64 = 7;
         let LOAD_DEN : i64 = 8;
         if (((this.len + this.tombstones) * LOAD_DEN) >= (this.cap * LOAD_NUM)) {
-            this.rehashInto(this.cap * 2);
+            this.__rehashInto(this.cap * 2);
         }
 
         let h : i64 = hash_key(value);
@@ -167,7 +167,7 @@ class HashSet<T> {
      * @param value  element being re-homed into the fresh table
      * @param h      precomputed `hash_key(value)`, reused to avoid rehashing
      */
-    fn insertRaw(value : T, h : i64) : void {
+    fn __insertRaw(value : T, h : i64) : void {
         let H2_MASK      : i64 = 0x7F;
         let H2_SHIFT     : i64 = 7;
         let GROUP_WIDTH  : i64 = 16;
@@ -208,7 +208,7 @@ class HashSet<T> {
      * @param newCap  slot count of the replacement table; a power of two
      *                so `newCap - 1` is the new probe mask
      */
-    fn rehashInto(newCap : i64) : void {
+    fn __rehashInto(newCap : i64) : void {
         let MIRROR_WIDTH : i64 = 16;
         let CTRL_EMPTY   : i8  = -128 as i8;
 
@@ -238,7 +238,7 @@ class HashSet<T> {
             if ((metaByte as i32) >= 0) {
                 let value : T   = oldKeys[oldSlot];
                 let h     : i64 = hash_key(value);
-                this.insertRaw(value, h);
+                this.__insertRaw(value, h);
             }
             oldSlot = oldSlot + 1;
         }

@@ -663,8 +663,8 @@ class ByteArrayOutputStream implements OutputStream {
 // the source stream's open handle at construction (the source is left
 // inert) and holds it as an `i64` — the same `handle : i64` seam the
 // file streams use. Wrapping an arbitrary `InputStream` / `OutputStream`
-// polymorphically is the intended evolution, pending owned-interface
-// field support in codegen.
+// polymorphically requires owned-interface field support in codegen,
+// which the compiler does not provide.
 
 /**
  * Line-oriented text reader over a `FileInputStream`. The usual pattern

@@ -16,7 +16,7 @@
  * drops any `user@` prefix and `:port` suffix.
  *
  * The structural ASCII bytes are named in each function (module-level
- * `const` isn't emitted yet) so the branches read in characters.
+ * `const` is unsupported) so the branches read in characters.
  */
 
 use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`

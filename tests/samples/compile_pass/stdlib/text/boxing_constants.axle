@@ -10,7 +10,7 @@ fn main() : i32 ! ParseException {
     if (I64.max() <= I64.min())                 { return 5; }
 
     if (!F64.toString(2.0).equals("2"))           { return 6; }
-    if (F64.maxValue() <= F64.minValue())             { return 7; }
+    if (F64.max() <= F64.min())                       { return 7; }
     if (!F64.isInfinite(F64.positiveInfinity()))      { return 8; }
     if (!F64.isInfinite(F64.negativeInfinity()))      { return 9; }
     if (!F64.isNaN(F64.notANumber()))                 { return 10; }

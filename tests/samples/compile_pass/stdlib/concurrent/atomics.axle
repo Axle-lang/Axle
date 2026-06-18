@@ -9,7 +9,7 @@ fn main() : i32 {
     if (ai.get() != 10)            { return 1; }
     ai.set(20)
     if (ai.get() != 20)            { return 2; }
-    ai.increment()
+    ai.incrementAndGet()
     if (ai.get() != 21)            { return 3; }
     if (ai.addAndGet(5) != 26)     { return 4; }
 

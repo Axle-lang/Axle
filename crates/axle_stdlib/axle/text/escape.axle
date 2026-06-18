@@ -15,7 +15,7 @@
  *     prepared statements)
  *
  * The structural ASCII bytes are named in each function (module-level
- * `const` isn't emitted yet) so the branches read in characters, not
+ * `const` is unsupported) so the branches read in characters, not
  * decimals.
  */
 
