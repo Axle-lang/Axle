@@ -128,7 +128,12 @@ reproduced with a minimal program through `axle build` + run):
   methods (`fromFile`) keep `HeapOwned`→`ptr` and verify clean. Fix the
   demotion, then add a fatal `module.verify()` gate to `compile_hir_to_bitcode`
   so the whole class is caught loudly at its source module instead of as a
-  cryptic merge `Invalid record`.
+  cryptic merge `Invalid record`. **Root cause not yet localized** — a
+  read-pass over the obvious sema sites (return-type resolution, the
+  metadata `HirTypeRef` round-trip, `return_widening` / `main_signature` /
+  escape) did not find the demotion; start the next attempt from a concrete
+  `--emit hir` / `--emit llvm` diff of an instance vs a static heap-class
+  return, not a blind search.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
@@ -171,12 +176,6 @@ reproduced with a minimal program through `axle build` + run):
     (user side works); only the self-build path is missing it.
   - **DayOfWeek** (datetime) deferred — low value vs the 7-branch int→enum
     facade + native-shim rename boilerplate.
-- **`new shared <stdlib handle class>(…)` broken at runtime.** The
-  handle written by the native constructor is not the one methods
-  read back — `Shared<BoundedChannel>` aborts cross-thread. Either
-  fix the handle plumbing through the Shared header or reject the
-  combination in sema. (`Shared<UserClass>` works and is what the
-  book documents.)
 - **`argAt(i)` returns null in compiled binaries.** `argc()` is
   correct but `std::system::process::argAt(index)` (the string-out-param
   + `throws` native ABI: `fn(i32, *mut AxleString, *mut AxleException)
@@ -1708,10 +1707,6 @@ Once fuzz lands, this section becomes the home for cross-referencing.
 The sprint-02 STALE list is cleared (full `.claude/docs` ↔ code sync,
 every area). Open items:
 
-- **`type` aliases** are lexed (`Token::TypeAlias`) but undocumented in
-  `language.md` — pin the implementation status and document the shipped
-  surface. (`?.` safe navigation is now documented — field form shipped,
-  call/index forms gated; the `struct` section is authored.)
 - **Dual `ErrorCode` enums** :
   `axle_diagnostics::code::ErrorCode` (family-numbered E0101…, W0101…
   + `legacy_name`, W-codes never emitted) coexists with
