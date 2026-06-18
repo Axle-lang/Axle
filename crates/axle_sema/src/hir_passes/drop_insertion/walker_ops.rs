@@ -168,9 +168,12 @@ impl Walker<'_> {
     }
 
     /// Bind the block result into a temp, emit this frame's fall-through
-    /// decs (skipping any binding the result *aliases* — ownership
-    /// transfers into the temp, so dropping it would free live storage),
-    /// and replace the result with a read of the temp.
+    /// decs, and replace the result with a read of the temp. A self-contained
+    /// scalar result (`is_returnable_pod`, e.g. a tail `s.n`) is a copy that
+    /// cannot alias the freed storage, so every owning binding is released;
+    /// any other result may alias an owning binding, so the bindings it
+    /// escapes through are kept alive (ownership transfers into the temp).
+    /// Mirror of the `Return` hoist in [`super::handle_stmt`].
     fn hoist_result_past_decs(
         &mut self,
         block: &mut HirBlock,
@@ -181,12 +184,15 @@ impl Walker<'_> {
             return;
         };
         let ty = result.ty.clone();
-        let escaping =
-            collect_exit_escaping_locals(&result, self.callee_ownership, self.method_fids);
+        let skip = if super::is_returnable_pod(&ty) {
+            HashSet::new()
+        } else {
+            collect_exit_escaping_locals(&result, self.callee_ownership, self.method_fids)
+        };
         let (tmp, decl) = self.hoist_into_temp(*result, block.span);
         rewritten.push(decl);
         for &local in scope.iter().rev() {
-            if escaping.contains(&local) {
+            if skip.contains(&local) {
                 continue;
             }
             rewritten.push(self.mk_dec_stmt(local, block.span));

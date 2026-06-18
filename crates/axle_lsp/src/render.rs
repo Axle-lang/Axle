@@ -29,13 +29,37 @@ pub fn param_labels(hir: &HirProgram, f: &HirFunction) -> Vec<String> {
         .collect()
 }
 
-/// Assemble the canonical signature spelling from pre-rendered labels.
+/// The ` ! E1, E2` error-set suffix of a function, or an empty string when
+/// it declares no failures. Mirrors the source `!` spelling so a hover or
+/// signature help shows what a call can fail with — not just its value type.
+pub fn error_set_suffix(hir: &HirProgram, f: &HirFunction) -> String {
+    if f.throws.is_empty() {
+        return String::new();
+    }
+    // Render the bare exception class name (`IOException`), not its
+    // storage spelling (`IOException*`): an error set names types, the
+    // `!` already carries the "by failure" meaning.
+    let set = f
+        .throws
+        .iter()
+        .map(|t| match t.peel_class_id() {
+            Some(id) => render_type_id(hir, id),
+            None => render_type(hir, t),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(" ! {set}")
+}
+
+/// Assemble the canonical signature spelling from pre-rendered labels,
+/// including the `!` error set so the rendered surface matches the source.
 pub fn signature_from_labels(hir: &HirProgram, f: &HirFunction, labels: &[String]) -> String {
     format!(
-        "fn {}({}) : {}",
+        "fn {}({}) : {}{}",
         f.name,
         labels.join(", "),
-        render_type(hir, &f.return_type)
+        render_type(hir, &f.return_type),
+        error_set_suffix(hir, f),
     )
 }
 

@@ -389,7 +389,7 @@ table.member-summary .member-desc code { color: var(--type); }
 .member-signature .sig-id     { font-weight: 800; color: var(--accent); }
 .member-signature .sig-type   { color: var(--type); }
 .member-signature .sig-kw     { color: var(--keyword); font-weight: 600; }
-.member-signature .sig-throws { color: var(--keyword); font-weight: 600; }
+.member-signature .sig-bang   { color: var(--keyword); font-weight: 600; }
 .member-signature .sig-exc    { color: var(--exc); }
 .member-signature .sig-param  { color: var(--fg, inherit); opacity: 0.85; }
 .member-signature .sig-punct  { color: var(--punct); }

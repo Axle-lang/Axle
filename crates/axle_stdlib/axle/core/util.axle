@@ -15,18 +15,18 @@
  * construction and read back as plain fields.
  */
 class Pair<A, B> {
-    first: A,
-    second: B,
+    first : A,
+    second : B,
 
     /**
-     * Pair holding `a` as `first` and `b` as `second`.
+     * Pair holding `first` and `second`.
      *
-     * @param a   value stored in the `first` field
-     * @param b   value stored in the `second` field
+     * @param first   value stored in the `first` field
+     * @param second  value stored in the `second` field
      */
-    constructor(a: A, b: B) {
-        this.first = a;
-        this.second = b;
+    constructor(first : A, second : B) {
+        this.first = first;
+        this.second = second;
     }
 }
 
@@ -40,8 +40,8 @@ class Pair<A, B> {
  */
 
 class Optional<T> {
-    has: bool,
-    value: T,
+    has : bool,
+    value : T,
 
     /**
      * Low-level constructor: `present` flags whether `v` is a real value.
@@ -50,7 +50,7 @@ class Optional<T> {
      * @param present   `true` if `v` is a real value, `false` if absent
      * @param v         the held value; ignored placeholder when `present` is false
      */
-    constructor(present: bool, v: T) {
+    constructor(present : bool, v : T) {
         this.has = present;
         this.value = v;
     }
@@ -69,8 +69,9 @@ class Optional<T> {
      * The contained value if present, otherwise `fallback`.
      *
      * @param fallback   value returned when this Optional is empty
+     * @return the contained value when present, otherwise `fallback`
      */
-    fn orElse(fallback: T) : T {
+    fn orElse(fallback : T) : T {
         if (this.has) {
             return this.value;
         }

@@ -2,15 +2,15 @@
 //
 // Exercises:
 //   - `f64x4.load(buf, i)` (typed `<4 x double>` load via array GEP)
-//   - `f64x4.store(buf, i, v)` (typed store)
-//   - `f64x4.max(v)` / `.min(v)` (horizontal reduce-max/min)
+//   - `v.store(buf, i)` (typed store)
+//   - `v.max()` / `v.min()` (horizontal reduce-max/min)
 fn main() : i32 {
     let xs : f64[4] = [1.0, 2.0, 3.0, 4.0];
     let v : f64x4 = f64x4.load(xs, 0);
-    let scaled : f64x4 = f64x4.fma(v, f64x4.splat(2.0), f64x4.splat(0.0));
-    f64x4.store(xs, 0, scaled);
+    let scaled : f64x4 = v.fma(f64x4.splat(2.0), f64x4.splat(0.0));
+    scaled.store(xs, 0);
 
-    let hi : f64 = f64x4.max(scaled);
-    let lo : f64 = f64x4.min(scaled);
+    let hi : f64 = scaled.max();
+    let lo : f64 = scaled.min();
     return 0;
 }

@@ -7,7 +7,7 @@ use std::text::encoding::base64Decode;
 use std::text::encoding::base64UrlEncode;
 use std::text::encoding::base64UrlDecode;
 
-fn main() : i32 throws ParseException {
+fn main() : i32 ! ParseException {
     // Hex roundtrip on a longer string.
     if (!hexDecode(hexEncode("Axle!")).equals("Axle!"))  { return 1; }
 

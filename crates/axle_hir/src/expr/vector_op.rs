@@ -32,6 +32,10 @@ pub enum VectorElem {
     I16,
     I32,
     I64,
+    U8,
+    U16,
+    U32,
+    U64,
     F32,
     F64,
 }
@@ -60,38 +64,54 @@ impl VectorShape {
     }
 
     /// Build the corresponding [`crate::ty::HirType::Vec`] — boxes
-    /// `elem` once so callers don't repeat `Box::new`.
+    /// `elem` once so callers don't repeat `Box::new`. The `signed`
+    /// flag is derived from the lane kind (`false` for `u*`).
     pub fn vec(self) -> crate::ty::HirType {
         crate::ty::HirType::Vec {
             elem: Box::new(self.elem.to_hir_type()),
             lanes: self.lanes,
+            signed: self.elem.is_signed(),
         }
     }
 
-    /// Source-level type name — `"f32x8"`, `"i64x2"`, …
+    /// Recover a shape from a `HirType::Vec` (the inverse of [`vec`]),
+    /// reading the `signed` flag so a `u*` lane round-trips. `None` for
+    /// any non-vector type.
+    pub fn from_vec_type(ty: &crate::ty::HirType) -> Option<Self> {
+        if let crate::ty::HirType::Vec {
+            elem,
+            lanes,
+            signed,
+        } = ty
+        {
+            VectorElem::from_hir_type_signed(elem, *signed).map(|e| Self::new(e, *lanes))
+        } else {
+            None
+        }
+    }
+
+    /// Source-level type name — `"f32x8"`, `"i64x2"`, `"u8x16"`, …
     pub fn name(self) -> String {
         format!("{}x{}", self.elem.name(), self.lanes)
     }
 
     /// `true` when `ty` is exactly `Vec<elem, lanes>` matching this
-    /// shape. Used by sema's per-op arg validators.
+    /// shape (lane kind incl. signedness + lane count). Used by sema's
+    /// per-op arg validators.
     pub fn matches_vec(self, ty: &crate::ty::HirType) -> bool {
-        if let crate::ty::HirType::Vec { elem, lanes } = ty {
-            *lanes == self.lanes && VectorElem::from_hir_type(elem) == Some(self.elem)
-        } else {
-            false
-        }
+        Self::from_vec_type(ty) == Some(self)
     }
 
     /// Integer-lane shape paired with this value-lane shape — the
     /// type LLVM `select` expects for the mask. `f32xN` ↔ `i32xN`,
-    /// `f64xN` ↔ `i64xN`; integer shapes return themselves.
+    /// `f64xN` ↔ `i64xN`; integer shapes (signed or unsigned) map to
+    /// the signed integer of the same width.
     pub fn integer_mask(self) -> Self {
         let mask_elem = match self.elem {
-            VectorElem::F32 | VectorElem::I32 => VectorElem::I32,
-            VectorElem::F64 | VectorElem::I64 => VectorElem::I64,
-            VectorElem::I8 => VectorElem::I8,
-            VectorElem::I16 => VectorElem::I16,
+            VectorElem::F32 | VectorElem::I32 | VectorElem::U32 => VectorElem::I32,
+            VectorElem::F64 | VectorElem::I64 | VectorElem::U64 => VectorElem::I64,
+            VectorElem::I8 | VectorElem::U8 => VectorElem::I8,
+            VectorElem::I16 | VectorElem::U16 => VectorElem::I16,
         };
         Self {
             elem: mask_elem,
@@ -104,10 +124,37 @@ impl VectorElem {
     /// Bit width of a single lane.
     pub fn bits(self) -> u32 {
         match self {
-            VectorElem::I8 => 8,
-            VectorElem::I16 => 16,
-            VectorElem::I32 | VectorElem::F32 => 32,
-            VectorElem::I64 | VectorElem::F64 => 64,
+            VectorElem::I8 | VectorElem::U8 => 8,
+            VectorElem::I16 | VectorElem::U16 => 16,
+            VectorElem::I32 | VectorElem::U32 | VectorElem::F32 => 32,
+            VectorElem::I64 | VectorElem::U64 | VectorElem::F64 => 64,
+        }
+    }
+
+    /// `false` for the unsigned integer lanes (`u8` … `u64`); `true`
+    /// for signed integers and floats. Selects the signed vs unsigned
+    /// LLVM op (`smax`/`umax`, `sdiv`/`udiv`, …) where they differ.
+    pub fn is_signed(self) -> bool {
+        !matches!(
+            self,
+            VectorElem::U8 | VectorElem::U16 | VectorElem::U32 | VectorElem::U64
+        )
+    }
+
+    /// The LLVM *bit*-type tag used in intrinsic / runtime-symbol
+    /// mangling (`llvm.fma.v8f32`, `llvm.vector.reduce.umax.v16i8`).
+    /// Unsigned lanes mangle as their signed-width counterpart (`u8 →
+    /// "i8"`) — LLVM integer types are sign-agnostic; the op opcode
+    /// carries the signedness, not the type tag. Distinct from
+    /// [`name`], which is the user-facing source spelling (`"u8"`).
+    pub fn bit_tag(self) -> &'static str {
+        match self {
+            VectorElem::I8 | VectorElem::U8 => "i8",
+            VectorElem::I16 | VectorElem::U16 => "i16",
+            VectorElem::I32 | VectorElem::U32 => "i32",
+            VectorElem::I64 | VectorElem::U64 => "i64",
+            VectorElem::F32 => "f32",
+            VectorElem::F64 => "f64",
         }
     }
 
@@ -129,6 +176,10 @@ impl VectorElem {
             VectorElem::I16 => "i16",
             VectorElem::I32 => "i32",
             VectorElem::I64 => "i64",
+            VectorElem::U8 => "u8",
+            VectorElem::U16 => "u16",
+            VectorElem::U32 => "u32",
+            VectorElem::U64 => "u64",
             VectorElem::F32 => "f32",
             VectorElem::F64 => "f64",
         }
@@ -151,15 +202,39 @@ impl VectorElem {
     }
 
     /// Project to the equivalent [`crate::ty::HirType`] scalar.
+    /// The lane's *bit* type — Axle has no unsigned scalar, so the
+    /// unsigned lanes project to their signed-width counterpart
+    /// (`U8 → I8`, …). Signedness lives on the enclosing
+    /// `HirType::Vec.signed`, not here.
     pub fn to_hir_type(self) -> crate::ty::HirType {
         match self {
-            VectorElem::I8 => crate::ty::HirType::I8,
-            VectorElem::I16 => crate::ty::HirType::I16,
-            VectorElem::I32 => crate::ty::HirType::I32,
-            VectorElem::I64 => crate::ty::HirType::I64,
+            VectorElem::I8 | VectorElem::U8 => crate::ty::HirType::I8,
+            VectorElem::I16 | VectorElem::U16 => crate::ty::HirType::I16,
+            VectorElem::I32 | VectorElem::U32 => crate::ty::HirType::I32,
+            VectorElem::I64 | VectorElem::U64 => crate::ty::HirType::I64,
             VectorElem::F32 => crate::ty::HirType::F32,
             VectorElem::F64 => crate::ty::HirType::F64,
         }
+    }
+
+    /// Recover the lane kind from the bit type + signedness flag — the
+    /// inverse of [`to_hir_type`] paired with `HirType::Vec.signed`. An
+    /// unsigned flag on an integer bit type yields the `U*` variant.
+    pub fn from_hir_type_signed(ty: &crate::ty::HirType, signed: bool) -> Option<Self> {
+        use crate::ty::HirType;
+        Some(match (ty, signed) {
+            (HirType::I8, true) => VectorElem::I8,
+            (HirType::I16, true) => VectorElem::I16,
+            (HirType::I32, true) => VectorElem::I32,
+            (HirType::I64, true) => VectorElem::I64,
+            (HirType::I8, false) => VectorElem::U8,
+            (HirType::I16, false) => VectorElem::U16,
+            (HirType::I32, false) => VectorElem::U32,
+            (HirType::I64, false) => VectorElem::U64,
+            (HirType::F32, _) => VectorElem::F32,
+            (HirType::F64, _) => VectorElem::F64,
+            _ => return None,
+        })
     }
 
     /// Inverse of [`to_hir_type`] — `None` for non-numeric or
@@ -215,6 +290,8 @@ impl VectorElem {
 /// | `LiteralConstruct` | `lanes × elem` scalars | `Vec<elem, lanes>` |
 /// | `Eq` | `(a, b: Vec<elem, lanes>)` | `Vec<elem, lanes>` (`-1` / `0` per lane) |
 /// | `Movemask` | `(v: Vec<elem, lanes>)` | `i32` (low `lanes` bits = lane MSBs) |
+/// | `Extract` | `(v: Vec<elem, lanes>, k: const int)` | `elem` |
+/// | `Insert` | `(v: Vec<elem, lanes>, k: const int, x: elem)` | `Vec<elem, lanes>` |
 ///
 /// `Sum` / `Max` / `Min` take the receiver as their single argument
 /// (built by sema; the receiver isn't physically a separate slot at
@@ -250,6 +327,14 @@ pub enum VectorOp {
     /// bits of an `i32`. The canonical post-comparison reducer for
     /// SwissTable probing and similar bit-mask scans.
     Movemask,
+    /// `v[k]` / `v.lane(k)` — extract the scalar in lane `k`
+    /// (`extractelement`). `k` is a const in `[0, lanes)` (sema-checked).
+    /// Result is the lane scalar `elem`.
+    Extract,
+    /// `v.withLane(k, x)` — non-destructive lane insertion
+    /// (`insertelement`): a NEW `Vec<elem, lanes>` equal to `v` with
+    /// lane `k` replaced by `x`. `k` is a const in `[0, lanes)`.
+    Insert,
 }
 
 impl VectorOp {
@@ -287,6 +372,8 @@ impl VectorOp {
             VectorOp::LiteralConstruct => "literal",
             VectorOp::Eq => "eq",
             VectorOp::Movemask => "movemask",
+            VectorOp::Extract => "lane",
+            VectorOp::Insert => "withLane",
         }
     }
 
@@ -308,7 +395,9 @@ impl VectorOp {
             | VectorOp::Shuffle
             | VectorOp::LiteralConstruct
             | VectorOp::Eq
-            | VectorOp::Movemask => None,
+            | VectorOp::Movemask
+            | VectorOp::Extract
+            | VectorOp::Insert => None,
         }
     }
 }
@@ -362,6 +451,8 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::Extract,
+            VectorOp::Insert,
         ] {
             assert!(!op.has_side_effect(), "{:?}", op);
         }
@@ -421,6 +512,8 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::Extract,
+            VectorOp::Insert,
         ] {
             assert_eq!(op.reduce_op_tag(), None, "{:?}", op);
         }
@@ -441,6 +534,8 @@ mod tests {
             VectorOp::LiteralConstruct,
             VectorOp::Eq,
             VectorOp::Movemask,
+            VectorOp::Extract,
+            VectorOp::Insert,
         ] {
             assert!(!op.requires_float(), "{:?}", op);
         }

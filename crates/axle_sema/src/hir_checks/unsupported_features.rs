@@ -19,7 +19,6 @@
 //! * E0702 — Unresolved `Import` call target
 //! * E0703 — `try (resource) { … }` (try-with-resources)
 //! * E0705 — Nested type declaration (`class` / `struct` / … in fn)
-//! * E0706 — Top-level global referenced from a function body
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -133,6 +132,7 @@ impl<'a> UnsupportedCheck<'a> {
                     self.errors.push(SemanticError::spawn_builtin(span));
                 }
                 HirCallTarget::Constructor(_)
+                | HirCallTarget::InterfaceMethod { .. }
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
                     self.errors

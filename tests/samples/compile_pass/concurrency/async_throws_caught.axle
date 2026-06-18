@@ -7,7 +7,7 @@
 // exit codes: 1 — the happy path returned through the catch;
 //             2 — the exception was not caught at the await
 
-async fn risky(n : i32) : i32 throws ArithmeticException {
+async fn risky(n : i32) : i32 ! ArithmeticException {
     await Async.sleep(1);
     if (n == 0) {
         throw ArithmeticException("zero");

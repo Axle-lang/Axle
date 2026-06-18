@@ -130,6 +130,20 @@ impl HirType {
         }
     }
 
+    /// Element type of a `Range(elem)` value, else `None`. A range
+    /// type is never behind a pointer wrapper (sema stamps `expr.ty`
+    /// as a bare `Range(elem)` on a `RangeBinary`), so this is a
+    /// direct read rather than a peeler. Lets codegen write
+    /// `expr.ty.range_elem().ok_or(...)` instead of an inline
+    /// `match &expr.ty` in the expression dispatcher.
+    pub fn range_elem(&self) -> Option<&HirType> {
+        if let HirType::Range(elem) = self {
+            Some(elem)
+        } else {
+            None
+        }
+    }
+
     /// Element type of an indexable value: array element, or the
     /// element type behind a pointer wrapper. `Heap<Array<T>>` and
     /// `Heap<T>` both peel to `T` — `malloc<T>(count)` produces the

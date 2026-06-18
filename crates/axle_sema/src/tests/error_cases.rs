@@ -326,3 +326,22 @@ fn test_unknown_type_in_signature_emits_once() {
         e0014_count, errs,
     );
 }
+
+/// `new shared <stdlib handle class>` is rejected with E0031: the
+/// native ctor returns an `i64` registry handle, which a refcounted
+/// `Shared<...>` header can't carry (the handle methods read back a
+/// stale copy → cross-thread abort).
+#[test]
+fn test_new_shared_handle_class_rejected_e0031() {
+    use crate::error::ErrorCode;
+    let result = analyze_code(
+        "use std::concurrent::AtomicI32; \
+         fn main() : void { let a = new shared AtomicI32(0); }",
+    );
+    let errs = result.expect_err("new shared on a handle class must be rejected");
+    assert!(
+        errs.iter().any(|e| e.code == ErrorCode::E0031),
+        "expected E0031, got {:#?}",
+        errs,
+    );
+}

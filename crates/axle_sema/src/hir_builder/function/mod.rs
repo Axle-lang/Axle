@@ -165,10 +165,12 @@ pub(crate) fn convert_constructor(
             .with_return_type(HirType::Unit)
             .build(&decl.body);
     };
+    let throws = resolve_throws(ctx, &decl.throws, span);
     HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
         .with_self(class_type_id, true)
         .with_params(&decl.params)
         .with_return_type(HirType::Unit)
+        .with_throws(throws)
         .pin_class(class_type_id)
         .with_kind(KindTemplate::Constructor(class_type_id))
         .build(&decl.body)

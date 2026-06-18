@@ -11,7 +11,7 @@ pub(super) mod css {
     pub(in crate::render) const SIG_TYPE: &str = "sig-type";
     pub(in crate::render) const SIG_PUNCT: &str = "sig-punct";
     pub(in crate::render) const SIG_PARAM: &str = "sig-param";
-    pub(in crate::render) const SIG_THROWS: &str = "sig-throws";
+    pub(in crate::render) const SIG_BANG: &str = "sig-bang";
     pub(in crate::render) const SIG_EXC: &str = "sig-exc";
 }
 
@@ -28,15 +28,18 @@ pub(super) struct SignatureParts<'a> {
     native: bool,
     method: &'a str,
     ret_ty: &'a str,
-    throws: &'a str,
+    error_set: &'a str,
     name: String,
 }
 
 impl<'a> SignatureParts<'a> {
     pub(super) fn parse(sig: &'a str, native: bool) -> Self {
         let body = sig.strip_prefix("fn ").unwrap_or(sig);
-        let (head, throws) = match body.find(" throws ") {
-            Some(at) => (&body[..at], &body[at + " throws ".len()..]),
+        // The failure component of the return type is written `R ! E1, E2`;
+        // ` ! ` (spaced) is the error-set marker — it never collides with
+        // `!=` or prefix negation, which carry no surrounding spaces.
+        let (head, error_set) = match body.find(" ! ") {
+            Some(at) => (&body[..at], &body[at + " ! ".len()..]),
             None => (body, ""),
         };
         let split = match head.find(')') {
@@ -52,7 +55,7 @@ impl<'a> SignatureParts<'a> {
             native,
             method,
             ret_ty,
-            throws,
+            error_set,
             name,
         }
     }
@@ -72,8 +75,8 @@ impl<'a> SignatureParts<'a> {
 
     /// The `name(params)` portion of the signature as syntax-coloured
     /// HTML — the linked method cell of a summary table. The return
-    /// type sits in the adjacent modifier/type column and any `throws`
-    /// clause is detail-only, so both are omitted here.
+    /// type sits in the adjacent modifier/type column and any `!` error
+    /// set is detail-only, so both are omitted here.
     pub(super) fn method_html(&self) -> String {
         format!(
             "{}{}",
@@ -105,7 +108,7 @@ impl<'a> SignatureParts<'a> {
 
     /// The member declaration as syntax-coloured HTML — the name
     /// highlighted, types in the type colour, the `native` keyword and
-    /// `throws` clause marked. Used as the card's focal heading
+    /// `!` error set marked. Used as the card's focal heading
     /// (javadoc / rustdoc style) so the name is never repeated as a
     /// separate title above the signature.
     pub(super) fn signature_html(&self) -> String {
@@ -124,14 +127,14 @@ impl<'a> SignatureParts<'a> {
                 render_type(self.ret_ty)
             );
         }
-        if !self.throws.is_empty() {
-            // The thrown type gets its own colour (a deeper violet than the
-            // `throws` keyword), so it reads as an exception, not a plain type.
+        if !self.error_set.is_empty() {
+            // The error type gets its own colour (a deeper violet than the
+            // `!` marker), so it reads as an exception, not a plain type.
             let _ = write!(
                 s,
                 "{}{}",
-                sig_span(css::SIG_THROWS, " throws "),
-                sig_span(css::SIG_EXC, &html_escape(self.throws.trim()))
+                sig_span(css::SIG_BANG, " ! "),
+                sig_span(css::SIG_EXC, &html_escape(self.error_set.trim()))
             );
         }
         s

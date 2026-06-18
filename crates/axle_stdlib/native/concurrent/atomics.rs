@@ -68,12 +68,12 @@ fn __axle_stdlib_concurrent_AtomicI32_set(handle: i64, new_value: i32) {
 }
 
 #[axle_native]
-fn __axle_stdlib_concurrent_AtomicI32_increment(handle: i64) -> i32 {
+fn __axle_stdlib_concurrent_AtomicI32_incrementAndGet(handle: i64) -> i32 {
     handles::with_or_default::<AtomicI32, i32>(handle, 0, |a| a.increment())
 }
 
 #[axle_native]
-fn __axle_stdlib_concurrent_AtomicI32_decrement(handle: i64) -> i32 {
+fn __axle_stdlib_concurrent_AtomicI32_decrementAndGet(handle: i64) -> i32 {
     handles::with_or_default::<AtomicI32, i32>(handle, 0, |a| a.decrement())
 }
 

@@ -1,11 +1,26 @@
 # Error handling
 
-Axle uses **checked exceptions** for the recoverable families — a
-function that may throw a *checked* exception declares it in the
-signature, and the compiler verifies callers either propagate or
-catch every declared type. The `RuntimeException` and `Error`
-families are **unchecked**: they need no `throws` clause and
-propagate silently.
+Axle's failure model lives **in the return type**. A function that can
+fail lists its error set after the return type with `!` — `: R ! E1, E2`
+reads "returns `R`, **or** fails with `E1` / `E2`". The compiler then
+guarantees two things at every call site: the failure is **visible** (it
+is part of the type) and it is **never silent** (the caller must declare
+it onward or handle it).
+
+Three spellings cover the whole surface:
+
+| You write | Meaning |
+|---|---|
+| `fn f() : R ! E` | `f` returns `R`, or fails with `E` (the **error set**) |
+| `expr?` | propagate `expr`'s failure to the enclosing `!` set |
+| `expr catch e { … }` / `try { } catch e : E { }` | handle a failure (inline, or as a block) |
+
+Think of it as the two failure shapes split across two spellings: a value
+that **may be absent** is a nullable `T | null` (see
+[Nullable types](../language/tour.md#nullable-types)); a value that **may
+fail** is the error set `T ! E`. There is no `Result<T, E>` / `Option<T>`
+type to construct — `!` is a surface spelling over the exception
+machinery, not a separate value type.
 
 ## The exception hierarchy
 
@@ -15,7 +30,7 @@ Everything thrown derives from `Throwable` (its sole field is
 ```
 Throwable
 ├── Exception
-│   ├── RuntimeException              (unchecked)
+│   ├── RuntimeException              (bug-like)
 │   │   ├── IllegalArgumentException
 │   │   ├── IllegalStateException
 │   │   ├── NullPointerException
@@ -25,24 +40,35 @@ Throwable
 │   │   ├── UnsupportedOperationException
 │   │   ├── NoSuchElementException
 │   │   └── ConcurrentModificationException
-│   ├── IOException                   (checked)
+│   ├── IOException                   (expected failure)
 │   │   ├── FileNotFoundException
 │   │   ├── EOFException
 │   │   ├── SocketException
 │   │   ├── ConnectException
 │   │   └── HttpException
-│   ├── InterruptedException          (checked)
-│   ├── TimeoutException              (checked)
-│   └── ParseException                (checked)
-└── Error                             (unchecked)
+│   ├── InterruptedException
+│   ├── TimeoutException
+│   └── ParseException
+└── Error                             (fatal)
 ```
 
-Checked = the compiler forces `throws` / `catch` (`E0005`).
-Unchecked = `RuntimeException` and `Error` subclasses, which fire
-on programmer mistakes or fatal conditions and propagate freely.
+The `RuntimeException` and `Error` families are *conceptually* bugs —
+the kind of thing you'd `panic` on. But Axle draws no checked/unchecked
+line in **user code**: if you explicitly `throw` one, or call something
+that lists one in its `!` set, you must declare it onward or catch it,
+exactly like any other family. There is **no unchecked exemption**.
 
-All exception classes live in `std/lang` and are auto-imported —
-no `use` required.
+> **Implicit faults are different.** A division by zero, an out-of-bounds
+> index, or a null dereference can raise `ArithmeticException` /
+> `IndexOutOfBoundsException` / `NullPointerException` at runtime, but
+> Axle does **not** force you to list those on every arithmetic or index
+> expression — only an *explicit* `throw` (or a call whose `!` set names
+> the type) enters the visibility contract. For a bug you never want to
+> surface as a recoverable failure, use [`panic`](#panic-for-bugs)
+> instead of `throw`.
+
+All exception classes live in `std/lang` and are auto-imported — no
+`use` required.
 
 ## Declaring an exception
 
@@ -84,10 +110,16 @@ exception ConfigError extends AppError {
 }
 ```
 
+A plain `class` may **not** extend `Exception` (or any subclass) — sema
+rejects it (E0001) and points at the `exception` form.
+
 ## Throwing
 
+In throw position, a call on an exception type **constructs and throws**
+it in one step — there is no `new` (`throw new X()` is rejected, E0001):
+
 ```axle
-fn divide(a : i32, b : i32) : i32 throws ArithmeticException {
+fn divide(a : i32, b : i32) : i32 ! ArithmeticException {
     if (b == 0) {
         throw ArithmeticException("division by zero");
     }
@@ -95,46 +127,87 @@ fn divide(a : i32, b : i32) : i32 throws ArithmeticException {
 }
 ```
 
-The `throws` clause is **required** : the compiler rejects any
-`throw` inside a body whose signature doesn't list a compatible
-type.
-
-There is no `new` in throw position — `throw X(args)` constructs and
-throws the exception in one step.
+`throw e` also rethrows an existing exception value. The error set is
+**required**: a body that throws a type (or calls something that does)
+must list it in the enclosing `!` set — or catch it — otherwise E0005.
 
 ## Propagating
 
+Once an error is in your `!` set, a call that fails with it propagates
+**implicitly** — the same behaviour the old `throws` clause gave:
+
 ```axle
-fn safeDivide(a : i32, b : i32) : i32 throws ArithmeticException {
-    return divide(a, b);                        // throws propagates
+fn safeDivide(a : i32, b : i32) : i32 ! ArithmeticException {
+    return divide(a, b);                  // failure rides up; `!` already lists it
 }
 ```
 
-If the caller's signature already lists `ArithmeticException`, the
-call needs no further annotation.
+You can also mark a propagation site **explicitly** with a postfix `?` —
+`expr?` returns early with the same failure if `expr` fails. It reads at
+the call site and is the idiom when you want every fallible step visible:
 
-## Catching
+```axle
+fn load(p : string) : Config ! IOException, ParseException {
+    let raw : string = read(p)?;          // propagate IOException
+    return parse(raw)?;                    // propagate ParseException
+}
+```
+
+`?` binds as propagation only where it cannot be the ternary `? … :` —
+i.e. when it is immediately followed by `;`, `)`, `]`, `}`, `,`, `.`,
+`?.`, or end of input. To feed a propagated value straight into an
+operator, parenthesise it: `(read(p)?) + 1`.
+
+## Handling inline — `catch` as an expression
+
+`expr catch e { … }` handles a **single** fallible expression in value
+position. On success it yields `expr`'s value; on failure it binds the
+exception and runs the handler, which must either supply a value of the
+expected type or exit (`return` / `throw`). `catch _ { … }` discards the
+binding:
+
+```axle
+fn loadOrDefault(p : string) : Config {   // no `!` — it handles everything
+    let raw : string = read(p) catch e {
+        log("read failed: " + e.message);
+        return defaultConfig();            // exit…
+    };
+    return parse(raw) catch _ {
+        defaultConfig()                     // …or supply a fallback value
+    };
+}
+```
+
+It desugars to a block wrapping a `try`/`catch`, so it reuses the
+exception machinery unchanged.
+
+## Catching — the `try` block
+
+For **multiple** statements, the `try` / `catch` / `finally` block is the
+canonical form:
 
 ```axle
 fn safe(a : i32, b : i32) : i32 {
     try {
         return divide(a, b);
     } catch e : ArithmeticException {
-        return 0;                               // sentinel for "could not"
+        return 0;                          // sentinel for "could not"
     }
 }
 ```
 
-The binding is name-first — `catch e : Type`, mirroring `let x : T`;
-the C-style `catch (Type e)` is not accepted.
+The binding is name-first — `catch e : Type`, mirroring `let x : T`; the
+C-style `catch (Type e)` is not accepted. A `try` block that catches
+every failure of the calls inside it turns the enclosing function into
+one with no `!` set — `safe` cannot fail.
 
-A `try` block that catches every declared throw turns the calling
-function into one that doesn't throw — the `throws` clause on
-`safe` is gone.
+`catch e : Base` matches `Base` **and every transitive subclass** — so
+`catch e : Exception` catches everything, and `catch e : IOException`
+catches `FileNotFoundException` / `EOFException`.
 
 ## Multiple catch clauses
 
-Order matters — **catch the most specific subtype first** :
+Order matters — **catch the most specific subtype first**:
 
 ```axle
 fn loadAndParse(path : string) : Config {
@@ -153,14 +226,13 @@ fn loadAndParse(path : string) : Config {
 }
 ```
 
-Putting `IOException` before `FileNotFoundException` would shadow
-the more specific clause — the compiler accepts it but it's
-useless code.
+Putting `IOException` before `FileNotFoundException` would shadow the
+more specific clause — the compiler accepts it but it's useless code.
 
 ## Multi-catch
 
 When several types share one handler, list them with `|` in a single
-clause :
+clause:
 
 ```axle
 try {
@@ -172,15 +244,16 @@ try {
 
 The bound variable `e` is typed as the nearest common base
 (`Exception`), so only members shared across the caught types are
-accessible on it. Every member must derive from `Exception`.
+accessible on it. Every member of the union must derive from `Exception`
+(E0001).
 
 ## `finally`
 
 A `finally` block runs on **every** way out of the `try` — normal
 completion, a caught exception, an uncaught one on its way to an outer
 handler, and an early `return` / `break` / `continue` from inside the
-`try` or a `catch`. Use it for cleanup that must happen no matter how
-the block exits :
+`try` or a `catch`. Use it for cleanup that must happen no matter how the
+block exits:
 
 ```axle
 fn process(path : string) : i32 {
@@ -196,35 +269,36 @@ fn process(path : string) : i32 {
 ```
 
 A `try` may carry a `finally` with no `catch` (`try { … } finally { … }`).
-A checked `throw` inside the `finally` itself is **not** caught by the
-same `try`'s `catch` clauses — it must be handled further out. If the
+A `throw` inside the `finally` itself is **not** caught by the same
+`try`'s `catch` clauses — it sits outside the protected region and must
+be listed in the enclosing `!` set or handled further out. If the
 `finally` exits abruptly (its own `return` / `throw`), that supersedes
 whatever the `try` / `catch` was doing.
 
 Guarantees you can rely on:
 
-- A `return` inside the `try` computes its value **before** the
-  `finally` runs — the `finally` cannot change the returned value.
+- A `return` inside the `try` computes its value **before** the `finally`
+  runs — the `finally` cannot change the returned value.
 - Nested `finally` blocks fire innermost-first (LIFO) when one exit
   leaves several constructs at once.
-- When no `catch` matches, the `finally` still runs on the way out, and
-  a `finally` that completes normally preserves the in-flight exception
+- When no `catch` matches, the `finally` still runs on the way out, and a
+  `finally` that completes normally preserves the in-flight exception
   (message included) for the next handler up.
 - `finally` is **per-construct** (it fires when its `try` exits);
   `defer` is **per-function** (it fires at function exit). On a shared
-  exit path the `finally` blocks run first, then the function's
-  deferred statements.
+  exit path the `finally` blocks run first, then the function's deferred
+  statements.
 
 ## Cleanup with `defer`
 
-`defer` is the idiomatic way to release resources on every exit
-path (normal return, throw, fall-through). It runs at **function
-exit**, in LIFO order :
+`defer` is the idiomatic way to release resources on every exit path
+(normal return, throw, fall-through). It runs at **function exit**, in
+LIFO order:
 
 ```axle
 use std::io::File;
 
-fn copyFile(src : string, dst : string) : void throws IOException {
+fn copyFile(src : string, dst : string) : void ! IOException {
     let input : File = new File(src);
     defer input.close();                        // closes even on throw
 
@@ -236,17 +310,17 @@ fn copyFile(src : string, dst : string) : void throws IOException {
 }
 ```
 
-If `output.writeAll(data)` throws an `IOException`, both `defer`s
-still fire :
+If `output.writeAll(data)` fails with an `IOException`, both `defer`s
+still fire:
 1. `output.close()` (LIFO — last registered, first to run)
 2. `input.close()`
 
-Only then does the exception propagate.
+Only then does the failure propagate.
 
 ### Scope quirk : `defer` in a nested block
 
 ```axle
-fn loop() : void throws IOException {
+fn loop() : void ! IOException {
     let acc : i64 = 0;
     for (i of 0..10) {
         let f : File = new File("/tmp/" + i + ".txt");
@@ -257,18 +331,18 @@ fn loop() : void throws IOException {
 }
 ```
 
-The `defer` is bound to the **enclosing function**, not the `for`
-body. Each iteration registers a fresh `defer` that piles up until
-the function returns. Fix : wrap the body in a helper :
+The `defer` is bound to the **enclosing function**, not the `for` body.
+Each iteration registers a fresh `defer` that piles up until the function
+returns. Fix : wrap the body in a helper:
 
 ```axle
-fn loadOne(i : i32) : i64 throws IOException {
+fn loadOne(i : i32) : i64 ! IOException {
     let f : File = new File("/tmp/" + i + ".txt");
     defer f.close();                            // closes when loadOne returns
     return f.length();
 }
 
-fn loop() : void throws IOException {
+fn loop() : void ! IOException {
     let acc : i64 = 0;
     for (i of 0..10) {
         acc = acc + loadOne(i);
@@ -276,21 +350,23 @@ fn loop() : void throws IOException {
 }
 ```
 
-## Throwing your own exceptions
+## Failing constructors
 
-Declare one with `exception`, optionally subclassing any exception in
-`std/lang` via `extends` :
+A constructor declares its error set the same way — `constructor(...) ! E`
+— and a `new X(...)` that fails propagates `E` to its caller like any
+call. A failing `new` unwinds the half-built object and the frame's owned
+locals exactly once before the failure escapes:
 
 ```axle
 exception ConfigParseException extends ParseException {
-    line: i32,                       // own field
+    line: i32,
     constructor(line: i32, message: string) {
-        super(message);              // `message` lives on Throwable (via Exception) — forward it
+        super(message);              // `message` lives on Throwable (via Exception)
         this.line = line;
     }
 }
 
-fn parseConfig(text : string) : Config throws ConfigParseException {
+fn parseConfig(text : string) : Config ! ConfigParseException {
     if (text.isEmpty()) {
         throw ConfigParseException(1, "config is empty");
     }
@@ -298,11 +374,9 @@ fn parseConfig(text : string) : Config throws ConfigParseException {
 }
 ```
 
-`message` is inherited from `Throwable` (via `Exception`), so it is forwarded with `super(message)`
-(never assigned directly or re-declared); `line` is the exception's own field. A plain `class`
-may **not** extend `Exception` — the `exception` form is how exceptions are
-declared. When a base constructor takes arguments, forward to it with a
-`super(…)` statement.
+`message` is inherited from `Throwable` (via `Exception`), so it is
+forwarded with `super(message)` (never assigned directly or re-declared);
+`line` is the exception's own field.
 
 ## Reading exception fields
 
@@ -315,15 +389,32 @@ try {
 }
 ```
 
-Every exception carries at least `message : string`. Subclasses
-may add their own fields (e.g. the `code` and `path` fields on the
-`NotFound` exception declared above).
+Every exception carries at least `message : string`. Subclasses may add
+their own fields (e.g. the `code` and `path` fields on the `NotFound`
+exception declared above).
+
+## `panic` for bugs
+
+For an unrecoverable bug you don't want to surface as a declared failure,
+`panic` aborts instead of entering the `!` contract:
+
+```axle
+fn mustParse(src : string) : Config {
+    return parse(src) catch _ {
+        panic("internal: parse of a built-in template failed");
+    };
+}
+```
+
+`panic` is for "this can't happen / the program is broken" — it is never
+listed in an error set and never caught. Reach for it where Rust would
+reach for `panic!`; reach for `throw` + `!` where Rust would reach for
+`Result`.
 
 ## When **not** to use exceptions
 
-Exceptions are for **exceptional** conditions, not happy-path
-control flow. The compiler doesn't enforce this, but the runtime
-cost adds up.
+Exceptions are for **exceptional** conditions, not happy-path control
+flow. The compiler doesn't enforce this, but the runtime cost adds up.
 
 ### Bad : exceptions as `if`
 
@@ -341,7 +432,7 @@ fn pick(map : HashMap<string, i32>) : i32 {
 ### Good : check first
 
 ```axle
-fn pick(map : HashMap<string, i32>) : i32 throws NoSuchElementException {
+fn pick(map : HashMap<string, i32>) : i32 ! NoSuchElementException {
     if (!map.containsKey("alice")) {
         return 0;
     }
@@ -349,7 +440,7 @@ fn pick(map : HashMap<string, i32>) : i32 throws NoSuchElementException {
 }
 ```
 
-The compiler can't elide the `throws` declaration (it sees the
+The compiler can't elide the `! NoSuchElementException` (it sees the
 `get` call statically), but at runtime the exception never fires.
 
 ## When **to** use exceptions
@@ -362,16 +453,16 @@ The compiler can't elide the `throws` declaration (it sees the
 | Lock contention timeout | `TimeoutException` is the right signal. |
 | External system down | `IOException` family — caller decides retry policy. |
 
-For "could not find / could not match", a sentinel return is
-usually cleaner — see the `HashMap` lookup pattern in
+For "could not find / could not match", a sentinel return is usually
+cleaner — see the `HashMap` lookup pattern in
 [`collections.md`](../recipes/collections.md).
 
 ## Re-throwing
 
-To wrap or annotate an exception before re-throwing :
+To wrap or annotate an exception before re-throwing:
 
 ```axle
-fn loadConfig(path : string) : Config throws ConfigParseException {
+fn loadConfig(path : string) : Config ! ConfigParseException {
     try {
         let text : string = readFile(path);
         return parseConfig(text);
@@ -381,20 +472,20 @@ fn loadConfig(path : string) : Config throws ConfigParseException {
 }
 ```
 
-The original `IOException` is lost (no chaining today) — preserve
-the message in the wrapper.
+The original `IOException` is lost (no chaining today) — preserve the
+message in the wrapper.
 
 ## Asserting invariants
 
-`IllegalStateException` is the convention for "the world isn't in
-the state I expected" :
+`IllegalStateException` is the convention for "the world isn't in the
+state I expected":
 
 ```axle
 class Pipeline {
     started : bool,
     constructor() { this.started = false; }
 
-    fn start() : void throws IllegalStateException {
+    fn start() : void ! IllegalStateException {
         if (this.started) {
             throw IllegalStateException("pipeline already started");
         }
@@ -403,11 +494,10 @@ class Pipeline {
 }
 ```
 
-`IllegalArgumentException` is the analog for "caller passed bad
-input" :
+`IllegalArgumentException` is the analog for "caller passed bad input":
 
 ```axle
-fn squareRoot(x : f64) : f64 throws IllegalArgumentException {
+fn squareRoot(x : f64) : f64 ! IllegalArgumentException {
     if (x < 0.0) {
         throw IllegalArgumentException("squareRoot of negative");
     }
@@ -415,13 +505,25 @@ fn squareRoot(x : f64) : f64 throws IllegalArgumentException {
 }
 ```
 
-Both are `RuntimeException` subclasses — they fire on programmer
-mistakes, not external conditions.
+Both are `RuntimeException` subclasses. They fire on programmer mistakes,
+so prefer `panic` when the caller genuinely cannot recover; declare them
+in `!` when a caller is expected to catch and react.
 
-## `try` as an expression
+## Getting a value out of a `try`
 
-Today `try` is a statement only — it doesn't yield a value. Pattern
-for getting the value out :
+The inline `catch` expression is the direct way — it *is* `try` in value
+position (see [Handling inline](#handling-inline--catch-as-an-expression)):
+
+```axle
+fn parsedConfig(path : string) : Config {
+    return parseConfig(readFile(path)) catch _ {
+        Config.defaults();
+    };
+}
+```
+
+When several statements must share one set of handlers, fall back to a
+mutable binding seeded with a default and a block `try`:
 
 ```axle
 fn parsedConfig(path : string) : Config {
@@ -445,7 +547,7 @@ fn parsedConfig(path : string) : Config {
 try { risky(); } catch e : Exception { }        // silent failure
 ```
 
-If you really mean "ignore", say so :
+If you really mean "ignore", say so:
 
 ```axle
 try { sendOptionalTelemetry(); }
@@ -456,15 +558,15 @@ catch e : IOException {
 
 ### Catching `Exception` for non-recovery
 
-`catch e : Exception` is the catch-all root. It silences every
-checked exception — including ones future code may add to the
-inner call. Catch the **specific** type unless you're at a request
-boundary that turns any failure into a 500 / error log.
+`catch e : Exception` is the catch-all root. It silences every failure —
+including ones future code may add to the inner call. Catch the
+**specific** type unless you're at a request boundary that turns any
+failure into a 500 / error log.
 
 ## See also
 
 - [Reading compiler errors](./errors.md) — diagnostic format
-- [Exception dispatch](./exception-dispatch.md) — how `throw` / `catch` resolve underneath
+- [Exception dispatch](./exception-dispatch.md) — how `throw` / `?` / `catch` resolve underneath
 - [`std/lang` reference](../stdlib/reference/lang.md) — exception class details
 - [Conventions § Error handling](../language/conventions.md) — style guide
 - [Concept index](../language/concept-index.md) — every exception concept cross-linked

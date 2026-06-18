@@ -99,6 +99,13 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::Await(future) => {
             walk_expression(visitor, future);
         }
+        ExpressionKind::TryPropagate(inner) => {
+            walk_expression(visitor, inner);
+        }
+        ExpressionKind::CatchExpr { body, handler, .. } => {
+            walk_expression(visitor, body);
+            walk_block(visitor, handler);
+        }
         ExpressionKind::StringInterpolation(parts) => {
             for part in parts {
                 if let StringPart::Expression(expr) = part {

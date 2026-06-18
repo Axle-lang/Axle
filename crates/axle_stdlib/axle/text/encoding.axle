@@ -98,8 +98,8 @@ fn hexEncode(s : string) : string {
 
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
-        buffer[pos * 2] = (hexLower((byte >> 4) & 0x0F)) as i8;
-        buffer[pos * 2 + 1] = (hexLower(byte & 0x0F)) as i8;
+        buffer[pos * 2] = hexLower((byte >> 4) & 0x0F) as i8;
+        buffer[pos * 2 + 1] = hexLower(byte & 0x0F) as i8;
     }
 
     let result : string = bytesToString(buffer, srcLen * 2);
@@ -112,7 +112,7 @@ fn hexEncode(s : string) : string {
  *
  * @param s    even-length lowercase/uppercase hex text to decode
  */
-fn hexDecode(s : string) : string throws ParseException {
+fn hexDecode(s : string) : string ! ParseException {
     let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) { throw ParseException("hexDecode: odd length"); }
@@ -172,10 +172,10 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
         let byte1 : i32 = s.byteAt(pos + 1) & 0xFF;
         let byte2 : i32 = s.byteAt(pos + 2) & 0xFF;
-        buffer[outLen] = (__b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe)) as i8;
-        buffer[outLen + 1] = (__b64Char(((byte0 << 4) | (byte1 >> 4)) & SIX_BIT_MASK, urlSafe)) as i8;
-        buffer[outLen + 2] = (__b64Char(((byte1 << 2) | (byte2 >> 6)) & SIX_BIT_MASK, urlSafe)) as i8;
-        buffer[outLen + 3] = (__b64Char(byte2 & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen] = __b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe) as i8;
+        buffer[outLen + 1] = __b64Char(((byte0 << 4) | (byte1 >> 4)) & SIX_BIT_MASK, urlSafe) as i8;
+        buffer[outLen + 2] = __b64Char(((byte1 << 2) | (byte2 >> 6)) & SIX_BIT_MASK, urlSafe) as i8;
+        buffer[outLen + 3] = __b64Char(byte2 & SIX_BIT_MASK, urlSafe) as i8;
         outLen = outLen + 4;
         pos = pos + 3;
     }
@@ -183,25 +183,25 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
     let remaining : i64 = srcLen - pos;
     if (remaining == 1) {                      // 1 byte → 2 chars (+ "==")
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
-        buffer[outLen] = (__b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe)) as i8;
-        buffer[outLen + 1] = (__b64Char((byte0 << 4) & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen] = __b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe) as i8;
+        buffer[outLen + 1] = __b64Char((byte0 << 4) & SIX_BIT_MASK, urlSafe) as i8;
         outLen = outLen + 2;
 
         if (!urlSafe) {
-            buffer[outLen] = (PADDING_CHAR) as i8;   // '='
-            buffer[outLen + 1] = (PADDING_CHAR) as i8;   // '='
+            buffer[outLen] = PADDING_CHAR as i8;   // '='
+            buffer[outLen + 1] = PADDING_CHAR as i8;   // '='
             outLen = outLen + 2;
         }
     } else if (remaining == 2) {               // 2 bytes → 3 chars (+ "=")
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
         let byte1 : i32 = s.byteAt(pos + 1) & 0xFF;
-        buffer[outLen] = (__b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe)) as i8;
-        buffer[outLen + 1] = (__b64Char(((byte0 << 4) | (byte1 >> 4)) & SIX_BIT_MASK, urlSafe)) as i8;
-        buffer[outLen + 2] = (__b64Char((byte1 << 2) & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen] = __b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe) as i8;
+        buffer[outLen + 1] = __b64Char(((byte0 << 4) | (byte1 >> 4)) & SIX_BIT_MASK, urlSafe) as i8;
+        buffer[outLen + 2] = __b64Char((byte1 << 2) & SIX_BIT_MASK, urlSafe) as i8;
         outLen = outLen + 3;
 
         if (!urlSafe) {
-            buffer[outLen] = (PADDING_CHAR) as i8;       // '='
+            buffer[outLen] = PADDING_CHAR as i8;       // '='
             outLen = outLen + 1;
         }
     }
@@ -218,7 +218,7 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
  * @param s        base64 text to decode
  * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
-fn __b64Decode(s : string, urlSafe : bool) : string throws ParseException {
+fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
     const PADDING_CHAR : i32 = 61;   // '='
 
     let srcLen : i64 = strByteLen(s);
@@ -239,7 +239,7 @@ fn __b64Decode(s : string, urlSafe : bool) : string throws ParseException {
             if (symbol < 0) {
                 throw ParseException("base64Decode: invalid character");
             }
-            symbols[symbolCount] = (symbol) as i8;
+            symbols[symbolCount] = symbol as i8;
             symbolCount = symbolCount + 1;
         }
     }
@@ -280,7 +280,6 @@ fn __b64Decode(s : string, urlSafe : bool) : string throws ParseException {
         outLen = outLen + 2;
     }
 
-
     if (!utf8Valid(buffer, outLen)) {
         throw ParseException("base64Decode: invalid UTF-8");
     }
@@ -305,7 +304,7 @@ fn base64Encode(s : string) : string {
  *
  * @param s    standard-alphabet base64 text to decode
  */
-fn base64Decode(s : string) : string throws ParseException {
+fn base64Decode(s : string) : string ! ParseException {
     return __b64Decode(s, false);
 }
 
@@ -324,6 +323,6 @@ fn base64UrlEncode(s : string) : string {
  *
  * @param s    URL-safe-alphabet base64 text to decode
  */
-fn base64UrlDecode(s : string) : string throws ParseException {
+fn base64UrlDecode(s : string) : string ! ParseException {
     return __b64Decode(s, true);
 }

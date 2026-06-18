@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0031
+// E0031: `new shared <stdlib handle class>` is rejected. A handle class
+// (here AtomicI32) is an i64 registry handle, not a heap struct — its
+// native constructor returns the handle by value, so wrapping it in a
+// refcounted `Shared<...>` header stores a copy the handle methods never
+// read back (it aborts cross-thread). `Shared<UserClass>` is the
+// supported form; share a handle by passing it directly instead.
+use std::concurrent::AtomicI32;
+
+fn main() : void {
+    let a = new shared AtomicI32(0);
+    a.incrementAndGet();
+}

@@ -37,10 +37,13 @@
 //! incs are paired with the cleanup-emitted decs at scope exit).
 
 use axle_diagnostics::Span;
-use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
+use axle_hir::visitor::{
+    rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
+    HirStmtRewrite,
+};
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, LocalId, NodeIdAllocator,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirProgram,
+    HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
 };
 
 /// Re-stamp a fresh `HirNodeId` on every node of a cloned aliased
@@ -172,7 +175,16 @@ impl<'a> Walker<'a> {
 }
 
 impl HirStmtRewrite for Walker<'_> {
-    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        walk_block_rewrite(self, block);
+        // `walk_block_rewrite` leaves `block.result` untouched; a tail `match`
+        // / block expression there still needs its arm-body aliases balanced.
+        if let Some(result) = block.result.as_mut() {
+            rewrite_value_blocks(self, result);
+        }
+    }
+
+    fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
         // Prepend a `RefcountInc` before any `let q = p` that aliases
         // an existing `HeapShared` binding. Everything else — nested
         // control-flow descent, verbatim re-emit — is the exhaustive
@@ -209,6 +221,9 @@ impl HirStmtRewrite for Walker<'_> {
                 }
             }
         }
+        // Balance shared aliases inside value-position blocks (a `match` arm
+        // body `=> { let q = p; q }`) that `walk_stmt_rewrite` does not reach.
+        rewrite_value_blocks_in_stmt(self, &mut stmt);
         walk_stmt_rewrite(self, stmt, out);
     }
 }

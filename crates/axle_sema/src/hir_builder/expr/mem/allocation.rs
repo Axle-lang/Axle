@@ -101,6 +101,19 @@ fn lower_named_alloc(
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {
+            // A stdlib handle class is an `i64` registry handle, not a
+            // heap struct: its native ctor returns the handle by value,
+            // so wrapping it in a refcounted `Shared<...>` header stores
+            // a copy the handle methods never read back — aborts
+            // cross-thread. Reject here (the runtime can't honour it);
+            // `Shared<UserClass>` stays valid.
+            if ctx.program.stdlib_handle_classes.contains(&ty_id) {
+                ctx.err(SemanticError::shared_handle_class_rejected(
+                    class_name, span,
+                ));
+                ctx.walk_args_for_errors(args);
+                return ctx.make_error(span, HirType::Unit);
+            }
             check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
             ctx.make_expr(
                 span,

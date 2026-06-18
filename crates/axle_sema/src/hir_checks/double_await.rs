@@ -31,7 +31,9 @@
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{
+    HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, PlaceRef,
+};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -86,13 +88,13 @@ struct DoubleAwait<'a> {
 }
 
 impl<'a> DoubleAwait<'a> {
-    fn classify(&self, expr: &HirExpr) -> Option<(TaskKey, String)> {
-        match &expr.kind {
-            HirExprKind::Local(id) => self
+    fn classify(&self, place: PlaceRef) -> Option<(TaskKey, String)> {
+        match place {
+            PlaceRef::Local(id) => self
                 .future_locals
                 .get(&id.0)
                 .map(|n| (TaskKey::Local(id.0), n.clone())),
-            HirExprKind::Param(id) => self
+            PlaceRef::Param(id) => self
                 .future_params
                 .get(&id.0)
                 .map(|n| (TaskKey::Param(id.0), n.clone())),
@@ -151,7 +153,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 // Descend into the awaited sub-expression first so a
                 // nested await is observed before this one records.
                 self.visit_expr(&a.future);
-                if let Some((key, name)) = self.classify(&a.future) {
+                if let Some((key, name)) = a.future.as_place().and_then(|p| self.classify(p)) {
                     if !self.awaited.insert(key) {
                         self.errors
                             .push(SemanticError::await_consumed_future(&name, expr.span));

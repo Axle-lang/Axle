@@ -33,7 +33,7 @@ fn main() : i32 {
 ```axle
 use std::collections::ArrayList;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let xs : ArrayList<i64> = new ArrayList<i64>();
     let i : i64 = 0;
     while (i < 10) {

@@ -3,7 +3,7 @@
 // sema instantiation + per-T FFI mangling + Rust impl.
 use std::collections::ArrayList;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let lst : ArrayList<i32> = new ArrayList<i32>()
     lst.add(3)
     lst.add(1)

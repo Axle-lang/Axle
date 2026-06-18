@@ -11,9 +11,9 @@
 /**
  * Reseeds the process-wide xoshiro256** stream so subsequent draws are
  * reproducible. Pass a fixed value for deterministic test runs.
- * @param s  the new seed
+ * @param seedValue  the new seed for the xoshiro256** stream
  */
-native fn seed(s : i64) : void;
+native fn seed(seedValue : i64) : void;
 
 /** Next uniform `i32` over the full `i32` range. */
 native fn nextI32() : i32;
@@ -22,7 +22,7 @@ native fn nextI32() : i32;
 native fn nextI64() : i64;
 
 /** Next uniform `f64` in `[0.0, 1.0)`. */
-native fn nextF64() : f64;          // [0.0, 1.0)
+native fn nextF64() : f64;
 
 /** Next `bool`, true or false with equal probability. */
 native fn nextBool() : bool;
@@ -55,9 +55,9 @@ class Random {
 
     /**
      * Reseeds the shared stream — see the free fn `seed`.
-     * @param s  the new seed
+     * @param seedValue  the new seed value
      */
-    fn seed(s : i64) : void { seed(s); }
+    fn seed(seedValue : i64) : void { seed(seedValue); }
     /** Next uniform `i32` over the full range — see `nextI32`. */
     fn nextI32() : i32 { return nextI32(); }
     /** Next uniform `i64` over the full range — see `nextI64`. */

@@ -22,12 +22,13 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
     cg.emit_memset_zero(alloca, st)?;
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
-        let gep = cg.mcg.builder.build_struct_gep(
-            st,
-            alloca,
-            f.index,
-            &labels::ll_struct_init_gep(f.index),
-        )?;
+        // Shift past the class `__type_id` header (no-op for structs,
+        // which are the usual `Foo { … }` literal target).
+        let idx = cg.phys_field_index(ty, f.index);
+        let gep =
+            cg.mcg
+                .builder
+                .build_struct_gep(st, alloca, idx, &labels::ll_struct_init_gep(idx))?;
         cg.mcg.builder.build_store(gep, v)?;
     }
     cg.mcg

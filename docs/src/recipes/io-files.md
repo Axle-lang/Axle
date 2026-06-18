@@ -19,7 +19,7 @@ Every I/O class implements `Closeable` — pair every open with a
 use std::io::File;
 use std::lang::IOException;
 
-fn loadText(path : string) : string throws IOException {
+fn loadText(path : string) : string ! IOException {
     let f : File = new File(path);
     defer f.close();
     return f.readAll();
@@ -42,7 +42,7 @@ appropriate for files that fit in memory.
 ## Write a whole file
 
 ```axle
-fn saveText(path : string, content : string) : void throws IOException {
+fn saveText(path : string, content : string) : void ! IOException {
     let f : File = new File(path);
     defer f.close();
     f.writeAll(content);                        // truncates and writes
@@ -55,7 +55,7 @@ see `FileOutputStream(path, append: true)` below.
 ## Existence and metadata
 
 ```axle
-fn dump(path : string) : void throws IOException {
+fn dump(path : string) : void ! IOException {
     let f : File = new File(path);
     if (!f.exists()) {
         // File doesn't exist on disk yet ; treat as zero-byte.
@@ -75,7 +75,7 @@ errors.
 use std::io::BufferedReader;
 use std::io::FileInputStream;
 
-fn countLines(path : string) : i32 throws IOException {
+fn countLines(path : string) : i32 ! IOException {
     let input : FileInputStream = new FileInputStream(path);
     let reader : BufferedReader = new BufferedReader(input);
     defer reader.close();
@@ -108,7 +108,7 @@ use std::collections::ArrayList;
 
 fn writeLines(
   path : string, lines : ArrayList<string>
-) : void throws IOException, IndexOutOfBoundsException {
+) : void ! IOException, IndexOutOfBoundsException {
     let output : FileOutputStream = new FileOutputStream(path, false);
     let writer : BufferedWriter = new BufferedWriter(output);
     defer writer.close();                       // close flushes too — and closes the stolen stream
@@ -137,7 +137,7 @@ line as a typed value :
 ```axle
 use std::io::Scanner;
 
-fn sumIntegers() : i64 throws IOException, ParseException {
+fn sumIntegers() : i64 ! IOException, ParseException {
     let scanner : Scanner = new Scanner();
     defer scanner.close();
 
@@ -161,7 +161,7 @@ doesn't represent the requested type. For typed reads from a
 use std::io::FileOutputStream;
 use std::io::PrintWriter;
 
-fn appendLog(path : string, message : string) : void throws IOException {
+fn appendLog(path : string, message : string) : void ! IOException {
     let writer : PrintWriter = new PrintWriter(new FileOutputStream(path, true));
     defer writer.close();
     writer.println(message);                 // appends message + a newline
@@ -178,7 +178,7 @@ atomic append up to `PIPE_BUF` bytes).
 use std::io::FileInputStream;
 use std::io::FileOutputStream;
 
-fn copyStream(src : string, dst : string) : void throws IOException {
+fn copyStream(src : string, dst : string) : void ! IOException {
     let input : FileInputStream = new FileInputStream(src);
     defer input.close();
 
@@ -207,7 +207,7 @@ For tests or buffer manipulation without touching disk :
 use std::io::ByteArrayInputStream;
 use std::io::ByteArrayOutputStream;
 
-fn copyThroughMemory(payload : string) : string throws IOException {
+fn copyThroughMemory(payload : string) : string ! IOException {
     let input : ByteArrayInputStream = new ByteArrayInputStream(payload);
     defer input.close();
 
@@ -237,7 +237,7 @@ fixed path on POSIX `/dev/stdout`) and adds `print` / `println` /
 use std::io::PrintWriter;
 use std::io::FileOutputStream;
 
-fn report(out : PrintWriter) : void throws IOException {
+fn report(out : PrintWriter) : void ! IOException {
     out.println("== summary ==");
     out.print("count = ");
     out.println((42).toString());
@@ -250,7 +250,7 @@ For plain stdout / stderr, `Console.print` / `Console.println`
 ## Whole-file copy
 
 ```axle
-fn copy(src : string, dst : string) : void throws IOException {
+fn copy(src : string, dst : string) : void ! IOException {
     let s : File = new File(src);
     defer s.close();
 
@@ -272,7 +272,7 @@ lexical path manipulation and direct file operations :
 ```axle
 use std::path::Path;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let p : Path = Path.from("/tmp/notes/todo.txt");
 
     let dir : Path = p.parent();              // /tmp/notes
@@ -308,7 +308,7 @@ Lexical operations accept both `/` and `\` separators and emit `/`.
 ```axle
 use std::path::Path;
 
-fn writeAtomic(path : string, content : string) : void throws IOException {
+fn writeAtomic(path : string, content : string) : void ! IOException {
     let tmp : Path = Path.from(path + ".tmp");
     tmp.writeText(content);
     tmp.rename(path);                           // rename over the target
@@ -321,19 +321,19 @@ half-written file" pattern.
 ### Read-process-write
 
 ```axle
-fn transform(src : string, dst : string) : void throws IOException {
+fn transform(src : string, dst : string) : void ! IOException {
     let raw : string = readAllAndClose(src);
     let result : string = transformText(raw);
     writeAllAndClose(dst, result);
 }
 
-fn readAllAndClose(path : string) : string throws IOException {
+fn readAllAndClose(path : string) : string ! IOException {
     let f : File = new File(path);
     defer f.close();
     return f.readAll();
 }
 
-fn writeAllAndClose(path : string, content : string) : void throws IOException {
+fn writeAllAndClose(path : string, content : string) : void ! IOException {
     let f : File = new File(path);
     defer f.close();
     f.writeAll(content);
@@ -348,7 +348,7 @@ with a close within the helper.
 ### Forgetting `defer close()`
 
 ```axle
-fn leak() : string throws IOException {
+fn leak() : string ! IOException {
     let f : File = new File("/tmp/data");
     return f.readAll();                         // file handle leaks !
 }
@@ -357,7 +357,7 @@ fn leak() : string throws IOException {
 Always pair :
 
 ```axle
-fn ok() : string throws IOException {
+fn ok() : string ! IOException {
     let f : File = new File("/tmp/data");
     defer f.close();
     return f.readAll();
@@ -394,7 +394,7 @@ class LoadResult {
 ### Using `readAll` on unbounded input
 
 ```axle
-fn dangerous(path : string) : string throws IOException {
+fn dangerous(path : string) : string ! IOException {
     let f : File = new File(path);
     defer f.close();
     return f.readAll();                         // OK for config files ; not for logs

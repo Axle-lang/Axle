@@ -1,17 +1,42 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/io::File — write / read / delete roundtrip.
-// Uses a temp file relative to cwd; the harness runs binaries in a
-// scratch directory so collisions are unlikely.
+// std/io::File — streaming write / read / delete roundtrip. There is no
+// whole-file `readAll` / `writeAll`: content is written through a
+// `BufferedWriter` over a `FileOutputStream` and read back byte-by-byte
+// through a `FileInputStream`, so a large file never lives in RAM.
 use std::io::File;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::ByteArrayOutputStream;
+use std::io::BufferedWriter;
+use std::io::FileOpenMode;
 
-fn main() : i32 throws IOException {
+fn readBack(path : string) : string ! IOException, FileNotFoundException {
+    let fis : FileInputStream = new FileInputStream(path)
+    let acc : ByteArrayOutputStream = new ByteArrayOutputStream()
+    let b : i32 = fis.read()
+    while (b >= 0) {
+        acc.write(b)
+        b = fis.read()
+    }
+    fis.close()
+    let text : string = acc.toString()
+    acc.close()
+    return text;
+}
+
+fn main() : i32 ! IOException, FileNotFoundException {
     let path : string = "axle_sample_file_io.tmp"
+
+    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE))
+    bw.write("hello stdlib")
+    bw.close()
+
     let f : File = new File(path)
-    f.writeAll("hello stdlib")
-    if (!f.exists())                        { return 1; }
-    if (f.length() != 12)                   { return 2; }
-    if (!f.readAll().equals("hello stdlib")) { return 3; }
+    if (!f.exists())                            { return 1; }
+    if (f.length() != 12)                       { return 2; }
+    if (!readBack(path).equals("hello stdlib")) { return 3; }
     f.delete()
-    if (f.exists())                         { return 4; }
+    if (f.exists())                             { return 4; }
+    f.close()
     return 0;
 }

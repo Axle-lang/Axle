@@ -12,6 +12,12 @@ pass pipeline's own globaldce covers it). See
 [`../optimization/overview.md`](../optimization/overview.md) for the
 per-level pass pipeline.
 
+The bitcode-producing path (`compile_hir_to_bitcode`, used by the stdlib
+build) runs `module.verify()` on each module before publishing its blob,
+so a malformed function — a return type disagreeing with its `ret`
+operand, say — fails at its source module instead of as a downstream
+`merge_bitcodes` `Invalid record`.
+
 ## Pass 0 — declare types
 
 `decl_types::declare_all` registers every user struct/class in the LLVM context in **topological order**, so field references resolve when bodies emit.

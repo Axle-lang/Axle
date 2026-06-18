@@ -137,6 +137,17 @@ pub const LL_MATCH_VAL: &str = "match.val";
 pub const LL_MATCH_BIND: &str = "match.bind";
 pub const LL_MATCH_NONEXHAUSTIVE_ABORT: &str = "match.nonexhaustive.abort";
 
+// ── Interface dispatch (RTTI switch on the receiver's `__type_id`) ───────────
+pub const LL_IFACE_TAG_LOAD: &str = "iface.tag";
+pub const LL_IFACE_DISPATCH_SLOT: &str = "iface.slot";
+pub const LL_IFACE_DISPATCH_MERGE: &str = "iface.merge";
+pub const LL_IFACE_DISPATCH_DEFAULT: &str = "iface.default";
+pub const LL_IFACE_DISPATCH_VAL: &str = "iface.val";
+
+pub fn ll_iface_case(i: usize) -> String {
+    format!("iface.case{}", i)
+}
+
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────
 pub const LL_SAFE_SLOT: &str = "safe.slot";
 pub const LL_SAFE_NULL: &str = "safe.null";
@@ -503,9 +514,15 @@ pub fn ll_reduce_smin_intrinsic(lanes: u32, scalar: &str) -> String {
 }
 
 /// LLVM intrinsic name for the horizontal unsigned-int-max
-/// reduction (kept for future hashing / popcount paths).
+/// reduction — `umax`/`umin` back `u8x16.max()` / `.min()` on the
+/// unsigned lanes.
 pub fn ll_reduce_umax_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.vector.reduce.umax.v{}{}", lanes, scalar)
+}
+
+/// LLVM intrinsic name for the horizontal unsigned-int-min reduction.
+pub fn ll_reduce_umin_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.vector.reduce.umin.v{}{}", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal int-add reduction —
@@ -521,6 +538,10 @@ pub const LL_SUB: &str = "sub";
 pub const LL_MUL: &str = "mul";
 pub const LL_SDIV: &str = "sdiv";
 pub const LL_SREM: &str = "srem";
+/// Unsigned integer div / rem SSA names — back `u8x16 / u8x16` etc. on
+/// the unsigned vector lanes (`udiv` / `urem` opcodes).
+pub const LL_UDIV: &str = "udiv";
+pub const LL_UREM: &str = "urem";
 /// SSA name for the `@llvm.abs.iN` call site (the `abs` builtin).
 pub const LL_ABS: &str = "abs";
 
@@ -588,6 +609,8 @@ pub const LL_VEC_SHUFFLE: &str = "vec.shuffle";
 pub const LL_VEC_EQ: &str = "vec.eq";
 pub const LL_VEC_MOVEMASK: &str = "vec.movemask";
 pub const LL_VEC_MOVEMASK_PACKED: &str = "vec.movemask.packed";
+pub const LL_VEC_EXTRACT: &str = "vec.extract";
+pub const LL_VEC_INSERT: &str = "vec.insert";
 
 // ── Builtins ─────────────────────────────────────────────────────────────────
 /// LLVM call-site label for the `printf` wrapper emitted by

@@ -68,7 +68,7 @@ impl Parser {
         Ok(members)
     }
 
-    /// Parse a struct/class field: [visibility] [const] [volatile] name : type
+    /// Parse a struct/class field: [visibility] [const] [volatile] name : [own|shared] type
     /// Shared by struct fields (with annotations) and class fields (without).
     pub(crate) fn parse_struct_field(
         &mut self,
@@ -80,6 +80,17 @@ impl Parser {
         // Official syntax: "name : type" (kept distinct from a future type-first form).
         let field_name = self.expect_identifier()?;
         self.expect(Token::Colon)?;
+
+        // Parse ownership qualifier: `own` or `shared` (optional).
+        // `own` sets `is_shared = false` (exclusive ownership).
+        // `shared` sets `is_shared = true` (shared ownership).
+        let mut is_shared = false;
+        if self.match_token(&Token::Own) {
+            is_shared = false;
+        } else if self.match_token(&Token::Shared) {
+            is_shared = true;
+        }
+
         let mut field_type = self.parse_type()?;
 
         field_type = self.parse_array_suffix(field_type)?;
@@ -95,7 +106,7 @@ impl Parser {
             field_type,
             annotations,
             visibility: mods.visibility,
-            is_shared: false,
+            is_shared,
             mutability: mods.mutability,
             is_volatile: mods.is_volatile,
             is_readonly: mods.is_readonly,
@@ -116,7 +127,18 @@ impl Parser {
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
+        // Optional `! E1, E2` error set — a constructor that may throw
+        // declares it here, mirroring a function's return-type error set.
+        let throws = if self.match_token(&Token::Not) {
+            self.parse_exception_list()?
+        } else {
+            vec![]
+        };
         let body = self.parse_block()?;
-        Ok(ConstructorDecl { params, body })
+        Ok(ConstructorDecl {
+            params,
+            throws,
+            body,
+        })
     }
 }

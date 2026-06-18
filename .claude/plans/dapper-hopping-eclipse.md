@@ -2,19 +2,29 @@
 
 ## Context
 
-L'audit `.claude/audit/sprint-02/AUDIT_HIR_BUILDER_CODEGEN_18_05_2026.md` visait à rendre `axle_codegen` un pur transcripteur (« sema décide, codegen lit », CONV-001). Recherche faite dans l'arbre **actuel**, l'audit est **largement périmé** — une grosse moitié est déjà réalisée. Ce plan ne traite **que le reliquat réel**, re-séquencé et corrigé pour la structure de code d'aujourd'hui.
+> ⚠️ **État au 2026-06-15** — vérification ligne-à-ligne du code : **Phase B (trio
+> stamp-and-read) et Phase C (noalias) sont FAITES**, voir « Déjà fait » ci-dessous.
+> Le reliquat actif se réduit à la **Phase A** (hygiène mécanique), la **Phase D**
+> (`coerce_numeric`, toujours présente — fallback du plan applicable) et les **Phases
+> E/F** (polish optionnel). L'audit source `.claude/audit/sprint-02/…` **n'existe
+> plus** (répertoire vidé) ; ce plan se suffit à lui-même.
+
+Le but de l'audit était de rendre `axle_codegen` un pur transcripteur (« sema décide, codegen lit », CONV-001). Ce plan ne traite **que le reliquat réel**, re-séquencé et corrigé pour la structure de code d'aujourd'hui.
 
 ### Déjà fait (NE PAS refaire)
 - **Auto-hint déplacé en sema** : les walkers vivent dans `crates/axle_sema/src/hir_analyses/loop_unroll/{nested,random_access,small_unroll}.rs` + `index_signedness/strided.rs`. Le dossier `hir_codegen/loops/auto_hint/` **n'existe plus** (§2.5 fait).
 - **Dispatcher propre** : `hir_codegen/stmt/dispatcher.rs` lit `unroll_directive` via `super::loops::vectorize_hint_from_directive(...)` — routage pur, aucune décision (§2.1/§2.4 faits).
 - **Pipeline d'analyses consolidé** : `hir_analyses::run_all(program)` appelé en une ligne depuis `pipeline/orchestrate.rs::run_analyses`. Les analyses sont dans le module séparé **`hir_analyses/`**, pas dans `hir_builder/analysis/` (réorg §6.2 caduque).
 - **Nullness load-side stampé** : analyse `hir_analyses/load_abi_attrs.rs` → `LoadAbiAttrs.nonnull` sur `HirFieldExpr`, lu par `mem/field.rs` via `nonnull_md::attach_from_stamp` (§3.1 fait).
-- **Splits déjà faits** : `type_def/` (dossier, travail en cours dans le working tree + `passes/field_layouts.rs`), `hir_passes/escape/arena/` (scope/promote/mod), `passes/` propre.
+- **Splits déjà faits** : `type_def/` (dossier + `passes/field_layouts.rs`), `hir_passes/escape/arena/` (scope/promote/mod), `passes/` propre.
+- **Phase B — trio stamp-and-read LIVRÉ** (variantes, parfois supérieures au plan) :
+  - **B.1 `tail_expr_returns`** : champ sur `HirFunction` (`program/function.rs:262`), analyse `hir_analyses/tail_expr.rs`, lu par `functions/emit_body.rs:179`. **Fait.**
+  - **B.2 zero-init** : stampé non pas par champ d'alloc mais via la side-table programme `HirProgram.requires_zero_init: HashMap<TypeId, bool>` (analyse `hir_analyses/zero_init.rs`), lue par `alloc/heap.rs:194-195`. `needs_zero_init` subsiste mais **lit le stamp** (contrat respecté). **Fait.**
+  - **B.3 call effects** : stampé sur le champ `HirCallExpr.effect { preserves_caller_locals }` (`expr/payloads.rs:192`, analyse `hir_analyses/call_effects.rs`), lu par `expr/calls.rs:36`. La fonction `call_is_pure` est **entièrement supprimée**. **Fait.**
+- **Phase C — `noalias` dans `ParamAbiAttrs`** : `ParamAbiAttrs::noalias` (`program/binding.rs:102`) ; `HirParameter` ne porte plus de champ séparé. **Fait.**
 
 ### Reliquat réel (ce plan)
-Les 3 violations cœur (`coerce_numeric`, `call_is_pure`, `needs_zero_init`) **passent à travers** le watchdog `check_no_hir_walker_in_codegen.sh` (elles prennent `TypeId` / `&[HirExpr]` / `&HirType`, pas un `&HirExpr` nu) — ce sont donc des violations vivantes du *contrat*, pas des gates CI rouges. Objectif : les éliminer + nettoyer la dette listée, **sans changer aucun comportement observable** (samples `compile_pass`/`compile_fail` et `invariants.rs` identiques).
-
-**Périmètre validé : tout le reliquat, séquencé** (réponse user).
+La violation cœur encore vivante est **`coerce_numeric`** (Phase D) : elle passe à travers le watchdog `check_no_hir_walker_in_codegen.sh` (prend `TypeId`, pas un `&HirExpr` nu) — violation du *contrat*, pas un gate CI rouge. S'y ajoutent l'hygiène mécanique (Phase A) et le polish optionnel (E/F). Objectif : sans changer aucun comportement observable (samples `compile_pass`/`compile_fail` et `invariants.rs` identiques).
 
 ---
 
@@ -47,36 +57,16 @@ Le working tree porte du travail non commité (split `type_def/`, `passes/field_
 
 ---
 
-## Phase B — Trio « stamp-and-read » (additif sur `axle_hir`, lu en codegen)
+## ~~Phase B — Trio « stamp-and-read »~~ — ✅ FAIT (voir « Déjà fait »)
 
-Pattern commun pour chaque item : (1) ajouter le champ/side-table sur `axle_hir` (additif, backward-compat LSP/doc), (2) écrire l'analyse dans **`hir_analyses/`** + la câbler dans `hir_analyses/mod.rs::run_all` (+ un bit `AnalysesRun`), (3) codegen **lit** le stamp et la fonction-décision codegen **disparaît**.
+B.1 `tail_expr_returns`, B.2 zero-init (side-table `HirProgram.requires_zero_init`),
+B.3 call effects (`HirCallExpr.effect`, `call_is_pure` supprimée) sont **tous livrés**.
+Rien à refaire.
 
-**B.1 — `tail_expr_returns` sur `HirFunction`** (§3.3)
-- `axle_hir` : ajouter `tail_expr_returns: bool` à `HirFunction` (program/function.rs). Respecter CONV-026 : champ rempli par analyse ⇒ absorbé par `..Default::default()` dans les littéraux.
-- `hir_analyses/tail_expr.rs` (nouveau) : `run(p)` calcule `f.body.result.is_some() && !matches!(f.return_type, Unit) && !matches!(f.effective_return_type, Unit)`. **Doit tourner après `main_signature`** (qui pose `effective_return_type`).
-- codegen `functions/emit_body.rs::lower_body` : lit `f.tail_expr_returns` au lieu de recalculer (lignes ~169-172). Renommer `lower_body` → `lower_function_body_with_tail_return` (§8.3).
+## ~~Phase C — `noalias` dans `ParamAbiAttrs`~~ — ✅ FAIT
 
-**B.2 — `requires_zero_init` sur les allocations** (§3.2)
-- `axle_hir` : ajouter `requires_zero_init: bool` à `HirAllocation` **et** `HirArenaAllocation` (expr/payloads.rs).
-- `hir_analyses/alloc_init.rs` (nouveau) : walk des exprs ; pour chaque alloc, `requires_zero_init = ctor absent || !ctor.ctor_inits_all`. Réutilise la logique de `heap.rs::needs_zero_init`. **Détail à confirmer à l'impl** : disposer côté sema d'un lookup `type → ctor FunctionId` (l'index `constructors` existe côté codegen via `TypeIndices` ; vérifier l'équivalent sema, sinon le construire dans l'analyse). Tourne après `ctor_init`.
-- codegen `alloc/heap.rs` : lit `alloc.requires_zero_init` ; supprimer `needs_zero_init` (lignes 190-198) ; le callsite (ligne ~115) lit le champ.
-
-**B.3 — Side-table `call_effects` sur `HirProgram`** (§2.3)
-- `axle_hir` : `pub call_effects: HashMap<HirNodeId, HirCallEffects>` sur `HirProgram` (symétrique à `loop_shape`/`tail_call_sites` déjà présents) + `pub struct HirCallEffects { pub may_alias_caller_locals: bool }`.
-- `hir_analyses/call_effects.rs` (nouveau) : pour chaque `HirExprKind::Call`, calcule `may_alias_caller_locals = !call_is_pure`. Réutilise **telle quelle** la logique de `expr/calls.rs::call_is_pure` (Function absent de `may_throw` + tous args by-value scalars ⇒ pur ; Builtin ⇒ pur ; reste ⇒ impur). Tourne après `may_throw`.
-- codegen `expr/calls.rs` : supprimer `call_is_pure` ; nouveau helper `cache_invalidate::should_clear_local_load_cache` lisant `cg.hir.call_effects.get(&expr.id)`. Le callsite (ligne ~38) lit la side-table via le `HirNodeId` de l'expr Call.
-
-*Gate B : chaque sous-item B.1/B.2/B.3 livré + testé indépendamment. Aucun changement d'IR (mêmes décisions, juste déplacées). Ajouter des tests sema unitaires pour chaque analyse (CONV-032/033).*
-
----
-
-## Phase C — `noalias` dans `ParamAbiAttrs` (§3.7)
-- `axle_hir` : déplacer `HirParameter::noalias` → `ParamAbiAttrs::noalias` (program/binding.rs).
-- Migrer les ~15 sites de construction de `HirParameter` (sema : `function/lower_param.rs:63`, `passes/preregister_signatures.rs:78`, `stdlib_class/{register,native_fn,synthesize_interface}.rs`, `function/mod.rs`, `expr/ctrl/lambda.rs:89`) pour poser `noalias` dans `abi_attrs`.
-- Codegen : l'applier param-attrs lit `p.abi_attrs.noalias` (au lieu du champ séparé). Une seule source de vérité ABI.
-- ⚠️ Breaking interne pour lecteurs externes (LSP/doc) — purement additif/déplacement, à répercuter.
-
-*Gate C : tests verts.*
+`ParamAbiAttrs::noalias` (`program/binding.rs:102`) est en place ; `HirParameter` ne
+porte plus de champ séparé. Rien à refaire.
 
 ---
 
@@ -116,11 +106,9 @@ Pattern commun pour chaque item : (1) ajouter le champ/side-table sur `axle_hir`
 
 | Zone | Fichiers |
 |---|---|
-| `axle_hir` (additif) | `program/function.rs` (tail_expr_returns), `expr/payloads.rs` (requires_zero_init, HirCallEffects), `program/mod.rs` (call_effects side-table), `program/binding.rs` (noalias→ParamAbiAttrs) |
-| Nouvelles analyses sema | `hir_analyses/{tail_expr,alloc_init,call_effects}.rs` + câblage `hir_analyses/mod.rs::run_all` + bits `AnalysesRun` |
-| Sema (Cast) | `hir_builder/expr/binary/{arith,cmp}.rs` |
-| Codegen (lecture stamps, suppressions) | `functions/emit_body.rs`, `alloc/heap.rs`, `expr/calls.rs`, `expr/numeric.rs` (suppr.), `ctx/runtime_attrs.rs` (suppr.), `hir_codegen/mod.rs` (compat re-exports), `ops/{arith,cmp}.rs` |
-| Sema (hygiène) | `ctx/lower_ctx.rs` + `stdlib_class/instantiate/mod.rs` (MonoDim), `ctx/scope_guard.rs` (nouveau) |
+| Sema (Cast — Phase D) | `hir_builder/expr/binary/{arith,cmp}.rs` |
+| Codegen (suppressions — Phase D/A) | `expr/numeric.rs` (suppr. `coerce_numeric`), `ctx/runtime_attrs.rs` (suppr.), `hir_codegen/mod.rs` (compat re-exports), `ops/{arith,cmp}.rs` |
+| Sema (hygiène — Phase A) | `ctx/lower_ctx.rs` + `stdlib_class/instantiate/mod.rs` (MonoDim), `ctx/scope_guard.rs` (nouveau) |
 
 ## Réutilisation (existant à ne pas réinventer)
 - Side-tables : suivre le pattern `HirProgram.tail_call_sites` / `loop_shape: HashMap<HirNodeId, LoopShapeInfo>` pour `call_effects`.
@@ -134,11 +122,9 @@ Pattern commun pour chaque item : (1) ajouter le champ/side-table sur `axle_hir`
 3. Tous les `tools/check_*.sh` (notamment `check_no_hir_walker_in_codegen.sh`, `check_no_panic_family.sh`, `check_file_lengths.sh`, `check_layers.sh`, `check_no_handwritten_hir_function_literal.sh`).
 4. `tests/samples/{compile_pass,compile_fail}` + `crates/axle_sema/tests/invariants.rs` : **identiques** (CONV-034).
 5. Après Phase D : diff binaire/IR nul sur `arith_*` ; régénérer snapshots `pretty/*` et inspecter que seuls des nœuds `Cast` apparaissent.
-6. Greps de non-régression finaux : `coerce_numeric`, `call_is_pure`, `needs_zero_init`, `apply_runtime_purity_attrs`, `dispatch_expr` ⇒ zéro hit (hors docs).
+6. Greps de non-régression finaux pour le reliquat : `coerce_numeric`, `apply_runtime_purity_attrs`, `dispatch_expr` ⇒ zéro hit (hors docs). (`call_is_pure` est déjà à zéro ; `needs_zero_init` subsiste mais lit le stamp `requires_zero_init`.)
 7. CONV-035 : mettre à jour la doc d'aire concernée (`.claude/docs/sema/analyses/*`, `codegen/*`) **dans le même commit** que le comportement.
 
 ## Risques
 - **Phase D** (Cast) : seul changement de forme HIR ; risque snapshot + cas tolérants (null/SIMD/bool). Isolé en dernier, fallback documenté.
-- **Phase C** (noalias) : breaking interne pour LSP/doc (déplacement de champ) — additif, à répercuter.
-- **B.2** : besoin d'un lookup `type→ctor` côté sema ; à confirmer/implémenter.
-- Tout le reste : additif / mécanique, faible risque.
+- **Phase A** : mécanique, faible risque (suppression de shim + repointage de re-exports + MonoDim + ScopeGuard).

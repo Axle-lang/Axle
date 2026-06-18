@@ -110,3 +110,25 @@ fn test_malloc_count_must_be_numeric() {
     let result = analyze_code("fn main() : void { let ptr = malloc<i32>(\"ten\"); }");
     assert!(result.is_err());
 }
+
+// A return type naming a class declared later must resolve to a
+// reference (`HeapOwned<User>`), not a by-value `User`.
+#[test]
+fn test_forward_referenced_class_return_is_heap_owned() {
+    use axle_hir::HirType;
+    let prog = analyze_code(
+        "class Fl { fn make() : Strm { return new Strm(); } } \
+         class Strm { constructor() {} }",
+    )
+    .expect("forward-referenced class return should type-check");
+    let make = prog
+        .functions
+        .iter()
+        .find(|f| f.name.contains("make"))
+        .expect("Fl.make present in HIR");
+    assert!(
+        matches!(make.return_type, HirType::HeapOwned(_)),
+        "forward-ref class return must be HeapOwned, got {:?}",
+        make.return_type,
+    );
+}

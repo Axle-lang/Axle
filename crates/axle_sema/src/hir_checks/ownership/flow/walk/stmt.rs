@@ -33,7 +33,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::Return(None) => {}
         HirStmtKind::Free(target) => {
             walk_expr(t, target, state);
-            if let Some(key) = key_of(target) {
+            if let Some(key) = target.as_place().and_then(key_of) {
                 state.set(key, BindingState::Dropped { at: stmt.span });
             }
         }

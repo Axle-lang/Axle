@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0714
+// Ops that act on an existing vector are instance methods. The static
+// `f64x4.sum(v)` spelling is rejected — use the value receiver `v.sum()`.
+
+fn main() : i32 {
+    let v : f64x4 = f64x4.splat(1.0);
+    let s : f64 = f64x4.sum(v);
+    return 0;
+}

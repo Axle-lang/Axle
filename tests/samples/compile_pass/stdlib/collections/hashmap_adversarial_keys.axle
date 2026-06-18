@@ -12,7 +12,7 @@
 // equality in the probe (`keys[slot] == key`), not pointer identity.
 use std::collections::HashMap;
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 ! NoSuchElementException {
     let n : i64 = 512;
 
     // String family — common-prefix keys, distinct concatenations.

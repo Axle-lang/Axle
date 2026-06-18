@@ -84,9 +84,14 @@ pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         }),
-        HirType::Vec { elem, lanes } => HirType::Vec {
+        HirType::Vec {
+            elem,
+            lanes,
+            signed,
+        } => HirType::Vec {
             elem: Box::new(remap_user_id(elem, from, to)),
             lanes: *lanes,
+            signed: *signed,
         },
         _ => ty.clone(),
     }
@@ -128,9 +133,14 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         }),
-        HirType::Vec { elem, lanes } => HirType::Vec {
+        HirType::Vec {
+            elem,
+            lanes,
+            signed,
+        } => HirType::Vec {
             elem: Box::new(substitute(elem, args)),
             lanes: *lanes,
+            signed: *signed,
         },
         HirType::Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(substitute(inner, args)))),
         HirType::Ptr(None) => HirType::Ptr(None),

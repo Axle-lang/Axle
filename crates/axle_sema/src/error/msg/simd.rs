@@ -16,6 +16,12 @@ impl SemanticError {
     );
 
     def_error!(
+        vector_op_needs_instance_receiver(vec_type: &str, method: &str) = E0714,
+        "`{method}` operates on a vector value, not the `{vec_type}` type",
+        hint = "Call it on the vector value: `v.{method}(…)` instead of `{vec_type}.{method}(v, …)`.",
+    );
+
+    def_error!(
         vector_method_arity(vec_type: &str, method: &str, expected: usize, got: usize) = E0715,
         "`{vec_type}.{method}` expects {expected} argument(s), got {got}"
     );
@@ -28,6 +34,18 @@ impl SemanticError {
     def_error!(
         vector_literal_lane_mismatch(vec_type: &str, expected: u32, got: usize) = E0717,
         "Literal-list constructor for `{vec_type}` expects {expected} lane(s), got {got}"
+    );
+
+    def_error!(
+        vector_lane_index_out_of_range(vec_type: &str, idx: i64, lanes: u32) = E0716,
+        "Lane index {idx} is out of range for `{vec_type}` (valid lanes: 0..{lanes})",
+        hint = "Lane indices are 0-based; use a literal in `[0, lanes)`.",
+    );
+
+    def_error!(
+        vector_lane_index_not_const(vec_type: &str) = E0716,
+        "Lane index for `{vec_type}` must be a compile-time constant",
+        hint = "Write a literal like `v[2]` / `v.lane(2)`; dynamic lane access is not supported.",
     );
 
     def_error!(

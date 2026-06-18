@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Nested try/catch: the inner handler swallows its exception, the
 // outer body then throws its own and is caught separately.
-fn raise() : void throws IOException {
+fn raise() : void ! IOException {
     throw IOException("IOException")
 }
 

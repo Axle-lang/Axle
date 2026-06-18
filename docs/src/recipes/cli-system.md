@@ -9,7 +9,7 @@ paths, run child processes, log output. The bricks live in
 ```axle
 use std::system::process;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let n : i32 = process::argc();
     let prog : string = process::programName();
 
@@ -83,7 +83,7 @@ fn main() : i32 {
 ```axle
 use std::system::env;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let home   : string = env::homeDir();         // /home/user, C:\Users\user, /Users/user
     let temp   : string = env::tempDir();         // /tmp, %TEMP%, /var/folders/...
     let config : string = env::configDir();       // $XDG_CONFIG_HOME / %APPDATA% / ~/Library/...
@@ -166,7 +166,7 @@ wall-clock formatting.
 use std::system::process::ProcessBuilder;
 use std::system::process::Process;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let pb : ProcessBuilder = new ProcessBuilder("ls")
         .addArg("-la")
         .addArg("/tmp")
@@ -303,7 +303,7 @@ use std::system::cli;
 use std::system::log;
 use std::system::env;
 
-fn main() : i32 throws IOException, IndexOutOfBoundsException {
+fn main() : i32 ! IOException, IndexOutOfBoundsException {
     if (cli::argParseFlag("--help")) {
         printHelp();
         return 0;

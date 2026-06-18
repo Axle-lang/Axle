@@ -67,7 +67,7 @@ class ArrayList<T> {
      * @param newCap  size of the replacement buffer, in elements; must
      *                be ≥ the current length so every live slot copies
      */
-    fn growTo(newCap : i64) : void {
+    fn __growTo(newCap : i64) : void {
         let oldData : T[] = this.data;
         this.data = malloc<T>(newCap);
         this.cap = newCap;
@@ -81,16 +81,19 @@ class ArrayList<T> {
 
     /**
      * Append to the end, doubling the backing store first when it is
-     * full.
+     * full. Always grows the list, so the `List`/`Collection` contract's
+     * "changed?" result is `true`.
      *
      * @param value  element to append after the current last slot
+     * @return `true` — the append always changes the list
      */
-    fn add(value : T) : void {
+    fn add(value : T) : bool {
         if (this.len >= this.cap) {
-            this.growTo(this.cap * 2);
+            this.__growTo(this.cap * 2);
         }
         this.data[this.len] = value;
         this.len = this.len + 1;
+        return true;
     }
 
     /**
@@ -99,7 +102,7 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to read; must be in `[0, size)`
      */
-    fn get(index : i32) : T throws IndexOutOfBoundsException {
+    fn get(index : i32) : T ! IndexOutOfBoundsException {
         if (index < 0 || (index as i64) >= this.len) {
             throw IndexOutOfBoundsException("ArrayList.get: index out of bounds");
         }
@@ -113,7 +116,7 @@ class ArrayList<T> {
      * @param index  zero-based position to overwrite; must be in `[0, size)`
      * @param value  replacement element stored at `index`
      */
-    fn set(index : i32, value : T) : T throws IndexOutOfBoundsException {
+    fn set(index : i32, value : T) : T ! IndexOutOfBoundsException {
         if (index < 0 || (index as i64) >= this.len) {
             throw IndexOutOfBoundsException("ArrayList.set: index out of bounds");
         }
@@ -130,7 +133,7 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to drop; must be in `[0, size)`
      */
-    fn removeAt(index : i32) : T throws IndexOutOfBoundsException {
+    fn removeAt(index : i32) : T ! IndexOutOfBoundsException {
         if (index < 0 || (index as i64) >= this.len) {
             throw IndexOutOfBoundsException("ArrayList.removeAt: index out of bounds");
         }

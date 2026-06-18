@@ -25,7 +25,7 @@ native fn cwd() : string;
  * @param path  target directory (absolute or relative to the current cwd).
  * @throws IOException when `path` does not exist or is not a directory.
  */
-native fn chdir(path : string) : void throws IOException;
+native fn chdir(path : string) : void ! IOException;
 
 // ─── Command-line arguments ────────────────────────────────
 
@@ -44,7 +44,7 @@ native fn argc() : i32;
  * @param index  position in `argv`; `0` is the program name.
  * @throws IndexOutOfBoundsException when `index` is `< 0` or `>= argc()`.
  */
-native fn argAt(index : i32) : string throws IndexOutOfBoundsException;
+native fn argAt(index : i32) : string ! IndexOutOfBoundsException;
 
 /** The program name — shortcut for `argAt(0)`. */
 native fn programName() : string;
@@ -177,7 +177,7 @@ class ProcessBuilder {
      * Spawn the configured command and return a handle to the child.
      * @throws IOException when the binary is not found or cannot be executed.
      */
-    native fn start() : Process throws IOException;
+    native fn start() : Process ! IOException;
 }
 
 /**
@@ -217,5 +217,5 @@ class Process implements Closeable {
      * can clean up a child process on scope exit. Both signal
      * termination + reap the child.
      */
-    native fn close() : void throws IOException;
+    native fn close() : void ! IOException;
 }

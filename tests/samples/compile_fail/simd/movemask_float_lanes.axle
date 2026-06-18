@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0718
+// `movemask` packs each lane's sign bit; a float lane has no integer
+// MSB to pack, so a float-lane receiver is rejected in sema (rather
+// than tripping a codegen invariant).
+
+fn main() : i32 {
+    let v : f32x8 = f32x8.splat(0.0);
+    let m : i32 = v.movemask();
+    return 0;
+}

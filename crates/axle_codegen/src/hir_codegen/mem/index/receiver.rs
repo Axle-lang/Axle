@@ -141,7 +141,9 @@ pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
             } else {
                 let st = cg.resolve_struct_type(f.origin)?;
                 let base = field_receiver_base_ptr(cg, &f.receiver, tmp_label)?;
-                cached_struct_field_gep(cg, st, base, f.index, &labels::ll_field_gep(f.index))
+                // Shift past the class `__type_id` header (no-op for structs).
+                let idx = cg.phys_field_index(f.origin, f.index);
+                cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))
             }
         }
         HirExprKind::Index(i) => compute_index_gep(

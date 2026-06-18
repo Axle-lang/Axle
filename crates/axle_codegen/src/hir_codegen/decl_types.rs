@@ -15,7 +15,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::{HirField, HirProgram, HirTypeDef};
+use axle_hir::{HirField, HirProgram, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, BasicTypeEnum};
 
 pub(super) fn declare_all<'ctx, 'hir>(
@@ -35,7 +35,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
     // fields (vtable lowering is a later pass) and stay opaque; every
     // other variant resolves its Phase-1 struct and fills it.
     for (id, def) in &hir.types {
-        let Some(body) = body_field_types(cg, def)? else {
+        let Some(body) = body_field_types(cg, *id, def)? else {
             continue;
         };
         cg.mcg
@@ -51,20 +51,32 @@ pub(super) fn declare_all<'ctx, 'hir>(
 /// left opaque (interfaces). Field order is preserved so
 /// `HirFieldExpr.index` stays a 0-based user-visible offset.
 ///
-/// Per variant: `Class` appends the trailing hidden `__type_id : i32`
-/// RTTI slot (its offset / read / write are owned by `rtti_tag`);
-/// `Enum` is a lone tag at its backing width (see `aggregates::scoped_path`);
-/// `Alias` wraps its resolved target in a single field so LLVM has a
-/// concrete layout even though `types::map` resolves the alias directly.
+/// Per variant: `Class` carries the hidden `__type_id : i32` RTTI slot —
+/// **leading** (index 0) for a normal class so its tag is readable through
+/// a polymorphic receiver, **trailing** for a throwable class so it keeps
+/// the runtime's `ExceptionPayload { message@0, type_id@8 }` ABI. The slot
+/// offset, read / write, and the resulting user-field shift are owned by
+/// `rtti_tag`. `Enum` is a lone tag at its backing width (see
+/// `aggregates::scoped_path`); `Alias` wraps its resolved target in a
+/// single field so LLVM has a concrete layout even though `types::map`
+/// resolves the alias directly.
 fn body_field_types<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
+    id: TypeId,
     def: &HirTypeDef,
 ) -> Result<Option<Vec<BasicTypeEnum<'ctx>>>, CodegenError> {
     let body = match def {
         HirTypeDef::Struct { fields, .. } => map_field_types(cg, fields)?,
         HirTypeDef::Class { fields, .. } => {
+            let tag = cg.context.i32_type().as_basic_type_enum();
             let mut tys = map_field_types(cg, fields)?;
-            tys.push(cg.context.i32_type().as_basic_type_enum());
+            if cg.class_has_rtti_header(id) {
+                // Normal class: leading `__type_id` header at index 0.
+                tys.insert(0, tag);
+            } else {
+                // Throwable class: trailing tag, preserving `message@0`.
+                tys.push(tag);
+            }
             tys
         }
         HirTypeDef::Enum {

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// A user exception subtyping a stdlib exception (`MyIO extends IOException`),
+// thrown through a `throws IOException` function and caught by a *parent*
+// type (`catch e : Exception`). Pins that sema's name-based coverage check
+// and codegen's id-based catch closure stay aligned across the user/stdlib
+// type boundary: if they drift, the throw either fails coverage (sema E0005)
+// or escapes the parent catch at runtime (exit 2).
+
+exception MyIO extends IOException {
+    constructor(message : string) { super(message); }
+}
+
+fn boom() : void ! IOException {
+    throw MyIO("user subtype of a stdlib exception");
+}
+
+fn main() : i32 {
+    try {
+        boom();
+        return 2;            // not reached — boom always throws
+    } catch e : Exception {  // parent catch must match the user subtype
+        return 0;
+    }
+}

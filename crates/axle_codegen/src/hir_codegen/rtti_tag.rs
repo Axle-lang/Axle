@@ -1,68 +1,113 @@
 //! The hidden `__type_id : i32` RTTI slot of a class struct.
 //!
-//! `decl_types::declare_all` lays every class out as *user fields
-//! first, then one trailing `i32` slot*. This module is the single
-//! owner of **where** that slot lives (its LLVM field index) and
-//! **how** it is addressed, so the three sites that touch it can never
-//! drift on the index:
+//! A class's tag placement follows its **dispatch mechanism**, giving two
+//! layout families:
 //!
-//! * write — `alloc::heap::stamp_type_id` (direct `new T()`),
-//! * write — `concurrency::thunk` (the spawn ctor thunk, on a worker),
-//! * read  — `expr::rtti::type_check` (`x is T`).
+//! * **Normal class** — dispatched polymorphically by its runtime tag
+//!   (`x is T`, interface calls). The tag is the **leading** header field
+//!   at index 0, a position every such class shares regardless of field
+//!   count, so a receiver of unknown concrete class (interface-typed or
+//!   upcast) can always read it. User fields shift up by one
+//!   ([`CLASS_HEADER_SLOTS`]).
+//! * **Throwable class** (`HirProgram::class_is_throwable`) — dispatched
+//!   by name + `subclass_closure`, never by reading the object's tag, and
+//!   bound to the runtime's fixed `ExceptionPayload { message@0,
+//!   type_id@8 }` ABI (`axle_runtime::exception::native_throw`). Its tag
+//!   stays **trailing**, one past the user fields, so `message` keeps
+//!   offset 0 and the layout mirrors the runtime struct exactly.
 //!
-//! Allocation sites stamp the slot with the most-derived `TypeId.0`
-//! right after the constructor returns; the read site loads it and
-//! compares against the static descendant set.
+//! This module is the single owner of **where** the slot lives and **how**
+//! user fields shift around it, so the write sites
+//! (`alloc::heap::stamp_type_id`, `concurrency::thunk`) and the read sites
+//! (`expr::rtti::type_check`, interface dispatch) never drift on the
+//! layout. Structs / enums / coroutine frames carry no tag at all.
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_hir::TypeId;
+use axle_hir::{HirTypeDef, TypeId};
 use inkwell::types::StructType;
 use inkwell::values::PointerValue;
 
-/// LLVM field index of the trailing `__type_id` slot for a class with
-/// `field_count` user fields. The slot is appended directly after the
-/// user fields (see `decl_types::declare_all`), so the index *is* the
-/// user-field count. The single definition of that convention.
-fn tag_slot_index(field_count: usize) -> u32 {
-    field_count as u32
-}
+/// Number of hidden header slots a normal class carries before its first
+/// user field — the leading `__type_id` tag. Throwable classes (trailing
+/// tag) and structs carry none.
+pub(in crate::hir_codegen) const CLASS_HEADER_SLOTS: u32 = 1;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// GEP to the `__type_id` slot of `ptr` (a `st`-typed class
-    /// instance). The one place the slot offset is materialised — both
-    /// the stamp (allocation) and the load (`is` check) route here.
+    /// `true` iff `ty` is a class that carries the leading `__type_id`
+    /// RTTI header (index 0). Normal classes do; throwable classes keep
+    /// the trailing-tag runtime ABI and structs/enums carry no tag, so
+    /// both return `false`.
+    pub(in crate::hir_codegen) fn class_has_rtti_header(&self, ty: TypeId) -> bool {
+        self.class_def(ty).is_some() && !self.hir.class_is_throwable(ty)
+    }
+
+    /// Number of user fields on `ty`, or 0 if it is not a class. Used to
+    /// place a throwable class's trailing tag past its user fields.
+    fn class_field_count(&self, ty: TypeId) -> u32 {
+        match self.class_def(ty) {
+            Some(HirTypeDef::Class { fields, .. }) => fields.len() as u32,
+            _ => 0,
+        }
+    }
+
+    /// LLVM field index of the `__type_id` slot for `ty`: index 0 for a
+    /// header class (stable, polymorphic-readable), or one past the user
+    /// fields for a throwable class (fixed runtime ABI).
+    fn tag_slot_index(&self, ty: TypeId) -> u32 {
+        if self.class_has_rtti_header(ty) {
+            0
+        } else {
+            self.class_field_count(ty)
+        }
+    }
+
+    /// Physical LLVM field index for a user field's logical (source)
+    /// index on `ty`. A header class prepends the `__type_id` tag, so its
+    /// fields shift by [`CLASS_HEADER_SLOTS`]; throwable classes (trailing
+    /// tag) and structs map 1:1. The single translation point between the
+    /// source-level field order sema stamps on `HirFieldExpr.index` and
+    /// the LLVM struct layout.
+    pub(in crate::hir_codegen) fn phys_field_index(&self, ty: TypeId, logical: u32) -> u32 {
+        if self.class_has_rtti_header(ty) {
+            logical + CLASS_HEADER_SLOTS
+        } else {
+            logical
+        }
+    }
+
+    /// GEP to the `__type_id` slot of `ptr` (a `st`-typed instance of
+    /// class `ty`). The one place the slot offset is materialised — both
+    /// the stamp (allocation) and every load (`is` check, interface
+    /// dispatch) route here.
     pub(in crate::hir_codegen) fn tag_slot_ptr(
         &self,
         st: StructType<'ctx>,
         ptr: PointerValue<'ctx>,
-        field_count: usize,
+        ty: TypeId,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         Ok(self.mcg.builder.build_struct_gep(
             st,
             ptr,
-            tag_slot_index(field_count),
+            self.tag_slot_index(ty),
             labels::LL_RTTI_TAG_PTR,
         )?)
     }
 
     /// Stamp the most-derived `TypeId.0` into the `__type_id` slot of a
-    /// freshly-constructed `st`-typed class instance. Callers own the
-    /// `field_count` lookup (and its miss policy — silent skip for the
-    /// guarded `new` path, hard error for the spawn thunk).
+    /// freshly-constructed `st`-typed instance of class `ty`.
     pub(in crate::hir_codegen) fn stamp_tag(
         &self,
         st: StructType<'ctx>,
         ptr: PointerValue<'ctx>,
-        field_count: usize,
-        type_id: TypeId,
+        ty: TypeId,
     ) -> Result<(), CodegenError> {
-        let tag_ptr = self.tag_slot_ptr(st, ptr, field_count)?;
+        let tag_ptr = self.tag_slot_ptr(st, ptr, ty)?;
         let i32_ty = self.context.i32_type();
         self.mcg
             .builder
-            .build_store(tag_ptr, i32_ty.const_int(type_id.0 as u64, false))?;
+            .build_store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
         Ok(())
     }
 }

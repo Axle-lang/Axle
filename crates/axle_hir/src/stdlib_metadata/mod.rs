@@ -137,6 +137,23 @@ impl StdlibMetadata {
         None
     }
 
+    /// Walk every module looking for an `enum` type export matching
+    /// `name`. Same first-match shadowing as the class/interface
+    /// lookups; enums are rare, so a linear scan suffices.
+    pub fn find_enum_any_module(&self, name: &str) -> Option<(&str, &HirTypeExport)> {
+        for m in &self.modules {
+            if let Some(t) = m
+                .hir
+                .types
+                .iter()
+                .find(|t| t.name == name && matches!(t.kind, HirTypeExportKind::Enum { .. }))
+            {
+                return Some((m.path.as_str(), t));
+            }
+        }
+        None
+    }
+
     /// `true` if `name` is auto-visible in every user file without an
     /// explicit `use` (entry in `[types]` or `[builtin_classes]`).
     pub fn is_prelude_auto_visible(&self, name: &str) -> bool {

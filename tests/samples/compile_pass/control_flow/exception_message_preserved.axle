@@ -11,11 +11,11 @@ exception MyError {
     }
 }
 
-fn raiseUser() : void throws MyError {
+fn raiseUser() : void ! MyError {
     throw MyError("user-boom")
 }
 
-fn raiseStdlib() : void throws IOException {
+fn raiseStdlib() : void ! IOException {
     throw IOException("io-boom")
 }
 

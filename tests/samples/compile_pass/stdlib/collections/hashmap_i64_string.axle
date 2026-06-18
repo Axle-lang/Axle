@@ -2,7 +2,7 @@
 // HashMap<i64, string> — string values across the generic FFI.
 use std::collections::HashMap;
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 ! NoSuchElementException {
     let m : HashMap<i64, string> = new HashMap<i64, string>()
     m.put(1, "one")
     m.put(2, "two")

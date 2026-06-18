@@ -110,7 +110,7 @@ The pad character is a Unicode codepoint (`i32`).
 ```axle
 use std::text;
 
-fn readNumbers() : i32 throws ParseException {
+fn readNumbers() : i32 ! ParseException {
     let n   : i32  = text::parseI32("42");
     let big : i64  = text::parseI64("1234567890123");
     let f   : f64  = text::parseF64("3.14");
@@ -164,7 +164,7 @@ Caveat — for long iterative concat, use `StringBuilder` :
 ```axle
 use std::text::StringBuilder;
 
-fn buildCsv(rows : ArrayList<i32>) : string throws IndexOutOfBoundsException {
+fn buildCsv(rows : ArrayList<i32>) : string ! IndexOutOfBoundsException {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;
     while (i < rows.size()) {
@@ -254,7 +254,7 @@ done (it holds a registry slot, so pair it with `defer`).
 ```axle
 use std::text::regex::Pattern;
 
-fn extractDigits(s : string) : string throws IllegalArgumentException, IOException {
+fn extractDigits(s : string) : string ! IllegalArgumentException, IOException {
     let p : Pattern = new Pattern("[^0-9]");
     defer p.close();
     return p.replaceAll(s, "");          // strip everything non-digit
@@ -319,7 +319,7 @@ pieces joined by `'\n'` — feed that to a line-by-line consumer :
 ```axle
 use std::text::regex::Pattern;
 
-fn splitCsvLine(line : string) : string throws IllegalArgumentException, IOException {
+fn splitCsvLine(line : string) : string ! IllegalArgumentException, IOException {
     let comma : Pattern = new Pattern(",");
     defer comma.close();
     return comma.split(line);            // "a,b,c" → "a\nb\nc"
@@ -333,7 +333,7 @@ also works — collect the pieces into an `ArrayList<string>`.
 
 ```axle
 fn join(parts : ArrayList<string>, sep : string) : string
-    throws IndexOutOfBoundsException
+    ! IndexOutOfBoundsException
 {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;

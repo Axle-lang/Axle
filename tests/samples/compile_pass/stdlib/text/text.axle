@@ -2,7 +2,7 @@
 // Smoke-test std/text — string functions.
 use std::text::parseI32;
 
-fn main() : i32 throws ParseException {
+fn main() : i32 ! ParseException {
     if ("hello".length() != 5)                   { return 1; }
     if (!"  x  ".trim().equals("x"))      { return 2; }
     if (!"ab".toUpperCase().equals("AB")) { return 3; }

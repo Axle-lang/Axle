@@ -2,11 +2,11 @@
 // `ArrayList.get` past the end throws IndexOutOfBoundsException.
 use std::collections::ArrayList;
 
-fn at(l : ArrayList<i32>, i : i32) : i32 throws IndexOutOfBoundsException {
+fn at(l : ArrayList<i32>, i : i32) : i32 ! IndexOutOfBoundsException {
     return l.get(i);
 }
 
-fn main() : i32 {
+fn main() : i32 ! IndexOutOfBoundsException {
     let l : ArrayList<i32> = new ArrayList<i32>()
     l.add(7)
     let caught : i32 = 0;

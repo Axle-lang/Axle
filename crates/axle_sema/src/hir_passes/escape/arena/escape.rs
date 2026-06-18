@@ -264,6 +264,15 @@ impl<'a> HirVisit for FrameWalker<'a> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        // Each branch of a conditional-by-value form (`match` arms, `if` /
+        // ternary branches, `??` operands) becomes the expression's value and
+        // may flow anywhere the parent context expects; mark each as frame so
+        // an arena alloc reaching one stays heap-resident. Same single
+        // `for_each_conditional_branch` classifier the stack pass
+        // (`escape/collector.rs`) uses, so the two never diverge.
+        if let Some(cf) = expr.as_control_flow() {
+            cf.for_each_branch(|b| self.mark_frame(b));
+        }
         match &expr.kind {
             HirExprKind::Call(c) => {
                 // Frame-escape only the args the callee keeps (an `own`
@@ -344,12 +353,6 @@ impl<'a> HirVisit for FrameWalker<'a> {
                         self.mark_frame(arg);
                     }
                 }
-            }
-            HirExprKind::Ternary(c) | HirExprKind::If(c) => {
-                // Conservative: the conditional's value might flow
-                // anywhere the parent context expects. Mark as frame.
-                self.mark_frame(&c.then_expr);
-                self.mark_frame(&c.else_expr);
             }
             HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
                 // Refcount ops imply shared ownership across frames.

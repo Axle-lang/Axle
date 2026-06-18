@@ -2,7 +2,7 @@
 // ArrayList<f64> — f64 mono dimension round-trip.
 use std::collections::ArrayList;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let l : ArrayList<f64> = new ArrayList<f64>()
     l.add(1.5)
     l.add(2.5)

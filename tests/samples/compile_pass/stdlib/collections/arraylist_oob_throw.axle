@@ -3,7 +3,7 @@
 // raise IndexOutOfBoundsException (the pure-Axle throw path).
 use std::collections::ArrayList;
 
-fn main() : i32 {
+fn main() : i32 ! IndexOutOfBoundsException {
     let l : ArrayList<i32> = new ArrayList<i32>()
     l.add(10)
     l.add(20)

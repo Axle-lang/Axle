@@ -67,12 +67,15 @@ fn field_lvalue_ptr<'ctx, 'hir>(
     index: u32,
     origin: u32,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let st = cg.resolve_struct_type(axle_hir::TypeId::new(origin))?;
+    let origin_ty = axle_hir::TypeId::new(origin);
+    let st = cg.resolve_struct_type(origin_ty)?;
     let recv_ptr = mem::field_receiver_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
-    // Route through the shared `cached_struct_field_gep` so a read
-    // of `obj.x` followed by `obj.x = …` (or vice versa) inside the
-    // same block shares the GEP — the cache is keyed on `(recv_ptr,
+    // Shift past the class `__type_id` header (no-op for structs), then
+    // route through the shared `cached_struct_field_gep` so a read of
+    // `obj.x` followed by `obj.x = …` (or vice versa) inside the same
+    // block shares the GEP — the cache is keyed on `(recv_ptr,
     // field_index, struct_ty)` only, ignoring the cosmetic label.
+    let index = cg.phys_field_index(origin_ty, index);
     mem::cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))
 }
 

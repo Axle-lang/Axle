@@ -1,8 +1,26 @@
 # LSP Memory Tier Hover & Inlay Hints — Implementation Spec
 
-> **Status:** Draft v0.1  
+> **⚠️ Hover PART LANDÉE (vérifié 2026-06-15) — §2 modèle de données INEXACT.**
+> Le **hover** affiche déjà le tier mémoire + ownership + escape/mutation :
+> `crates/axle_lsp/src/memory.rs` (`describe()`/`storage_label()`/
+> `ownership_label()`), câblé dans `hover.rs`. Mais il lit le **4-tier
+> `axle_hir::ty::Tier`** (Stack/Arena/Heap/Shared) directement sur le `HirType`
+> stampé — **pas** l'enum `HirAllocStrategy` à 8 variantes ni les champs
+> `SymbolMetadata{alloc_strategy,…}` que la §2 invente (ceux-ci n'existent pas ;
+> suivre la §2 telle quelle induirait en erreur). La règle clé « le LSP ne
+> re-dérive rien, il lit le champ stampé » est respectée.
+>
+> **Restent ouverts** (forward work valide) : inlay hints de tier (§3.2 — les
+> inlay hints n'émettent aujourd'hui que le **type**), CodeLens d'empreinte
+> d'alloc (§3.3), modificateurs de semantic-tokens par tier (§3.4),
+> `AllocAnalysisCache` incrémental (§4), et les réglages `axle.memoryTiers.*`
+> (§5). À loger dans `lsp-roadmap.md` (le hover y est déjà marqué landé).
+>
+> ---
+>
+> **Status:** Draft v0.1 — hover shipped, inlay/codelens/incremental pending  
 > **Target:** Axle Language LSP (`axle-lsp` / `crates/axle_lsp/`)  
-> **Scope:** Expose `HirAllocStrategy` decisions in IDE via LSP hover + inlay hints  
+> **Scope:** Expose memory-tier decisions in IDE via LSP hover + inlay hints  
 > **Author:** Generated for Claude Code implementation  
 
 ---

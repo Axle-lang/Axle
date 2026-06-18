@@ -211,6 +211,64 @@ impl HirProgram {
             bytes[start] == sep_byte && &f.name[start + 1..] == method_name
         })
     }
+
+    /// `true` iff `id` is a stdlib-synthesised throwable class or
+    /// transitively extends one. User-declared classes are recognised
+    /// iff their `extends` chain reaches a stdlib throwable root — a
+    /// bare `class Foo {}` returns `false` even if its name shadows a
+    /// stdlib exception.
+    pub fn class_is_throwable(&self, id: TypeId) -> bool {
+        self.base_chain(id)
+            .any(|c| self.stdlib_exception_classes.contains(&c))
+    }
+
+    /// `true` iff `id`'s `base` chain reaches `ancestor`. Strict —
+    /// `class_extends(id, id) == false`.
+    pub fn class_extends(&self, id: TypeId, ancestor: TypeId) -> bool {
+        self.base_chain(id).skip(1).any(|c| c == ancestor)
+    }
+
+    /// `true` iff `class_id` (or any of its base classes) implements
+    /// `iface`, walking transitively through `interface … extends …`
+    /// chains. A `class Pattern implements Closeable { … }` returns
+    /// `true` for `iface = Closeable`; a `class Foo extends Pattern`
+    /// also returns `true` (inherits the implementation).
+    pub fn class_implements(&self, class_id: TypeId, iface: TypeId) -> bool {
+        for cls in self.base_chain(class_id) {
+            let HirTypeDef::Class { interfaces, .. } = self.type_def(cls) else {
+                continue;
+            };
+            if interfaces
+                .iter()
+                .any(|&i| self.interface_chain_reaches(i, iface))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `true` iff starting from interface `start` and walking `extends`
+    /// reaches `target`. Reflexive (`start == target` → `true`).
+    /// Depth-capped to keep a malformed cyclic interface graph from
+    /// spinning forever.
+    fn interface_chain_reaches(&self, start: TypeId, target: TypeId) -> bool {
+        let mut stack = vec![start];
+        let mut depth = 0;
+        while let Some(i) = stack.pop() {
+            if i == target {
+                return true;
+            }
+            if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
+                return false;
+            }
+            depth += 1;
+            if let HirTypeDef::Interface { extends, .. } = self.type_def(i) {
+                stack.extend_from_slice(extends);
+            }
+        }
+        false
+    }
 }
 
 #[cfg(test)]

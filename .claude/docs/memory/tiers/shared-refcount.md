@@ -81,6 +81,8 @@ The three `Weak<T>` variants are lowered in `axle_codegen::…::alloc::transitio
 
 `hir_passes::drop_insertion` walks each function body and registers a `RefcountDec(Local(id))` cleanup for every binding typed `HeapShared` at every exit edge of its scope : block fall-through, `Return`, `Throw`, `Break`, `Continue`, and `defer` body flushed at scope exit. Bindings still read by the exit expression are skipped so the read outlives the dec.
 
+A `Shared` binding declared inside a **value-position block** — a `match` arm body `=> { let s = new shared T(); s.n }` — is reached the same way: both `drop_insertion` and `refcount_balance` ride `HirStmtRewrite`, whose statement walk re-emits expressions verbatim, so `visitor::rewrite_value_blocks` routes each arm body through `rewrite_block`. The arm body is cleaned as its own scope (the dec lands inside the arm, run on exactly the path the binding is allocated on); without it the binding would leak silently.
+
 `hir_passes::refcount_balance` inserts a matching `RefcountInc(Local(src))` at every alias site : `let q = p`, `q = p` lvalue assignment, and call argument passed to a `HeapShared` parameter. The `ownership::flow` tracker counts per-binding retains/releases (`retain_counts` / `release_counts`, distinct from the `BindingState` lattice) and emits **E0508** when they don't balance across the function exit.
 
 Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, compares against `1`, and emits the 4-block pattern shown above. The destructor lookup uses `TypeIndices::destructors` ; the inner class is resolved through `HirType::peel_class_id`, which covers `HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef` and `Nullable<…>` wrappers.

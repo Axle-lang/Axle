@@ -17,7 +17,7 @@
  * before the corresponding release.
  *
  * The structural ASCII bytes are named in each function (module-level
- * `const` isn't emitted yet).
+ * `const` is unsupported).
  */
 
 use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
@@ -216,9 +216,11 @@ fn __numComponent(s : string, srcLen : i64, which : i32) : i64 {
     let numericEnd : i64 = __numericEnd(s, srcLen);
     let dot1 : i64 = findByte(s, 0, numericEnd, DOT_CHAR);
     let dot2 : i64 = findByte(s, dot1 + 1, numericEnd, DOT_CHAR);
-    if (which == 0) { return __parseNumericId(s, 0, dot1); }
-    if (which == 1) { return __parseNumericId(s, dot1 + 1, dot2); }
-    return __parseNumericId(s, dot2 + 1, numericEnd);
+    return match which {
+        0 => __parseNumericId(s, 0, dot1),            // major
+        1 => __parseNumericId(s, dot1 + 1, dot2),     // minor
+        _ => __parseNumericId(s, dot2 + 1, numericEnd), // patch
+    };
 }
 
 /**
@@ -329,7 +331,7 @@ fn __cmpPreRanges(a : string, aStart : i64, aEnd : i64,
  *
  * @param v   SemVer string to extract the major number from
  */
-fn versionMajor(v : string) : i32 throws ParseException {
+fn versionMajor(v : string) : i32 ! ParseException {
     let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionMajor: invalid version"); }
     return __numComponent(v, srcLen, 0) as i32;
@@ -340,7 +342,7 @@ fn versionMajor(v : string) : i32 throws ParseException {
  *
  * @param v   SemVer string to extract the minor number from
  */
-fn versionMinor(v : string) : i32 throws ParseException {
+fn versionMinor(v : string) : i32 ! ParseException {
     let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionMinor: invalid version"); }
     return __numComponent(v, srcLen, 1) as i32;
@@ -351,7 +353,7 @@ fn versionMinor(v : string) : i32 throws ParseException {
  *
  * @param v   SemVer string to extract the patch number from
  */
-fn versionPatch(v : string) : i32 throws ParseException {
+fn versionPatch(v : string) : i32 ! ParseException {
     let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionPatch: invalid version"); }
     return __numComponent(v, srcLen, 2) as i32;
@@ -363,7 +365,7 @@ fn versionPatch(v : string) : i32 throws ParseException {
  *
  * @param v   SemVer string to extract the prerelease tag from
  */
-fn versionPrerelease(v : string) : string throws ParseException {
+fn versionPrerelease(v : string) : string ! ParseException {
     const DASH_CHAR : i32 = 45;   // '-'
     let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionPrerelease: invalid version"); }
@@ -379,7 +381,7 @@ fn versionPrerelease(v : string) : string throws ParseException {
  *
  * @param v   SemVer string to extract the build metadata from
  */
-fn versionBuild(v : string) : string throws ParseException {
+fn versionBuild(v : string) : string ! ParseException {
     const PLUS_CHAR : i32 = 43;   // '+'
     let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionBuild: invalid version"); }
@@ -407,7 +409,7 @@ fn versionIsValid(v : string) : bool {
  * @param a   left-hand SemVer version to compare
  * @param b   right-hand SemVer version to compare
  */
-fn versionCompare(a : string, b : string) : i32 throws ParseException {
+fn versionCompare(a : string, b : string) : i32 ! ParseException {
     const DASH_CHAR : i32 = 45;   // '-'
 
     let lenA : i64 = strByteLen(a);

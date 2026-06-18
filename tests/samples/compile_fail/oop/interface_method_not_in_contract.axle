@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0030
+// A value typed as the interface `Reader` may only call methods the
+// interface contract declares. `Reader` has no `write`, so calling it
+// through a `Reader`-typed parameter is rejected — even though the
+// concrete `Mem` happens to define one.
+interface Reader {
+    read() : i32;
+}
+
+class Mem implements Reader {
+    v : i32,
+    constructor(v : i32) { this.v = v; }
+    fn read() : i32 { return this.v; }
+    fn write() : i32 { return 0; }
+}
+
+fn use_reader(r : Reader) : i32 {
+    return r.write();
+}
+
+fn main() : i32 {
+    let m : Mem = new Mem(42);
+    return use_reader(m);
+}

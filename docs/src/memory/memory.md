@@ -150,7 +150,7 @@ pages.
 ```axle
 use std::io::BufferedReader;
 
-fn first_line(path : string) : string throws IOException {
+fn first_line(path : string) : string ! IOException {
     let fis : FileInputStream = new FileInputStream(path);
     defer { fis.close(); }
     let br : BufferedReader = new BufferedReader(fis);

@@ -17,8 +17,8 @@ loop that should just go fast.
 
 ### Vector types
 
-Twenty-two fixed-lane shapes, named `<scalar>x<lanes>`, spanning
-four register widths (64 / 128 / 256 / 512 bits) :
+Fixed-lane shapes named `<scalar>x<lanes>`, spanning four register
+widths (64 / 128 / 256 / 512 bits) :
 
 ```text
 // 64-bit
@@ -37,6 +37,23 @@ i8x64   i16x32  i32x16  i64x8   f32x16  f64x8
 The lane scalar follows the usual `iN` / `fN` naming. Total bit-width
 must be 64, 128, 256, or 512 — anything else is rejected at compile
 time.
+
+#### Unsigned lanes
+
+Every integer shape also has an **unsigned twin** spelled with a `u`
+lane (`u8x16`, `u16x8`, `u32x4`, `u64x2`, … at the same widths). An
+unsigned shape is a distinct type from its signed counterpart and
+selects the unsigned machine op where the two differ — `max` / `min`
+lower to `umax` / `umin`, and `/` `%` to `udiv` / `urem`. Operations
+that don't depend on signedness (`+`, `-`, `*`, `eq`, `movemask`,
+`splat`, lane access) behave identically.
+
+Axle has no unsigned *scalar* type, so an unsigned lane's scalar
+surface is its signed-width counterpart — `u8x16.splat(x)` takes an
+`i8`, and `v.lane(k)` on a `u32x4` returns an `i32` (the bit pattern;
+the unsignedness lives on the vector, not the scalar). Signed and
+unsigned shapes never mix implicitly: `u32x4 + i32x4` is rejected
+(`E0001`).
 
 ### Construction
 
@@ -57,26 +74,36 @@ each of the lane scalar type.
 
 ### Operations
 
-The full method set, with the receiver implied as `Tx<L>` (e.g.
-`f32x8`) :
+The full method set. Two call shapes, by whether the op *produces* a
+vector or *acts on* one:
+
+**Producers** — receiver is the vector **type name** (`Tx<L>`):
 
 | Method | Signature | Description |
 |---|---|---|
-| `splat(v)` | `(elem) → Tx<L>` | broadcast scalar to every lane |
-| `load(buf, i)` | `(elem[]\|elem[N], int) → Tx<L>` | typed `<NxT>` load at `&buf[i]`, alignment 1 ; index is any integer width |
-| `store(buf, i, v)` | `(elem[]\|elem[N], int, Tx<L>) → void` | typed store at `&buf[i]`, alignment 1 ; index is any integer width |
-| `fma(a, b, c)` | `(Tx<L>, Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add ; float lanes only |
-| `sum(v)` | `(Tx<L>) → elem` | horizontal sum |
-| `max(v)` | `(Tx<L>) → elem` | horizontal max |
-| `min(v)` | `(Tx<L>) → elem` | horizontal min |
-| `select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend — mask is the matching integer shape (`f32xN`→`i32xN`, `f64xN`→`i64xN`; an integer-lane vector is its own mask) |
-| `shuffle(v, idx)` | `(Tx<L>, i32[L]) → Tx<L>` | permute lanes by a compile-time index array |
-| `eq(a, b)` | `(Tx<L>, Tx<L>) → Tx<L>` | lane-wise equality — result carries `-1` (all-bits-set) in matching lanes, `0` elsewhere, in the same-width lane type (a float-lane `eq` yields a `-1`/`0` bit-mask in `f32`/`f64` lanes) |
-| `movemask(v)` | `(Tx<L>) → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes today |
+| `Tx<L>.splat(v)` | `(elem) → Tx<L>` | broadcast scalar to every lane |
+| `Tx<L>.load(buf, i)` | `(elem[]\|elem[N], int) → Tx<L>` | typed `<NxT>` load at `&buf[i]`, alignment 1 ; index is any integer width |
+| `Tx<L>(v0, …)` | `(elem × L) → Tx<L>` | literal-list constructor — exactly `lanes` args |
+| `Tx<L>.select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend — mask is the matching integer shape (`f32xN`→`i32xN`, `f64xN`→`i64xN`; an integer-lane vector is its own mask) |
 
-Every method takes the receiver as the **vector type name**, not an
-instance — `f32x8.sum(v)`, not `v.sum()`. The instance form is on
-the roadmap.
+**Instance methods** — receiver is the vector **value** (`v.method(…)`):
+
+| Method | Signature | Description |
+|---|---|---|
+| `v.store(buf, i)` | `(elem[]\|elem[N], int) → void` | typed store at `&buf[i]`, alignment 1 ; index is any integer width |
+| `a.fma(b, c)` | `(Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add `a*b + c` ; float lanes only |
+| `v.sum()` | `() → elem` | horizontal sum |
+| `v.max()` / `v.min()` | `() → elem` | horizontal max / min (`smax`/`smin` on signed lanes, `umax`/`umin` on unsigned) |
+| `v.shuffle(idx)` | `(i32[L]) → Tx<L>` | permute lanes by a compile-time index array |
+| `a.eq(b)` | `(Tx<L>) → iWxL` | lane-wise equality — `-1` (all-bits-set) in matching lanes, `0` elsewhere, in the matching integer-mask shape |
+| `v.movemask()` | `() → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes only (`E0718` on float lanes) |
+| `v[k]` / `v.lane(k)` | `(const int) → elem` | extract lane `k` (`extractelement`) ; `k` is a literal const in `[0, lanes)` |
+| `v.withLane(k, x)` | `(const int, elem) → Tx<L>` | non-destructive lane insert → new vector ; `k` const in `[0, lanes)`, `v` unchanged |
+
+The split is the canonical surface: an op that acts on an existing
+vector is only the value-receiver form. The type-name spelling of an
+instance op (`f32x8.sum(v)`, `f32x8.store(buf, i, v)`, …) is rejected
+with `E0714` — call it on the value instead.
 
 The `eq` + `movemask` pair is the canonical SwissTable probe
 shape :
@@ -84,8 +111,7 @@ shape :
 ```axle
 // Locate any matching key in a 4-lane group with one branch.
 let group : i32x4 = i32x4.load(keys, base);
-let mask  : i32x4 = i32x4.eq(group, target);
-let bits  : i32   = i32x4.movemask(mask);
+let bits  : i32   = group.eq(target).movemask();
 // `bits` is now a 4-bit set of matching lanes — feed it into a
 // trailing-zero scan to read the matching slot.
 ```
@@ -98,17 +124,20 @@ let c : f32x8 = a + b;       // elementwise add
 let d : f32x8 = a * b;       // elementwise mul
 let r : f32x8 = a % b;       // elementwise IEEE remainder
 let q : i32x4 = u % v;       // signed integer remainder per lane
+let w : u32x4 = m % n;       // unsigned integer remainder per lane
 ```
 
-Both operands must have identical `(elem, lanes)` — no implicit
-broadcasting. Use `.splat(...)` to lift a scalar.
+Both operands must have identical `(elem, lanes)` *and* signedness —
+no implicit broadcasting, no signed/unsigned mixing. Use `.splat(...)`
+to lift a scalar.
 
 Lane-wise `/` and `%` carry the same divide-by-zero protection as
 their scalar counterparts : if any lane's divisor is zero (or, for
-integer lanes, a lane computes `INT_MIN / -1`), the program aborts
-with a runtime error before the divide — exactly as a scalar zero
-divisor would. A bad lane never silently yields `±Inf` or a poison
-value :
+*signed* integer lanes, a lane computes `INT_MIN / -1`), the program
+aborts with a runtime error before the divide — exactly as a scalar
+zero divisor would. Unsigned lanes are guarded on a zero divisor only
+(`INT_MIN / -1` is not overflow for `udiv`/`urem`). A bad lane never
+silently yields `±Inf` or a poison value :
 
 ```axle
 let a : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
@@ -128,13 +157,13 @@ fn dot(a : f64[8], b : f64[8]) : f64 {
 
     let va0 : f64x4 = f64x4.load(a, 0);
     let vb0 : f64x4 = f64x4.load(b, 0);
-    let acc1 : f64x4 = f64x4.fma(va0, vb0, acc);
+    let acc1 : f64x4 = va0.fma(vb0, acc);
 
     let va1 : f64x4 = f64x4.load(a, 4);
     let vb1 : f64x4 = f64x4.load(b, 4);
-    let acc2 : f64x4 = f64x4.fma(va1, vb1, acc1);
+    let acc2 : f64x4 = va1.fma(vb1, acc1);
 
-    return f64x4.sum(acc2);
+    return acc2.sum();
 }
 ```
 
@@ -145,15 +174,34 @@ compiler falls back to `mulpd + addpd` automatically. **You don't
 recompile or ship a different binary per CPU level** — the dispatch
 happens at process startup based on the actual host capabilities.
 
+### Reading scalars back out
+
+A vector is opaque ; there are four ways to pull values into locals,
+by intent :
+
+| You want… | Approach | Cost |
+|---|---|---|
+| an aggregate (sum / max / min) | `v.sum()` | one horizontal reduction |
+| every lane in locals | `v.store(buf, 0)` then `buf[k]` | one store + N loads (often elided) |
+| one lane known at compile time | `v[k]` / `v.lane(k)` | one `extractelement` |
+| the match pattern of a comparison | `m.movemask()` | one pack op |
+
+```axle
+let v : f64x4 = f64x4(10.0, 20.0, 30.0, 40.0);
+let total : f64 = v.sum();   // 100.0  — aggregate
+let third : f64 = v[2];      //  30.0  — one lane, no buffer
+let w : f64x4 = v.withLane(2, 99.0);   // <10, 20, 99, 40>, v unchanged
+```
+
 ### Errors you might see
 
 | Code | Trigger |
 |---|---|
-| **E0714** | Unknown method on a vector type (`f32x8.frobnicate()`). |
-| **E0715** | Wrong number of arguments (`f32x8.fma(a, b)`). |
-| **E0716** | Argument type doesn't match the expected signature. |
+| **E0714** | Unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance op (`f32x8.sum(v)` instead of `v.sum()`). |
+| **E0715** | Wrong number of arguments (`a.fma(b)` — `fma` takes two operands). |
+| **E0716** | Argument type doesn't match the expected signature, or a lane index (`v[k]` / `lane` / `withLane`) is non-const or outside `[0, lanes)`. |
 | **E0717** | Literal-list constructor with the wrong lane count (`f32x8(1.0, 2.0)`). |
-| **E0718** | `fma` on an integer-lane vector — float-only op. |
+| **E0718** | A float-only op (`fma`) on integer lanes, or an integer-only op (`movemask`) on float lanes. |
 
 ### Constraints
 
@@ -262,7 +310,8 @@ isn't disrupted.
 
 - Every vector method ships on every supported lane shape, except:
   `fma` is float-lane only (`E0718` on integer lanes), and `movemask`
-  supports integer lanes only today (float-lane support is deferred).
+  is integer-lane only (`E0718` on float lanes — float-lane support is
+  deferred).
 - A single binary adapts to the host CPU at startup — same `.exe`
   on a 2010 Westmere CPU, a 2015 Haswell, and a 2023 Zen 4.
 - Compile errors surface the wrong-shape problem at the call site

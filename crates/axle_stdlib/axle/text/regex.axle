@@ -85,7 +85,7 @@ class Pattern implements Closeable {
      * Releases the compiled-regex registry slot so a try-resources
      * binding can drive the lifecycle.
      */
-    native fn close() : void throws IOException;
+    native fn close() : void ! IOException;
 }
 
 // ─── Matcher — a match cursor over one input ───────────────────

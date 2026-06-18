@@ -3,7 +3,8 @@
 //! opcode tables, the per-block integer CSE cache, the signed-div and
 //! float-div UB guards, and `FpMode` fast-math stamping.
 
-use crate::error::{msg, CodegenError};
+use super::vector_div_guard::emit_vector_div_guard;
+use crate::error::CodegenError;
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
@@ -40,8 +41,8 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     // `<lanes x elem>` shape per sema's `promote_numeric` rule. inkwell
     // routes vector add/sub/mul/div through the same scalar builders
     // as long as both operands carry the matching `VectorType`.
-    if matches!(result_ty, HirType::Vec { .. }) {
-        return arith_vector(cg, op, l, r);
+    if let HirType::Vec { signed, .. } = result_ty {
+        return arith_vector(cg, op, l, r, *signed);
     }
     let l = coerce_numeric(cg, l, result_ty)?;
     let r = coerce_numeric(cg, r, result_ty)?;
@@ -83,23 +84,28 @@ fn build_float_op<'ctx, T: FloatMathValue<'ctx>>(
     })
 }
 
-/// Emit the `op` signed-integer instruction for any inkwell int-math
-/// value — scalar `IntValue` or a `<N x i>` `VectorValue`. Single home
-/// for the op→builder table shared by the scalar (`arith_int`) and
-/// vector (`arith_vector`) integer paths; div / rem use the signed
-/// builders, and the `INT_MIN / -1` guard is the caller's job.
+/// Emit the `op` integer instruction for any inkwell int-math value —
+/// scalar `IntValue` or a `<N x i>` `VectorValue`. Single home for the
+/// op→builder table shared by the scalar (`arith_int`) and vector
+/// (`arith_vector`) integer paths. `signed` picks `sdiv`/`srem` vs
+/// `udiv`/`urem` for div / rem (scalars are always signed; only the
+/// unsigned vector lanes pass `false`); the divisor guard is the
+/// caller's job.
 fn build_int_op<'ctx, T: IntMathValue<'ctx>>(
     b: &Builder<'ctx>,
     op: ArithOp,
     l: T,
     r: T,
+    signed: bool,
 ) -> Result<T, CodegenError> {
     Ok(match op {
         ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
         ArithOp::Sub => b.build_int_sub(l, r, labels::LL_SUB)?,
         ArithOp::Mul => b.build_int_mul(l, r, labels::LL_MUL)?,
-        ArithOp::Div => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
-        ArithOp::Mod => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
+        ArithOp::Div if signed => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
+        ArithOp::Div => b.build_int_unsigned_div(l, r, labels::LL_UDIV)?,
+        ArithOp::Mod if signed => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
+        ArithOp::Mod => b.build_int_unsigned_rem(l, r, labels::LL_UREM)?,
     })
 }
 
@@ -117,16 +123,17 @@ fn arith_vector<'ctx, 'hir>(
     op: ArithOp,
     l: BasicValueEnum<'ctx>,
     r: BasicValueEnum<'ctx>,
+    signed: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lv = l.into_vector_value();
     let rv = r.into_vector_value();
     // Same UB shapes as the scalar guards, lifted lane-wise: a zero
-    // divisor lane (poison for `sdiv`, `±Inf` for `fdiv`) or an
-    // `INT_MIN / -1` lane aborts before the op, so vector `/` `%`
-    // behaves like its scalar counterpart instead of silently
-    // producing poison.
+    // divisor lane (poison for `sdiv`/`udiv`, `±Inf` for `fdiv`), plus —
+    // for signed integer lanes only — the `INT_MIN / -1` overflow lane,
+    // abort before the op so vector `/` `%` behaves like its scalar
+    // counterpart instead of silently producing poison.
     if matches!(op, ArithOp::Div | ArithOp::Mod) {
-        emit_vector_div_guard(cg, lv, rv)?;
+        emit_vector_div_guard(cg, lv, rv, signed)?;
     }
     if lv.get_type().get_element_type().is_float_type() {
         let out = build_float_op(&cg.mcg.builder, op, lv, rv)?;
@@ -135,102 +142,8 @@ fn arith_vector<'ctx, 'hir>(
         }
         Ok(out.into())
     } else {
-        Ok(build_int_op(&cg.mcg.builder, op, lv, rv)?.into())
+        Ok(build_int_op(&cg.mcg.builder, op, lv, rv, signed)?.into())
     }
-}
-
-/// Emit the lane-wise divisor guard for a vector `Div` / `Mod`: build
-/// the per-lane "bad divisor" `<N x i1>` mask (zero lane; plus the
-/// `INT_MIN / -1` lane for integers), fold it to one `i1` through
-/// `llvm.vector.reduce.or`, and route it into the shared
-/// `emit_runtime_guard` abort. Mirrors `emit_signed_div_guard` /
-/// `emit_float_div_guard` so a vector op can never produce a poison
-/// or `±Inf` lane the scalar equivalent would have trapped on.
-fn emit_vector_div_guard<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lv: inkwell::values::VectorValue<'ctx>,
-    rv: inkwell::values::VectorValue<'ctx>,
-) -> Result<(), CodegenError> {
-    use crate::hir_codegen::runtime::call_builder::emit_runtime_guard;
-    use inkwell::{FloatPredicate, IntPredicate};
-
-    let vec_ty = rv.get_type();
-    let lanes = vec_ty.get_size();
-    let (bad_vec, panic_msg) = if vec_ty.get_element_type().is_float_type() {
-        let zero = vec_ty.const_zero();
-        let bad = cg.mcg.builder.build_float_compare(
-            FloatPredicate::OEQ,
-            rv,
-            zero,
-            labels::LL_VDIV_GUARD_RZERO,
-        )?;
-        (bad, "vector float division: a lane divisor is zero")
-    } else {
-        let builder = &cg.mcg.builder;
-        let zero = vec_ty.const_zero();
-        let elem = vec_ty.get_element_type().into_int_type();
-        let neg_one_lane = elem.const_all_ones();
-        let width = elem.get_bit_width();
-        let int_min_u64: u64 = if width >= 64 {
-            1u64 << 63
-        } else {
-            1u64 << (width - 1)
-        };
-        let int_min_lane = elem.const_int(int_min_u64, false);
-        let neg_one = splat_int(neg_one_lane, lanes);
-        let int_min = splat_int(int_min_lane, lanes);
-
-        let r_is_zero =
-            builder.build_int_compare(IntPredicate::EQ, rv, zero, labels::LL_VDIV_GUARD_RZERO)?;
-        let r_is_neg_one = builder.build_int_compare(
-            IntPredicate::EQ,
-            rv,
-            neg_one,
-            labels::LL_VDIV_GUARD_RNEG1,
-        )?;
-        let l_is_min =
-            builder.build_int_compare(IntPredicate::EQ, lv, int_min, labels::LL_VDIV_GUARD_LMIN)?;
-        let overflow = builder.build_and(r_is_neg_one, l_is_min, labels::LL_VDIV_GUARD_OVF)?;
-        let bad = builder.build_or(r_is_zero, overflow, labels::LL_VDIV_GUARD_BAD)?;
-        (
-            bad,
-            "vector signed division: a lane divisor is zero or triggers \
-             INT_MIN / -1 overflow",
-        )
-    };
-
-    // Fold `<N x i1>` to one `i1` via `llvm.vector.reduce.or.vNi1`.
-    let intrinsic_name = labels::ll_reduce_or_i1_intrinsic(lanes);
-    let bool_ty = cg.context.bool_type();
-    let fn_ty = bool_ty.fn_type(&[bad_vec.get_type().into()], false);
-    let func = cg
-        .mcg
-        .module
-        .get_function(&intrinsic_name)
-        .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
-    let site = cg
-        .mcg
-        .builder
-        .build_call(func, &[bad_vec.into()], labels::LL_VDIV_GUARD_ANY)?;
-    let any_bad = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
-        .ok_or_else(|| crate::error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?
-        .into_int_value();
-
-    emit_runtime_guard(
-        cg,
-        any_bad,
-        labels::LL_VDIV_GUARD_PANIC,
-        labels::LL_VDIV_GUARD_OK,
-        labels::LL_VDIV_GUARD_ABORT,
-        panic_msg,
-    )
-}
-
-/// Build a `<lanes x iN>` constant vector with every lane set to
-/// `lane` — the splat shape the guard's compare operands need.
-fn splat_int(lane: IntValue<'_>, lanes: u32) -> inkwell::values::VectorValue<'_> {
-    let lanes_vec: Vec<IntValue<'_>> = std::iter::repeat_n(lane, lanes as usize).collect();
-    inkwell::types::VectorType::const_vector(&lanes_vec)
 }
 
 /// Try the per-block integer-arith cache for a `(op, lhs, rhs)`
@@ -288,7 +201,9 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_signed_div_safe(l, r) {
         emit_signed_div_guard(cg, l, r)?;
     }
-    build_int_op(&cg.mcg.builder, op, l, r)
+    // Axle scalars are always signed; only the unsigned vector lanes
+    // take the `udiv` / `urem` path (via `arith_vector`).
+    build_int_op(&cg.mcg.builder, op, l, r, true)
 }
 
 /// `true` when the constant-folded values of `l` and `r` rule out

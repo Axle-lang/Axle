@@ -180,6 +180,15 @@ impl<'a> HirVisit for EscapeCollector<'a> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        // Each branch of a conditional-by-value form (`match` arms, `if` /
+        // ternary branches, `??` operands) becomes the expression's value, so a
+        // `HeapAlloc` materialised there escapes wherever the conditional does.
+        // Routed through the single `for_each_conditional_branch` classifier so
+        // a new such variant cannot silently reintroduce the unsound
+        // stack-promotion blind spot (an alloc returned via a `match` arm).
+        if let Some(cf) = expr.as_control_flow() {
+            cf.for_each_branch(|b| self.mark_if_heap(b));
+        }
         match &expr.kind {
             HirExprKind::Call(c) => {
                 // Only mark args the callee keeps (an `own` param) —
@@ -283,10 +292,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                         self.mark_if_heap(arg);
                     }
                 }
-            }
-            HirExprKind::Ternary(c) | HirExprKind::If(c) => {
-                self.mark_if_heap(&c.then_expr);
-                self.mark_if_heap(&c.else_expr);
             }
             _ => {}
         }

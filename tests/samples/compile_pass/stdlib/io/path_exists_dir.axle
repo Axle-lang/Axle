@@ -3,7 +3,7 @@
 // not just openable files (a fopen-probe would fail on a directory).
 use std::io::path::Path;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let dir : Path = Path.from("axle_sample_path_exists_dir")
     dir.mkdirs()
     if (!dir.exists())          { return 1; }

@@ -170,8 +170,8 @@ pub struct HirFunction {
     /// instruction.
     pub fp_mode: FpMode,
     /// `true` when this function's body **may** propagate an
-    /// exception to its caller — direct `throw`, `throws T`
-    /// declaration, or transitive call to another may-throwing
+    /// exception to its caller — direct `throw`, a non-empty `! E`
+    /// error set, or a transitive call to another may-throwing
     /// function. Populated by
     /// [`axle_sema::hir_builder::analysis::may_throw::compute`]
     /// alongside the program-wide [`super::HirProgram::may_throw`]

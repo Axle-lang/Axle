@@ -108,6 +108,7 @@ impl HirProgram {
         assert!(r.call_effects, "analysis::call_effects did not run");
         assert!(r.purity, "analysis::purity did not run");
         assert!(r.termination, "analysis::termination did not run");
+        assert!(r.cold_fn, "analysis::cold_fn did not run");
         assert!(r.arena_usage, "analysis::arena_usage did not run");
         assert!(
             r.returns_owned_string,
@@ -130,6 +131,10 @@ impl HirProgram {
         assert!(r.load_abi_attrs, "analysis::load_abi_attrs did not run");
         assert!(r.inline_decision, "analysis::inline_decision did not run");
         assert!(r.subclass_closure, "analysis::subclass_closure did not run");
+        assert!(
+            r.interface_vtables,
+            "analysis::interface_vtables did not run"
+        );
     }
 
     /// Verify that every `FunctionId` referenced inside type definitions

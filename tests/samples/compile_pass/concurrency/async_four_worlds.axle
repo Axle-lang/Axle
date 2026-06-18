@@ -23,7 +23,7 @@ fn square(n : i32) : i32 {
     return n * n;
 }
 
-async fn server(srv : ServerSocket, n : i32) : i32 throws IOException {
+async fn server(srv : ServerSocket, n : i32) : i32 ! IOException {
     if (n == 0) { return 0; }
     let peer : Socket = await srv.acceptAsync();    // IO dependency
     let msg : string = await peer.readAsync(32);
@@ -33,7 +33,7 @@ async fn server(srv : ServerSocket, n : i32) : i32 throws IOException {
     return rest + 1;
 }
 
-async fn client(port : i32, id : i32) : i32 throws IOException {
+async fn client(port : i32, id : i32) : i32 ! IOException {
     await Async.sleep(1);                             // timer dependency
     let t : Task<i32> = spawn square(id);            // OS thread
     let n : i32 = t.join();                          // thread dependency (suspension)

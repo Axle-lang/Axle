@@ -27,17 +27,18 @@
 
 ## U-004 (fin) — Réduire les `unsafe` restants de la stdlib (Axe B)
 
-État actuel des blocs `unsafe` de surface : `text.axle` **10**, `io.axle` **4**,
-`ffi/libc/mem.axle` **1** (`encoding.axle` et `collections.axle` à 0).
+État actuel des blocs `unsafe` de surface (vérifié 2026-06-15) : `text.axle`
+**3**, `io.axle` **2**, `ffi/libc/mem.axle` **0** (`encoding.axle` et
+`collections.axle` à 0). La réduction visée est donc largement faite — `text`
+est passé de 10 → 3, `io` de 4 → 2, et `mem.axle` n'a plus aucun bloc `unsafe`.
 
-Ces blocs sont désormais **légitimes** (confinés, vérifiés par le watchdog), mais
-une partie reste réductible : remplacer les manipulations de buffer par
-pointeur brut dans `StringBuilder` (`text.axle`) et les flux (`io.axle`) par des
-accès `i8[]` bornés, comme déjà fait pour `encoding.axle`. Ce qui restera après
-est la **couture FFI irréductible** (`mem.axle`, `bufferAddr(...) as ptr` aux
-appels libc) — à confiner derrière une primitive unique
-`unsafe { slice_from_raw(ptr, len) }` + des constructeurs/destructeurs `Buffer`
-prouvés une fois (Axe D), plutôt qu'éparpillée.
+Ces blocs sont **légitimes** (confinés, vérifiés par le watchdog). Le reliquat
+réductible : les 3 derniers blocs de `StringBuilder` (`text.axle`) et les 2 de
+flux (`io.axle`), à remplacer par des accès `i8[]` bornés comme `encoding.axle`.
+La **couture FFI** (`bufferAddr(...) as ptr` aux appels libc) est déjà confinée ;
+la consolider derrière une primitive unique `unsafe { slice_from_raw(ptr, len) }`
++ des constructeurs/destructeurs `Buffer` prouvés une fois (Axe D) reste
+souhaitable mais n'est plus un éparpillement.
 
 ## Axe C — `Shared<T>` pour payload non-classe (buffers co-possédés)
 

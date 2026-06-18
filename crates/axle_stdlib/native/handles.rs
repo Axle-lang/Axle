@@ -207,12 +207,15 @@ where
 
 /// Like [`with_or_raise`] but the closure returns `Option<R>`
 /// instead of `Result`. A `None` raises `NoSuchElementException`
-/// with `not_found_msg` as the diagnostic; a null handle raises
+/// with `not_found_msg()` as the diagnostic; a null handle raises
 /// `raise.exception_class` with the invalid-handle message.
+///
+/// `not_found_msg` is a closure so the message string is built only
+/// on the `None` path — the happy path never pays for the `format!`.
 pub fn with_some_or_raise<T, R>(
     handle: i64,
     raise: HandleRaise<'_>,
-    not_found_msg: &str,
+    not_found_msg: impl FnOnce() -> String,
     default: R,
     f: impl FnOnce(&T) -> Option<R>,
 ) -> R
@@ -222,7 +225,7 @@ where
     match with::<T, Option<R>>(handle, f) {
         Some(Some(v)) => v,
         Some(None) => {
-            AxleException::raise(exception_class_name::NO_SUCH_ELEMENT, not_found_msg);
+            AxleException::raise(exception_class_name::NO_SUCH_ELEMENT, &not_found_msg());
             default
         }
         None => {

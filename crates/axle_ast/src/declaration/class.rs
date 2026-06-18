@@ -27,5 +27,9 @@ pub enum ClassMember {
 #[derive(Debug, Clone)]
 pub struct ConstructorDecl {
     pub params: Vec<Parameter>,
+    /// Exception types the constructor may raise, declared with the
+    /// `! E1, E2` error set after the parameter list. A `new X(...)`
+    /// expression propagates these to its caller exactly like a call.
+    pub throws: Vec<AxleType>,
     pub body: Block,
 }

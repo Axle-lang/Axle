@@ -39,6 +39,7 @@ ROOT="${1:-$(pwd)}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/test_boundary.sh"
 
 SCAN_DIRS=(
+    "crates/axle_sema/src/hir_builder"
     "crates/axle_sema/src/hir_passes"
     "crates/axle_sema/src/hir_checks"
     "crates/axle_sema/src/hir_analyses"

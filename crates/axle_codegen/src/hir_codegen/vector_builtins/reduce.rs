@@ -42,7 +42,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
         );
     }
     let elem_ll = vec_ty.get_element_type();
-    let scalar_tag = shape.elem.name();
+    let scalar_tag = shape.elem.bit_tag();
     if shape.elem.is_float() {
         let intrinsic_name = labels::ll_reduce_fadd_intrinsic(shape.lanes, scalar_tag);
         let fn_ty = elem_ll.fn_type(&[elem_ll.into(), vec_ty.into()], false);
@@ -79,9 +79,9 @@ pub(super) fn lower_sum<'ctx, 'hir>(
 
 /// `v.max()` / `v.min()` — horizontal reduction to the lane scalar.
 /// Float lanes: `llvm.vector.reduce.fmax/fmin.vNfM` (or runtime
-/// trampoline for the four wired shapes). Integer lanes:
-/// `llvm.vector.reduce.smax/smin.vNiM` — Axle treats integer vectors
-/// as signed by default (matches scalar `i32` / `i64` semantics).
+/// trampoline for the four wired shapes). Signed integer lanes:
+/// `llvm.vector.reduce.smax/smin.vNiM`; unsigned lanes (`u8x16`, …):
+/// `umax/umin` — the lane signedness picks the opcode.
 pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
@@ -106,7 +106,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         );
     }
     let elem_ll = vec_ty.get_element_type();
-    let scalar_tag = shape.elem.name();
+    let scalar_tag = shape.elem.bit_tag();
     let (intrinsic_name, label) = if shape.elem.is_float() {
         if is_max {
             (
@@ -119,16 +119,28 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
                 labels::LL_VEC_REDUCE_FMIN,
             )
         }
-    } else if is_max {
-        (
-            labels::ll_reduce_smax_intrinsic(shape.lanes, scalar_tag),
-            labels::LL_VEC_REDUCE_FMAX,
-        )
     } else {
-        (
-            labels::ll_reduce_smin_intrinsic(shape.lanes, scalar_tag),
-            labels::LL_VEC_REDUCE_FMIN,
-        )
+        // Integer lanes: the lane signedness picks `smax/smin` vs
+        // `umax/umin`.
+        let signed = shape.elem.is_signed();
+        match (is_max, signed) {
+            (true, true) => (
+                labels::ll_reduce_smax_intrinsic(shape.lanes, scalar_tag),
+                labels::LL_VEC_REDUCE_FMAX,
+            ),
+            (false, true) => (
+                labels::ll_reduce_smin_intrinsic(shape.lanes, scalar_tag),
+                labels::LL_VEC_REDUCE_FMIN,
+            ),
+            (true, false) => (
+                labels::ll_reduce_umax_intrinsic(shape.lanes, scalar_tag),
+                labels::LL_VEC_REDUCE_FMAX,
+            ),
+            (false, false) => (
+                labels::ll_reduce_umin_intrinsic(shape.lanes, scalar_tag),
+                labels::LL_VEC_REDUCE_FMIN,
+            ),
+        }
     };
     let fn_ty = elem_ll.fn_type(&[vec_ty.into()], false);
     let func = cg
@@ -177,7 +189,7 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let sym = symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.name(), inputs.shape.lanes);
+    let sym = symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.bit_tag(), inputs.shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty);
     let _ = cg.mcg.builder.build_call(
         f,

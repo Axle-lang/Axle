@@ -21,7 +21,7 @@ async fn done(i : i32) : i32 {
 }
 
 // Exception path: throws with the owned string still live in the frame.
-async fn boom() : i32 throws ArithmeticException {
+async fn boom() : i32 ! ArithmeticException {
     let s : string = "boomboom".repeat(5000);                     // owned in frame
     await Async.sleep(1);
     if (s.length() > 0) { throw ArithmeticException("x"); }

@@ -14,7 +14,7 @@
  * `jsonValidate` stays native (recursive-descent parser) and
  * `jsonF64ToString` stays native (exact IEEE-754 float formatting,
  * with NaN / ∞ mapped to `null`). The structural ASCII bytes are
- * named in each function (module-level `const` isn't emitted yet).
+ * named in each function (module-level `const` is unsupported).
  */
 
 use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
@@ -117,10 +117,10 @@ fn jsonQuoteString(s : string) : string {
     let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
-    bufferStore[outLen] = (QUOTE_CHAR) as i8;
+    bufferStore[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1;   // opening "
     outLen = __escapeInto(buffer, outLen, s);
-    bufferStore[outLen] = (QUOTE_CHAR) as i8;
+    bufferStore[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1;   // closing "
 
     let result : string = bytesToString(bufferStore, outLen);

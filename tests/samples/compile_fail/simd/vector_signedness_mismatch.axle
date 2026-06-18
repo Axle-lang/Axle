@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+// A signed and an unsigned vector shape are distinct types — no
+// implicit reinterpret. `u32x4 + i32x4` is rejected (no broadcasting,
+// no cross-signedness arithmetic); reinterpret a lane explicitly if
+// that is genuinely intended.
+
+fn main() : i32 {
+    let a : u32x4 = u32x4.splat(1);
+    let b : i32x4 = i32x4.splat(1);
+    let c : u32x4 = a + b;
+    return 0;
+}

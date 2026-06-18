@@ -124,7 +124,7 @@ the stream seeds itself from the monotonic clock on first use.
 use std::collections::ArrayList;
 
 fn pickRandom(items : ArrayList<string>) : string
-    throws IndexOutOfBoundsException
+    ! IndexOutOfBoundsException
 {
     if (items.isEmpty()) {
         throw IndexOutOfBoundsException("pickRandom: empty list");
@@ -207,7 +207,7 @@ let http: string = datetime::formatHttpDate(ms);  // "Sun, 10 May 2026 14:23:45 
 ### Parsing ISO-8601
 
 ```axle
-fn parseTimestamp(s : string) : i64 throws ParseException {
+fn parseTimestamp(s : string) : i64 ! ParseException {
     return datetime::parseIso8601(s);             // returns epoch millis
 }
 ```
@@ -301,7 +301,7 @@ let x : i32 = add(2_147_483_647, 1);             // wraps to -2_147_483_648, no 
 If you need checked arithmetic, write the check yourself :
 
 ```axle
-fn checkedAdd(a : i32, b : i32) : i32 throws ArithmeticException {
+fn checkedAdd(a : i32, b : i32) : i32 ! ArithmeticException {
     let r : i32 = a + b;
     // Overflow iff signs of a and b match but differ from sign of r.
     if ((a > 0) == (b > 0) && (a > 0) != (r > 0)) {

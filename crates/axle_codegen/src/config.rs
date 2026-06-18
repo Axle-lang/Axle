@@ -1,6 +1,6 @@
 //! Codegen configuration knobs — `OptLevel`.
 //!
-//! Kept separate from `compiler.rs` so the main file stays focused
+//! Kept separate from `compiler/` so the module stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
 
 /// IR optimization level requested by the caller. `O0` skips every

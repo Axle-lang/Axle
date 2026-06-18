@@ -1,9 +1,10 @@
 //! Pass 3 — `LowerDeclarationsVisitor`.
 //!
 //! Walks each top-level declaration, lowers its body to HIR, and
-//! overwrites the placeholder pushed by Pass 1
-//! (`RegisterVisitor::take_fn`). Type definitions push their
-//! `HirTypeDef` directly into `program.types` via [`super::push_type`].
+//! overwrites the placeholder slot reserved by Pass 1
+//! (`RegisterVisitor::take_fn` / `take_type`). Function bodies land
+//! via `program.set_function`; resolved type definitions overwrite
+//! their reserved slot via `program.set_type`.
 //!
 //! Class bodies dispatch each member to the correct convertor:
 //! `convert` for free fns, `convert_method` / `convert_constructor` /
@@ -12,7 +13,6 @@
 //! the target type is known, fall back to free conversion
 //! otherwise.
 
-use super::push_type;
 use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -64,7 +64,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
             return;
         };
         let def = type_def::struct_def(ctx, id, s, span);
-        push_type(&mut ctx.program, def);
+        ctx.program.set_type(id, def);
     }
 
     fn on_class(
@@ -90,7 +90,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         let type_params: Vec<String> = c.generic_params.iter().map(|p| p.name.clone()).collect();
         ctx.with_type_param_scope(&type_params, |ctx| {
             let def = type_def::class_def(ctx, id, c, span);
-            push_type(&mut ctx.program, def);
+            ctx.program.set_type(id, def);
             // Pre-resolve per-method fids from the declaration-order
             // table populated by `preregister_ids`. The IdTable
             // `lookup_function(class::name)` only sees the
@@ -161,6 +161,60 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         });
     }
 
+    fn on_interface(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        i: &axle_ast::declaration::InterfaceDecl,
+        span: Span,
+    ) {
+        let Some(id) = ctx.naming.ids.lookup_type(&i.name) else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &pre_pass_label::interface(&i.name),
+                span,
+            ));
+            return;
+        };
+        let def = type_def::interface_def(ctx, i, span);
+        ctx.program.set_type(id, def);
+    }
+
+    fn on_enum(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        e: &axle_ast::declaration::EnumDecl,
+        span: Span,
+    ) {
+        let Some(id) = ctx.naming.ids.lookup_type(&e.name) else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &pre_pass_label::enum_decl(&e.name),
+                span,
+            ));
+            return;
+        };
+        let def = type_def::enum_def(ctx, e, span);
+        ctx.program.set_type(id, def);
+    }
+
+    fn on_type_alias(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        a: &axle_ast::declaration::TypeAliasDecl,
+        span: Span,
+    ) {
+        let Some(id) = ctx.naming.ids.lookup_type(&a.name) else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &pre_pass_label::type_alias(&a.name),
+                span,
+            ));
+            return;
+        };
+        let def = type_def::alias_def(ctx, a, span);
+        ctx.program.set_type(id, def);
+    }
+
     fn on_impl_block(
         &mut self,
         ctx: &mut LowerCtx,
@@ -212,38 +266,5 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         // `lookup_function` (last-write-wins) and double every
         // entry with the wrong fid.
         let _ = class_type_id;
-    }
-
-    fn on_interface(
-        &mut self,
-        ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
-        i: &axle_ast::declaration::InterfaceDecl,
-        span: Span,
-    ) {
-        let def = type_def::interface_def(ctx, i, span);
-        push_type(&mut ctx.program, def);
-    }
-
-    fn on_enum(
-        &mut self,
-        ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
-        e: &axle_ast::declaration::EnumDecl,
-        span: Span,
-    ) {
-        let def = type_def::enum_def(ctx, e, span);
-        push_type(&mut ctx.program, def);
-    }
-
-    fn on_type_alias(
-        &mut self,
-        ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
-        a: &axle_ast::declaration::TypeAliasDecl,
-        span: Span,
-    ) {
-        let def = type_def::alias_def(ctx, a, span);
-        push_type(&mut ctx.program, def);
     }
 }

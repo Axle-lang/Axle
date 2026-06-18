@@ -29,6 +29,13 @@ pub(crate) struct HirTypeMapper<'ctx> {
     /// by value. Records (`HirTypeDef::Struct`) are absent from this
     /// set and keep their by-value ABI.
     class_value_type_ids: HashSet<u32>,
+    /// TypeIds whose `HirTypeDef` is an `Interface`. An interface is a
+    /// reference type with no layout of its own: a value typed as the
+    /// interface is a plain pointer to the concrete object (RTTI-backed
+    /// dispatch, no fat pointer). Its LLVM struct stays opaque, so a
+    /// bare `User(interface)` lowers to an opaque pointer everywhere —
+    /// never the bodyless struct by value.
+    interface_type_ids: HashSet<u32>,
 }
 
 impl<'ctx> HirTypeMapper<'ctx> {
@@ -38,6 +45,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             user_types: HashMap::new(),
             stdlib_handle_classes: HashSet::new(),
             class_value_type_ids: HashSet::new(),
+            interface_type_ids: HashSet::new(),
         }
     }
 
@@ -57,6 +65,12 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 matches!(def, axle_hir::HirTypeDef::Class { .. }).then_some(id.0)
             })
             .collect();
+        self.interface_type_ids = types
+            .iter()
+            .filter_map(|(id, def)| {
+                matches!(def, axle_hir::HirTypeDef::Interface { .. }).then_some(id.0)
+            })
+            .collect();
     }
 
     /// `true` when `ty` is a bare `User(class)` whose ABI shape is a
@@ -67,7 +81,8 @@ impl<'ctx> HirTypeMapper<'ctx> {
         matches!(
             ty,
             HirType::User(id)
-                if self.class_value_type_ids.contains(&id.0)
+                if (self.class_value_type_ids.contains(&id.0)
+                    || self.interface_type_ids.contains(&id.0))
                     && !self.stdlib_handle_classes.contains(&id.0)
         )
     }
@@ -175,6 +190,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 if self.stdlib_handle_classes.contains(&id.0) {
                     return Ok(self.context.i64_type().as_basic_type_enum());
                 }
+                // An interface has no layout of its own — a value typed
+                // as the interface is a pointer to the concrete object.
+                // Its named struct stays opaque, so map it straight to an
+                // opaque pointer rather than the bodyless struct.
+                if self.interface_type_ids.contains(&id.0) {
+                    return Ok(self.opaque_ptr_type().as_basic_type_enum());
+                }
                 match self.user_types.get(&id.0) {
                     Some(st) => st.as_basic_type_enum(),
                     None => return Err(internal_err(msg::unresolved_user_type(*id))),
@@ -210,8 +232,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
             }
             // SIMD vector lane type. Falls through to the integer /
             // float vector mapping; a non-scalar element type is
-            // rejected loudly rather than silently emitting an i8.
-            HirType::Vec { elem, lanes } => {
+            // rejected loudly rather than silently emitting an i8. The
+            // `signed` flag is irrelevant here — LLVM integer vector
+            // types are sign-agnostic; signedness selects the op, not
+            // the type (`umax`/`smax`, `udiv`/`sdiv`).
+            HirType::Vec { elem, lanes, .. } => {
                 let elem_ll = self.map(elem)?;
                 match elem_ll {
                     BasicTypeEnum::IntType(t) => t.vec_type(*lanes).as_basic_type_enum(),
@@ -390,6 +415,7 @@ mod tests {
         let v8f32 = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 8,
+            signed: true,
         };
         let lowered = m.map(&v8f32).unwrap();
         let vt = lowered.into_vector_type();
@@ -406,6 +432,7 @@ mod tests {
         let v4i32 = HirType::Vec {
             elem: Box::new(HirType::I32),
             lanes: 4,
+            signed: true,
         };
         let lowered = m.map(&v4i32).unwrap();
         let vt = lowered.into_vector_type();
@@ -421,6 +448,7 @@ mod tests {
         let bad = HirType::Vec {
             elem: Box::new(HirType::String),
             lanes: 4,
+            signed: true,
         };
         assert!(m.map(&bad).is_err());
     }

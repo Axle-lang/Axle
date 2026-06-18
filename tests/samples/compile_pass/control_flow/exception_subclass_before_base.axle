@@ -22,7 +22,7 @@ exception Base {
     }
 }
 
-fn boom() : void throws Derived { throw Derived("d", 42); }
+fn boom() : void ! Derived { throw Derived("d", 42); }
 
 fn main() : i32 {
     try { boom(); } catch e : Derived {

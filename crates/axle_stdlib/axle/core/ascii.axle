@@ -9,7 +9,7 @@
  * (codepoint). Implemented in pure Axle, no FFI.
  *
  * The ASCII range bounds are named in each function (module-level
- * `const` isn't emitted yet) so the branches read in characters, not
+ * `const` is unsupported) so the branches read in characters, not
  * decimals.
  */
 

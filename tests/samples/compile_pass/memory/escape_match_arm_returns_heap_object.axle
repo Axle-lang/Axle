@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// BUG-01 regression: a `new T()` materialised in a `match` arm body and
+// returned through the match escapes the function. The escape collector must
+// mark it (it descends into `match` arms now, not just `if`/ternary); a missed
+// mark stack-promotes the alloc, so `pick` returns a pointer into its own
+// reclaimed frame — `b.n` then reads garbage (or the heap free of a stack
+// pointer crashes). Looping makes any miscompile reliably wrong.
+class Box {
+    n: i32,
+
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn pick(k: i32) : Box {
+    return match k {
+        0 => new Box(11),
+        _ => new Box(22),
+    };
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    let acc : i32 = 0;
+    while (i < 200) {
+        let b = pick(i % 2);
+        acc = acc + b.n;
+        i = i + 1;
+    }
+    // 100 * 11 + 100 * 22 = 3300
+    return acc == 3300 ? 0 : 1;
+}

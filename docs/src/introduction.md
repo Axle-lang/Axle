@@ -44,12 +44,13 @@ compiler does the optimisations a hand-tuned C version would.
   right storage tier automatically — see
   [Memory model](./memory/memory.md) for the rules you can
   rely on.
-- **Checked exceptions.** A function's `throws` set is part of its
-  type: callers must propagate or catch every *checked* exception
-  it declares (the `IOException` / `ParseException` / … families) —
-  no silent escapes. `RuntimeException` and `Error` subclasses are
-  unchecked. See [Error handling](./errors/error-handling.md).
-- **First-class SIMD.** `f32x8.fma(a, b, c)`, `f32x8.sum(v)`,
+- **Error sets in the type.** A function's failure set is part of its
+  return type — `: R ! E1, E2` ("returns `R`, or fails with `E`").
+  Callers must propagate (declare it onward, or mark the site with `?`)
+  or catch every listed failure — no silent escapes, and no unchecked
+  exemption. A value that may be absent is a nullable `T | null`; `panic`
+  is for bugs. See [Error handling](./errors/error-handling.md).
+- **First-class SIMD.** `a.fma(b, c)`, `v.sum()`,
   vector arithmetic `a + b`, with the same binary running
   AVX2+FMA on Haswell and the SSE2 fallback on Westmere. See
   [SIMD and auto-vectorisation](./vectorisation/simd.md).

@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Regression: `let x = match scrutinee { int-literal => … }` where the
+// scrutinee is a bare identifier and the function body later contains a
+// `name : Type` annotation at brace depth 1 (here inside the `while`).
+// The struct-init lookahead used to scan past the match body and read
+// that later colon as a `field:`, misparsing `rl { … }` as a struct
+// initialiser ("Expected identifier, got IntLiteral").
+
+fn classify(rl : i64) : string {
+    let root : string = match rl {
+        1 => "a",
+        2 => "bb",
+        _ => "",
+    };
+
+    let count : i64 = 0;
+    let i : i64 = 0;
+    while (i < rl) {
+        let step : i64 = i + 1;   // `:` at brace depth 1 — the trap
+        count = count + step;
+        i = i + 1;
+    }
+
+    return root;
+}
+
+fn main() : i32 {
+    if (!classify(1).equals("a"))  { return 1; }
+    if (!classify(2).equals("bb")) { return 2; }
+    if (!classify(9).equals(""))   { return 3; }
+    return 0;
+}

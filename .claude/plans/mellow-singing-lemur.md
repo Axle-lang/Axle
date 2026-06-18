@@ -1,5 +1,15 @@
 # Plan FINAL — Consolidation `axle_lsp` (révisé après audit du code réel, 2026-06-13)
 
+> ⚠️ **Mise à jour 2026-06-15 — la majorité de ce plan est désormais LIVRÉE.**
+> Vérification ligne-à-ligne du code actuel :
+> - **Stream A** : A1 (UTF-16 semantic tokens via `span_to_lsp_range`), A4 (`ErrorCode::stable_id`/`from_stable_id`, consommé par `diagnostics.rs`/`code_actions.rs`), A5 (`SemanticErrorData` + champ `data`, désérialisé par `code_actions.rs`) → **FAITS**. Restent **A2** (ancrage inlay `find('=')`) et **A3** (SSOT `KEYWORDS`/`is_identifier` dans `axle_lexer`).
+> - **Stream B** : B2 (documentHighlight Write), B3 (callHierarchy), B4 (declaration), B5 (didChangeWatchedFiles + crawl boot), B6 (pull diagnostics) → **FAITS**. B1 : range **fait** (`range: Some(true)`, handler `tokens_in_range`), **delta encore à faire** (`result_id: None`). Restent **B7** (cancelRequest) et **B8** (completionItem/resolve, `resolve_provider: Some(false)`).
+> - **Stream C** : `referenceable_function_id`, `stable_id`, `SemanticErrorData`, `AnalyzeOptions::for_lsp` → **FAITS**. Reste **`KEYWORDS`/`is_identifier`** (= A3).
+> - **Stream D** (doc-comments → hover) : **PENDING** — aucun champ `doc` sur les décls AST/HIR utilisateur ; `hover.rs` ne rend que la doc stdlib (métadonnée pré-existante).
+> - **Reliquat actif** : A2, A3 (=C `KEYWORDS`), B1-delta, B7, B8, Stream D, Stream E.
+>
+> Les items barrés `~~ainsi~~` ci-dessous sont conservés pour traçabilité mais **faits**.
+
 ## État réel vs plan initial — l'ancien plan est ~70 % obsolète
 
 Vérification ligne-à-ligne de `crates/axle_lsp/src/` + crates amont. **Ce qui
@@ -55,19 +65,11 @@ Vérification ligne-à-ligne de `crates/axle_lsp/src/` + crates amont. **Ce qui
 
 ## Stream A — Correctness restant (bugs réels) + SSOT
 
-### A1. Bug colonnes UTF-16 dans les semantic tokens *(correctness, P0)*
-`semantic_tokens.rs::encode_tokens` (l. 211-238) calcule
-`character`/`length` à partir de `source_map.locate(...).column`, qui est une
-**colonne en octets**. Un caractère multi-octets avant un token le décale, et
-`length` (octets) est faux pour le client (LSP attend des unités UTF-16).
-- **Fix** : remplacer le couple `locate(start)`/`locate(end)` + arithmétique de
-  colonnes par **`report.source_map.span_to_lsp_range(t.span)`** (déjà
-  UTF-16-correct, utilisé par `diagnostics.rs::range_of`). En tirer
-  `(line, character, length=end.character-start.character)` ; conserver le rejet
-  des tokens multi-lignes, le `dedup`, et la delta-compression.
-- Supprime la dépendance directe à `locate`/`source_id` dans `encode_tokens`.
+### ~~A1. Bug colonnes UTF-16 dans les semantic tokens~~ — ✅ FAIT
+`semantic_tokens.rs` utilise désormais `source_map.span_to_lsp_range(t.span)`
+(UTF-16-correct). Plus de dépendance à `locate(...).column`.
 
-### A2. `inlay_hints` ancrage fragile `find('=')` *(correctness, P1)*
+### A2. `inlay_hints` ancrage fragile `find('=')` *(correctness, P1)* — **À FAIRE**
 `inlay_hints.rs:98` localise le `=` via `snippet.find('=')`, qui peut tomber sur
 un `=` dans une string/char avant le vrai `=` d'affectation.
 - **Fix** : ancrer le hint sur la **fin du span de l'identifiant lié** (le binding
@@ -76,7 +78,7 @@ un `=` dans une string/char avant le vrai `=` d'affectation.
   strings/chars/commentaires (réutiliser la logique de skip de
   `signature_help::active_param_index`). Garder le `unwrap_or(u32::MAX)` (sentinelle sûre).
 
-### A3. SSOT mots-clés / identifiants → `axle_lexer` *(SSOT, P1)*
+### A3. SSOT mots-clés / identifiants → `axle_lexer` *(SSOT, P1)* — **À FAIRE** (= enabler C)
 - `axle_lexer/src/token.rs` : ajouter `pub const KEYWORDS: &[&str]` (SSOT, liste
   alignée sur les `#[token(...)]` logos + le module `kw`) et
   `pub fn is_identifier(s: &str) -> bool` (1ʳᵉ lettre ident-start, reste
@@ -85,28 +87,14 @@ un `=` dans une string/char avant le vrai `=` d'affectation.
   `rename.rs` consomme `is_identifier` (retirer `is_valid_identifier` local s'il
   duplique).
 
-### A4. Code des diagnostics : `stable_id()` au lieu de `{:?}` *(SSOT, P1)*
-`diagnostics.rs:121` encode le code via `format!("{:?}", e.code)`.
-- `axle_sema/src/error/code.rs` : ajouter `ErrorCode::stable_id(&self) -> &'static str`
-  et `from_stable_id(&str) -> Option<Self>` (table explicite E0001→…, source de
-  vérité du codage wire).
-- `diagnostics.rs` : `NumberOrString::String(e.code.stable_id().into())`.
-- `code_actions.rs:159` : comparer via `stable_id()` au lieu de
-  `ErrorCode::E0002.to_string()`.
+### ~~A4. Code des diagnostics : `stable_id()` au lieu de `{:?}`~~ — ✅ FAIT
+`ErrorCode::stable_id`/`from_stable_id` existent (`error/code.rs:206-219`) ;
+`diagnostics.rs:121` et `code_actions.rs:176` les consomment.
 
-### A5. Code actions sur données structurées plutôt que parsing du message *(robustesse, P1)*
-`code_actions.rs::parse_undefined_name` (l. 176-194) reconstitue le nom fautif en
-découpant le **texte** du message — fragile (casse à toute reformulation).
-- `axle_sema/src/error/diag.rs` : ajouter `data: SemanticErrorData` à
-  `SemanticError` (défaut `None`), avec
-  `enum SemanticErrorData { None, UndefinedName { name: String, kind: NameKind }, StdlibTypeNeedsUse { name, module_path }, … }`
-  (`Serialize/Deserialize` serde). **Remplir uniquement** les variantes utiles
-  aux quick-fixes existants (E0002 / stdlib-use) dans les factories
-  `error/msg/{name,…}.rs` — sans casser le pattern factory (CONV-008).
-- `diagnostics.rs::semantic_to_diagnostic` : sérialiser `e.data` dans
-  `Diagnostic.data` (JSON) quand ≠ `None`.
-- `code_actions.rs` : si `diag.data` présent → l'utiliser ; sinon **fallback** sur
-  `parse_undefined_name` (compat). Supprime le couplage au libellé.
+### ~~A5. Code actions sur données structurées~~ — ✅ FAIT
+`SemanticErrorData { None, UndefinedName{…}, StdlibTypeNeedsUse{…} }` + champ
+`data` sur `SemanticError` (`error/diag.rs:33-62`) ; `code_actions.rs:158-161`
+désérialise avec fallback message.
 
 ---
 
@@ -115,70 +103,41 @@ découpant le **texte** du message — fragile (casse à toute reformulation).
 Chaque feature = handler + méthode `tower_lsp::LanguageServer` dans `server.rs` +
 enregistrement dans `capabilities.rs`.
 
-### B1. `semanticTokens` range + delta *(P0, suit A1)*
-- `capabilities.rs:67` : `range: Some(true)` ; ajouter le support delta
-  (`SemanticTokensFullOptions { delta: Some(true) }`) si on émet un `result_id`.
-- Handler `semantic_tokens_range` : réutiliser `tokens()` puis filtrer les
-  tuples dont la ligne tombe dans la range demandée (pas de nouveau walk).
-- (Delta : optionnel — émettre `result_id` monotone + cache du dernier
-  `Vec<SemanticToken>` par URI ; sinon laisser `None` et ne pas annoncer delta.)
+### B1. `semanticTokens` range + delta *(P0)* — **range FAIT, delta À FAIRE**
+- ✅ Range livré : `capabilities.rs:70` `range: Some(true)` + handler
+  `tokens_in_range` (`semantic_tokens.rs:92`) + `server.rs:257`.
+- **Reste le delta** (`SemanticTokensFullOptions { delta: Some(true) }`) si on émet
+  un `result_id` (aujourd'hui `result_id: None`) : émettre un `result_id` monotone
+  + cache du dernier `Vec<SemanticToken>` par URI ; sinon laisser `None`.
 
-### B2. `documentHighlight` — distinguer Read/Write *(P1)*
-`highlight.rs` ne renvoie que Read. Marquer `DocumentHighlightKind::WRITE` sur les
-occurrences en position d'écriture (LHS d'affectation / binding `let`/`const` /
-`out`/`mut` param), Read sinon. Le `CursorClassifier`/`Collector` connaît déjà
-les sites ; ajouter le drapeau write au moment de la collecte.
+### ~~B2. `documentHighlight` — Read/Write~~ — ✅ FAIT (`highlight.rs:54`, WRITE sur déclarations/bindings).
+### ~~B3. `callHierarchy`~~ — ✅ FAIT (`call_hierarchy.rs`, 3 méthodes `server.rs:197-216`).
+### ~~B4. `declaration`~~ — ✅ FAIT (`requests.rs:38-54`, aliasé sur `goto::definition_at`).
+### ~~B5. `didChangeWatchedFiles` + crawl boot~~ — ✅ FAIT (`server.rs:70-104` + `153-161`).
+### ~~B6. Pull diagnostics `textDocument/diagnostic`~~ — ✅ FAIT (`requests.rs:281-302`, capability `capabilities.rs:78-83`).
 
-### B3. `callHierarchy` *(P1)*
-`prepareCallHierarchy` + `incomingCalls` + `outgoingCalls`. S'appuyer sur le
-`HirProgram` unité-projet : pour une fonction cible, *outgoing* = walk de son
-corps collectant les `HirCallTarget::Function/Method` (via
-`referenceable_function_id`, cf. C ci-dessous) ; *incoming* = walk de toutes les
-fonctions cherchant les appels vers la cible. Capability + 3 méthodes serveur.
-
-### B4. `declaration` *(P2, petit)*
-`goto_declaration` : pour Axle (pas de séparation header/impl), aliaser sur la
-même résolution que `definition` (`goto::definition_at`). Capability
-`declaration_provider`.
-
-### B5. `workspace/didChangeWatchedFiles` + crawl au boot *(P1)*
-- `initialized` : crawl `walkdir` des `*.axle` sous `RootUri` → peupler
-  `workspace_symbols` cross-fichiers même sur fichiers non ouverts.
-- `did_change_watched_files` : invalider les caches/symbols des fichiers modifiés
-  hors éditeur. Enregistrer la registration `didChangeWatchedFiles`.
-
-### B6. Pull diagnostics `textDocument/diagnostic` *(P2)*
-Méthode `diagnostic` : renvoyer `DocumentDiagnosticReport` calculé via
-`diagnostics::collect_for_source` sur le snapshot courant (réutilise tout le
-pipeline push existant). Capability `diagnostic_provider`.
-
-### B7. `$/cancelRequest` *(P2)*
+### B7. `$/cancelRequest` *(P2)* — **À FAIRE**
 Brancher l'annulation : table `request_id → CancellationToken` ; vérifier le token
 aux points de découpe des handlers longs (ou laisser `spawn_blocking` se terminer
 et jeter le résultat). A minima : accepter la notif sans erreur protocolaire.
 
-### B8. `completionItem/resolve` *(P2, polish)*
+### B8. `completionItem/resolve` *(P2, polish)* — **À FAIRE** (`resolve_provider: Some(false)`)
 Peupler `detail`/`documentation` paresseusement à la résolution pour alléger la
-payload de complétion (dépend de Stream C doc-comments pour la doc).
+payload de complétion (dépend de Stream D doc-comments pour la doc).
 
 ---
 
 ## Stream C — Enablers cross-crate (uniquement ceux requis ci-dessus)
 
-À lander **avant** les streams qui les consomment. On ne crée que le strict
-nécessaire (le reste de l'ancien Stream 0 est soit déjà présent, soit inutile au
-périmètre).
+À lander **avant** les streams qui les consomment. **Le seul enabler restant est
+`KEYWORDS`/`is_identifier`** ; les autres sont livrés.
 
-- `axle_hir/src/expr/call_target.rs` :
-  `HirCallTarget::referenceable_function_id(&self) -> Option<FunctionId>`
-  (`Some` pour `Function`, `None` sinon) — requis par B3.
-- `axle_sema/src/error/code.rs` : `stable_id` / `from_stable_id` — requis par A4.
-- `axle_sema/src/error/diag.rs` : `SemanticErrorData` + champ `data` — requis par A5.
-- `axle_lexer/src/token.rs` : `KEYWORDS`, `is_identifier` — requis par A3.
-- `axle_sema` : **`AnalyzeOptions::for_lsp(...)`** public, sucre qui pose
-  `with_inline_trivial(false).with_require_main(false)` (+ `ErrorsOnly`) en un
-  point ; `analysis.rs` l'appelle (remplace les deux call-sites). *Cosmétique /
-  SSOT — P2.* (NB : pas de `PipelineConfig`, il n'existe pas.)
+- ~~`axle_hir/src/expr/call_target.rs` : `referenceable_function_id`~~ — ✅ FAIT (`call_target.rs:53`).
+- ~~`axle_sema/src/error/code.rs` : `stable_id` / `from_stable_id`~~ — ✅ FAIT.
+- ~~`axle_sema/src/error/diag.rs` : `SemanticErrorData` + champ `data`~~ — ✅ FAIT.
+- `axle_lexer/src/token.rs` : `KEYWORDS`, `is_identifier` — **À FAIRE** (requis par A3).
+- ~~`axle_sema` : `AnalyzeOptions::for_lsp(...)`~~ — ✅ FAIT (`hir_builder/mod.rs:199-203`,
+  pose `with_inline_trivial(false).with_require_main(false)`).
 
 *Déjà présents, rien à faire* : `column_utf16_to_bytes` (pub), `resolve_method`,
 `type_def_span`, `naming::{is_synthetic_function,is_internal,CTOR/DTOR_SUFFIX}`,

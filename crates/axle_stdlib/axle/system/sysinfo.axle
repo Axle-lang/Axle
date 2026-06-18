@@ -12,19 +12,19 @@ use std::system::process::getEnv;
 // ─── Host introspection (best-effort) ──────────────────────────
 
 /** Number of hardware threads available; `0` if undeterminable. */
-native fn cpuCount() : i32;             // hardware threads available
+native fn cpuCount() : i32;
 
 /** OS memory page size in bytes; `0` if undeterminable. */
-native fn pageSize() : i64;             // OS page size in bytes
+native fn pageSize() : i64;
 
 /** Host name; `""` if unknown. */
-native fn hostname() : string;          // empty if unknown
+native fn hostname() : string;
 
 /**
  * Absolute path to the running executable; `""` on failure.
  * Non-throwing — use `std/env::currentExe` for the throwing form.
  */
-native fn exePath() : string;           // empty on failure; non-throwing (use std/env::currentExe for throwing form)
+native fn exePath() : string;
 
 /**
  * Best-effort current user name. Reads the conventional login
@@ -53,10 +53,10 @@ fn username() : string {
  * syscall path without adding a sysinfo crate dependency — so it raises
  * `UnsupportedOperationException` rather than silently returning `0`.
  */
-native fn totalMemory() : i64 throws UnsupportedOperationException;
+native fn totalMemory() : i64 ! UnsupportedOperationException;
 /**
  * Free (currently available) physical RAM in bytes. Not wired, for the
  * same reason as `totalMemory`: raises `UnsupportedOperationException`
  * rather than returning `0`.
  */
-native fn availableMemory() : i64 throws UnsupportedOperationException;
+native fn availableMemory() : i64 ! UnsupportedOperationException;

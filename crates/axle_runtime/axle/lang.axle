@@ -52,5 +52,5 @@ class Error extends Throwable {
 // The interface is documentary: there is no runtime dispatch on the
 // interface itself — callers invoke `close()` on the concrete type.
 interface Closeable {
-    close() : void throws IOException;
+    close() : void ! IOException;
 }

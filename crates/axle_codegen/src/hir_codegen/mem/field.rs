@@ -30,6 +30,8 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
+    // Shift past the class `__type_id` header (no-op for structs).
+    let index = cg.phys_field_index(origin, index);
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     let loaded = cg.typed_load(llvm_ty, gep, result_ty, labels::LL_FIELD_LOAD)?;
@@ -120,6 +122,8 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     // pointer-shaped (Nullable<T> == ptr); the field is also
     // pointer-shaped (checked above), so they share a layout.
     cg.mcg.builder.position_at_end(load_bb);
+    // Shift past the class `__type_id` header (no-op for structs).
+    let index = cg.phys_field_index(origin, index);
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg.typed_load(inner_llvm, gep, inner_hir, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);

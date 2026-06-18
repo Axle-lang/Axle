@@ -8,7 +8,7 @@
 
 use std::net::HttpClient;
 
-async fn fetch() : string throws IOException {
+async fn fetch() : string ! IOException {
     return await HttpClient.getAsync("http://127.0.0.1:9/regress");
 }
 

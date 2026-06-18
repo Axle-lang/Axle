@@ -1,5 +1,7 @@
-//! `axle new <name>` — scaffold a new project: a manifest and a
-//! runnable `src/main.axle`.
+//! `axle new <name>` — scaffold a new project: a single crate
+//! (manifest + `src/main.axle` or `src/lib.axle`), or with
+//! `--workspace`, a root `[workspace]` manifest plus an `app` binary
+//! and a `core` library it depends on.
 
 use std::path::Path;
 
@@ -10,8 +12,22 @@ const MAIN_TEMPLATE: &str = "fn main() : void {\n    Console.println(\"Hello fro
 const LIB_TEMPLATE: &str =
     "pub fn greet(name : string) : string {\n    return \"Hello, \" + name;\n}\n";
 
-fn manifest_template(name: &str, lib: bool) -> String {
+/// The workspace `app` binary calls into its sibling `core` library, so
+/// the scaffold is a working cross-crate build out of the box.
+const WORKSPACE_APP_TEMPLATE: &str =
+    "use core::greet;\n\nfn main() : void {\n    Console.println(greet(\"workspace\"));\n}\n";
+
+/// Render a `[package]` manifest. `deps` is a list of `(name, path)`
+/// path-dependencies; empty renders the commented hint.
+fn manifest_template(name: &str, lib: bool, deps: &[(&str, &str)]) -> String {
     let kind_line = if lib { "kind = \"lib\"\n" } else { "" };
+    let dep_lines = if deps.is_empty() {
+        "# mathx = { path = \"../mathx\" }\n".to_string()
+    } else {
+        deps.iter()
+            .map(|(n, p)| format!("{n} = {{ path = \"{p}\" }}\n"))
+            .collect()
+    };
     format!(
         "[package]\n\
          name = \"{name}\"\n\
@@ -19,14 +35,41 @@ fn manifest_template(name: &str, lib: bool) -> String {
          {kind_line}\
          \n\
          [dependencies]\n\
-         # mathx = {{ path = \"../mathx\" }}\n\
+         {dep_lines}\
          \n\
          [link]\n\
          # libs  = [\"SDL2\"]\n\
-         # paths = [\"C:/SDL2/lib\"]\n",
-        name = name,
-        kind_line = kind_line
+         # paths = [\"C:/SDL2/lib\"]\n"
     )
+}
+
+/// Write one crate at `root`: its `axle.toml` plus the entry source
+/// (`src/main.axle` for a binary, `src/lib.axle` for a library). The
+/// binary entry is `main_src` so the workspace `app` can ship a body
+/// that calls its `core` dependency.
+fn scaffold_crate(
+    root: &Path,
+    pkg_name: &str,
+    lib: bool,
+    deps: &[(&str, &str)],
+    main_src: &str,
+) -> Result<(), String> {
+    let src = root.join("src");
+    std::fs::create_dir_all(&src).map_err(|e| format!("cannot create {}: {}", src.display(), e))?;
+
+    let manifest = root.join("axle.toml");
+    std::fs::write(&manifest, manifest_template(pkg_name, lib, deps))
+        .map_err(|e| format!("cannot write {}: {}", manifest.display(), e))?;
+
+    let (entry_name, template) = if lib {
+        ("lib.axle", LIB_TEMPLATE)
+    } else {
+        ("main.axle", main_src)
+    };
+    let entry = src.join(entry_name);
+    std::fs::write(&entry, template)
+        .map_err(|e| format!("cannot write {}: {}", entry.display(), e))?;
+    Ok(())
 }
 
 /// Create `<name>/axle.toml` plus the crate's entry source: `src/main.axle`
@@ -36,29 +79,92 @@ pub(crate) fn new_command(name: &str, lib: bool) -> Result<(), String> {
     if root.exists() {
         return Err(format!("`{}` already exists", name));
     }
-    let src = root.join("src");
-    std::fs::create_dir_all(&src).map_err(|e| format!("cannot create {}: {}", src.display(), e))?;
-
-    let manifest = root.join("axle.toml");
-    std::fs::write(&manifest, manifest_template(name, lib))
-        .map_err(|e| format!("cannot write {}: {}", manifest.display(), e))?;
-
-    let (entry_name, template) = if lib {
-        ("lib.axle", LIB_TEMPLATE)
-    } else {
-        ("main.axle", MAIN_TEMPLATE)
-    };
-    let entry = src.join(entry_name);
-    std::fs::write(&entry, template)
-        .map_err(|e| format!("cannot write {}: {}", entry.display(), e))?;
+    scaffold_crate(root, name, lib, &[], MAIN_TEMPLATE)?;
 
     use colored::*;
     let kind = if lib { "library" } else { "project" };
     println!("{}", format!("Created {} `{}`", kind, name).green());
-    println!("  {}", manifest.display());
-    println!("  {}", entry.display());
+    println!("  {}", root.join("axle.toml").display());
+    println!(
+        "  {}",
+        root.join("src")
+            .join(if lib { "lib.axle" } else { "main.axle" })
+            .display()
+    );
     if !lib {
         println!("\nBuild & run:\n  cd {}\n  axle run", name);
     }
     Ok(())
+}
+
+/// Scaffold a multi-crate workspace at `<name>/`: a root `[workspace]`
+/// manifest listing `app` + `core`, an `app` binary, and a `core`
+/// library `app` depends on (a working cross-crate build).
+pub(crate) fn new_workspace_command(name: &str) -> Result<(), String> {
+    let root = Path::new(name);
+    if root.exists() {
+        return Err(format!("`{}` already exists", name));
+    }
+    std::fs::create_dir_all(root)
+        .map_err(|e| format!("cannot create {}: {}", root.display(), e))?;
+
+    let manifest = root.join("axle.toml");
+    std::fs::write(&manifest, "[workspace]\nmembers = [\"app\", \"core\"]\n")
+        .map_err(|e| format!("cannot write {}: {}", manifest.display(), e))?;
+
+    scaffold_crate(&root.join("core"), "core", true, &[], "")?;
+    scaffold_crate(
+        &root.join("app"),
+        "app",
+        false,
+        &[("core", "../core")],
+        WORKSPACE_APP_TEMPLATE,
+    )?;
+
+    use colored::*;
+    println!("{}", format!("Created workspace `{}`", name).green());
+    println!("  {}", manifest.display());
+    println!("  {}/core  (library)", name);
+    println!("  {}/app   (binary, depends on core)", name);
+    println!("\nBuild & run:\n  cd {}/app\n  axle run", name);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manifest_renders_path_dependency() {
+        let m = manifest_template("app", false, &[("core", "../core")]);
+        assert!(m.contains("name = \"app\""));
+        assert!(m.contains("core = { path = \"../core\" }"));
+        assert!(!m.contains("kind = \"lib\""));
+    }
+
+    #[test]
+    fn manifest_lib_marks_kind_with_no_deps() {
+        let m = manifest_template("core", true, &[]);
+        assert!(m.contains("kind = \"lib\""));
+        assert!(m.contains("# mathx ="));
+    }
+
+    #[test]
+    fn scaffold_crate_writes_manifest_and_entry() {
+        let dir = std::env::temp_dir().join(format!("axle_new_scaffold_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        scaffold_crate(
+            &dir,
+            "app",
+            false,
+            &[("core", "../core")],
+            WORKSPACE_APP_TEMPLATE,
+        )
+        .expect("scaffold");
+        let manifest = std::fs::read_to_string(dir.join("axle.toml")).expect("manifest");
+        assert!(manifest.contains("core = { path = \"../core\" }"));
+        let main = std::fs::read_to_string(dir.join("src").join("main.axle")).expect("entry");
+        assert!(main.contains("use core::greet;"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

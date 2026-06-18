@@ -330,12 +330,12 @@ mod tests {
     }
 
     #[test]
-    fn test_async_lowering_frame_class_layout() {
+    fn test_async_lowering_frame_struct_layout() {
         let mut p = two_fn_program();
         run(&mut p);
         let tid = p.functions[0].async_frame.expect("frame");
-        let axle_hir::HirTypeDef::Class { name, fields, .. } = p.type_def(tid) else {
-            panic!("frame must be a class");
+        let axle_hir::HirTypeDef::Struct { name, fields, .. } = p.type_def(tid) else {
+            panic!("frame must be a struct");
         };
         assert!(name.starts_with("__AsyncFrame$"));
         // __state + x + r + one pend slot.

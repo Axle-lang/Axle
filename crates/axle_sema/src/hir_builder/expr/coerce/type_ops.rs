@@ -29,6 +29,25 @@ pub(crate) fn cast(
 ) -> HirExpr {
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
+    // `enum as <int>` — unwrap the discriminant to the backing-width
+    // integer. Lets a pure-Axle facade hand the raw tag to a `native fn`
+    // taking the backing int (an enum can't cross the FFI boundary as a
+    // value). Only integer targets; everything else falls through.
+    if let HirType::User(id) = &source.ty {
+        if is_enum_type(ctx, *id)
+            && matches!(to, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
+        {
+            return ctx.make_expr(
+                span,
+                to.clone(),
+                HirExprKind::Cast(HirCastExpr {
+                    expr: Box::new(source),
+                    to,
+                    kind: CastKind::EnumToInt,
+                }),
+            );
+        }
+    }
     // User↔User goes through a hierarchy-aware classifier first so
     // we can distinguish upcast (safe Reinterpret) from downcast
     // (rejected — needs RTTI we don't have yet) and from unrelated
@@ -98,6 +117,16 @@ pub(crate) fn cast(
             kind,
         }),
     )
+}
+
+/// `true` when `id` names an `enum` type def.
+fn is_enum_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
+    ctx.program
+        .types
+        .iter()
+        .find(|(tid, _)| *tid == id)
+        .map(|(_, def)| matches!(def, axle_hir::HirTypeDef::Enum { .. }))
+        .unwrap_or(false)
 }
 
 enum UserCastVerdict {

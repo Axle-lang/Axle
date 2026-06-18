@@ -13,7 +13,7 @@
 use std::net::ServerSocket;
 use std::net::Socket;
 
-async fn serveMany(srv : ServerSocket, n : i32) : i32 throws IOException {
+async fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException {
     if (n == 0) { return 0; }
     let peer : Socket = await srv.acceptAsync();
     let msg : string = await peer.readAsync(64);
@@ -23,7 +23,7 @@ async fn serveMany(srv : ServerSocket, n : i32) : i32 throws IOException {
     return rest + 1;
 }
 
-async fn oneClient(port : i32) : i32 throws IOException {
+async fn oneClient(port : i32) : i32 ! IOException {
     let s : Socket = new Socket("127.0.0.1", port);
     await s.connectAsync();
     await s.writeAsync("x");

@@ -257,6 +257,13 @@ impl<'a> HirVisit for BodyScanner<'a> {
                         self.unresolvable = true;
                     }
                 },
+                HirCallTarget::InterfaceMethod { .. } => {
+                    // An interface call can dispatch to any implementing
+                    // class body — without resolving the concrete target
+                    // the precise edge is unknown, so stay conservative
+                    // (the caller emits its post-call poll).
+                    self.unresolvable = true;
+                }
                 HirCallTarget::Builtin(_)
                 | HirCallTarget::VectorBuiltin { .. }
                 | HirCallTarget::Lambda(_)

@@ -124,11 +124,17 @@ pub enum HirType {
     Range(Box<HirType>),
 
     // === SIMD vector types ===
-    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, … Lowers to LLVM
-    /// `<lanes x elem>`. `elem` must be a numeric scalar primitive.
+    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, `u8x16`, … Lowers to
+    /// LLVM `<lanes x elem>`. `elem` must be a numeric scalar primitive
+    /// and carries only the *bit* type (Axle has no unsigned scalar, so
+    /// `u8x16` and `i8x16` both carry `elem = I8`). `signed` distinguishes
+    /// them: it selects the signed vs unsigned LLVM op where the two
+    /// differ (`smax`/`umax`, `sdiv`/`udiv`, …). Float lanes are always
+    /// `signed = true` (the flag is meaningless for them).
     Vec {
         elem: Box<HirType>,
         lanes: u32,
+        signed: bool,
     },
 
     // === User-defined types ===
@@ -171,6 +177,17 @@ mod tests {
         assert!(HirType::I8.is_numeric());
         assert!(!HirType::Bool.is_numeric());
         assert!(HirType::Bool.is_bool());
+    }
+
+    #[test]
+    fn range_elem_reads_payload_else_none() {
+        let range = HirType::Range(Box::new(HirType::I64));
+        assert_eq!(range.range_elem(), Some(&HirType::I64));
+        // Non-range types — including a pointer-wrapped range — yield
+        // None (the accessor does not peel; sema stamps a bare Range).
+        assert_eq!(HirType::I32.range_elem(), None);
+        let wrapped = HirType::HeapOwned(Box::new(HirType::Range(Box::new(HirType::I32))));
+        assert_eq!(wrapped.range_elem(), None);
     }
 
     #[test]
@@ -296,6 +313,7 @@ mod tests {
         let v = HirType::Vec {
             elem: Box::new(HirType::F32),
             lanes: 8,
+            signed: true,
         };
         assert_eq!(v.clone(), v);
         assert!(!v.is_pointer_like());

@@ -2,7 +2,7 @@
 // ArrayList<i32> set() returns the previous value and overwrites.
 use std::collections::ArrayList;
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 ! IndexOutOfBoundsException {
     let l : ArrayList<i32> = new ArrayList<i32>()
     l.add(10)
     l.add(20)

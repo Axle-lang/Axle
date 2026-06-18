@@ -10,6 +10,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::leaves::literals;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
@@ -64,7 +65,37 @@ pub(crate) fn array_repeat(
     count: &AstExpression,
     span: Span,
 ) -> HirExpr {
-    let hir_value = convert_expression(ctx, value);
+    array_repeat_with_target(ctx, value, count, None, span)
+}
+
+/// `array_repeat` with the declared element type threaded in as the
+/// fill value's target (e.g. `f32` from a `let a : f32[N] = f32[N]`
+/// declaration). The element type of `f32[N]` is named explicitly, but
+/// the parser synthesises the default fill as a bare literal (`0.0`,
+/// which defaults to `f64`); without the hint the inferred element
+/// type would be that literal's default, not the declared one, so a
+/// narrower element annotation (`f32`, `i8`, `i16`) tripped a spurious
+/// `f64* vs f32` / width mismatch. Threading the target re-types the
+/// fill literal to the declared element so the constructor's type
+/// matches the slot. Restricted to a literal fill: a non-literal value
+/// keeps its own type, so a genuine `f32[N](someF64Expr)` mismatch is
+/// still diagnosed downstream.
+pub(crate) fn array_repeat_with_target(
+    ctx: &mut LowerCtx,
+    value: &AstExpression,
+    count: &AstExpression,
+    target_elem: Option<&HirType>,
+    span: Span,
+) -> HirExpr {
+    let hir_value = match (&value.kind, target_elem) {
+        (axle_ast::ExpressionKind::IntLiteral(v), Some(t)) => {
+            literals::int_literal_with_target(ctx, *v, Some(t), value.span)
+        }
+        (axle_ast::ExpressionKind::FloatLiteral(v), Some(t)) => {
+            literals::float_literal_with_target(ctx, *v, Some(t), value.span)
+        }
+        _ => convert_expression(ctx, value),
+    };
     let hir_count = convert_expression(ctx, count);
     let elem_ty = hir_value.ty.clone();
 
@@ -152,6 +183,20 @@ pub(crate) fn index_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+
+    // SIMD lane extraction: `v[k]` on a `Vec` receiver lowers to an
+    // `extractelement` (VectorBuiltin Extract), not an array GEP. The
+    // lane index must be a const in `[0, lanes)` — validated in
+    // `build_lane_extract` (E0716 family on miss).
+    if let Some(shape) =
+        crate::hir_builder::expr::dispatch::calls::vector_builtins::vec_shape(&receiver.ty)
+    {
+        let idx = convert_expression(ctx, index);
+        return crate::hir_builder::expr::dispatch::calls::vector_builtins::build_lane_extract(
+            ctx, shape, receiver, idx, span,
+        );
+    }
+
     let idx = convert_expression(ctx, index);
     // The index must be an integer.
     if !matches!(
@@ -192,7 +237,6 @@ pub(crate) fn index_access(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir_builder::expr::leaves::literals;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -341,6 +385,38 @@ mod tests {
         match &e.ty {
             HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::Bool),
             other => panic!("expected HeapOwned<Bool>, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn array_repeat_with_f32_target_retypes_fill_literal() {
+        // `f32[100]` synthesises a `0.0` fill, which defaults to f64.
+        // With the declared `f32` element threaded in as the target,
+        // the constructor must produce `HeapOwned<f32>`, not f64 — the
+        // `f32[100]` initializer regression.
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let value = Expression::new(ExpressionKind::FloatLiteral(0.0), sp(), NodeId::new(0));
+        let count = int_ast(100);
+        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::F32), sp());
+        match &e.ty {
+            HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::F32),
+            other => panic!("expected HeapOwned<f32>, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn array_repeat_with_i8_target_retypes_fill_literal() {
+        // Same shape for narrow ints: `i8[100]`'s `0` fill defaults to
+        // i32; the i8 target must re-type it so the element matches.
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let value = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
+        let count = int_ast(100);
+        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I8), sp());
+        match &e.ty {
+            HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::I8),
+            other => panic!("expected HeapOwned<i8>, got {:?}", other),
         }
     }
 

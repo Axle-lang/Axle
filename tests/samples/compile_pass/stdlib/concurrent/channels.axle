@@ -3,8 +3,9 @@
 use std::concurrent::UnboundedChannel;
 use std::concurrent::BoundedChannel;
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException, IOException {
     let uc : UnboundedChannel = new UnboundedChannel()
+    defer uc.close()
     uc.send(1)
     uc.send(2)
     uc.send(3)
@@ -13,6 +14,7 @@ fn main() : i32 throws InterruptedException {
     if (uc.receive() != 3)   { return 3; }
 
     let bc : BoundedChannel = new BoundedChannel(2)
+    defer bc.close()
     if (!bc.trySend(10))     { return 4; }
     if (!bc.trySend(20))     { return 5; }
     if (bc.receive() != 10)  { return 6; }

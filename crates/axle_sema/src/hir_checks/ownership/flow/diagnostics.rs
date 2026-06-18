@@ -10,9 +10,7 @@ use super::tracker::Tracker;
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirTypeDef,
-};
+use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirLValue, HirTypeDef, PlaceRef};
 
 /// Check whether `key` is in a state that admits a read at `span`.
 /// Emits the matching diagnostic on consumed / dropped /
@@ -65,7 +63,7 @@ pub(super) fn apply_call_consume(
         if !matches!(callee_param.ownership, OwnershipKind::Owned) {
             continue;
         }
-        let Some(key) = key_of(arg) else {
+        let Some(key) = arg.as_place().and_then(key_of) else {
             continue;
         };
         match state.get(key) {
@@ -111,10 +109,12 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
 /// [`BindingKey`]. Returns `None` for compound shapes (field,
 /// index, …) — those don't have a single binding the lattice
 /// tracks.
-pub(super) fn key_of(expr: &HirExpr) -> Option<BindingKey> {
-    match &expr.kind {
-        HirExprKind::Local(id) => Some(BindingKey::Local(id.0)),
-        HirExprKind::Param(id) => Some(BindingKey::Param(id.0)),
+pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
+    // Typed by the place family (the caller projects via `as_place`).
+    // Exhaustive on `PlaceRef` — a new place variant breaks here.
+    match place {
+        PlaceRef::Local(id) => Some(BindingKey::Local(id.0)),
+        PlaceRef::Param(id) => Some(BindingKey::Param(id.0)),
         _ => None,
     }
 }
@@ -150,6 +150,10 @@ fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
                 .find(|f| f.name == qualified)
                 .map(|f| f.id)
         }
+        // An interface call resolves to a class body only at the
+        // RTTI dispatch site; there is no single static signature to
+        // read ownership annotations from here.
+        HirCallTarget::InterfaceMethod { .. } => None,
         HirCallTarget::Builtin(_)
         | HirCallTarget::VectorBuiltin { .. }
         | HirCallTarget::Lambda(_)

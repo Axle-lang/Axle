@@ -30,6 +30,19 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
                 .unwrap_or(HirType::Unit),
             _ => HirType::Unit,
         },
+        // The interface contract's `methods[method_index]` carries the
+        // declared return type — the call types by the contract, not by
+        // any one implementing class body.
+        HirCallTarget::InterfaceMethod {
+            interface,
+            method_index,
+        } => match ctx.program.type_def(*interface) {
+            axle_hir::HirTypeDef::Interface { methods, .. } => methods
+                .get(*method_index as usize)
+                .map(|m| m.return_type.clone())
+                .unwrap_or(HirType::Unit),
+            _ => HirType::Unit,
+        },
         HirCallTarget::Builtin(id) => {
             axle_hir::builtins::return_type_for(*id).unwrap_or(HirType::Unit)
         }
@@ -47,9 +60,11 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
 /// and codegen emission cannot drift apart.
 ///
 /// `Splat` / `Load` / `Fma` / `Select` / `Shuffle` /
-/// `LiteralConstruct` produce `shape.vec()`. `Sum` / `Max` / `Min`
-/// reduce to the lane scalar. `Store` returns `Unit`. `Movemask`
-/// packs into `i32`. A lane-wise comparison (`Eq`) produces the
+/// `LiteralConstruct` produce `shape.vec()`; `Insert` likewise yields a
+/// new `shape.vec()`. `Sum` / `Max` / `Min` reduce to the lane scalar,
+/// as does `Extract` (the lane scalar it pulls out). `Store` returns
+/// `Unit`. `Movemask` packs into `i32`. A lane-wise comparison (`Eq`)
+/// produces the
 /// integer-mask shape (`shape.integer_mask().vec()`) — for float lanes
 /// that is the bit-equivalent integer vector (`f32xN` → `i32xN`),
 /// matching codegen's `sext` destination in
@@ -62,9 +77,12 @@ pub(super) fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: Vecto
         | VectorOp::Fma
         | VectorOp::Select
         | VectorOp::Shuffle
-        | VectorOp::LiteralConstruct => shape.vec(),
+        | VectorOp::LiteralConstruct
+        | VectorOp::Insert => shape.vec(),
         VectorOp::Eq => shape.integer_mask().vec(),
-        VectorOp::Sum | VectorOp::Max | VectorOp::Min => shape.elem.to_hir_type(),
+        VectorOp::Sum | VectorOp::Max | VectorOp::Min | VectorOp::Extract => {
+            shape.elem.to_hir_type()
+        }
         VectorOp::Store => HirType::Unit,
         VectorOp::Movemask => HirType::I32,
     }

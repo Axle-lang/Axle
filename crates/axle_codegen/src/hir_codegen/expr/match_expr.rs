@@ -221,20 +221,22 @@ fn match_struct<'ctx, 'hir>(
 
     let mut acc: Option<IntValue<'ctx>> = None;
     for (field_idx, sub_pat) in fields {
+        // Shift past the class `__type_id` header (no-op for structs).
+        let phys_idx = cg.phys_field_index(class_id, *field_idx);
         let gep = mem::cached_struct_field_gep(
             cg,
             struct_ty,
             recv_ptr,
-            *field_idx,
-            &labels::ll_field_gep(*field_idx),
+            phys_idx,
+            &labels::ll_field_gep(phys_idx),
         )?;
         // Load the field with its declared LLVM type. The struct
         // layout already encoded the right elem type, so a
         // `build_load` against the loaded BasicTypeEnum reads the
         // exact width.
         let field_llvm_ty = struct_ty
-            .get_field_type_at_index(*field_idx)
-            .ok_or_else(|| internal_err(msg::struct_pattern_field_idx_oor(*field_idx)))?;
+            .get_field_type_at_index(phys_idx)
+            .ok_or_else(|| internal_err(msg::struct_pattern_field_idx_oor(phys_idx)))?;
         let field_val = cg
             .mcg
             .builder

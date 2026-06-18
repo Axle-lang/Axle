@@ -1,20 +1,26 @@
 /**
- * std/io — file I/O with stream abstractions, in pure Axle over the
- * ISO C stdio API (`fopen` / `fread` / `fputs` / `fseek` / `ftell` /
- * `remove`). Universal across Linux / macOS / Windows: the stdio layer
- * is standardised (binary mode strings map to each OS's native flags
- * inside libc), unlike the POSIX `open` + `O_*` layer. `std/console`
- * covers stdin/stdout/stderr; `std/path::Path` covers path utilities.
+ * std/io — byte-stream I/O in pure Axle over libc stdio.
  *
- * Bindings resolve by cross-module `use` at stdlib-build time: the
- * stdio layer through the `fs::` namespace, the allocator and string
- * constructor by name. Binary modes ("rb"/"wb"/"ab") keep I/O
- * byte-exact (no CRLF translation).
+ *   InputStream / OutputStream         — the byte-stream contracts.
+ *   File                               — a path facade (no open handle).
+ *   FileInputStream / FileOutputStream — libc-FILE*-backed byte streams.
+ *   ByteArrayInputStream / …OutputStream — in-memory streams.
+ *   BufferedReader / BufferedWriter / PrintWriter — text over a file stream.
+ *   Scanner                            — conventional stdin reader.
+ *
+ * Polymorphism is at the interface boundary: a `fn drain(s : InputStream)`
+ * accepts any concrete stream above. Streaming only: there is no
+ * whole-file `readAll` / `writeAll`, so a large file never has to live in
+ * memory at once. Binary modes ("rb"/"wb"/"ab") keep I/O byte-exact.
+ *
+ * Entry: the `fs::` libc bindings and `std/text` byte bridges resolve
+ *   by cross-module `use`.
+ * Exit: the classes above are declared and exported as `std/io`.
  */
 
 use std::ffi::libc::fs;     // fs::fopen / fs::fread / fs::fseek / ... + fs::SEEK_* / fs::EOF
-use std::ffi::libc::cstr::strByteLen;   // byte length of a `string` (mem's libc_strlen is ptr-typed)
-use std::text::{bytesToString, bufferAddr, parseI32, parseI64, parseF64};   // byte→string bridges + base-10 / IEEE-754 parsers
+use std::ffi::libc::cstr::strByteLen;
+use std::text::{bytesToString, bufferAddr, parseI32, parseI64, parseF64};
 use std::lang::{IOException, FileNotFoundException, ParseException};
 
 // ─── stdin handle (portable runtime shim) ───────────────────
@@ -31,10 +37,9 @@ native fn axle_libc_stdin() : ptr;
 //
 // A libc `FILE*` crosses the Axle boundary as an opaque `ptr`, but the
 // stream classes stash it in an `i64` field (`0` once closed). The
-// `i64 ↔ ptr` conversions that this requires — and the null-check on a
-// freshly-opened handle — are the only raw-pointer casts in this
-// module; they are confined to these two helpers' `unsafe` blocks so
-// every call site stays cast-free.
+// `i64 ↔ ptr` conversions this requires are the only raw-pointer casts
+// in this module; they are confined to these two helpers' `unsafe`
+// blocks so every call site stays cast-free.
 
 /**
  * View an `i64` address (a stored FILE* handle, or a buffer address from
@@ -50,27 +55,104 @@ fn streamHandle(s : ptr) : i64 {
 }
 
 /**
- * Read `count` bytes from an open `stream` into an owned `string`.
- * `count <= 0` yields "". The scratch buffer is an owned `i8[]`, freed
- * by the compiler at scope exit.
- * @param stream  open libc FILE* to read from, at its current position
- * @param count   number of bytes to read; non-positive yields ""
+ * How a file is opened for writing. `WRITE` truncates any existing
+ * content (`"wb"`); `APPEND` keeps it and writes past the end (`"ab"`).
+ * Backed by `i32` for a stable ABI.
  */
-fn __readBytes(stream : ptr, count : i64) : string {
-    if (count <= 0) { return ""; }
-    let buf : i8[] = malloc<i8>(count);
-    // The raw destination pointer `fread` needs is materialised through
-    // the safe `bufferAddr` / `asStream` bridges, so this site carries
-    // no pointer cast of its own.
-    let got : i64 = fs::fread(asStream(bufferAddr(buf)), 1, count, stream);
-    return bytesToString(buf, got);
+enum FileOpenMode : i32 {
+    READ = 0,
+    WRITE = 1,
+    APPEND = 2,
 }
 
-// ─── File — whole-file convenience over a path ────────────────
+// ─── Stream contracts ─────────────────────────────────────────
 
 /**
- * A `File` is a path wrapper that owns no open handle; each method
- * opens, operates and closes within its own scope.
+ * Byte-oriented readable stream. Extends `Closeable` so a
+ * `try`-with-resources pattern closes the stream on exit.
+ *
+ * `read()` returns the next byte as 0..255, or -1 at EOF; the `i32`
+ * return type is intentional — a signed `i8` cannot distinguish -1
+ * (EOF) from byte 0xFF. `readBytes` bulk-reads into a caller-supplied
+ * `i8[]` slice `[offset, offset+len)`, returning the count read or -1 at
+ * EOF. `skip` advances the position by up to `n` bytes. `available` is a
+ * non-blocking lower bound on bytes readable without blocking.
+ */
+interface InputStream extends Closeable {
+    /** Next byte 0..255, or -1 at EOF. */
+    read() : i32 ! IOException;
+
+    /**
+     * Read up to `len` bytes into `buf[offset .. offset+len)`.
+     * @param buf     destination buffer
+     * @param offset  first destination index
+     * @param len     maximum bytes to read
+     * @return bytes read, or -1 at EOF
+     */
+    readBytes(buf : i8[], offset : i64, len : i64) : i64 ! IOException;
+
+    /**
+     * Skip up to `n` bytes forward in the stream.
+     * @param n  maximum bytes to skip
+     * @return   bytes actually skipped
+     */
+    skip(n : i64) : i64 ! IOException;
+
+    /**
+     * Lower bound on bytes readable without blocking.
+     * Returns 0 when the stream is closed or at EOF.
+     */
+    available() : i64;
+
+    /**
+     * Release the stream. Idempotent. Redeclared from `Closeable` so a
+     * polymorphic `stream.close()` dispatches against `InputStream`'s
+     * own contract row.
+     */
+    close() : void ! IOException;
+}
+
+/**
+ * Byte-oriented writable stream. Extends `Closeable` so a
+ * `try`-with-resources pattern closes the stream on exit.
+ *
+ * `write(b)` emits the low 8 bits of `b`. `writeBytes` bulk-writes from
+ * a caller-supplied `i8[]` slice `[offset, offset+len)`. `flush` pushes
+ * any libc or in-memory buffer to the underlying sink.
+ */
+interface OutputStream extends Closeable {
+    /**
+     * Write the low 8 bits of `b` as one byte.
+     * @param b  source value; only its low 8 bits are emitted
+     */
+    write(b : i32) : void ! IOException;
+
+    /**
+     * Write `buf[offset .. offset+len)` to the stream.
+     * @param buf     source buffer
+     * @param offset  first source index
+     * @param len     number of bytes to write
+     */
+    writeBytes(buf : i8[], offset : i64, len : i64) : void ! IOException;
+
+    /** Flush any buffered bytes to the underlying sink. */
+    flush() : void ! IOException;
+
+    /**
+     * Release the stream. Idempotent. Redeclared from `Closeable` so a
+     * polymorphic `stream.close()` dispatches against `OutputStream`'s
+     * own contract row.
+     */
+    close() : void ! IOException;
+}
+
+// ─── File — a path facade that owns no open handle ────────────
+
+/**
+ * A `File` wraps a filesystem path and owns no open handle: each method
+ * opens, operates and closes within its own scope, or hands back an open
+ * stream the caller is responsible for closing. Content is streamed, so
+ * there is no whole-file read/write shortcut.
  */
 class File implements Closeable {
     path : string,
@@ -109,383 +191,582 @@ class File implements Closeable {
      * Remove the file from disk.
      * @throws IOException if the file cannot be removed.
      */
-    fn delete() : void throws IOException {
+    fn delete() : void ! IOException {
         if (fs::remove(this.path) != 0) {
             throw IOException("File.delete: cannot remove file");
         }
     }
 
     /**
-     * Read the whole file as a `string`, byte-exact (binary mode).
-     * @throws FileNotFoundException if the file cannot be opened.
+     * Open the file for byte-exact reading at position 0.
+     * @return a `FileInputStream` the caller must close
+     * @throws FileNotFoundException if the path cannot be opened.
      */
-    fn readAll() : string throws IOException {
-        let stream : ptr = fs::fopen(this.path, "rb");
-        if (streamHandle(stream) == 0) {
-            throw FileNotFoundException("File.readAll: file not found");
-        }
-        fs::fseek(stream, 0, fs::SEEK_END());
-        let size : i64 = fs::ftell(stream);
-        fs::fseek(stream, 0, fs::SEEK_SET());
-        let result : string = __readBytes(stream, size);
-        fs::fclose(stream);
-        return result;
+    fn openRead() : FileInputStream ! FileNotFoundException {
+        return new FileInputStream(this.path);
     }
 
     /**
-     * Write `content` to the file, truncating any existing contents.
-     * @param content  bytes to write byte-exact in binary mode
-     * @throws IOException if the file cannot be opened for writing.
+     * Open the file for byte-exact writing, truncating existing content.
+     * @return a `FileOutputStream` the caller must close
+     * @throws IOException if the path cannot be opened for writing.
      */
-    fn writeAll(content : string) : void throws IOException {
-        let stream : ptr = fs::fopen(this.path, "wb");
-        if (streamHandle(stream) == 0) {
-            throw IOException("File.writeAll: cannot open for writing");
-        }
-        fs::fputs(content, stream);
-        fs::fclose(stream);
+    fn openWrite() : FileOutputStream ! IOException {
+        return new FileOutputStream(this.path, FileOpenMode::WRITE);
     }
 
     /**
-     * Whole-file read on a worker thread — the future resolves to the
-     * file's contents on the event loop.
-     * @param path  filesystem path to read.
-     * @return a `Future<string>` that resolves to the file's full contents.
-     * @throws IOException if the file cannot be opened.
+     * Open the file for byte-exact writing in append mode (creates if
+     * absent).
+     * @return a `FileOutputStream` positioned past the last byte
+     * @throws IOException if the path cannot be opened for appending.
      */
-    static native fn readAsync(path : string) : Future<string> throws IOException;
-
-    /**
-     * Whole-file write (create or truncate) on a worker thread.
-     * @param path  filesystem path to write (created or truncated).
-     * @param data  content to write byte-exact.
-     * @return a `Future<void>` that resolves once the write completes.
-     * @throws IOException if the file cannot be opened for writing.
-     */
-    static native fn writeAsync(path : string, data : string) : Future<void> throws IOException;
+    fn openAppend() : FileOutputStream ! IOException {
+        return new FileOutputStream(this.path, FileOpenMode::APPEND);
+    }
 
     /**
      * A path wrapper holds no open handle, so `close()` is a no-op that
      * satisfies the `Closeable` contract.
      */
-    fn close() : void throws IOException { }
+    fn close() : void ! IOException { }
 }
 
-// ─── FileInputStream / FileOutputStream — raw byte streams ────
+// ─── FileInputStream ──────────────────────────────────────────
 
 /**
- * Low-level, byte-oriented file streams. `read()` returns the next
- * byte 0..255, or -1 at end of stream — an `i32`, not an `i8`, so EOF
- * stays distinguishable from byte 0xFF; `write(b)` writes the low 8
- * bits of `b`. Higher-level text access layers on top via
- * `BufferedReader` / `PrintWriter`, and `File` offers the whole-file
- * `readAll` / `writeAll(string)` shortcuts.
+ * Byte-oriented read stream backed by a libc FILE*. Implements
+ * `InputStream`, so it can be wrapped by `BufferedInputStream` or read
+ * as text via `BufferedReader`.
+ *
+ * `handle` holds the `FILE*` as an `i64` (0 once closed). Async reads
+ * offload the blocking call to a worker thread.
  */
-
-class FileInputStream implements Closeable {
-    file : i64,   // FILE* held as an integer address; 0 once closed
+class FileInputStream implements InputStream {
+    handle : i64,   // FILE* held as i64; 0 once closed
 
     /**
-     * Open `path` for binary reading. A failure leaves `file` at 0,
-     * so subsequent `read()` calls return EOF rather than throwing.
-     * @param path  filesystem path to open for byte-exact reading
+     * Open `path` for binary reading (`"rb"`).
+     * @param path  filesystem path to open
+     * @throws FileNotFoundException if libc returns NULL.
      */
-    constructor(path : string) {
-        this.file = streamHandle(fs::fopen(path, "rb"));
+    constructor(path : string) ! FileNotFoundException {
+        let stream : ptr = fs::fopen(path, "rb");
+        this.handle = streamHandle(stream);
+        if (this.handle == 0) {
+            throw FileNotFoundException("FileInputStream: file not found");
+        }
     }
 
     /**
-     * Next byte 0..255, or -1 at end of stream / once closed.
+     * Open the file named by `file.path` for binary reading.
+     * @param file  a `File` wrapper whose path is opened
+     * @throws FileNotFoundException if the path cannot be opened.
      */
-    fn read() : i32 throws IOException {
-        if (this.file == 0) { return fs::EOF(); }
-        return fs::fgetc(asStream(this.file));
+    static fn fromFile(file : File) : FileInputStream ! FileNotFoundException {
+        return new FileInputStream(file.path);
     }
 
     /**
-     * Upper bound on bytes readable without blocking — here, the bytes
-     * remaining to EOF.
+     * Next byte 0..255, or -1 at EOF / once closed.
+     * @throws IOException if the underlying read fails.
      */
-    fn available() : i32 {
-        if (this.file == 0) { return 0; }
-        let stream : ptr = asStream(this.file);
+    fn read() : i32 ! IOException {
+        if (this.handle == 0) { return fs::EOF(); }
+        return fs::fgetc(asStream(this.handle));
+    }
+
+    /**
+     * Read up to `len` bytes into `buf[offset .. offset+len)`.
+     * @param buf     destination buffer
+     * @param offset  first destination index
+     * @param len     maximum bytes to read
+     * @return bytes read, or -1 at EOF
+     * @throws IOException if the stream is closed or a read error occurs.
+     */
+    fn readBytes(buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+        if (this.handle == 0) {
+            throw IOException("FileInputStream.readBytes: stream closed");
+        }
+        if (len <= 0) { return 0; }
+        let dstAddr : i64 = bufferAddr(buf) + offset;
+        let stream : ptr = asStream(this.handle);
+        let got : i64 = fs::fread(asStream(dstAddr), 1, len, stream);
+        if (got <= 0) {
+            if (fs::feof(stream) != 0) { return fs::EOF() as i64; }
+            throw IOException("FileInputStream.readBytes: read error");
+        }
+        return got;
+    }
+
+    /**
+     * Skip up to `n` bytes forward by seeking.
+     * @param n  maximum bytes to skip
+     * @return   bytes actually skipped (may be less at EOF)
+     * @throws IOException if the stream is closed.
+     */
+    fn skip(n : i64) : i64 ! IOException {
+        if (this.handle == 0) {
+            throw IOException("FileInputStream.skip: stream closed");
+        }
+        if (n <= 0) { return 0; }
+        let stream : ptr = asStream(this.handle);
+        let before : i64 = fs::ftell(stream);
+        fs::fseek(stream, n, fs::SEEK_CUR());
+        let after : i64 = fs::ftell(stream);
+        return after - before;
+    }
+
+    /**
+     * Bytes remaining between the current position and EOF.
+     * Returns 0 when closed.
+     */
+    fn available() : i64 {
+        if (this.handle == 0) { return 0; }
+        let stream : ptr = asStream(this.handle);
         let cur : i64 = fs::ftell(stream);
         fs::fseek(stream, 0, fs::SEEK_END());
         let end : i64 = fs::ftell(stream);
-        fs::fseek(stream, cur, fs::SEEK_SET());   // restore
-        return (end - cur) as i32;
+        fs::fseek(stream, cur, fs::SEEK_SET());
+        if (end < cur) { return 0; }
+        return end - cur;
     }
 
-    /** Close the handle; idempotent (a no-op once closed). */
-    fn close() : void throws IOException {
-        if (this.file != 0) {
-            fs::fclose(asStream(this.file));
-            this.file = 0;
+    /** Close the handle; idempotent once closed. */
+    fn close() : void ! IOException {
+        if (this.handle != 0) {
+            fs::fclose(asStream(this.handle));
+            this.handle = 0;
         }
     }
 }
 
+// ─── FileOutputStream ─────────────────────────────────────────
+
 /**
- * Low-level, byte-oriented file output stream — the write-side sibling
- * of `FileInputStream`. `write(b)` emits the low 8 bits of `b`; a failed
- * open leaves the handle inert so the first `write()` throws.
+ * Byte-oriented write stream backed by a libc FILE*. Implements
+ * `OutputStream`, so it can be wrapped by `BufferedOutputStream` or
+ * written as text via `PrintWriter`.
+ *
+ * `handle` holds the `FILE*` as an `i64` (0 once closed).
  */
-class FileOutputStream implements Closeable {
-    file : i64,
+class FileOutputStream implements OutputStream {
+    handle : i64,   // FILE* held as i64; 0 once closed
 
     /**
-     * Open `path` for binary writing. `append` chooses "ab" (write
-     * past the end) over "wb" (truncate). A failed open leaves `file`
-     * at 0, so the first `write()` throws.
-     * @param path    filesystem path to open for byte-exact writing
-     * @param append  true to append, false to truncate.
+     * Open `path` for binary writing.
+     * @param path  filesystem path to open
+     * @param mode  `FileOpenMode::APPEND` writes past the end (`"ab"`);
+     *              any other mode truncates (`"wb"`)
+     * @throws IOException if the path cannot be opened.
      */
-    constructor(path : string, append : bool) {
-        if (append) {
-            this.file = streamHandle(fs::fopen(path, "ab"));
-        } else {
-            this.file = streamHandle(fs::fopen(path, "wb"));
+    constructor(path : string, mode : FileOpenMode) ! IOException {
+        let openMode : string = match mode {
+            FileOpenMode::READ   => "rb",
+            FileOpenMode::WRITE  => "wb",
+            FileOpenMode::APPEND => "ab",
+        };
+        let stream : ptr = fs::fopen(path, openMode);
+        this.handle = streamHandle(stream);
+        if (this.handle == 0) {
+            throw IOException("FileOutputStream: cannot open for writing");
         }
+    }
+
+    /**
+     * Open the file named by `file.path` for binary writing (truncate).
+     * @param file  a `File` wrapper whose path is opened
+     * @throws IOException if the path cannot be opened.
+     */
+    static fn fromFile(file : File) : FileOutputStream ! IOException {
+        return new FileOutputStream(file.path, FileOpenMode::WRITE);
     }
 
     /**
      * Write the low 8 bits of `b` as one byte.
      * @param b  source value; only its low 8 bits are emitted
+     * @throws IOException if the stream is closed.
      */
-    fn write(b : i32) : void throws IOException {
-        if (this.file == 0) {
+    fn write(b : i32) : void ! IOException {
+        if (this.handle == 0) {
             throw IOException("FileOutputStream.write: stream closed");
         }
-        fs::fputc(b, asStream(this.file));
+        fs::fputc(b, asStream(this.handle));
+    }
+
+    /**
+     * Write `buf[offset .. offset+len)` to the stream.
+     * @param buf     source buffer
+     * @param offset  first source index
+     * @param len     number of bytes to write
+     * @throws IOException if the stream is closed or a partial write occurs.
+     */
+    fn writeBytes(buf : i8[], offset : i64, len : i64) : void ! IOException {
+        if (this.handle == 0) {
+            throw IOException("FileOutputStream.writeBytes: stream closed");
+        }
+        if (len <= 0) { return; }
+        let srcAddr : i64 = bufferAddr(buf) + offset;
+        let written : i64 = fs::fwrite(asStream(srcAddr), 1, len, asStream(this.handle));
+        if (written < len) {
+            throw IOException("FileOutputStream.writeBytes: partial write");
+        }
     }
 
     /** Flush libc's buffer to disk. */
-    fn flush() : void throws IOException {
-        if (this.file != 0) { fs::fflush(asStream(this.file)); }
+    fn flush() : void ! IOException {
+        if (this.handle != 0) { fs::fflush(asStream(this.handle)); }
     }
 
-    /** Close the handle; idempotent (a no-op once closed). */
-    fn close() : void throws IOException {
-        if (this.file != 0) {
-            fs::fclose(asStream(this.file));
-            this.file = 0;
+    /** Flush then close the handle; idempotent once closed. */
+    fn close() : void ! IOException {
+        if (this.handle != 0) {
+            fs::fflush(asStream(this.handle));
+            fs::fclose(asStream(this.handle));
+            this.handle = 0;
         }
     }
 }
 
-// ─── ByteArrayInputStream — in-memory read cursor (pure Axle) ──
+// ─── ByteArrayInputStream ─────────────────────────────────────
 
 /**
- * Wraps a `string` (treated as raw bytes) and walks a byte cursor over
- * it. No OS handle.
+ * In-memory read stream over an `i8[]` buffer. Pure Axle — no OS
+ * handle. `read()` returns -1 at EOF without throwing (the -1 sentinel
+ * matches the `fgetc` convention).
+ *
+ * Fields: `data` is the backing buffer; `cursor` is the next-read
+ * index; `len` is the number of valid bytes in `data`.
  */
-class ByteArrayInputStream implements Closeable {
-    content : string,
-    cursor  : i64,
-    len     : i64,
+class ByteArrayInputStream implements InputStream {
+    data   : i8[],
+    cursor : i64,
+    len    : i64,
 
     /**
-     * Wrap `content` and position the read cursor at byte 0.
-     * @param content  source bytes; read in place, not copied
+     * Wrap `data` treating the first `len` bytes as the stream content.
+     * @param data  backing buffer; not copied — caller must not mutate it
+     * @param len   number of valid bytes in `data`
      */
-    constructor(content : string) {
-        this.content = content;
+    constructor(data : i8[], len : i64) {
+        this.data = data;
         this.cursor = 0;
-        this.len = strByteLen(content);
+        this.len = len;
     }
 
     /**
-     * Next byte 0..255, or -1 once the cursor reaches the end.
+     * Build a `ByteArrayInputStream` from a `string`'s byte content.
+     * The bytes are copied into a fresh `i8[]` so the source string
+     * can be freed independently.
+     * @param s  source string; its bytes become the stream content
      */
-    fn read() : i32 {
-        if (this.cursor >= this.len) { return fs::EOF(); }
-        let byte : i32 = this.content.byteAt(this.cursor);
-        this.cursor = this.cursor + 1;
-        return byte;
+    static fn fromString(s : string) : ByteArrayInputStream {
+        let n : i64 = strByteLen(s);
+        let buf : i8[] = malloc<i8>(n);
+        let i : i64 = 0;
+        while (i < n) {
+            buf[i] = s.byteAt(i) as i8;
+            i = i + 1;
+        }
+        return new ByteArrayInputStream(buf, n);
     }
 
-    /** Bytes remaining between the cursor and the end. */
-    fn available() : i32 { return (this.len - this.cursor) as i32; }
+    /**
+     * Next byte 0..255, or -1 at end of data (no throw).
+     * @return byte value, or -1 at EOF
+     */
+    fn read() : i32 ! IOException {
+        if (this.cursor >= this.len) { return fs::EOF(); }
+        let b : i32 = this.data[this.cursor] as i32;
+        this.cursor = this.cursor + 1;
+        return b & 255;   // mask sign-extended i8 → unsigned 0..255
+    }
 
-    /** Rewind the cursor to the start of the content. */
+    /**
+     * Copy up to `len` bytes into `buf[offset .. offset+len)`.
+     * @param buf     destination buffer
+     * @param offset  first destination index
+     * @param len     maximum bytes to copy
+     * @return bytes copied, or -1 at EOF (0 when `len` is 0)
+     * @throws IOException never — present to satisfy the interface.
+     */
+    fn readBytes(buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+        if (len <= 0) { return 0; }
+        if (this.cursor >= this.len) { return fs::EOF() as i64; }
+        let avail : i64 = this.len - this.cursor;
+        let count : i64 = avail;
+        if (len < count) { count = len; }
+        let i : i64 = 0;
+        while (i < count) {
+            buf[offset + i] = this.data[this.cursor + i];
+            i = i + 1;
+        }
+        this.cursor = this.cursor + count;
+        return count;
+    }
+
+    /**
+     * Advance the cursor up to `n` bytes.
+     * @param n  maximum bytes to skip
+     * @return   bytes actually skipped
+     * @throws IOException never — present to satisfy the interface.
+     */
+    fn skip(n : i64) : i64 ! IOException {
+        if (n <= 0) { return 0; }
+        let avail : i64 = this.len - this.cursor;
+        let count : i64 = avail;
+        if (n < count) { count = n; }
+        this.cursor = this.cursor + count;
+        return count;
+    }
+
+    /**
+     * Bytes remaining between the cursor and the end of the buffer.
+     * Returns 0 at EOF.
+     */
+    fn available() : i64 {
+        let rem : i64 = this.len - this.cursor;
+        if (rem < 0) { return 0; }
+        return rem;
+    }
+
+    /** Rewind the cursor to byte 0. */
     fn reset() : void { this.cursor = 0; }
 
-    /** No-op: there is no OS handle to release. */
-    fn close() : void throws IOException { }
+    /** No-op: no OS handle to release. */
+    fn close() : void ! IOException { }
 }
 
-// ─── ByteArrayOutputStream — growable in-memory buffer (pure Axle) ─
+// ─── ByteArrayOutputStream ───────────────────────────────────
 
 /**
- * `write(b)` appends one byte; `toString()` materialises the bytes as
- * a UTF-8 string. `data` is an owned `i8[]` — the synthesised
- * destructor frees it when the stream goes out of scope.
+ * In-memory write stream backed by a growable `i8[]`. Pure Axle — no
+ * OS handle.
+ *
+ * `buf` is the backing store; `len` counts bytes written so far; `cap`
+ * is the allocated capacity. `__grow` doubles capacity until the new
+ * minimum fits. `toByteArray` / `toString` materialise the written
+ * content; `reset` resets the write cursor without freeing the buffer.
  */
-class ByteArrayOutputStream implements Closeable {
-    data : i8[],
-    len  : i64,
-    cap  : i64,
+class ByteArrayOutputStream implements OutputStream {
+    buf : i8[],
+    len : i64,
+    cap : i64,
 
-    /**
-     * Start an empty buffer with a small initial backing allocation.
-     */
+    /** Start with a 16-byte initial capacity; the buffer grows on demand. */
     constructor() {
         const INITIAL_CAPACITY : i64 = 16;
-
-        this.data = malloc<i8>(INITIAL_CAPACITY);
+        this.buf = malloc<i8>(INITIAL_CAPACITY);
         this.len = 0;
         this.cap = INITIAL_CAPACITY;
     }
 
     /**
-     * Grow so `extra` more bytes fit, doubling the capacity. The larger
-     * buffer is a fresh `i8[]`; reassigning `this.data` frees the old.
-     * @param extra  additional bytes that must fit beyond the current length
+     * Ensure at least `extra` more bytes can be appended without
+     * reallocation. Doubles capacity until the need is met.
+     * @param extra  additional bytes that must fit
      */
-    fn _reserve(extra : i64) : void {
-        const MIN_CAPACITY : i64 = 16;
+    fn __grow(extra : i64) : void {
         const GROWTH_FACTOR : i64 = 2;
 
         let need : i64 = this.len + extra;
         if (need <= this.cap) { return; }
-
         let newCap : i64 = this.cap;
-        if (newCap < MIN_CAPACITY) { newCap = MIN_CAPACITY; }
         while (newCap < need) { newCap = newCap * GROWTH_FACTOR; }
-
         let bigger : i8[] = malloc<i8>(newCap);
         let i : i64 = 0;
         while (i < this.len) {
-            bigger[i] = this.data[i];
+            bigger[i] = this.buf[i];
             i = i + 1;
         }
-        this.data = bigger;
+        this.buf = bigger;
         this.cap = newCap;
     }
 
     /**
      * Append the low 8 bits of `b` as one byte.
      * @param b  source value; only its low 8 bits are appended
+     * @throws IOException never — present to satisfy the interface.
      */
-    fn write(b : i32) : void {
-        this._reserve(1);
-        this.data[this.len] = b as i8;
+    fn write(b : i32) : void ! IOException {
+        this.__grow(1);
+        this.buf[this.len] = b as i8;
         this.len = this.len + 1;
     }
 
-    /** Number of bytes written so far. */
-    fn size() : i32 { return this.len as i32; }
+    /**
+     * Append `buf[offset .. offset+len)` to the stream.
+     * @param buf     source buffer
+     * @param offset  first source index
+     * @param len     number of bytes to copy in
+     * @throws IOException never — present to satisfy the interface.
+     */
+    fn writeBytes(buf : i8[], offset : i64, len : i64) : void ! IOException {
+        if (len <= 0) { return; }
+        this.__grow(len);
+        let i : i64 = 0;
+        while (i < len) {
+            this.buf[this.len + i] = buf[offset + i];
+            i = i + 1;
+        }
+        this.len = this.len + len;
+    }
 
-    /** Discard the written bytes, keeping the allocated capacity. */
-    fn reset() : void { this.len = 0; }
+    /** No-op: in-memory; nothing to flush to an OS sink. */
+    fn flush() : void ! IOException { }
 
-    /** Materialise the written bytes as a UTF-8 `string`. */
-    fn toString() : string {
-        // A field `i8[]` can't yield a raw base pointer; copy into a
-        // local (which can) for the one materialisation.
-        let out : i8[] = malloc<i8>(this.len + 1);
+    /** No-op: no OS handle; the backing buffer is freed with the object. */
+    fn close() : void ! IOException { }
+
+    /**
+     * Copy the written bytes into a fresh `i8[]`.
+     * @return a new array containing bytes `0 .. len-1`
+     */
+    fn toByteArray() : i8[] {
+        let out : i8[] = malloc<i8>(this.len);
         let i : i64 = 0;
         while (i < this.len) {
-            out[i] = this.data[i];
+            out[i] = this.buf[i];
+            i = i + 1;
+        }
+        return out;
+    }
+
+    /**
+     * Materialise the written bytes as an owned UTF-8 `string`.
+     * @return a new string containing bytes `0 .. len-1`
+     */
+    fn toString() : string {
+        let out : i8[] = malloc<i8>(this.len);
+        let i : i64 = 0;
+        while (i < this.len) {
+            out[i] = this.buf[i];
             i = i + 1;
         }
         return bytesToString(out, this.len);
     }
 
     /**
-     * Logical clear. The backing `i8[]` is reclaimed by the synthesised
-     * destructor when the stream goes out of scope.
+     * Bytes written so far.
+     * @return count of bytes appended since construction or last `reset`
      */
-    fn dispose() : void {
-        this.len = 0;
-    }
+    fn size() : i64 { return this.len; }
 
-    /** No-op: there is no OS handle to release. */
-    fn close() : void throws IOException { }
+    /** Discard written bytes; keep the allocated capacity. */
+    fn reset() : void { this.len = 0; }
 }
 
-// ─── Buffered text reader / writer + PrintWriter (pure Axle) ──
+// ─── Text wrappers over a file stream ─────────────────────────
 //
-// Each wraps a file stream and *steals* its `file` handle at
-// construction (the source stream goes inert). Defined after
-// FileInputStream / FileOutputStream so their layout is known.
+// `BufferedReader` / `BufferedWriter` / `PrintWriter` add line- and
+// text-oriented access on top of a file stream. Each takes ownership of
+// the source stream's open handle at construction (the source is left
+// inert) and holds it as an `i64` — the same `handle : i64` seam the
+// file streams use. Wrapping an arbitrary `InputStream` / `OutputStream`
+// polymorphically requires owned-interface field support in codegen,
+// which the compiler does not provide.
 
 /**
- * Line-oriented text reader over a file stream. The usual pattern is
- * `new BufferedReader(new FileInputStream(path))`; the reader steals
+ * Line-oriented text reader over a `FileInputStream`. The usual pattern
+ * is `new BufferedReader(new FileInputStream(path))`; the reader steals
  * the source stream's handle, leaving the source inert.
  */
 class BufferedReader implements Closeable {
-    file : i64,
+    handle : i64,
 
     /**
-     * Take ownership of `input`'s open handle. `input` becomes inert
-     * and must not be used afterwards.
-     * @param input  source stream whose open handle is stolen
+     * Take ownership of `input`'s open handle. `input` is left inert and
+     * must not be used afterwards.
+     * @param input  source stream whose open handle is taken over
      */
     constructor(input : FileInputStream) {
-        this.file = input.file;   // steal the open handle
-        input.file = 0;           // source becomes inert
+        this.handle = input.handle;
+        input.handle = 0;
     }
 
     /**
-     * Read one line (up to but excluding '\n'); "" at EOF. The FILE* is
-     * already libc-buffered, so the per-char `fgetc` loop is cheap.
+     * Open `path` for line-oriented reading directly, without a separate
+     * `FileInputStream`. The usual one-liner.
+     * @param path  filesystem path to open for reading
+     * @throws FileNotFoundException if the path cannot be opened.
      */
-    fn readLine() : string throws IOException {
-        const NEWLINE_CHAR : i32 = 10;   // '\n'
+    static fn open(path : string) : BufferedReader ! FileNotFoundException {
+        return new BufferedReader(new FileInputStream(path));
+    }
 
-        if (this.file == 0) { return ""; }
-        let stream : ptr = asStream(this.file);
+    /**
+     * Whether another byte is available before EOF. Peeks one byte and
+     * pushes it back with `ungetc` so the next `readLine` still sees it.
+     * @return true while the stream has at least one more byte
+     */
+    fn hasMoreLines() : bool {
+        if (this.handle == 0) { return false; }
+        let stream : ptr = asStream(this.handle);
+        let b : i32 = fs::fgetc(stream);
+        if (b < 0) { return false; }
+        fs::ungetc(b, stream);
+        return true;
+    }
+
+    /**
+     * Read one line (up to but excluding '\n'); "" at EOF. A trailing
+     * '\r' before the '\n' is dropped so a CRLF terminator chomps
+     * cleanly. The libc FILE* is already buffered, so the per-byte
+     * `fgetc` loop is cheap.
+     * @return the line content without its terminator, or "" at EOF
+     * @throws IOException if the underlying read fails.
+     */
+    fn readLine() : string ! IOException {
+        const NEWLINE_CHAR : i32 = 10;   // '\n'
+        const CR_CHAR : i32 = 13;        // '\r'
+
+        if (this.handle == 0) { return ""; }
+        let stream : ptr = asStream(this.handle);
         let byte : i32 = fs::fgetc(stream);
         if (byte < 0) { return ""; }
-        // Accumulate into a growable byte sink — its `i8[]` storage is
-        // compiler-managed (freed when `line` drops), so the line buffer
-        // needs no manual allocation.
         let line : ByteArrayOutputStream = new ByteArrayOutputStream();
         while (byte >= 0 && byte != NEWLINE_CHAR) {
-            line.write(byte);
-            byte = fs::fgetc(stream);
+            if (byte == CR_CHAR) {
+                let nxt : i32 = fs::fgetc(stream);
+                if (nxt == NEWLINE_CHAR) {
+                    byte = nxt;
+                } else {
+                    line.write(CR_CHAR);
+                    byte = nxt;
+                }
+            } else {
+                line.write(byte);
+                byte = fs::fgetc(stream);
+            }
         }
         return line.toString();
     }
 
-    /** Read from the current position to EOF; "" once closed. */
-    fn readAll() : string throws IOException {
-        if (this.file == 0) { return ""; }
-        let stream : ptr = asStream(this.file);
-        let cur : i64 = fs::ftell(stream);
-        fs::fseek(stream, 0, fs::SEEK_END());
-        let end : i64 = fs::ftell(stream);
-        fs::fseek(stream, cur, fs::SEEK_SET());   // restore
-        return __readBytes(stream, end - cur);
-    }
-
-    /** Close the handle; idempotent (a no-op once closed). */
-    fn close() : void throws IOException {
-        if (this.file != 0) {
-            fs::fclose(asStream(this.file));
-            this.file = 0;
+    /** Close the handle; idempotent once closed. */
+    fn close() : void ! IOException {
+        if (this.handle != 0) {
+            fs::fclose(asStream(this.handle));
+            this.handle = 0;
         }
     }
 }
 
 /**
- * Text writer over a file stream. The usual pattern is
- * `new BufferedWriter(new FileOutputStream(path, append))`; the writer
+ * Text writer over a `FileOutputStream`. The usual pattern is
+ * `new BufferedWriter(new FileOutputStream(path, false))`; the writer
  * steals the source stream's handle, leaving the source inert.
  */
 class BufferedWriter implements Closeable {
-    file : i64,
+    handle : i64,
 
     /**
-     * Take ownership of `output`'s open handle. `output` becomes inert
+     * Take ownership of `output`'s open handle. `output` is left inert
      * and must not be used afterwards.
-     * @param output  source stream whose open handle is stolen
+     * @param output  source stream whose open handle is taken over
      */
     constructor(output : FileOutputStream) {
-        this.file = output.file;
-        output.file = 0;
+        this.handle = output.handle;
+        output.handle = 0;
     }
 
     /**
@@ -493,58 +774,58 @@ class BufferedWriter implements Closeable {
      * @param content  text written verbatim to the stream
      * @throws IOException if the stream is closed.
      */
-    fn write(content : string) : void throws IOException {
-        if (this.file == 0) {
+    fn write(content : string) : void ! IOException {
+        if (this.handle == 0) {
             throw IOException("BufferedWriter.write: stream closed");
         }
-        fs::fputs(content, asStream(this.file));
+        fs::fputs(content, asStream(this.handle));
     }
 
     /**
-     * Write `content` followed by a `\n`.
+     * Write `content` followed by a '\n'.
      * @param content  text written before the appended newline
      * @throws IOException if the stream is closed.
      */
-    fn writeLine(content : string) : void throws IOException {
-        if (this.file == 0) {
+    fn writeLine(content : string) : void ! IOException {
+        if (this.handle == 0) {
             throw IOException("BufferedWriter.writeLine: stream closed");
         }
-        let stream : ptr = asStream(this.file);
+        let stream : ptr = asStream(this.handle);
         fs::fputs(content, stream);
         fs::fputs("\n", stream);
     }
 
     /** Flush libc's buffer to disk. */
-    fn flush() : void throws IOException {
-        if (this.file != 0) { fs::fflush(asStream(this.file)); }
+    fn flush() : void ! IOException {
+        if (this.handle != 0) { fs::fflush(asStream(this.handle)); }
     }
 
-    /** Flush, then close the handle; idempotent (a no-op once closed). */
-    fn close() : void throws IOException {
-        if (this.file != 0) {
-            fs::fflush(asStream(this.file));
-            fs::fclose(asStream(this.file));
-            this.file = 0;
+    /** Flush then close the handle; idempotent once closed. */
+    fn close() : void ! IOException {
+        if (this.handle != 0) {
+            fs::fflush(asStream(this.handle));
+            fs::fclose(asStream(this.handle));
+            this.handle = 0;
         }
     }
 }
 
 /**
- * Print-style text writer over a file stream — the file-output sibling
- * of `Console`. Constructed like `BufferedWriter`, stealing the source
- * stream's handle.
+ * Print-style text writer over a `FileOutputStream` — the file-output
+ * sibling of `Console`. Constructed like `BufferedWriter`, stealing the
+ * source stream's handle.
  */
 class PrintWriter implements Closeable {
-    file : i64,
+    handle : i64,
 
     /**
-     * Take ownership of `output`'s open handle. `output` becomes inert
+     * Take ownership of `output`'s open handle. `output` is left inert
      * and must not be used afterwards.
-     * @param output  source stream whose open handle is stolen
+     * @param output  source stream whose open handle is taken over
      */
     constructor(output : FileOutputStream) {
-        this.file = output.file;
-        output.file = 0;
+        this.handle = output.handle;
+        output.handle = 0;
     }
 
     /**
@@ -552,23 +833,23 @@ class PrintWriter implements Closeable {
      * @param text  text written verbatim to the stream
      * @throws IOException if the stream is closed.
      */
-    fn print(text : string) : void throws IOException {
-        if (this.file == 0) {
+    fn print(text : string) : void ! IOException {
+        if (this.handle == 0) {
             throw IOException("PrintWriter.print: stream closed");
         }
-        fs::fputs(text, asStream(this.file));
+        fs::fputs(text, asStream(this.handle));
     }
 
     /**
-     * Write `text` followed by a `\n`.
+     * Write `text` followed by a '\n'.
      * @param text  text written before the appended newline
      * @throws IOException if the stream is closed.
      */
-    fn println(text : string) : void throws IOException {
-        if (this.file == 0) {
+    fn println(text : string) : void ! IOException {
+        if (this.handle == 0) {
             throw IOException("PrintWriter.println: stream closed");
         }
-        let stream : ptr = asStream(this.file);
+        let stream : ptr = asStream(this.handle);
         fs::fputs(text, stream);
         fs::fputs("\n", stream);
     }
@@ -577,35 +858,38 @@ class PrintWriter implements Closeable {
      * No varargs: writes the format string verbatim (the file-output
      * sibling of `Console.print`).
      * @param format  format string written verbatim; no substitution
+     * @throws IOException if the stream is closed.
      */
-    fn printf(format : string) : void throws IOException {
-        if (this.file == 0) {
+    fn printf(format : string) : void ! IOException {
+        if (this.handle == 0) {
             throw IOException("PrintWriter.printf: stream closed");
         }
-        fs::fputs(format, asStream(this.file));
+        fs::fputs(format, asStream(this.handle));
     }
 
-    /** Flush, then close the handle; idempotent (a no-op once closed). */
-    fn close() : void throws IOException {
-        if (this.file != 0) {
-            fs::fflush(asStream(this.file));
-            fs::fclose(asStream(this.file));
-            this.file = 0;
+    /** Flush libc's buffer to disk without closing. */
+    fn flush() : void ! IOException {
+        if (this.handle != 0) { fs::fflush(asStream(this.handle)); }
+    }
+
+    /** Flush then close the handle; idempotent once closed. */
+    fn close() : void ! IOException {
+        if (this.handle != 0) {
+            fs::fflush(asStream(this.handle));
+            fs::fclose(asStream(this.handle));
+            this.handle = 0;
         }
     }
 }
 
 // ─── Scanner — conventional stdin reader ──────────────────────
-//
-// Defined after `ByteArrayOutputStream` so its layout is known: the
-// line accumulator below is a `ByteArrayOutputStream`.
 
 /**
  * Conventional stdin reader over the libc stdin `FILE*`. One Scanner
  * per program is the usual shape; the default ctor binds to the
- * process stdin handle. A one-byte pushback slot
- * (`peeked`) lets `hasNextLine` look ahead for EOF without consuming
- * the byte the next read must return.
+ * process stdin handle. A one-byte pushback slot (`peeked`) lets
+ * `hasNextLine` look ahead for EOF without consuming the byte the next
+ * read must return.
  */
 class Scanner implements Closeable {
     handle : i64,   // libc stdin FILE* as an integer address; 0 once closed
@@ -618,11 +902,10 @@ class Scanner implements Closeable {
     }
 
     /**
-     * Pull the next byte: the pushed-back byte if one is waiting,
-     * else a fresh `fgetc` from stdin. Returns `EOF` (-1) at end of
-     * stream.
+     * Pull the next byte: the pushed-back byte if one is waiting, else a
+     * fresh `fgetc` from stdin. Returns -1 at end of stream.
      */
-    fn _nextByte() : i32 {
+    fn __nextByte() : i32 {
         if (this.peeked >= 0) {
             let b : i32 = this.peeked;
             this.peeked = 0 - 1;
@@ -634,23 +917,22 @@ class Scanner implements Closeable {
     /**
      * Read the next line (excluding the terminator); "" at EOF. A
      * trailing CR is dropped so a CRLF terminator chomps cleanly.
+     * @return the line content without its terminator, or "" at EOF
      * @throws IOException if the scanner has been closed.
      */
-    fn nextLine() : string throws IOException {
+    fn nextLine() : string ! IOException {
         const NEWLINE_CHAR : i32 = 10;   // '\n'
         const CR_CHAR : i32 = 13;        // '\r'
 
         if (this.handle == 0) {
             throw IOException("Scanner.nextLine: scanner closed");
         }
-        let byte : i32 = this._nextByte();
-        if (byte < 0) { return ""; }     // EOF before any byte
-        // Accumulate into a growable byte sink — its `i8[]` storage is
-        // compiler-managed (freed when `line` drops).
+        let byte : i32 = this.__nextByte();
+        if (byte < 0) { return ""; }
         let line : ByteArrayOutputStream = new ByteArrayOutputStream();
         while (byte >= 0 && byte != NEWLINE_CHAR) {
             if (byte == CR_CHAR) {
-                let nxt : i32 = this._nextByte();
+                let nxt : i32 = this.__nextByte();
                 if (nxt == NEWLINE_CHAR) {
                     byte = nxt;            // CRLF — drop the CR; loop exits on LF
                 } else {
@@ -659,15 +941,15 @@ class Scanner implements Closeable {
                 }
             } else {
                 line.write(byte);
-                byte = this._nextByte();
+                byte = this.__nextByte();
             }
         }
         return line.toString();
     }
 
     /**
-     * Whether another line is available before EOF. Peeks one byte
-     * into the pushback slot so the following read still returns it.
+     * Whether another line is available before EOF. Peeks one byte into
+     * the pushback slot so the following read still returns it.
      */
     fn hasNextLine() : bool {
         if (this.handle == 0) { return false; }
@@ -683,7 +965,7 @@ class Scanner implements Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid integer.
      */
-    fn nextI32() : i32 throws IOException, ParseException {
+    fn nextI32() : i32 ! IOException, ParseException {
         if (!this.hasNextLine()) {
             throw IOException("Scanner.nextI32: end of input");
         }
@@ -695,7 +977,7 @@ class Scanner implements Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid integer.
      */
-    fn nextI64() : i64 throws IOException, ParseException {
+    fn nextI64() : i64 ! IOException, ParseException {
         if (!this.hasNextLine()) {
             throw IOException("Scanner.nextI64: end of input");
         }
@@ -707,7 +989,7 @@ class Scanner implements Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid number.
      */
-    fn nextF64() : f64 throws IOException, ParseException {
+    fn nextF64() : f64 ! IOException, ParseException {
         if (!this.hasNextLine()) {
             throw IOException("Scanner.nextF64: end of input");
         }
@@ -716,11 +998,23 @@ class Scanner implements Closeable {
 
     /**
      * Release the scanner. The process-wide stdin handle is shared, so
-     * `close()` does not `fclose` it (that would break any other
-     * reader); it only marks this Scanner inert.
+     * `close()` does not `fclose` it; it only marks this Scanner inert.
      */
-    fn close() : void throws IOException {
+    fn close() : void ! IOException {
         this.handle = 0;
         this.peeked = 0 - 1;
     }
+}
+fn copy(src : InputStream, dst : OutputStream) : i64 ! IOException {
+    const CHUNK_SIZE : i64 = 8192;
+
+    let buf : i8[] = malloc<i8>(CHUNK_SIZE);
+    let total : i64 = 0;
+    let got : i64 = src.readBytes(buf, 0, CHUNK_SIZE);
+    while (got > 0) {
+        dst.writeBytes(buf, 0, got);
+        total = total + got;
+        got = src.readBytes(buf, 0, CHUNK_SIZE);
+    }
+    return total;
 }

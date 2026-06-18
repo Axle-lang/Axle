@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/log trace/debug emission and level gating below INFO.
+// Smoke-test std/log trace/debug emission and level gating below INFO,
+// driven by the typed `LogLevel` enum.
+use std::system::log::LogLevel;
 use std::system::log::setLevel;
 use std::system::log::getLevel;
 use std::system::log::trace;
@@ -7,15 +9,15 @@ use std::system::log::debug;
 use std::system::log::isEnabled;
 
 fn main() : i32 {
-    setLevel(0)                          // TRACE
-    if (getLevel() != 0)     { return 1; }
-    if (!isEnabled(0))       { return 2; }   // TRACE now enabled
-    if (!isEnabled(10))      { return 3; }   // DEBUG enabled
+    setLevel(LogLevel::TRACE)
+    if (getLevel() != LogLevel::TRACE)  { return 1; }
+    if (!isEnabled(LogLevel::TRACE))    { return 2; }   // TRACE now enabled
+    if (!isEnabled(LogLevel::DEBUG))    { return 3; }   // DEBUG enabled
     trace("trace msg")
     debug("debug msg")
 
-    setLevel(40)                         // ERROR
-    if (isEnabled(0))        { return 4; }   // TRACE gated out
-    if (isEnabled(10))       { return 5; }   // DEBUG gated out
+    setLevel(LogLevel::ERROR)
+    if (isEnabled(LogLevel::TRACE))     { return 4; }   // TRACE gated out
+    if (isEnabled(LogLevel::DEBUG))     { return 5; }   // DEBUG gated out
     return 0;
 }

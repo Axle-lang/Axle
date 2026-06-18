@@ -16,7 +16,7 @@
  * drops any `user@` prefix and `:port` suffix.
  *
  * The structural ASCII bytes are named in each function (module-level
- * `const` isn't emitted yet) so the branches read in characters.
+ * `const` is unsupported) so the branches read in characters.
  */
 
 use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
@@ -99,15 +99,15 @@ fn __pctEncode(s : string, plusForSpace : bool) : string {
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (__isUnreserved(byte)) {
-            buffer[outLen] = (byte) as i8;
+            buffer[outLen] = byte as i8;
             outLen = outLen + 1;
         } else if (plusForSpace && byte == SPACE_CHAR) {
-            buffer[outLen] = (PLUS_CHAR) as i8;
+            buffer[outLen] = PLUS_CHAR as i8;
             outLen = outLen + 1;
         } else {
-            buffer[outLen]     = (PERCENT_CHAR) as i8;
-            buffer[outLen + 1] = (hexUpper((byte >> 4) & 0x0F)) as i8;
-            buffer[outLen + 2] = (hexUpper(byte & 0x0F)) as i8;
+            buffer[outLen]     = PERCENT_CHAR as i8;
+            buffer[outLen + 1] = hexUpper((byte >> 4) & 0x0F) as i8;
+            buffer[outLen + 2] = hexUpper(byte & 0x0F) as i8;
             outLen = outLen + 3;
         }
     }
@@ -125,7 +125,7 @@ fn __pctEncode(s : string, plusForSpace : bool) : string {
  * @param s            percent-encoded text to decode
  * @param plusIsSpace  decode `+` back to a space
  */
-fn __pctDecode(s : string, plusIsSpace : bool) : string throws ParseException {
+fn __pctDecode(s : string, plusIsSpace : bool) : string ! ParseException {
     const PERCENT_CHAR : i32 = 37;   // '%'
     const PLUS_CHAR    : i32 = 43;   // '+'
     const SPACE_CHAR   : i32 = 32;   // ' '
@@ -157,11 +157,11 @@ fn __pctDecode(s : string, plusIsSpace : bool) : string throws ParseException {
             outLen = outLen + 1;
             pos = pos + 3;
         } else if (plusIsSpace && byte == PLUS_CHAR) {
-            bufferStore[outLen] = (SPACE_CHAR) as i8;
+            bufferStore[outLen] = SPACE_CHAR as i8;
             outLen = outLen + 1;
             pos = pos + 1;
         } else {
-            bufferStore[outLen] = (byte) as i8;
+            bufferStore[outLen] = byte as i8;
             outLen = outLen + 1;
             pos = pos + 1;
         }
@@ -189,7 +189,7 @@ fn urlEncode(s : string) : string { return __pctEncode(s, false); }
  *
  * @param s    percent-encoded text to decode
  */
-fn urlDecode(s : string) : string throws ParseException { return __pctDecode(s, false); }
+fn urlDecode(s : string) : string ! ParseException { return __pctDecode(s, false); }
 
 /**
  * Like [`urlEncode`] but in `application/x-www-form-urlencoded` form:
@@ -206,7 +206,7 @@ fn urlEncodeForm(s : string) : string { return __pctEncode(s, true); }
  *
  * @param s    form-encoded text to decode
  */
-fn urlDecodeForm(s : string) : string throws ParseException { return __pctDecode(s, true); }
+fn urlDecodeForm(s : string) : string ! ParseException { return __pctDecode(s, true); }
 
 // ─── Component extraction ─────────────────────────────────────
 

@@ -7,7 +7,7 @@
 
 use axle_hir::{
     ArithOp, HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt,
-    HirStmtKind, LocalId,
+    HirStmtKind, LocalId, PlaceRef,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,8 +100,8 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
     if !matches!(op, ArithOp::Add) {
         return StmtClass::Other;
     }
-    let lhs_var = leaf_var(lhs);
-    let rhs_var = leaf_var(rhs);
+    let lhs_var = lhs.as_place().and_then(leaf_var);
+    let rhs_var = rhs.as_place().and_then(leaf_var);
     let lhs_const = is_const_literal(lhs);
     let rhs_const = is_const_literal(rhs);
     match (lhs_var, rhs_var, lhs_const, rhs_const) {
@@ -125,10 +125,10 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
     }
 }
 
-fn leaf_var(e: &HirExpr) -> Option<IdxVar> {
-    match &e.kind {
-        HirExprKind::Local(LocalId(id)) => Some(IdxVar::Local(*id)),
-        HirExprKind::Param(p) => Some(IdxVar::Param(p.0)),
+fn leaf_var(place: PlaceRef) -> Option<IdxVar> {
+    match place {
+        PlaceRef::Local(id) => Some(IdxVar::Local(id.0)),
+        PlaceRef::Param(p) => Some(IdxVar::Param(p.0)),
         _ => None,
     }
 }

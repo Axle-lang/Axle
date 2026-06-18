@@ -12,7 +12,7 @@ exception MyError {
     }
 }
 
-fn throwIt() : void {
+fn throwIt() : void ! MyError {
     throw MyError("from helper", 7)
 }
 

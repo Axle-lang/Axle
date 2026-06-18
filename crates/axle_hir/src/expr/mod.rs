@@ -31,13 +31,16 @@
 
 mod call_effect;
 mod call_target;
+mod family;
 mod payloads;
 mod predicates;
+mod project;
 mod signedness;
 mod vector_op;
 
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
+pub use family::ExprFamily;
 pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
     HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
@@ -45,6 +48,7 @@ pub use payloads::{
     HirIndexExpr, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
     HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
+pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
 

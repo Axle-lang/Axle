@@ -123,7 +123,7 @@ fn arraylist_of_array_rejected_no_flat_abi() {
 fn hashmap_string_i64_typechecks() {
     let src = r#"
         use std::collections::HashMap;
-        fn main() : void throws NoSuchElementException {
+        fn main() : void ! NoSuchElementException {
             let m : HashMap<string, i64> = new HashMap<string, i64>();
             m.put("a", 1);
             let v : i64 = m.get("a");

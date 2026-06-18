@@ -175,6 +175,9 @@ llvm-config.exe
 llvm-config
 *.ll
 *.bc
+# `axle build --emit={ast,hir}` dumps (written to the CWD)
+*.ast
+*.hir
 
 # Build system artifacts
 CMakeFiles/

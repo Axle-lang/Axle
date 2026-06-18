@@ -35,15 +35,18 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         .ty
         .peel_class_id()
         .ok_or_else(|| internal_err(msg::is_check_receiver_not_class(&expr.ty)))?;
+    if !matches!(cg.type_def(recv_class), Some(HirTypeDef::Class { .. })) {
+        return Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF));
+    }
     let receiver_st = cg.resolve_struct_type(recv_class)?;
-    let recv_field_count = match cg.type_def(recv_class) {
-        Some(HirTypeDef::Class { fields, .. }) => fields.len(),
-        _ => return Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
-    };
 
     let recv_val = cg.lower_expr(expr)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
-    let tag_ptr = cg.tag_slot_ptr(receiver_st, recv_ptr, recv_field_count)?;
+    // `tag_slot_ptr` places the load at `recv_class`'s tag offset — index
+    // 0 for a normal (header) class, so the read is correct even when
+    // `recv_class` is a base of the concrete runtime class (an upcast
+    // receiver); the trailing slot for a throwable class.
+    let tag_ptr = cg.tag_slot_ptr(receiver_st, recv_ptr, recv_class)?;
     let i32_ty = cg.context.i32_type();
     let tag_loaded = cg
         .mcg

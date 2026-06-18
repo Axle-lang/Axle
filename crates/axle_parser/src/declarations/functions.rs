@@ -43,7 +43,11 @@ impl Parser {
         header: FunctionHeader,
         check_where: bool,
     ) -> Result<DeclarationKind, ParseError> {
-        let throws = if self.match_token(&Token::Throws) {
+        // Error set: `! E1, E2` declares the return type's failure
+        // component, parsed right after the return type, before the body.
+        // (The internal `throws` vec keeps its name; only the surface
+        // keyword was retired in favour of `!`.)
+        let throws = if self.match_token(&Token::Not) {
             self.parse_exception_list()?
         } else {
             vec![]

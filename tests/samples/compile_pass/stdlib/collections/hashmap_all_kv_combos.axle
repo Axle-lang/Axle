@@ -5,7 +5,7 @@
 // dispatch picks the right backend per K with no runtime branching.
 use std::collections::HashMap;
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 ! NoSuchElementException {
     let a : HashMap<i32, i32>    = new HashMap<i32, i32>();    a.put(0, 0);
     let b : HashMap<i32, i64>    = new HashMap<i32, i64>();    b.put(0, 0);
     let c : HashMap<i32, f64>    = new HashMap<i32, f64>();    c.put(0, 0.0);

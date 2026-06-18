@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use commands::{
     bench_command, build_command, build_project_command, check_command, new_command,
-    profile_command, run_command,
+    new_workspace_command, profile_command, run_command,
 };
 
 fn default_output_for(input: &Path, emit: EmitKind) -> String {
@@ -48,8 +48,17 @@ fn main() {
     let cli = Cli::parse();
 
     match cli.command {
-        Some(Commands::New { name, lib }) => {
-            if let Err(e) = new_command(&name, lib) {
+        Some(Commands::New {
+            name,
+            lib,
+            workspace,
+        }) => {
+            let result = if workspace {
+                new_workspace_command(&name)
+            } else {
+                new_command(&name, lib)
+            };
+            if let Err(e) = result {
                 eprintln!("{}", format!("error: {}", e).red());
                 std::process::exit(1);
             }

@@ -28,10 +28,17 @@ mod tests;
 use crate::error::ParseError;
 use crate::operator::{infix_binding_power, postfix_binding_power};
 use crate::parser::Parser;
-use axle_ast::Expression;
+use axle_ast::{Expression, ExpressionKind};
+use axle_lexer::Token;
 
 /// Binding power for unary prefix operators (`*`, `&`, `++`, `--`).
 pub(super) const PREFIX_BINDING_POWER: u8 = 27;
+
+/// Binding power of the postfix `expr catch e { … }`. Lower than every
+/// operator (the loosest binding) so the inline catch wraps the whole
+/// preceding expression; ≥1 so it still attaches at an assignment value
+/// position (`= expr`, right bp 1).
+const CATCH_BINDING_POWER: u8 = 1;
 
 impl Parser {
     /// Parse expression (entry point).
@@ -55,6 +62,47 @@ impl Parser {
                 continue;
             }
 
+            // `expr?` postfix error-propagation. `?` stays the ternary
+            // infix by default; it binds as postfix-propagate only when
+            // the next token cannot continue a ternary then-branch
+            // (conservative FOLLOW set → zero regression on ternaries).
+            if matches!(token, Token::Question) && self.question_is_propagate() {
+                self.advance(); // consume '?'
+                let span = start.merge(self.previous_span());
+                left = self.make_expr(ExpressionKind::TryPropagate(Box::new(left)), span);
+                continue;
+            }
+
+            // `expr catch e { … }` inline catch. The expression-position
+            // `catch` has no `: Type` (it catches everything), which
+            // distinguishes it from the statement `try … catch e : T`
+            // (parsed inside `parse_try`, never here). `_` lexes as an
+            // identifier, so a `_` binding maps to "catch, discard name".
+            //
+            // It binds looser than every operator (bp `CATCH_BINDING_POWER`
+            // = 1) so `a + b catch e { … }` handles the whole `a + b`,
+            // not just `b`; at an assignment value position (`= expr`,
+            // r_bp 1) it still attaches to the value.
+            if matches!(token, Token::Catch) {
+                if CATCH_BINDING_POWER < min_bp {
+                    break;
+                }
+                self.advance(); // consume 'catch'
+                let name = self.expect_identifier()?;
+                let binding = if name == "_" { None } else { Some(name) };
+                let handler = self.parse_block()?;
+                let span = start.merge(self.previous_span());
+                left = self.make_expr(
+                    ExpressionKind::CatchExpr {
+                        body: Box::new(left),
+                        binding,
+                        handler,
+                    },
+                    span,
+                );
+                continue;
+            }
+
             if let Some((l_bp, r_bp)) = infix_binding_power(&token) {
                 if l_bp < min_bp {
                     break;
@@ -67,5 +115,25 @@ impl Parser {
         }
 
         Ok(left)
+    }
+
+    /// `true` when a `?` at the cursor is the postfix error-propagation
+    /// operator rather than the ternary `? … :`. Conservative: only the
+    /// tokens that can never begin a ternary then-branch trigger it, so
+    /// every existing ternary keeps parsing as before. Chaining a
+    /// propagation into a binary operator therefore needs parentheses
+    /// (`(read()?) + 1`), matching the Rust/Swift terminal-`?` idiom.
+    fn question_is_propagate(&self) -> bool {
+        matches!(
+            self.peek_ahead(1),
+            Token::Semicolon
+                | Token::RParen
+                | Token::RBracket
+                | Token::RBrace
+                | Token::Comma
+                | Token::Dot
+                | Token::SafeNav
+                | Token::Eof
+        )
     }
 }

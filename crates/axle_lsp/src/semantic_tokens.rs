@@ -191,7 +191,9 @@ impl<'a> HirVisit for TokenCollector<'a> {
                 HirCallTarget::Function(_) | HirCallTarget::Builtin(_) => {
                     self.push(call.callee_span, T_FUNCTION)
                 }
-                HirCallTarget::Method { .. } => self.push(call.callee_span, T_METHOD),
+                HirCallTarget::Method { .. } | HirCallTarget::InterfaceMethod { .. } => {
+                    self.push(call.callee_span, T_METHOD)
+                }
                 HirCallTarget::Constructor(class) => {
                     self.push(call.callee_span, self.type_token_for(class))
                 }

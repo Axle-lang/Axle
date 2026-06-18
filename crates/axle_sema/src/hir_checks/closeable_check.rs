@@ -48,7 +48,15 @@ struct Tracked {
 }
 
 /// Run the Closeable-leak check on every user function.
+///
+/// Gated to the strict (user-code) error model — the stdlib is lenient:
+/// its in-memory `Closeable`s reclaim their buffer through the destructor,
+/// so a missing `close()` there is not a leak. `strict_error_model` is the
+/// same user-vs-stdlib seam the `!`/`?` model uses.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+    if !program.strict_error_model {
+        return;
+    }
     let Some(closeable_id) = lookup_closeable_interface(program) else {
         // The `Closeable` interface lives in the runtime metadata.
         // If sema never had to synthesise it (no user class names it
@@ -165,11 +173,13 @@ impl<'a> CloseableVisitor<'a> {
     }
 }
 
-/// `true` iff `qualified` ends in `<LLVM_SEP><member>` — e.g.
-/// `"File.close"` matches `member == "close"`.
+/// `true` iff the method name's final segment is `member`, in either form
+/// a body carries: the dotted user form `Class.close`, or a stdlib
+/// method's FFI-mangled `__axle_stdlib_..._close` (final `_`-segment).
 fn method_name_is(qualified: &str, member: &str) -> bool {
     let sep = axle_hir::naming::LLVM_SEP;
     qualified.rsplit_once(sep).is_some_and(|(_, m)| m == member)
+        || qualified.rsplit_once('_').is_some_and(|(_, m)| m == member)
 }
 
 impl<'a> HirVisit for CloseableVisitor<'a> {
@@ -217,6 +227,8 @@ mod tests {
     ///     whose locals are `locals`.
     fn program_with_user_fn(body_stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> HirProgram {
         let mut prog = HirProgram::default();
+        // The leak check runs only under the strict (user-code) model.
+        prog.strict_error_model = true;
 
         // Interface Closeable — index 0.
         let close_member = HirInterfaceMethod {

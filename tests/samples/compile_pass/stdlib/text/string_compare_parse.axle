@@ -4,7 +4,7 @@ use std::text::parseI64;
 use std::text::parseF64;
 use std::text::parseBool;
 
-fn main() : i32 throws ParseException {
+fn main() : i32 ! ParseException {
     if (!"ABC".equalsIgnoreCase("abc"))     { return 1; }
     if ("ab".equalsIgnoreCase("ba"))        { return 2; }
     if ("a".compareTo("b") >= 0)              { return 3; }

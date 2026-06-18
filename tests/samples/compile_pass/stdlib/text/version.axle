@@ -6,7 +6,7 @@ use std::text::version::versionPatch;
 use std::text::version::versionIsValid;
 use std::text::version::versionCompare;
 
-fn main() : i32 throws ParseException {
+fn main() : i32 ! ParseException {
     if (versionMajor("1.2.3") != 1)            { return 1; }
     if (versionMinor("1.2.3") != 2)            { return 2; }
     if (versionPatch("1.2.3") != 3)            { return 3; }

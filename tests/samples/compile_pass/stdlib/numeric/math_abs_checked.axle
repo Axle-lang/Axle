@@ -5,7 +5,7 @@
 use std::numeric::math::absCheckedI32;
 use std::numeric::math::absCheckedI64;
 
-fn main() : i32 throws ArithmeticException {
+fn main() : i32 ! ArithmeticException {
     // Normal magnitudes — free fn.
     if (absCheckedI32(0 - 5) != 5)                     { return 1; }
     if (absCheckedI32(5) != 5)                         { return 2; }

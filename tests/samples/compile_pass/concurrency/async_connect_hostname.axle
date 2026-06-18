@@ -14,13 +14,13 @@
 
 use std::net::ServerSocket;
 
-fn acceptOne(srv : ServerSocket) : i32 throws IOException {
+fn acceptOne(srv : ServerSocket) : i32 ! IOException {
     let peer : Socket = srv.accept();
     peer.close();
     return 1;
 }
 
-async fn connectClient(port : i32) : i32 throws IOException {
+async fn connectClient(port : i32) : i32 ! IOException {
     await Async.sleep(1);                         // suspension before connect
     let s : Socket = new Socket("localhost", port);
     await s.connectAsync();                        // offload resolve + connect

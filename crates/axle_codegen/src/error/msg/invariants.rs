@@ -105,11 +105,13 @@ pub const FFI_STRING_FREE_NON_PTR: &str =
 pub const FLOAT_BITS_NON_F32_F64: &str =
     "float_bits: Axle's HIR only emits F32 / F64 — an unexpected float type \
      (f16 / f128 / bfloat) reached codegen, which means a sema invariant broke";
+pub const DEFER_WITHOUT_FRAME: &str =
+    "internal: `defer` reached codegen with no enclosing defer frame — emit_body pushes one frame per function body, so a missing frame is a broken push/pop discipline, not a user error";
 
 // ── "Unlowered HIR variant leaked past sema" markers.
 //
 // Sema's `checks::unsupported_features` rejects each of these with a
-// pointed E0700-E0706 diagnostic. The codegen sites below fire
+// pointed E0700-E0705 diagnostic. The codegen sites below fire
 // `internal_err(*)` only in the event the check was bypassed (test
 // fixture that builds HIR directly, or a sema regression that forgets
 // to run the check) — users never see them in normal compilation.
@@ -129,12 +131,12 @@ pub const TRY_RESOURCES_LEAKED_PAST_SEMA: &str =
 pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::NestedItem(Type) reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0705";
-
-// ── Legacy aliases — kept for compatibility with codegen sites that
-//    haven't been migrated yet (no-op if the sema check ran).
-
-pub const UNSUPPORTED_TRY_RESOURCES: &str = TRY_RESOURCES_LEAKED_PAST_SEMA;
-pub const UNSUPPORTED_NESTED_TYPE: &str = NESTED_TYPE_LEAKED_PAST_SEMA;
+pub const INTERFACE_DISPATCH_NO_IMPLEMENTORS: &str =
+    "HirCallTarget::InterfaceMethod reached codegen with an empty dispatch table — \
+     sema's `interface_vtables` analysis and the type checker drifted";
+pub const INTERFACE_DISPATCH_NO_RECEIVER: &str =
+    "interface dispatch call has no receiver argument — sema must prepend the \
+     interface-typed receiver as the first HIR argument";
 
 // ── `super(...)` lowering — see `hir_codegen::super_call`.
 

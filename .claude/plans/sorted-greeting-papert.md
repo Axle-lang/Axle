@@ -2,10 +2,21 @@
 
 ## Context
 
-Source : audit `.claude/audit/sprint-01/codegen_unification-cleanup_01_06_2026.md`
-(analyse statique, build indisponible côté auditeur). **Toutes les conclusions de
-l'audit ont été re-vérifiées contre le code actuel** par exploration ciblée — voir
-§"Vérification" ci-dessous : chaque constat est CONFIRMÉ, sauf corrections notées.
+> ⚠️ **Mise à jour 2026-06-15 — re-vérification du code.** Ce plan est **encore très
+> majoritairement à faire** (le gros morceau, Étape 3 `ScopeUnwind`, n'est pas entamé :
+> pas de dossier `ctx/unwind/`, `cleanup_chain.rs` toujours présent, motif refcount toujours
+> dupliqué entre `alloc/refcount.rs` et `alloc/array_free.rs`, `current_function()` toujours
+> dans `termination.rs`, `DiagnosticToggle` toujours là, aucun des 3 nouveaux watchdogs).
+> **Nuances :** (a) Étape 5 — la structure `BindingState.local_index` **existe déjà**
+> (`ctx/emit_state.rs`), seul reste à brancher le lookup O(1) ; (b) Étape 0 — la doc
+> `drop_insertion/mod.rs` (E1/A5#1) décrit **déjà** la protection réelle ; restent E2
+> (« four » → « five stacks ») et E5 (« both chains agree »). L'audit source
+> `.claude/audit/sprint-01/…` **n'existe plus** (répertoire vidé) ; le plan se suffit à lui-même.
+
+Source : audit `.claude/audit/sprint-01/codegen_unification-cleanup_01_06_2026.md` (supprimé).
+**Toutes les conclusions de l'audit ont été re-vérifiées contre le code actuel** par
+exploration ciblée — voir §"Vérification" ci-dessous : chaque constat est CONFIRMÉ, sauf
+corrections notées.
 
 La codebase est mûre (23 watchdogs verts, erreurs/symboles centralisés, dispatchers
 exhaustifs). Il n'y a **pas** de feature à ajouter. Le but est de supprimer les
@@ -42,9 +53,9 @@ doc-vs-correctif).
 
 Réécrire en *état présent intemporel* (CONV-031/035), aucun changement de code :
 
-- `crates/axle_sema/src/hir_passes/drop_insertion/mod.rs` (doc « Aliasing trap ») :
-  décrire la **protection réelle** (`owned_origins` + `origins.resolve(init)` +
-  `collapse_eligible` dans `handle_stmt.rs`), pas un double-free « non corrigé ». **(E1/A5#1)**
+- ~~`crates/axle_sema/src/hir_passes/drop_insertion/mod.rs` (doc « Aliasing trap »)~~ —
+  ✅ **déjà à jour** : le doc décrit la protection réelle (`owned_origins`/`origins.resolve`).
+  Rien à faire. **(E1/A5#1)**
 - `crates/axle_codegen/src/hir_codegen/ctx/emit_state.rs::assert_clean` : « four stacks »
   → **cinq** (loop, defer, try_catch, finally, cleanup). **(E2)**
 - `.claude/docs/sema/pipeline/overview.md` Phase 4 : intercaler **`auto_vectorize`** entre
@@ -160,8 +171,11 @@ exerçant `synchronized(m){ let s = <ffiString>; if c { break; } }`, plus un tes
 
 ## Étape 5 — Perf compile-time — C1  (IR identique)
 
-Dans `BindingState` (`ctx/emit_state.rs:188`, à côté de `current_fn_id`), ajouter
-`local_index: DenseMap<usize>` (réutilise le `DenseMap` déjà employé pour `locals`/`params`).
+**État** : le champ `BindingState.local_index` (`Vec<u32>`) **existe déjà** (`ctx/emit_state.rs`) ;
+le reste à faire est de **brancher** la construction + le lookup O(1) ci-dessous.
+
+Dans `BindingState` (`ctx/emit_state.rs`, à côté de `current_fn_id`), `local_index`
+(réutilise le `DenseMap`/`Vec` déjà employé pour `locals`/`params`).
 À l'entrée de `emit_body` (passe 3, quand `current_fn_id` est posé), `build_local_index(cg, f)` :
 `for (pos, l) in f.locals.enumerate() { local_index.insert(l.id.0, pos) }` — O(L) une fois.
 `current_local()` (`program_codegen.rs:261`) : remplacer `f.locals.iter().find(...)` (O(L), seul

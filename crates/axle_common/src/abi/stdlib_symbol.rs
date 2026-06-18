@@ -51,8 +51,8 @@ pub fn mangle(module_path: &str, symbol_path: &str) -> String {
 ///   → `"__axle_stdlib_io_File_readAll"`
 pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
     let stem = module_stem(module_path);
-    let method_flat = method.replace('.', "_");
-    format!("{}{}_{}_{}", PREFIX, stem, class, method_flat)
+    let suffix = super::symbol_dispatch::method_symbol_suffix(class, method);
+    format!("{}{}{}", PREFIX, stem, suffix)
 }
 
 /// The four ABI mono dimensions every generic stdlib class

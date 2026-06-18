@@ -1,5 +1,18 @@
 # Sécurité mémoire de la promotion sur pile & ordonnancement du pipeline sema
 
+> **✅ TOUJOURS À JOUR (re-vérifié 2026-06-15) — findings encore ouverts.**
+> BUG-01 (promotion pile non-saine via les bras `match` / `??` — l'escape
+> collector ne descend que `Ternary | If`, UB à la clé), BUG-02 (analyses
+> `run_post_check`/`run_analyses`/`assert_invariants` exécutées après que les
+> blocking checks aient poussé des erreurs), HARD-02 (`Defer` sur pile vide =
+> no-op silencieux) et TEST-01 (aucun test ne couvre le retour d'une alloc via
+> `match`/`??`) sont **confirmés présents** dans le code courant, avec les
+> citations `file:line` et l'esquisse de fix encore exactes. BUG-01 est
+> soundness-critique. Ces items sont aussi suivis dans `remaining.md` §5.11.
+> Le calibrage « sain » de §5 reste exact.
+>
+> ---
+>
 > Périmètre audité : `crates/axle_sema` (≈ 47 k LOC / 256 fichiers) et
 > `crates/axle_codegen` (≈ 27 k LOC / 178 fichiers), docs `.claude/docs/{overview,sema,codegen,memory}`,
 > et les 27 gardes CI `tools/check_*.sh`.

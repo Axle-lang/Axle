@@ -297,10 +297,10 @@ fn may_throw_is_transitively_closed() {
             code: i32,
             constructor(code: i32) { this.code = code; }
         }
-        fn leaf() : i32 throws Boom {
+        fn leaf() : i32 ! Boom {
             throw Boom(0);
         }
-        fn middle() : i32 throws Boom {
+        fn middle() : i32 ! Boom {
             return leaf();
         }
         fn main() : void {
@@ -449,7 +449,7 @@ fn may_throw_empty_on_pure_program() {
     for f in hir.iter_user_functions() {
         assert!(
             !hir.may_throw_for(f.id),
-            "user fn `{}` was flagged may_throw in a program with no throw / no throws — \
+            "user fn `{}` was flagged may_throw in a program with no throw / no `!` set — \
              codegen will emit redundant post-call polls",
             f.name
         );
@@ -523,7 +523,7 @@ fn ownership_flow_walks_throw_stmt_body() {
         fn drop_it(own b : Box) : void {
             free(b);
         }
-        fn risky(own b : Box) : void throws Boom {
+        fn risky(own b : Box) : void ! Boom {
             drop_it(b);
             throw Boom(b.value, "from-b");
         }
@@ -643,7 +643,7 @@ fn catch_arm_binds_caught_variable() {
             message: string,
             constructor(code: i32, message: string) { this.code = code; this.message = message; }
         }
-        fn risky() : i32 throws Boom {
+        fn risky() : i32 ! Boom {
             throw Boom(7, "boom");
         }
         fn main() : void {
@@ -918,7 +918,7 @@ fn inherited_layout_is_declaration_order_independent() {
 #[test]
 fn stdlib_exception_subclass_carries_base_link() {
     let src = r#"
-        fn raise_fnf() : void throws FileNotFoundException {
+        fn raise_fnf() : void ! FileNotFoundException {
             throw FileNotFoundException("nope");
         }
         fn main() : i32 {
@@ -1020,7 +1020,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         class Bomb {
             n: i32,
 
-            constructor(v: i32) {
+            constructor(v: i32) ! RuntimeException {
                 if (v > 0) {
                     throw RuntimeException("ctor boom")
                 }
@@ -1028,7 +1028,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
             }
         }
 
-        fn holder() : void {
+        fn holder() : void ! RuntimeException {
             let buf : i32[] = malloc<i32>(4);
             buf[0] = 7;
             let b : Bomb = new Bomb(buf[0]);
@@ -1036,7 +1036,10 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         }
 
         fn main() : void {
-            holder();
+            try {
+                holder();
+            } catch e : RuntimeException {
+            }
         }
     "#;
     let tokens = tokenize(src).expect("lex");

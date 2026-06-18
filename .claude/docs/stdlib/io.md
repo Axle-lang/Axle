@@ -1,17 +1,40 @@
 # `std/io` + `std/io/path`
 
-Class-based stream + file API. All stream classes implement `Closeable`.
+Class-based byte-stream + file API, all in `std/io`. Streaming only: there
+is **no** whole-file `readAll` / `writeAll` — content is read and written
+through the streams (optionally wrapped by the buffered/text classes), so a
+large file never has to live in memory at once. Every stream implements
+`Closeable`; polymorphism is at the interface boundary (`fn f(s : InputStream)`
+accepts any concrete stream).
 
-## Async free functions
+## `interface InputStream extends Closeable`
 
-| fn | Signature | Throws |
+| Method | Signature | Throws |
 |---|---|---|
-| `readFileAsync(path)` | `(string) : Future<string>` | `IOException` |
-| `writeFileAsync(path, data)` | `(string, string) : Future<void>` | `IOException` |
+| `read` | `() : i32` — next byte 0..255, or -1 at EOF | `IOException` |
+| `readBytes(buf, offset, len)` | `(i8[], i64, i64) : i64` — bytes read, or -1 at EOF | `IOException` |
+| `skip(n)` | `(i64) : i64` — bytes actually skipped | `IOException` |
+| `available` | `() : i64` — non-blocking lower bound; 0 at EOF/closed | — |
+| `close` | `() : void` | `IOException` |
 
-Both run the blocking filesystem call on an `Offload` worker thread (no readiness fd); the event loop stays free, and an error outcome is raised on the consuming thread at the `await`. See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) §"IO as futures".
+`i32` for the single byte is deliberate: a signed `i8` cannot distinguish -1
+(EOF) from byte `0xFF`. `close()` is redeclared on the interface so a
+polymorphic `stream.close()` dispatches against `InputStream`'s own row.
+
+## `interface OutputStream extends Closeable`
+
+| Method | Signature | Throws |
+|---|---|---|
+| `write(b)` | `(i32) : void` — writes the low 8 bits of `b` | `IOException` |
+| `writeBytes(buf, offset, len)` | `(i8[], i64, i64) : void` | `IOException` |
+| `flush` | `() : void` | `IOException` |
+| `close` | `() : void` | `IOException` |
 
 ## `class File implements Closeable`
+
+A path wrapper that owns no open handle; it hands back open streams the
+caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
+`openAppend`.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -19,46 +42,89 @@ Both run the blocking filesystem call on an `Offload` worker thread (no readines
 | `exists` | `() : bool` | — |
 | `length` | `() : i64` | — |
 | `delete` | `() : void` | `IOException` |
-| `readAll` | `() : string` | `IOException` |
-| `writeAll(content)` | `(string) : void` | `IOException` |
-| `close` | `() : void` | `IOException` — no-op release for `Closeable` contract |
+| `openRead` | `() : FileInputStream` | `FileNotFoundException` |
+| `openWrite` | `() : FileOutputStream` (truncate) | `IOException` |
+| `openAppend` | `() : FileOutputStream` (append) | `IOException` |
+| `close` | `() : void` — no-op release for `Closeable` | `IOException` |
 
-## `class BufferedReader implements Closeable`
+## `class FileInputStream implements InputStream`
 
-Wraps a `FileInputStream`. Closing the BufferedReader closes the underlying file; the inner stream is inert after construction.
-
-| Method | Signature | Throws | Notes |
-|---|---|---|---|
-| `constructor(input : FileInputStream)` | `(FileInputStream)` | — | Steals the inner file. |
-| `readLine` | `() : string` | `IOException` | Strips trailing `\r?\n`. |
-| `readAll` | `() : string` | `IOException` | |
-| `close` | `() : void` | `IOException` | |
-
-## `class BufferedWriter implements Closeable`
-
-Wraps a `FileOutputStream`. Same ownership rule as BufferedReader.
+`handle : i64` holds the libc `FILE*` (0 once closed).
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(output : FileOutputStream)` | `(FileOutputStream)` | — |
-| `write(content)` | `(string) : void` | `IOException` |
-| `writeLine(content)` | `(string) : void` | `IOException` |
-| `flush` | `() : void` | `IOException` |
-| `close` | `() : void` | `IOException` |
+| `constructor(path)` | `(string)` — throws if libc returns NULL | `FileNotFoundException` |
+| `static fromFile(file)` | `(File) : FileInputStream` | `FileNotFoundException` |
+| `read` / `readBytes` / `skip` / `available` / `close` | (the `InputStream` contract) | `IOException` |
 
-## `class PrintWriter implements Closeable`
+## `class FileOutputStream implements OutputStream`
 
-Wraps a `FileOutputStream` for formatted text output. For stdout use `Console.print` / `Console.println` directly.
+`handle : i64` holds the libc `FILE*` (0 once closed).
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(output : FileOutputStream)` | `(FileOutputStream)` | — |
-| `print(text)` / `println(text)` / `printf(format)` | `(string) : void` | `IOException` |
-| `close` | `() : void` | `IOException` |
+| `constructor(path, mode)` | `(string, FileOpenMode)` — `APPEND` → `"ab"`, else `"wb"` | `IOException` |
+| `static fromFile(file)` | `(File) : FileOutputStream` (truncate) | `IOException` |
+| `write` / `writeBytes` / `flush` / `close` | (the `OutputStream` contract) | `IOException` |
+
+## `enum FileOpenMode : i32`
+
+`READ = 0`, `WRITE = 1`, `APPEND = 2`. The write-open mode for
+`FileOutputStream` (`File.openWrite` passes `WRITE`, `File.openAppend`
+passes `APPEND`). The first stdlib enum exposed across the module
+boundary — `use std::io::FileOpenMode` resolves it in user code.
+
+## `class ByteArrayInputStream implements InputStream`
+
+In-memory read cursor over an `i8[]`. `read` returns -1 at EOF without throwing.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(data, len)` | `(i8[], i64)` — wraps, does not copy | — |
+| `static fromString(s)` | `(string) : ByteArrayInputStream` — copies the bytes | — |
+| `read` / `readBytes` / `skip` / `available` | (the `InputStream` contract) | — |
+| `reset` | `() : void` — rewind the cursor to 0 | — |
+| `close` | `() : void` — no-op | `IOException` |
+
+## `class ByteArrayOutputStream implements OutputStream`
+
+Growable in-memory `i8[]` sink.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor()` | `()` — 16-byte initial capacity, grows on demand | — |
+| `write(b)` / `writeBytes(buf, offset, len)` | (the `OutputStream` contract) | — |
+| `toByteArray` / `toString` | `() : i8[]` / `() : string` | — |
+| `size` / `reset` | `() : i64` / `() : void` | — |
+| `flush` / `close` | `() : void` — no-ops | `IOException` |
+
+## Text wrappers over a file stream
+
+`BufferedReader` / `BufferedWriter` / `PrintWriter` add line- and
+text-oriented access on top of a file stream. Each takes ownership of the
+source stream's open handle at construction (the source is left inert) and
+holds it as an `i64`.
+
+- `BufferedReader(input : FileInputStream)` or `BufferedReader.open(path)` —
+  `readLine() : string` (strips a trailing `\r?\n`; "" at EOF),
+  `hasMoreLines() : bool` (one-byte lookahead via `ungetc`), `close()`.
+- `BufferedWriter(output : FileOutputStream)` — `write(content)`,
+  `writeLine(content)`, `flush()`, `close()`.
+- `PrintWriter(output : FileOutputStream)` — `print` / `println` / `printf`
+  (verbatim, no substitution), `flush()`, `close()`. For stdout use `Console.*`.
+
+## Stream utilities
+
+- `copy(src : InputStream, dst : OutputStream) : i64` — Java's `transferTo`:
+  streams every remaining byte through a fixed 8 KiB buffer (no whole-stream
+  buffering), returning the total copied. Accepts any concrete stream.
 
 ## `class Scanner implements Closeable`
 
-Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtime shim). A one-byte pushback slot lets `hasNextLine` look ahead for EOF without consuming the byte the next read returns. `nextI32` / `nextI64` / `nextF64` read a line and parse it via `std::text::{parseI32, parseI64, parseF64}`.
+Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin`
+runtime shim). A one-byte pushback slot lets `hasNextLine` look ahead for EOF
+without consuming the byte the next read returns. `nextI32` / `nextI64` /
+`nextF64` read a line and parse it via `std::text::{parseI32, parseI64, parseF64}`.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -67,47 +133,27 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtim
 | `hasNextLine` | `() : bool` | — |
 | `close` | `() : void` | `IOException` |
 
-## `class FileInputStream implements Closeable`
+## Deferred (pending compiler support)
 
-| Method | Signature | Throws |
-|---|---|---|
-| `constructor(path)` | `(string)` — handle 0 on missing file | — |
-| `read` | `() : i32` — next byte 0..255, or -1 at end of stream | `IOException` |
-| `available` | `() : i32` — bytes remaining to EOF | — |
-| `close` | `() : void` | `IOException` |
+These await front-end / runtime work and are intentionally absent today:
 
-## `class FileOutputStream implements Closeable`
-
-| Method | Signature | Throws |
-|---|---|---|
-| `constructor(path, append)` | `(string, bool)` | — |
-| `write(b)` | `(i32) : void` — writes the low 8 bits of `b` | `IOException` |
-| `flush` | `() : void` | `IOException` |
-| `close` | `() : void` | `IOException` |
-
-## `class ByteArrayInputStream implements Closeable`
-
-| Method | Signature | Throws |
-|---|---|---|
-| `constructor(content)` | `(string)` | — |
-| `read` | `() : i32` — next byte 0..255, or -1 at end | — |
-| `available` | `() : i32` | — |
-| `reset` | `() : void` — rewind the cursor to 0 | — |
-| `close` | `() : void` | `IOException` |
-
-## `class ByteArrayOutputStream implements Closeable`
-
-| Method | Signature | Throws |
-|---|---|---|
-| `write(s)` | `(string) : void` | — |
-| `size` / `reset` / `toString` | `() : i32` / `() : void` / `() : string` | — |
-| `close` | `() : void` | `IOException` |
-
-> ❌ Missing: `interface InputStream` / `OutputStream` / `Reader` / `Writer` (gated on interface dispatch).
+- **Async on streams** (`FileInputStream.readAsync` / `FileOutputStream.writeAsync`,
+  `Future<…>` via the `Offload` worker). The architecture is settled — async
+  lives on the concrete file streams, never on `File` — but the offload path
+  segfaults at runtime when an `i8[]` buffer is marshalled to an instance
+  `native fn`. Tracked in `roadmap/remaining.md`.
+- **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
+  wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
+  `own` / `shared` interface-typed fields (currently parse-only). The text
+  wrappers above are the file-only stopgap.
 
 ## `std/io/path` — `class Path`
 
-Pure-Axle FS path: a regular heap class around `repr : string`. Lexical ops accept `/` and `\` (plus `X:` drive roots) and emit `/`; file I/O rides `std/ffi/libc/fs`, stat / mkdir / recursive delete / cwd / exe ride the `axle_rt_*` runtime shims (`std/ffi/runtime`). Static-style factories desugar via the zero-arg ctor.
+Pure-Axle FS path: a regular heap class around `repr : string`. Lexical ops
+accept `/` and `\` (plus `X:` drive roots) and emit `/`; file I/O rides
+`std/ffi/libc/fs`, stat / mkdir / recursive delete / cwd / exe ride the
+`axle_rt_*` runtime shims (`std/ffi/runtime`). Static-style factories desugar
+via the zero-arg ctor.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -122,3 +168,7 @@ Pure-Axle FS path: a regular heap class around `repr : string`. Lexical ops acce
 | `writeText(content)` / `appendText(content)` | `(string) : void` | `IOException` |
 | `mkdir` / `mkdirs` / `delete` | `() : void` | `IOException` |
 | `rename(to)` / `copy(to)` | `(string) : void` | `IOException` |
+
+> `Path.readText` / `writeText` / `appendText` still load whole-file content
+> into memory — the same anti-pattern `File` shed. Porting them onto the
+> streams is tracked in `roadmap/remaining.md`.

@@ -46,12 +46,12 @@ fn emit(level: i32, message: &str) {
 }
 
 #[axle_native]
-fn __axle_stdlib_log_setLevel(level: i32) {
+fn __axle_stdlib_log___setLevelRaw(level: i32) {
     MIN_LEVEL.store(level, Ordering::Relaxed);
 }
 
 #[axle_native]
-fn __axle_stdlib_log_getLevel() -> i32 {
+fn __axle_stdlib_log___getLevelRaw() -> i32 {
     MIN_LEVEL.load(Ordering::Relaxed)
 }
 
@@ -81,7 +81,7 @@ fn __axle_stdlib_log_error(message: AxleString) {
 }
 
 #[axle_native]
-fn __axle_stdlib_log_isEnabled(level: i32) -> bool {
+fn __axle_stdlib_log___isEnabledRaw(level: i32) -> bool {
     level >= MIN_LEVEL.load(Ordering::Relaxed)
 }
 
@@ -91,12 +91,12 @@ mod tests {
 
     #[test]
     fn level_filter_round_trip() {
-        let original = __axle_stdlib_log_getLevel();
-        __axle_stdlib_log_setLevel(LEVEL_WARN);
-        assert_eq!(__axle_stdlib_log_getLevel(), LEVEL_WARN);
-        assert!(!__axle_stdlib_log_isEnabled(LEVEL_INFO));
-        assert!(__axle_stdlib_log_isEnabled(LEVEL_ERROR));
-        __axle_stdlib_log_setLevel(original); // restore for other tests
+        let original = __axle_stdlib_log___getLevelRaw();
+        __axle_stdlib_log___setLevelRaw(LEVEL_WARN);
+        assert_eq!(__axle_stdlib_log___getLevelRaw(), LEVEL_WARN);
+        assert!(!__axle_stdlib_log___isEnabledRaw(LEVEL_INFO));
+        assert!(__axle_stdlib_log___isEnabledRaw(LEVEL_ERROR));
+        __axle_stdlib_log___setLevelRaw(original); // restore for other tests
     }
 
     #[test]

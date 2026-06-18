@@ -1,7 +1,28 @@
 # Intégrité de la portée et du nettoyage mémoire dans le pipeline HIR
 ### Audit de consolidation — chemins `axle_sema` (gestion de portée / refcount / drop) et `axle_codegen` (transcription)
 
----
+> **⚠️ Statut (vérifié 2026-06-15) — la criticité P0 est levée.**
+> - **A.3 / A1 — use-after-free** sur le tail-return d'un `Shared` :
+>   **CORRIGÉ**. Le hoist de tail unifié (`walker_ops.rs::finalize_block_tail`
+>   + `hoist_result_past_decs`) calcule `collect_exit_escaping_locals` et
+>   **saute les locals aliasés** — exactement la logique CASE-2b que l'audit
+>   disait manquante ; pinné par `function_yielding_owned_local`. Toute la
+>   §6 « P0 critique » et les redesigns Part 2-3 qui supposent ce site
+>   encore divergent sont **obsolètes**.
+> - **A.4 — double-free** via alias interne `let q = p` dans un value-block :
+>   **FAUX POSITIF** (l'audit le marque déjà ⚠️ « à confirmer »). `refcount_balance`
+>   gère `let q = p` ; le seul chemin non-sain (borrow stocké/retourné) est
+>   rejeté par E0513. Cf. note mémoire `refcount-shared-aliasing-sound`.
+> - **A.2 / A.4 — leak** d'un binding propriétaire dans un block-expression en
+>   position de valeur (`walk_stmt_rewrite` ne descend pas dans les
+>   expr-blocks) : **TOUJOURS OUVERT** (leak seul, jamais double-free) —
+>   suivi dans `remaining.md` §0 (B-S2 cas iii). C'est la partie de ce doc qui
+>   reste actionnable (l'esquisse `value_block_flatten`).
+> - **Thèmes B/C/D** (BuilderError avalé ; identité d'exception cross-module ;
+>   `defer` function-scoped) : mineurs/latents/by-design — voir File 2
+>   (`securite-memoire-...`) et `remaining.md`.
+>
+> ---
 
 ## 0. Préambule méthodologique
 

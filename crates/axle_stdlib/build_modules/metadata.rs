@@ -22,8 +22,8 @@ pub(crate) fn build_stdlib_metadata(
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirInterfaceExport,
-        HirInterfaceMethodExport, HirModuleExport, PreludeSpec, QualifiedName, StdlibMetadata,
-        StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
+        HirInterfaceMethodExport, HirModuleExport, HirTypeExport, HirTypeExportKind, PreludeSpec,
+        QualifiedName, StdlibMetadata, StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
     };
     use axle_hir::HirTypeDef;
     use std::collections::HashMap;
@@ -250,10 +250,40 @@ pub(crate) fn build_stdlib_metadata(
             })
             .collect();
 
+        // Export `enum` declarations so user code can `use` them and
+        // resolve `Enum::Variant` / enum-typed stdlib signatures (e.g.
+        // `FileOutputStream(path, FileOpenMode)`). A module's HIR only
+        // carries enums it declares itself — cross-module enums are not
+        // pre-discovered, so they never synthesise into a sibling — so
+        // every `Enum` typedef here is own.
+        let types: Vec<HirTypeExport> = hir
+            .types
+            .iter()
+            .filter_map(|(_, def)| match def {
+                HirTypeDef::Enum {
+                    name,
+                    backing,
+                    variants,
+                    ..
+                } => Some(HirTypeExport {
+                    name: name.clone(),
+                    kind: HirTypeExportKind::Enum {
+                        backing: hir_type_to_ref_with_hir(hir, backing),
+                        variants: variants
+                            .iter()
+                            .map(|v| (v.name.clone(), v.discriminant))
+                            .collect(),
+                    },
+                    doc: module_docs.and_then(|d| d.for_type(name)),
+                }),
+                _ => None,
+            })
+            .collect();
+
         modules.push(StdlibModule {
             path: path.clone(),
             hir: HirModuleExport {
-                types: Vec::new(),
+                types,
                 functions,
                 classes,
                 interfaces,

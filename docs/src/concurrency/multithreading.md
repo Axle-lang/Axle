@@ -144,7 +144,7 @@ is already consumed. Use it for progress loops and timeout counters.
 use std::concurrent::BoundedChannel;
 
 fn readLines(path : string, out : BoundedChannel) : i32
-    throws InterruptedException
+    ! InterruptedException
 {
     let lines : string[] = new File(path).readAll().split("\n");
     for (line of 0..lines.length()) {
@@ -155,7 +155,7 @@ fn readLines(path : string, out : BoundedChannel) : i32
 }
 
 fn hashLines(in : BoundedChannel, out : BoundedChannel) : i32
-    throws InterruptedException
+    ! InterruptedException
 {
     let v : i32 = in.receive();
     while (v != -1) {
@@ -166,7 +166,7 @@ fn hashLines(in : BoundedChannel, out : BoundedChannel) : i32
     return 0;
 }
 
-fn main() : i32 throws InterruptedException {
+fn main() : i32 ! InterruptedException {
     let raw    : BoundedChannel = new BoundedChannel(64);
     let hashed : BoundedChannel = new BoundedChannel(64);
 
@@ -282,13 +282,13 @@ thread. Total time is the slowest response, not the sum.
 
 ```axle
 async fn transform(input : string, output : string) : void
-    throws IOException
+    ! IOException
 {
     let content : string = await File.readAsync(input);
     await File.writeAsync(output, content.toUpperCase());
 }
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let jobs : Future<void>[4];
     let files : string[] = ["a.txt", "b.txt", "c.txt", "d.txt"];
     for (i of 0..4) {
@@ -310,7 +310,7 @@ are processed concurrently.
 use std::dns::dnsResolveAsync;
 
 async fn connectTo(host : string, port : i32) : Socket
-    throws IOException
+    ! IOException
 {
     let ip   : string = await dnsResolveAsync(host);
     let sock : Socket = new Socket(ip, port);
@@ -318,7 +318,7 @@ async fn connectTo(host : string, port : i32) : Socket
     return sock;
 }
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let sock : Socket = await connectTo("db.internal", 5432);
     await sock.writeAsync("SELECT 1");
     let reply : string = await sock.readAsync(256);
@@ -358,7 +358,7 @@ regular call:
 async fn readSafe(path : string) : string {
     try {
         return await File.readAsync(path);
-    } catch e : IOException {       // readAsync declares `throws IOException`
+    } catch e : IOException {       // readAsync declares `! IOException`
         return "";
     }
 }
@@ -374,7 +374,7 @@ fn compress(data : string) : string {
     return lz4Compress(data);        // CPU-bound, runs on its own core
 }
 
-async fn processRequest(raw : string) : string throws IOException {
+async fn processRequest(raw : string) : string ! IOException {
     let schema : string = await File.readAsync("/config/schema.json");
     let worker : Task<string> = spawn compress(raw + schema);
     return worker.join();            // suspends — loop keeps running

@@ -6,7 +6,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 
 - **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
-- **Hybrid error model.** `throws` for expected errors (checked + unchecked), `panic` for bugs. `Result<T, E>` / `Option<T>` for composability are **spec only — not implemented** (no such types are synthesised by sema today).
+- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`, `panic` for bugs. Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption. `Option` is `T?` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
 
 ## Identity
 
@@ -80,6 +80,16 @@ confined".
 ### SIMD (PARTIAL)
 - `f32x4`, `f32x8`, `i32x4`, etc. — see [`simd/`](simd/)
 
+### Type aliases
+- `type Name = Target;` declares a named alias. Shipped end-to-end:
+  lexed (`Token::TypeAlias`), parsed (`TypeAliasDecl`), and lowered to
+  `HirTypeDef::Alias { target }` with `Target` resolved at sema time, so
+  the alias name is usable in type annotations.
+- It is **not a transparent typedef**: the alias gets its own `TypeId`
+  and codegen materialises it as a single-field struct wrapping the
+  target's layout (rather than substituting the target outright). Treat
+  it as a documented convenience name, not a zero-cost synonym.
+
 ## Visibility / modifiers
 
 | Modifier | Effect |
@@ -146,13 +156,13 @@ fn main() : void {
 ## Function declarations
 
 ```axle
-fn name(p1 : T1, p2 : T2 = default) : R throws Exc1, Exc2 {
+fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
     // body
 }
 ```
 
 - Default args supported
-- `throws` clause for checked exceptions
+- `! Exc1, Exc2` error set in the return type — see [§Exceptions](#exceptions)
 - Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
 - Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
 - `inline fn name() : T { … }` requests inlining — a hint codegen honours for small hot functions
@@ -212,6 +222,37 @@ class Dirt extends Biome {
   concrete type instead (e.g. hold each implementation in a
   concrete-typed field). Because the override is selected by the static
   type, `dirt.surface()` correctly runs `Dirt.surface`.
+
+## Structs
+
+A `struct` is a **value type**: a plain aggregate of named fields with no
+identity, no constructor, no methods, and no inheritance.
+
+```axle
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+let p : Point = Point { x: 3, y: 4 };   // struct literal
+let s : i32   = p.x + p.y;              // field read
+```
+
+- **Value semantics.** Assigning a struct, passing it to a function, or
+  reading it into a derived literal **copies** every field. Mutating one
+  binding never affects another (`tests/samples/compile_pass/structs/value_copy_independence.axle`).
+- **Field writes** through a local persist (`p.x = 7;`) and may reach into
+  nested struct fields (`outer.inner.x = 1;` —
+  `nested_field_write.axle`). The write mutates that local's copy only.
+- **Partial literals** are rejected — every field must be supplied in the
+  `Struct { … }` literal.
+- A struct is laid out inline (no heap allocation, no refcount); it is the
+  right shape for small POD bundles. Reach for a `class` when you need a
+  constructor, methods, identity, or inheritance.
+
+The behaviour is pinned by the 12 samples under
+`tests/samples/compile_pass/structs/` (value semantics, copy
+independence, nested field writes, whole-field replacement).
 
 ## Interfaces & enums
 
@@ -297,6 +338,19 @@ plain variable or a field chain; an indexed target (whose receiver or
 index could re-run user code) is rejected with a hint to stage the
 receiver in a local first.
 
+### Safe navigation `?.`
+
+`receiver?.field` reads a field through a possibly-null receiver: when
+`receiver` is null the whole expression short-circuits to `null` instead
+of dereferencing, so the result type is the field's type made nullable.
+This is the sanctioned way to reach into a `T?` without first narrowing
+it — a plain `nullable.field` is **E0001** (the hint points here).
+
+**Shipped surface: field access only.** `obj?.field` is lexed, parsed,
+and lowered (the null guard is materialised by a desugar pass). The
+call and index forms — `obj?.method()` and `obj?.[i]` — are **not** yet
+implemented; chain through an intermediate non-null binding for those.
+
 ## Pattern matching
 
 ```axle
@@ -329,7 +383,7 @@ or arbitrary iterable as the iterand is rejected (E0517) — index over
 `defer stmt;` registers `stmt` to run when the **enclosing function** exits — return, throw, or end-of-body. A `defer` written inside a nested block (`if`, `for`, `{ … }`, …) still fires at function exit, not at the inner block's end. This matches Go's defer semantics and the codegen implementation (`emit_state::defer_stack` is per-function, not per-block).
 
 ```axle
-fn read(path : string) : string throws IOException {
+fn read(path : string) : string ! IOException {
     let f = openFile(path);
     if (someGuard) {
         defer f.close();         // fires when `read` returns or throws
@@ -379,7 +433,7 @@ derived constructor forwards to its base with a `super(...)` statement.
 throws it — there is no `new` (`throw new X()` is rejected, E0001):
 
 ```axle
-fn lookup(path : string) : i32 throws NotFound {
+fn lookup(path : string) : i32 ! NotFound {
     if (path == "") {
         throw NotFound(path);          // construct + throw, no `new`
     }
@@ -387,9 +441,12 @@ fn lookup(path : string) : i32 throws NotFound {
 }
 ```
 
-`throw e` also rethrows an existing exception value. A body that throws a
-**checked** type must either list it in `throws` or catch it (E0005); the
-`RuntimeException` family is unchecked.
+`throw e` also rethrows an existing exception value. A body that throws (or
+calls something that throws) an exception must list it in the enclosing `!`
+error set or catch it — **every** family, including `RuntimeException` /
+`Error`, otherwise E0005. A constructor declares its error set the same way:
+`constructor(...) ! E { … }`, and `new X(...)` propagates `E` to its caller
+like any call. Use `panic` for unrecoverable bugs you don't want to declare.
 
 **Catching.** The binding is name-first (`catch e : Type`, like `let x : T`),
 never the C-style `catch (Type e)`. A clause may union several types with `|`,
@@ -431,12 +488,60 @@ of a multi-catch union must derive from `Exception` (E0001).
   it must be listed in the enclosing `throws` clause or caught by an
   enclosing handler (E0005 otherwise).
 
+**Error sets (`!`), propagation (`?`), inline `catch`.** The failure component
+of a function is part of its return type, written `: R ! E1, E2` — `! E` reads
+"returns `R`, or fails with `E`". It is the sole spelling — the old `throws`
+keyword is retired — and feeds the existing exception machinery:
+
+```axle
+fn read(path : string) : string ! IOException { … }          // fails with IOException
+fn parse(src : string) : Config ! IOException, ParseException { … }
+```
+
+A fallible call propagates with a postfix `?` — `expr?` returns early with the
+same failure if `expr` fails. `?` binds as propagation only when it cannot be
+the ternary `? … :` (it is followed by `;`, `)`, `]`, `}`, `,`, `.`, `?.`, or
+end of input); chain it into an operator with parentheses (`(read()?) + 1`):
+
+```axle
+fn load(p : string) : Config ! IOException, ParseException {
+    let raw : string = read(p)?;     // propagate IOException
+    return parse(raw)?;              // propagate either error
+}
+```
+
+An inline `expr catch e { … }` handles a single fallible expression in value
+position: it yields `expr`'s value on success, or binds the exception and runs
+the handler, which supplies a value of the expected type or exits
+(`return` / `throw`). `catch _ { … }` discards the binding. It desugars to a
+block wrapping a `try`/`catch`, reusing the exception machinery unchanged:
+
+```axle
+let cfg : Config = load("app.toml") catch e {
+    defaultConfig()                  // fallback value
+};
+```
+
+`!`/`?`/`catch` are surface spellings over the existing polling-based exception
+machinery (the binary is unchanged); `Option` is `T?`, `Result` is `T ! E`.
+**Non-silence is total**: every thrown or propagated exception — *any* family,
+`RuntimeException` and `Error` included — must be declared in the enclosing `!`
+set or caught, else E0005. There is no unchecked exemption in user code; a
+constructor witnesses its throws with `constructor(...) ! E { … }` and a
+failing `new X(...)` unwinds the half-built object and the frame's owned locals
+exactly once before propagating `E`. (The stdlib is compiled on a lenient
+variant — only the checked families need declaring — while its surface still
+uses `!`; this is an internal transition seam, set in `pipeline::orchestrate`
+via `HirProgram::strict_error_model`.) For an unrecoverable bug you don't want
+to surface, use `panic` instead of `throw`.
+
 Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException`
-(unchecked) / `IOException` / `ParseException` / `InterruptedException` /
-`TimeoutException` (checked). See [`runtime/lang.md`](runtime/lang.md) +
-[`stdlib/lang.md`](stdlib/lang.md) for the full cascade, and
-[`memory/ownership/keywords.md`](memory/ownership/keywords.md) for ownership
-rules around throw paths.
+/ `IOException` / `ParseException` / `InterruptedException` / `TimeoutException`.
+The `RuntimeException` and `Error` families are *conceptually* bugs (panic-like)
+but, when thrown, are still witnessed in user code. See
+[`runtime/lang.md`](runtime/lang.md) + [`stdlib/lang.md`](stdlib/lang.md) for
+the full cascade, and [`memory/ownership/keywords.md`](memory/ownership/keywords.md)
+for ownership rules around throw paths.
 
 ## Concurrency
 
@@ -555,7 +660,7 @@ Lambdas are gated on closure conversion + dispatch ABI; async *blocks*
 
 ```axle
 @link_name("strlen")
-native fn libc_strlen(s : ptr<u8>) : i64;
+native fn libc_strlen(s : ptr<i8>) : i64;
 ```
 
 `native fn` declares a foreign function resolved at link time;

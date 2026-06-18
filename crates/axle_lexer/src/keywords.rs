@@ -34,7 +34,6 @@ pub const KEYWORDS: &[&str] = &[
     "extends",
     "implements",
     "throw",
-    "throws",
     "try",
     "catch",
     "finally",

@@ -2,7 +2,7 @@
 // std/path::Path — filesystem I/O: writeText / readText / appendText / exists / isFile / size / delete.
 use std::io::path::Path;
 
-fn main() : i32 throws IOException {
+fn main() : i32 ! IOException {
     let p : Path = Path.from("axle_sample_path_fs.tmp")
     p.writeText("hello")
     if (!p.exists())                          { return 1; }

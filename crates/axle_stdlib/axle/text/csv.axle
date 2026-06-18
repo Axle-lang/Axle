@@ -31,7 +31,7 @@ use std::text::{bytesToString, bufferAddr};
 use std::lang::IndexOutOfBoundsException;
 
 // The structural CSV bytes, named so the parser reads in characters
-// rather than ASCII decimals (module-level `const` isn't emitted yet,
+// rather than ASCII decimals (module-level `const` is unsupported,
 // so each function declares the few it uses at the top of its body).
 //   COMMA_CHAR   44   ','   field separator
 //   QUOTE_CHAR   34   '"'   field delimiter
@@ -98,7 +98,7 @@ fn csvFieldCount(line : string) : i32 {
  * @param line    the RFC 4180 CSV row to extract from
  * @param index   zero-based field position within the row
  */
-fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsException {
+fn csvField(line : string, index : i32) : string ! IndexOutOfBoundsException {
     const COMMA_CHAR : i32 = 44;   // ','
     const QUOTE_CHAR : i32 = 34;   // '"'
 
@@ -189,18 +189,18 @@ fn csvEncode(field : string) : string {
     let buffer : i8[] = malloc<i8>(srcLen * 2 + 2);
 
     let outLen : i64 = 0;
-    buffer[outLen] = (QUOTE_CHAR) as i8;
+    buffer[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1;   // opening "
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = field.byteAt(pos) & 0xFF;
-        buffer[outLen] = (byte) as i8;
+        buffer[outLen] = byte as i8;
         outLen = outLen + 1;
         if (byte == QUOTE_CHAR) {
-            buffer[outLen] = (QUOTE_CHAR) as i8;
+            buffer[outLen] = QUOTE_CHAR as i8;
             outLen = outLen + 1;   // double it
         }
     }
-    buffer[outLen] = (QUOTE_CHAR) as i8;
+    buffer[outLen] = QUOTE_CHAR as i8;
     outLen = outLen + 1;   // closing "
 
     let result : string = bytesToString(buffer, outLen);
@@ -219,14 +219,14 @@ fn csvEncode(field : string) : string {
 fn csvJoin2(a : string, b : string) : string {
     const COMMA_CHAR : i32 = 44;   // ','
 
-    let la : i64 = strByteLen(a);
-    let lb : i64 = strByteLen(b);
+    let lenA : i64 = strByteLen(a);
+    let lenB : i64 = strByteLen(b);
 
-    let bufferStore : i8[] = malloc<i8>(la + lb + 1);
+    let bufferStore : i8[] = malloc<i8>(lenA + lenB + 1);
     let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = putStr(buffer, 0, a);
-    bufferStore[outLen] = (COMMA_CHAR) as i8;
+    bufferStore[outLen] = COMMA_CHAR as i8;
     outLen = outLen + 1;
     outLen = putStr(buffer, outLen, b);
 

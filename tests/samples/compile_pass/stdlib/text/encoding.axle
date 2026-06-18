@@ -7,7 +7,7 @@ use std::text::encoding::base64Decode;
 use std::text::encoding::base64UrlEncode;
 use std::text::encoding::base64UrlDecode;
 
-fn main() : i32 throws ParseException {
+fn main() : i32 ! ParseException {
     if (!hexEncode("Hi").equals("4869"))               { return 1; }
     if (!hexDecode("4869").equals("Hi"))               { return 2; }
     if (!base64Encode("hello").equals("aGVsbG8="))     { return 3; }

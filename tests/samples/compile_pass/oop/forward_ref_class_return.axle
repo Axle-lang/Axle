@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 7
+// A method whose return type names a class declared later in the file.
+// The forward reference must resolve to a reference (heap pointer), not
+// a by-value struct, so the returned object round-trips correctly.
+class Factory {
+    seed : i32;
+    constructor(s : i32) { this.seed = s; }
+    fn build() : Widget { return new Widget(this.seed); }
+}
+
+class Widget {
+    value : i32;
+    constructor(v : i32) { this.value = v; }
+    fn get() : i32 { return this.value; }
+}
+
+fn main() : i32 {
+    let f = new Factory(7);
+    let w = f.build();
+    return w.get();
+}

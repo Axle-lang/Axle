@@ -22,7 +22,16 @@
 //! descent — the statement-list rewriters that use this trait do not
 //! insert into those bodies; a rewriter that needs to reach inside
 //! overrides the relevant arm.
+//!
+//! `walk_stmt_rewrite` reaches blocks in *statement* position only. Blocks in
+//! *value* position (a `match` arm body `=> { let s = …; s }`, a `Block` /
+//! `AsyncBlock` expression) live inside a statement's expressions, which it
+//! re-emits verbatim. [`rewrite_value_blocks`] / [`rewrite_value_blocks_in_stmt`]
+//! reach those, routing each value-position block to the same `rewrite_block`,
+//! so an owning binding declared in an arm body gets its scope-exit cleanup.
 
+use super::visit_mut::{walk_hir_expr_mut, HirVisitMut};
+use crate::expr::{HirExpr, HirExprKind};
 use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 /// In-place statement-list rewriter. A pass implements only the
@@ -135,6 +144,94 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         | HirStmtKind::Error => {}
     }
     out.push(stmt);
+}
+
+/// Invoke [`HirStmtRewrite::rewrite_block`] on every **value-position block**
+/// reachable from `expr` — a `match` arm body `{ … }`, a `Block` / `AsyncBlock`
+/// expression, a conditional branch. The statement-list rewriters use this to
+/// reach blocks living in expression position: [`walk_stmt_rewrite`] descends
+/// only into statement-position blocks, so an owning binding declared inside a
+/// `match` arm body would otherwise never get its scope-exit cleanup.
+///
+/// Cleanup is inserted **in place** inside each block (never hoisted), so
+/// reaching a conditionally-evaluated position (a `match` arm, a `&&` right
+/// operand) is sound: the inserted decs / incs run on exactly the paths their
+/// bindings are allocated on. Descent into the non-block sub-expressions reuses
+/// the canonical [`walk_hir_expr_mut`] skeleton (the one place a new
+/// `HirExprKind` must teach to descend), so this helper holds only the
+/// block-diversion rule, not a second copy of the expression walk.
+pub fn rewrite_value_blocks<V: HirStmtRewrite + ?Sized>(v: &mut V, expr: &mut HirExpr) {
+    BlockReacher { rewriter: v }.visit_expr(expr);
+}
+
+/// Drives the canonical mutable expression walk, diverting every
+/// value-position block to the wrapped statement rewriter's `rewrite_block`
+/// instead of walking it structurally.
+struct BlockReacher<'a, V: HirStmtRewrite + ?Sized> {
+    rewriter: &'a mut V,
+}
+
+impl<V: HirStmtRewrite + ?Sized> HirVisitMut for BlockReacher<'_, V> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        // A value-position block is the cleanup target: hand it to the pass's
+        // scope-managing block rewriter rather than walking it structurally.
+        // `rewrite_block` descends into the block's own nested value blocks.
+        if let HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) = &mut expr.kind {
+            self.rewriter.rewrite_block(b);
+            return;
+        }
+        // Any other expression: descend into its children, which surfaces every
+        // nested value-position block back through this `visit_expr`.
+        walk_hir_expr_mut(self, expr);
+    }
+}
+
+/// Reach the value-position blocks hosted by `stmt`'s **own** expressions
+/// (condition, initialiser, returned / thrown / freed value). Statement-position
+/// blocks (`if` / loop / `try` bodies) are NOT touched here — [`walk_stmt_rewrite`]
+/// already descends into those. Lets a [`HirStmtRewrite`] pass clean a `match`
+/// arm body reached through `let r = match …` / `return match …` / `match …;`.
+pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt: &mut HirStmt) {
+    match &mut stmt.kind {
+        HirStmtKind::VariableDecl(d) => {
+            if let Some(init) = d.init.as_mut() {
+                rewrite_value_blocks(v, init);
+            }
+        }
+        HirStmtKind::Expression(e) => rewrite_value_blocks(v, e),
+        HirStmtKind::Return(Some(e)) => rewrite_value_blocks(v, e),
+        HirStmtKind::Throw(t) => rewrite_value_blocks(v, &mut t.value),
+        HirStmtKind::Free(e) => rewrite_value_blocks(v, e),
+        HirStmtKind::If(i) => rewrite_value_blocks(v, &mut i.condition),
+        HirStmtKind::While(w) => rewrite_value_blocks(v, &mut w.condition),
+        HirStmtKind::DoWhile(d) => rewrite_value_blocks(v, &mut d.condition),
+
+        // Remaining kinds host no value-position block in their own (non-body)
+        // expressions; their nested statement blocks ride `walk_stmt_rewrite`.
+        // Enumerated (no wildcard) so a new `HirStmtKind` forces a decision.
+        HirStmtKind::Return(None)
+        | HirStmtKind::ForLoop(_)
+        | HirStmtKind::ForOf(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::TryCatch(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Synchronized(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropArray { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Block(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
+    }
 }
 
 #[cfg(test)]
@@ -277,5 +374,73 @@ mod tests {
             panic!("expected else-if to stay an If");
         };
         assert_eq!(lit_values(&inner.then_block), vec![999, 7]);
+    }
+
+    /// `rewrite_value_blocks` must reach a `match` arm body block — the
+    /// value-position block `walk_stmt_rewrite` skips. Counts the
+    /// `rewrite_block` invocations the descent triggers.
+    #[derive(Default)]
+    struct BlockCounter {
+        blocks: usize,
+    }
+    impl HirStmtRewrite for BlockCounter {
+        fn rewrite_block(&mut self, block: &mut HirBlock) {
+            self.blocks += 1;
+            walk_block_rewrite(self, block);
+        }
+    }
+
+    #[test]
+    fn rewrite_value_blocks_reaches_match_arm_body() {
+        use crate::expr::{HirMatch, HirMatchArm};
+        use crate::pattern::HirPattern;
+
+        let arm_body = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Block(Box::new(block(vec![expr_stmt(7)]))),
+        );
+        let scrutinee = HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let mut m = HirExpr::new(
+            HirNodeId::new(3),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(scrutinee),
+                arms: vec![HirMatchArm {
+                    pattern: HirPattern::Wildcard,
+                    guard: None,
+                    body: arm_body,
+                    span: Span::dummy(),
+                }],
+            }),
+        );
+
+        let mut counter = BlockCounter::default();
+        rewrite_value_blocks(&mut counter, &mut m);
+        assert_eq!(
+            counter.blocks, 1,
+            "the match arm body block must be reached by rewrite_value_blocks"
+        );
+    }
+
+    /// A leaf expression (no value-position block) triggers no `rewrite_block`.
+    #[test]
+    fn rewrite_value_blocks_leaves_plain_expr_untouched() {
+        let mut lit = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(42),
+        );
+        let mut counter = BlockCounter::default();
+        rewrite_value_blocks(&mut counter, &mut lit);
+        assert_eq!(counter.blocks, 0);
     }
 }

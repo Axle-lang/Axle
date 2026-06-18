@@ -1,0 +1,371 @@
+//! The dynamic sample harnesses — the executable language contract.
+//!
+//! Scans `tests/samples/{compile_pass,compile_fail}` and, for each
+//! `.axle`, runs the full analysis pipeline. Samples carrying a
+//! `// EXPECTED_EXIT: N` header additionally compile + execute the
+//! binary and assert the exit code. All three passes fan out across the
+//! bounded [`crate::parallel`] pool so the suite scales with the host's
+//! cores. Keeping coverage test-file-driven means new runtime features
+//! ship as `.axle` samples rather than extra Rust tests.
+
+use crate::parallel::{parallel_map, worker_count};
+use crate::support::{
+    collect_axle_files, compile_sample_to_exe, expected_error_code, expected_exit_code, live_log,
+    outcome_matches_expected, outcome_summary, workspace_root,
+};
+use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
+use std::fs;
+
+/// A single `// EXPECTED_EXIT: N` sample, materialised once so workers
+/// can compile + run it without re-reading the file.
+struct ExitTarget {
+    name: String,
+    source: String,
+    source_path: String,
+    expected: i32,
+}
+
+/// Per-sample run watchdog ceiling. A deadlocking spawn/await/
+/// synchronized sample would otherwise freeze its worker forever. The
+/// bound is generous because the suite runs the samples under a full
+/// core fan-out: a correct but CPU-starved binary on an oversubscribed
+/// host can take far longer than its own runtime, while a true infinite
+/// loop never terminates regardless of the ceiling — so a high bound
+/// costs nothing on a real bug yet removes the false positive on a
+/// merely contended host.
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Compile + run outcome for one [`ExitTarget`], carrying the timings
+/// and (on mismatch) the captured output for the failure report.
+enum ExitOutcome {
+    Pass {
+        compile_ms: u128,
+        run_ms: u128,
+    },
+    Timeout {
+        compile_ms: u128,
+        run_ms: u128,
+    },
+    WrongExit {
+        compile_ms: u128,
+        run_ms: u128,
+        actual: Option<i32>,
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+    },
+}
+
+/// Compile a sample to a fresh exe, run it under the [`RUN_TIMEOUT`]
+/// watchdog, and classify the result. Pure per-sample work — safe to
+/// call from any worker thread.
+fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
+    use std::process::{Command, Stdio};
+
+    let started = std::time::Instant::now();
+    let exe = compile_sample_to_exe(&t.name, &t.source, &t.source_path);
+    let compile_ms = started.elapsed().as_millis();
+
+    let run_started = std::time::Instant::now();
+    let mut child = match Command::new(&exe)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => panic!("failed to spawn {}: {}", exe.display(), e),
+    };
+    let deadline = run_started + RUN_TIMEOUT;
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    timed_out = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => panic!("wait {}: {}", exe.display(), e),
+        }
+    }
+    let (actual, stdout, stderr) = if timed_out {
+        (None::<i32>, Vec::new(), Vec::new())
+    } else {
+        let out = child
+            .wait_with_output()
+            .unwrap_or_else(|e| panic!("wait_with_output {}: {}", exe.display(), e));
+        (out.status.code(), out.stdout, out.stderr)
+    };
+    let run_ms = run_started.elapsed().as_millis();
+    let _ = fs::remove_file(&exe);
+
+    if timed_out {
+        ExitOutcome::Timeout { compile_ms, run_ms }
+    } else if actual == Some(t.expected) {
+        ExitOutcome::Pass { compile_ms, run_ms }
+    } else {
+        ExitOutcome::WrongExit {
+            compile_ms,
+            run_ms,
+            actual,
+            stdout,
+            stderr,
+        }
+    }
+}
+
+/// Scan `tests/samples/compile_pass/` for samples declaring
+/// `// EXPECTED_EXIT: N`. For each, compile + execute + assert the
+/// exit code. The compile + run of each sample fans out across
+/// [`worker_count`] threads.
+#[test]
+fn compile_pass_samples_with_expected_exit_run_correctly() {
+    let samples_dir = workspace_root().join("tests/samples/compile_pass");
+    let all_files = collect_axle_files(&samples_dir);
+    let mut targets = Vec::new();
+    for path in all_files {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("IO error reading {:?}: {}", path, e));
+        if let Some(expected) = expected_exit_code(&source) {
+            let relative = path.strip_prefix(&samples_dir).unwrap();
+            targets.push(ExitTarget {
+                name: relative.to_string_lossy().to_string(),
+                source_path: path.to_string_lossy().to_string(),
+                source,
+                expected,
+            });
+        }
+    }
+
+    let total_start = std::time::Instant::now();
+    live_log(&format!(
+        "[expected_exit] {} sample(s) (compile + run, {} workers)",
+        targets.len(),
+        worker_count()
+    ));
+
+    let outcomes = parallel_map(&targets, run_exit_sample);
+
+    let mut checked = 0;
+    let mut failures: Vec<String> = Vec::new();
+    for (t, outcome) in targets.iter().zip(outcomes) {
+        match outcome {
+            ExitOutcome::Pass { compile_ms, run_ms } => {
+                checked += 1;
+                live_log(&format!(
+                    "  ok build {:>5} ms | run {:>4} ms | {} (exit {})",
+                    compile_ms, run_ms, t.name, t.expected
+                ));
+            }
+            ExitOutcome::Timeout { compile_ms, run_ms } => {
+                live_log(&format!(
+                    "  FAIL build {:>5} ms | run {:>4} ms | {} (TIMEOUT after {}s)",
+                    compile_ms,
+                    run_ms,
+                    t.name,
+                    RUN_TIMEOUT.as_secs(),
+                ));
+                failures.push(format!(
+                    "{}: run timeout (>{}s)",
+                    t.name,
+                    RUN_TIMEOUT.as_secs()
+                ));
+            }
+            ExitOutcome::WrongExit {
+                compile_ms,
+                run_ms,
+                actual,
+                stdout,
+                stderr,
+            } => {
+                live_log(&format!(
+                    "  FAIL build {:>5} ms | run {:>4} ms | {} (expected {}, got {:?})",
+                    compile_ms, run_ms, t.name, t.expected, actual
+                ));
+                // Surface the captured output on failure so the user can
+                // tell *why* the exit code was wrong without re-running.
+                if !stdout.is_empty() {
+                    live_log(&format!(
+                        "      stdout: {}",
+                        String::from_utf8_lossy(&stdout).trim_end(),
+                    ));
+                }
+                if !stderr.is_empty() {
+                    live_log(&format!(
+                        "      stderr: {}",
+                        String::from_utf8_lossy(&stderr).trim_end(),
+                    ));
+                }
+                failures.push(format!(
+                    "{}: expected exit {}, got {:?}",
+                    t.name, t.expected, actual
+                ));
+            }
+        }
+    }
+
+    live_log(&format!(
+        "[expected_exit] {} passed in {} ms",
+        checked,
+        total_start.elapsed().as_millis()
+    ));
+    if !failures.is_empty() {
+        live_log(&format!("[expected_exit] failed: {:#?}", failures));
+    }
+    assert!(
+        failures.is_empty(),
+        "{} sample(s) with EXPECTED_EXIT failed: {:#?}",
+        failures.len(),
+        failures
+    );
+}
+
+#[test]
+fn compile_pass_samples_pass_full_pipeline() {
+    let samples_dir = workspace_root().join("tests/samples/compile_pass");
+
+    if !samples_dir.exists() {
+        panic!("compile_pass directory not found at: {:?}", samples_dir);
+    }
+
+    let files = collect_axle_files(&samples_dir);
+    let total_start = std::time::Instant::now();
+    live_log(&format!(
+        "[compile_pass] {} sample(s) ({} workers)",
+        files.len(),
+        worker_count()
+    ));
+
+    // `run_check_pipeline` is a pure analysis (lex → parse → sema), so
+    // each sample is independent — fan out and collect `(name, ok, ms)`
+    // in input order.
+    let results = parallel_map(&files, |path| {
+        let relative = path.strip_prefix(&samples_dir).unwrap();
+        let name = relative.to_string_lossy().to_string();
+        let source =
+            fs::read_to_string(path).unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
+        let started = std::time::Instant::now();
+        let ok = run_check_pipeline(&source, &name).is_ok();
+        (name, ok, started.elapsed().as_millis())
+    });
+
+    let mut failures = vec![];
+    let mut success_count = 0;
+    for (name, ok, elapsed_ms) in &results {
+        if *ok {
+            success_count += 1;
+            live_log(&format!("  ok {:>5} ms  {}", elapsed_ms, name));
+        } else {
+            failures.push(name.clone());
+            live_log(&format!("  FAIL {:>5} ms  {}", elapsed_ms, name));
+        }
+    }
+
+    live_log(&format!(
+        "[compile_pass] {} passed in {} ms",
+        success_count,
+        total_start.elapsed().as_millis()
+    ));
+    if !failures.is_empty() {
+        live_log(&format!("[compile_pass] failed: {:?}", failures));
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Pipeline failed for {} compile_pass samples: {:?}",
+        failures.len(),
+        failures
+    );
+}
+
+#[test]
+fn compile_fail_samples_fail_as_expected() {
+    let samples_dir = workspace_root().join("tests/samples/compile_fail");
+
+    if !samples_dir.exists() {
+        panic!("compile_fail directory not found at: {:?}", samples_dir);
+    }
+
+    let files = collect_axle_files(&samples_dir);
+    let total_start = std::time::Instant::now();
+    live_log(&format!(
+        "[compile_fail] {} sample(s) ({} workers)",
+        files.len(),
+        worker_count()
+    ));
+
+    // Each sample is analysed independently; the worker returns
+    // `(name, passed_check, label, elapsed_ms)` where `label` is the
+    // pass annotation or the mismatch detail, ready for logging.
+    let results = parallel_map(&files, |path| {
+        let relative = path.strip_prefix(&samples_dir).unwrap();
+        let name = relative.to_string_lossy().to_string();
+        let source =
+            fs::read_to_string(path).unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
+
+        let started = std::time::Instant::now();
+        let outcome = analyze_capturing(&source, &name);
+        let elapsed_ms = started.elapsed().as_millis();
+
+        // Two-tier check:
+        //  1. Sample MUST fail somewhere in lex / parse / sema —
+        //     otherwise the file no longer demonstrates what it
+        //     claims to.
+        //  2. If the sample carries a `// EXPECT_ERROR: <code>`
+        //     header, the failure MUST match that code. Without
+        //     the header we fall back to the legacy "any error"
+        //     check so already-existing samples keep passing
+        //     until annotated.
+        let expected = expected_error_code(&source);
+        let passed_check = match (&outcome, &expected) {
+            (AnalysisOutcome::Passed, _) => false,
+            (_, Some(code)) => outcome_matches_expected(&outcome, code),
+            (_, None) => true,
+        };
+        let label = if passed_check {
+            match expected.as_deref() {
+                Some(code) => format!("expected {}", code),
+                None => "any error (no EXPECT_ERROR header)".into(),
+            }
+        } else {
+            match expected.as_deref() {
+                Some(code) => format!("expected {}, got {}", code, outcome_summary(&outcome)),
+                None => "should have failed but passed".into(),
+            }
+        };
+        (name, passed_check, label, elapsed_ms)
+    });
+
+    let mut failures = vec![];
+    let mut success_count = 0;
+    for (name, passed_check, label, elapsed_ms) in &results {
+        if *passed_check {
+            success_count += 1;
+            live_log(&format!("  ok {:>5} ms  {} ({})", elapsed_ms, name, label));
+        } else {
+            failures.push(format!("{}: {}", name, label));
+            live_log(&format!(
+                "  FAIL {:>5} ms  {} ({})",
+                elapsed_ms, name, label
+            ));
+        }
+    }
+
+    live_log(&format!(
+        "[compile_fail] {} correctly failed in {} ms",
+        success_count,
+        total_start.elapsed().as_millis()
+    ));
+    if !failures.is_empty() {
+        live_log(&format!("[compile_fail] failures: {:#?}", failures));
+    }
+
+    assert!(
+        failures.is_empty(),
+        "compile_fail samples failed expectations: {:#?}",
+        failures
+    );
+}

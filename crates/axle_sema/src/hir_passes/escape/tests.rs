@@ -477,3 +477,90 @@ fn reassign_laundered_heap_alloc_escapes() {
         init.kind
     );
 }
+
+/// BUG-01 regression: a `HeapAlloc` materialised in a `match` arm body and
+/// returned through the match must stay heap-resident. Before the escape
+/// collector descended into `match` arms (it handled only `if` / ternary),
+/// the arm alloc was stack-promoted and the returned pointer dangled (UB).
+#[test]
+fn returned_heap_alloc_via_match_arm_stays_heap_alloc() {
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::{HirMatch, HirMatchArm};
+    let ty = TypeId::new(0);
+    let scrutinee = HirExpr::new(
+        HirNodeId::new(41),
+        sp(),
+        HirType::I32,
+        HirExprKind::IntLiteral(0),
+    );
+    let m = HirExpr::new(
+        HirNodeId::new(42),
+        sp(),
+        HirType::HeapOwned(Box::new(HirType::User(ty))),
+        HirExprKind::Match(HirMatch {
+            scrutinee: Box::new(scrutinee),
+            arms: vec![HirMatchArm {
+                pattern: HirPattern::Wildcard,
+                guard: None,
+                body: heap_node(40, ty),
+                span: sp(),
+            }],
+        }),
+    );
+    let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::Return(Some(m)), sp())], sp());
+    let mut prog = make_program_with_body(body);
+    promote_stack_allocations(&mut prog);
+    let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Return stmt");
+    };
+    let HirExprKind::Match(mm) = &e.kind else {
+        panic!("expected Match");
+    };
+    assert!(
+        matches!(mm.arms[0].body.kind, HirExprKind::HeapAlloc(_)),
+        "alloc returned via a match arm must remain HeapAlloc; got {:?}",
+        mm.arms[0].body.kind
+    );
+}
+
+/// BUG-01 regression (`??` variant): a `HeapAlloc` flowing out through the
+/// right operand of a null-coalesce must stay heap-resident — same blind spot
+/// as the `match` arm, same unsound stack promotion if missed.
+#[test]
+fn returned_heap_alloc_via_null_coalesce_stays_heap_alloc() {
+    use axle_hir::HirNullCoalesce;
+    let ty = TypeId::new(0);
+    let owned_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
+    let lhs = HirExpr::new(
+        HirNodeId::new(50),
+        sp(),
+        owned_ty.clone(),
+        HirExprKind::NullLiteral,
+    );
+    let nc = HirExpr::new(
+        HirNodeId::new(52),
+        sp(),
+        owned_ty,
+        HirExprKind::NullCoalesce(HirNullCoalesce {
+            lhs: Box::new(lhs),
+            rhs: Box::new(heap_node(51, ty)),
+        }),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Return(Some(nc)), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    promote_stack_allocations(&mut prog);
+    let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Return stmt");
+    };
+    let HirExprKind::NullCoalesce(n) = &e.kind else {
+        panic!("expected NullCoalesce");
+    };
+    assert!(
+        matches!(n.rhs.kind, HirExprKind::HeapAlloc(_)),
+        "alloc flowing out through `??` rhs must remain HeapAlloc; got {:?}",
+        n.rhs.kind
+    );
+}

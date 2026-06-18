@@ -39,8 +39,8 @@ use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
-    HirExprKind, HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue, HirProgram, HirRangeBinary,
-    HirStmt, HirStmtKind, HirType, LocalId,
+    HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirProgram, HirRangeBinary, HirStmt,
+    HirStmtKind, HirType, LiteralRef, LocalId, PlaceRef,
 };
 
 pub(super) fn run(program: &mut HirProgram) {
@@ -210,7 +210,11 @@ fn try_rewrite_for_of(stmt: &HirStmt, aliases: &AliasMap) -> Option<HirStmt> {
         ));
     }
 
-    if let Some(src_recv) = matching_index_load(&assign.value, induction) {
+    if let Some(src_recv) = assign
+        .value
+        .as_place()
+        .and_then(|p| matching_index_load(p, induction))
+    {
         if !src_recv.ty.is_pointer_like() {
             return None;
         }
@@ -274,14 +278,18 @@ fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
     matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
 }
 
-fn matching_index_load(value: &HirExpr, induction: LocalId) -> Option<&HirExpr> {
-    match &value.kind {
-        HirExprKind::Index(HirIndexExpr { receiver, idx, .. })
-            if is_local_with_id(idx, induction) =>
-        {
-            Some(receiver.as_ref())
-        }
-        _ => None,
+fn matching_index_load<'a>(place: PlaceRef<'a>, induction: LocalId) -> Option<&'a HirExpr> {
+    match place {
+        PlaceRef::Index(i) if is_local_with_id(&i.idx, induction) => Some(i.receiver.as_ref()),
+        PlaceRef::Local(_)
+        | PlaceRef::Param(_)
+        | PlaceRef::Global(_)
+        | PlaceRef::Field(_)
+        | PlaceRef::SafeField(_)
+        | PlaceRef::Index(_)
+        | PlaceRef::ScopedPath { .. }
+        | PlaceRef::This
+        | PlaceRef::TupleAccess { .. } => None,
     }
 }
 
@@ -312,8 +320,8 @@ fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
 /// counts, and non-primitive elements whose storage size sema can't
 /// fold here.
 fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
-    let lo = const_int(&range.lo);
-    let hi = const_int(&range.hi);
+    let lo = range.lo.as_literal().and_then(const_int);
+    let hi = range.hi.as_literal().and_then(const_int);
     let (Some(lo), Some(hi)) = (lo, hi) else {
         return ArrayBulkMode::RuntimeIntrinsic;
     };
@@ -348,9 +356,9 @@ fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
     }
 }
 
-fn const_int(expr: &HirExpr) -> Option<i64> {
-    match &expr.kind {
-        HirExprKind::IntLiteral(n) => Some(*n),
+fn const_int(lit: LiteralRef) -> Option<i64> {
+    match lit {
+        LiteralRef::Int(n) => Some(n),
         _ => None,
     }
 }

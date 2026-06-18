@@ -3,7 +3,7 @@
 //! Sema's `checks::unsupported_features` walker fires these so the
 //! user sees a span-pointed error at the source location, instead of
 //! a blank `CodegenError::Unsupported` at link time. Codes E0700-
-//! E0706 are reserved for "feature parsed + sema-typed but no LLVM
+//! E0705 are reserved for "feature parsed + sema-typed but no LLVM
 //! lowering yet". Codegen treats these variants as
 //! `internal_err(*_LEAKED_PAST_SEMA)`, so a sema-clean compilation
 //! never reaches them.

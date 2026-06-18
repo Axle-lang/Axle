@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A throw raised + caught on every iteration of a loop. The poll
 // path must not leak or corrupt loop-carried state.
-fn boom(n : i32) : void throws RuntimeException {
+fn boom(n : i32) : void ! RuntimeException {
     if (n >= 0) {
         throw RuntimeException("RuntimeException")
     }

@@ -118,9 +118,11 @@ impl<'a> SemaPipeline<'a> {
         }
     }
 
-    /// Drive the full pipeline: name registration always runs; the
-    /// optimise / check / analyse phases run only when the pre-pass
-    /// left no errors; diagnostics are sorted on every exit path.
+    /// Drive the full pipeline: name registration always runs. Two gates
+    /// guard the rest — the optimise/escape half runs only when lowering
+    /// left no errors, and the post-check transforms / analyses / debug
+    /// invariant asserts run only when the blocking checks then left no
+    /// errors. Diagnostics are sorted on every exit path.
     pub(crate) fn run(mut self) -> Result<HirProgram, Vec<SemanticError>> {
         let prof = self.prof;
         timed(prof, "register-names", 1, || self.lower_all_crates());
@@ -152,19 +154,35 @@ impl<'a> SemaPipeline<'a> {
             timed(self.prof, "materialize-temps", 1, || {
                 transforms::materialize_temps::run(&mut self.ctx.program)
             });
+            // The strict `!`/`?` error model is the contract for user
+            // code; stdlib modules keep the transitional `throws`
+            // spelling (and declare-only propagation) since their own
+            // surface is the `throws`/`!` alias either way. An explicit
+            // opt-in can still force it on (used by focused tests).
+            self.ctx.program.strict_error_model =
+                self.ctx.strict_error_model || !self.ctx.is_stdlib_module;
             self.run_blocking_checks();
             // FFI-string ownership MUST run before async lowering: it
             // matches `let x : String = <native call>`, but lowering rewrites
             // that into a frame-field store the matcher can't see. Flagging
             // the locals here lets `async_lowering` record which frame fields
             // own a string so the coroutine frees them at completion / cancel
-            // (otherwise every owned string in an `async fn` leaks).
+            // (otherwise every owned string in an `async fn` leaks). Read-only,
+            // so it is safe to run before the post-check gate even on a HIR a
+            // blocking check has rejected.
             self.run_ffi_string_ownership();
-            self.lower_async();
-            self.run_post_check();
-            self.run_analyses();
-            self.assert_invariants();
+
+            // Once a blocking check reports an error the HIR is known invalid.
+            // The optimisation / analysis / assertion phases assume invariants
+            // those checks establish, so running them on a rejected program is
+            // wasted work at best and a debug-assert crash at worst. Nothing
+            // past this point runs unless `self.errors` is empty — when it is,
+            // the program is returned with every late phase having run.
             if self.errors.is_empty() {
+                self.lower_async();
+                self.run_post_check();
+                self.run_analyses();
+                self.assert_invariants();
                 return Ok(self.ctx.program);
             }
         }

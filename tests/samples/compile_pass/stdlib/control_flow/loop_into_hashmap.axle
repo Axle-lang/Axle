@@ -2,7 +2,7 @@
 // for-of range driving HashMap inserts, then a while-loop verify.
 use std::collections::HashMap;
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 ! NoSuchElementException {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>()
     for (k of 0..40) {
         m.put(k, k * k)

@@ -64,6 +64,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     nullness::apply(cg.context, llvm_fn, effective_params);
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);
+    apply_cold_attr(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
 }
@@ -153,6 +154,25 @@ fn apply_purity_attrs<'ctx, 'hir>(
         if term.must_progress {
             attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_MUSTPROGRESS);
         }
+    }
+}
+
+/// Stamp the LLVM `cold` attribute on a user function whose body
+/// exits via `throw` on every path (an error-reporting helper that
+/// never returns normally). Read off `HirProgram::cold_functions`,
+/// populated by sema's `hir_analyses::cold_fn`. The optimiser then
+/// sinks the function out of line and weights branches reaching it as
+/// unlikely. Native fns never carry it — they have no analysed body.
+fn apply_cold_attr<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    f: &HirFunction,
+) {
+    if f.is_native {
+        return;
+    }
+    if cg.hir.cold_functions.contains(&f.id) {
+        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_COLD);
     }
 }
 

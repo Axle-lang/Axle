@@ -11,27 +11,53 @@
  * WARN = 30, ERROR = 40.
  */
 
+// ─── Level ─────────────────────────────────────────────────────
+
+/**
+ * Severity threshold, finest detail to most critical. The backing
+ * integers (`0`/`10`/`20`/`30`/`40`) match the wire values the native
+ * layer compares against, so an enum value crosses to the shim as its
+ * raw discriminant with no ABI change.
+ */
+enum LogLevel : i32 {
+    TRACE = 0,
+    DEBUG = 10,
+    INFO  = 20,
+    WARN  = 30,
+    ERROR = 40,
+}
+
 // ─── Level control ─────────────────────────────────────────────
 
-/**
- * Get / set the process-wide minimum level. A call below the
- * threshold is dropped before the message is formatted.
- */
-/**
- * Set the process-wide minimum level; calls below it are dropped.
- * @param level  threshold — `TRACE=0`, `DEBUG=10`, `INFO=20`, `WARN=30`, `ERROR=40`.
- */
-native fn setLevel(level : i32) : void;
+/** Native: set the raw threshold; an enum can't cross FFI as a value. */
+native fn __setLevelRaw(level : i32) : void;
+/** Native: read the raw threshold. */
+native fn __getLevelRaw() : i32;
 
-/** The current process-wide minimum level (`0`/`10`/`20`/`30`/`40`). */
-native fn getLevel() : i32;
+/**
+ * Set the process-wide minimum level; calls below it are dropped before
+ * the message is formatted.
+ * @param level  the threshold severity
+ */
+fn setLevel(level : LogLevel) : void {
+    __setLevelRaw(level as i32);
+}
+
+/** The current process-wide minimum level. */
+fn getLevel() : LogLevel {
+    let raw : i32 = __getLevelRaw();
+    if (raw <= 0)  { return LogLevel::TRACE; }
+    if (raw <= 10) { return LogLevel::DEBUG; }
+    if (raw <= 20) { return LogLevel::INFO; }
+    if (raw <= 30) { return LogLevel::WARN; }
+    return LogLevel::ERROR;
+}
 
 // ─── Emitters (one per level) ──────────────────────────────────
+//
+// Each prepends the `[timestamp] [LEVEL]` prefix and writes to stderr,
+// dropping the message unformatted when `setLevel` gates that level out.
 
-/**
- * Emit `message` at the named level (gated by `setLevel`). Each
- * prepends the `[timestamp] [LEVEL]` prefix and writes to stderr.
- */
 /**
  * Log `message` at `TRACE` (`0`) — finest detail; dropped unless level `<= 0`.
  * @param message  text to emit; not formatted at all when the level gates it out.
@@ -64,9 +90,14 @@ native fn error(message : string) : void;
 
 // ─── Enablement guard ──────────────────────────────────────────
 
+/** Native: test the raw level against the threshold. */
+native fn __isEnabledRaw(level : i32) : bool;
+
 /**
  * Returns true iff a call at `level` would emit. Wrap expensive
  * formatting in this guard if you build the message yourself.
- * @param level  the level to test (`0`/`10`/`20`/`30`/`40`).
+ * @param level  the level to test
  */
-native fn isEnabled(level : i32) : bool;
+fn isEnabled(level : LogLevel) : bool {
+    return __isEnabledRaw(level as i32);
+}

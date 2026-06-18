@@ -173,7 +173,7 @@ fn __axle_stdlib_concurrent_Semaphore_acquire(handle: i64, _err: *mut AxleExcept
     handles::with_some_or_raise::<Semaphore, bool>(
         handle,
         handles::HandleRaise::io("Semaphore"),
-        &handles::diag::invalid_handle_for("Semaphore"),
+        || handles::diag::invalid_handle_for("Semaphore"),
         false,
         |sem| {
             let mut guard = sem.permits.lock();

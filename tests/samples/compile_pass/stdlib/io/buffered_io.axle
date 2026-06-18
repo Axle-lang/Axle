@@ -1,31 +1,31 @@
 // EXPECTED_EXIT: 0
-// Smoke-test BufferedReader / BufferedWriter — file roundtrip
-// driven by stream wrappers (Pattern: the buffered classes
-// wrap a FileInputStream / FileOutputStream, not a raw path).
+// Smoke-test BufferedReader / BufferedWriter — file roundtrip driven by
+// stream wrappers. The buffered classes wrap a FileInputStream /
+// FileOutputStream (taking over its handle), never a raw path, and never
+// load the whole file at once.
 use std::io::File;
 use std::io::BufferedReader;
 use std::io::BufferedWriter;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::FileOpenMode;
 
-fn main() : i32 throws IOException {
-    let read_path : string = "axle_sample_buffered_in.tmp"
-    let f : File = new File(read_path)
-    f.writeAll("alpha\nbeta\n")
+fn main() : i32 ! IOException, FileNotFoundException {
+    let path : string = "axle_sample_buffered.tmp"
 
-    let fis : FileInputStream = new FileInputStream(read_path)
-    let br : BufferedReader = new BufferedReader(fis)
+    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE))
+    bw.writeLine("alpha")
+    bw.writeLine("beta")
+    bw.close()
+
+    let br : BufferedReader = new BufferedReader(new FileInputStream(path))
     if (!br.readLine().equals("alpha")) { return 1; }
     if (!br.readLine().equals("beta"))  { return 2; }
     br.close()
-    f.delete()
 
-    let write_path : string = "axle_sample_buffered_out.tmp"
-    let fos : FileOutputStream = new FileOutputStream(write_path, false)
-    let bw : BufferedWriter = new BufferedWriter(fos)
-    bw.writeLine("written")
-    bw.flush()
-    bw.close()
-    let g : File = new File(write_path)
-    if (!g.exists())                        { return 3; }
-    g.delete()
+    let f : File = new File(path)
+    if (!f.exists())                    { return 3; }
+    f.delete()
+    f.close()
     return 0;
 }

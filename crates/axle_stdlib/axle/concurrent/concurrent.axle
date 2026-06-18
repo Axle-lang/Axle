@@ -60,13 +60,13 @@ class Thread {
      * `UnsupportedOperationException`. Use the built-in `spawn fn()`
      * for real OS threads.
      */
-    native fn start() : void throws UnsupportedOperationException;
+    native fn start() : void ! UnsupportedOperationException;
 
     /**
      * Block the calling thread until this thread finishes.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn join() : void throws InterruptedException;
+    native fn join() : void ! InterruptedException;
 
     /**
      * Block until this thread finishes or the deadline elapses,
@@ -74,7 +74,7 @@ class Thread {
      * @param millis  maximum time to wait, in milliseconds.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn joinWithTimeout(millis : i64) : void throws InterruptedException;
+    native fn joinWithTimeout(millis : i64) : void ! InterruptedException;
 
     /** The thread's name, as given at construction. */
     native fn getName() : string;
@@ -131,14 +131,14 @@ interface Condition {
      * re-acquire the lock before returning.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    waitFor() : void throws InterruptedException;
+    waitFor() : void ! InterruptedException;
 
     /**
      * Like `waitFor`, but also returns once the deadline elapses.
      * @param millis  maximum time to wait, in milliseconds.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    waitForMillis(millis : i64) : void throws InterruptedException;
+    waitForMillis(millis : i64) : void ! InterruptedException;
 
     /** Wake one thread waiting on this condition. */
     signal() : void;
@@ -158,13 +158,13 @@ interface Channel extends Closeable {
      * Enqueue a value, blocking if the channel is bounded and full.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    send(value : i32) : void throws InterruptedException;
+    send(value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    receive() : i32 throws InterruptedException;
+    receive() : i32 ! InterruptedException;
 
     /**
      * Non-blocking enqueue.
@@ -180,7 +180,7 @@ interface Channel extends Closeable {
     tryReceive() : i32;
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
-    close() : void throws IOException;
+    close() : void ! IOException;
 }
 
 /**
@@ -194,13 +194,13 @@ class UnboundedChannel implements Channel {
      * Enqueue a value; never blocks on capacity (the queue is unbounded).
      * @param value  the `i32` payload to enqueue.
      */
-    native fn send(value : i32) : void throws InterruptedException;
+    native fn send(value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn receive() : i32 throws InterruptedException;
+    native fn receive() : i32 ! InterruptedException;
 
     /**
      * Non-blocking enqueue.
@@ -213,7 +213,7 @@ class UnboundedChannel implements Channel {
     native fn tryReceive() : i32;
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
-    native fn close() : void throws IOException;
+    native fn close() : void ! IOException;
 }
 
 /**
@@ -236,13 +236,13 @@ class BoundedChannel implements Channel {
      * @param value  the `i32` payload to enqueue.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn send(value : i32) : void throws InterruptedException;
+    native fn send(value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn receive() : i32 throws InterruptedException;
+    native fn receive() : i32 ! InterruptedException;
 
     /**
      * Non-blocking enqueue.
@@ -255,7 +255,7 @@ class BoundedChannel implements Channel {
     native fn tryReceive() : i32;
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
-    native fn close() : void throws IOException;
+    native fn close() : void ! IOException;
 }
 
 // ─── Executors ────────────────────────────────────────────────
@@ -270,7 +270,7 @@ interface Executor {
      * @throws UnsupportedOperationException if the implementation cannot
      *         route the Runnable callback.
      */
-    execute(task : Runnable) : void throws UnsupportedOperationException;
+    execute(task : Runnable) : void ! UnsupportedOperationException;
 }
 
 /**
@@ -295,7 +295,7 @@ class ThreadPoolExecutor implements Executor {
      * for real OS threads.
      * @param task  the unit of work to run on a pool worker thread.
      */
-    native fn execute(task : Runnable) : void throws UnsupportedOperationException;
+    native fn execute(task : Runnable) : void ! UnsupportedOperationException;
 
     /** Stop accepting new tasks; already-queued work still runs to completion. */
     native fn shutdown() : void;
@@ -304,7 +304,7 @@ class ThreadPoolExecutor implements Executor {
      * Block until every queued task completes. See the bounded
      * variant below for a deadline-limited wait.
      */
-    native fn waitForTermination() : void throws InterruptedException;
+    native fn waitForTermination() : void ! InterruptedException;
 
     /**
      * Bounded wait. Returns `true` if the pool drained within
@@ -312,7 +312,7 @@ class ThreadPoolExecutor implements Executor {
      * pool may still finish later, just not synchronously).
      * @param millis  maximum time to wait for drain, in milliseconds.
      */
-    native fn waitForTerminationWithTimeout(millis : i64) : bool throws InterruptedException;
+    native fn waitForTerminationWithTimeout(millis : i64) : bool ! InterruptedException;
 }
 
 // ─── Atomics ──────────────────────────────────────────────────
@@ -343,13 +343,13 @@ class AtomicI32 {
      * Atomically add one.
      * @return the value after the increment.
      */
-    native fn increment() : i32;
+    native fn incrementAndGet() : i32;
 
     /**
      * Atomically subtract one.
      * @return the value after the decrement.
      */
-    native fn decrement() : i32;
+    native fn decrementAndGet() : i32;
 
     /**
      * Atomically add `delta`.
@@ -458,7 +458,7 @@ class CountDownLatch {
      * `Condition.waitFor`).
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn waitFor() : void throws InterruptedException;
+    native fn waitFor() : void ! InterruptedException;
 
     /**
      * Block until the count reaches zero or the deadline elapses.
@@ -466,7 +466,7 @@ class CountDownLatch {
      * @return `true` if the count reached zero, `false` if it timed out.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn waitForWithTimeout(millis : i64) : bool throws InterruptedException;
+    native fn waitForWithTimeout(millis : i64) : bool ! InterruptedException;
 
     /** The current remaining count. */
     native fn getCount() : i32;
@@ -522,7 +522,7 @@ class Semaphore {
      * Take one permit, blocking until one becomes available.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn acquire() : void throws InterruptedException;
+    native fn acquire() : void ! InterruptedException;
 
     /**
      * Try to take one permit without blocking.

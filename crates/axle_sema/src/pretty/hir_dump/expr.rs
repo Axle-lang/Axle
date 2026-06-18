@@ -324,6 +324,14 @@ fn call_target_str(program: &HirProgram, t: &HirCallTarget) -> String {
             pretty_type_id(&program.types, *class),
             method.0
         ),
+        HirCallTarget::InterfaceMethod {
+            interface,
+            method_index,
+        } => format!(
+            "{}::iface#{}",
+            pretty_type_id(&program.types, *interface),
+            method_index
+        ),
         HirCallTarget::Builtin(id) => format!("@builtin#{:?}", id),
         HirCallTarget::Constructor(ty) => pretty_type_id(&program.types, *ty),
         HirCallTarget::VectorBuiltin { shape, op } => {

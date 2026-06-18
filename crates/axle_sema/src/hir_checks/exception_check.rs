@@ -1,16 +1,36 @@
-//! HIR-based checked-exception analysis (E0005).
+//! HIR-based exception-coverage analysis (E0005).
 //!
-//! For each function, verifies that every call to a callee that
-//! declares `throws X` is either:
+//! For each function, verifies that every thrown — or propagated, via a
+//! call to a callee whose `!` error set lists `X` — exception `X` is
+//! either:
 //!
 //! 1. Wrapped in a `try-catch` whose catch clause covers `X`, or
-//! 2. Inside a function that also declares `throws X`.
+//! 2. Declared in the enclosing function's own `!` error set.
 //!
 //! Reports [`ErrorCode::E0005`] otherwise.
 //!
-//! Covers `HirCallTarget::Function`, `Method`, and `Constructor`.
-//! `Builtin`, `Lambda`, and `Import` targets do not carry a
-//! checked-throws clause yet.
+//! Under the **strict** model (user code) this holds for *every*
+//! throwable — `RuntimeException` / `Error` families included. Under the
+//! **lenient** model (stdlib) only the checked families
+//! (`IOException` / `ParseException` / …) are policed; the unchecked
+//! families propagate freely. See [`HirProgram::strict_error_model`].
+//!
+//! Covers `HirCallTarget::Function`, `Method`, and `Constructor`
+//! (a throwing constructor declares its set with `constructor(...) ! X`).
+//! `Builtin`, `Lambda`, and `Import` targets carry no static error set.
+//!
+//! ## Invariant — name-based coverage must stay equivalent to id-based catch
+//!
+//! Coverage is decided here by *name* membership
+//! (`axle_hir::naming::CHECKED_EXCEPTION_NAMES`, `is_covered_chain`), while
+//! codegen decides *catch* by a `TypeId` subclass closure
+//! (`HirProgram::catch_closure`, seeded by `hir_analyses::subclass_closure`).
+//! These two identity models must stay equivalent: the id-based throwable
+//! gate runs upstream of the name match for both `throw` and `catch`, and
+//! cross-module id divergence is reconciled at the runtime `throw` boundary.
+//! A user exception subtyping a stdlib exception and caught by a parent
+//! exercises that alignment — see
+//! `tests/samples/compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
 //!
 //! Implemented as a `HirVisit`: recursion into sub-expressions /
 //! sub-blocks is delegated to `walk_hir_*`; only the two arms that
@@ -34,11 +54,13 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             .iter()
             .filter_map(|t| type_name(program, t))
             .collect();
+
         let mut visitor = ExceptionVisitor {
             program,
             indices: &indices,
             own: &own,
             catch_stack: Vec::new(),
+            strict: program.strict_error_model,
             errors,
         };
         visitor.visit_block(&f.body);
@@ -50,6 +72,11 @@ struct ExceptionVisitor<'a> {
     indices: &'a TypeIndices<'a>,
     own: &'a HashSet<String>,
     catch_stack: Vec<HashSet<String>>,
+    /// Strict model (user code): EVERY thrown / propagated throwable
+    /// must be declared in the enclosing `!` set or caught — there is no
+    /// unchecked exemption. Off for the stdlib path, which keeps the
+    /// lenient "only checked exceptions need declaring" rule.
+    strict: bool,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -65,8 +92,7 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             for c in &tc.catches {
                 for ty in &c.exception_types {
                     if !self.type_is_throwable(ty) {
-                        let name = self
-                            .thrown_name_chain(ty)
+                        let name = thrown_name_chain(self.program, ty)
                             .first()
                             .cloned()
                             .unwrap_or_default();
@@ -103,16 +129,14 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             }
             return;
         }
-        // `throw expr` — coverage check on the thrown exception's
-        // type. Only checked exceptions trigger E0005: the
-        // RuntimeException family (NullPointerException,
-        // IllegalArgumentException, …) and the Error family
-        // (OutOfMemoryError, StackOverflowError) are unchecked
-        // per the standard rules. Walks the base chain of the throw
-        // expression to decide which family applies.
+        // `throw expr` — coverage check on the thrown exception's type.
+        // Under the strict model EVERY throwable must be declared in the
+        // enclosing `!` set or caught; under the lenient (stdlib) model
+        // only the checked families (`IOException` / `ParseException` /
+        // …) do, the `RuntimeException` / `Error` families being exempt.
         if let HirStmtKind::Throw(t) = &stmt.kind {
             let e = &t.value;
-            let chain = self.thrown_name_chain(&e.ty);
+            let chain = thrown_name_chain(self.program, &e.ty);
             if !self.type_is_throwable(&e.ty) {
                 let name = chain.first().cloned().unwrap_or_default();
                 self.errors
@@ -121,7 +145,7 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 return;
             }
             if !chain.is_empty()
-                && is_checked(&chain)
+                && (self.strict || is_checked(&chain))
                 && !is_covered_chain(&chain, self.own, &self.catch_stack)
             {
                 let name = chain.first().cloned().unwrap_or_default();
@@ -148,11 +172,13 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                             // `type_id_of_thrown` so a deep hierarchy
                             // (`IOException → Exception → Throwable`)
                             // is matched at any level.
-                            let chain = self.thrown_name_chain(thrown);
-                            // Unchecked exceptions (`RuntimeException`
-                            // / `Error` family) propagate silently —
-                            // the caller doesn't need a throws clause.
-                            if !is_checked(&chain) {
+                            let chain = thrown_name_chain(self.program, thrown);
+                            // Under the lenient (stdlib) model, unchecked
+                            // exceptions (`RuntimeException` / `Error`
+                            // family) propagate silently. Under the
+                            // strict model every declared exception of
+                            // the callee must be covered here.
+                            if !self.strict && !is_checked(&chain) {
                                 continue;
                             }
                             if !is_covered_chain(&chain, self.own, &self.catch_stack) {
@@ -201,38 +227,46 @@ impl<'a> ExceptionVisitor<'a> {
                 }
             }
             HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
+            // An interface call has no single static callee — its
+            // checked-throws clause is the union over implementors,
+            // resolved when the dispatch table lands. No static
+            // signature to inspect here.
+            HirCallTarget::InterfaceMethod { .. } => None,
             HirCallTarget::Builtin(_)
             | HirCallTarget::VectorBuiltin { .. }
             | HirCallTarget::Lambda(_)
             | HirCallTarget::Import(_) => None,
         }
     }
+}
 
-    /// Walk the `thrown` exception's class `base` chain and collect
-    /// every ancestor's class name (most-derived first). Used by
-    /// `is_covered_chain` so `throw IOException` is matched by a
-    /// `catch e : Exception` clause higher up the hierarchy.
-    fn thrown_name_chain(&self, thrown: &HirType) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut cur = thrown.peel_class_id();
-        let mut depth = 0;
-        while let Some(id) = cur {
-            // Same depth cap as `assignability::is_subclass_of`
-            // to keep a malformed HIR from spinning forever.
-            if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
-                break;
-            }
-            depth += 1;
-            if let Some(name) = class_name(self.program, id) {
-                out.push(name);
-            }
-            cur = match self.program.type_def(id) {
-                HirTypeDef::Class { base: Some(b), .. } => Some(*b),
-                _ => None,
-            };
+/// Walk the `thrown` exception's class `base` chain and collect every
+/// ancestor's class name (most-derived first). Used by
+/// `is_covered_chain` so `throw IOException` is matched by a
+/// `catch e : Exception` clause higher up the hierarchy, and by the
+/// error-set validation so a checked/unchecked verdict can be reached
+/// off a declared `!` type. A free function (it reads only `program`)
+/// so both the visitor and the per-function `!` scan share it.
+fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = thrown.peel_class_id();
+    let mut depth = 0;
+    while let Some(id) = cur {
+        // Same depth cap as `assignability::is_subclass_of`
+        // to keep a malformed HIR from spinning forever.
+        if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
+            break;
         }
-        out
+        depth += 1;
+        if let Some(name) = class_name(program, id) {
+            out.push(name);
+        }
+        cur = match program.type_def(id) {
+            HirTypeDef::Class { base: Some(b), .. } => Some(*b),
+            _ => None,
+        };
     }
+    out
 }
 
 /// `true` iff the exception identified by `chain` (most-derived
@@ -242,9 +276,8 @@ impl<'a> ExceptionVisitor<'a> {
 /// families are checked; everything else — `RuntimeException`
 /// descendants, `Error` descendants, and user-defined classes that
 /// don't inherit from any of the checked roots — is unchecked.
-/// This matches the "throws-clause optional" recommendation while
-/// keeping the diagnostic loud for the few cases where the spec
-/// requires an explicit `throws`.
+/// Consulted only on the lenient (stdlib) path; user code is strict,
+/// where every throwable must be declared or caught regardless.
 ///
 /// Stdlib-synthesised classes don't carry their `base` link, so
 /// the membership is decided by name match on the entire chain

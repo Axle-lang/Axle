@@ -43,7 +43,23 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     )
 }
 
+/// Like [`analyze_code`] but with the strict `!`/`?` error model
+/// enabled (E0001 unchecked-in-`!`, E0005 non-silence). Mirrors the
+/// future strict compilation mode for the dedicated tests.
+pub(super) fn analyze_code_strict(source: &str) -> SemanticResult<HirProgram> {
+    let tokens = tokenize(source).map_err(|_| vec![])?;
+    let program = parse(tokens).map_err(|_| vec![])?;
+    analyze_with_opts(
+        &program,
+        AnalyzeOptions::with_stdlib(stdlib_metadata())
+            .with_require_main(false)
+            .with_strict_error_model(true),
+    )
+}
+
 mod core;
 mod error_cases;
 mod invariants;
+mod pipeline_gating;
+mod strict_errors;
 mod workspace;
