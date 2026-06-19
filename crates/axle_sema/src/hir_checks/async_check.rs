@@ -140,16 +140,8 @@ impl HirVisit for AsyncRules<'_> {
         }
         if let HirExprKind::Spawn(inner) = &expr.kind {
             if let HirExprKind::Call(call) = &inner.kind {
-                if let HirCallTarget::Function(fid) = call.target {
-                    let target_is_async = self
-                        .program
-                        .functions
-                        .get(fid.0 as usize)
-                        .map(|f| f.is_async)
-                        .unwrap_or(false);
-                    if target_is_async {
-                        self.errors.push(SemanticError::spawn_async_fn(expr.span));
-                    }
+                if self.spawn_target_is_async(&call.target) {
+                    self.errors.push(SemanticError::spawn_async_fn(expr.span));
                 }
             }
         }
@@ -158,6 +150,27 @@ impl HirVisit for AsyncRules<'_> {
 }
 
 impl AsyncRules<'_> {
+    /// Whether a spawned call target resolves to an `async fn` — the
+    /// `spawn async_fn()` composition E0724 rejects. Covers a free function
+    /// and a method receiver (`spawn obj.asyncMethod()`) alike; an interface
+    /// method cannot be `async` today, so it never matches.
+    fn spawn_target_is_async(&self, target: &HirCallTarget) -> bool {
+        match target {
+            HirCallTarget::Function(fid) => self
+                .program
+                .functions
+                .get(fid.0 as usize)
+                .map(|f| f.is_async)
+                .unwrap_or(false),
+            HirCallTarget::Method { class, method } => self
+                .program
+                .resolve_method(*class, *method)
+                .map(|f| f.is_async)
+                .unwrap_or(false),
+            _ => false,
+        }
+    }
+
     /// Walk `stmt` with `protected` set to `ctx`, restoring the
     /// previous (outer) protected context afterwards.
     fn scoped(&mut self, ctx: &'static str, stmt: &HirStmt) {
