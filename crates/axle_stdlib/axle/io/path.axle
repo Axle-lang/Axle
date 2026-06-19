@@ -22,6 +22,7 @@ use std::text::{bytesToString, bufferAddr};   // byte-array → string / address
 use std::ffi::runtime::{pathKind, pathMtimeMs, pathMkdir, pathMkdirs,
                         pathRemoveRecursive, getCwd, getExePath};
 use std::lang::IOException;
+use std::io::{FileInputStream, FileOutputStream, FileOpenMode, ByteArrayOutputStream};
 
 // ─── Byte-level helpers (lexical path logic) ─────────────────
 
@@ -189,6 +190,25 @@ fn __pathOsQuery(wantExe : bool) : string {
     }
     if (n < 0) { return ""; }
     return bytesToString(buf, n);
+}
+
+/**
+ * Emit a string's UTF-8 bytes to an open output stream in one
+ * `writeBytes`. Shared by `Path.writeText` / `Path.appendText`; the
+ * caller owns opening and closing `out`.
+ * @param out      open file stream positioned where the bytes go
+ * @param content  text whose bytes are written
+ */
+fn __pathWriteAll(out : FileOutputStream, content : string) : void ! IOException {
+    let n : i64 = strByteLen(content);
+    if (n <= 0) { return; }
+    let buf : i8[] = malloc<i8>(n);
+    let i : i64 = 0;
+    while (i < n) {
+        buf[i] = content.byteAt(i) as i8;
+        i = i + 1;
+    }
+    out.writeBytes(buf, 0, n);
 }
 
 // ─── Path — the public surface ───────────────────────────────
@@ -396,21 +416,19 @@ class Path {
      * @throws IOException if the file is missing or unreadable.
      */
     fn readText() : string ! IOException {
-        let stream : ptr = fs::fopen(this.repr, "rb");
-        if (__pathStreamId(stream) == 0) {
-            throw IOException("Path.readText failed");
+        const CHUNK : i64 = 8192;
+        let src : FileInputStream = new FileInputStream(this.repr);
+        let acc : ByteArrayOutputStream = new ByteArrayOutputStream();
+        let chunk : i8[] = malloc<i8>(CHUNK);
+        let n : i64 = src.readBytes(chunk, 0, CHUNK);
+        while (n > 0) {
+            acc.writeBytes(chunk, 0, n);
+            n = src.readBytes(chunk, 0, CHUNK);
         }
-        fs::fseek(stream, 0, fs::SEEK_END());
-        let size : i64 = fs::ftell(stream);
-        fs::fseek(stream, 0, fs::SEEK_SET());
-        if (size <= 0) {
-            fs::fclose(stream);
-            return "";
-        }
-        let buf : i8[] = malloc<i8>(size);
-        let got : i64 = fs::fread(__pathPtr(bufferAddr(buf)), 1, size, stream);
-        fs::fclose(stream);
-        return bytesToString(buf, got);
+        src.close();
+        let text : string = acc.toString();
+        acc.close();
+        return text;
     }
 
     /**
@@ -419,12 +437,9 @@ class Path {
      * @throws IOException if the path cannot be opened for writing.
      */
     fn writeText(content : string) : void ! IOException {
-        let stream : ptr = fs::fopen(this.repr, "wb");
-        if (__pathStreamId(stream) == 0) {
-            throw IOException("Path.writeText: cannot open for writing");
-        }
-        fs::fputs(content, stream);
-        fs::fclose(stream);
+        let out : FileOutputStream = new FileOutputStream(this.repr, FileOpenMode::WRITE);
+        __pathWriteAll(out, content);
+        out.close();
     }
 
     /**
@@ -433,12 +448,9 @@ class Path {
      * @throws IOException if the path cannot be opened for writing.
      */
     fn appendText(content : string) : void ! IOException {
-        let stream : ptr = fs::fopen(this.repr, "ab");
-        if (__pathStreamId(stream) == 0) {
-            throw IOException("Path.appendText: cannot open for writing");
-        }
-        fs::fputs(content, stream);
-        fs::fclose(stream);
+        let out : FileOutputStream = new FileOutputStream(this.repr, FileOpenMode::APPEND);
+        __pathWriteAll(out, content);
+        out.close();
     }
 
     /**

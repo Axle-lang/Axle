@@ -17,26 +17,11 @@ pub(crate) fn check(
     name: &str,
     span: Span,
 ) -> HirExpr {
-    // Typical shape is `Color::Red` — a bare `Identifier` holding
-    // the enum / class name. We look that up in the type table;
-    // anything more structured (`Module::Color::Red`) is not yet
-    // resolvable and emits an error. On miss we return
-    // `HirExpr::Error` rather than a sentinel `TypeId(0)`.
-    let ns_id = match &namespace.kind {
-        ExpressionKind::Identifier(ns_name) => {
-            let Some(id) = ctx.naming.ids.lookup_type(ns_name) else {
-                ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
-                return ctx.make_error(span, HirType::Unit);
-            };
-            id
-        }
-        _ => {
-            ctx.err(SemanticError::undefined_namespace(
-                "(complex expression)",
-                namespace.span,
-            ));
-            return ctx.make_error(span, HirType::Unit);
-        }
+    // Typical shape is `Color::Red` — a bare `Identifier` holding the
+    // enum / class name, resolved (or synthesised) by `resolve_namespace`.
+    // On miss we return `HirExpr::Error` rather than a sentinel `TypeId(0)`.
+    let Some(ns_id) = resolve_namespace(ctx, namespace) else {
+        return ctx.make_error(span, HirType::Unit);
     };
     // A payload-bearing enum's value is the `{ tag, storage }` union, so
     // even a nullary variant must lower to `EnumCtor` (codegen builds the
@@ -80,6 +65,36 @@ pub(crate) fn check(
             name: name.to_string(),
         },
     )
+}
+
+/// Resolve the namespace of a `Namespace::name` path to its `TypeId`.
+///
+/// A bare identifier is looked up in the type table; a cross-module stdlib
+/// enum that no prior type reference has synthesised yet is materialised
+/// from `stdlib_meta.bin` on demand (mirror of `lower_type_ref`'s enum
+/// fallback), so `FileOpenMode::WRITE` resolves from a sibling module.
+/// A non-identifier namespace (`Module::Color::Red`) is not yet resolvable.
+/// Pushes the relevant diagnostic and returns `None` on any miss.
+fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<TypeId> {
+    let ExpressionKind::Identifier(ns_name) = &namespace.kind else {
+        ctx.err(SemanticError::undefined_namespace(
+            "(complex expression)",
+            namespace.span,
+        ));
+        return None;
+    };
+    if let Some(id) = ctx.naming.ids.lookup_type(ns_name) {
+        return Some(id);
+    }
+    if ctx.stdlib_meta.find_enum_any_module(ns_name).is_some() {
+        if let Some(id) =
+            crate::hir_builder::stdlib_class::synthesize_enum(ctx, ns_name, namespace.span)
+        {
+            return Some(id);
+        }
+    }
+    ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
+    None
 }
 
 /// When `ns_id` is an enum that has **no** variant named `name`, return

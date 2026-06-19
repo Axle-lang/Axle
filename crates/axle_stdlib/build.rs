@@ -52,6 +52,11 @@ pub(crate) struct ModuleOwnNames {
     /// `rewrite_stdlib_names` post-processes them into their FFI form.
     pub(crate) functions: HashSet<String>,
     pub(crate) interfaces: HashSet<String>,
+    /// Enums declared in this module. A cross-module reference
+    /// synthesises a copy into the consuming module's HIR, so the
+    /// metadata builder must filter the `Enum` export by this set —
+    /// otherwise a sibling re-exports an enum it does not own.
+    pub(crate) enums: HashSet<String>,
 }
 
 #[path = "build_modules/doc_index.rs"]
@@ -294,6 +299,17 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
         // without a Rust wrapper.
         if let Some(sym) = &f.link_name {
             f.name = sym.clone();
+            continue;
+        }
+        // A cross-module method synthesised into THIS module's HIR (a
+        // sibling stdlib class referenced from here) already carries the
+        // OWNING module's final FFI symbol — `__axle_stdlib_<owner>_…`,
+        // computed by `synthesise_native_fn`. It is a body-less extern,
+        // resolved at link time against the owner's compiled definition.
+        // Re-mangling it with this module's stem would double-mangle it
+        // (`__axle_stdlib_<here>___axle_stdlib_<owner>_…`) into an
+        // unresolvable symbol, so leave an already-mangled name untouched.
+        if f.name.starts_with(axle_common::abi::stdlib_symbol::PREFIX) {
             continue;
         }
         // Generic-class instantiations (sema's `try_instantiate`
@@ -567,8 +583,8 @@ fn prediscover_stdlib_classes(
 ) {
     use axle_ast::{ClassMember, DeclarationKind};
     use axle_hir::stdlib_metadata::{
-        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef,
-        StdlibMetadata, StdlibModule, Visibility,
+        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeExport,
+        HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule, Visibility,
     };
 
     let mut meta = match base {
@@ -590,6 +606,7 @@ fn prediscover_stdlib_classes(
 
         let mut classes: Vec<HirClassExport> = Vec::new();
         let mut functions: Vec<HirFunctionExport> = Vec::new();
+        let mut enums: Vec<HirTypeExport> = Vec::new();
         let own = own_by_module.entry(m.module_path.clone()).or_default();
 
         for decl in &program.declarations {
@@ -606,36 +623,46 @@ fn prediscover_stdlib_classes(
                     // same build pass — instead of an unresolved import.
                     // This is what lets `ffi/libc/*` bindings be shared
                     // rather than re-declared inline per module.
-                    functions.push(HirFunctionExport {
-                        name: f.name.clone(),
-                        params: f
-                            .params
-                            .iter()
-                            .map(|p| ast_type_to_shallow_ref(&p.param_type))
-                            .collect(),
-                        return_type: ast_type_to_shallow_ref(&f.return_type),
-                        throws: f
-                            .throws
-                            .iter()
-                            .filter_map(|t| match t {
-                                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
-                                _ => None,
-                            })
-                            .collect(),
-                        is_native: f.is_native,
-                        is_static: f.is_static,
-                        // The shipped blob's `ffi_symbol` is re-derived by
-                        // `build_stdlib_metadata`; for cross-module
-                        // resolution the free-fn path recomputes the symbol
-                        // from `link_name` (below) or the module mangling.
-                        ffi_symbol: None,
-                        link_name: extract_link_name(&decl.annotations),
-                        visibility: Visibility::Public,
-                        doc: None,
-                    });
+                    functions.push(function_export(
+                        f,
+                        f.name.clone(),
+                        extract_link_name(&decl.annotations),
+                        None,
+                    ));
                 }
                 DeclarationKind::Interface(i) => {
                     own.interfaces.insert(i.name.clone());
+                }
+                DeclarationKind::Enum(e) => {
+                    // Export the enum so a SIBLING stdlib module can name
+                    // its type (`mode : FileOpenMode`) and its variants
+                    // (`FileOpenMode::WRITE`) at this same build pass: sema's
+                    // `synthesize_enum` fallback reads exactly this metadata.
+                    // Discriminants are resolved here (explicit literal or
+                    // auto-increment) with the same const-fold as the sema
+                    // enum lowering, so a synthesised copy carries the same
+                    // tags as the owning module's declaration.
+                    own.enums.insert(e.name.clone());
+                    let backing = e
+                        .backing
+                        .as_ref()
+                        .map(ast_type_to_shallow_ref)
+                        .unwrap_or(HirTypeRef::I32);
+                    let mut variants: Vec<(String, i64)> = Vec::with_capacity(e.variants.len());
+                    let mut next: i64 = 0;
+                    for v in &e.variants {
+                        let disc = match &v.discriminant {
+                            Some(expr) => eval_enum_discriminant(expr).unwrap_or(next),
+                            None => next,
+                        };
+                        next = disc.wrapping_add(1);
+                        variants.push((v.name.clone(), disc));
+                    }
+                    enums.push(HirTypeExport {
+                        name: e.name.clone(),
+                        kind: HirTypeExportKind::Enum { backing, variants },
+                        doc: None,
+                    });
                 }
                 _ => {}
             }
@@ -645,7 +672,14 @@ fn prediscover_stdlib_classes(
             own.classes.insert(c.name.clone());
             for memb in &c.members {
                 if let ClassMember::Method(f) = memb {
-                    own.functions.insert(format!("{}.{}", c.name, f.name));
+                    let qualified = format!("{}.{}", c.name, f.name);
+                    own.functions.insert(qualified.clone());
+                    // Export the method signature (instance methods carry a
+                    // synthetic `self` at index 0) so a SIBLING module that
+                    // synthesises this class resolves its methods at this same
+                    // build pass — `register_methods` looks each up by the
+                    // `Class.method` key via `lookup_function`.
+                    functions.push(function_export(f, qualified, None, Some(&c.name)));
                 }
             }
             let fields: Vec<HirFieldExport> = c
@@ -706,7 +740,7 @@ fn prediscover_stdlib_classes(
             });
         }
 
-        if classes.is_empty() && functions.is_empty() {
+        if classes.is_empty() && functions.is_empty() && enums.is_empty() {
             continue;
         }
 
@@ -714,12 +748,14 @@ fn prediscover_stdlib_classes(
             Some(sm) => {
                 sm.hir.classes.extend(classes);
                 sm.hir.functions.extend(functions);
+                sm.hir.types.extend(enums);
             }
             None => meta.modules.push(StdlibModule {
                 path: m.module_path.clone(),
                 hir: HirModuleExport {
                     classes,
                     functions,
+                    types: enums,
                     ..Default::default()
                 },
             }),
@@ -727,6 +763,92 @@ fn prediscover_stdlib_classes(
     }
 
     (meta, own_by_module)
+}
+
+/// Build the exported signature for a free function or a class method.
+///
+/// For an instance method (`receiver = Some(class)`, not `is_static`) a
+/// synthetic `self` ref is prepended at index 0 — the consuming
+/// `make_native_params` indexes param 0 as the receiver, matching the
+/// shipped metadata's method shape (where the HIR method already carries
+/// `self`). A free function or a `static fn` carries only its declared
+/// params. The FFI symbol is recomputed downstream from `link_name` or the
+/// module mangling, so `ffi_symbol` stays `None`.
+fn function_export(
+    f: &axle_ast::FunctionDecl,
+    name: String,
+    link_name: Option<String>,
+    receiver: Option<&str>,
+) -> axle_hir::stdlib_metadata::HirFunctionExport {
+    use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef, Visibility};
+    let mut params: Vec<HirTypeRef> = Vec::new();
+    if let Some(class) = receiver {
+        if !f.is_static {
+            params.push(HirTypeRef::User(class.to_string()));
+        }
+    }
+    params.extend(
+        f.params
+            .iter()
+            .map(|p| ast_type_to_shallow_ref(&p.param_type)),
+    );
+    HirFunctionExport {
+        name,
+        params,
+        return_type: ast_type_to_shallow_ref(&f.return_type),
+        throws: f
+            .throws
+            .iter()
+            .filter_map(|t| match t {
+                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect(),
+        is_native: f.is_native,
+        is_static: f.is_static,
+        ffi_symbol: None,
+        link_name,
+        visibility: Visibility::Public,
+        doc: None,
+    }
+}
+
+/// Const-fold an enum discriminant initializer to `i64` at prediscovery
+/// time. Mirrors `axle_sema`'s enum-lowering `eval_const_int` (AST-level,
+/// no context) so a cross-module enum synthesised from this metadata
+/// carries the same tags as the owning module's sema lowering. Returns
+/// `None` for a non-constant initializer (the caller auto-increments).
+fn eval_enum_discriminant(expr: &axle_ast::expression::Expression) -> Option<i64> {
+    use axle_ast::expression::{BinaryOp, ExpressionKind, UnaryOp};
+    match &expr.kind {
+        ExpressionKind::IntLiteral(v) => Some(*v),
+        ExpressionKind::Unary { op, operand } => {
+            let v = eval_enum_discriminant(operand)?;
+            match op {
+                UnaryOp::Negate => v.checked_neg(),
+                UnaryOp::BitNot => Some(!v),
+                UnaryOp::LogicalNot => None,
+            }
+        }
+        ExpressionKind::Binary { left, op, right } => {
+            let l = eval_enum_discriminant(left)?;
+            let r = eval_enum_discriminant(right)?;
+            match op {
+                BinaryOp::Add => l.checked_add(r),
+                BinaryOp::Sub => l.checked_sub(r),
+                BinaryOp::Mul => l.checked_mul(r),
+                BinaryOp::Div if r != 0 => l.checked_div(r),
+                BinaryOp::Mod if r != 0 => l.checked_rem(r),
+                BinaryOp::BitAnd => Some(l & r),
+                BinaryOp::BitOr => Some(l | r),
+                BinaryOp::BitXor => Some(l ^ r),
+                BinaryOp::ShiftLeft => u32::try_from(r).ok().and_then(|s| l.checked_shl(s)),
+                BinaryOp::ShiftRight => u32::try_from(r).ok().and_then(|s| l.checked_shr(s)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Extract a `@link_name("symbol")` annotation's literal (mirrors
