@@ -1,12 +1,17 @@
 # Plan FINAL — Consolidation `axle_lsp` (révisé après audit du code réel, 2026-06-13)
 
-> ⚠️ **Mise à jour 2026-06-15 — la majorité de ce plan est désormais LIVRÉE.**
+> ⚠️ **Mise à jour 2026-06-19 — la majorité de ce plan est désormais LIVRÉE.**
 > Vérification ligne-à-ligne du code actuel :
-> - **Stream A** : A1 (UTF-16 semantic tokens via `span_to_lsp_range`), A4 (`ErrorCode::stable_id`/`from_stable_id`, consommé par `diagnostics.rs`/`code_actions.rs`), A5 (`SemanticErrorData` + champ `data`, désérialisé par `code_actions.rs`) → **FAITS**. Restent **A2** (ancrage inlay `find('=')`) et **A3** (SSOT `KEYWORDS`/`is_identifier` dans `axle_lexer`).
+> - **Stream A** : A1 (UTF-16 semantic tokens via `span_to_lsp_range`), A2 (ancrage inlay
+>   sur le span borné du LHS — `find('=')` confiné au slice avant `decl.init.span.start()`),
+>   A3 (`axle_lexer::{KEYWORDS, is_identifier}` consommés par `completion/scope.rs` et
+>   `rename.rs`), A4 (`ErrorCode::stable_id`/`from_stable_id`), A5 (`SemanticErrorData` +
+>   champ `data`) → **TOUS FAITS**.
 > - **Stream B** : B2 (documentHighlight Write), B3 (callHierarchy), B4 (declaration), B5 (didChangeWatchedFiles + crawl boot), B6 (pull diagnostics) → **FAITS**. B1 : range **fait** (`range: Some(true)`, handler `tokens_in_range`), **delta encore à faire** (`result_id: None`). Restent **B7** (cancelRequest) et **B8** (completionItem/resolve, `resolve_provider: Some(false)`).
-> - **Stream C** : `referenceable_function_id`, `stable_id`, `SemanticErrorData`, `AnalyzeOptions::for_lsp` → **FAITS**. Reste **`KEYWORDS`/`is_identifier`** (= A3).
+> - **Stream C** : `referenceable_function_id`, `stable_id`, `SemanticErrorData`,
+>   `KEYWORDS`/`is_identifier`, `AnalyzeOptions::for_lsp` → **TOUS FAITS**.
 > - **Stream D** (doc-comments → hover) : **PENDING** — aucun champ `doc` sur les décls AST/HIR utilisateur ; `hover.rs` ne rend que la doc stdlib (métadonnée pré-existante).
-> - **Reliquat actif** : A2, A3 (=C `KEYWORDS`), B1-delta, B7, B8, Stream D, Stream E.
+> - **Reliquat actif** : B1-delta, B7, B8, Stream D, Stream E.
 >
 > Les items barrés `~~ainsi~~` ci-dessous sont conservés pour traçabilité mais **faits**.
 
@@ -69,23 +74,16 @@ Vérification ligne-à-ligne de `crates/axle_lsp/src/` + crates amont. **Ce qui
 `semantic_tokens.rs` utilise désormais `source_map.span_to_lsp_range(t.span)`
 (UTF-16-correct). Plus de dépendance à `locate(...).column`.
 
-### A2. `inlay_hints` ancrage fragile `find('=')` *(correctness, P1)* — **À FAIRE**
-`inlay_hints.rs:98` localise le `=` via `snippet.find('=')`, qui peut tomber sur
-un `=` dans une string/char avant le vrai `=` d'affectation.
-- **Fix** : ancrer le hint sur la **fin du span de l'identifiant lié** (le binding
-  du `let`/`const`) au lieu d'un scan textuel. Si le span de l'identifiant n'est
-  pas disponible sur le `HirStmt` courant, scanner en sautant
-  strings/chars/commentaires (réutiliser la logique de skip de
-  `signature_help::active_param_index`). Garder le `unwrap_or(u32::MAX)` (sentinelle sûre).
+### ~~A2. `inlay_hints` ancrage fragile `find('=')`~~ — ✅ FAIT
+`inlay_hints.rs:99-114` borne désormais le scan : `find('=')` opère sur le slice
+**avant** `decl.init.span.start()`, donc un `=` dans une string/char du RHS ne peut
+plus être confondu ; l'annotation explicite (`:` avant `=`) est aussi gérée.
 
-### A3. SSOT mots-clés / identifiants → `axle_lexer` *(SSOT, P1)* — **À FAIRE** (= enabler C)
-- `axle_lexer/src/token.rs` : ajouter `pub const KEYWORDS: &[&str]` (SSOT, liste
-  alignée sur les `#[token(...)]` logos + le module `kw`) et
-  `pub fn is_identifier(s: &str) -> bool` (1ʳᵉ lettre ident-start, reste
-  ident-continue).
-- Côté LSP : `completion/*` consomme `KEYWORDS` (retirer toute liste locale) ;
-  `rename.rs` consomme `is_identifier` (retirer `is_valid_identifier` local s'il
-  duplique).
+### ~~A3. SSOT mots-clés / identifiants → `axle_lexer`~~ — ✅ FAIT
+`axle_lexer/src/keywords.rs` expose `pub const KEYWORDS: &[&str]` (61 entrées) et
+`pub fn is_identifier(s: &str) -> bool` (re-exportés via `lib.rs`). Côté LSP,
+`completion/scope.rs:102` itère `axle_lexer::KEYWORDS` et `rename.rs:48` appelle
+`axle_lexer::is_identifier` — aucune liste/validation locale dupliquée.
 
 ### ~~A4. Code des diagnostics : `stable_id()` au lieu de `{:?}`~~ — ✅ FAIT
 `ErrorCode::stable_id`/`from_stable_id` existent (`error/code.rs:206-219`) ;
@@ -129,13 +127,12 @@ payload de complétion (dépend de Stream D doc-comments pour la doc).
 
 ## Stream C — Enablers cross-crate (uniquement ceux requis ci-dessus)
 
-À lander **avant** les streams qui les consomment. **Le seul enabler restant est
-`KEYWORDS`/`is_identifier`** ; les autres sont livrés.
+**Tous les enablers cross-crate sont désormais livrés** — rien à lander ici.
 
 - ~~`axle_hir/src/expr/call_target.rs` : `referenceable_function_id`~~ — ✅ FAIT (`call_target.rs:53`).
 - ~~`axle_sema/src/error/code.rs` : `stable_id` / `from_stable_id`~~ — ✅ FAIT.
 - ~~`axle_sema/src/error/diag.rs` : `SemanticErrorData` + champ `data`~~ — ✅ FAIT.
-- `axle_lexer/src/token.rs` : `KEYWORDS`, `is_identifier` — **À FAIRE** (requis par A3).
+- ~~`axle_lexer` : `KEYWORDS`, `is_identifier`~~ — ✅ FAIT (`keywords.rs`, re-export `lib.rs:37`).
 - ~~`axle_sema` : `AnalyzeOptions::for_lsp(...)`~~ — ✅ FAIT (`hir_builder/mod.rs:199-203`,
   pose `with_inline_trivial(false).with_require_main(false)`).
 
@@ -193,11 +190,10 @@ doc n'est **pas propagée** au HIR (aucun champ `doc`). Hover n'affiche rien.
 
 ## Ordre de build (chaque palier compile + teste avant le suivant)
 
-1. **C** (enablers : `referenceable_function_id`, `stable_id`, `SemanticErrorData`,
-   `KEYWORDS`/`is_identifier`, `for_lsp`) → `cargo build --workspace`.
-2. **A** (correctness + SSOT : A1 UTF-16 tokens, A2 inlay, A3 kw, A4 code, A5 data).
-3. **B** (features : B1 range → B2 highlight → B3 callHierarchy → B4 declaration →
-   B5 watched files → B6 pull diags → B7 cancel → B8 resolve).
+1. ~~**C** (enablers)~~ — ✅ tous livrés.
+2. ~~**A** (correctness + SSOT)~~ — ✅ tous livrés (A1…A5).
+3. **B** (features restants : B1 delta → B7 cancel → B8 resolve ; range/highlight/
+   callHierarchy/declaration/watched files/pull diags déjà livrés).
 4. **D** (doc-comments AST→HIR→sema→hover ; rebuild stdlib + cli).
 5. **E** (tests + docs + watchdogs).
 

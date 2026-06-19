@@ -40,18 +40,13 @@ Le working tree porte du travail non commité (split `type_def/`, `passes/field_
 - Supprimer le fichier + sa déclaration `mod` dans `ctx/mod.rs`.
 
 **A.2 — Supprimer les compat re-exports** (§3.5)
-- Bloc `hir_codegen/mod.rs:78-88` (`#[allow(unused_imports)] pub(crate) use ...` : `dispatcher as dispatch_expr`, `dispatcher as dispatch_stmt`, `free as free_stmt`, `heap as allocation`, `stack as alloca`, `calls`, `casts`, …).
+- Bloc `hir_codegen/mod.rs:79-89` (`#[allow(unused_imports)] pub(crate) use ...` : `dispatcher as dispatch_expr`, `dispatcher as dispatch_stmt`, `free as free_stmt`, `heap as allocation`, `stack as alloca`, `calls`, `casts`, …) — **toujours présent**.
 - Search/replace mécanique des ~28 sites : `super::dispatch_expr` → `super::expr::dispatcher`, `super::dispatch_stmt` → `super::stmt::dispatcher`, `super::allocation` → `super::alloc::heap`, `super::alloca` → `super::alloc::stack`, `super::free_stmt` → `super::alloc::free`, `super::runtime_call` → `super::runtime::call_builder`, et les alias `numeric/calls/casts/...` repointés sur `super::expr::*`.
 - Vérifier par `grep -rn` zéro résidu, puis retirer le bloc + `#[allow(unused_imports)]`.
 
-**A.3 — `generic_instances` : virer le `&'static str` de la clé** (§3.6)
-- `ctx/lower_ctx.rs:98` : `HashMap<(TypeId, Vec<&'static str>), TypeId>` → `HashMap<(TypeId, Vec<MonoDim>), TypeId>`.
-- Définir `pub enum MonoDim { I32, I64, F64, String, … }` (set fini, cf. `crates/axle_stdlib/README.md`) à côté du site d'instanciation `hir_builder/stdlib_class/instantiate/mod.rs` (clé construite en `:216`, insérée en `:332`).
-- Adapter la construction de `cache_key` pour mapper les dims source → `MonoDim`. Supprime le besoin de `Box::leak`/set hardcodé.
-
-**A.4 — `ScopeGuard` RAII pour `with_scope`** (§4.6)
-- Nouveau `hir_builder/ctx/scope_guard.rs` : guard `Drop` qui pop `null_scope`/`bounds_scope`/`scope` en ordre LIFO inverse de leur push.
-- `with_scope(f)` devient un thin wrapper créant le guard. (`scope.rs::push/pop` restent ; le guard garantit l'appariement.)
+> ~~A.3 (`generic_instances` → `MonoDim`)~~ et ~~A.4 (`ScopeGuard` RAII)~~ — ✅ **FAITS** :
+> `generic_instances`/`lower_ctx.rs` n'existent plus (refactorés), et `with_scope` est
+> remplacé par le guard RAII `Drop` de `ctx/emit_fn_ctx.rs` (`EmitFnCtx`).
 
 *Gate A : tests verts + watchdogs verts. Aucun diff de comportement.*
 
@@ -108,7 +103,6 @@ porte plus de champ séparé. Rien à refaire.
 |---|---|
 | Sema (Cast — Phase D) | `hir_builder/expr/binary/{arith,cmp}.rs` |
 | Codegen (suppressions — Phase D/A) | `expr/numeric.rs` (suppr. `coerce_numeric`), `ctx/runtime_attrs.rs` (suppr.), `hir_codegen/mod.rs` (compat re-exports), `ops/{arith,cmp}.rs` |
-| Sema (hygiène — Phase A) | `ctx/lower_ctx.rs` + `stdlib_class/instantiate/mod.rs` (MonoDim), `ctx/scope_guard.rs` (nouveau) |
 
 ## Réutilisation (existant à ne pas réinventer)
 - Side-tables : suivre le pattern `HirProgram.tail_call_sites` / `loop_shape: HashMap<HirNodeId, LoopShapeInfo>` pour `call_effects`.

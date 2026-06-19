@@ -69,14 +69,15 @@ Réécrire en *état présent intemporel* (CONV-031/035), aucun changement de co
 
 ## Étape 1 — Helpers bas niveau, IR strictement identique — B1·B2·A4·D3
 
-1. **`current_function()` → bon foyer (B1/B2).** Déplacer de
-   `hir_codegen/termination.rs:33` vers `hir_codegen/ctx/llvm_helpers.rs` (à côté de
-   `opaque_ptr_type`/`undef_of`/`zero_of`). Rallier les **6 sites** qui réimplémentent
-   `get_insert_block().and_then(|b| b.get_parent())` :
-   `alloc/refcount.rs:83`, `alloc/array_free.rs:89`, `expr/control.rs:25` & `:81`,
-   `expr/logic.rs:22`, `aggregates/array/fill.rs:177`, et `builtins/strings.rs:104`
-   (forme à 2 `ok_or_else`, à harmoniser). Effet de bord : `REFCOUNT_DEC_NO_INSERT_BLOCK`
-   mal nommé disparaît de `array_free.rs` (porte `NO_ENCLOSING_FUNCTION`). **(B2 résolu)**
+1. **`current_function()` (B1/B2) — dédup ✅ FAITE, reliquat cosmétique.** Le helper
+   `current_function()` existe (`hir_codegen/termination.rs:33`) et est consommé par 16+
+   sites ; **plus aucune réimplémentation inline** de
+   `get_insert_block().and_then(|b| b.get_parent())` ne subsiste (anti-drift atteint).
+   Reste seulement, si on veut clore B1/B2 à la lettre : **déplacer** le helper de
+   `termination.rs` vers `ctx/llvm_helpers.rs` (à côté de `opaque_ptr_type`/`undef_of`/
+   `zero_of`) et renommer le message `REFCOUNT_DEC_NO_INSERT_BLOCK` mal nommé
+   (→ `NO_ENCLOSING_FUNCTION`). Le watchdog `check_no_inline_current_function.sh` (infra)
+   verrouillera alors la maison unique.
 2. **`emit_string_free(cg, ptr)` (A4).** Helper unique (corps =
    `RuntimeCall::new(cg, abi::symbol::STRING_FREE, Void).arg_ptr(ptr).build(LL_FFI_STR_FREE_CALL)`).
    Appelé par les 3 sites : `stmt/dispatcher.rs::lower_string_free`,
