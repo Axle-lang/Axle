@@ -109,19 +109,6 @@ reproduced with a minimal program through `axle build` + run):
   **owning payloads** (`string`, objects, dynamic arrays): they need a
   tag-keyed drop (`DropEnumPayload`) + escape integration, so the enum
   declaration currently rejects a non-scalar payload field with E0001.
-- **Call-site arg type ≠ callee param type → invalid stdlib bitcode — CLOSED.**
-  A lowered value whose LLVM type disagreed with its slot was tolerated in
-  memory and at object emit but rejected on the `merge_bitcodes` re-parse with
-  an opaque `Invalid record`. All known instances are fixed: nullary
-  enum-variant wrap (`aggregates::wrap_enum_tag` in `expr/args`); interface-method
-  literal widening (`check_contract_args` → `wrap_implicit_widening`);
-  forward-referenced heap-class return demotion (`preregister_ids::on_class`
-  flags every class in `class_type_ids` in the pre-pass); and C-style enum
-  returns (`exit.rs::wrap_enum_return` lifts the bare tag into the `{ iN }`
-  wrapper, the one return site that didn't already normalise). A fatal
-  `module.verify()` gate on `compile_hir_to_bitcode` (`compiler/emit.rs`) now
-  rejects any new return/operand-type mismatch at its source module instead of
-  as a downstream `Invalid record`.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
@@ -290,132 +277,14 @@ collections drifting native is the regression to undo.
   - **Alias/escape.** Registering these locals must reuse the existing
     `owned_origins`/`is_alias` collapse (for `let b = a`), `moved_out`,
     return-referenced, and `transition_consumed` skips — the same bar
-    `is_heap_array` already passes. A naive free double-frees (cf. L-3,
-    `match_nested_struct.axle`). This is the genuine L effort; do it on
-    a fresh budget with the anti-double-free tripwires as the merge gate.
-- **`unsafe` is a real semantic gate (landed).** `unsafe { … }` now
-  carries an AST marker and a sema scope (`FunctionCtx::unsafe_depth`):
-  raw-pointer dereference and `i64 ↔ ptr<T>` casts are rejected outside
-  it with **E0707**, and the whole stdlib surface was migrated so every
-  raw cast sits inside `unsafe` or a safe bridge
-  (`text::bytesToString` / `bufferAddr`, `io::asStream` / `streamHandle`).
-  Enforced by `tools/check_no_raw_ptr_outside_unsafe.sh`. Closes the
-  surface audit's U-001/U-002.
-- **`own ↔ Shared<T>` transitions emitted (landed — closes U-003).**
-  `emit_share_owned` / `emit_try_unwrap` now emit real IR
-  (`axle_codegen::…::alloc::transitions`): `wrap` = `axle_shared_alloc`
-  + memcpy + `libc::free` of the source; `try_unwrap` = speculative
-  `axle_refcount_decrement` diamond (unique → malloc + memcpy +
-  `axle_shared_free` → `Some`; contended → `None`, no restore-inc).
-  Both transitions consume their operand: the flow lattice marks it
-  `Consumed` and `drop_insertion` excludes it from scope-exit cleanup,
-  and escape (stack + arena) pins the `wrap` operand to a real libc
-  allocation so the `free` is valid. Verified end-to-end by
-  `tests/samples/compile_pass/memory/shared_wrap_try_unwrap.axle`.
+    `is_heap_array` already passes. A naive free double-frees (the
+    aliasing class `control_flow/match_nested_struct.axle` exercises).
+    This is the genuine L effort; do it on a fresh budget with the
+    anti-double-free tripwires as the merge gate.
 - *Remaining surface-safety follow-ups:* (a) a named bounds-checked
   `Buffer` resource over `u8[]`; (b) induction-range bounds-check
   elision for dynamic `T[]` (parity with raw `unsafe` on provable
-  loops). (c) **The `Shared.try_unwrap` recovery scope-exit cleanup is
-  landed (closes audit L-1).** `drop_insertion` registers the recovered
-  `Nullable<own T>` (init `TryUnwrapShared`) and emits a null-guarded
-  `DropOwnedObject` (dtor-then-`libc::free`), excluding it when it is
-  returned / moved out / re-wrapped (return-referenced + `moved_out` +
-  `transition_consumed` skips) so the free is the sole release. Verified
-  by `tests/samples/compile_pass/memory/try_unwrap_loop_no_double_free.axle`.
-  A `HeapAlloc`-inited `own T` reaching scope exit has by definition
-  escaped (else stack-promoted), so its consumer frees it — it is not
-  registered here.
-- **Handle-class teardown (stdlib `HashMap` local) — CLOSED (audit L-2).**
-  `hir_builder::synth_dtor` synthesises a field-freeing destructor for
-  every class that owns heap fields (`T[]` / `Shared<U>`) with no explicit
-  `~Class()`, **including the stdlib `HashMap`** (its `meta` / `keys` /
-  `values` are dynamic arrays, so a `HashMap::__dtor` is synthesised and
-  registered in `TypeIndices::destructors`). A field-bearing stdlib class
-  whose methods are all `native` is still classified handle-only by
-  `stdlib_class::synthesize`, **but `new HashMap<K,V>()` no longer lowers
-  to an opaque `stdlib_handle_new`** — escape analysis stack-promotes the
-  non-escaping local to `StackAlloc(HashMap)`, and `drop_insertion`'s
-  `stack_alloc_class_with_dtor` registers it for a scope-exit `StackDtor`.
-  Codegen's `lower_stack_dtor` invokes `HashMap::__dtor`, which `FreeArray`s
-  the three buffers; the struct itself is stack-reclaimed. Verified by
-  `tests/samples/compile_pass/memory/hashmap_scope_exit_dtor_once.axle`
-  (40 rounds × 50 inserts with rehash, exit 0 = one release per scope exit
-  under the compile-and-run corpus) and the existing
-  `stdlib/collections/hashmap_*.axle` corpus. The escape/move side (gate
-  #6) holds too: a `HashMap` returned from a function stays a `HeapAlloc`
-  with no teardown before the return (its source moved it out), so the
-  caller — not the callee — owns it.
-  - **`HeapOwned<class>` object received from a function `Call` and then
-    *used* — CLOSED.** `let m = make(); m.get(1);` (where `make()` returns
-    an owned `HashMap` / object) is now torn down at scope exit. Two pieces
-    landed together: (1) `collect_moved_out` is move/borrow-aware — an
-    argument counts as moved only when the callee's parameter is `own`
-    (`OwnershipKind::retains_argument`, resolved through the escape pass's
-    `build_lookup_tables`), so a borrowed method receiver (`m.get(1)`) no
-    longer marks `m` moved; (2) `handle_stmt` registers a `Call`-inited
-    `HeapOwned<class>` local for a scope-exit `DropOwnedObject`, gated by a
-    new `returns_fresh` analysis (`returns_owned_fresh[fid]`) so it fires
-    **only** when the callee provably returns a freshly-allocated owned
-    object on every path — never a returned alias (`return this` builder
-    chaining, a returned parameter), which would double-free (or
-    `libc::free` a stack-promoted receiver). Reusing the existing
-    `moved_out` / `explicit_freed` / return-referenced skips keeps the free
-    the sole release. A latent `drop_insertion` weakness surfaced and was
-    fixed in passing: `rewrite_block` only recognised a *bare* `Return`/
-    `Throw`/`Break`/`Continue` as a block terminator, so a body ending in a
-    returning nested block (`unsafe { return … }`) had an unreachable dec
-    appended after it → spurious E0009; `terminates::stmt_exits` now
-    recognises a nested `Block`/`if`/`try`/`synchronized` whose every path
-    returns. Verified by `tests/samples/compile_pass/memory/owned_call_result_freed_once.axle`
-    and the full anti-double-free corpus.
-    - **Quantified close (`tests/bench/hashmap_frankenstein`).** The bench's
-      `forge()` returns an owned `HashMap`; the caller binds it
-      (`let big = forge(...)`) and *uses* it (`probe(big, …)` /
-      `big.size()`). Before, `big` landed in `moved_out` and leaked; the
-      `-O3` LLVM IR showed **10 allocations (9 `malloc` + 1 `calloc`)
-      against only 6 `free`s**, ~94 MiB excess RSS (Axle 138 MiB vs the
-      algorithmically-identical Rust 44 MiB). After the fix the same IR is
-      **balanced 10 allocations / 10 `free`s** — each escaping `forge` map's
-      heap struct and its three buffers now pair with a free through the
-      caller's `DropOwnedObject` → `HashMap::__dtor`.
-- **L-3 (single-object `HeapOwned<T>` field cleanup) — CLOSED.** A
-  `HeapOwned<class>` field is now released by the container's synthesised
-  destructor. `synth_dtor::owned_field_cleanup` maps such a field to
-  `FieldCleanup::DropObject(Option<TypeId>)`, emitting `DropOwnedObject`
-  (with the field class's `__dtor`) when the inner class owns a
-  destructor, else a plain `Free`. The aliasing crash a first attempt hit
-  (`control_flow/match_nested_struct.axle`: `let inner = new Inner(); …
-  outer.inner = inner;` — the field aliases the still-live local) is
-  resolved by the **escape pass**, not a separate alias gate: when a
-  `HeapOwned<class>` object value is stored into a local's field
-  (`escape/arena/escape.rs::handle_assign`, `is_heap_owned_object`), the
-  value is force-marked frame-escaping, so the assigned `new Inner()` stays
-  a real heap allocation and the local `inner` is moved-out (no scope-exit
-  `DropOwnedObject` for it — `drop_insertion`'s `moved_out` skip). Exactly
-  one free fires, through the container's dtor. A second bug surfaced and
-  was fixed in passing: `drop_insertion::rewrite_block` emitted the
-  scope-exit drops *before* `block.result`, freeing a binding the block's
-  tail value still read (use-after-free) — now the tail is hoisted into a
-  temp, the drops run, then the temp is yielded (mirror of the `Return`
-  POD-hoist), benefiting every stack-dtor-class + block-result case, not
-  just L-3. Tripwires: `memory/owned_object_field_freed.axle` (loop,
-  exit 0, one free) and the previously-crashing
-  `control_flow/match_nested_struct.axle` (exit 42) both green under the
-  compile-and-run corpus.
-  - **Destructor / inheritance — do NOT add base-dtor chaining.** A
-    subclass's layout is *flattened*: `class B extends A` stores
-    `B.fields = [A's fields …, B's own …]` (with `base` set only for
-    RTTI / dispatch). The synthesised dtor already frees every field in
-    that flattened layout, so a `B` instance releases its inherited
-    owned fields through `B::__dtor` alone. Emitting a `super`-dtor call
-    to `A::__dtor` would free those same fields a second time — a
-    double-free. `field.index` is likewise the real layout offset
-    (it enumerates the flattened `def.fields`), not an own-only index.
-    The single-object `HeapOwned<T>` field
-    (`class Outer { inner : Inner }`) is now released too: see the
-    closed L-3 item above (`owned_field_cleanup` →
-    `FieldCleanup::DropObject`, with escape analysis keeping the assigned
-    object heap-resident so the tier-aware dtor-then-free is sound).
+  loops).
 - **`hashCode(t: T)` generic.** Without trait dispatch or
   reflection, hashing arbitrary `T` is impossible from pure Axle.
   Rust impls cheat via `Hash` impl per mono dim; Axle needs an
@@ -689,11 +558,6 @@ Open follow-ups:
   alternative to `try`/`catch`. Blocked on first-class lambdas/closures
   (the handler is a function value) — see §3.5 lambdas. Until then,
   `try`/`catch` around the `await` / `.timeout()` is the idiom.
-- **`await` of a non-`Future` silently defaults to `Unit`** (a pre-existing
-  leniency in `expr/dispatch/concurrency::await_expr`). Now more reachable:
-  `await f.timeout(ms)` is a no-op `await` over the already-consumed `T`
-  and emits a bogus `coro_await`. Tighten await typing to reject a
-  non-`Future` operand (an E07xx), or warn.
 - **In-`try` awaits are inline, not cooperatively parked.** An `await`
   inside a `try`/`catch` holds its machine's native stack while it drives
   the loop (other machines still progress; only this one is pinned).
@@ -707,47 +571,6 @@ Open follow-ups:
   frame frees its `AxleString` fields but not other heap values
   (`coro/consume.rs` teardown). Non-string heap held across a cancellable await
   leaks.
-
-### 5.10 Escape-collector soundness gaps (from the sema-pipeline audit)
-
-Source : `.claude/audit/sprint-03/securite-memoire-promotion-pile-et-pipeline-sema.md`
-(kept — full repro lives there). Status against HEAD:
-
-- **BUG-01 — unsound stack promotion through `match` / `??` arms
-  (soundness-critical). FIXED.** Both escape collectors
-  (`escape/collector.rs` stack pass, `escape/arena/escape.rs` arena pass) now
-  route each conditional value-branch through the single exhaustive
-  `HirExpr::for_each_conditional_branch` classifier (`axle_hir`), which covers
-  `Match` arms and `NullCoalesce` operands alongside `If` / `Ternary`. Being
-  exhaustive (no wildcard) it is the compile-time guard that makes a new
-  control-flow-by-value variant break the build rather than silently
-  reintroduce the hole. Regression tests (TEST-01):
-  `returned_heap_alloc_via_match_arm_stays_heap_alloc` +
-  `returned_heap_alloc_via_null_coalesce_stays_heap_alloc` (escape unit tests)
-  and `escape_match_arm_returns_heap_object.axle` (compile+run).
-- **BUG-02 — analyses run after blocking checks pushed errors. FIXED.**
-  `hir_builder/.../orchestrate.rs::run()` now carries a second
-  `errors.is_empty()` gate after `run_blocking_checks()` /
-  `run_ffi_string_ownership()`: `lower_async` / `run_post_check` /
-  `run_analyses` / `assert_invariants` + the `Ok` return run only when no
-  blocking check errored, so no transform/analysis/debug-assert ever touches a
-  rejected HIR. Tests: `pipeline_gating.rs`
-  (`test_pipeline_clean_program_runs_all_post_check_analyses` locks every
-  post-check `analyses_run` bit on the success path;
-  `test_pipeline_blocking_error_skips_post_check_without_panic` locks the
-  error path). Doc synced (`sema/pipeline/overview.md`).
-- **HARD-02 — `Defer` lost silently on an empty defer frame. FIXED.**
-  `hir_codegen/stmt/dispatcher.rs` returns `internal_err(DEFER_WITHOUT_FRAME)`
-  on the `None` branch instead of dropping the deferred body (the frame is
-  pushed once per function body by `emit_body`, so `None` is a broken
-  push/pop discipline, not a user error).
-- **HARD-01 — exception coverage name-based (sema) vs id-based (catch,
-  codegen). DOCUMENTED + PINNED.** Invariant written into
-  `hir_checks/exception_check.rs` `//!`; sample
-  `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
-  (`exception MyIO extends IOException`, caught by `catch e : Exception`)
-  fixes that a user subtype of a stdlib exception caught by a parent compiles
-  and runs (exit 0).
 
 ---
 
@@ -770,53 +593,20 @@ Polling follow-up still open:
 
 ### 6.2 Sema → HIR enrichment (move decisions out of codegen)
 
-The "sema decides, codegen reads" contract (CONV-001). Reconciled
-2026-06-08 against the actual code — most of the original framing was
-stale:
+The "sema decides, codegen reads" contract (CONV-001) holds: every
+divergeable fact (nonnull on params / field loads / local loads,
+auto-vectorize / loop hints, `tail_position` via `CallEffect`) is
+sema-stamped and read off the field; the per-callee facts (`purity`,
+`termination`, `arena_usage`, `throws`) are program maps read at
+declaration time, not call-node facts.
 
-- **auto-vectorize / loop hints — DONE.** `hir_analyses/loop_unroll`
-  stamps `unroll_directive` / `vectorize_hint`; codegen reads them. The
-  old "`loops/auto_hint.rs` (5 matches)" file never existed.
-- **nonnull on field loads / params — DONE.** `hir_analyses/load_abi_attrs`
-  stamps `HirFieldExpr.load_attrs`; `param_abi_attrs` stamps
-  `HirParameter.abi_attrs`. Codegen reads both.
-- **`tail_position` — ✅ LANDED (2026-06-08).** `HirCallExpr.effect:
-  CallEffect{tail_position}` (`axle_hir/src/expr/call_effect.rs`), stamped
-  by `hir_analyses/call_effects` (projects `tail_call_sites` onto each call
-  node), read by codegen at `expr/calls.rs` instead of the `HirNodeId`-keyed
-  set. IR-neutral (proven by sorted-IR diff on `optimize/tre_*`); locked by
-  invariant `call_effect_mirrors_tail_call_sites`.
-- **`CallEffect` `pure` / `divergent` / `touches_arena` — N/A (not
-  call-node facts).** These are read **per-function at declaration time**
-  (keyed by the callee's `FunctionId`: `purity`→`memory`, `termination`→
-  `willreturn`, `arena_usage`→arena reset), never at a `Call` node. Already
-  stamped as program maps. Stamping them on the call node would be dead
-  fields + a drift channel — deliberately NOT done. `throws` is likewise a
-  clean per-callee chokepoint (`callee_may_throw`) whose ctor path isn't a
-  `Call` node, so consolidating it buys nothing.
-- **branch weights — N/A.** Codegen uses hardcoded `BranchProfile` enums
-  (NullCheck / LoopContinuation / ExceptionUnwind), not HIR-derived — not a
-  CONV-001 violation. A profile-driven `branch_weights` pass is future
-  greenfield, not a re-derivation removal.
-
-- **nonnull on the local-load path — ✅ LANDED (2026-06-09).**
-  `HirLocal.load_nonnull` (`program/binding.rs`), stamped by
-  `hir_analyses/load_abi_attrs` (extended to also walk `f.locals`), read by
-  codegen's `expr/leaves/locals.rs` via `nonnull_md::attach_from_stamp`
-  instead of `is_nonnull_pointer(&HirType)`. The dead type-deriving
-  helpers (`nonnull_md::{attach,attach_to_load_value}`) were removed.
-  IR-neutral (sorted-IR identical + `!nonnull` counts unchanged on the
-  ownership/memory samples). **This closes the genuine §6.2 residual** —
-  every divergeable nonnull/loop-hint fact is now sema-stamped.
-
-**Moved to §6.3 (prerequisite for A-1):** TBAA leaf
-(`optimization/metadata/tbaa.rs`), pointer alignment, and Bool/Char range
-are matched on `&HirType` but are **pure total functions of the type** — no
-sema decision competes, so no divergence to prevent today. They become a
-real "sema decides" win only when §6.3 makes the alias class hierarchical
-(per-field offsets + scoped `noalias`); at that point stamp an
-`AliasClass`/`AccessMetadata` on the access nodes and thread it to
-`typed_load`/`typed_store`.
+The one residual — TBAA leaf (`optimization/metadata/tbaa.rs`), pointer
+alignment, Bool/Char range — is matched on `&HirType` but is a pure total
+function of the type (no competing sema decision), so there is nothing to
+diverge today. It becomes a real "sema decides" win only when §6.3 makes
+the alias class hierarchical (per-field offsets + scoped `noalias`); at
+that point stamp an `AliasClass`/`AccessMetadata` on the access nodes and
+thread it to `typed_load`/`typed_store`.
 
 ### 6.3 LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS)
 
@@ -881,26 +671,15 @@ was folded from is retired) :
 - **Cross-statement const propagation** (§A.5). Propagate
   `let x = 5; let y = x + 3` so `y` folds to `8` at sema time.
   Gain : +2–5%.
-- **CSE intra-block** (§A.8) — **LANDED (pure-arith subset)**
-  (`hir_passes/cse`). Within a block, a repeated non-trivial
-  pure-arithmetic subexpression (`Unary`/`ArithBinary`/`BitBinary`/
-  `CmpBinary` over locals/params/`this`/literals, no `Div`/`Mod`, no
-  memory reads) whose operands are never written in the block is
-  materialised once into a `_cse` temporary inserted before the first
-  use. Sound by restriction (no trap-hoisting, value stable across the
-  block); a left-single-use temp is removed by the following `dce`. Open
-  follow-up: memory-read CSE behind an invalidation table, cross-block /
-  dominator-based CSE (→ GVN, §A.9/A.10).
-- **LICM scalar** (§B.1) — **LANDED (conservative subset)**
-  (`hir_passes/licm`). A loop body's top-level `let x = <invariant pure
-  arithmetic>` is hoisted into the pre-header of a `while` / `for-of`
-  loop. Gated to by-value-scalar, never-reassigned bindings whose
-  initialiser is a non-trapping pure-arith tree (no `Div`/`Mod`, no
-  memory reads) with all operands defined outside the loop. Open
-  follow-up: hoist invariant **sub-expressions** spliced out of larger
-  terms (needs CSE-style expression surgery), `DoWhile`/`ForIn`, and a
-  fixpoint so an invariant-`let` chain settles in one run. Gain so far:
-  the common `let area = w*h` pattern.
+- **CSE — beyond intra-block** (§A.9/A.10). Intra-block pure-arith CSE
+  ships (`hir_passes/cse`); open: memory-read CSE behind an invalidation
+  table, and cross-block / dominator-based CSE (→ GVN, needs liveness
+  across block boundaries).
+- **LICM — beyond top-level invariants** (§B.1). Scalar top-level
+  `let x = <invariant>` hoisting ships (`hir_passes/licm`); open: hoisting
+  invariant **sub-expressions** spliced out of larger terms (CSE-style
+  surgery), `DoWhile`/`ForIn`, and a fixpoint so an invariant-`let` chain
+  settles in one run.
 - **Reduction recognition** (§B.15). Detect `sum`/`max`/`min`
   shaped accumulators so they can vectorise. Gain : +3–8% +
   vectorisation unlock.
@@ -931,18 +710,6 @@ was folded from is retired) :
     until it lands the SwissTable keeps the correct hoisted guard.
     The SIMD meta loads are already `Elided` (intentionally
     unchecked) and unaffected.
-- **Self-tail-recursion → loop** (§F.3) — **LANDED**
-  (`hir_passes/self_tail_call`). A direct self-recursive tail return
-  (`return f(args)`, at top level or in an `if` branch) is rewritten to
-  a `while(true)` with a simultaneous parameter update + `continue`,
-  turning O(depth) stack frames into O(1). Gated to `Free`/`StaticMethod`
-  with all-scalar params (keeps clear of the refcount drop machinery,
-  which has already run), a terminating body, and rewritable sites
-  outside loops / `try` / `synchronized` / `defer` (a `continue` there
-  would target the wrong construct or skip finalisation — those stay real
-  calls). Tripwire: `compile_pass/optimize/tre_deep_no_stack_overflow.axle`
-  (2 M-deep recursion exits 0; a regression SIGSEGVs).
-
 ### 6.5 Codegen emission shape
 
 Source (folded) : sprint-01 codegen emission audit.
@@ -1521,15 +1288,7 @@ state machines (`hir_passes/async_lowering`, runtime pump in
   instead of matching `Task<T>`/`Future<T>`; `HirAwaitTimeout` could carry
   an `AwaitRuntime` (it is Future-only today); `lower_async` shares the
   `inline_trivial` flag with inlining (a dedicated flag would decouple
-  them); the E0724 spawn-of-async gate only checks `HirCallTarget::Function`,
-  not `Method`.
-- **Native-method receiver lock-step** — `build.rs` checks that each
-  `native fn` symbol exists, but not that a non-`static` method's shim
-  takes the `handle` receiver instance dispatch prepends. A shim that omits
-  it compiles and then aborts on the first call (the `HttpClient`
-  async-method crash, fixed by making those methods `static`). Extend the
-  FFI lock-step to compare arity / receiver so the next such mismatch fails
-  the build.
+  them).
 
 ### 15.5 Syntax coherence sweep (85 propositions)
 
