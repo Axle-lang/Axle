@@ -22,7 +22,7 @@ impl<'a> AnalyzeOptions<'a> {
     pub fn with_inline_trivial(self, enabled: bool) -> Self;
 }
 
-pub enum SemanticError { /* E0001-E0705, named factories only — no inline format! */ }
+pub enum SemanticError { /* E0001-E0728, named factories only — no inline format! */ }
 ```
 
 ## Pipeline (six stages)

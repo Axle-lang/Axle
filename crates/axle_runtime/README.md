@@ -54,12 +54,14 @@ Auto-imported via `prelude.toml`. Lazy-synthesized on first reference — user c
 ### `runtime/console` — typed stdio
 
 `class Console` (stateless, `handle : i64` is the §2.2 layout marker, ignored).
-`Console.foo(args)` desugars to `(new Console()).foo(args)` via sema's static-style dispatch.
+`Console.foo(args)` desugars to `(new Console()).foo(args)` via sema's static-style dispatch (the same facade mechanism
+serves `Math`, `System`, `Random`, `Async`, `ProcessBuilder`, `Process`, and the primitive-conversion facades `I32` /
+`I64` / `F64` / `Bool`).
 Methods matching a `BuiltinId` (`print`, `println`) lower through codegen's typed-variadic path; others go through
 regular FFI.
 
 Surface: `print` / `println` / `printI32` / `printlnI32` / `printI64` / `printlnI64` / `printF64` / `printlnF64` /
-`printBool` / `printlnBool` / `error` / `errorln` / `readLine` / `readI64` (throws `ParseException`) / `flush`.
+`printBool` / `printlnBool` / `error` / `errorln` / `readLine` / `readI64` (`! ParseException`) / `flush`.
 
 ⚠ `Console.println(boolean)` prints `-1` for `true` (codegen bool→i32 sign-extension). Use `printlnBool` until fixed.
 

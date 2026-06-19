@@ -103,16 +103,18 @@ fn classify(x : i32) : string {
 **Exceptions with typed, hierarchy-aware catches:**
 
 ```axle
-fn readConfig(path : string) : string throws IOException {
+fn readConfig(path : string) : string ! IOException {
     try {
-        return File.readAll(path);
+        let reader = BufferedReader.open(path);   // raises FileNotFoundException
+        defer reader.close();                     // LIFO — runs on every exit path
+        return reader.readLine();
     } catch e : FileNotFoundException {
-        return "{}";                      // subclass catch
-    } finally {
-        Console.println("done");          // runs on every exit path
+        return "{}";                              // subclass catch
     }
 }
 ```
+
+The error set after `:` … `!` is the function's checked-exception contract: every exception a function can raise is attested there (or caught), enforced by sema in user code.
 
 **Nullables that the compiler actually tracks:**
 

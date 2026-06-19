@@ -44,7 +44,7 @@ surface syntax remains parseable while the backends catch up.
 - Struct init: `Point { x: 10, y: 20 }` (classes use `new ClassName(...)`)
 - Methods: `impl Person { fn new(...) { ... } }` (Rust-style) or inline
   in a `class` / `struct` body
-- Exceptions: `fn foo() : T throws E`, `catch e : E { ... }`
+- Exceptions: `fn foo() : T ! E`, `catch e : E { ... }`
 
 ## Adding a new sample
 

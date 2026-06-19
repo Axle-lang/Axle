@@ -2,7 +2,7 @@
 
 **Layer L3** — Standard library shipped with the Axle compiler.
 
-33 `.axle` modules under `crates/axle_stdlib/axle/`, mirrored by ~630 `#[axle_native]` Rust shims under
+42 `.axle` modules under `crates/axle_stdlib/axle/`, mirrored by ~299 `#[axle_native]` Rust shims across 40 files under
 `crates/axle_stdlib/native/`. Linked into every Axle binary.
 
 ```
@@ -39,7 +39,8 @@ stdlib coherence**.
   ignored — exceptions flow through `AxleException::raise` (TLS slot owned by `axle_runtime::marshal`; codegen's
   `eh_poll` shim reads it).
 - **Static-style dispatch**: `Math.sqrt(x)` desugars to `(new Math()).sqrt(x)` — handle allocated as 0, method ignores
-  it. Same for `System`, `Random`, `Integer`, `Long`, `Double`, `Boolean`, `Path`.
+  it. Same for `System`, `Random`, `Async`, `ProcessBuilder`, `Process`, and the primitive-conversion facades `I32`,
+  `I64`, `F64`, `Bool`.
 - **Naming**: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on
   sets/maps; `from(s)` for string factories (`of` is reserved); typed-suffix overloads (`absI32` / `absI64` / `absF64`)
   since the FFI has no overload resolution.
@@ -47,11 +48,12 @@ stdlib coherence**.
 ## Sema enforcement
 
 - `throw X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
-- Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require
-  an enclosing `throws` clause or `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (
-  E0005).
-- `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in `throws` / `catch` / `extends` — no
-  `use` needed for exception types.
+- The error model is `!`: a function declares the exceptions it can raise in its `! E` error set
+  (`fn read() : i32 ! IOException`). In **user** code every reachable `throw` must be attested in the error set or
+  caught — sema is strict (non-silence is total, even for the `RuntimeException` family). **Stdlib** `.axle` sources are
+  lenient, so a native shim's raise need not be threaded through every caller's signature.
+- `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in a `! E` error set / `catch` /
+  `extends` — no `use` needed for exception types.
 
 ## Module groups
 
@@ -60,7 +62,7 @@ stdlib coherence**.
 | `std/lang`                          | Exception subclass cascade (roots live in `runtime/lang`)                                                                                                                     |
 | `std/core/{ascii,bits,checks,util}` | ASCII predicates, integer bit ops, precondition helpers, `Pair` / `Optional`                                                                                                  |
 | `std/io` + `std/io/path`            | `File` / `BufferedReader` / `BufferedWriter` / `PrintWriter` / `Scanner` / `FileInputStream` / `FileOutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `Path` |
-| `std/text` + sub-modules            | strings + `StringBuilder`, boxing (`Integer`/`Long`/`Double`/`Boolean`), `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum`        |
+| `std/text` + sub-modules            | strings + `StringBuilder`, boxing (`I32`/`I64`/`F64`/`Bool`), `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum`        |
 | `std/numeric/{math,random}`         | Free fns + `class Math` / `class Random` facades                                                                                                                              |
 | `std/time` + `std/time/datetime`    | i64 millis arithmetic, `LocalDateTime`                                                                                                                                        |
 | `std/system` + sub-modules          | OS info, `process`, `cli`, `env`, `log`, `sysinfo`                                                                                                                            |
@@ -73,17 +75,19 @@ reference under `docs/src/stdlib/reference/`.
 
 ## Prelude — auto-imported names
 
-`axle/prelude.toml` is the single source of truth. Three sections:
+`axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library — only the
+exception hierarchy, `String`, and the system/process/conversion facades stay auto-imported. Four sections:
 
 - `[free_functions]` — bare names callable without `use` (`exit`, `sleep`, `now`, `nanoTime`, `argc`, `hasEnv`, `pid`,
   `parentPid`). Math / Random / Time / Text free fns are **not** auto-imported (would collide too easily; use the facade
   `Math.sqrt(x)` or `use std::numeric::math`).
-- `[types]` — bare-name resolvable types (`Pair`, `Optional`, `String`, `Array`, `ArrayList`, `HashMap`, `HashSet`,
-  `Future`, `AsyncFuture`, full exception hierarchy).
-- `[builtin_classes]` — auto-synthesised + static-style dispatch (`Console`, `Path`, `Integer`, `Long`, `Double`,
-  `Boolean`, `Math`, `System`, `Random`, `LocalDateTime`, `StringBuilder`, `Scanner`, `ByteArrayInputStream`,
-  `ByteArrayOutputStream`, `FileInputStream`, `FileOutputStream`, `HttpRequest`, `HttpResponse`, `InetAddress`,
-  `CountDownLatch`, `ReadWriteLock`, `Semaphore`, `ProcessBuilder`, `Pattern`).
+- `[types]` — bare-name resolvable types: `Console`, `String`, and the full exception hierarchy (`Object`, `Throwable`,
+  `Exception`, `Error`, `RuntimeException`, `IOException`, …). Library types (`Pair`, `Optional`, `ArrayList`,
+  `HashMap`, `HashSet`, `Path`, …) need an explicit `use`; `Task` / `Future` are built-in wrappers minted by `spawn` /
+  an `async fn` call (no `use`).
+- `[builtin_classes]` — auto-synthesised + static-style dispatch (`Console`, `Math`, `System`, `Random`, `Async`,
+  `ProcessBuilder`, `Process`, and the primitive-conversion facades `I32`, `I64`, `F64`, `Bool`).
+- `[internal]` — compiler-lowered stdlib fns (`__string_concat`, `__array_index_get`, `__array_index_set`).
 
 ## ABI
 
