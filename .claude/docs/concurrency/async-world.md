@@ -145,5 +145,3 @@ returns `false` (deadline hit), emit `axle_future_cancel(f)` then
 - [`io-reactor.md`](io-reactor.md) — non-blocking IO integration
 - [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) — state-machine transform
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — codegen half
-</content>
-</invoke>

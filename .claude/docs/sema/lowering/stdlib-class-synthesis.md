@@ -9,6 +9,7 @@ stdlib_class/
 ├── free_function.rs         — synthesise prelude free functions
 ├── native_fn.rs             — wrap `#[axle_native]` declarations
 ├── register.rs              — register synthesised types into the IdTable
+├── register_methods.rs      — register each synthesised class's methods as functions
 ├── synthesize.rs            — build the HirTypeDef::Class from metadata
 ├── synthesize_interface.rs  — build the HirTypeDef::Interface from metadata
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`

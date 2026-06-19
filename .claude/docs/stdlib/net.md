@@ -37,8 +37,8 @@
 | `get(url)` / `delete(url)` | `(string) : string` | `IOException` |
 | `post(url, body)` / `put(url, body)` | `(string, string) : string` | `IOException` |
 | `send(request)` | `(HttpRequest) : HttpResponse` | `IOException` |
-| `getAsync(url)` | `(string) : Future<string>` | `IOException` |
-| `postAsync(url, body)` | `(string, string) : Future<string>` | `IOException` |
+| `static getAsync(url)` | `(string) : Future<string>` | `IOException` |
+| `static postAsync(url, body)` | `(string, string) : Future<string>` | `IOException` |
 
 `getAsync` / `postAsync` run the blocking HTTP request on an `Offload` worker thread (no readiness fd); the error outcome is raised on the consuming thread at the `await`. The string payload crosses the i64 future ABI via `AxleString::into_raw_i64`.
 

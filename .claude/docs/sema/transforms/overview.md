@@ -9,7 +9,7 @@ Driver: `hir_passes::pipeline::{run_pre_check, run_post_check}`, called either s
 | 1 | `const_fold` | `const_fold.rs` | Fold pure literal arithmetic (`2 + 3` → `5`, `!true` → `false`) |
 | 2 | `peephole` | `peephole.rs` | Expression-level rewrites — `x + 0`, `x * 1`, `x == x`, etc. |
 | 3 | `abs_idiom` | `abs_idiom.rs` | Statement-pair — recognises `if x<0 { x = -x }` as `abs(x)` |
-| 4 | `array_idioms` | `array_idioms.rs` | `for i { a[i] = c }` → `HirStmtKind::ArrayFill`; `for i { dst[i] = src[i] }` → `ArrayCopy` |
+| 4 | `array_idioms` | `array_idioms/` | `for i { a[i] = c }` → `HirStmtKind::ArrayFill`; `for i { dst[i] = src[i] }` → `ArrayCopy` |
 | 5 | `escape_promote` | `escape/` | Marks non-escaping allocations as stack — see [`escape-promote.md`](escape-promote.md) |
 
 See [`arithmetic-folds.md`](arithmetic-folds.md) for const_fold + peephole + abs_idiom grouped.
@@ -38,7 +38,7 @@ See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
 | 14 | `auto_vectorize` | `auto_vectorize/` | Affine element-wise loops → SIMD main loop + scalar tail — see [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
 | 15 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
 
-See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc + strength_reduce grouped, and the dedicated pages for [`tail-call-tre.md`](tail-call-tre.md), [`licm.md`](licm.md), and [`cse.md`](cse.md).
+See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc grouped, and the dedicated pages for [`tail-call-tre.md`](tail-call-tre.md), [`licm.md`](licm.md), and [`cse.md`](cse.md).
 
 Every post-check pass that rewrites or removes user expressions (`inline_trivial`, `self_tail_call`, `strength_reduce`, `licm`, `cse`, `dce`, `auto_vectorize`, and the pre-check `peephole`) would desync the LSP span index, so `PipelineConfig::for_lsp()` disables all of them ([`../pipeline/config.md`](../pipeline/config.md)).
 

@@ -47,11 +47,18 @@ args }`; codegen transcribes it:
 %frame = call ptr @axle_spawn_args_alloc(i64 sizeof_%__AsyncFrame$f)
 store i64 0, ptr %frame                          ; __state = START (word 0)
 store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
-%fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof)
+%fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
+                                  ptr %str_offsets, i64 %str_count)
 ```
 
-The frame layout (word-0 `__state`, then params, locals, pend slots)
-is sema's contract — codegen GEPs the indices it is given. The resume
+`axle_coro_create(resume, frame, frame_size, owned_str_offsets,
+owned_str_count)` takes the resume fn, the owned frame, its byte size,
+and a `(i64* offsets, i64 count)` table of the frame field offsets that
+hold owned `string` values — the runtime frees those at `Done`-cleanup.
+The offset table is emitted as a constant global named via
+`labels::ll_frame_owned_str_offsets(resume_fid)`. The frame layout
+(word-0 `__state`, then params, locals, pend slots) is sema's contract
+— codegen GEPs the indices it is given. The resume
 function is the rewritten `async fn` itself: its `i64 (ptr)` LLVM
 signature falls out of `effective_return_type = I64` + the sole
 `HeapOwned` frame param; a suspension `return;` produces `ret i64 0`
@@ -74,9 +81,9 @@ Two more lowerings round out the async surface:
 re-entry guard), and `HirExprKind::AwaitTimeout` (`fut.timeout(ms)`) →
 `axle_future_wait_for` + branch (consume via CORO_AWAIT, or cancel via
 `axle_future_cancel` + `axle_raise_timeout` on the expiry edge — the
-single-channel `TimeoutException`). `Async.sleep(ms)` is no longer a
-codegen builtin: it is a `std/concurrent` native (`__axle_stdlib_
-concurrent_Async_sleep`) that calls `axle_timer_create`.
+single-channel `TimeoutException`). `Async.sleep(ms)` is a
+`std/concurrent` native (`__axle_stdlib_concurrent_Async_sleep`) that
+calls `axle_timer_create`, not a codegen builtin.
 
 Both return the widened `i64`; `narrow_i64_to_hir_type` converts back
 (trunc / bitcast / inttoptr / composite unbox). `task.isAlive()` is a

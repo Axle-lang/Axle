@@ -72,3 +72,22 @@ return) and dropped by DCE, while its `FunctionId` slot keeps the
 function table dense (the write-once / frozen invariant, CONV-027).
 The flow checks (`reachable_return`, `bare_return`) skip abstract
 functions — a bodyless contract has no path to terminate.
+
+## Sibling: interface conformance (`interface_conformance`, E0026 / E0029)
+
+The same per-class contract obligation for `implements` interfaces lives
+in `hir_checks/interface_conformance.rs`, scheduled right after
+`abstract_methods` in the `CheckRegistry` (`requires(AbstractMethods)` —
+an abstract class is exempt, its override duty already diagnosed here). A
+concrete class that names an interface in its `implements` list but omits
+one of its methods raises **E0026** (`class_missing_interface_method`); a
+provided method whose parameter or return types do not match the
+interface contract raises **E0029**
+(`interface_method_signature_mismatch`). Calling, through an interface,
+a method outside its declared contract raises **E0030** during call
+dispatch (lowering), not in this pass.
+
+## See also
+
+- [`../pipeline/overview.md`](../pipeline/overview.md) — where `abstract_methods` / `interface_conformance` sit in the check sequence
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0022-E0030 detail

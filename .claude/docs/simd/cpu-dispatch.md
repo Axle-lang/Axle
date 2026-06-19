@@ -70,11 +70,11 @@ pub extern "C" fn __axle_simd_init() {
   touch SIMD emit zero references to `__axle_simd_init`, paying
   zero cycles and zero static atomic stores at startup.
 - `install` writes each dispatch slot with `Ordering::Release`; the
-  per-shape trampolines load with `Ordering::Relaxed`. The release
-  store paired with any trampoline-side load guarantees the kernel
-  pointer is fully initialised. Idempotent: a second call rewrites
-  the same pointers with the same release ordering, so re-entry is
-  safe (e.g. dlopen-style scenarios).
+  per-shape trampolines load with `Ordering::Acquire`. The release
+  store paired with the acquire load guarantees the kernel pointer is
+  fully initialised before any trampoline jumps through it. Idempotent:
+  a second call rewrites the same pointers with the same release
+  ordering, so re-entry is safe (e.g. dlopen-style scenarios).
 
 `current_level()` is `pub` and reserved for a future
 `axle --simd-info` CLI. It's the same `detect()` call, ungated.
@@ -135,7 +135,7 @@ extra `pick` arm.
 pub unsafe extern "C" fn __axle_simd_fma_f32x8(
     a: *const u8, b: *const u8, c: *const u8, out: *mut u8,
 ) {
-    let ptr = FMA_F32X8.load(Ordering::Relaxed);
+    let ptr = FMA_F32X8.load(Ordering::Acquire);
     let f: FmaFn = if ptr.is_null() {
         fma_f32x8_baseline
     } else {
@@ -150,7 +150,7 @@ ran (e.g. test code calling `__axle_simd_fma_*` without going
 through `__axle_simd_init`), the load returns null and the
 trampoline falls back to the baseline kernel — never a wild jump.
 
-After warm-up: 1 `Relaxed` load + 1 indirect call,
+After warm-up: 1 `Acquire` load + 1 indirect call,
 branch-predicted perfectly.
 
 ## Reduction dispatch (`reduce.rs`)

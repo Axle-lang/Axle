@@ -58,11 +58,13 @@ the heuristic detectors (small-trip + nested loops, non-affine
 indexed reads, strided-scatter shapes) into a single sema-decided
 directive.
 
-Stamps `unroll_directive: LoopUnrollDirective` onto `HirForOfStmt` /
-`HirForInStmt`. Variants encode small-trip + nested loops,
-non-affine indexed reads, and strided-scatter shapes. Codegen reads
-the variant at the latch and translates to `!llvm.loop.unroll.count`
-/ `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.disable`.
+Stamps `unroll_directive: LoopUnrollDirective` onto every loop
+statement that carries the field — `HirForOfStmt`, `HirWhileStmt`,
+`HirDoWhileStmt`, `HirForLoopStmt`. Variants encode small-trip +
+nested loops, non-affine indexed reads, and strided-scatter shapes.
+Codegen reads the variant at the latch and translates to
+`!llvm.loop.unroll.count` / `!llvm.loop.vectorize.enable` /
+`!llvm.loop.unroll.disable`.
 
 ## `loop_arena_scope`
 

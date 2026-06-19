@@ -73,10 +73,11 @@ The scheduler polls `jh.is_finished()` each round (passive readiness, no fd).
 On completion, `try_consume` joins the handle (returns immediately) and
 raises the error outcome on the consuming thread if `error.is_some()`.
 
-Used for: `File.readAsync`, `File.writeAsync`, `dnsResolveAsync`,
-`HttpClient.getAsync/postAsync`, and a **hostname** `Socket.connectAsync`
-(the `getaddrinfo` + connect run on the worker so the lookup never blocks
-the loop) — any operation where no readiness fd is available.
+Used for: DNS resolution (`net/dns.rs`), `HttpClient` async get/post
+(`net/http_async.rs`), a **hostname** `Socket.connectAsync` (the
+`getaddrinfo` + connect run on the worker so the lookup never blocks the
+loop, `net/async_io_sys.rs`), and the blocking-fallback socket write
+(`net/async_io.rs`) — any operation where no readiness fd is available.
 
 ### Error propagation
 
@@ -103,4 +104,4 @@ receives it as a normal `string` value and frees it at scope exit.
 - `crates/axle_runtime/src/coro/io.rs` — `IoPollable`, `register_io*`
 - `crates/axle_runtime/src/coro/offload.rs` — `OffloadOutcome`, `register_offload`
 - `crates/axle_stdlib/native/net/async_io_sys.rs` — platform seam
-- `crates/axle_stdlib/native/io/async_io.rs` — `File.readAsync/writeAsync`
+- `crates/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`

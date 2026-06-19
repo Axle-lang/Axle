@@ -50,7 +50,7 @@ Typical call:
 RuntimeCall::new(cg, symbol::ARENA_ALLOCATE,
                  RuntimeReturn::Basic(ptr_ty.as_basic_type_enum()))
     .arg_int(size_value)
-    .build_basic(labels::LL_ARENA_ALLOC_CALL)?;
+    .build_basic(labels::LL_ARENA_ALLOC)?;
 ```
 
 For void:

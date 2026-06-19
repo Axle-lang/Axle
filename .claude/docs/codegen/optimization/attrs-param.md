@@ -1,6 +1,6 @@
 # Parameter attributes — `noalias` / `nonnull` / `nocapture` / `dereferenceable`
 
-`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters. Split into sub-modules by concern: `aliasing.rs` (`noalias` / `nocapture`), `nullness.rs` (the `pointer_is_nonnull(ty)` predicate), and `annotated.rs` (reads the sema-stamped `ParamAbiAttrs` and lowers them to LLVM `nonnull` / `noundef` / `noalias`).
+`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters. Split into sub-modules by concern: `nullness.rs` (the `pointer_is_nonnull(ty)` predicate), `annotated.rs` (reads the sema-stamped `ParamAbiAttrs` and lowers them to LLVM `nonnull` / `noundef` / `noalias`), and `mod.rs` (the param-attr application entry point, which also stamps `nocapture` on non-escaping pointer params).
 
 ## Attached attributes
 

@@ -1,42 +1,49 @@
-# `exception_check` + `return_type` — E0005 + return type compat
+# `exception_check` + `return_type` — E0005 / E0014 + return type compat
 
-## `exception_check.rs` — E0005
+## `exception_check.rs` — E0005 / E0014
 
-A `HirVisit` walk. For each call whose callee declares `throws X`
-(`HirCallTarget::Function`, `Method`, or `Constructor`), it verifies the
-call is either:
+A `HirVisit` walk. For each call whose callee declares a thrown type `X`
+in its `HirFunction::throws` set (`HirCallTarget::Function`, `Method`, or
+`Constructor`), it verifies the call is either:
 - Inside a `try { } catch e : X { }` whose catch clause covers `X` (the class or an ancestor), or
-- Inside a function whose own `throws` clause lists `X`.
+- Inside a function whose own `!` error set (lowered to `HirFunction::throws`) lists `X`.
 
 Otherwise it reports **E0005**. `Builtin`, `Lambda`, and `Import` targets
-carry no checked-throws clause, so they are not gated.
+carry no error set, so they are not gated.
 
 A `finally` block is walked **after** the enclosing try's catch frame
-is popped: the finally runs outside the protected region, so a checked
-`throw` (or a call to a `throws` callee) inside it must be covered by an
-**outer** catch or the function's own `throws` clause — otherwise it is
+is popped: the finally runs outside the protected region, so a
+`throw` (or a call to a throwing callee) inside it must be covered by an
+**outer** catch or the function's own `!` error set — otherwise it is
 **E0005**, exactly as if it sat after the whole `try`/`catch`.
 
 ```axle
 fn readFile(path : string) : string {
-    return open(path).read();   // E0005: open() declares throws IOException
+    return open(path).read();   // E0005: open() declares ! IOException
 }
 
-fn readFile(path : string) : string throws IOException {
+fn readFile(path : string) : string ! IOException {
     return open(path).read();   // OK
 }
 ```
 
-### Checked vs unchecked
-A bare `throw e` is gated only when `e`'s class (or any ancestor on its
-`extends` chain) is a **checked** exception — the `IOException` /
-`ParseException` / `InterruptedException` families listed in
-`axle_hir::naming::CHECKED_EXCEPTION_NAMES`. The `RuntimeException` and
-`Error` families are unchecked and propagate without a `throws` clause
-or `catch`. Coverage is **polymorphic**: catching (or declaring
-`throws`) a parent covers every descendant, because the check walks the
-thrown class's `base` chain and matches any name in the active catch
-frames or the function's own `throws` set.
+### Strict vs lenient (checked vs unchecked)
+The model is selected by `HirProgram::strict_error_model` (the run flag
+threaded from `AnalyzeOptions`): on by default for user code, off for
+stdlib modules. Under the **strict** model every declared / thrown
+exception of any family must be declared in the enclosing `!` set or
+caught. Under the **lenient** (stdlib) model, only a **checked**
+exception is gated — `e`'s class (or any ancestor on its `extends`
+chain) appearing in `axle_hir::naming::CHECKED_EXCEPTION_NAMES`
+(`IOException` / `ParseException` / `InterruptedException` families, via
+the `is_checked` helper); the `RuntimeException` / `Error` families
+propagate freely. Coverage is **polymorphic**: catching (or declaring)
+a parent covers every descendant, because the check walks the thrown
+class's `base` chain (`thrown_name_chain`) and matches any name in the
+active catch frames or the function's own error set
+(`is_covered_chain`). A non-class / non-throwable thrown or caught value
+is rejected with **E0014** (`throw_non_exception` / `catch_non_throwable`,
+gated by `class_is_throwable`).
 
 > **Invariant — name-based coverage ≡ id-based catch.** This check decides
 > coverage by **name** (`HashSet<String>` of `extends`-chain names,

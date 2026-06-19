@@ -135,7 +135,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `constructor(initial)` | `(i32)` |
 | `get` | `() : i32` |
 | `set(newValue)` | `(i32) : void` |
-| `increment` / `decrement` | `() : i32` |
+| `incrementAndGet` / `decrementAndGet` | `() : i32` |
 | `addAndGet(delta)` | `(i32) : i32` |
 
 ### `class AtomicI64`

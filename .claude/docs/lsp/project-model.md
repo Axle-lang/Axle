@@ -2,8 +2,8 @@
 
 Multi-file projects are resolved by the `crates/axle_project` crate
 (L3 front-end support; depends only on `axle_diagnostics` /
-`axle_ast` / `axle_lexer` / `axle_parser`, so the CLI and the LSP
-share it with no L4→L4 edge). Diagnostics are returned as data
+`axle_ast` / `axle_hir` / `axle_lexer` / `axle_parser`, so the CLI and
+the LSP share it with no L4→L4 edge). Diagnostics are returned as data
 (`ResolveError`); rendering is the caller's job.
 
 ## Two consumers, two shapes
@@ -31,10 +31,22 @@ drift.
 ## `manifest` — `axle.toml`
 
 `Manifest::load(project_dir)` parses `axle.toml`: `[package]` (name,
-entry override), `[link]` (libraries + search paths threaded to the
-linker — see [`../codegen/binary/linker.md`](../codegen/binary/linker.md)),
-and path dependencies. `entry_path` defaults to `src/main.axle`;
-`dependency_roots` yields `(name, src-root)` pairs.
+optional `kind = "bin" | "lib"` → `CrateKind`, optional `entry`
+override), `[link]` (`libs` + search `paths` threaded to the linker —
+see [`../codegen/binary/linker.md`](../codegen/binary/linker.md)), and
+path `[dependencies]`. `entry_path` defaults to `src/main.axle` for a
+`bin` crate and `src/lib.axle` for a `lib` crate (inferred from the
+`src/` layout when `kind` is absent); `dependency_roots` yields
+`(name, src-root)` pairs.
+
+## `workspace` — the crate graph
+
+`workspace.rs` resolves a root `axle.toml` into a `Workspace` of
+`CrateNode`s (id, name, manifest dir, root, entry, kind, dependency
+aliases, link libs), following `[dependencies]` edges in
+dependency-first topological order with a cycle guard. The CLI build
+walks this graph; `merge::resolve_workspace` folds it into the single
+translation unit below.
 
 ## `model::discover` — who owns this file
 

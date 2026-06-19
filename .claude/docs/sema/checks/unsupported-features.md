@@ -1,4 +1,4 @@
-# `unsupported_features` — E0700 / E0701 / E0703 / E0704 / E0705 + spawn E0710–E0713
+# `unsupported_features` — E0700 / E0701 / E0703 / E0705 + spawn E0710–E0713
 
 Rejects HIR shapes codegen can't (yet) lower, with a span. Without
 this check, codegen would surface a spanless
@@ -11,8 +11,7 @@ this check, codegen would surface a spanless
 | E0700 | Lambda / closure expression (`HirExprKind::Lambda`) |
 | E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`) |
 | E0703 | `try (resource) { … }` (try-with-resources, `HirStmtKind::TryResources`) |
-| E0704 | `unset(x)` (`HirStmtKind::Unset`) |
-| E0705 | Nested type declaration (`class` / `struct` / `interface` / `enum` / type alias in a fn body) |
+| E0705 | Nested type declaration (`class` / `struct` / `interface` / `enum` / type alias in a fn body, `NestedItemRef::Type`) |
 
 ### `spawn` target classification (E0710–E0713)
 
@@ -26,14 +25,14 @@ at the spawn-site span when codegen could not lower the target:
 | E0712 | `spawn new T(...)` where `T` is a stdlib handle class |
 | E0713 | `spawn` target is not a direct function / method call or `new ClassName(...)` (constructor / builtin / vector-builtin / lambda / import targets) |
 
-## Codegen-only leak markers (E0702, E0706)
+## Codegen-only leak markers
 
-Two HIR shapes are intentionally **not** rejected by sema:
+Two HIR shapes are intentionally **not** rejected by this check:
 
 - **`HirExprKind::Global`** — sema accepts top-level `let x = …` and reads from function bodies. The shape is well-formed and consumed by escape / ownership before codegen runs. If codegen still sees it, that is a codegen regression, not a user error.
 - **`HirCallTarget::Import`** — opaque link-time imports (`use std::foo::bar` for an unresolved `bar`) deliberately stay as `Import(_)` so the "use-then-link" workflow keeps working.
 
-If either reaches codegen, the corresponding `GLOBAL_LEAKED_PAST_SEMA` / `IMPORT_CALL_LEAKED_PAST_SEMA` marker in `axle_codegen::error::msg::invariants` fires through `CodegenError::Internal`. Those messages reference slots E0706 / E0702 for symmetry, but neither slot is allocated in `axle_sema::error::code::ErrorCode` — the codes are codegen-side mnemonics only.
+If either reaches codegen, the corresponding `GLOBAL_LEAKED_PAST_SEMA` / `IMPORT_CALL_LEAKED_PAST_SEMA` marker in `axle_codegen::error::msg::invariants` fires through `CodegenError::Internal`. The `E0702` slot is reserved in `axle_sema::error::code::ErrorCode` for a future "unresolved import" diagnostic but is **not** minted today; these leak markers are codegen-side mnemonics only.
 
 ## Why a dedicated check rather than let codegen raise
 
@@ -49,5 +48,5 @@ Codegen's `CodegenError::Unsupported { feature: "lambda" }` doesn't carry a span
 
 ## See also
 
-- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0700-E0706 detail
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0700-E0713 detail
 - [`../../errors/README.md`](../../errors/README.md) — code-add discipline
