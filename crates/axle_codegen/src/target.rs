@@ -25,10 +25,9 @@ pub enum Platform {
 
 pub const TARGET_TRIPLE_WINDOWS_X86_64: &str = "x86_64-pc-windows-msvc";
 pub const TARGET_TRIPLE_WINDOWS_AARCH64: &str = "aarch64-pc-windows-msvc";
-// macOS triples: drop the explicit minimum-version suffix so the
-// linker picks the SDK default. The previous `macosx10.7.0` /
-// `macosx11.0.0` baselines were Lion (2011) / Big Sur (2020) — way
-// below the 13+ floor LLVM 18's libc++ ships against. Using
+// macOS triples carry no explicit minimum-version suffix so the
+// linker picks the SDK default. A pinned baseline below the 13+
+// floor LLVM 18's libc++ ships against would fail to link; bare
 // `apple-darwin` lets the toolchain choose a sane minimum (caller
 // can still override via `--target` for older deployment targets).
 pub const TARGET_TRIPLE_MACOS_X86_64: &str = "x86_64-apple-darwin";

@@ -54,25 +54,6 @@ pub struct CrateInput {
     pub program: Program,
 }
 
-/// Entry point — convert an AST program to a `HirProgram`.
-///
-/// Two-pass so declaration order does not constrain references
-/// (an `impl`-of-Interface struct may precede the interface; a
-/// function may call another defined below it):
-///
-/// 1. **Pre-pass** — walk the AST, assign a `TypeId` to every
-///    `StructDecl` / `ClassDecl` / `InterfaceDecl` / `EnumDecl` /
-///    `TypeAliasDecl` and a `FunctionId` to every `FunctionDecl`
-///    (plus class methods under `Class::method` mangled names).
-///    No body is walked; only names. IDs are recorded in
-///    `ctx.naming.ids.types_by_name` / `ctx.naming.ids.functions_by_name` so every
-///    subsequent resolver step is position-independent.
-///
-/// 2. **Conversion pass** — walk again and convert each declaration
-///    to its HIR counterpart. Stubs pushed in the same order slot
-///    into the IDs allocated in pre-pass.
-///
-/// Errors accumulated in `ctx` become the `Err` variant; otherwise
 /// Options controlling the HIR builder run. Single source of truth
 /// for sema configuration; every entry point routes through
 /// [`build_hir_with_opts`] (re-exported as

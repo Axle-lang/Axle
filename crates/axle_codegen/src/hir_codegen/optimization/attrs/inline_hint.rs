@@ -8,7 +8,7 @@
 //! of trampoline frames for what should be a single `add`.
 //!
 //! The "is this trivial?" decision lives in sema
-//! (`axle_sema::hir_builder::analysis::inline_decision::run`) and
+//! (`axle_sema::hir_analyses::inline_decision::run`) and
 //! is stamped on `HirFunction.inline_hint`. This file reads the
 //! stamp and applies the matching LLVM attribute — no HIR-shape
 //! inspection — "codegen reads, sema decides".

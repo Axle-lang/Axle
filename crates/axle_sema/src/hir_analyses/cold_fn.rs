@@ -17,15 +17,17 @@
 //! is **not** cold.
 //!
 //! The rule is conservative by construction: `cold` is advisory, so a
-//! miss only forgoes a layout hint, never affects correctness. Transitive
-//! coldness (a body that unconditionally calls another cold function) is
-//! a deliberate follow-up — this pass only sees a syntactic `throw`.
+//! miss only forgoes a layout hint, never affects correctness. The pass
+//! sees only a syntactic `throw`; transitive coldness (a body that
+//! unconditionally calls another cold function) is not modelled.
 
 use axle_hir::{HirBlock, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
 #[cfg(test)]
 use axle_hir::{HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirThrowStmt, HirType};
 
+/// Populate `program.cold_functions` with every user function whose body
+/// leaves via `throw` on every path.
 pub(crate) fn run(program: &mut HirProgram) {
     let cold: Vec<_> = program
         .iter_user_functions()
@@ -85,14 +87,10 @@ fn stmt_throw_exit(stmt: &HirStmt) -> Option<Exit> {
                 _ => None,
             }
         }
-        // Every other statement either cannot guarantee a function exit
-        // (loops with a reachable fall-through, expression/decl/cleanup
-        // statements) or is a non-`throw` construct. Treating them as
-        // "no guaranteed exit here" keeps the scan moving to the next
-        // statement; a body that never hits a guaranteed `throw` is
-        // simply not cold. Enumerated with a wildcard intentionally —
-        // this is a conservative predicate, not a codegen dispatcher,
-        // and a new non-exit `HirStmtKind` defaults to the sound answer.
+        // Every other statement either falls through or exits non-fatally,
+        // so it does not guarantee a `throw`. Wildcard is deliberate: this is
+        // a conservative predicate, not a dispatcher, and a new non-exit
+        // `HirStmtKind` defaulting to `None` keeps the answer sound.
         _ => None,
     }
 }

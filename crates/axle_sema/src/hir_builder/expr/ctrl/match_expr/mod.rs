@@ -77,47 +77,8 @@ pub(crate) fn check(
             ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
         }
     }
-    // Exhaustiveness — every match must end on either an
-    // irrefutable arm (`_` / unguarded `Binding`) or, for `bool`,
-    // both literals covered. Without one of those the codegen
-    // `unreachable` block is reachable at runtime, which traps
-    // / yields undef. Skip when the scrutinee already carries an
-    // upstream `HirType::Error` so we don't pile diagnostics on
-    // top of an existing error.
-    if !matches!(scrutinee_ty, HirType::Error) && !is_match_exhaustive(&hir_arms, &scrutinee_ty) {
-        match missing_enum_variants(ctx, &hir_arms, &scrutinee_ty) {
-            // Enum scrutinee with every variant covered — exhaustive, no `_`.
-            Some(missing) if missing.is_empty() => {}
-            // Enum scrutinee with gaps — name them.
-            Some(missing) => {
-                let pretty = ctx.pretty_type(&scrutinee_ty);
-                ctx.err(SemanticError::match_not_exhaustive_enum(
-                    &pretty,
-                    &missing.join(", "),
-                    span,
-                ));
-            }
-            // Non-enum, non-bool, no irrefutable arm — generic.
-            None => {
-                let pretty = ctx.pretty_type(&scrutinee_ty);
-                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
-            }
-        }
-    }
-    // Once an irrefutable unguarded arm has fired, every subsequent
-    // arm is dead code: the codegen builds the if/else chain in
-    // source order and the wildcard / bare binding consumes every
-    // remaining value. Surface a typed diagnostic so a typo like
-    // `match x { _ => 1, 2 => 3 }` doesn't compile silently.
-    let mut hit_irrefutable = false;
-    for arm in &hir_arms {
-        if hit_irrefutable {
-            ctx.err(SemanticError::unreachable_match_arm(arm.span));
-        }
-        if arm.guard.is_none() && arm.pattern.matches_any() {
-            hit_irrefutable = true;
-        }
-    }
+    check_exhaustiveness(ctx, &hir_arms, &scrutinee_ty, span);
+    check_arm_reachability(ctx, &hir_arms);
     ctx.make_expr(
         span,
         ty,
@@ -126,6 +87,55 @@ pub(crate) fn check(
             arms: hir_arms,
         }),
     )
+}
+
+/// Emit a non-exhaustive diagnostic unless the arms cover every value.
+/// An uncovered match leaves the codegen `unreachable` block live at
+/// runtime (trap / undef). Skipped when the scrutinee already carries an
+/// upstream `HirType::Error`, so we don't pile on an existing error.
+fn check_exhaustiveness(
+    ctx: &mut LowerCtx,
+    arms: &[HirMatchArm],
+    scrutinee_ty: &HirType,
+    span: Span,
+) {
+    if matches!(scrutinee_ty, HirType::Error) || is_match_exhaustive(arms, scrutinee_ty) {
+        return;
+    }
+    match missing_enum_variants(ctx, arms, scrutinee_ty) {
+        // Enum scrutinee with every variant covered — exhaustive, no `_`.
+        Some(missing) if missing.is_empty() => {}
+        // Enum scrutinee with gaps — name them.
+        Some(missing) => {
+            let pretty = ctx.pretty_type(scrutinee_ty);
+            ctx.err(SemanticError::match_not_exhaustive_enum(
+                &pretty,
+                &missing.join(", "),
+                span,
+            ));
+        }
+        // Non-enum, non-bool, no irrefutable arm — generic.
+        None => {
+            let pretty = ctx.pretty_type(scrutinee_ty);
+            ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+        }
+    }
+}
+
+/// Flag every arm after the first irrefutable unguarded one as dead code:
+/// codegen builds the if/else chain in source order and the wildcard /
+/// bare binding consumes every remaining value. Catches typos like
+/// `match x { _ => 1, 2 => 3 }`.
+fn check_arm_reachability(ctx: &mut LowerCtx, arms: &[HirMatchArm]) {
+    let mut hit_irrefutable = false;
+    for arm in arms {
+        if hit_irrefutable {
+            ctx.err(SemanticError::unreachable_match_arm(arm.span));
+        }
+        if arm.guard.is_none() && arm.pattern.matches_any() {
+            hit_irrefutable = true;
+        }
+    }
 }
 
 /// `true` when sema can prove the arm list covers every value of

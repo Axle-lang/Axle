@@ -16,8 +16,8 @@ pub(super) fn stamp_block(block: &mut HirBlock, nonneg: &HashSet<LocalId>) {
 /// Stamps `idx_signedness` / `RangeSignedness` everywhere, carrying the
 /// precomputed `nonneg` local set as read-only context. Descent is the
 /// canonical walk, so index expressions inside lvalue receivers
-/// (`a[i][j] = …`) — which the previous hand-rolled walk skipped — are
-/// now stamped too.
+/// (`a[i][j] = …`) are stamped too — a hand-rolled walk would have to
+/// remember to recurse into the receiver to reach them.
 struct IndexStamper<'a> {
     nonneg: &'a HashSet<LocalId>,
 }

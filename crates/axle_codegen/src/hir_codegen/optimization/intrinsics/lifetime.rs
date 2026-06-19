@@ -9,21 +9,20 @@
 //! ## Coverage
 //!
 //! Function-scope. Every call to
-//! [`crate::hir_codegen::optimization::ProgramCodegen::build_entry_alloca`] registers
+//! [`crate::hir_codegen::ProgramCodegen::build_entry_alloca`] registers
 //! the alloca with the per-function tracker; every clean function
-//! exit ([`crate::hir_codegen::optimization::exit::ExitReason`]) emits a matching
+//! exit ([`crate::hir_codegen::exit::ExitReason`]) emits a matching
 //! `lifetime.end` for each registered alloca. Throw / unreachable
 //! paths skip emission — they're terminators that LLVM treats as
 //! escapes anyway, so an extra lifetime.end is redundant.
 //!
-//! ## Deferred to a follow-up
+//! ## Limitation
 //!
-//! Lexical-scope precision. A `for { let tmp = … }` allocates
-//! `tmp` in the entry block (LLVM idiom); a tighter `lifetime.end`
-//! placed at the closing `}` instead of the function end would let
-//! the colourer reuse the slot for any sibling scope. Doing this
-//! correctly needs a HIR-side scope tracker, kept separate from
-//! the metadata wiring.
+//! Lifetimes are function-scoped, not lexical. A `for { let tmp = … }`
+//! allocates `tmp` in the entry block (LLVM idiom) and its
+//! `lifetime.end` lands at the function end rather than the closing
+//! `}`, so the colourer cannot reuse the slot for a sibling scope.
+//! Tightening this requires a HIR-side scope tracker.
 
 use inkwell::context::Context;
 use inkwell::module::Module;

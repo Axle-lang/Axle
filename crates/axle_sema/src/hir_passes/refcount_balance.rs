@@ -67,6 +67,8 @@ fn refresh_ids(expr: &mut HirExpr, ids: &mut NodeIdAllocator) {
     }
 }
 
+/// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
+/// a live `HeapShared`, so each alias's scope-exit `RefcountDec` balances.
 pub fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
     for f in &mut program.functions {

@@ -1,5 +1,4 @@
-//! Random-access detector — moved from
-//! `axle_codegen::hir_codegen::loops::auto_hint::random_access`.
+//! Random-access detector.
 //!
 //! Identifies loops whose body holds an indexed read `arr[v]` where
 //! `v` is a local that is **not** the for-of induction variable.

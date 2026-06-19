@@ -19,121 +19,130 @@ use axle_hir::{HirExpr, HirExprKind, HirLValue, TypeId};
 
 pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
-        ExpressionKind::Identifier(name) => match ctx.fn_ctx.scope.lookup(name).cloned() {
-            Some(sym) => {
-                // Reject writes through a `const` binding. Assignment
-                // (`x = v`, `x += v`, `x++`) of an immutable local is
-                // E0004. Method-param mutability is driven by
-                // `OwnershipKind`: only `mut<T>` makes it Mutable; the
-                // rest (Borrowed / Owned / Shared) → Const.
-                if matches!(sym.mutability, Mutability::Const) {
-                    ctx.err(SemanticError::immutable_assignment(name, expr.span));
-                }
-                match sym.kind {
-                    SymbolKind::Local(id) => HirLValue::Local(id),
-                    SymbolKind::Param(id) => HirLValue::Param(id),
-                }
-            }
-            None => {
-                // Inside a class method, a bare name that isn't a
-                // local/param may still be an implicit `self.field`
-                // write (mirror of the rvalue fallback in
-                // `identifier::check`).
-                if let Some(lv) = try_self_field_lvalue(ctx, name, expr.span) {
-                    return lv;
-                }
-                ctx.err(SemanticError::undefined_variable(name, expr.span));
-                HirLValue::Error
-            }
-        },
+        ExpressionKind::Identifier(name) => identifier_lvalue(ctx, name, expr.span),
         ExpressionKind::FieldAccess { object, field } => {
-            let receiver = convert_expression(ctx, object);
-            // Reject `<temporary>.field = …` where the receiver is a
-            // by-value expression with no backing storage (struct
-            // literal, call result, …). Codegen would spill the
-            // value into a fresh alloca and the write would be
-            // discarded at end of function — silent data loss.
-            // Pointer wrappers and rooted lvalues (Local / Param /
-            // This / Field / Index / Deref / Global) keep working.
-            if !receiver.ty.is_pointer_like() && !has_addressable_root(&receiver) {
-                ctx.err(SemanticError::cannot_mutate_temporary_field(expr.span));
-                return HirLValue::Error;
-            }
-            check_const_root(ctx, &receiver, expr.span);
-            let receiver_is_this = matches!(receiver.kind, HirExprKind::This);
-            let origin = receiver.ty.peel_class_id();
-            // Destructure `origin` first so the success arm holds the
-            // id directly — no `unwrap` whose invariant is "origin was
-            // Some when lookup_field returned Some".
-            match origin {
-                Some(id) => match access::lookup_field(ctx, id, field) {
-                    Some((index, _ty)) => {
-                        enforce_field_writable(ctx, id, index, receiver_is_this, field, expr.span);
-                        HirLValue::Field {
-                            receiver: Box::new(receiver),
-                            index,
-                            origin: id,
-                        }
-                    }
-                    None => {
-                        ctx.err(SemanticError::field_not_found(
-                            &ctx.pretty_type_id(id),
-                            field,
-                            expr.span,
-                        ));
-                        HirLValue::Error
-                    }
-                },
-                None => {
-                    ctx.err(SemanticError::field_not_found(
-                        "(non-object type)",
-                        field,
-                        expr.span,
-                    ));
-                    HirLValue::Error
-                }
-            }
+            field_access_lvalue(ctx, object, field, expr.span)
         }
         ExpressionKind::IndexAccess { object, index } => {
-            let receiver = convert_expression(ctx, object);
-            let idx = convert_expression(ctx, index);
-            // Mirror the rvalue bounds check on the write path so
-            // `arr[i] = …` is rejected for the same provable cases and
-            // carries the same bounds-guard policy for codegen.
-            let check = crate::hir_builder::bounds::check_index_access(
-                &receiver.ty,
-                &idx,
-                &ctx.fn_ctx.bounds_scope,
-                &mut ctx.errors,
-                expr.span,
-            );
-            check_const_root(ctx, &receiver, expr.span);
-            HirLValue::Index {
-                receiver: Box::new(receiver),
-                idx: Box::new(idx),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check,
-            }
+            index_access_lvalue(ctx, object, index, expr.span)
         }
-        ExpressionKind::Dereference(inner) => {
-            let inner_hir = convert_expression(ctx, inner);
-            // Writing through a raw `ptr<T>` is an unchecked store —
-            // only legal inside `unsafe` (mirror of the read gate in
-            // `pointer_ops::dereference`).
-            if matches!(inner_hir.ty, axle_hir::HirType::Ptr(_)) && !ctx.in_unsafe() {
-                ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
-                    "writing through a `ptr<T>`",
-                    expr.span,
-                ));
-            }
-            check_const_root(ctx, &inner_hir, expr.span);
-            HirLValue::Deref(Box::new(inner_hir))
-        }
+        ExpressionKind::Dereference(inner) => deref_lvalue(ctx, inner, expr.span),
         _ => {
             ctx.err(SemanticError::invalid_assignment_target(expr.span));
             HirLValue::Error
         }
     }
+}
+
+/// Resolve a bare-name assignment target to a Local / Param lvalue,
+/// falling back to an implicit `self.field` write inside a class method.
+fn identifier_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> HirLValue {
+    let Some(sym) = ctx.fn_ctx.scope.lookup(name).cloned() else {
+        // A bare name that isn't a local/param may still be an
+        // implicit `self.field` write (mirror of the rvalue fallback
+        // in `identifier::check`).
+        if let Some(lv) = try_self_field_lvalue(ctx, name, span) {
+            return lv;
+        }
+        ctx.err(SemanticError::undefined_variable(name, span));
+        return HirLValue::Error;
+    };
+    // Reject writes through a `const` binding (`x = v`, `x += v`,
+    // `x++`) — E0004. Method-param mutability is driven by
+    // `OwnershipKind`: only `mut<T>` makes it Mutable; the rest
+    // (Borrowed / Owned / Shared) → Const.
+    if matches!(sym.mutability, Mutability::Const) {
+        ctx.err(SemanticError::immutable_assignment(name, span));
+    }
+    match sym.kind {
+        SymbolKind::Local(id) => HirLValue::Local(id),
+        SymbolKind::Param(id) => HirLValue::Param(id),
+    }
+}
+
+fn field_access_lvalue(
+    ctx: &mut LowerCtx,
+    object: &AstExpression,
+    field: &str,
+    span: Span,
+) -> HirLValue {
+    let receiver = convert_expression(ctx, object);
+    // Reject `<temporary>.field = …` where the receiver is a by-value
+    // expression with no backing storage (struct literal, call
+    // result, …). Codegen would spill the value into a fresh alloca
+    // and the write would be discarded at end of function — silent
+    // data loss. Pointer wrappers and rooted lvalues (Local / Param /
+    // This / Field / Index / Deref / Global) keep working.
+    if !receiver.ty.is_pointer_like() && !has_addressable_root(&receiver) {
+        ctx.err(SemanticError::cannot_mutate_temporary_field(span));
+        return HirLValue::Error;
+    }
+    check_const_root(ctx, &receiver, span);
+    let receiver_is_this = matches!(receiver.kind, HirExprKind::This);
+    let Some(id) = receiver.ty.peel_class_id() else {
+        ctx.err(SemanticError::field_not_found(
+            "(non-object type)",
+            field,
+            span,
+        ));
+        return HirLValue::Error;
+    };
+    let Some((index, _ty)) = access::lookup_field(ctx, id, field) else {
+        ctx.err(SemanticError::field_not_found(
+            &ctx.pretty_type_id(id),
+            field,
+            span,
+        ));
+        return HirLValue::Error;
+    };
+    enforce_field_writable(ctx, id, index, receiver_is_this, field, span);
+    HirLValue::Field {
+        receiver: Box::new(receiver),
+        index,
+        origin: id,
+    }
+}
+
+fn index_access_lvalue(
+    ctx: &mut LowerCtx,
+    object: &AstExpression,
+    index: &AstExpression,
+    span: Span,
+) -> HirLValue {
+    let receiver = convert_expression(ctx, object);
+    let idx = convert_expression(ctx, index);
+    // Mirror the rvalue bounds check on the write path so `arr[i] = …`
+    // is rejected for the same provable cases and carries the same
+    // bounds-guard policy for codegen.
+    let check = crate::hir_builder::bounds::check_index_access(
+        &receiver.ty,
+        &idx,
+        &ctx.fn_ctx.bounds_scope,
+        &mut ctx.errors,
+        span,
+    );
+    check_const_root(ctx, &receiver, span);
+    HirLValue::Index {
+        receiver: Box::new(receiver),
+        idx: Box::new(idx),
+        idx_signedness: axle_hir::IndexSignedness::default(),
+        check,
+    }
+}
+
+fn deref_lvalue(ctx: &mut LowerCtx, inner: &AstExpression, span: Span) -> HirLValue {
+    let inner_hir = convert_expression(ctx, inner);
+    // Writing through a raw `ptr<T>` is an unchecked store — only legal
+    // inside `unsafe` (mirror of the read gate in
+    // `pointer_ops::dereference`).
+    if matches!(inner_hir.ty, axle_hir::HirType::Ptr(_)) && !ctx.in_unsafe() {
+        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
+            "writing through a `ptr<T>`",
+            span,
+        ));
+    }
+    check_const_root(ctx, &inner_hir, span);
+    HirLValue::Deref(Box::new(inner_hir))
 }
 
 /// `true` when `expr` ultimately refers to an addressable storage

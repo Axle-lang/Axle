@@ -17,9 +17,9 @@ pub fn pass_manager_pipeline_failed(detail: impl std::fmt::Display) -> String {
     format!("LLVM pass pipeline failed: {}", detail)
 }
 
-/// `Failed to emit binary: <detail>` — wrapper utilisateur quand
-/// `module_to_binary_with_cpu` retourne une erreur qui ne porte
-/// pas déjà son propre wrapper.
+/// `Failed to emit binary: <detail>` — user-facing wrapper for when
+/// `module_to_binary_with_cpu` returns an error that does not already
+/// carry its own wrapper.
 pub fn failed_to_emit_binary(detail: impl std::fmt::Display) -> String {
     format!("Failed to emit binary: {}", detail)
 }

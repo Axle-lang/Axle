@@ -82,80 +82,14 @@ struct ExceptionVisitor<'a> {
 
 impl<'a> HirVisit for ExceptionVisitor<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::TryCatch(tc) = &stmt.kind {
-            // Catch targets must derive from `Exception` — covers bare
-            // user classes (`catch e : MyData`) and bare names that
-            // shadow a stdlib exception (`catch e : EOFException` for
-            // a user `class EOFException {}` without `extends`).
-            // Codegen's dispatch table would silently never match
-            // otherwise.
-            for c in &tc.catches {
-                for ty in &c.exception_types {
-                    if !self.type_is_throwable(ty) {
-                        let name = thrown_name_chain(self.program, ty)
-                            .first()
-                            .cloned()
-                            .unwrap_or_default();
-                        self.errors
-                            .push(SemanticError::catch_non_throwable(&name, c.span));
-                    }
-                }
-            }
-            // Push the set of exception class names the try covers and
-            // walk ONLY the try body with that set visible to
-            // `visit_expr`, then pop.
-            let caught: HashSet<String> = tc
-                .catches
-                .iter()
-                .flat_map(|c| &c.exception_types)
-                .filter_map(|ty| type_name(self.program, ty))
-                .collect();
-            self.catch_stack.push(caught);
-            walk_hir_block(self, &tc.try_block);
-            self.catch_stack.pop();
-            // A catch body is NOT protected by its own try's catch
-            // clauses: an `IOException` re-thrown (or a `throws
-            // IOException` callee invoked) inside `catch e : IOException`
-            // is not re-caught by that same handler — it propagates to
-            // an OUTER catch or the enclosing function's `throws`
-            // clause. The finally block runs outside the protected
-            // region for the same reason. Walk both only after popping
-            // this try's frame.
-            for c in &tc.catches {
-                walk_hir_block(self, &c.body);
-            }
-            if let Some(finally_block) = &tc.finally_block {
-                walk_hir_block(self, finally_block);
-            }
-            return;
-        }
-        // `throw expr` — coverage check on the thrown exception's type.
-        // Under the strict model EVERY throwable must be declared in the
-        // enclosing `!` set or caught; under the lenient (stdlib) model
-        // only the checked families (`IOException` / `ParseException` /
-        // …) do, the `RuntimeException` / `Error` families being exempt.
-        if let HirStmtKind::Throw(t) = &stmt.kind {
-            let e = &t.value;
-            let chain = thrown_name_chain(self.program, &e.ty);
-            if !self.type_is_throwable(&e.ty) {
-                let name = chain.first().cloned().unwrap_or_default();
-                self.errors
-                    .push(SemanticError::throw_non_exception(&name, e.span));
+        match &stmt.kind {
+            HirStmtKind::TryCatch(tc) => self.visit_try_catch(tc),
+            HirStmtKind::Throw(t) => {
+                self.check_throw(&t.value);
                 walk_hir_stmt(self, stmt);
-                return;
             }
-            if !chain.is_empty()
-                && (self.strict || is_checked(&chain))
-                && !is_covered_chain(&chain, self.own, &self.catch_stack)
-            {
-                let name = chain.first().cloned().unwrap_or_default();
-                self.errors
-                    .push(SemanticError::unhandled_thrown_checked(&name, e.span));
-            }
-            walk_hir_stmt(self, stmt);
-            return;
+            _ => walk_hir_stmt(self, stmt),
         }
-        walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -199,6 +133,78 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
 }
 
 impl<'a> ExceptionVisitor<'a> {
+    /// Verify a `try`/`catch`, then walk the protected and unprotected
+    /// regions with the right catch frame active.
+    ///
+    /// The try body is walked with the catch set pushed so a throw / call
+    /// inside it sees the handler; the catch bodies and the finally block
+    /// are walked **after** popping that frame, because they are NOT
+    /// protected by their own try's clauses — a re-throw inside
+    /// `catch e : IOException` propagates to an outer catch or the
+    /// enclosing function's `!` set, not back into the same handler.
+    fn visit_try_catch(&mut self, tc: &axle_hir::HirTryCatchStmt) {
+        self.check_catch_targets(tc);
+
+        let caught: HashSet<String> = tc
+            .catches
+            .iter()
+            .flat_map(|c| &c.exception_types)
+            .filter_map(|ty| type_name(self.program, ty))
+            .collect();
+        self.catch_stack.push(caught);
+        walk_hir_block(self, &tc.try_block);
+        self.catch_stack.pop();
+
+        for c in &tc.catches {
+            walk_hir_block(self, &c.body);
+        }
+        if let Some(finally_block) = &tc.finally_block {
+            walk_hir_block(self, finally_block);
+        }
+    }
+
+    /// Reject a catch target that does not derive from `Exception` —
+    /// covers bare user classes (`catch e : MyData`) and bare names that
+    /// shadow a stdlib exception (`catch e : EOFException` for a user
+    /// `class EOFException {}` without `extends`). Codegen's dispatch
+    /// table would silently never match such a target otherwise.
+    fn check_catch_targets(&mut self, tc: &axle_hir::HirTryCatchStmt) {
+        for c in &tc.catches {
+            for ty in &c.exception_types {
+                if !self.type_is_throwable(ty) {
+                    let name = thrown_name_chain(self.program, ty)
+                        .first()
+                        .cloned()
+                        .unwrap_or_default();
+                    self.errors
+                        .push(SemanticError::catch_non_throwable(&name, c.span));
+                }
+            }
+        }
+    }
+
+    /// Coverage check on a `throw expr`. A non-throwable thrown value is
+    /// E0014-class (reported here as `throw_non_exception`); a throwable
+    /// that the strict model — or the lenient model's checked families —
+    /// requires must be declared in the enclosing `!` set or caught.
+    fn check_throw(&mut self, e: &HirExpr) {
+        let chain = thrown_name_chain(self.program, &e.ty);
+        if !self.type_is_throwable(&e.ty) {
+            let name = chain.first().cloned().unwrap_or_default();
+            self.errors
+                .push(SemanticError::throw_non_exception(&name, e.span));
+            return;
+        }
+        if !chain.is_empty()
+            && (self.strict || is_checked(&chain))
+            && !is_covered_chain(&chain, self.own, &self.catch_stack)
+        {
+            let name = chain.first().cloned().unwrap_or_default();
+            self.errors
+                .push(SemanticError::unhandled_thrown_checked(&name, e.span));
+        }
+    }
+
     /// `true` iff `ty` peels to a class that derives from one of the
     /// stdlib throwable roots. Non-class types (`i32`, tuples, …)
     /// also return `true` here so the caller's "is_some && !throwable"
@@ -312,11 +318,9 @@ fn is_covered_chain(
 /// Map a `HirType` representing an exception type to the class name
 /// that appears in throws / catches. Peels through HeapOwned /
 /// HeapShared / Borrow / Nullable / ArenaRef wrappers that sema
-/// sometimes adds around the underlying `User(TypeId)` so a
+/// sometimes adds around the underlying `User(TypeId)`, so a
 /// `throws SomeException?` clause matches a `catch e : SomeException`
-/// shape (L02 in `.claude/docs/limitations.md` — the previous
-/// implementation stopped at HeapOwned / HeapShared / Borrow only,
-/// missing Nullable wrappers around throwables).
+/// shape (L02 in `.claude/docs/limitations.md`).
 fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
     ty.peel_class_id().and_then(|id| class_name(program, id))
 }

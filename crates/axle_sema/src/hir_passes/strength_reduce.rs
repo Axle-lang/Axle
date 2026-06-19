@@ -4,7 +4,7 @@
 //! bit-level equivalent costs strictly less:
 //!
 //! * `Mul(x, 2^n)` → `Shl(x, n)` (signed widths only — Axle has no
-//!   unsigned integers today).
+//!   unsigned integers).
 //! * `Div(x, 2^n)` is intentionally **NOT** applied: signed
 //!   integer division rounds toward zero, while `ashr` rounds
 //!   toward negative infinity. LLVM's instcombine handles the safe

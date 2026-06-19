@@ -34,7 +34,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                 .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
             // `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` locals
             // load a statically non-null pointer. Read the fact off the
-            // binding's sema stamp (`analysis::load_abi_attrs`) rather
+            // binding's sema stamp (`hir_analyses::load_abi_attrs`) rather
             // than re-deriving from the type — the field-load path reads
             // `HirFieldExpr.load_attrs` the same way (CONV-001).
             let nonnull = cg

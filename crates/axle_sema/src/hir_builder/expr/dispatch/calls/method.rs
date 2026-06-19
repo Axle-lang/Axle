@@ -13,6 +13,9 @@ use super::return_ty::fn_return_type;
 use super::signature::{check_call_signature, check_call_signature_subst};
 use super::{primitives, shared_call, task_methods, vector_builtins, weak_call};
 
+/// Lower `obj.method(args)` (or static-style `ClassName.method(args)`)
+/// into a `HirExprKind::Call`, resolving the overload and stamping the
+/// `HirCallTarget` codegen dispatches on.
 pub(crate) fn method_call(
     ctx: &mut LowerCtx,
     object: &AstExpression,

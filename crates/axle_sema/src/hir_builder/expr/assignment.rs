@@ -36,7 +36,7 @@ pub(crate) fn assign(
     let rhs = convert_expression(ctx, value);
     // Upstream already diagnosed an invalid target — its type maps to
     // `Unit`, which would spuriously fail the assignability gate below
-    // and stack a second diagnostic on the same span. Short-circuit.
+    // and stack a second diagnostic on the same span.
     if matches!(lv, HirLValue::Error) {
         return ctx.make_error(span, HirType::Unit);
     }
@@ -297,21 +297,14 @@ fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
     })
 }
 
-/// Real walk of a [`HirLValue`] to determine its type. Used by
-/// `assign` / `compound` / `inc_dec` so the result expression is
-/// typed from the lvalue rather than a hardcoded `I32`.
+/// Walk a [`HirLValue`] to its type, so `assign` / `compound` /
+/// `inc_dec` type the result expression from the target rather than a
+/// hardcoded `I32`.
 ///
-/// * `Local(id)` / `Param(id)` — looked up in scope via
-///   [`ScopeEnv::type_of_local`] / [`type_of_param`]. Unknown IDs
-///   fall back to `HirType::Unit` (an upstream error path dropped
-///   the binding; caller already emitted a diagnostic).
-/// * `Field { origin, index, .. }` — indexed into
-///   `naming.sigs.field_layouts[origin]`.
-/// * `Index { receiver, .. }` — element type of `receiver.ty`
-///   (peeling `HeapOwned` / `HeapShared` / `Borrow` / `Array` / `ArenaRef`
-///   wrappers to find the element).
-/// * `Deref(inner)` — peels one pointer wrapper of `inner.ty`.
-/// * `Error` — already-errored placeholder, type is `Unit`.
+/// `Index` peels the pointer/array wrappers (`HeapOwned` / `HeapShared`
+/// / `Borrow` / `Array` / `ArenaRef`) to reach the element type.
+/// Unknown `Local` / `Param` IDs fall back to `Unit` — an upstream error
+/// path dropped the binding and already emitted a diagnostic.
 pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
     match lv {
         HirLValue::Local(id) => ctx.fn_ctx.scope.type_of_local(*id).unwrap_or(HirType::Unit),

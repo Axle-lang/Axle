@@ -117,8 +117,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // header) is dead overhead at -O0. The flag arrives precomputed
     // from sema (`analysis::loop_shape::run`), so codegen never has
     // to re-walk the body to make this decision.
-    let body_has_continue = body_has_outer_continue;
-    let update_bb = if body_has_continue {
+    let update_bb = if body_has_outer_continue {
         Some(
             cg.context
                 .append_basic_block(function, labels::LL_FOR_UPDATE),
@@ -191,11 +190,6 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     Ok(())
 }
 
-// Whether the loop body contains an outer-targeting `continue` is
-// decided by sema's `axle_sema::hir_builder::analysis::loop_shape::run`
-// and flows in via `for_of_range`'s `body_has_outer_continue`
-// parameter.
-
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
 /// Sema must only route a RangeBinary to this lowering, so a
 /// non-Range iterable is a sema bug surfaced as Internal.
@@ -218,9 +212,6 @@ fn unpack_range_pattern<'a>(
     };
     Ok((local_id, range))
 }
-
-// The non-negativity decision lives on `HirRangeBinary::signedness`
-// (stamped by sema's `index_signedness` analysis); codegen reads it.
 
 /// Header step — emit `i < hi` (or `i <= hi`) in the current
 /// block and branch to `body_bb` / `exit_bb`. The phi for `i` was
@@ -285,11 +276,11 @@ fn emit_range_body<'ctx, 'hir>(
         defer_depth,
         ffi_string_depth,
         finally_depth,
-        // For-of / for-in over ranges don't go through `HirLoopBuilder` ;
-        // the `arena_per_iteration` flag on `HirForOfStmt` /
-        // `HirForInStmt` is not yet wired into this lower path. When
-        // it lands, mirror the `mod.rs::HirLoopBuilder::build` shape
-        // (emit_arena_mark before lowering, reset on exit edges).
+        // Range-driven for-of / for-in lower outside `HirLoopBuilder`
+        // and carry no per-iteration arena mark: the `arena_per_iteration`
+        // flag on `HirForOfStmt` / `HirForInStmt` has no effect here.
+        // Per-iteration reset would mirror `HirLoopBuilder::build`
+        // (emit_arena_mark before the body, reset on every exit edge).
         arena_mark: None,
     });
     lower_block(cg, body)?;
@@ -308,18 +299,10 @@ fn emit_range_body<'ctx, 'hir>(
 /// body BB that didn't self-terminate (return / throw) needs us to
 /// wire it to `update_bb` here.
 ///
-/// Returns the SSA value of `next`, which becomes the second
-/// incoming edge of the header phi (after the preheader's `lo`).
-/// Step is hardcoded to 1; non-1 strides would need a new HIR shape.
-///
-/// The increment is emitted as an `nsw` (no-signed-wrap) add: a
-/// `for of lo..hi` over signed-int bounds is sema-checked to use
-/// the natural signed comparison `< hi`, so the induction value
-/// reaches `hi` (which is `i32`-representable by construction)
-/// strictly without wrapping. Tagging the add `nsw` lets LLVM's
-/// SCEV reason about the loop trip count tightly enough to enable
-/// LICM, loop-rotate and the vectorisers — at -O2/-O3 this is the
-/// difference between a scalar inner loop and an AVX-vectorised one.
+/// Returns the SSA value of `next` (emitted by [`emit_latch`]), which
+/// becomes the second incoming edge of the header phi (after the
+/// preheader's `lo`). Step is hardcoded to 1; non-1 strides would
+/// need a new HIR shape.
 fn emit_range_update<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     update_bb: inkwell::basic_block::BasicBlock<'ctx>,
@@ -331,6 +314,19 @@ fn emit_range_update<'ctx, 'hir>(
     // lowering does not emit its own trailing branch.
     cg.branch_if_live(update_bb)?;
     cg.mcg.builder.position_at_end(update_bb);
+    emit_latch(cg, i_value, header_bb, vectorize_hint)
+}
+
+/// Emit `next = i + 1` and the unconditional back-edge to `header_bb`
+/// in the builder's current block, attaching loop metadata to the
+/// latch branch when a vectorize hint is present. Returns the `next`
+/// SSA value that feeds the header phi.
+fn emit_latch<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    i_value: BasicValueEnum<'ctx>,
+    header_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    vectorize_hint: Option<axle_common::VectorizeHint>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i_int = i_value.into_int_value();
     let one = i_int.get_type().const_int(1, false);
     let next = build_induction_inc(cg, i_int, one)?;
@@ -391,22 +387,10 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
             .context
             .append_basic_block(function, labels::LL_FOR_UPDATE_DEAD);
         cg.mcg.builder.position_at_end(dead_bb);
-        let i_int = i_value.into_int_value();
-        let one = i_int.get_type().const_int(1, false);
-        let next = build_induction_inc(cg, i_int, one)?;
-        let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
-        if let Some(hint) = vectorize_hint {
-            metadata::attach_loop_metadata(cg, latch_br, hint)?;
-        }
-        return Ok((next.into(), dead_bb));
+        let next = emit_latch(cg, i_value, header_bb, vectorize_hint)?;
+        return Ok((next, dead_bb));
     }
 
-    let i_int = i_value.into_int_value();
-    let one = i_int.get_type().const_int(1, false);
-    let next = build_induction_inc(cg, i_int, one)?;
-    let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
-    if let Some(hint) = vectorize_hint {
-        metadata::attach_loop_metadata(cg, latch_br, hint)?;
-    }
-    Ok((next.into(), increment_bb))
+    let next = emit_latch(cg, i_value, header_bb, vectorize_hint)?;
+    Ok((next, increment_bb))
 }

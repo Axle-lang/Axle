@@ -17,7 +17,6 @@ use inkwell::values::InstructionValue;
 
 /// Per-profile branch weight pair. `(true_taken, false_taken)`
 /// matches the operand order of `build_conditional_branch`.
-//
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BranchProfile {
     /// Post-call `axle_has_exception` poll: the throw path is

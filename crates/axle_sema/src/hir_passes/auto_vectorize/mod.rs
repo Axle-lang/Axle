@@ -34,7 +34,7 @@
 //! Covers map (`d[i] = s[i] ⊕ c`), zip-map (`d[i] = s1[i] ⊕ s2[i]`) and
 //! AXPY (`d[i] = a*s1[i] + s2[i]`) — anything built from same-index
 //! loads, loop-invariant scalar splats, and `+ - * /`. Pure-unary maps
-//! (`d[i] = -s[i]`) need a vector unary op that does not exist yet and
+//! (`d[i] = -s[i]`) need a vector unary op the HIR has no node for and
 //! are left scalar. A constant trip count below
 //! [`AUTOVEC_MIN_TRIP_COUNT`] is left scalar (not worth the tail); a
 //! runtime trip count is always rewritten (the main loop runs zero

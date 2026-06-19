@@ -34,9 +34,9 @@ struct AllocRouter;
 impl HirVisitMut for AllocRouter {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         // Stamp at this node (no child borrow held), then recurse via
-        // the canonical exhaustive walk so every nested allocation —
-        // including those in lvalue targets / deep expression
-        // positions the previous hand-rolled walk skipped — is reached.
+        // the canonical exhaustive walk so every nested allocation is
+        // reached — including those in lvalue targets and deep
+        // expression positions a hand-rolled walk could miss.
         match &mut expr.kind {
             HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
                 // Stdlib FFI-handle classes are short-circuited by

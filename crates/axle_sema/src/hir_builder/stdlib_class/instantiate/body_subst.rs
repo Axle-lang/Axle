@@ -24,7 +24,7 @@ use super::subst::{remap_user_id, substitute};
 /// Combined `TypeParam → args[i]` and `User(template) → User(instance)`
 /// rewriter that walks an entire method body.
 ///
-/// The `id_offset` field renumbers `HirNodeId`s as nodes are visited:
+/// The `ids` allocator mints fresh `HirNodeId`s as nodes are visited:
 /// each cloned subtree must own a unique id range so program-wide
 /// uniqueness invariants (used by codegen's per-node caches and
 /// sema's borrow tracking) survive the duplication.

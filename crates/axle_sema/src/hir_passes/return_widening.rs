@@ -9,9 +9,8 @@
 //!
 //! Without this pass, codegen would receive `return i32_val;` against
 //! an `i64` return slot and emit `ret i32 %x` inside an `i64 @f`
-//! body, which the LLVM verifier rejects. The same fix lived as a
-//! codegen-side backstop (`exit::coerce_return_value`); centralising
-//! it in sema means codegen reads a sema-normalised tree.
+//! body, which the LLVM verifier rejects. Normalising the tree in sema
+//! keeps codegen a transcriber that emits the return value verbatim.
 //!
 //! Both shapes are covered:
 //!   - explicit `HirStmtKind::Return(Some(e))`
@@ -27,6 +26,8 @@ use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, HirType};
 
+/// Insert implicit-widening casts on every return path whose value type
+/// differs from the declared return type.
 pub fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
         // Native FFI shims have no body to rewrite.

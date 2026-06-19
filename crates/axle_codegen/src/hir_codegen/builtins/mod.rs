@@ -128,8 +128,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 /// peephole that synthesises this builtin only fires for `srem` with
 /// a positive literal divisor, so the result range
 /// `[-(c-1), c-1]` never reaches `INT_MIN` and the poison flag is
-/// trivially safe — same justification as the retired
-/// codegen-side `srem_abs_peephole`.
+/// trivially safe.
 fn lower_abs<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],

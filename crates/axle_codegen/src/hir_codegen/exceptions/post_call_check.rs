@@ -22,9 +22,9 @@ use axle_hir::HirNodeId;
 /// `axle_has_exception` carried the `memory(read)` attribute (LLVM
 /// 18 retired `readonly` as a fn-attr in favour of typed memory
 /// effects). inkwell 0.9 doesn't expose the typed builder, so the
-/// attribute is deferred — the function does carry `nounwind`
-/// today via `runtime_attrs::apply_runtime_purity_attrs`, which
-/// already lets LLVM elide unwind tables.
+/// attribute is absent — the function carries `nounwind` via
+/// `runtime_attrs::apply_runtime_purity_attrs`, which already lets
+/// LLVM elide unwind tables.
 pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     cg: &mut ProgramCodegen,
     call_id: Option<HirNodeId>,

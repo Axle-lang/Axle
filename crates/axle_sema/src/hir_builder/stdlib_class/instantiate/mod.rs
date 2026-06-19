@@ -278,60 +278,76 @@ fn try_instantiate_inner(
         ctx.naming.sigs.class_type_ids.insert(instance_id);
     }
 
-    // Field layout — clone the template's entries, mapping types.
-    if let Some(layout) = ctx.naming.sigs.field_layouts.get(&template_id).cloned() {
-        let substituted_layout: Vec<_> = layout
-            .into_iter()
-            .map(|entry| crate::hir_builder::ctx::FieldLayoutEntry {
-                name: entry.name,
-                ty: substitute(&entry.ty, &resolved_args),
-                visibility: entry.visibility,
-                is_readonly: entry.is_readonly,
-            })
-            .collect();
-        ctx.naming
-            .sigs
-            .field_layouts
-            .insert(instance_id, substituted_layout);
-    }
-
-    // Dispatch table for the instantiation: take the template's
-    // table (which keys on the unmangled short method names like
-    // `"add"`, `"get"`) and rewrite each `MethodEntry`'s
-    // `FunctionId` through `fid_map`.
-    {
-        let template_table = ctx
-            .naming
-            .sigs
-            .method_tables
-            .get(&template_id)
-            .cloned()
-            .unwrap_or_default();
-        let mut table: std::collections::HashMap<
-            String,
-            Vec<crate::hir_builder::ctx::MethodEntry>,
-        > = std::collections::HashMap::new();
-        for (short, entries) in template_table {
-            let remapped: Vec<_> = entries
-                .into_iter()
-                .filter_map(|e| {
-                    fid_map
-                        .get(&e.function)
-                        .map(|&new_fid| crate::hir_builder::ctx::MethodEntry {
-                            method: e.method,
-                            function: new_fid,
-                        })
-                })
-                .collect();
-            if !remapped.is_empty() {
-                table.insert(short, remapped);
-            }
-        }
-        ctx.naming.sigs.method_tables.insert(instance_id, table);
-    }
+    clone_field_layout(ctx, template_id, instance_id, &resolved_args);
+    rebuild_method_table(ctx, template_id, instance_id, &fid_map);
 
     ctx.generic_instances.insert(cache_key, instance_id);
     Some(wrap_class_or_handle(ctx, instance_id))
+}
+
+/// Clone the template's field layout into the instantiation, mapping
+/// each entry type through the type-argument substitution.
+fn clone_field_layout(
+    ctx: &mut LowerCtx,
+    template_id: TypeId,
+    instance_id: TypeId,
+    resolved_args: &[HirType],
+) {
+    let Some(layout) = ctx.naming.sigs.field_layouts.get(&template_id).cloned() else {
+        return;
+    };
+    let substituted_layout: Vec<_> = layout
+        .into_iter()
+        .map(|entry| crate::hir_builder::ctx::FieldLayoutEntry {
+            name: entry.name,
+            ty: substitute(&entry.ty, resolved_args),
+            visibility: entry.visibility,
+            is_readonly: entry.is_readonly,
+        })
+        .collect();
+    ctx.naming
+        .sigs
+        .field_layouts
+        .insert(instance_id, substituted_layout);
+}
+
+/// Build the instantiation's dispatch table from the template's: the
+/// template keys on the unmangled short method names (`"add"`, `"get"`),
+/// so reuse those keys and rewrite each `MethodEntry`'s `FunctionId`
+/// through `fid_map`. Re-parsing the mangled clone name would mis-split
+/// `…_ArrayList_i32_add` into the key `"i32_add"`.
+fn rebuild_method_table(
+    ctx: &mut LowerCtx,
+    template_id: TypeId,
+    instance_id: TypeId,
+    fid_map: &std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId>,
+) {
+    let template_table = ctx
+        .naming
+        .sigs
+        .method_tables
+        .get(&template_id)
+        .cloned()
+        .unwrap_or_default();
+    let mut table: std::collections::HashMap<String, Vec<crate::hir_builder::ctx::MethodEntry>> =
+        std::collections::HashMap::new();
+    for (short, entries) in template_table {
+        let remapped: Vec<_> = entries
+            .into_iter()
+            .filter_map(|e| {
+                fid_map
+                    .get(&e.function)
+                    .map(|&new_fid| crate::hir_builder::ctx::MethodEntry {
+                        method: e.method,
+                        function: new_fid,
+                    })
+            })
+            .collect();
+        if !remapped.is_empty() {
+            table.insert(short, remapped);
+        }
+    }
+    ctx.naming.sigs.method_tables.insert(instance_id, table);
 }
 
 /// Mirror [`crate::hir_builder::tables::resolve_user_type_in`]: when the

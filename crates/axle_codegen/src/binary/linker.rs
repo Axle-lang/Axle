@@ -80,9 +80,6 @@ const LD_LLD_CANDIDATES: &[&str] = &[
 ];
 const LD_LLD_UNVERSIONED: &str = "ld.lld";
 
-/// Link an object file into an executable. Caller owns `scratch_dir`
-/// (typically the same dir holding `obj_file`); the linker stage may
-/// drop helper symlinks there.
 /// The per-invocation linker inputs shared by both platform paths: the
 /// object file, the output executable, and the two Axle staticlibs.
 struct LinkInputs<'a> {
@@ -92,6 +89,9 @@ struct LinkInputs<'a> {
     axle_runtime: &'a str,
 }
 
+/// Link an object file into an executable. Caller owns `scratch_dir`
+/// (typically the same dir holding `obj_file`); the linker stage may
+/// drop helper symlinks there.
 pub(super) fn link_to_executable(
     target: &TargetSpec,
     scratch_dir: &Path,

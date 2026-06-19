@@ -95,12 +95,10 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     let one64 = i64_ty.const_int(1, false);
 
     let builder = &cg.mcg.builder;
-    // Resolve the entry block ONCE and reuse for the PHI's
-    // incoming edge — the earlier two-call form
-    // (`get_insert_block().and_then(get_parent)?`
-    // + a second `get_insert_block().unwrap()`) had a redundant
-    // `.unwrap()` that would have panicked rather than erroring if
-    // the builder was repositioned between calls.
+    // Resolve the entry block once and reuse it as the PHI's
+    // incoming edge: the index PHI's `zero64` value must be tied to
+    // the block that branched into the loop, so the same block
+    // handle has to feed both the GEP setup and `add_incoming`.
     let entry_bb = builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::STRLEN_NO_INSERT_BLOCK.to_string()))?;

@@ -58,9 +58,9 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
             expr.kind = HirExprKind::ArenaAlloc(HirArenaAllocation {
                 ty,
                 args,
-                // Single per-function arena today — codegen ignores
-                // the `arena` field, matches the existing
-                // `arena_allocate` lowering at allocation.rs:113.
+                // A single per-function arena — codegen ignores the
+                // `arena` field and uses the one `arena_allocate`
+                // lowering, so id 0 is the only valid value.
                 arena: ArenaId::new(0),
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
             });

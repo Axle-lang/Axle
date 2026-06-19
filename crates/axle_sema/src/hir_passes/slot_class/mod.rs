@@ -18,11 +18,9 @@
 //! `local_load_cache` already collapses straight-line reloads at
 //! -O0 and mem2reg cleans the rest at -O1+.
 //!
-//! Co-locating the analysis with sema (rather than re-walking the
-//! HIR from codegen, as the now-deleted
-//! `axle_codegen::hir_codegen::param_analysis` did) keeps the
+//! The analysis lives in sema (not codegen re-walking the HIR) so the
 //! "sema decides shapes, codegen consumes them" responsibility line
-//! intact.
+//! stays intact.
 
 mod mutation_visitor;
 
@@ -62,10 +60,8 @@ fn annotate_lambda(l: &mut HirLambda) {
     let mut v = MutationVisitor::default();
     v.visit_block(&l.body);
     apply_params(&mut l.params, &v.params_mutated);
-    // `HirLambda` has no `locals` Vec today (closure conversion is
-    // pending); only params need annotation. When lambdas gain
-    // locals, mirror the function path and call `apply_locals` here
-    // too.
+    // `HirLambda` carries no `locals` Vec, so only its params need
+    // annotation (the function path also calls `apply_locals`).
 }
 
 fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {

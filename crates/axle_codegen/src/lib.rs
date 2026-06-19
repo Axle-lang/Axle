@@ -16,9 +16,9 @@
 //! - **Bitcode** (`compile_hir_to_bitcode`) — same as IR text but
 //!   in the binary `.bc` format. Used by `--emit=bitcode`.
 //!
-//! The builder's `with_opt_level` / `with_target` / `with_module_name`
-//! settings apply to every flavour; the IR / bitcode paths skip the
-//! final `binary::module_to_binary` step.
+//! The builder's `with_opt_level` / `with_target` settings apply to
+//! every flavour; the IR / bitcode paths skip the final
+//! `binary::module_to_binary` step.
 
 // Module-level docstrings in this crate use a hanging-indent style
 // for list items where continuation lines align with the

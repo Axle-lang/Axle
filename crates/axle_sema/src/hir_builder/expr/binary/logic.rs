@@ -15,8 +15,8 @@ pub(crate) fn check(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    // Both operands of `&&` / `||` must be bool. Ported from
-    // pass2_resolution::expr_binary_logic.
+    // Both operands of `&&` / `||` must be bool — short-circuit lowering
+    // assumes a bool condition on each side.
     if !matches!(lhs.ty, HirType::Bool) {
         let found = ctx.pretty_type(&lhs.ty);
         ctx.err(SemanticError::logic_non_bool("left", &found, lhs.span));

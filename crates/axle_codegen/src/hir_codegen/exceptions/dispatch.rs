@@ -66,15 +66,13 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         return Ok(());
     }
     for (i, catch) in catches.iter().enumerate() {
-        // Sema is contracted to reject non-class catch types — a
-        // `continue` here would orphan `handler_bbs[i]` in the CFG
-        // and the LLVM verifier would reject the module. Surface
-        // the breach as an Internal error instead.
         // Union the subclass id-set of every type in this clause: a
         // multi-catch `X | Y` matches a thrown class in ANY member's
-        // closure. Each member's `expected_id` AND its subclasses are
-        // included, mirroring sema's polymorphic exception_check. Sema
-        // rejects non-class catch types upstream.
+        // closure, so each member contributes its `expected_id` AND
+        // its subclasses, mirroring sema's polymorphic exception_check.
+        // Sema rejects non-class catch types upstream; a breach here is
+        // surfaced as an Internal error rather than orphaning
+        // `handler_bbs[i]` in the CFG (which the LLVM verifier rejects).
         let mut ids: Vec<u32> = Vec::new();
         for ty in &catch.exception_types {
             let Some(expected_id) = ty.peel_class_id().map(|t| t.0) else {

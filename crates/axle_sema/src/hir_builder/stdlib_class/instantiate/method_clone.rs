@@ -59,7 +59,6 @@ pub(super) fn clone_method_for_instance(
         template_id,
         instance_id,
     } = *inst;
-    use axle_hir::HirFunctionKind;
     let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
 
     // Pick a per-instantiation symbol. Stdlib FFI symbols re-mangle
@@ -128,24 +127,7 @@ pub(super) fn clone_method_for_instance(
     let new_return = map_ty(&template_fn.return_type);
     let new_throws: Vec<HirType> = template_fn.throws.iter().map(map_ty).collect();
 
-    let new_kind = match template_fn.kind {
-        HirFunctionKind::Method { self_param, .. } => HirFunctionKind::Method {
-            class: instance_id,
-            self_param,
-        },
-        HirFunctionKind::StaticMethod { .. } => {
-            HirFunctionKind::StaticMethod { class: instance_id }
-        }
-        HirFunctionKind::Constructor { self_param, .. } => HirFunctionKind::Constructor {
-            class: instance_id,
-            self_param,
-        },
-        HirFunctionKind::Destructor { self_param, .. } => HirFunctionKind::Destructor {
-            class: instance_id,
-            self_param,
-        },
-        HirFunctionKind::Free => HirFunctionKind::Free,
-    };
+    let new_kind = rebind_kind_class(template_fn.kind, instance_id);
 
     // Build the instantiated function as a single struct literal
     // so every cloned-from-template field is visible at the call
@@ -169,48 +151,10 @@ pub(super) fn clone_method_for_instance(
         ..template_fn.clone()
     };
 
-    // Walk the body and substitute the types every `HirExpr` carries.
-    // Stdlib `native fn` bodies are empty so the walker is a no-op
-    // there; user-declared generic class methods carry real bodies.
+    // Stdlib `native fn` bodies are empty, so substitution only runs
+    // for user-declared generic class methods carrying a real body.
     if !template_fn.is_native {
-        let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
-        let mut subst = BodySubstituter {
-            args: resolved_args,
-            template_id,
-            instance_id,
-            ids: &mut ids,
-        };
-        subst.visit_block(&mut new_fn.body);
-        // Param / local annotations the visitor doesn't reach —
-        // `HirVisitMut` walks the body's `HirExpr` / `HirStmt`
-        // tree, but `HirLocal` / `HirParameter` live on the
-        // function struct itself and stay frozen. Param types
-        // were already substituted above (`new_params` is built
-        // through `map_ty`); locals carry `ty: HirType` which
-        // would still hold `TypeParam` / `User(template_id)`
-        // entries from the template body and need rewriting too.
-        // No production reader consults `HirLocal.ty` today, but
-        // leaving the stale annotations in place would silently
-        // miscompile any future pass that does (e.g. a
-        // type-driven slot-class refinement keyed on the local's
-        // declared type rather than on its init expression).
-        for p in &mut new_fn.params {
-            p.id = axle_hir::ParamId::new(p.id.0);
-            // type already rewritten above
-        }
-        for l in &mut new_fn.locals {
-            l.ty = subst.rewrite_ty(&l.ty);
-        }
-        // Sync both the live `LowerCtx` counter and its published
-        // snapshot on `HirProgram` so subsequent `alloc_hir_node_id`
-        // calls (whether inside this lowering session or in a later
-        // Phase 2 pass) keep handing out fresh ids past the ones the
-        // body substituter consumed. Writing to `program.next_node_id`
-        // alone would leave the ctx field stale and cause id
-        // collisions on the next clone.
-        let next_id = ids.high_water();
-        ctx.program.next_node_id = next_id;
-        ctx.set_next_hir_node_id(next_id);
+        substitute_body_types(ctx, &mut new_fn, resolved_args, template_id, instance_id);
     }
 
     let new_fid = ctx.program.push_function(new_fn);
@@ -218,6 +162,76 @@ pub(super) fn clone_method_for_instance(
     ctx.naming.ids.insert_function(new_symbol, new_fid);
 
     Some(new_fid)
+}
+
+/// Rebind a method-shaped function `kind` to the instantiated class,
+/// carrying the `self_param` slot through unchanged. `Free` has no class
+/// to rebind.
+fn rebind_kind_class(
+    kind: axle_hir::HirFunctionKind,
+    instance_id: TypeId,
+) -> axle_hir::HirFunctionKind {
+    use axle_hir::HirFunctionKind;
+    match kind {
+        HirFunctionKind::Method { self_param, .. } => HirFunctionKind::Method {
+            class: instance_id,
+            self_param,
+        },
+        HirFunctionKind::StaticMethod { .. } => {
+            HirFunctionKind::StaticMethod { class: instance_id }
+        }
+        HirFunctionKind::Constructor { self_param, .. } => HirFunctionKind::Constructor {
+            class: instance_id,
+            self_param,
+        },
+        HirFunctionKind::Destructor { self_param, .. } => HirFunctionKind::Destructor {
+            class: instance_id,
+            self_param,
+        },
+        HirFunctionKind::Free => HirFunctionKind::Free,
+    }
+}
+
+/// Walk the cloned body, substituting `TypeParam(i) → args[i]` and
+/// `User(template) → User(instance)` through every `HirExpr` it carries,
+/// then advance the node-id counter past the ids the walk consumed.
+///
+/// `HirVisitMut` reaches the body's expr/stmt tree but not the `HirLocal`
+/// annotations on the function struct, so locals' `ty` are rewritten
+/// here too. No production reader consults `HirLocal.ty` today, but a
+/// stale `TypeParam` / `User(template_id)` there would silently
+/// miscompile any future type-driven pass keyed on the declared type.
+fn substitute_body_types(
+    ctx: &mut LowerCtx,
+    new_fn: &mut HirFunction,
+    resolved_args: &[HirType],
+    template_id: TypeId,
+    instance_id: TypeId,
+) {
+    let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
+    let mut subst = BodySubstituter {
+        args: resolved_args,
+        template_id,
+        instance_id,
+        ids: &mut ids,
+    };
+    subst.visit_block(&mut new_fn.body);
+    // Param types were already substituted via `map_ty`; reconstruct the
+    // id to keep the slot frozen.
+    for p in &mut new_fn.params {
+        p.id = axle_hir::ParamId::new(p.id.0);
+    }
+    for l in &mut new_fn.locals {
+        l.ty = subst.rewrite_ty(&l.ty);
+    }
+    // Sync both the live `LowerCtx` counter and its published snapshot on
+    // `HirProgram` so later `alloc_hir_node_id` calls keep handing out
+    // fresh ids past the ones consumed here. Writing only
+    // `program.next_node_id` would leave the ctx field stale and collide
+    // ids on the next clone.
+    let next_id = ids.high_water();
+    ctx.program.next_node_id = next_id;
+    ctx.set_next_hir_node_id(next_id);
 }
 
 /// Swap a template class name for an instance pretty-name inside a

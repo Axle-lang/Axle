@@ -12,13 +12,14 @@
 //!    `exceptions::unwind::rethrow_exception` — captured in
 //!    [`unwind_chain::run`].
 //!
-//! Both shapes now share the same ordering:
+//! Both shapes share the same ordering:
 //!
 //! ```text
-//! flush_pending_defers       // LIFO over defer_stack
-//!   → emit_pending_cleanups  // synchronized unlocks, …
+//! flush_pending_defers            // LIFO over defer_stack
+//!   → emit_pending_cleanups       // synchronized unlocks, …
+//!   → emit_owned_ffi_string_frees // libc buffers behind AxleStrings
 //!   → emit_arena_reset_if_used
-//!   → terminator             // ret / resume
+//!   → terminator                  // ret / resume
 //! ```
 //!
 //! Defers-first matches the source-level intuition that

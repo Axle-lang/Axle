@@ -21,8 +21,8 @@
 //!
 //! Codegen treats the qualifier as a hint that permits (but doesn't
 //! force) tail-call optimisation. The strict `musttail` variant
-//! requires matching ABIs and stack-frame discipline that the
-//! frontend doesn't yet check; left for the TCE rewriter.
+//! requires matching ABIs and stack-frame discipline the frontend
+//! does not verify, so it is the TCE rewriter's responsibility.
 
 use axle_hir::{HirBlock, HirCallExpr, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
 

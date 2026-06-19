@@ -158,11 +158,9 @@ fn try_inline_call(
     }
     let inlined = substitute_params(body, &call.args, ids);
     // `substitute_params` → `renumber_in_place` already allocated a
-    // fresh `HirNodeId` for the substituted root. Reuse it instead of
-    // grabbing yet another id from `next_node_id` (the previous code
-    // allocated **two** ids per inlined call site for the same node;
-    // half of them ended up assigned to nothing because `inlined.id`
-    // was discarded).
+    // fresh `HirNodeId` for the substituted root, so reuse it rather
+    // than minting a second id from `next_node_id` for the same node
+    // (which would waste an id and leave `inlined.id` unassigned).
     expr.id = inlined.id;
     expr.kind = inlined.kind;
     true

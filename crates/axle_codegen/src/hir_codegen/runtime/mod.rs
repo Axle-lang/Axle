@@ -1,11 +1,9 @@
 //! Runtime helper machinery.
 //!
-//! Moved here:
-//! * `call_builder.rs` (was `runtime_call.rs`) — the `RuntimeCall`
-//!   builder + `emit_panic_msg` + `emit_runtime_guard`.
+//! * `call_builder.rs` — the `RuntimeCall` builder + `emit_panic_msg`
+//!   + `emit_runtime_guard` / `emit_oob_guard`.
 //! * `synchronized.rs` — `synchronized` mutex lock/unlock with
-//!   `Cleanup::MutexUnlock` registration. Extracting `emit_cleanup`
-//!   dispatcher into `ctx/cleanup/` is a follow-up.
+//!   `Cleanup::MutexUnlock` registration.
 
 pub mod call_builder;
 pub mod synchronized;

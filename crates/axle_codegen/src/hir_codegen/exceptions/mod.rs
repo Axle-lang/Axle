@@ -4,7 +4,7 @@
 //! compile-time class-id comparison — no LLVM `invoke` /
 //! `landingpad`, no RTTI, no stack unwinding. Throws that escape
 //! via a function call are stashed in a thread-local by
-//! `__axle_throw(ptr, class_id)` (which now returns normally) and
+//! `__axle_throw(ptr, class_id)` (which returns normally) and
 //! picked up by codegen-emitted `axle_has_exception()` polling
 //! around every user call.
 //!

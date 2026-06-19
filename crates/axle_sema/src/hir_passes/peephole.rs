@@ -7,7 +7,7 @@
 //! pass — `(x + 0) * 1` collapses to `x` because the inner `+0`
 //! is rewritten before the outer `*1` is examined.
 //!
-//! Patterns implemented today (integer-typed unless noted):
+//! Patterns recognised (integer-typed unless noted):
 //!
 //!   * `x + 0`, `0 + x`               → `x`
 //!   * `x - 0`                        → `x`

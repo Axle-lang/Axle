@@ -12,7 +12,7 @@
 //! produce a non-negative value. The current pass approximates
 //! conservatively :
 //!   - the for-of induction over a `lo..hi` whose `lo` is a literal
-//!     ≥ 0 (the only loop-induction form seeded today),
+//!     ≥ 0 (the only loop-induction form seeded),
 //!   - locals declared with an `IntLiteral(n)` init where `n >= 0`
 //!     and no later `Assign` / `Compound` / `IncDec` / `&local`
 //!     writes (single-pass approximation: any write demotes the

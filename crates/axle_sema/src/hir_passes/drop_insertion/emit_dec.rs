@@ -3,9 +3,7 @@
 //! `mk_dec_stmt` picks the right shape — `StackDtor` for stack-promoted
 //! classes with `~Class()`, `FreeArray` for dynamic `T[]` buffers
 //! (with a per-element cleanup discriminator), `RefcountDec` for
-//! `Shared<T>` bindings. Split out of `mod.rs` because it carries
-//! the dispatch logic between the three shapes and is the second
-//! largest method on the walker.
+//! `Shared<T>` bindings.
 
 use super::{is_heap_array, Walker};
 use crate::error::SemanticError;
