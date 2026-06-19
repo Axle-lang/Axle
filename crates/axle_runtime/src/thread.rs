@@ -25,10 +25,14 @@
 //! by a monotonic `i64` id. `axle_thread_await` removes the entry and
 //! `.join()`s — double-await panics in debug, returns 0 in release.
 //!
-//! Tasks that panic are caught: `std::thread::Result::Err` surfaces
-//! as a 0 return value and an `eprintln!` to stderr. A richer model
-//! (propagating the panic back into Axle as an exception) lands
-//! alongside the real TryCatch work.
+//! A `throw` inside the spawned function propagates to the joiner: the
+//! worker captures its pending raise into a `Send` `StashedException`
+//! ([`crate::coro_scheduler::capture_pending`]) and `axle_thread_await`
+//! re-stashes it into the joiner's exception slot, where the await site's
+//! post-call poll routes it to the enclosing `catch` — the same single
+//! channel coroutines use. A Rust-level panic in the worker is distinct:
+//! `std::thread::Result::Err` surfaces as an `IllegalStateException` raised
+//! at the join.
 
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -156,7 +160,15 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
     let arg_addr = arg as usize;
     let jh = thread::spawn(move || {
         let p = arg_addr as *mut u8;
-        f(p)
+        let result = f(p);
+        // A `throw` inside the spawned function arms THIS worker thread's
+        // exception slot and returns normally (the polling model). The slot
+        // dies with the worker, so capture the raise here — at the only point
+        // it is still readable — into a `Send` `StashedException` the joiner
+        // re-stashes. Without this channel the throw is lost (the awaiter's
+        // `catch` never fires).
+        let exception = crate::coro_scheduler::capture_pending();
+        (result, exception)
     });
     tasks().lock().insert_plain(id, TaskEntry::Thread(jh));
     id
@@ -233,7 +245,25 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
         }
     };
     match jh.join() {
-        Ok(v) => v,
+        Ok((value, exception)) => {
+            if let Some(exc) = exception {
+                // SAFETY: re-stash on the joiner thread — mirror of the
+                // coroutine `Done` path in `coro::consume`. A native throw is
+                // rebuilt from its owned message snapshot (the per-thread
+                // placeholder it aliased on the worker is gone); a user heap
+                // exception is re-thrown by its independently-owned pointer.
+                // The await site's post-call poll then routes it to the
+                // enclosing `catch`.
+                unsafe {
+                    match &exc.native_message {
+                        Some(bytes) => crate::exception::restash_native(bytes, exc.class_id),
+                        None => crate::exception::__axle_throw(exc.ptr, exc.class_id),
+                    }
+                }
+                return 0;
+            }
+            value
+        }
         Err(_) => {
             crate::marshal::raise(
                 exception_class_name::ILLEGAL_STATE,

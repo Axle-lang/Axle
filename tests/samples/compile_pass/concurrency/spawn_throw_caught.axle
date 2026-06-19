@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// A `throw` inside a spawned function must propagate to the joiner's
+// catch. The throw arms the worker thread's exception slot and returns
+// normally (the polling model), but that slot dies with the thread —
+// so the worker captures the raise into a StashedException and
+// `axle_thread_await` re-stashes it on the joiner, where the `.join()`
+// site's post-call poll routes it to the catch (the same single channel
+// coroutines use). Before the fix the worker's slot died unread and the
+// catch never fired.
+//
+// exit codes: 1 — a non-throwing spawn lost its value;
+//             2 — the throw was swallowed (join returned instead of catching)
+
+fn answer() : i32 {
+    return 42;
+}
+
+fn boom() : i32 ! ArithmeticException {
+    throw ArithmeticException("from worker");
+}
+
+fn main() : i32 {
+    // A non-throwing spawn still hands its value back through join.
+    let ok : Task<i32> = spawn answer();
+    if (ok.join() != 42) {
+        return 1;
+    }
+
+    // A throwing spawn surfaces its exception at the join, inside the try.
+    try {
+        let bad : Task<i32> = spawn boom();
+        let r : i32 = bad.join();
+        return 2;                 // unreachable: join must throw
+    } catch e : ArithmeticException {
+        return 0;
+    }
+}
