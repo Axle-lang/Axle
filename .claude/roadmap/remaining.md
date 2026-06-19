@@ -139,12 +139,9 @@ reproduced with a minimal program through `axle build` + run):
   ships file-only text wrappers (`BufferedReader` / `BufferedWriter` /
   `PrintWriter` over a `FileInputStream` / `FileOutputStream`, handle-steal) as
   the stopgap.
-- **`Path.readText` / `writeText` / `appendText` load whole files into RAM** —
-  the same anti-pattern `File.readAll` / `writeAll` shed in the `std/io` stream
-  refactor. Port them onto `FileInputStream` / `FileOutputStream`.
 - **Enum modernization — remaining blockers.** The `enum as <int>` cast +
   facade pattern (shipped for `LogLevel`) modernizes a native-fn module
-  cleanly, but three cases are still blocked:
+  cleanly, but two cases are still blocked:
   - **Enum-typed builder method on a native handle class** (e.g.
     `HttpRequest.setMethod(HttpMethod)`). A pure-Axle facade method delegating
     to a `native fn __…Raw` flips the class out of handle-class status: the
@@ -155,24 +152,18 @@ reproduced with a minimal program through `axle build` + run):
     like `FileInputStream` also have a single `handle : i64` field + compiled
     methods). Needs a real discriminator (native `_new` presence, or
     facade-over-native vs real-body). `HttpMethod` is parked until then.
-  - **Cross-module enum referenced during the stdlib self-build** (e.g.
-    `SeekOrigin` in `ffi/libc/fs` used by `io`/`path`): the build's
-    pre-discovery (`build.rs::prediscover_stdlib_classes`) captures classes /
-    interfaces / functions but NOT enums, and the scoped-path expr resolver
-    doesn't synthesise an enum from metadata on demand — so `fs::SeekOrigin::END`
-    won't resolve at self-build. The shipped `stdlib_meta.bin` DOES carry enums
-    (user side works); only the self-build path is missing it.
   - **DayOfWeek** (datetime) deferred — low value vs the 7-branch int→enum
     facade + native-shim rename boilerplate.
-- **`argAt(i)` returns null in compiled binaries.** `argc()` is
-  correct but `std::system::process::argAt(index)` (the string-out-param
-  + `throws` native ABI: `fn(i32, *mut AxleString, *mut AxleException)
-  -> bool`) writes `(null)` for every in-range index at runtime
-  (repro: a program printing `argAt(0..argc())` prints `(null)` lines).
-  The non-throwing string returns (`getEnv`, `programName`) work, so
-  the fault is in the out-param marshalling for string-returning
-  *throwing* natives, not argv access itself. The benchmark routes its
-  config through `getEnv` to dodge this.
+  - *Cross-module enum + class reference at self-build is no longer a
+    blocker:* prediscovery now captures enum declarations (with const-folded
+    discriminants) and class-method signatures, and `scoped_path` /
+    `lower_type_ref` synthesise an enum from metadata on demand, so a sibling
+    module names an enum type, writes `Enum::Variant` (bare or imported), and
+    calls a sibling class's methods at the same build pass. A still
+    *module-qualified* variant path (`fs::SeekOrigin::END`, where the namespace
+    is `fs::SeekOrigin` not a bare/imported `SeekOrigin`) stays unresolved —
+    `scoped_path` treats it as a complex namespace; `use …::SeekOrigin;` then
+    bare `SeekOrigin::END` works.
 - **No virtual dispatch (documented behaviour, design pending).** A
   base-typed receiver always calls the base method — including
   `this.method()` inside a base-class method. User `interface`s are
@@ -233,22 +224,6 @@ reproduced with a minimal program through `axle build` + run):
   every native fn through a `Result`-returning shim.
 - **Cross-platform codegen (Windows MSVC vs Linux ELF vs macOS
   Mach-O)** — tests thin ; gated on CI matrix expansion.
-- **A `throw` inside a `spawn`ed function is swallowed on the worker
-  thread.** The exception slot is thread-local: the spawned function
-  arms the worker thread's slot, but the thunk (`concurrency/thunk.rs`)
-  emits no post-call `axle_has_exception` poll, widens the raw return
-  and returns; `axle_thread_await` `join()`s an `Ok(v)` and the worker's
-  TLS slot dies with the thread, so the awaiter's `catch` never fires.
-  Unlike coroutines (which stash the exception in the task entry and
-  re-raise on consume), threads have **no channel** to carry the throw
-  from worker to joiner — a codegen-only fix is impossible. The fix is
-  cross-crate: (1) `axle_runtime::thread` worker captures
-  `axle_has_exception()` and stores the `StashedException` in the
-  `Thread`/`Done` task entry; (2) `axle_thread_await` re-stashes it in
-  the joiner's TLS slot before returning, so the existing
-  `await_op.rs` poll routes it to the `catch`; (3) the thunk then needs
-  no change. Merge gate: a `compile_pass` sample `spawn f()` where `f`
-  throws, `await`ed in a `try/catch`.
 
 ---
 
@@ -1531,10 +1506,10 @@ state machines (`hir_passes/async_lowering`, runtime pump in
 - **Cancellation / drop of an unconsumed handle** — a never-awaited
   Future leaks its frame, a never-joined Task its join handle (same
   contract; documented).
-- **Exception marshaling across spawn threads** — thread thunks stay
-  lossy (the worker's pending slot dies with its TLS); coroutines
-  propagate correctly by construction. Sharpen `may_throw`'s
-  conservative Await taint while at it.
+- **Sharpen `may_throw`'s conservative Await taint** — exception marshaling
+  across spawn threads now propagates (worker→joiner via the `StashedException`
+  join payload), so the residual is only the over-broad Await taint in the
+  `may_throw` analysis.
 - **`async { }` blocks / async lambdas** — gated E0701/E0700 on the
   closure-capture infrastructure (§3.5).
 - **`SOCK_NONBLOCK` is Linux/BSD-only** (`net/async_io_sys.rs`, behind
