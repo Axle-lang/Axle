@@ -231,10 +231,39 @@ class Dirt extends Biome {
 - Dispatch is **static** — Axle has no virtual table. A call is resolved
   on the receiver's *concrete* type at compile time. Calling an abstract
   method through a base-typed binding (`let b : Biome = dirt; b.surface()`)
-  resolves to the bodyless base method and is **E0025**; call it on the
-  concrete type instead (e.g. hold each implementation in a
-  concrete-typed field). Because the override is selected by the static
-  type, `dirt.surface()` correctly runs `Dirt.surface`.
+  resolves to the bodyless base method and is **E0025**; recover the
+  concrete type with an `is` test (see below) or hold each implementation
+  in a concrete-typed field. Because the override is selected by the
+  static type, `dirt.surface()` correctly runs `Dirt.surface`.
+
+### Runtime type tests: `is` / `!is` and `as`-downcast
+
+`x is T` / `x !is T` test a class value's runtime type against `T` (and
+its subclasses). Each class instance carries a hidden type tag stamped at
+allocation, so the test is a real runtime comparison.
+
+A successful `is` test **narrows** the binding (smart-cast): inside the
+proven scope a base-typed `Local` / `Param` is seen as the subclass, so
+its subclass members resolve and the E0025 above lifts.
+
+```axle
+fn measure(s : Shape) : i32 {
+    if (s is Square) {
+        return s.area();          // s seen as Square here → Square.area()
+    }
+    return 0;
+}
+```
+
+The narrowing is flow-scoped (it holds only inside the then-branch / the
+guarded loop body) and is dropped if the binding is reassigned. The
+else-branch of `if (x !is T)` narrows symmetrically.
+
+A **downcast** `x as Sub` (base → subclass) is allowed **only** where an
+`is` has already proven the type; the `is` is the runtime check, so the
+`as` is then a zero-cost reinterpret. A downcast without a covering `is`
+is rejected — there is no unchecked downcast. An **upcast** (subclass →
+ancestor) is always a safe reinterpret and needs no `is`.
 
 ## Structs
 

@@ -61,9 +61,12 @@ pub(crate) fn while_stmt(
     // otherwise emits on the same shape inside an `if`.
     ctx.fn_ctx.bounds_scope.push();
     ctx.fn_ctx.null_scope.push();
+    ctx.fn_ctx.type_scope.push();
     propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
     crate::hir_builder::null_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.null_scope);
+    crate::hir_builder::type_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.type_scope);
     let body_hir = block::convert(ctx, body);
+    ctx.fn_ctx.type_scope.pop();
     ctx.fn_ctx.null_scope.pop();
     ctx.fn_ctx.bounds_scope.pop();
     HirStmt::new(
@@ -139,6 +142,10 @@ pub(crate) fn for_loop(
             crate::hir_builder::null_propagate::propagate_from_condition(
                 c,
                 &mut ctx.fn_ctx.null_scope,
+            );
+            crate::hir_builder::type_propagate::propagate_from_condition(
+                c,
+                &mut ctx.fn_ctx.type_scope,
             );
         }
         let body_hir = lower_body_same_scope(ctx, body);

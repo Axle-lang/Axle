@@ -223,7 +223,9 @@ impl LowerCtx {
         self.fn_ctx.scope.push();
         self.fn_ctx.bounds_scope.push();
         self.fn_ctx.null_scope.push();
+        self.fn_ctx.type_scope.push();
         let r = f(self);
+        self.fn_ctx.type_scope.pop();
         self.fn_ctx.null_scope.pop();
         self.fn_ctx.bounds_scope.pop();
         self.fn_ctx.scope.pop();

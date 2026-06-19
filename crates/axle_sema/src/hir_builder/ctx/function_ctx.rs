@@ -15,6 +15,7 @@
 use crate::hir_builder::bounds::BoundsScope;
 use crate::hir_builder::null_scope::NullScope;
 use crate::hir_builder::scope::ScopeEnv;
+use crate::hir_builder::type_scope::TypeScope;
 use axle_hir::{HirLocal, ParamId, TypeId};
 
 /// Per-function lowering state. Reset by `LowerCtx::begin_function`
@@ -45,6 +46,9 @@ pub(crate) struct FunctionCtx {
     pub(crate) bounds_scope: BoundsScope,
     /// Null-narrowing table for the current function.
     pub(crate) null_scope: NullScope,
+    /// `is`-narrowing (smart-cast) table for the current function: the
+    /// subclass each `Local` / `Param` has been proven to be in scope.
+    pub(crate) type_scope: TypeScope,
     /// Per-function `LocalId` counter (see
     /// `LowerCtx::reset_function_ids` for the rationale).
     pub(in crate::hir_builder) next_local_id: u32,
@@ -70,6 +74,7 @@ impl FunctionCtx {
             current_ctor_class: None,
             bounds_scope: BoundsScope::new(),
             null_scope: NullScope::new(),
+            type_scope: TypeScope::new(),
             next_local_id: 0,
             next_param_id: 0,
             unsafe_depth: 0,

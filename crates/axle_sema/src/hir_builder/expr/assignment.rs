@@ -18,6 +18,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::null_scope::NullKey;
+use crate::hir_builder::type_scope::TypeKey;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -50,6 +51,7 @@ pub(crate) fn assign(
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
     invalidate_null_narrowing(ctx, &lv, &rhs);
+    invalidate_type_narrowing(ctx, &lv);
     ctx.make_expr(
         span,
         lv_ty,
@@ -77,6 +79,21 @@ fn invalidate_null_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: &HirExpr
     if may_be_null {
         ctx.fn_ctx.null_scope.clear_non_null(key);
     }
+}
+
+/// Reassigning a `Local` / `Param` invalidates any `is`-narrowing proven
+/// earlier in this scope: the binding may now hold a value of a different
+/// subclass, so a later member access must resolve against the declared
+/// type again. Unlike null-narrowing (cleared only on a possibly-null
+/// RHS), **any** reassignment drops the type proof — the new value's
+/// runtime class is not tracked.
+fn invalidate_type_narrowing(ctx: &mut LowerCtx, lv: &HirLValue) {
+    let key = match lv {
+        HirLValue::Local(id) => TypeKey::Local(*id),
+        HirLValue::Param(id) => TypeKey::Param(*id),
+        _ => return,
+    };
+    ctx.fn_ctx.type_scope.clear(key);
 }
 
 pub(crate) fn compound(
@@ -219,6 +236,7 @@ fn logical_compound(
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
     invalidate_null_narrowing(ctx, &lv, &combined);
+    invalidate_type_narrowing(ctx, &lv);
     ctx.make_expr(
         span,
         ty,

@@ -25,6 +25,8 @@ mod synth_dtor;
 mod synthesis;
 pub mod tables;
 pub mod type_def;
+pub mod type_propagate;
+pub mod type_scope;
 pub mod types;
 pub(crate) mod util;
 

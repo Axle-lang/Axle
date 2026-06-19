@@ -31,9 +31,12 @@ pub(crate) fn check(
     // (x == null)` sees `x` non-null.
     ctx.fn_ctx.bounds_scope.push();
     ctx.fn_ctx.null_scope.push();
+    ctx.fn_ctx.type_scope.push();
     propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
     crate::hir_builder::null_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.null_scope);
+    crate::hir_builder::type_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.type_scope);
     let then_hir = block::convert(ctx, then_block);
+    ctx.fn_ctx.type_scope.pop();
     ctx.fn_ctx.null_scope.pop();
     ctx.fn_ctx.bounds_scope.pop();
     // Else / else-if branch — opens sibling frames with the
@@ -43,13 +46,19 @@ pub(crate) fn check(
     let (else_hir, else_if_hir) = if else_block.is_some() || else_if.is_some() {
         ctx.fn_ctx.bounds_scope.push();
         ctx.fn_ctx.null_scope.push();
+        ctx.fn_ctx.type_scope.push();
         propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
         crate::hir_builder::null_propagate::propagate_from_negated_condition(
             &cond,
             &mut ctx.fn_ctx.null_scope,
         );
+        crate::hir_builder::type_propagate::propagate_from_negated_condition(
+            &cond,
+            &mut ctx.fn_ctx.type_scope,
+        );
         let eb = else_block.map(|b| block::convert(ctx, b));
         let ei = else_if.map(|s| Box::new(convert_statement(ctx, s)));
+        ctx.fn_ctx.type_scope.pop();
         ctx.fn_ctx.null_scope.pop();
         ctx.fn_ctx.bounds_scope.pop();
         (eb, ei)

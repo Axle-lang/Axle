@@ -1,45 +1,8 @@
 //! Type predicates and ABI-dimension classification on [`HirType`].
 
 use super::HirType;
-use crate::TypeId;
 
 impl HirType {
-    /// Peel pointer / nullable / arena wrappers down to the
-    /// underlying class id, if any. Returns `None` for primitives,
-    /// tuples, arrays, function types, … — surfaces a "this isn't
-    /// a class shape" without the caller doing the match itself.
-    pub fn peel_class_id(&self) -> Option<TypeId> {
-        match self {
-            HirType::User(id) => Some(*id),
-            HirType::HeapOwned(inner)
-            | HirType::HeapShared(inner)
-            | HirType::HeapWeak(inner)
-            | HirType::Borrow(inner)
-            | HirType::Nullable(inner) => inner.peel_class_id(),
-            HirType::ArenaRef(inner, _) => inner.peel_class_id(),
-            HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::Error
-            | HirType::String
-            | HirType::Array { .. }
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Task(_)
-            | HirType::Future(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::Ptr(_)
-            | HirType::TypeParam(_) => None,
-        }
-    }
-
     /// `true` for any signed integer primitive.
     pub fn is_integer(&self) -> bool {
         matches!(

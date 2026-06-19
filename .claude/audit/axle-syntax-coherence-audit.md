@@ -355,3 +355,15 @@ Avancement (plan de commit 14 étapes) :
   (5) dans `language.md` + `sema/typing/{nullable-narrowing,assignability}.md`, ligne
   `atomic` retirée (8b), note `for…of` range-only confirmée (12), note virgule
   champs/méthodes ajoutée (13), rôles d'ownership documentés (8).
+- **C2 — fait.** `let mut` rejeté directement au parse (`parse_let_decl`), 5 samples
+  migrés, sample `compile_fail` + tests parser (8a).
+- **C3 — fait.** `is`-narrowing (smart-cast) des bindings de classe. **Révision de
+  design du point 11** (acté avec l'utilisateur) : pas de downcast runtime-checké.
+  `is` est le test runtime ; dans la portée prouvée le binding est *vu* comme la
+  sous-classe (résout les membres, lève E0025), et un `as` downcast n'est autorisé que
+  là où un `is` l'a prouvé → reinterpret zéro-coût. Infra : `type_scope.rs` +
+  `type_propagate.rs` (calqués sur `null_*`), `HirType::with_class_id`, câblage
+  if/while/for + with_scope + invalidation à la réassignation, consommation à la
+  lecture rvalue (`identifier`). Doc : `sema/typing/type-narrowing.md` + section
+  `is`/`as` de `language.md`. Reste pour C4 : affiner le diagnostic du downcast
+  non-prouvé (pointer vers `is`, retirer le commentaire « RTTI we don't have yet »).
