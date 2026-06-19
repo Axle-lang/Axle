@@ -26,11 +26,15 @@
 //!
 //! ## Throwing-native return convention
 //!
-//! - `-> bool` on a `throws` shim is **inverted**: `true` = exception
-//!   raised, `false` = returned cleanly. Reading `false` as success
-//!   silently suppresses every exception path.
-//! - `out: *mut T` carries the real return value; codegen supplies
-//!   non-null, aligned slots, but each shim null-checks anyway.
+//! A throwing native raises by stashing into the thread-local exception
+//! slot (`AxleException::raise` → `axle_native_throw`); codegen's
+//! post-call poll routes that to the caller's `catch`. The shim returns
+//! its declared value **directly** — a string return is an `AxleString`
+//! (empty on the error path), exactly like a non-throwing one. The
+//! trailing `_err : *mut AxleException` is a codegen-omitted placeholder
+//! the call site never passes. A `void`-throwing shim (`chdir`) returns
+//! `bool` only as a vestige; codegen ignores the return and reads the
+//! slot, so the value is discarded either way.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -90,26 +94,20 @@ fn __axle_stdlib_process_argc() -> i32 {
 /// `argv[index]` with bounds check. Throws
 /// `IndexOutOfBoundsException` when `index < 0 || index >= argc`.
 #[axle_native]
-fn __axle_stdlib_process_argAt(index: i32, out: *mut AxleString, _err: *mut AxleException) -> bool {
+fn __axle_stdlib_process_argAt(index: i32, _err: *mut AxleException) -> AxleString {
     let args = cached_args();
     if index < 0 || (index as usize) >= args.len() {
-        // `_err` is unused — codegen omits the out-param. Propagation
-        // flows through `AxleException::raise` → `axle_native_throw`
-        // (see `axle_runtime::marshal`).
+        // `_err` is the codegen-omitted placeholder. Propagation flows
+        // through `AxleException::raise` → `axle_native_throw`; codegen's
+        // post-call poll surfaces it. The empty string is never observed
+        // by a sema-clean caller (the throw short-circuits the use).
         AxleException::raise(
             exception_class_name::INDEX_OUT_OF_BOUNDS,
             &format!("argAt({}) out of bounds — argc is {}", index, args.len()),
         );
-        return true;
+        return AxleString::empty();
     }
-    // SAFETY: out-param contract (module doc) — codegen-supplied
-    // slots are non-null and aligned. Defensive null-check anyway.
-    if !out.is_null() {
-        unsafe {
-            *out = AxleString::from_rust(args[index as usize].clone());
-        }
-    }
-    false
+    AxleString::from_rust(args[index as usize].clone())
 }
 
 #[axle_native]
