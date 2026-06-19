@@ -130,9 +130,9 @@ const MAX : i32 = 1024    // immutable; reassignment is E0004
 const pi = 3.14159        // type inferred → f64
 ```
 
-`let mut x = …` is accepted as a redundant-but-legal form of `let x = …`
-(both produce a mutable binding); `const` is the only way to opt into
-immutability.
+`let` always declares a mutable binding, so `let mut x = …` is **rejected** —
+`mut` is only a parameter-ownership prefix (mutable borrow), never a `let`
+modifier. `const` is the only way to opt into immutability.
 
 ### `const` semantics
 

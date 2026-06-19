@@ -1,0 +1,7 @@
+// A `let` binding is already mutable, so `let mut x` is rejected at parse
+// time — `mut` is only a parameter-ownership prefix (mutable borrow), never
+// a `let` modifier. Use `const` for an immutable binding. (parse error.)
+fn main() : i32 {
+    let mut x : i32 = 0;
+    return x;
+}

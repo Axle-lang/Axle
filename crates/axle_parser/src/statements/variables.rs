@@ -35,10 +35,10 @@ impl Parser {
     /// Parse `let name [: type] [= value]` mutable variable declaration.
     /// `let x = value` declares a mutable variable. Use `const x = value` for immutable.
     pub(crate) fn parse_let_decl(&mut self, start: Span) -> Result<VariableDecl, ParseError> {
-        // `let x` and `let mut x` both declare a mutable variable;
-        // the `mut` keyword is accepted as a redundant but legal form.
-        // `const x` (handled elsewhere) is the immutable variant.
-        let _is_mut = self.match_token(&Token::Mut);
+        // A `let` binding is always mutable; `const` (handled elsewhere) is
+        // the immutable form. There is no `let mut` — `mut` is only a
+        // parameter-ownership prefix (mutable borrow), so a `mut` here is not
+        // an identifier and fails the parse below.
         let name = self.expect_identifier()?;
 
         // Type annotation is optional; can be inferred from initializer
