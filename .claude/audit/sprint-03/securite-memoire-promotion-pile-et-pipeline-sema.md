@@ -1,14 +1,32 @@
 # Sécurité mémoire de la promotion sur pile & ordonnancement du pipeline sema
 
-> **✅ TOUJOURS À JOUR (re-vérifié 2026-06-15) — findings encore ouverts.**
-> BUG-01 (promotion pile non-saine via les bras `match` / `??` — l'escape
-> collector ne descend que `Ternary | If`, UB à la clé), BUG-02 (analyses
-> `run_post_check`/`run_analyses`/`assert_invariants` exécutées après que les
-> blocking checks aient poussé des erreurs), HARD-02 (`Defer` sur pile vide =
-> no-op silencieux) et TEST-01 (aucun test ne couvre le retour d'une alloc via
-> `match`/`??`) sont **confirmés présents** dans le code courant, avec les
-> citations `file:line` et l'esquisse de fix encore exactes. BUG-01 est
-> soundness-critique. Ces items sont aussi suivis dans `remaining.md` §5.11.
+> **✅ CLOS (re-vérifié 2026-06-19) — tous les findings landés.** Le corps
+> ci-dessous est conservé comme mémoire de l'analyse ; il ne décrit plus l'état
+> courant du code, qui a intégré les correctifs :
+>
+> - **BUG-01** (promotion pile/arène non-saine via `match` / `??`) — **LANDÉ.**
+>   Les deux collecteurs routent désormais toute forme conditionnelle-par-valeur
+>   (`Block` / `If` / `Ternary` / `Match` / `NullCoalesce`) par un classifieur
+>   unique `HirExpr::as_control_flow()` + `for_each_branch`
+>   (`escape/collector.rs:189`, `escape/arena/escape.rs:273`) — impossible
+>   d'oublier une variante (un nouvel `HirExprKind` conditionnel doit s'ajouter
+>   au classifieur). Pinné par `returned_heap_alloc_via_match_arm_stays_heap_alloc`
+>   et `returned_heap_alloc_via_null_coalesce_stays_heap_alloc` (`escape/tests.rs`).
+> - **BUG-02** (phases tardives non gardées) — **LANDÉ.** Une 2ᵉ garde
+>   `if self.errors.is_empty()` (`pipeline/orchestrate.rs:181`) entoure
+>   `lower_async` / `run_post_check` / `run_analyses` / `assert_invariants` ;
+>   `run_ffi_string_ownership` reste inconditionnel par design (read-only,
+>   documenté in-situ).
+> - **HARD-02** (`Defer` no-op sur pile vide) — **LANDÉ.**
+>   `stmt/dispatcher.rs` lève `internal_err(msg::DEFER_WITHOUT_FRAME)` sur la
+>   branche `None` au lieu de perdre le defer silencieusement.
+> - **TEST-01 / garde d'exhaustivité** — **LANDÉ** (cf. les tests de non-régression
+>   ci-dessus ; le classifieur `as_control_flow` est la garde structurelle).
+> - **HARD-01** (couverture exceptions nom↔id) — durcissement traité : invariant
+>   documenté (`docs/sema/checks/exception-and-return.md`,
+>   `docs/codegen/lowering/exceptions.md`) + test cross-module
+>   `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
+>
 > Le calibrage « sain » de §5 reste exact.
 >
 > ---
