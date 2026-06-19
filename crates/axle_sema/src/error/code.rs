@@ -200,6 +200,11 @@ pub enum ErrorCode {
     /// above 32 cannot be represented and codegen's `zext` to `i32`
     /// would be invalid.
     E0727,
+    /// `await` on a non-`Future` operand — `await` peels `Future<T>`
+    /// only, so awaiting an already-resolved value (e.g. the result of
+    /// `fut.timeout(ms)`) or any non-awaitable would emit a coroutine
+    /// resume over a value with no future handle.
+    E0728,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -236,6 +241,7 @@ error_code_wire!(
     E0281, E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511,
     E0512, E0513, E0517, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714,
     E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727,
+    E0728,
 );
 
 impl fmt::Display for ErrorCode {

@@ -46,6 +46,15 @@ impl SemanticError {
     );
 
     def_error!(
+        await_non_future(found: &str) = E0728,
+        "`await` on a `{found}` — `await` is reserved for `Future<T>` \
+         values produced by an `async fn` call",
+        hint = "If the value is already resolved (e.g. the result of \
+                `fut.timeout(ms)`), drop the `await`; only an `async fn` \
+                call yields a `Future<T>` to await."
+    );
+
+    def_error!(
         join_on_future(found: &str) = E0719,
         "`.join()` on a `{found}` — a Future is an async state machine \
          and is awaited, not joined",

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0728
+// `await` peels `Future<T>` only. Awaiting a plain value (here an i32 —
+// the shape you get from an already-resolved `fut.timeout(ms)` result)
+// has no future handle to drive, so it is rejected rather than silently
+// lowered to a coroutine resume over a non-Future.
+fn main() : i32 {
+    let x : i32 = 42;
+    await x;
+    return 0;
+}
