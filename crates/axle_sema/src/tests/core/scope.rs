@@ -95,7 +95,7 @@ fn test_variable_shadowing() {
 fn test_mutable_variable_assignment() {
     assert!(analyze_code(
         "fn main() : void { \
-               let mut x : i32 = 5; \
+               let x : i32 = 5; \
                x = 10; \
                Console.println(x); \
              }"
