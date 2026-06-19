@@ -157,7 +157,21 @@ fn scoped_path_call(
     if let Some(call) = try_enum_ctor_path(ctx, namespace, name, args, span) {
         return call;
     }
-    // Not an enum variant — diagnose the args, then the bad callee.
+    // Class static method via `::` — `ClassName::staticMethod(args)`,
+    // `Console::println(…)`, `Shared::wrap(x)`, … When the namespace is a
+    // bare identifier naming a class / intrinsic / builtin / vector type,
+    // route to the same static dispatch as the legacy `ClassName.method()`
+    // dot form. Sits after the enum-variant check so `Enum::Variant` is
+    // not mistaken for a (missing) static method.
+    if let ExpressionKind::Identifier(class_name) = &namespace.kind {
+        if let Some(call) =
+            super::method::static_identifier_call(ctx, class_name, name, callee.span, args, span)
+        {
+            return call;
+        }
+    }
+    // Not an enum variant or static method — diagnose the args, then the
+    // bad callee.
     let _ = convert_expression(ctx, callee);
     ctx.walk_args_for_errors(args);
     ctx.err(SemanticError::callee_not_callable(callee.span));

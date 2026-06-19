@@ -371,3 +371,7 @@ Avancement (plan de commit 14 étapes) :
   commentaires « RTTI we don't have yet » retirés de `type_ops.rs`, comments des
   samples `compile_fail` downcast mis à jour (`cast_downcast_no_rtti.axle` →
   `cast_downcast_unproven.axle`). E0001 inchangé.
+- **C5 — fait.** `::` accepté pour l'accès statique de classe (additif, `.` marche
+  encore). Dispatch statique extrait de `method_call` en `static_identifier_call`
+  (Shared/Weak/vector/builtin-class/user-static) ; `scoped_path_call` y route après
+  le check enum-ctor. Sample `compile_pass` (`Console::println`, `MathX::triple`).
