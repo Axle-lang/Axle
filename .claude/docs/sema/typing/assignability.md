@@ -25,9 +25,9 @@ comparison, ternary, match-arm) accepts any numeric ↔ numeric pair and
 lets codegen reconcile the representation.
 
 ### Nullable
-- `T → T?`: allowed (wraps in `Nullable<T>`)
-- `T? → T`: requires a check (`x != null` flow narrowing — see [`nullable-narrowing.md`](nullable-narrowing.md))
-- `null → T?`: allowed
+- `T → T | null`: allowed (wraps in `Nullable<T>`)
+- `T | null → T`: requires a check (`x != null` flow narrowing — see [`nullable-narrowing.md`](nullable-narrowing.md))
+- `null → T | null`: allowed
 
 ### Heap variants
 - `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
@@ -73,6 +73,6 @@ operand whose lanes already match, an `i1` widened with `zext` not
 
 ## See also
 
-- [`nullable-narrowing.md`](nullable-narrowing.md) — flow tracking for `T?`
+- [`nullable-narrowing.md`](nullable-narrowing.md) — flow tracking for `T | null`
 - [`bounds-analysis.md`](bounds-analysis.md) — ranges for checks
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — ownership rules on heap variants

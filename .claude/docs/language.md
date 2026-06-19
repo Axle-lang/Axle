@@ -6,7 +6,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 
 - **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
-- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`, `panic` for bugs. Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption. `Option` is `T?` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
+- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`, `panic` for bugs. Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption. `Option` is `T | null` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
 
 ## Identity
 
@@ -63,7 +63,7 @@ carry no raw `ptr` and need no `unsafe`. See "C interop" below and
 confined".
 
 ### Opt-in nullable (non-primitive)
-- `T?` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md))
+- `T | null` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form.
 
 ### Composite
 - `T[N]` — fixed-size array. Indexing is **runtime bounds-checked** when sema cannot prove the index in range: codegen emits one unsigned compare (`icmp uge idx, N`) that traps on an out-of-bounds access. When sema proves the index is always in range, the guard is elided and the access costs nothing. `T[]` dynamic / heap arrays are also bounds-checked: the buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`); a constant-count buffer checks against its compile-time size.
@@ -102,9 +102,19 @@ confined".
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
-| `atomic` | (SPEC) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
 | `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop (N machines interleave on one thread). Gates: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0724 (no spawn-of-async), E0725 (no arena), E0726 (a body must contain a suspension point). Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async.sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). Every stdlib IO resource has an awaitable verb: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor, `poll(2)`), `readFileAsync` / `writeFileAsync` / `dnsResolveAsync` / `HttpClient.getAsync/postAsync` (worker offload). |
+
+These modifiers span **three orthogonal channels** — keep them distinct:
+
+1. **Ownership of a parameter** — the prefixes `own` (consume) and `mut`
+   (mutable borrow), default = immutable borrow. They govern *who owns the
+   argument*, only at a parameter position.
+2. **Sharing of a heap value** — the `Shared<T>` *type* (refcounted,
+   cross-thread). It governs *aliasing/lifetime*, and is a type, not a prefix.
+3. **Writability of a binding/field** — `const` (binding) and `readonly`
+   (field) reject post-init writes (E0004); `volatile` marks a field's reads
+   ordered. They govern *mutation*, not ownership or sharing.
 
 ## Variable declarations
 
@@ -194,6 +204,9 @@ class MyClass extends Parent implements Iface1, Iface2 {
   works out of the box, with every field zero-initialised.
 - Destructors named `~ClassName`
 - Static members with one-time init guard
+- In a class/struct body, **fields** are comma-separated; **methods**,
+  **constructors** and **destructors** are juxtaposed (no separator). The
+  comma is a field-list separator, not a member separator.
 
 ### Abstract classes & methods
 
@@ -343,7 +356,7 @@ receiver in a local first.
 `receiver?.field` reads a field through a possibly-null receiver: when
 `receiver` is null the whole expression short-circuits to `null` instead
 of dereferencing, so the result type is the field's type made nullable.
-This is the sanctioned way to reach into a `T?` without first narrowing
+This is the sanctioned way to reach into a `T | null` without first narrowing
 it — a plain `nullable.field` is **E0001** (the hint points here).
 
 **Shipped surface: field access only.** `obj?.field` is lexed, parsed,
@@ -445,8 +458,9 @@ fn lookup(path : string) : i32 ! NotFound {
 calls something that throws) an exception must list it in the enclosing `!`
 error set or catch it — **every** family, including `RuntimeException` /
 `Error`, otherwise E0005. A constructor declares its error set the same way:
-`constructor(...) ! E { … }`, and `new X(...)` propagates `E` to its caller
-like any call. Use `panic` for unrecoverable bugs you don't want to declare.
+`constructor(...) ! E { … }`, and constructing it (`throw X(...)`) propagates
+`E` to its caller like any call. Use `panic` for unrecoverable bugs you don't
+want to declare.
 
 **Catching.** The binding is name-first (`catch e : Type`, like `let x : T`),
 never the C-style `catch (Type e)`. A clause may union several types with `|`,
@@ -523,7 +537,7 @@ let cfg : Config = load("app.toml") catch e {
 ```
 
 `!`/`?`/`catch` are surface spellings over the existing polling-based exception
-machinery (the binary is unchanged); `Option` is `T?`, `Result` is `T ! E`.
+machinery (the binary is unchanged); `Option` is `T | null`, `Result` is `T ! E`.
 **Non-silence is total**: every thrown or propagated exception — *any* family,
 `RuntimeException` and `Error` included — must be declared in the enclosing `!`
 set or caught, else E0005. There is no unchecked exemption in user code; a
