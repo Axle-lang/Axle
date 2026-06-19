@@ -35,7 +35,13 @@ spawn-of-async, E0725 arena-in-async, E0726 async-fn-no-suspension).
    (b) Hoist every await into `let __awN = await fut;` — root-position
    awaits in decls / bare exprs / assigns are already the normal form
    and stay put. After this pass the only suspension shape is
-   `<slot> = await <fut>`.
+   `<slot> = await <fut>`. The hoist descends *unconditional* positions
+   only: `child_exprs_mut` deliberately does **not** enter `match` arms or
+   short-circuit operands (`&&` / `||` / `??`), because hoisting an await
+   out of a conditionally-evaluated arm would evaluate it unconditionally
+   and break the short-circuit. An await left inside such an arm is lowered
+   **inline** (driving the loop where the chosen arm runs), preserving the
+   selection — pinned by `compile_pass/concurrency/async_await_in_match.axle`.
 2. **`frame`** — synthesise the `__AsyncFrame$<fn>` class
    (post-freeze append, the `synth_dtor` precedent):
 

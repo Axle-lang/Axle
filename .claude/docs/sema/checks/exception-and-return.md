@@ -38,6 +38,21 @@ or `catch`. Coverage is **polymorphic**: catching (or declaring
 thrown class's `base` chain and matches any name in the active catch
 frames or the function's own `throws` set.
 
+> **Invariant — name-based coverage ≡ id-based catch.** This check decides
+> coverage by **name** (`HashSet<String>` of `extends`-chain names,
+> `is_covered_chain`), while codegen decides *capture* by **TypeId**
+> (`HirProgram::catch_closure`, see
+> [`codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
+> The two models of identity must stay equivalent: any throw sema accepts as
+> covered must be captured by the matching catch at runtime, and vice versa.
+> They coincide today because the `class_is_throwable(id)` gate filters both
+> `throw` and `catch` upstream of the name match, and a cross-module
+> stdlib↔user throw is reconciled by `axle_native_throw(name, …)`. A user
+> subtype of a stdlib exception caught by a parent
+> (`exception MyIO extends IOException` caught by `catch e : Exception`) is the
+> seam where the two could drift; `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
+> pins it.
+
 ### Owned-local release on the propagation edge
 
 This check governs *which* exceptions may propagate; the memory model

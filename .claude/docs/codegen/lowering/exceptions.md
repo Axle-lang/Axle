@@ -51,6 +51,12 @@ query (which returns the closure, or `[expected]` for an unregistered
 id) instead of recomputing the closure per arm or holding a private
 `catch_id_set` in codegen state.
 
+This id-based capture must stay equivalent to sema's **name-based** coverage
+check (`exception_check.rs`, see
+[`sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md)
+§"Invariant — name-based coverage ≡ id-based catch"): a throw sema accepts as
+covered must be captured by the matching catch here, and vice versa.
+
 ## The polling
 
 ### Throw
