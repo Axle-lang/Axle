@@ -150,7 +150,7 @@ fn run_pipeline() -> Result<(), BuildError> {
             // `native/collections/generic.rs`. The FFI namespace
             // (`__axle_stdlib_{stem}_…`) prevents cross-module
             // collisions, so the broader scan stays safe.
-            let mut rust_symbols = HashSet::new();
+            let mut rust_symbols = HashMap::new();
             let to_scan = native_files_for(native);
             for path in &to_scan {
                 match native_scan::extract_axle_native_symbols(path) {
@@ -470,9 +470,22 @@ fn walk_axle_dir(
         // Native pair lives at `native/<group>/<stem>.rs` where
         // `<group>` is the immediate parent dir; files directly under
         // `axle/` use the flat `native/<stem>.rs` form.
-        let native_file = match dirs.last() {
+        let stem_pair = match dirs.last() {
             Some(group) => native_dir.join(group).join(format!("{}.rs", stem)),
             None => native_dir.join(format!("{}.rs", stem)),
+        };
+        // An umbrella module (`axle/net/net.axle`) often has no stem-named
+        // pair — its shims live in dir-siblings (`native/net/{http,socket}.rs`).
+        // Anchor the scan at the group's `mod.rs` so `native_files_for` still
+        // sweeps the whole group dir, keeping the umbrella module's `native fn`s
+        // (e.g. `Socket`, `HttpClient`) name- and arity-coherence-checked.
+        let native_file = if stem_pair.exists() {
+            stem_pair
+        } else {
+            match dirs.last() {
+                Some(group) => native_dir.join(group).join("mod.rs"),
+                None => stem_pair,
+            }
         };
         // When the stem repeats its immediate dir, collapse it:
         // `axle/concurrent/concurrent.axle` is the umbrella module for

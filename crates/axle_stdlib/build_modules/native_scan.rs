@@ -6,31 +6,72 @@
 //! asserts every `native fn` in the `.axle` is satisfied by a Rust
 //! export.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
 use super::metadata;
 use super::BuildError;
 
-/// Scan a `native/*.rs` file for `#[axle_native]` attributes and
-/// collect the names of the annotated functions. The coherence
-/// check is "every `native fn` in the .axle file has a
-/// correspondingly-named Rust fn"; signature cross-checking is a
-/// follow-up.
-pub(crate) fn extract_axle_native_symbols(path: &Path) -> Result<HashSet<String>, String> {
+/// The shape of one `#[axle_native]` Rust shim, recovered for the
+/// coherence check: total declared parameter count and how many of
+/// those are `*mut AxleException` (the throwing-ABI placeholder codegen
+/// omits at the call site). `param_count - exc_ptr_count` is the
+/// "real" arity — the receiver + user args the call site passes.
+#[derive(Clone, Copy)]
+pub(crate) struct RustSig {
+    pub(crate) param_count: usize,
+    pub(crate) exc_ptr_count: usize,
+}
+
+/// Scan a `native/*.rs` file for `#[axle_native]` attributes and map each
+/// annotated function's symbol name to its [`RustSig`]. The coherence
+/// check pairs every `.axle` `native fn` with a correspondingly-named
+/// Rust shim AND verifies their receiver + arity agree.
+pub(crate) fn extract_axle_native_symbols(path: &Path) -> Result<HashMap<String, RustSig>, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let file: syn::File = syn::parse_str(&text).map_err(|e| e.to_string())?;
 
-    let mut out = HashSet::new();
+    let mut out = HashMap::new();
     for item in file.items {
         if let syn::Item::Fn(func) = item {
             if has_axle_native_attr(&func.attrs) {
-                out.insert(func.sig.ident.to_string());
+                let exc_ptr_count = func
+                    .sig
+                    .inputs
+                    .iter()
+                    .filter(|arg| match arg {
+                        syn::FnArg::Typed(pt) => is_axle_exception_ptr(&pt.ty),
+                        syn::FnArg::Receiver(_) => false,
+                    })
+                    .count();
+                out.insert(
+                    func.sig.ident.to_string(),
+                    RustSig {
+                        param_count: func.sig.inputs.len(),
+                        exc_ptr_count,
+                    },
+                );
             }
         }
     }
     Ok(out)
+}
+
+/// `true` when `ty` is a raw pointer to a type whose last path segment
+/// is `AxleException` — the throwing-native error placeholder.
+fn is_axle_exception_ptr(ty: &syn::Type) -> bool {
+    let syn::Type::Ptr(ptr) = ty else {
+        return false;
+    };
+    let syn::Type::Path(tp) = ptr.elem.as_ref() else {
+        return false;
+    };
+    tp.path
+        .segments
+        .last()
+        .map(|seg| seg.ident == "AxleException")
+        .unwrap_or(false)
 }
 
 fn has_axle_native_attr(attrs: &[syn::Attribute]) -> bool {
@@ -51,7 +92,7 @@ fn has_axle_native_attr(attrs: &[syn::Attribute]) -> bool {
 pub(crate) fn validate_coherence(
     module_path: &str,
     axle_file: &Path,
-    rust_symbols: &HashSet<String>,
+    rust_symbols: &HashMap<String, RustSig>,
 ) -> Result<(), BuildError> {
     let text = fs::read_to_string(axle_file).map_err(BuildError::from)?;
     let axle_natives = collect_axle_native_names(&text).map_err(BuildError::from)?;
@@ -94,11 +135,11 @@ pub(crate) fn validate_coherence(
         // free-function mangling for prelude names.
         let free_style = mangle_axle_to_ffi(module_path, None, &nref.method);
         let prelude_satisfied =
-            prelude_names.contains(&nref.method) && rust_symbols.contains(&free_style);
+            prelude_names.contains(&nref.method) && rust_symbols.contains_key(&free_style);
 
         let missing: Vec<&str> = expected_symbols
             .iter()
-            .filter(|s| !rust_symbols.contains(s.as_str()) && !prelude_satisfied)
+            .filter(|s| !rust_symbols.contains_key(s.as_str()) && !prelude_satisfied)
             .map(String::as_str)
             .collect();
         if !missing.is_empty() {
@@ -116,6 +157,24 @@ pub(crate) fn validate_coherence(
                 missing.join(", "),
                 module_path.trim_start_matches("std/"),
             ));
+            continue;
+        }
+
+        // Receiver + arity coherence on the symbol that satisfied the
+        // name check. A prelude free fn declared inside a class is shimmed
+        // (and mangled) receiver-free, so check it against that shape.
+        let (matched, free_shape) = if prelude_satisfied {
+            (&free_style, true)
+        } else {
+            match expected_symbols.first() {
+                Some(s) => (s, false),
+                None => continue,
+            }
+        };
+        if let Some(sig) = rust_symbols.get(matched) {
+            if let Some(issue) = arity_issue(nref, matched, sig, free_shape, axle_file) {
+                issues.push(issue);
+            }
         }
     }
     if issues.is_empty() {
@@ -123,6 +182,51 @@ pub(crate) fn validate_coherence(
     } else {
         Err(BuildError::from(issues.join("\n")))
     }
+}
+
+/// Compare the receiver + user arity the `.axle` declaration implies
+/// against the Rust shim's real arity (its declared params minus any
+/// `*mut AxleException` placeholder codegen omits at the call site).
+///
+/// A mismatch means the shim and the instance-dispatch ABI disagree —
+/// classically an instance method whose shim forgot the prepended
+/// `handle : i64` receiver: it links fine, then reads the handle as its
+/// first user argument and aborts on the first call. `free_shape` marks a
+/// prelude free function declared inside a class but mangled/shimmed
+/// without a receiver. Returns `Some(message)` on mismatch, else `None`.
+fn arity_issue(
+    nref: &NativeFnRef,
+    symbol: &str,
+    sig: &RustSig,
+    free_shape: bool,
+    axle_file: &Path,
+) -> Option<String> {
+    let has_receiver = !free_shape && !nref.is_static && nref.class.is_some();
+    let expected = nref.user_param_count + usize::from(has_receiver);
+    let actual = sig.param_count.saturating_sub(sig.exc_ptr_count);
+    if actual == expected {
+        return None;
+    }
+    let where_ = match &nref.class {
+        Some((cls, _)) => format!("method `{}.{}`", cls, nref.method),
+        None => format!("free function `{}`", nref.method),
+    };
+    Some(format!(
+        "native {} in `{}`: Rust shim `{}` takes {} non-error arg(s) but the \
+         declaration implies {} ({} user param(s){}) — an instance method's \
+         shim must take the `handle : i64` receiver as its first parameter",
+        where_,
+        axle_file.display(),
+        symbol,
+        actual,
+        expected,
+        nref.user_param_count,
+        if has_receiver {
+            " + handle receiver"
+        } else {
+            ""
+        },
+    ))
 }
 
 /// FFI mangling. Thin wrappers over
@@ -173,6 +277,48 @@ mod tests {
             "expected Err on malformed source but got Ok"
         );
     }
+
+    /// An instance method whose Rust shim forgot the prepended `handle`
+    /// receiver must be flagged — this is the HttpClient async-method
+    /// crash class (links fine, aborts on first call).
+    #[test]
+    fn test_arity_issue_instance_method_missing_receiver_is_flagged() {
+        let nref = NativeFnRef {
+            class: Some(("HttpClient".into(), 0)),
+            method: "getAsync".into(),
+            is_static: false,
+            user_param_count: 1,
+        };
+        // Buggy shim: (url, *mut AxleException) — 1 non-error arg, no handle.
+        let buggy = RustSig {
+            param_count: 2,
+            exc_ptr_count: 1,
+        };
+        assert!(arity_issue(&nref, "sym", &buggy, false, Path::new("net.axle")).is_some());
+        // Correct shim: (handle, url, *mut AxleException) — 2 non-error args.
+        let correct = RustSig {
+            param_count: 3,
+            exc_ptr_count: 1,
+        };
+        assert!(arity_issue(&nref, "sym", &correct, false, Path::new("net.axle")).is_none());
+    }
+
+    /// A `static fn` (and the prelude free-shape) takes no receiver, so a
+    /// receiver-free shim of the same user arity is correct, not a mismatch.
+    #[test]
+    fn test_arity_issue_static_takes_no_receiver() {
+        let static_m = NativeFnRef {
+            class: Some(("HttpClient".into(), 0)),
+            method: "getAsync".into(),
+            is_static: true,
+            user_param_count: 1,
+        };
+        let shim = RustSig {
+            param_count: 2,
+            exc_ptr_count: 1,
+        }; // (url, *mut AxleException)
+        assert!(arity_issue(&static_m, "sym", &shim, false, Path::new("net.axle")).is_none());
+    }
 }
 struct NativeFnRef {
     /// `Some((class_name, generic_arity))` for methods, `None` for
@@ -181,6 +327,12 @@ struct NativeFnRef {
     /// selects the per-mono-dim symbol mangling in `validate_coherence`.
     class: Option<(String, usize)>,
     method: String,
+    /// `static fn` (or a free function): no `self`/handle receiver is
+    /// prepended at the call site, so the Rust shim takes no receiver.
+    is_static: bool,
+    /// Count of user-visible parameters from the `.axle` declaration —
+    /// the receiver is NOT included (instance dispatch prepends it).
+    user_param_count: usize,
 }
 
 /// Return `true` if a declaration carries a `@link_name("symbol")`
@@ -219,6 +371,8 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
                 out.push(NativeFnRef {
                     class: None,
                     method: f.name.clone(),
+                    is_static: f.is_static,
+                    user_param_count: f.params.len(),
                 });
             }
             axle_ast::DeclarationKind::Class(c) => {
@@ -229,6 +383,8 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
                             out.push(NativeFnRef {
                                 class: Some((c.name.clone(), arity)),
                                 method: fd.name.clone(),
+                                is_static: fd.is_static,
+                                user_param_count: fd.params.len(),
                             });
                         }
                     }
