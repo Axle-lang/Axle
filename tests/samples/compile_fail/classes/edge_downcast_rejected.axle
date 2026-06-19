@@ -1,8 +1,9 @@
 // EXPECT_ERROR: E0001
 // A base -> subclass cast is a downcast. Sema rejects it with E0001
-// because there is no runtime type tag to validate the narrowing, so a
-// reinterpret could read memory the base instance never had. `Bird` is
-// the base; `Eagle` adds a field.
+// because no `is` test has proven the type in scope, so the reinterpret
+// could read memory the base instance never had. Guarding with
+// `if (b is Eagle) { … }` would accept it. `Bird` is the base; `Eagle`
+// adds a field.
 
 class Bird {
     public wings : i32;

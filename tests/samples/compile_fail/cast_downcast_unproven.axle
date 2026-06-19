@@ -1,8 +1,8 @@
 // EXPECT_ERROR: E0001
-// E0001: `Animal as Dog` is a downcast — sema rejects because Axle
-// doesn't yet emit runtime type information. Without an RTTI tag
-// the codegen would produce a silent reinterpret that can read
-// random memory once the receiver isn't actually a `Dog`.
+// E0001: `Animal as Dog` is a downcast with no covering `is` test, so
+// sema rejects it. A downcast is only allowed where an `is` has already
+// proven the type (`if (a is Dog) { … a as Dog … }`); without that proof
+// the cast could reinterpret memory the receiver never had.
 
 class Animal {
     public legs : i32;

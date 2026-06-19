@@ -86,11 +86,12 @@ impl SemanticError {
     );
 
     def_error!(
-        downcast_needs_rtti(from: &str, to: &str) = E0001,
-        "downcast `{from} as {to}` requires runtime type information (RTTI), \
-         which Axle does not yet emit",
-        hint = "Hold the value as the more specific type from the start, or wait \
-                for RTTI / `is` lowering before relying on this cast."
+        downcast_without_is_proof(from: &str, to: &str) = E0001,
+        "downcast `{from} as {to}` is only allowed where an `is` test has \
+         already proven the type",
+        hint = "Guard the cast with an `is` test: `if (x is T) {{ … }}`. Inside \
+                that block the value is seen as the subclass, so the downcast \
+                is a checked, zero-cost narrowing."
     );
 
     def_error!(

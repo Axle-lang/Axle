@@ -365,5 +365,9 @@ Avancement (plan de commit 14 étapes) :
   `type_propagate.rs` (calqués sur `null_*`), `HirType::with_class_id`, câblage
   if/while/for + with_scope + invalidation à la réassignation, consommation à la
   lecture rvalue (`identifier`). Doc : `sema/typing/type-narrowing.md` + section
-  `is`/`as` de `language.md`. Reste pour C4 : affiner le diagnostic du downcast
-  non-prouvé (pointer vers `is`, retirer le commentaire « RTTI we don't have yet »).
+  `is`/`as` de `language.md`.
+- **C4 — fait.** Diagnostic du downcast non-prouvé affiné : `downcast_needs_rtti`
+  → `downcast_without_is_proof` (message + hint pointant vers `if (x is T)`),
+  commentaires « RTTI we don't have yet » retirés de `type_ops.rs`, comments des
+  samples `compile_fail` downcast mis à jour (`cast_downcast_no_rtti.axle` →
+  `cast_downcast_unproven.axle`). E0001 inchangé.
