@@ -27,6 +27,7 @@
 //! `raise`) live in `axle_runtime::marshal` and are imported
 //! directly by each module that needs them.
 
+pub mod diagnostics;
 pub mod errors;
 pub mod handles;
 

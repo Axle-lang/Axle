@@ -15,6 +15,7 @@ use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
 
+use crate::native::diagnostics;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
@@ -130,7 +131,7 @@ fn do_http(handle: i64, op: impl FnOnce() -> AxleResult<String>) -> AxleString {
     if handles::with::<HttpClient, ()>(handle, |_| ()).is_none() {
         AxleException::raise(
             exception_class_name::IO_EXCEPTION,
-            &handles::diag::invalid_handle_for(HTTP_CLIENT_CLASS),
+            &diagnostics::invalid_handle_for(HTTP_CLIENT_CLASS),
         );
         return AxleString::empty();
     }

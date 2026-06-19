@@ -7,6 +7,7 @@ use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
 
+use crate::native::diagnostics;
 use crate::native::handles;
 
 /// Single-shot barrier: `count_down` decrements the counter; `wait_for`
@@ -54,7 +55,7 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitFor(handle: i64, _err: *mut AxleE
     handles::with_some_or_raise::<CountDownLatch, bool>(
         handle,
         handles::HandleRaise::io("CountDownLatch"),
-        || handles::diag::invalid_handle_for("CountDownLatch"),
+        || diagnostics::invalid_handle_for("CountDownLatch"),
         false,
         |latch| {
             let mut guard = latch.count.lock();
@@ -97,7 +98,7 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
         None => {
             AxleException::raise(
                 axle_common::lang::exception_name::IO_EXCEPTION,
-                &handles::diag::invalid_handle_for("CountDownLatch"),
+                &diagnostics::invalid_handle_for("CountDownLatch"),
             );
             false
         }
