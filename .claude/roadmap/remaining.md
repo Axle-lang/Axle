@@ -6,7 +6,39 @@ previously-scattered audit / roadmap docs.
 
 ---
 
-## 0. ACTIVE WORKLIST — UAF / leak teardown blockers
+## Comment ce ledger est organisé
+
+> Le travail est **physiquement regroupé par catégorie** (Parties A–G), puis par
+> sévérité à l'intérieur. **Les numéros `§N.M` sont des identifiants stables** :
+> ils ne suivent plus l'ordre du document mais restent le point d'ancrage de
+> toutes les références croisées (`§3.4`, `§6.3`, …) — chercher « §N.M » mène
+> toujours au bon bloc.
+
+**Catégories** — A 🐛 Bugs & correction · B ✨ Features · C ⚡ Perf ·
+D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 Reference.
+
+**Sévérité** — 🔴 Critique (UAF / double-free / fuite mémoire / miscompile) ·
+🟠 Haute (crash, lacune de correction à impact réel, refactor *soundness-critical*) ·
+🟡 Moyenne (lacune fonctionnelle, dispatch manquant, perf, maintenabilité) ·
+🟢 Basse (cosmétique, nettoyage opportuniste).
+
+### Sommaire (numéros = identifiants stables, non séquentiels)
+
+- **A — Bugs & correction** 🐛 : §0 teardown UAF/leak 🔴 · §2 open runtime bugs 🔴→🟡 · §4.1 handles lifecycle
+- **B — Features** ✨ : §3 native→Axle · §5 sema · §6.1 LLVM-EH · §8 SIMD · §11.2 stdlib modules · §19 multi-crate · §15.1/15.4/15.5/15.6 chantiers stratégiques
+- **C — Perf** ⚡ : §6.2 sema→HIR · §6.3 LLVM metadata · §6.4 codegen perf · §6.5 emission shape · §5.8 scalar-opt · §15.9 perf catalogue
+- **D — Refactor/maintenance** 🔧 : §10 maintenance refactors · §4.2 `with_or_*` · §6.6 other codegen · §6.7 deferred · §15.7 LSP taxonomy · §15.8 sema↔codegen contract
+- **E — Tooling/infra** 🛠️ : §7 LSP Phase 5 · §9 CLI · §16 testing infra · §15.2 incremental build · §15.3 fuzzing · §18 benchmarks
+- **F — Docs** 📚 : §17 documentation debt
+- **G — Reference** 📌 : §1 context · §11.1/11.3/11.4 conventions & decisions · §12 checklist · §13 invariants · §14 tripwires · §0.2 reliquat · helpers · hiérarchie d'exceptions
+
+---
+
+## A. Bugs & correction 🐛
+
+*Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
+
+### 0. ACTIVE WORKLIST — UAF / leak teardown blockers
 
 What survives of the L-2…L-5 teardown chantier (B1/B2/B3 = L-4/L-5
 landed; closed items live in `git log`). Every step's merge gate is
@@ -33,57 +65,7 @@ ctor-throw cases are landed — see
 
 ---
 
-## Table of contents
-
-1. [Context & ground rules](#1-context--ground-rules)
-2. [Open runtime bugs](#2-open-runtime-bugs)
-3. [Native → Axle migration (strategic)](#3-native--axle-migration-strategic)
-4. [Stdlib & runtime hardening](#4-stdlib--runtime-hardening)
-5. [Sema work](#5-sema-work)
-6. [Codegen work](#6-codegen-work)
-7. [LSP Phase 5](#7-lsp-phase-5)
-8. [SIMD — shipped surface + follow-ups](#8-simd--shipped-surface--follow-ups)
-9. [CLI / tooling](#9-cli--tooling)
-10. [Maintenance refactors](#10-maintenance-refactors)
-11. [Stdlib redesign — open decisions](#11-stdlib-redesign--open-decisions)
-12. [Resumption checklist](#12-resumption-checklist)
-13. [Invariants to preserve](#13-invariants-to-preserve)
-14. [Tripwires](#14-tripwires)
-15. [Audit-driven strategic chantiers](#15-audit-driven-strategic-chantiers)
-16. [Testing infrastructure](#16-testing-infrastructure)
-17. [Documentation debt](#17-documentation-debt)
-18. [Multi-language benchmark infrastructure](#18-multi-language-benchmark-infrastructure)
-
----
-
-## 1. Context & ground rules
-
-The pipeline is HIR-first: `AST → HIR (axle_sema) → LLVM IR
-(axle_codegen) → binary`. Architecture and layering rules (R-01…R-08)
-live in `.claude/docs/overview/pipeline.md` +
-`.claude/docs/overview/crate-layout.md`.
-
-Hard contracts that must not regress:
-
-- **HIR is the only codegen path.** `axle_sema::analyze*` returns
-  `HirProgram` directly. Do not re-add a `TypedProgram` wrapper.
-- **Errors sorted deterministically.** `analyze_with_opts` returns
-  errors sorted by `(span.start, code)`.
-- **cross-pass invariants suite (23 tests) passes** —
-  `crates/axle_sema/tests/invariants.rs`.
-- **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
-  on bad deserialisation; the `prelude.toml` → `stdlib_meta.bin`
-  path is authoritative.
-
-API surface lives in the source: `crates/axle_stdlib/axle/*.axle`
-+ `crates/axle_runtime/axle/*.axle` are the user-visible
-declarations. Rust-side bindings sit next door under
-`native/*.rs` / `src/`. No external inventory doc — read the
-code.
-
----
-
-## 2. Open runtime bugs
+### 2. Open runtime bugs
 
 Surface bugs surfaced by the stdlib compile_pass coverage sweep
 that still need investigation or are dependent on bigger fixes:
@@ -214,7 +196,33 @@ reproduced with a minimal program through `axle build` + run):
 
 ---
 
-## 3. Native → Axle migration (strategic)
+#### 4.1 Handles cycle of life (P1)
+
+- **Codegen emits automatic `close()`/`release` at scope end**
+  for non-escaping bindings to `Closeable` classes and to all
+  handle-backed stdlib collections. Today every `new HashMap()`
+  in a loop leaks structurally — the registry was killed in the
+  raw-pointer migration, but bare `Box::into_raw` returns still
+  require an explicit free that codegen does not emit. Extend
+  the existing `defer` / cleanup mechanism to the `Closeable`
+  interface.
+
+- **Type / generation tagging on handles.** Today a handle is a
+  raw `i64` pointer with no in-band tag. Wrong-`T` dispatch is
+  prevented only by codegen emitting the receiver-typed FFI
+  symbol. A double-`close` is silent UB. Options:
+  - `struct Handle { tag: u16, generation: u16, ptr: usize }`
+    packed in 64 bits — costs one mask per access, gains UAF
+    detection.
+  - Or a process-wide `HashSet<i64>` of live handles checked in
+    `with` / `with_mut` until codegen scope-end emission lands.
+  Pick one before exposing handles in user-defined classes.
+
+## B. Features ✨
+
+*Capacités langage / stdlib nouvelles. §3 (native→Axle) et §15 (chantiers audit) sont les gros chantiers stratégiques.*
+
+### 3. Native → Axle migration (strategic)
 
 The runtime-stability review framed the right line of partition:
 **native = OS boundary, Axle = data structures and logic**. Today
@@ -224,7 +232,7 @@ chantier is bringing those back inside Axle's memory model
 (escape analysis, arena, refcount, deterministic free). It is
 gated on language extensions that don't exist yet.
 
-### 3.1 Why it matters
+#### 3.1 Why it matters
 
 Native code is opaque to Axle analyses:
 
@@ -241,7 +249,7 @@ The original design intent — *small native footprint
 (libc + alloc) + everything else in Axle* — is the right shape;
 collections drifting native is the regression to undo.
 
-### 3.2 What blocks pure-Axle collections (LANGUAGE features)
+#### 3.2 What blocks pure-Axle collections (LANGUAGE features)
 
 - **Dynamic raw alloc on the Axle side.** Static `i32[N]` works;
   dynamic-size buffers + grow + memcpy need `axle_arena_allocate`
@@ -307,7 +315,7 @@ i32/i64/f64/string. `tests/samples/compile_pass/stdlib/collections/generic_array
 exercises it end-to-end. The blocker for Axle-pur collections is
 **not** mono — it's the language features listed above.
 
-### 3.3 Migration state — what is pure Axle, what stays native
+#### 3.3 Migration state — what is pure Axle, what stays native
 
 The "no language extension needed" tranche is fully migrated:
 `core/{ascii,bits,bytes,checks,util}`, `text/{checksum,version,escape,
@@ -336,7 +344,7 @@ Migration recipe (per module, when unblocked): re-implement in
 `native/*.rs` file, verify `build.rs::validate_coherence`, run the
 module's compile_pass samples.
 
-### 3.4 Mid-term enabler: `axle_runtime::syscall` layer
+#### 3.4 Mid-term enabler: `axle_runtime::syscall` layer
 
 Pre-condition to migrating IO / Process / Time off ad-hoc
 `std::fs` / `std::process` calls into a unified surface. Even
@@ -361,7 +369,7 @@ Immediate benefit: `axle_stdlib::native::system::process.rs`,
 `io/file.rs`, `net/socket.rs`, etc. stop mixing platforms inline
 and route through `axle_runtime::syscall`.
 
-### 3.5 Long-term enabler: lambdas
+#### 3.5 Long-term enabler: lambdas
 
 Per remaining.md v1 estimate: ~2 weeks. Anonymous fn + closure
 capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
@@ -374,7 +382,7 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
 
-### 3.7 Pure-Axle (regular/heap) stdlib classes
+#### 3.7 Pure-Axle (regular/heap) stdlib classes
 
 A field-bearing stdlib class comes in two shapes, decided in
 `hir_builder::stdlib_class::synthesize`:
@@ -410,50 +418,12 @@ mangling would need the generic-instance path; non-generic classes
 
 ---
 
-## 4. Stdlib & runtime hardening
-
-### 4.1 Handles cycle of life (P1)
-
-- **Codegen emits automatic `close()`/`release` at scope end**
-  for non-escaping bindings to `Closeable` classes and to all
-  handle-backed stdlib collections. Today every `new HashMap()`
-  in a loop leaks structurally — the registry was killed in the
-  raw-pointer migration, but bare `Box::into_raw` returns still
-  require an explicit free that codegen does not emit. Extend
-  the existing `defer` / cleanup mechanism to the `Closeable`
-  interface.
-
-- **Type / generation tagging on handles.** Today a handle is a
-  raw `i64` pointer with no in-band tag. Wrong-`T` dispatch is
-  prevented only by codegen emitting the receiver-typed FFI
-  symbol. A double-`close` is silent UB. Options:
-  - `struct Handle { tag: u16, generation: u16, ptr: usize }`
-    packed in 64 bits — costs one mask per access, gains UAF
-    detection.
-  - Or a process-wide `HashSet<i64>` of live handles checked in
-    `with` / `with_mut` until codegen scope-end emission lands.
-  Pick one before exposing handles in user-defined classes.
-
-### 4.2 Migration `handles::with(...)` → `with_or_*` (~125 sites)
-
-The mechanical follow-up to the ReadWriteLock / CountDownLatch
-migration in `8c713994`. Three remaining shapes:
-
-- **~70 sites** : `handles::with(...).unwrap_or(default)` →
-  `handles::with_or_default` (gain marginal, mostly cosmetic).
-- **~30 sites** : `match handles::with(...) { Some(Ok)/Some(Err)/None }`
-  → `with_or_raise`. Concentrated in `concurrent/{atomics,locks}.rs`.
-- **~25 sites** : typed `Option<T>` → raise on `None` →
-  `with_some_or_raise`.
-
-Tracked as a single mechanical commit; not blocking.
-
-## 5. Sema work
+### 5. Sema work
 
 (Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
 — is shipped; closed items live in `git log`.)
 
-### 5.2 Multi-day sema features
+#### 5.2 Multi-day sema features
 
 - `consume::check` is **branch-blind**. False positive E0280 on
   `if/else` branches that each consume an `own<T>` exactly once.
@@ -464,7 +434,7 @@ Tracked as a single mechanical commit; not blocking.
   when stack-allocated args reach a thread.
 - Double `await` on the same future — sema linear analysis.
 
-### 5.3 Checked vs unchecked exception refinement
+#### 5.3 Checked vs unchecked exception refinement
 
 Sema accepts any `throw e` deriving from `Exception` without
 distinguishing checked / unchecked. Refine E0005 to require the
@@ -472,7 +442,7 @@ distinguishing checked / unchecked. Refine E0005 to require the
 (`IOException` / `ParseException` / `InterruptedException`
 families). `RuntimeException` and descendants stay unchecked.
 
-### 5.4 Definite-assignment check (E0502)
+#### 5.4 Definite-assignment check (E0502)
 
 Source (folded) : sprint-01 sema checks audit, item C5.
 
@@ -483,7 +453,7 @@ and is a precondition for sprint-01 F-03 (ctor-throw with uninit
 fields). Touches `checks/ownership/flow/` and adds a new
 `checks/definite_assignment.rs`.
 
-### 5.5 Type-test narrowing (`is T` pattern)
+#### 5.5 Type-test narrowing (`is T` pattern)
 
 Source (folded) : sprint-01 sema checks audit, item A6.
 
@@ -493,7 +463,7 @@ codegen for heap classes) and a sema-side `type_test_state` keyed
 by `LocalId`. Unlocks ergonomic catch handlers and pattern
 guards that currently force a cast.
 
-### 5.6 Match exhaustiveness beyond `bool`
+#### 5.6 Match exhaustiveness beyond `bool`
 
 Source (folded) : sprint-01 sema checks audit, item C9.
 
@@ -502,7 +472,7 @@ The exhaustiveness checker handles `Bool` only ; extend to enums
 hierarchies for exhaustive catch arms. Gated on RTTI dispatch +
 enum support.
 
-### 5.7 Loose-numeric `Return` / `CallArgument` (design discussion)
+#### 5.7 Loose-numeric `Return` / `CallArgument` (design discussion)
 
 Source (folded) : sprint-01 sema checks audit (sema A1).
 
@@ -515,36 +485,7 @@ the stdlib for legitimate-but-loose call sites before refining
 the rules. Closing this means either accepting the looseness as
 permanent or doing a stdlib-wide migration to typed widths.
 
-### 5.8 Scalar-optimisation transform follow-ups
-
-The post-check scalar optimisers (`self_tail_call`, `licm`, `cse`,
-peephole) landed conservatively; each leaves a documented "not wired"
-edge worth a future increment. Docs:
-[`transforms/tail-call-tre.md`](../docs/sema/transforms/tail-call-tre.md),
-[`licm.md`](../docs/sema/transforms/licm.md),
-[`cse.md`](../docs/sema/transforms/cse.md).
-
-- **TRE** — handles only *direct* self-recursion with by-value scalar
-  params. Open: mutual tail-recursion (needs an SCC over the call graph);
-  non-tail self-calls left as recursion; non-scalar params (would need the
-  per-iteration drop/refcount machinery to be re-runnable).
-- **LICM** — hoists only whole top-level `let x = <invariant>` bindings.
-  Open: hoisting an invariant *subexpression* out of a larger term (needs
-  a synthesised temp + in-block rewrite); non-scalar invariants (gated on
-  drop-order reasoning); invariance through pointer stores (needs alias
-  analysis).
-- **CSE** — intra-block only, pure non-trapping arithmetic. Open:
-  inter-block CSE across a control-flow merge (needs liveness across block
-  boundaries); div/mod candidates (gated on a trap-position analysis).
-- **Peephole** — the `x % 1` / `c ? x : x` collapses are purity-gated to
-  literal/local/param/`this` leaves. Open: extend the purity oracle to
-  recognise more provably-pure subtrees (e.g. a call to a `purity`-stamped
-  `nofree`/`readnone` function) so the collapse fires on them too.
-
-These are throughput wins, not correctness gaps — each is sound by
-omission today.
-
-### 5.9 Async — remaining ergonomic & cooperative work
+#### 5.9 Async — remaining ergonomic & cooperative work
 
 The single-channel exception model is landed: a bare `try`/`catch`
 catches across an `await` (E0722 narrowed), and `Future.timeout(ms)`
@@ -574,9 +515,7 @@ Open follow-ups:
 
 ---
 
-## 6. Codegen work
-
-### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
+#### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
 
 Polling MVP for `try`/`catch` is shipped and verified on Windows
 MSVC. LLVM-EH stricte (`invoke` / `landingpad` / `resume` + MSVC
@@ -591,7 +530,238 @@ Polling follow-up still open:
   to let LLVM hoist the load out of loops (blocked on inkwell
   0.6 exposing the typed `memory(read)` builder).
 
-### 6.2 Sema → HIR enrichment (move decisions out of codegen)
+### 8. SIMD — shipped surface + follow-ups
+
+The SIMD subsystem is landed end-to-end (`.claude/docs/simd/README.md`
+status table, all ✅): `HirType::Vec` + the `f32x8`-family type names,
+method-surface dispatch in three forms — value receiver
+(`v.sum()` / `v.fma(b,c)` / `v.store(buf,i)` / `v.lane(k)` /
+`v.withLane(k,x)` via `dispatch_vec_instance`), index sugar `v[k]`, and
+the producer/static form (`f32x8.splat` / `load` / literal +
+`f32x8.sum(v)` alias) — covering `splat` / `fma` / `sum` / `max` /
+`min` / `select` / `shuffle` / `load` / `store` / `eq` / `movemask` /
+`lane` (extract) / `withLane` (insert) + the literal constructor;
+vector `+ - * /` with the lane-wise div/mod guard, `@vectorize` /
+`@unroll` hints + heuristic `loop_unroll` stamping, the sema-side
+`auto_vectorize` rewrite, and the `__axle_simd_init` runtime CPU
+dispatch (Baseline/V2/V3/V4).
+
+Open follow-ups:
+
+- **Runtime kernels beyond floats** — the dispatch-table kernels
+  (FMA + `sum`/`max`/`min`) cover `f32x4/f32x8/f64x2/f64x4`; integer
+  reductions lower through LLVM intrinsics directly (fine), but a V4
+  (AVX-512) kernel tier is unexercised in CI.
+- **`@assume_no_alias` directive** — `@vectorize` / `@unroll` ship; a
+  user-pinned no-alias hint (→ `!alias.scope` metadata) is not parsed.
+  Ties into §6.3 A-2.
+- **`auto_vectorize` coverage growth** — the pass is gated to affine
+  same-index element-wise loops; its not-covered list lives in
+  [`simd/auto-vectorize.md`](../docs/simd/auto-vectorize.md).
+
+---
+
+#### 11.2 Stdlib modules outstanding
+
+- **IO complet** — `interface InputStream` / `OutputStream` /
+  `Reader` / `Writer` + concretes (`FileInputStream`,
+  `FileOutputStream`, `ByteArrayInputStream`,
+  `ByteArrayOutputStream`, `Scanner`). Gated on interface
+  dispatch.
+- **Net layer** — `class InetAddress` (déjà partiel),
+  `class HttpRequest` / `HttpResponse` builders + `HttpClient.send(req)`,
+  `enum HttpMethod` (gated on enums).
+- **Concurrent** — `class Executors` factory,
+  `interface ExecutorService` + `class ThreadPoolExecutor` (bridge
+  avec `Future<T>`), `interface Condition`, `AtomicReference<T>`
+  (gated on generics), real `Thread.start(Runnable)` (gated on
+  closures).
+- **Date / time** — `class LocalDateTime` (year/month/day wrappers
+  + `plusDays` / `format`), `class ZonedDateTime` (timezone, gros).
+- **Process spawn** — `class ProcessBuilder` (command, args, env,
+  redirect stdin/stdout/stderr), `class Process`
+  (`waitFor`/`exitValue`/`destroy`/streams).
+- **Boxing wrappers** — `class String`, `class StringBuilder`,
+  `class Integer` / `Long` / `Double` / `Float` / `Boolean` /
+  `Char` avec `MIN_VALUE` / `MAX_VALUE` + `parseX` static
+  overloads. Gated on overload resolution FFI.
+- **Modules à venir** (non démarrés) — `std/crypto`, `std/db`,
+  `std/json` (validate seulement aujourd'hui, pas de modèle de
+  type).
+- **`Result<T, E>`** Rust-like — pas urgent (`T?` couvre 80%).
+
+### 19. Multi-crate / workspaces — follow-ups
+
+Rust-style multi-crate landed: `axle.toml` `[workspace] members` +
+`[package] kind = "bin"|"lib"`, the crate dependency graph
+(`axle_project::workspace`, cycle-detected + topo-ordered),
+`resolve_workspace` (per-crate merge keeping cross-crate `use`),
+`axle_sema::analyze_workspace` (per-crate namespace via the IdTable
+`base`/`local` split, `ExportTable` for `pub` visibility, cross-crate
+`use dep::Item` + qualified `dep::item(..)`, crate-symbol mangling
+`__axle_crate_<crate>_<item>` for non-root crates), `axle build` workspace
+path, `axle new --lib`. Two crates may declare the same bare name; E0027
+(item not found) / E0028 (item not `pub`) gate cross-crate references.
+
+Open follow-ups (none blocking):
+- **LSP cross-crate** (Phase 6, deferred): the LSP per-file model
+  (`axle_project::unit` / `model::build_unit`) still folds cross-crate
+  `use` in with `keep_cross_crate=false` (blanked), so hover/completion
+  resolve **within** a crate but not across the boundary. Needs the
+  workspace graph + `ExportTable` threaded into the span-preserving unit
+  builder. No regression today — cross-crate editor resolution simply
+  isn't offered yet.
+- **Qualified cross-crate *type* without `use`** (`dep::Type` in type
+  position): only the `use dep::Type;` form resolves cross-crate types
+  today; the inline qualified-type path falls through to E0014. Wire it
+  in `types::resolve_named` via `ctx.resolve_crate_item` when a path
+  root is a dep alias.
+- **E0026 (unknown crate alias)**: retired before landing — an unknown
+  `use foo::x` root falls back to the opaque-import path and a qualified
+  `foo::x()` to callee-not-callable. Re-introduce a dedicated diagnostic
+  if the fall-through proves confusing in practice.
+- **Stdlib `use` aliases are workspace-global** in a multi-crate build
+  (the `base` view is shared): `use std::io::println as p` in crate A
+  makes `p` visible in crate B too. Benign (same stdlib everywhere); make
+  per-crate if it ever bites.
+- **git / registry dependencies**: `Dependency` is path-only; the enum is
+  shaped for future `git`/registry sources + SemVer resolution.
+- **Java-style visibility deprecation**: `public`/`private`/`protected`
+  still parse (mapped to the same `Visibility`); migrate samples to `pub`
+  and eventually drop the Java keywords.
+
+---
+
+### 15. Audit-driven strategic chantiers
+
+Large multi-week initiatives surfaced by `.claude/audit/sprint-0{1,2,3,4}/`
+that have detailed plans on disk but no implementation yet. Each
+bullet is a *chantier*, not a one-off task — pick the audit doc
+when starting one for the full algorithmic plan.
+
+> **Sous-chantiers répartis par catégorie** (numéros stables) : **15.1 / 15.4 / 15.5 / 15.6** (features) restent ici ; **15.2 incremental build** + **15.3 fuzzing** → Partie E (Tooling) ; **15.7 LSP taxonomy** + **15.8 sema↔codegen contract** → Partie D (Refactor) ; **15.9 perf catalogue** → Partie C (Perf).
+
+#### 15.1 Exception capture `!` postfix + `Result<T, E>` / `Option<T>`
+
+Source : `.claude/audit/exceptions/AXLE_CAPTURE_README.md`. ~9 days.
+
+Add `expr!` postfix that captures a throwing expression into
+`Result<T, E>`, with `E` inferred from the inner `throws` clause
+(consumes the clause, so callers don't need their own `throws`).
+Adds `HirExprKind::Capture(Box<HirExpr>)`, `HirType::Result(T, E)`,
+`HirType::Option(T)`, plus stdlib `result.axle` / `option.axle`,
+plus codegen landing-pad reuse of the polling try/catch machinery.
+Gated on PROP-045 (enums with data) and PROP-047 (sub-patterns)
+from the syntax-coherence sweep.
+
+#### 15.4 Async follow-ups — reactor, scheduler, lifted gates
+
+The two-world surface is shipped: `spawn` → `Task<T>` (`.join()` /
+`.isAlive()`), `async fn` → `Future<T>` (`await`), real coroutine
+state machines (`hir_passes/async_lowering`, runtime pump in
+`coro/`). Remaining, in rough order of value:
+
+- ~~Reactor / event loop + non-blocking IO~~ — SHIPPED: `poll(2)`
+  reactor (`TaskEntry::Io` + `IoPollable`) for sockets, worker
+  offload (`TaskEntry::Offload`) for files / DNS / HTTP, re-entry
+  guards in the machines. Remaining refinements: epoll/kqueue for
+  >1024 fds (poll(2) scales linearly), a bounded offload pool
+  (thread-per-call today), Windows reactor (offload fallback today),
+  and readiness-result reuse (the park's poll result is discarded;
+  rounds re-attempt every op).
+- **Lift the MVP structural gates** as the machine grows: E0721
+  awaits-in-loops (needs CFG-level state conversion), E0722
+  await-in-try/defer/synchronized (needs suspension-aware cleanup
+  scopes), E0724 spawn-of-async (thread + coroutine composition).
+- **Awaits inside lazy operands** (`&&` / `||` / `??` rhs, ternary /
+  match-expression arms): `normalize` deliberately does not hoist
+  through short-circuit positions; gate or implement.
+- **Eager-IO short-circuit** — when `register_io_eager` resolves an IO
+  instantly (loopback sockets, data already buffered), the state machine
+  still yields back to the event loop and costs a full extra round before
+  state_n+1 can consume the result. Root cause: the codegen always emits
+  "call IO, transition to state N+1, return" — it never checks "is the
+  IO already done? if so, continue inline". Fix: in `async_lowering`, if
+  the IO future handle points to a Done entry at the re-entry guard site,
+  elide the yield and fall through to the consuming state. This would
+  reduce `await`-overhead from 2 rounds to 0 for instantly-resolved IOs,
+  the dominant cost in the HTTP bench (3 IOs per request × 2 rounds = 6
+  event-loop rounds that could be 0). Tracked because it requires a
+  sema+codegen change, not a runtime change.
+- **Liveness-minimised frames** — `async_lowering/frame.rs` hoists
+  every local; a first-use..last-use vs await-position interval walk
+  shrinks the frame (interface ready: `frame_resident` set).
+- **Cancellation / drop of an unconsumed handle** — a never-awaited
+  Future leaks its frame, a never-joined Task its join handle (same
+  contract; documented).
+- **Sharpen `may_throw`'s conservative Await taint** — exception marshaling
+  across spawn threads now propagates (worker→joiner via the `StashedException`
+  join payload), so the residual is only the over-broad Await taint in the
+  `may_throw` analysis.
+- **`async { }` blocks / async lambdas** — gated E0701/E0700 on the
+  closure-capture infrastructure (§3.5).
+- **`SOCK_NONBLOCK` is Linux/BSD-only** (`net/async_io_sys.rs`, behind
+  `#[cfg(unix)]`): would fail to compile on Apple targets. macOS is not a
+  CI target today (Linux + `x86_64-pc-windows-gnu`); when it becomes one,
+  switch to `socket(2)` + `fcntl(O_NONBLOCK)` (portable POSIX).
+- **Codegen contract hardening** (no current defect): sema could stamp the
+  peeled `result_ty` on the spawn payload so `spawn.rs` reads a field
+  instead of matching `Task<T>`/`Future<T>`; `HirAwaitTimeout` could carry
+  an `AwaitRuntime` (it is Future-only today); `lower_async` shares the
+  `inline_trivial` flag with inlining (a dedicated flag would decouple
+  them).
+
+#### 15.5 Syntax coherence sweep (85 propositions)
+
+Source : `.claude/audit/sprint-03/SYNTAX_COHERENCE_18_06_2026.md`
+§9 catalogue. 26 P0 + 33 P1 + 26 P2/P3 propositions. Shipped by the
+concurrency-coherence pass: PROP-017 (the async surface is now real,
+not spec-only), PROP-059 (dedicated `spawn builtin` E0713 message);
+PROP-068 (async lambda parsing) stays gated on closures. P0
+highlights :
+
+- PROP-001 : rename `boolean` → `bool` everywhere (lexer, parser,
+  AST, HIR, stdlib `.axle`, samples, docs).
+- PROP-002 : adopt `T?` nullable suffix at parser, drop `T | null`
+  shape from samples.
+- PROP-003 : remove C-style function declaration (type-first, only
+  `fn` and `native fn` survive).
+- PROP-004 : remove `for-in`, keep only `for-of`.
+- PROP-011 : enforce `abstract class` not instantiable (E0022 or
+  reuse E0014).
+- PROP-019 : remove `unset` keyword (no longer in spec).
+- PROP-021 : reject top-level globals (E0706).
+- PROP-024 : reject `string + null` strict.
+- PROP-040 : visibility for top-level fn/class/method.
+- PROP-048 : add missing compound assigns (`<<=`, `>>=`, `&=`,
+  `|=`, `^=`, `??=`, `&&=`, `||=`).
+- PROP-049 : extend `?.` to call/index (SafeMethodCall,
+  SafeIndexAccess).
+- PROP-052 : parse `fn(T) -> R` type for first-class functions.
+- PROP-057 : module-qualified `use` (= §5.1 here).
+
+Each proposition is independent unless marked otherwise ; the
+audit table includes the suggested prompt and tests to touch.
+
+#### 15.6 Stdlib Rust→Axle migration — detailed plan
+
+Long-term, gated on §3.2 language blockers. (The standalone migration
+audit was retired as substantially landed — the `@link_name` / `ptr` /
+`unsafe` blockers all shipped and `core/*`, `text/*`, `io/*`,
+collections, `StringBuilder` are pure Axle.) The live tracking is
+§3.3 here (per-module state: what is pure Axle, what stays native) and
+§3.7 (pure-Axle stdlib classes). What still has a live `native/*.rs`:
+`numeric/{math,random}`, `time/{time,datetime}`,
+`system/{cli,env,log,process,sysinfo,system}` — each migrates onto the
+§3.4 syscall layer when reached. Permanent-native (design decision, not
+pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
+`handles.rs` / runtime.
+
+## C. Perf ⚡
+
+*Gains de débit ; sains par omission aujourd'hui (aucune régression de correction).*
+
+#### 6.2 Sema → HIR enrichment (move decisions out of codegen)
 
 The "sema decides, codegen reads" contract (CONV-001) holds: every
 divergeable fact (nonnull on params / field loads / local loads,
@@ -608,7 +778,7 @@ the alias class hierarchical (per-field offsets + scoped `noalias`); at
 that point stamp an `AliasClass`/`AccessMetadata` on the access nodes and
 thread it to `typed_load`/`typed_store`.
 
-### 6.3 LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS)
+#### 6.3 LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS)
 
 Three high-value annotations missing from codegen's emission path:
 
@@ -638,7 +808,7 @@ Full LLVM-emission catalogue folded into this section (the sprint-01
 snapshot it came from is retired — most of its findings had already
 landed; the open long tail lives here).
 
-### 6.4 Codegen perf (open)
+#### 6.4 Codegen perf (open)
 
 Medium difficulty, real gains:
 
@@ -710,7 +880,7 @@ was folded from is retired) :
     until it lands the SwissTable keeps the correct hoisted guard.
     The SIMD meta loads are already `Elided` (intentionally
     unchecked) and unaffected.
-### 6.5 Codegen emission shape
+#### 6.5 Codegen emission shape
 
 Source (folded) : sprint-01 codegen emission audit.
 Each refactor changes the IR shape codegen emits, with no surface
@@ -739,155 +909,54 @@ behaviour change.
   provides a per-binding "≥ 1" set (today's `nonneg_locals` is
   `≥ 0`, not strong enough).
 
-### 6.6 Other open codegen items
+#### 5.8 Scalar-optimisation transform follow-ups
 
-- `string_concat` is O(N²). Add runtime variadic
-  `__axle_stdlib_io___string_concat_n(parts, count)`.
-- `inkwell::types::BasicTypeEnum::ScalableVectorType` match arms
-  — silent dependency on ARM SVE LLVM types. Wait for inkwell to
-  gate behind a feature, or add an
-  `unimplemented_unreachable_branch!` macro.
-- 32-bit hosts unsupported. The `u64` cache keys mitigate the
-  immediate issue; full 32-bit support needs a target sweep.
-- Spawn ctor thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)
-  still hand-rolls the `malloc + zero-init + ctor call` sequence
-  that `alloc/heap.rs::lower_alloc` owns for the non-spawn `new T()`
-  path. The RTTI-tag stamp is already shared (`cg.stamp_tag`) and the
-  `malloc` goes through `cg.emit_struct_malloc`, but the zero-init /
-  ctor-call steps are duplicated. Full unification is
-  gated on decoupling `lower_alloc`'s pipeline from its HIR-arg
-  source (the thunk already holds unpacked LLVM values, not HIR).
+The post-check scalar optimisers (`self_tail_call`, `licm`, `cse`,
+peephole) landed conservatively; each leaves a documented "not wired"
+edge worth a future increment. Docs:
+[`transforms/tail-call-tre.md`](../docs/sema/transforms/tail-call-tre.md),
+[`licm.md`](../docs/sema/transforms/licm.md),
+[`cse.md`](../docs/sema/transforms/cse.md).
 
-### 6.7 Deferred-with-rationale (each has a doc-comment at source)
+- **TRE** — handles only *direct* self-recursion with by-value scalar
+  params. Open: mutual tail-recursion (needs an SCC over the call graph);
+  non-tail self-calls left as recursion; non-scalar params (would need the
+  per-iteration drop/refcount machinery to be re-runnable).
+- **LICM** — hoists only whole top-level `let x = <invariant>` bindings.
+  Open: hoisting an invariant *subexpression* out of a larger term (needs
+  a synthesised temp + in-block rewrite); non-scalar invariants (gated on
+  drop-order reasoning); invariance through pointer stores (needs alias
+  analysis).
+- **CSE** — intra-block only, pure non-trapping arithmetic. Open:
+  inter-block CSE across a control-flow merge (needs liveness across block
+  boundaries); div/mod candidates (gated on a trap-position analysis).
+- **Peephole** — the `x % 1` / `c ? x : x` collapses are purity-gated to
+  literal/local/param/`this` leaves. Open: extend the purity oracle to
+  recognise more provably-pure subtrees (e.g. a call to a `purity`-stamped
+  `nofree`/`readnone` function) so the collapse fires on them too.
 
-- `is_same_buffer` (`loops/idiom.rs`) — trivial textual check;
-  real alias analysis is gated on the ownership rewrite.
-- `malloc_array` (`mem/malloc_array.rs`) — runtime count check
-  would panic on every dynamic-count site; gated on opt-in flag.
-- Linker subprocess timeout (`binary/linker.rs`) — needs
-  `wait-timeout` dep or thread+pipe. lld hangs are rare.
-- `IdTable::freeze` (`tables.rs`) — `assert!` by design;
-  structural-violation guard the diagnostic channel can't
-  represent.
+These are throughput wins, not correctness gaps — each is sound by
+omission today.
 
----
+#### 15.9 Perf opportunities catalogue (sprint-02 PERF_AUDIT)
 
-## 7. LSP Phase 5
-
-Salsa incremental layer (spec §6-10) for O(uses) reference
-lookups and sub-300-ms re-analysis on files > 1 kLOC, plus
-ancillary polish (VSCode extension, formatter, find-impl). See
-[`lsp-roadmap.md`](lsp-roadmap.md).
-
-Scope: 1-2 weeks. Not blocked on anything external.
-
-### 7.1 Editor distributions
-
-Client-side editor packagings, distinct from the server-side LSP work
-(see [`lsp-roadmap.md`](lsp-roadmap.md)).
-
-- **VSCode extension** — `editors/vscode/` with `package.json`,
-  TextMate grammar (`syntaxes/axle.tmLanguage.json`), and a thin
-  `extension.ts` that spawns the `axle-lsp` binary via
-  `vscode-languageclient`. Marketplace publishing once
-  syntax-coherence sweep (§15.5) stabilises the surface.
-- **JetBrains plugin** — IntelliJ Platform SDK plugin built on
-  the platform's LSP API (≥ 2023.2). Covers IDEA, PyCharm,
-  GoLand, RustRover transparently.
+Source : sprint-02 perf audit (git history) — opportunities + LLVM
+attributes missing + HIR optimisation passes, with a prioritised
+plan ordering ~30 opportunities by gain / cost ; the top-line items already
+land in §6.3 / §6.4 here, but the long tail (escape→TBAA,
+loop-unroll heuristics, partial inlining, branch hinting from
+profile data) deserves a dedicated tracking pass when -O0 perf
+work resumes.
 
 ---
 
-## 8. SIMD — shipped surface + follow-ups
+## D. Refactor & maintenance 🔧
 
-The SIMD subsystem is landed end-to-end (`.claude/docs/simd/README.md`
-status table, all ✅): `HirType::Vec` + the `f32x8`-family type names,
-method-surface dispatch in three forms — value receiver
-(`v.sum()` / `v.fma(b,c)` / `v.store(buf,i)` / `v.lane(k)` /
-`v.withLane(k,x)` via `dispatch_vec_instance`), index sugar `v[k]`, and
-the producer/static form (`f32x8.splat` / `load` / literal +
-`f32x8.sum(v)` alias) — covering `splat` / `fma` / `sum` / `max` /
-`min` / `select` / `shuffle` / `load` / `store` / `eq` / `movemask` /
-`lane` (extract) / `withLane` (insert) + the literal constructor;
-vector `+ - * /` with the lane-wise div/mod guard, `@vectorize` /
-`@unroll` hints + heuristic `loop_unroll` stamping, the sema-side
-`auto_vectorize` rewrite, and the `__axle_simd_init` runtime CPU
-dispatch (Baseline/V2/V3/V4).
+*Dette technique iso-comportement. Aucun changement de surface observable.*
 
-Open follow-ups:
+### 10. Maintenance refactors
 
-- **Runtime kernels beyond floats** — the dispatch-table kernels
-  (FMA + `sum`/`max`/`min`) cover `f32x4/f32x8/f64x2/f64x4`; integer
-  reductions lower through LLVM intrinsics directly (fine), but a V4
-  (AVX-512) kernel tier is unexercised in CI.
-- **`@assume_no_alias` directive** — `@vectorize` / `@unroll` ship; a
-  user-pinned no-alias hint (→ `!alias.scope` metadata) is not parsed.
-  Ties into §6.3 A-2.
-- **`auto_vectorize` coverage growth** — the pass is gated to affine
-  same-index element-wise loops; its not-covered list lives in
-  [`simd/auto-vectorize.md`](../docs/simd/auto-vectorize.md).
-
----
-
-## 9. CLI / tooling
-
-### Sanitizers
-
-- [ ] `--sanitize=address` / `=undefined` / `=thread`.
-
-### Debug info & assertions
-
-- [ ] `-g` / `--debug-info` — émettre DWARF (via
-      `inkwell::debug_info::DebugInfoBuilder`).
-- [ ] `--no-strip` — ne pas strip les symboles du binaire final.
-- [ ] Macro `debug_log(msg)` ou `@Debug` annotation no-op en release.
-- [ ] Syntaxe `assert(cond, msg)` native.
-- [ ] Hook `cg::memcheck::freelike_block(ptr, 0)` lors de
-      `arena_reset` pour valgrind.
-
-### Tests stress (fixtures missing)
-
-- `binary_emit/` end-to-end (compile + run + exit code check)
-- `concurrency/` race fixtures (multiple spawns sharing a local,
-  memory-barrier observability)
-- `linker_timeout` mock (blocked on the timeout machinery).
-
-### Link-target coverage
-
-- **musl / non-glibc Unix unsupported** — `configure_unix_linker`
-  hardcodes `-lrt -lutil` and assumes glibc CRT objects; musl folds
-  those symbols into libc. Needs per-target lib lists or a documented
-  wrapper path.
-
-### Workflow
-
-- The cross-pass invariants suite (23 tests) in
-  `crates/axle_sema/tests/invariants.rs`. Add more as new pass
-  orderings ship.
-
-### Compiler observability + profiling tooling
-
-Source : `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md`.
-
-- **`tracing` migration.** Replace ad-hoc `eprintln!` in compiler
-  internals with `tracing` macros + `RUST_LOG`-filtered subscriber,
-  so users can selectively enable per-pass / per-crate diagnostic
-  output without recompiling.
-- **DWARF emission (real impl).** `-g` / `--debug-info` ships as a
-  CLI flag but the underlying `DebugInfoBuilder` calls are stubs —
-  source-line tables aren't emitted, types aren't described, no
-  variable scope info. Needed for gdb / lldb / `perf` symbolisation
-  to be useful at all.
-- **Hardware-counter collection wrapper.** §10 of the guide
-  documents how to read `perf stat` (cache misses, branch
-  mispredicts, TLB faults) but provides no tooling to auto-collect
-  and correlate with the existing flamegraph harness. A `cargo
-  run -p axle_bench -- profile` wrapper is the natural home.
-
----
-
-## 10. Maintenance refactors
-
-### 10.1 Oversize files (> 400 LoC) — split needed
+#### 10.1 Oversize files (> 400 LoC) — split needed
 
 | Fichier                                       | LoC | Recommandation |
 |-----------------------------------------------|-----|----------------|
@@ -896,7 +965,7 @@ Source : `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md`.
 (Most >400 files from the V1 audit have shipped their splits.
 Track new oversize as they appear.)
 
-### 10.2 Folder re-clustering proposed
+#### 10.2 Folder re-clustering proposed
 
 - `axle_codegen/src/hir_codegen/` — group `simd.rs`, `slot.rs`,
   `spill.rs`, `array_storage.rs`, `termination.rs`, `exit.rs`
@@ -909,19 +978,19 @@ Track new oversize as they appear.)
   que les carriers (`EmitState`, `ModuleCg`, `ProgramCodegen`,
   `EmitFnCtx`).
 
-### 10.3 Architectural rewrites (gros chantiers)
+#### 10.3 Architectural rewrites (gros chantiers)
 
 - Split `LowerCtx` (14 pub fields) into `ProgramCtx` +
   `FunctionCtx<'p>` + `ExprCtx<'f>`.
 - Split `EmitState` (321 LoC, 6 caches) into `EmitStateLong` +
   `EmitStateScoped` with snapshot/restore.
 
-### 10.4 Visibility refactor
+#### 10.4 Visibility refactor
 
 - `EmitState` / `ProgramCodegen::state` exposed `pub(crate)`
   direct. Method-API refactor is invasive (~64 access sites).
 
-### 10.5 Pipeline build vs CLI duplication
+#### 10.5 Pipeline build vs CLI duplication
 
 `axle_cli::pipeline` and `axle_stdlib/build.rs` both run
 `lex / parse / sema::analyze_with_opts` at the front. Extracting
@@ -931,7 +1000,7 @@ Reconsider if the duplication causes a divergence; today both
 paths use `analyze_with_opts` directly so the contract is
 respected.
 
-### 10.6 DRY helpers (sprint-01 P3 items)
+#### 10.6 DRY helpers (sprint-01 P3 items)
 
 Mechanical opportunities ; each is a single-PR refactor that
 removes duplication across passes. Originally surfaced by
@@ -970,7 +1039,7 @@ the sprint-01 DRY helpers audit (now folded here).
   `set` / `len` skeleton. A declarative macro replaces ~600
   lines of boilerplate across `stdlib/native/collections/`.
 
-### 10.7 Naming + visibility opportunistic cleanups
+#### 10.7 Naming + visibility opportunistic cleanups
 
 Dispatcher-handler `lower_<HirStmtKind>` sweep landed (`lower_while`,
 `lower_do_while`, `lower_for_loop`, `lower_array_fill`,
@@ -988,9 +1057,360 @@ residuals stay open as opportunistic pickup :
 
 ---
 
-## 11. Stdlib redesign — open decisions
+#### 4.2 Migration `handles::with(...)` → `with_or_*` (~125 sites)
 
-### 11.1 Conventions consolidées (rappel)
+The mechanical follow-up to the ReadWriteLock / CountDownLatch
+migration in `8c713994`. Three remaining shapes:
+
+- **~70 sites** : `handles::with(...).unwrap_or(default)` →
+  `handles::with_or_default` (gain marginal, mostly cosmetic).
+- **~30 sites** : `match handles::with(...) { Some(Ok)/Some(Err)/None }`
+  → `with_or_raise`. Concentrated in `concurrent/{atomics,locks}.rs`.
+- **~25 sites** : typed `Option<T>` → raise on `None` →
+  `with_some_or_raise`.
+
+Tracked as a single mechanical commit; not blocking.
+
+#### 6.6 Other open codegen items
+
+- `string_concat` is O(N²). Add runtime variadic
+  `__axle_stdlib_io___string_concat_n(parts, count)`.
+- `inkwell::types::BasicTypeEnum::ScalableVectorType` match arms
+  — silent dependency on ARM SVE LLVM types. Wait for inkwell to
+  gate behind a feature, or add an
+  `unimplemented_unreachable_branch!` macro.
+- 32-bit hosts unsupported. The `u64` cache keys mitigate the
+  immediate issue; full 32-bit support needs a target sweep.
+- Spawn ctor thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)
+  still hand-rolls the `malloc + zero-init + ctor call` sequence
+  that `alloc/heap.rs::lower_alloc` owns for the non-spawn `new T()`
+  path. The RTTI-tag stamp is already shared (`cg.stamp_tag`) and the
+  `malloc` goes through `cg.emit_struct_malloc`, but the zero-init /
+  ctor-call steps are duplicated. Full unification is
+  gated on decoupling `lower_alloc`'s pipeline from its HIR-arg
+  source (the thunk already holds unpacked LLVM values, not HIR).
+
+#### 6.7 Deferred-with-rationale (each has a doc-comment at source)
+
+- `is_same_buffer` (`loops/idiom.rs`) — trivial textual check;
+  real alias analysis is gated on the ownership rewrite.
+- `malloc_array` (`mem/malloc_array.rs`) — runtime count check
+  would panic on every dynamic-count site; gated on opt-in flag.
+- Linker subprocess timeout (`binary/linker.rs`) — needs
+  `wait-timeout` dep or thread+pipe. lld hangs are rare.
+- `IdTable::freeze` (`tables.rs`) — `assert!` by design;
+  structural-violation guard the diagnostic channel can't
+  represent.
+
+---
+
+#### 15.7 LSP handler taxonomy (optional)
+
+`completion.rs` has been split into a `completion/` submodule and
+`server.rs` is back within the 450-line cap (434 LoC), so the file-size
+pressure is gone. The remaining (optional) step is foldering each
+dispatcher handler into `handlers/{hover, completion, goto_def,
+code_action, …}.rs` with a stable internal contract, so the future
+Salsa layer (§7) can plug in per-handler. Low priority — no convention
+violation outstanding.
+
+#### 15.8 Sema↔codegen contract P0 violations
+
+Source : sprint-02 hir_builder ↔ codegen audit (git history).
+Multiple weeks across several PRs.
+
+Mostly resolved — §6.2's reconciliation closed the genuine residuals
+(nonnull on params / field loads / local loads, call effects /
+tail-position, auto-vectorize hints all sema-stamped; branch weights
+and per-callee facts ruled N/A). What survives of this chantier is the
+TBAA / alignment / Bool-Char-range trio: pure total functions of the
+type today, to be stamped as an `AliasClass`/`AccessMetadata` only
+when §6.3's hierarchical TBAA (A-1) lands. Tackle as part of §6.3.
+
+## E. Tooling & infrastructure 🛠️
+
+*Outillage compilateur, LSP, CLI, tests d'infrastructure, benchmarks.*
+
+### 7. LSP Phase 5
+
+Salsa incremental layer (spec §6-10) for O(uses) reference
+lookups and sub-300-ms re-analysis on files > 1 kLOC, plus
+ancillary polish (VSCode extension, formatter, find-impl). See
+[`lsp-roadmap.md`](lsp-roadmap.md).
+
+Scope: 1-2 weeks. Not blocked on anything external.
+
+#### 7.1 Editor distributions
+
+Client-side editor packagings, distinct from the server-side LSP work
+(see [`lsp-roadmap.md`](lsp-roadmap.md)).
+
+- **VSCode extension** — `editors/vscode/` with `package.json`,
+  TextMate grammar (`syntaxes/axle.tmLanguage.json`), and a thin
+  `extension.ts` that spawns the `axle-lsp` binary via
+  `vscode-languageclient`. Marketplace publishing once
+  syntax-coherence sweep (§15.5) stabilises the surface.
+- **JetBrains plugin** — IntelliJ Platform SDK plugin built on
+  the platform's LSP API (≥ 2023.2). Covers IDEA, PyCharm,
+  GoLand, RustRover transparently.
+
+---
+
+### 9. CLI / tooling
+
+#### Sanitizers
+
+- [ ] `--sanitize=address` / `=undefined` / `=thread`.
+
+#### Debug info & assertions
+
+- [ ] `-g` / `--debug-info` — émettre DWARF (via
+      `inkwell::debug_info::DebugInfoBuilder`).
+- [ ] `--no-strip` — ne pas strip les symboles du binaire final.
+- [ ] Macro `debug_log(msg)` ou `@Debug` annotation no-op en release.
+- [ ] Syntaxe `assert(cond, msg)` native.
+- [ ] Hook `cg::memcheck::freelike_block(ptr, 0)` lors de
+      `arena_reset` pour valgrind.
+
+#### Tests stress (fixtures missing)
+
+- `binary_emit/` end-to-end (compile + run + exit code check)
+- `concurrency/` race fixtures (multiple spawns sharing a local,
+  memory-barrier observability)
+- `linker_timeout` mock (blocked on the timeout machinery).
+
+#### Link-target coverage
+
+- **musl / non-glibc Unix unsupported** — `configure_unix_linker`
+  hardcodes `-lrt -lutil` and assumes glibc CRT objects; musl folds
+  those symbols into libc. Needs per-target lib lists or a documented
+  wrapper path.
+
+#### Workflow
+
+- The cross-pass invariants suite (23 tests) in
+  `crates/axle_sema/tests/invariants.rs`. Add more as new pass
+  orderings ship.
+
+#### Compiler observability + profiling tooling
+
+Source : `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md`.
+
+- **`tracing` migration.** Replace ad-hoc `eprintln!` in compiler
+  internals with `tracing` macros + `RUST_LOG`-filtered subscriber,
+  so users can selectively enable per-pass / per-crate diagnostic
+  output without recompiling.
+- **DWARF emission (real impl).** `-g` / `--debug-info` ships as a
+  CLI flag but the underlying `DebugInfoBuilder` calls are stubs —
+  source-line tables aren't emitted, types aren't described, no
+  variable scope info. Needed for gdb / lldb / `perf` symbolisation
+  to be useful at all.
+- **Hardware-counter collection wrapper.** §10 of the guide
+  documents how to read `perf stat` (cache misses, branch
+  mispredicts, TLB faults) but provides no tooling to auto-collect
+  and correlate with the existing flamegraph harness. A `cargo
+  run -p axle_bench -- profile` wrapper is the natural home.
+
+---
+
+### 16. Testing infrastructure
+
+Surfaced by the sprint-01 test-coverage review (folded here; the
+snapshot doc is retired).
+Beyond the resumption checklist in §12, three coverage gaps need
+dedicated infrastructure :
+
+#### 16.1 Concurrency / race fixtures
+
+Zero fixtures today exercising the runtime under multi-thread
+load. Need : refcount drop race (1k threads dec'ing the same
+ptr), mutex contention (100 threads on one key), spawn-join race
+(10k spawn+join cycles), arena re-entrance guard
+(`C-01`/`H-04`). Likely under `tests/stress/concurrency/` with
+manual `cargo test --release -p axle_runtime`.
+
+#### 16.2 Property-based tests (proptest)
+
+Targets : AST↔HIR roundtrip stable, HIR→LLVM-IR emission
+deterministic, `const_fold` idempotent, `escape::collector`
+monotone in marking, type-inference deterministic across permuted
+input order. ~5–7 days of infrastructure + first targets.
+
+#### 16.3 Snapshot tests (insta) for LSP / diag / IR
+
+Today no insta tests. Add for : LSP responses (hover / completion
+output), diagnostic ariadne output (one snapshot per E-code), IR
+dumps for critical samples (`try_catch_basic.axle` and friends).
+Tripwire for refactors that silently change user-visible output.
+
+#### 16.4 Fuzz harness integration
+
+See §15.3 — fuzz/ is its own workspace but the regression promotion
+path lands tests in this main workspace's `tests/regression/`.
+Once fuzz lands, this section becomes the home for cross-referencing.
+
+---
+
+#### 15.2 Incremental build / function-level cache
+
+Source : `.claude/audit/sprint-05/INCREMENTAL_BUILD_18_05_2026.md`.
+Multi-week.
+
+Query system + fingerprinting that lets a re-compile after a
+body-only edit skip parse/sema/codegen for unchanged functions.
+Architecture target : §2 of the audit (Salsa-style queries,
+content-hash inputs, per-FunctionId memoization). Phase 0 design
+is done on paper ; phase 1 is `cargo run -p axle_cli -- build` with
+a `.axle-cache/` next to the binary. Distinct from LSP Phase 5
+(LSP has its own Salsa layer §7) — this is for the batch
+compiler.
+
+#### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
+
+Source : `.claude/audit/sprint-03/FUZZING_18_05_2026.md` (trimmed to the
+residue — the base infra shipped). The `crates/axle_fuzz` workspace
+exists (excluded from `--workspace`), with eight harnesses
+(`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
+exception}`, `fuzz_hir_meta_roundtrip`), the HIR structural oracle
+(`fuzz_targets/invariants.rs`, `assert_hir_well_formed` riding
+`HirVisit`), corpus seeding from `tests/samples` (`seed_corpus.sh`), and
+a GitLab CI `fuzz` stage. The known-panic tickets the audit found (T1–T5)
+are all fixed. Remaining, genuinely unbuilt:
+
+- **Structured/type-directed generators** (`arbitrary`-based `ast_gen` /
+  `hir_gen` / `ty_gen`) — the audit's largest deliverable; the shipped
+  harnesses drive raw bytes through the real pipeline instead. (Also
+  tracked in §0.2.)
+- **`fuzz_roundtrip_source`** — O0-vs-O3 self-differential miscompile
+  harness.
+- **Triage tooling** (`triage.sh`, `classify.sh`, `update_regression.sh`)
+  + auto-promotion of minimised crashes to `tests/regression/`.
+- **Fuller oracle coverage** — only I-SEMA-3/5 and I-CG-3 are enforced
+  today; the rest of the §5 invariant catalogue is aspirational.
+
+### 18. Multi-language benchmark infrastructure
+
+Phase C (the benchmark runner) is shipped in-tree as `crates/axle_bench/`
+(`axle bench --compare cpp,rust`, `axle profile`), and a multi-language
+corpus already lives under `tests/bench/` (`mandelbrot`, `nucleotides`,
+`http_server`, `arena_micro`, `simd_sort`, …). The standalone phased plan
+was retired: Phases A and D–G assumed a 3-repo **GitLab** topology
+(`axle-dev` / `axle-benchmarks` / `axle-website`) that was not adopted —
+this repo ships the runner in-tree and uses GitHub Actions. The only live
+backlog is **Phase B's named comparable suite** (`matmul_128`,
+`primes_sieve`, `string_concat`, `fibonacci_recursive`, `nbody` + the
+`ownership_chain` / `exception_polling` / `arena_alloc` micros), which do
+not yet exist under those names. The greenfield sister-repo / website
+phases below are kept only as the original sketch — treat the GitLab/CI
+specifics as obsolete.
+
+#### 18.1 Phase A — `axle-benchmarks` repository init
+
+New sister repo next to `axle-dev`. Directory layout
+(`benchmarks/<name>/<lang>/`), `bench.toml` per-benchmark
+convention (timeout, iterations, compile flags per language),
+shared `tools/run.sh` orchestrator, `docs/adding-a-benchmark.md`
+contributor guide, LICENSE.
+
+#### 18.2 Phase B — Initial benchmark suite
+
+Ten benchmarks split across the comparable / Axle-only / flame
+buckets :
+
+- **Multi-language (5)** : `matmul_128`, `primes_sieve`,
+  `string_concat`, `fibonacci_recursive`, `nbody`. Axle / Rust /
+  Go / C / Zig / TypeScript-bun implementations.
+- **Axle-only (3)** : `ownership_chain` (move semantics
+  micro-bench), `exception_polling` (try/catch overhead),
+  `arena_alloc` (arena vs heap throughput).
+- **Flamegraph targets (2)** : selected from above for
+  per-release SVG generation.
+
+#### 18.3 Phase D / E — CI pipeline
+
+- `axle-benchmarks/.gitlab-ci.yml` (or GH Actions equivalent) with
+  a **quick** mode (10 runs/lang, ≤ 10 min) on every push to
+  trigger the multi-project pipeline, and a **deep** mode (50
+  runs + perf-event capture + flamegraph SVG) gated to weekly /
+  nightly.
+- `axle-dev` ships a `publish_binary` job that pushes the
+  newly-built `axle` binary to the bench repo before the deep
+  run kicks off, so benchmarks track main without manual sync.
+
+#### 18.4 Phase F — `/performance` dashboard
+
+axle-website route consuming the latest bench output :
+
+- Grouped bar charts (compile time / exec time / binary size)
+  per benchmark × language.
+- uPlot or Chart.js for client-side rendering.
+- Lazy-load SVG flamegraphs (don't bundle MB of SVG into the
+  initial page).
+- Methodology section + hardware metadata header so numbers stay
+  interpretable across hardware refreshes.
+
+#### 18.5 Phase G — Long-tail
+
+- Ratchet : `cargo run -p axle_bench -- ratchet` fails CI if a
+  benchmark regresses > N% vs the last published baseline.
+- Continuous-perf graphs (perf-over-time per benchmark) on the
+  dashboard so a regression has a single landing page.
+
+---
+
+## F. Documentation 📚
+
+*Dette documentaire interne restante.*
+
+### 17. Documentation debt
+
+The sprint-02 STALE list is cleared (full `.claude/docs` ↔ code sync,
+every area). Open items:
+
+- **Dual `ErrorCode` enums** :
+  `axle_diagnostics::code::ErrorCode` (family-numbered E0101…, W0101…
+  + `legacy_name`, W-codes never emitted) coexists with
+  `axle_sema::error::code::ErrorCode` (the E0xxx scheme the catalogue
+  documents). Worth a consolidation decision.
+- `language.md` Error-handling section to be authored when `!`
+  capture lands (§15.1).
+- `simd/auto-vectorize.md` defers its not-covered list here — keep it
+  in sync with `hir_passes::auto_vectorize` when the pass grows.
+
+---
+
+## G. Reference 📌
+
+*Pas du travail à faire : contexte, conventions, invariants, checklists, références rapides.*
+
+### 1. Context & ground rules
+
+The pipeline is HIR-first: `AST → HIR (axle_sema) → LLVM IR
+(axle_codegen) → binary`. Architecture and layering rules (R-01…R-08)
+live in `.claude/docs/overview/pipeline.md` +
+`.claude/docs/overview/crate-layout.md`.
+
+Hard contracts that must not regress:
+
+- **HIR is the only codegen path.** `axle_sema::analyze*` returns
+  `HirProgram` directly. Do not re-add a `TypedProgram` wrapper.
+- **Errors sorted deterministically.** `analyze_with_opts` returns
+  errors sorted by `(span.start, code)`.
+- **cross-pass invariants suite (23 tests) passes** —
+  `crates/axle_sema/tests/invariants.rs`.
+- **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
+  on bad deserialisation; the `prelude.toml` → `stdlib_meta.bin`
+  path is authoritative.
+
+API surface lives in the source: `crates/axle_stdlib/axle/*.axle`
++ `crates/axle_runtime/axle/*.axle` are the user-visible
+declarations. Rust-side bindings sit next door under
+`native/*.rs` / `src/`. No external inventory doc — read the
+code.
+
+---
+
+#### 11.1 Conventions consolidées (rappel)
 
 - Pas de factory `xxxNew` — `new IntList()` direct via le ctor
   synthétique routé vers `__axle_stdlib_<mod>_<Class>_new`.
@@ -1012,36 +1432,7 @@ residuals stay open as opportunistic pickup :
   `TimeoutException` families) require enclosing `throws` clause
   or `catch`.
 
-### 11.2 Stdlib modules outstanding
-
-- **IO complet** — `interface InputStream` / `OutputStream` /
-  `Reader` / `Writer` + concretes (`FileInputStream`,
-  `FileOutputStream`, `ByteArrayInputStream`,
-  `ByteArrayOutputStream`, `Scanner`). Gated on interface
-  dispatch.
-- **Net layer** — `class InetAddress` (déjà partiel),
-  `class HttpRequest` / `HttpResponse` builders + `HttpClient.send(req)`,
-  `enum HttpMethod` (gated on enums).
-- **Concurrent** — `class Executors` factory,
-  `interface ExecutorService` + `class ThreadPoolExecutor` (bridge
-  avec `Future<T>`), `interface Condition`, `AtomicReference<T>`
-  (gated on generics), real `Thread.start(Runnable)` (gated on
-  closures).
-- **Date / time** — `class LocalDateTime` (year/month/day wrappers
-  + `plusDays` / `format`), `class ZonedDateTime` (timezone, gros).
-- **Process spawn** — `class ProcessBuilder` (command, args, env,
-  redirect stdin/stdout/stderr), `class Process`
-  (`waitFor`/`exitValue`/`destroy`/streams).
-- **Boxing wrappers** — `class String`, `class StringBuilder`,
-  `class Integer` / `Long` / `Double` / `Float` / `Boolean` /
-  `Char` avec `MIN_VALUE` / `MAX_VALUE` + `parseX` static
-  overloads. Gated on overload resolution FFI.
-- **Modules à venir** (non démarrés) — `std/crypto`, `std/db`,
-  `std/json` (validate seulement aujourd'hui, pas de modèle de
-  type).
-- **`Result<T, E>`** Rust-like — pas urgent (`T?` couvre 80%).
-
-### 11.3 Open API decisions
+#### 11.3 Open API decisions
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -1051,7 +1442,7 @@ residuals stay open as opportunistic pickup :
 | 4 | Boxing wrappers ? | Attendre overload resolution FFI. |
 | 5 | `BigInteger` / `BigDecimal` ? | Hors scope tant que primitifs 64-bit suffisent. Dépendance `num` côté FFI si demandé. |
 
-### 11.4 Known gaps (cosmetic / dependent)
+#### 11.4 Known gaps (cosmetic / dependent)
 
 - Ctor-throw with `extends Exception` skips the user ctor body.
   Gated on heap-alloc + cross-module inheritance lowering.
@@ -1061,7 +1452,7 @@ residuals stay open as opportunistic pickup :
 
 ---
 
-## 12. Resumption checklist
+### 12. Resumption checklist
 
 - [ ] `cargo test --workspace` green. Baseline: ≈1174 tests
       across the suites including the 23 cross-pass invariants in
@@ -1075,7 +1466,7 @@ residuals stay open as opportunistic pickup :
 
 ---
 
-## 13. Invariants to preserve
+### 13. Invariants to preserve
 
 - **HIR is the only codegen path.**
 - **`try_catch_basic.axle` + `try_catch_caught.axle` +
@@ -1096,7 +1487,7 @@ residuals stay open as opportunistic pickup :
 
 ---
 
-## 14. Tripwires
+### 14. Tripwires
 
 For any pass touching HIR / stdlib / runtime :
 
@@ -1151,7 +1542,7 @@ For any pass touching HIR / stdlib / runtime :
 
 ---
 
-## 0.2 — Reliquat de session (ordre de reprise)
+### 0.2 — Reliquat de session (ordre de reprise)
 
 (P3c — retraits `auto` / `unset` / `~`-wildcard / `for-in` — et P3e —
 compound assigns `??=` / `&&=` / `||=`, clôt PROP-048 — sont landés.)
@@ -1176,369 +1567,7 @@ compound assigns `??=` / `&&=` / `||=`, clôt PROP-048 — sont landés.)
 - **Fuzz généreurs H2/H3** (`ast_gen`/`hir_gen`) : après l'oracle
   d'invariants (landé), valeur réelle — M-L chacun.
 
-## 15. Audit-driven strategic chantiers
-
-Large multi-week initiatives surfaced by `.claude/audit/sprint-0{1,2,3,4}/`
-that have detailed plans on disk but no implementation yet. Each
-bullet is a *chantier*, not a one-off task — pick the audit doc
-when starting one for the full algorithmic plan.
-
-### 15.1 Exception capture `!` postfix + `Result<T, E>` / `Option<T>`
-
-Source : `.claude/audit/exceptions/AXLE_CAPTURE_README.md`. ~9 days.
-
-Add `expr!` postfix that captures a throwing expression into
-`Result<T, E>`, with `E` inferred from the inner `throws` clause
-(consumes the clause, so callers don't need their own `throws`).
-Adds `HirExprKind::Capture(Box<HirExpr>)`, `HirType::Result(T, E)`,
-`HirType::Option(T)`, plus stdlib `result.axle` / `option.axle`,
-plus codegen landing-pad reuse of the polling try/catch machinery.
-Gated on PROP-045 (enums with data) and PROP-047 (sub-patterns)
-from the syntax-coherence sweep.
-
-### 15.2 Incremental build / function-level cache
-
-Source : `.claude/audit/sprint-05/INCREMENTAL_BUILD_18_05_2026.md`.
-Multi-week.
-
-Query system + fingerprinting that lets a re-compile after a
-body-only edit skip parse/sema/codegen for unchanged functions.
-Architecture target : §2 of the audit (Salsa-style queries,
-content-hash inputs, per-FunctionId memoization). Phase 0 design
-is done on paper ; phase 1 is `cargo run -p axle_cli -- build` with
-a `.axle-cache/` next to the binary. Distinct from LSP Phase 5
-(LSP has its own Salsa layer §7) — this is for the batch
-compiler.
-
-### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
-
-Source : `.claude/audit/sprint-03/FUZZING_18_05_2026.md` (trimmed to the
-residue — the base infra shipped). The `crates/axle_fuzz` workspace
-exists (excluded from `--workspace`), with eight harnesses
-(`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
-exception}`, `fuzz_hir_meta_roundtrip`), the HIR structural oracle
-(`fuzz_targets/invariants.rs`, `assert_hir_well_formed` riding
-`HirVisit`), corpus seeding from `tests/samples` (`seed_corpus.sh`), and
-a GitLab CI `fuzz` stage. The known-panic tickets the audit found (T1–T5)
-are all fixed. Remaining, genuinely unbuilt:
-
-- **Structured/type-directed generators** (`arbitrary`-based `ast_gen` /
-  `hir_gen` / `ty_gen`) — the audit's largest deliverable; the shipped
-  harnesses drive raw bytes through the real pipeline instead. (Also
-  tracked in §0.2.)
-- **`fuzz_roundtrip_source`** — O0-vs-O3 self-differential miscompile
-  harness.
-- **Triage tooling** (`triage.sh`, `classify.sh`, `update_regression.sh`)
-  + auto-promotion of minimised crashes to `tests/regression/`.
-- **Fuller oracle coverage** — only I-SEMA-3/5 and I-CG-3 are enforced
-  today; the rest of the §5 invariant catalogue is aspirational.
-
-### 15.4 Async follow-ups — reactor, scheduler, lifted gates
-
-The two-world surface is shipped: `spawn` → `Task<T>` (`.join()` /
-`.isAlive()`), `async fn` → `Future<T>` (`await`), real coroutine
-state machines (`hir_passes/async_lowering`, runtime pump in
-`coro/`). Remaining, in rough order of value:
-
-- ~~Reactor / event loop + non-blocking IO~~ — SHIPPED: `poll(2)`
-  reactor (`TaskEntry::Io` + `IoPollable`) for sockets, worker
-  offload (`TaskEntry::Offload`) for files / DNS / HTTP, re-entry
-  guards in the machines. Remaining refinements: epoll/kqueue for
-  >1024 fds (poll(2) scales linearly), a bounded offload pool
-  (thread-per-call today), Windows reactor (offload fallback today),
-  and readiness-result reuse (the park's poll result is discarded;
-  rounds re-attempt every op).
-- **Lift the MVP structural gates** as the machine grows: E0721
-  awaits-in-loops (needs CFG-level state conversion), E0722
-  await-in-try/defer/synchronized (needs suspension-aware cleanup
-  scopes), E0724 spawn-of-async (thread + coroutine composition).
-- **Awaits inside lazy operands** (`&&` / `||` / `??` rhs, ternary /
-  match-expression arms): `normalize` deliberately does not hoist
-  through short-circuit positions; gate or implement.
-- **Eager-IO short-circuit** — when `register_io_eager` resolves an IO
-  instantly (loopback sockets, data already buffered), the state machine
-  still yields back to the event loop and costs a full extra round before
-  state_n+1 can consume the result. Root cause: the codegen always emits
-  "call IO, transition to state N+1, return" — it never checks "is the
-  IO already done? if so, continue inline". Fix: in `async_lowering`, if
-  the IO future handle points to a Done entry at the re-entry guard site,
-  elide the yield and fall through to the consuming state. This would
-  reduce `await`-overhead from 2 rounds to 0 for instantly-resolved IOs,
-  the dominant cost in the HTTP bench (3 IOs per request × 2 rounds = 6
-  event-loop rounds that could be 0). Tracked because it requires a
-  sema+codegen change, not a runtime change.
-- **Liveness-minimised frames** — `async_lowering/frame.rs` hoists
-  every local; a first-use..last-use vs await-position interval walk
-  shrinks the frame (interface ready: `frame_resident` set).
-- **Cancellation / drop of an unconsumed handle** — a never-awaited
-  Future leaks its frame, a never-joined Task its join handle (same
-  contract; documented).
-- **Sharpen `may_throw`'s conservative Await taint** — exception marshaling
-  across spawn threads now propagates (worker→joiner via the `StashedException`
-  join payload), so the residual is only the over-broad Await taint in the
-  `may_throw` analysis.
-- **`async { }` blocks / async lambdas** — gated E0701/E0700 on the
-  closure-capture infrastructure (§3.5).
-- **`SOCK_NONBLOCK` is Linux/BSD-only** (`net/async_io_sys.rs`, behind
-  `#[cfg(unix)]`): would fail to compile on Apple targets. macOS is not a
-  CI target today (Linux + `x86_64-pc-windows-gnu`); when it becomes one,
-  switch to `socket(2)` + `fcntl(O_NONBLOCK)` (portable POSIX).
-- **Codegen contract hardening** (no current defect): sema could stamp the
-  peeled `result_ty` on the spawn payload so `spawn.rs` reads a field
-  instead of matching `Task<T>`/`Future<T>`; `HirAwaitTimeout` could carry
-  an `AwaitRuntime` (it is Future-only today); `lower_async` shares the
-  `inline_trivial` flag with inlining (a dedicated flag would decouple
-  them).
-
-### 15.5 Syntax coherence sweep (85 propositions)
-
-Source : `.claude/audit/sprint-03/SYNTAX_COHERENCE_18_06_2026.md`
-§9 catalogue. 26 P0 + 33 P1 + 26 P2/P3 propositions. Shipped by the
-concurrency-coherence pass: PROP-017 (the async surface is now real,
-not spec-only), PROP-059 (dedicated `spawn builtin` E0713 message);
-PROP-068 (async lambda parsing) stays gated on closures. P0
-highlights :
-
-- PROP-001 : rename `boolean` → `bool` everywhere (lexer, parser,
-  AST, HIR, stdlib `.axle`, samples, docs).
-- PROP-002 : adopt `T?` nullable suffix at parser, drop `T | null`
-  shape from samples.
-- PROP-003 : remove C-style function declaration (type-first, only
-  `fn` and `native fn` survive).
-- PROP-004 : remove `for-in`, keep only `for-of`.
-- PROP-011 : enforce `abstract class` not instantiable (E0022 or
-  reuse E0014).
-- PROP-019 : remove `unset` keyword (no longer in spec).
-- PROP-021 : reject top-level globals (E0706).
-- PROP-024 : reject `string + null` strict.
-- PROP-040 : visibility for top-level fn/class/method.
-- PROP-048 : add missing compound assigns (`<<=`, `>>=`, `&=`,
-  `|=`, `^=`, `??=`, `&&=`, `||=`).
-- PROP-049 : extend `?.` to call/index (SafeMethodCall,
-  SafeIndexAccess).
-- PROP-052 : parse `fn(T) -> R` type for first-class functions.
-- PROP-057 : module-qualified `use` (= §5.1 here).
-
-Each proposition is independent unless marked otherwise ; the
-audit table includes the suggested prompt and tests to touch.
-
-### 15.6 Stdlib Rust→Axle migration — detailed plan
-
-Long-term, gated on §3.2 language blockers. (The standalone migration
-audit was retired as substantially landed — the `@link_name` / `ptr` /
-`unsafe` blockers all shipped and `core/*`, `text/*`, `io/*`,
-collections, `StringBuilder` are pure Axle.) The live tracking is
-§3.3 here (per-module state: what is pure Axle, what stays native) and
-§3.7 (pure-Axle stdlib classes). What still has a live `native/*.rs`:
-`numeric/{math,random}`, `time/{time,datetime}`,
-`system/{cli,env,log,process,sysinfo,system}` — each migrates onto the
-§3.4 syscall layer when reached. Permanent-native (design decision, not
-pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
-`handles.rs` / runtime.
-
-### 15.7 LSP handler taxonomy (optional)
-
-`completion.rs` has been split into a `completion/` submodule and
-`server.rs` is back within the 450-line cap (434 LoC), so the file-size
-pressure is gone. The remaining (optional) step is foldering each
-dispatcher handler into `handlers/{hover, completion, goto_def,
-code_action, …}.rs` with a stable internal contract, so the future
-Salsa layer (§7) can plug in per-handler. Low priority — no convention
-violation outstanding.
-
-### 15.8 Sema↔codegen contract P0 violations
-
-Source : sprint-02 hir_builder ↔ codegen audit (git history).
-Multiple weeks across several PRs.
-
-Mostly resolved — §6.2's reconciliation closed the genuine residuals
-(nonnull on params / field loads / local loads, call effects /
-tail-position, auto-vectorize hints all sema-stamped; branch weights
-and per-callee facts ruled N/A). What survives of this chantier is the
-TBAA / alignment / Bool-Char-range trio: pure total functions of the
-type today, to be stamped as an `AliasClass`/`AccessMetadata` only
-when §6.3's hierarchical TBAA (A-1) lands. Tackle as part of §6.3.
-
-### 15.9 Perf opportunities catalogue (sprint-02 PERF_AUDIT)
-
-Source : sprint-02 perf audit (git history) — opportunities + LLVM
-attributes missing + HIR optimisation passes, with a prioritised
-plan ordering ~30 opportunities by gain / cost ; the top-line items already
-land in §6.3 / §6.4 here, but the long tail (escape→TBAA,
-loop-unroll heuristics, partial inlining, branch hinting from
-profile data) deserves a dedicated tracking pass when -O0 perf
-work resumes.
-
----
-
-## 16. Testing infrastructure
-
-Surfaced by the sprint-01 test-coverage review (folded here; the
-snapshot doc is retired).
-Beyond the resumption checklist in §12, three coverage gaps need
-dedicated infrastructure :
-
-### 16.1 Concurrency / race fixtures
-
-Zero fixtures today exercising the runtime under multi-thread
-load. Need : refcount drop race (1k threads dec'ing the same
-ptr), mutex contention (100 threads on one key), spawn-join race
-(10k spawn+join cycles), arena re-entrance guard
-(`C-01`/`H-04`). Likely under `tests/stress/concurrency/` with
-manual `cargo test --release -p axle_runtime`.
-
-### 16.2 Property-based tests (proptest)
-
-Targets : AST↔HIR roundtrip stable, HIR→LLVM-IR emission
-deterministic, `const_fold` idempotent, `escape::collector`
-monotone in marking, type-inference deterministic across permuted
-input order. ~5–7 days of infrastructure + first targets.
-
-### 16.3 Snapshot tests (insta) for LSP / diag / IR
-
-Today no insta tests. Add for : LSP responses (hover / completion
-output), diagnostic ariadne output (one snapshot per E-code), IR
-dumps for critical samples (`try_catch_basic.axle` and friends).
-Tripwire for refactors that silently change user-visible output.
-
-### 16.4 Fuzz harness integration
-
-See §15.3 — fuzz/ is its own workspace but the regression promotion
-path lands tests in this main workspace's `tests/regression/`.
-Once fuzz lands, this section becomes the home for cross-referencing.
-
----
-
-## 17. Documentation debt
-
-The sprint-02 STALE list is cleared (full `.claude/docs` ↔ code sync,
-every area). Open items:
-
-- **Dual `ErrorCode` enums** :
-  `axle_diagnostics::code::ErrorCode` (family-numbered E0101…, W0101…
-  + `legacy_name`, W-codes never emitted) coexists with
-  `axle_sema::error::code::ErrorCode` (the E0xxx scheme the catalogue
-  documents). Worth a consolidation decision.
-- `language.md` Error-handling section to be authored when `!`
-  capture lands (§15.1).
-- `simd/auto-vectorize.md` defers its not-covered list here — keep it
-  in sync with `hir_passes::auto_vectorize` when the pass grows.
-
----
-
-## 18. Multi-language benchmark infrastructure
-
-Phase C (the benchmark runner) is shipped in-tree as `crates/axle_bench/`
-(`axle bench --compare cpp,rust`, `axle profile`), and a multi-language
-corpus already lives under `tests/bench/` (`mandelbrot`, `nucleotides`,
-`http_server`, `arena_micro`, `simd_sort`, …). The standalone phased plan
-was retired: Phases A and D–G assumed a 3-repo **GitLab** topology
-(`axle-dev` / `axle-benchmarks` / `axle-website`) that was not adopted —
-this repo ships the runner in-tree and uses GitHub Actions. The only live
-backlog is **Phase B's named comparable suite** (`matmul_128`,
-`primes_sieve`, `string_concat`, `fibonacci_recursive`, `nbody` + the
-`ownership_chain` / `exception_polling` / `arena_alloc` micros), which do
-not yet exist under those names. The greenfield sister-repo / website
-phases below are kept only as the original sketch — treat the GitLab/CI
-specifics as obsolete.
-
-### 18.1 Phase A — `axle-benchmarks` repository init
-
-New sister repo next to `axle-dev`. Directory layout
-(`benchmarks/<name>/<lang>/`), `bench.toml` per-benchmark
-convention (timeout, iterations, compile flags per language),
-shared `tools/run.sh` orchestrator, `docs/adding-a-benchmark.md`
-contributor guide, LICENSE.
-
-### 18.2 Phase B — Initial benchmark suite
-
-Ten benchmarks split across the comparable / Axle-only / flame
-buckets :
-
-- **Multi-language (5)** : `matmul_128`, `primes_sieve`,
-  `string_concat`, `fibonacci_recursive`, `nbody`. Axle / Rust /
-  Go / C / Zig / TypeScript-bun implementations.
-- **Axle-only (3)** : `ownership_chain` (move semantics
-  micro-bench), `exception_polling` (try/catch overhead),
-  `arena_alloc` (arena vs heap throughput).
-- **Flamegraph targets (2)** : selected from above for
-  per-release SVG generation.
-
-### 18.3 Phase D / E — CI pipeline
-
-- `axle-benchmarks/.gitlab-ci.yml` (or GH Actions equivalent) with
-  a **quick** mode (10 runs/lang, ≤ 10 min) on every push to
-  trigger the multi-project pipeline, and a **deep** mode (50
-  runs + perf-event capture + flamegraph SVG) gated to weekly /
-  nightly.
-- `axle-dev` ships a `publish_binary` job that pushes the
-  newly-built `axle` binary to the bench repo before the deep
-  run kicks off, so benchmarks track main without manual sync.
-
-### 18.4 Phase F — `/performance` dashboard
-
-axle-website route consuming the latest bench output :
-
-- Grouped bar charts (compile time / exec time / binary size)
-  per benchmark × language.
-- uPlot or Chart.js for client-side rendering.
-- Lazy-load SVG flamegraphs (don't bundle MB of SVG into the
-  initial page).
-- Methodology section + hardware metadata header so numbers stay
-  interpretable across hardware refreshes.
-
-### 18.5 Phase G — Long-tail
-
-- Ratchet : `cargo run -p axle_bench -- ratchet` fails CI if a
-  benchmark regresses > N% vs the last published baseline.
-- Continuous-perf graphs (perf-over-time per benchmark) on the
-  dashboard so a regression has a single landing page.
-
----
-
-## 19. Multi-crate / workspaces — follow-ups
-
-Rust-style multi-crate landed: `axle.toml` `[workspace] members` +
-`[package] kind = "bin"|"lib"`, the crate dependency graph
-(`axle_project::workspace`, cycle-detected + topo-ordered),
-`resolve_workspace` (per-crate merge keeping cross-crate `use`),
-`axle_sema::analyze_workspace` (per-crate namespace via the IdTable
-`base`/`local` split, `ExportTable` for `pub` visibility, cross-crate
-`use dep::Item` + qualified `dep::item(..)`, crate-symbol mangling
-`__axle_crate_<crate>_<item>` for non-root crates), `axle build` workspace
-path, `axle new --lib`. Two crates may declare the same bare name; E0027
-(item not found) / E0028 (item not `pub`) gate cross-crate references.
-
-Open follow-ups (none blocking):
-- **LSP cross-crate** (Phase 6, deferred): the LSP per-file model
-  (`axle_project::unit` / `model::build_unit`) still folds cross-crate
-  `use` in with `keep_cross_crate=false` (blanked), so hover/completion
-  resolve **within** a crate but not across the boundary. Needs the
-  workspace graph + `ExportTable` threaded into the span-preserving unit
-  builder. No regression today — cross-crate editor resolution simply
-  isn't offered yet.
-- **Qualified cross-crate *type* without `use`** (`dep::Type` in type
-  position): only the `use dep::Type;` form resolves cross-crate types
-  today; the inline qualified-type path falls through to E0014. Wire it
-  in `types::resolve_named` via `ctx.resolve_crate_item` when a path
-  root is a dep alias.
-- **E0026 (unknown crate alias)**: retired before landing — an unknown
-  `use foo::x` root falls back to the opaque-import path and a qualified
-  `foo::x()` to callee-not-callable. Re-introduce a dedicated diagnostic
-  if the fall-through proves confusing in practice.
-- **Stdlib `use` aliases are workspace-global** in a multi-crate build
-  (the `base` view is shared): `use std::io::println as p` in crate A
-  makes `p` visible in crate B too. Benign (same stdlib everywhere); make
-  per-crate if it ever bites.
-- **git / registry dependencies**: `Dependency` is path-only; the enum is
-  shaped for future `git`/registry sources + SemVer resolution.
-- **Java-style visibility deprecation**: `public`/`private`/`protected`
-  still parse (mapped to the same `Visibility`); migrate samples to `pub`
-  and eventually drop the Java keywords.
-
----
-
-## Helpers / factories disponibles (référence)
+### Helpers / factories disponibles (référence)
 
 ```rust
 // crates/axle_stdlib/native/handles.rs
@@ -1581,7 +1610,7 @@ impl AxleException {
 
 ---
 
-## Hiérarchie d'exceptions (référence rapide)
+### Hiérarchie d'exceptions (référence rapide)
 
 ```
 Throwable                                         [runtime/lang]
