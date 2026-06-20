@@ -7,54 +7,96 @@
 //! here, not inline in `token.rs`, keeps that file focused on the token
 //! enum itself.
 
-/// Every user-facing keyword spelling, as a flat list for tooling that
-/// must enumerate the set (LSP completion, identifier-collision checks).
+/// Every reserved word spelling, as a flat list for tooling that must
+/// enumerate the set (LSP completion, identifier-collision checks). A
+/// word here cannot name a variable, function, field, or type — the
+/// lexer matches it as its own token, never as `Identifier`.
 ///
-/// Each entry mirrors one logos `#[token("…")]` rule in [`crate::token`].
-/// `test_keywords_lex_as_non_identifiers` feeds each entry to the lexer
-/// so a renamed / removed keyword breaks the build instead of drifting
-/// from the grammar.
+/// Each entry mirrors one logos `#[token("…")]` rule in [`crate::token`]
+/// (keyword tokens **and** the primitive-type spellings, which are
+/// equally reserved). `test_keywords_lex_as_non_identifiers` feeds each
+/// entry to the lexer so a renamed / removed keyword breaks the build
+/// instead of drifting from the grammar;
+/// `test_reserved_words_are_listed` locks the reverse direction for the
+/// words tooling most often forgets.
 pub const KEYWORDS: &[&str] = &[
-    "let",
-    "const",
+    // Declarations
     "fn",
-    "return",
-    "if",
-    "else",
-    "while",
-    "do",
-    "for",
-    "of",
-    "break",
-    "continue",
+    "const",
+    "let",
     "class",
     "struct",
-    "enum",
     "interface",
-    "extends",
-    "implements",
-    "throw",
-    "try",
-    "catch",
-    "finally",
-    "new",
-    "null",
+    "enum",
+    "type",
+    "exception",
+    // Control flow
+    "if",
+    "else",
+    "for",
+    "while",
+    "do",
+    "match",
+    "break",
+    "continue",
+    "return",
+    // Literals
     "true",
     "false",
-    "this",
-    "async",
-    "await",
-    "spawn",
-    "match",
+    "null",
+    "void",
+    // Qualifiers
+    "static",
+    "inline",
+    "abstract",
     "mut",
     "own",
-    "shared",
-    "static",
-    "abstract",
-    "readonly",
-    "unsafe",
-    "use",
+    "native",
+    // Visibility
+    "pub",
+    // OOP
+    "new",
+    "this",
+    "super",
+    "extends",
+    "implements",
+    "constructor",
+    "drop",
+    // Memory
+    "malloc",
+    "free",
     "defer",
+    "ptr",
+    "unsafe",
+    // Concurrency
+    "spawn",
+    "async",
+    "await",
+    "shared",
+    "volatile",
+    "readonly",
+    "synchronized",
+    // Exceptions
+    "try",
+    "catch",
+    "throw",
+    "finally",
+    // Modules
+    "use",
+    // Misc
+    "as",
+    "is",
+    "of",
+    // Primitive types
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "f32",
+    "f64",
+    "bool",
+    "char",
+    "string",
 ];
 
 /// `true` when `s` has the shape of an Axle identifier: a leading ASCII
@@ -101,6 +143,59 @@ mod tests {
                 !matches!(toks[0].token, Token::Identifier(_)),
                 "KEYWORDS entry `{kw}` lexed as an identifier — drifted from the grammar"
             );
+        }
+    }
+
+    #[test]
+    fn test_reserved_words_are_listed() {
+        // Reverse direction of the test above: a word the lexer reserves
+        // must appear in `KEYWORDS`, or tooling (LSP, rename) would let
+        // it name an identifier. Covers the spellings most easily
+        // forgotten — qualifiers, OOP members, primitive types.
+        const MUST_BE_RESERVED: &[&str] = &[
+            "type",
+            "exception",
+            "void",
+            "inline",
+            "native",
+            "pub",
+            "super",
+            "constructor",
+            "drop",
+            "malloc",
+            "free",
+            "ptr",
+            "volatile",
+            "synchronized",
+            "as",
+            "is",
+            "bool",
+            "char",
+            "string",
+            "i32",
+            "i64",
+            "f64",
+        ];
+        for word in MUST_BE_RESERVED {
+            assert!(
+                KEYWORDS.contains(word),
+                "reserved word `{word}` is missing from KEYWORDS — tooling would treat it as an identifier"
+            );
+            // And it must genuinely lex as a non-identifier token.
+            let toks = crate::tokenize(word).expect("reserved word must lex");
+            assert!(
+                !matches!(toks[0].token, Token::Identifier(_)),
+                "`{word}` is listed as reserved but lexes as an identifier"
+            );
+        }
+    }
+
+    #[test]
+    fn test_no_duplicate_keywords() {
+        for (i, a) in KEYWORDS.iter().enumerate() {
+            for b in &KEYWORDS[i + 1..] {
+                assert_ne!(a, b, "KEYWORDS contains a duplicate entry `{a}`");
+            }
         }
     }
 }

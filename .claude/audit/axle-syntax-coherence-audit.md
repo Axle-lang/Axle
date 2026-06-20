@@ -49,7 +49,7 @@ d'accès / déclaration. La plupart des points ci-dessous en découlent.
 | 8a | `let mut x` redondant | Supprimé | ✅ Acté |
 | 8b | `atomic` modificateur | Supprimé (n'est pas un token) | ✅ Acté |
 | 9 | `impl` mot-clé mort | Retiré (lexer/parser/ast/sema) | ✅ Acté |
-| 10 | Liste `KEYWORDS` désynchronisée des tokens | À resynchroniser | 🟡 Ouvert |
+| 10 | Liste `KEYWORDS` désynchronisée des tokens | Resynchronisée + test de complétude | ✅ Acté |
 | 11 | `is`/`!is` : RTTI réelle mais feature inachevée | Garder + compléter | 🔧 À compléter |
 | 12 | `for (x of …)` restreint aux ranges | À noter | 🟡 Ouvert |
 | 13 | Virgules de champs vs juxtaposition des méthodes | À noter (mineur) | 🟡 Ouvert |
@@ -429,3 +429,9 @@ Avancement (plan de commit 14 étapes) :
   classe) + sample `compile_pass/memory/drop_user_destructor.axle` (preuve runtime :
   exécution unique du dtor via compteur heap). Docs `~ClassName()` → `drop()`
   (language.md, memory/runtime/destructors.md, README, docs/src, commentaires codegen/hir/sema).
+- **C14 — fait (point 10).** `KEYWORDS` resynchronisé sur l'état final des tokens
+  (déclarations, contrôle, qualifiers, OOP `constructor`/`drop`, mémoire, concurrence,
+  exceptions, `as`/`is`/`of`, types primitifs) — `impl` retiré, `drop` ajouté, +16
+  mots-clés manquants (type, exception, void, inline, native, pub, super, malloc, free,
+  ptr, volatile, synchronized, bool, char, string, …). Tests `test_reserved_words_are_listed`
+  (sens complétude) + `test_no_duplicate_keywords`. Consommé par l'LSP (complétion) sans régression.
