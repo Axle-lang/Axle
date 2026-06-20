@@ -317,8 +317,8 @@ impl<'a> Walker<'a> {
                     depth -= 1;
                     self.idx += 1;
                 }
-                Token::Identifier(_) | Token::Public | Token::Private | Token::Protected => {
-                    // Field declaration: `[pub|private|protected] name : type ,?`
+                Token::Pub | Token::Identifier(_) => {
+                    // Field declaration: `[pub] name : type ,?`
                     // `try_parse_field` seeds its own block doc once the
                     // shape is confirmed, so a non-field token here can't
                     // strand a `/** … */` block.

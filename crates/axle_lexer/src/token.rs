@@ -83,12 +83,6 @@ pub enum Token {
     /// deprecated Java-style spellings kept parsing during migration.
     #[token("pub")]
     Pub,
-    #[token("public")]
-    Public,
-    #[token("private")]
-    Private,
-    #[token("protected")]
-    Protected,
 
     // === KEYWORDS: OOP ===
     #[token("new")]

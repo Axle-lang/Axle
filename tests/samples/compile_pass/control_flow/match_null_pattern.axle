@@ -6,7 +6,7 @@
 // possibly equal null so sema rejects the pattern earlier.
 
 class Box {
-    public value : i32;
+    pub value : i32;
 }
 
 fn main() : i32 {

@@ -401,6 +401,13 @@ Avancement (plan de commit 14 étapes) :
   supprimé : les 45 fonctions libres de `numeric/math.axle` inlinées dans les
   méthodes `static fn` de `class Math` puis supprimées (surface unique = `Math::`).
   10 samples migrés (`use std::numeric::math::*` → `Math::*`). Corpus 11/11 vert.
+- **C11 — fait (point 7).** Visibilité Java-style retirée : tokens `public`/
+  `private`/`protected` supprimés (lexer + `KEYWORDS`), parser réduit à `pub`
+  (sinon privé par défaut) dans `parse_item_visibility` + `parse_field_modifiers`.
+  86 fichiers migrés `public `→`pub `. `axle_doc` aligné (enum `Visibility` local
+  sans `Protected`). `language.md` : table modificateurs réduite à `pub`. L'enum
+  `ast::Visibility::Protected` reste (encore produit par `stdlib_metadata`). Corpus
+  11/11 vert.
 - **Point 2 (instanciation) — révisé, NON migré.** Décision finale (utilisateur) :
   **garder `new MyClass()`** (et le mot-clé `constructor`), PAS `MyClass::new()`. La
   migration `::new` / `new()`-ctor avait été tentée puis **uncommitée** (l'historique

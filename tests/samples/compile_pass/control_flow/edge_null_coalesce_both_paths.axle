@@ -6,7 +6,7 @@
 // nullable, else `??` would be dead code on a provably non-null value).
 
 class Box {
-    public value : i32;
+    pub value : i32;
 }
 
 fn main() : i32 {

@@ -4,11 +4,11 @@
 // emitting a silent LLVM bitcast that would read the wrong layout.
 
 class Cat {
-    public whiskers : i32;
+    pub whiskers : i32;
 }
 
 class Car {
-    public wheels : i32;
+    pub wheels : i32;
 }
 
 fn main() : i32 {

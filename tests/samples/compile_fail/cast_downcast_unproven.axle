@@ -5,11 +5,11 @@
 // the cast could reinterpret memory the receiver never had.
 
 class Animal {
-    public legs : i32;
+    pub legs : i32;
 }
 
 class Dog extends Animal {
-    public bark : i32;
+    pub bark : i32;
 }
 
 fn main() : i32 {

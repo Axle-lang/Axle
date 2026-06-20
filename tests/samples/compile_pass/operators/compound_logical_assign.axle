@@ -12,7 +12,7 @@
 //  113 — ??= evaluated its RHS past a non-null target
 
 class Box {
-    public value : i32;
+    pub value : i32;
 }
 
 fn boom(code : i32) : bool {

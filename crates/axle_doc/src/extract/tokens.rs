@@ -96,17 +96,9 @@ impl<'a> Walker<'a> {
         // Optional leading visibility modifier — matches the parser's
         // `parse_field_modifiers`. Absence ⇒ Private (parser default).
         let visibility = match self.peek_token() {
-            Some(Token::Public) => {
+            Some(Token::Pub) => {
                 self.idx += 1;
                 Visibility::Public
-            }
-            Some(Token::Protected) => {
-                self.idx += 1;
-                Visibility::Protected
-            }
-            Some(Token::Private) => {
-                self.idx += 1;
-                Visibility::Private
             }
             _ => Visibility::Private,
         };

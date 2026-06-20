@@ -131,12 +131,10 @@ impl Parser {
     }
 
     /// Consume an optional leading visibility marker on a top-level item.
-    /// `pub` is canonical; `public` is the deprecated Java-style spelling
-    /// accepted during migration. Absence is [`Visibility::Private`]
-    /// (crate-private). `private` / `protected` are field-only markers and
-    /// are not consumed here.
+    /// `pub` is the sole visibility keyword; its absence is
+    /// [`Visibility::Private`] (crate-private).
     fn parse_item_visibility(&mut self) -> Visibility {
-        if self.match_token(&Token::Pub) || self.match_token(&Token::Public) {
+        if self.match_token(&Token::Pub) {
             Visibility::Public
         } else {
             Visibility::Private
@@ -170,10 +168,10 @@ mod visibility_tests {
     }
 
     #[test]
-    fn test_parse_public_keyword_still_marks_public() {
-        // The deprecated Java-style spelling stays accepted during migration.
-        let decl = parse_one("public fn legacy() : i32 { return 0; }").expect("parse");
-        assert_eq!(decl.visibility, Visibility::Public);
+    fn test_java_public_spelling_no_longer_a_visibility_marker() {
+        // `public` was removed as a keyword — it is now a plain identifier,
+        // so `public fn …` no longer parses as a `pub` item.
+        assert!(parse_one("public fn legacy() : i32 { return 0; }").is_err());
     }
 
     #[test]

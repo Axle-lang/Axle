@@ -6,11 +6,11 @@
 // adds a field.
 
 class Bird {
-    public wings : i32;
+    pub wings : i32;
 }
 
 class Eagle extends Bird {
-    public talons : i32;
+    pub talons : i32;
 }
 
 fn main() : i32 {

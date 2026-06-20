@@ -41,12 +41,8 @@ impl Parser {
     /// modifiers on a struct / class field. `readonly` and `volatile`
     /// may appear in any order after the optional `const`.
     pub(crate) fn parse_field_modifiers(&mut self) -> FieldModifiers {
-        let visibility = if self.match_token(&Token::Pub) || self.match_token(&Token::Public) {
+        let visibility = if self.match_token(&Token::Pub) {
             Visibility::Public
-        } else if self.match_token(&Token::Private) {
-            Visibility::Private
-        } else if self.match_token(&Token::Protected) {
-            Visibility::Protected
         } else {
             Visibility::Private // Default: private
         };

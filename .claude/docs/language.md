@@ -94,10 +94,7 @@ confined".
 
 | Modifier | Effect |
 |---|---|
-| `pub` | **Canonical visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker. See [Crates & workspaces](#crates--workspaces). |
-| `public` | Deprecated Java-style spelling of `pub` (still parses). |
-| `private` | File/crate-private (the default; deprecated as an explicit field marker). |
-| `protected` | Subclass-visible (field marker). |
+| `pub` | **The sole visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker; the absence of `pub` is private. The Java-style `public` / `private` / `protected` spellings are not keywords. See [Crates & workspaces](#crates--workspaces). |
 | `static` | Class-level (not instance) |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
