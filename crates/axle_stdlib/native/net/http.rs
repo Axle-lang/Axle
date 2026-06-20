@@ -2,7 +2,7 @@
 //!
 //! Built on `reqwest::blocking`. The class-pair (`HttpRequest`
 //! holds the user-built request state; `HttpResponse` holds the
-//! response materialised after a synchronous `HttpClient.send`)
+//! response materialised after a synchronous `HttpClient::send`)
 //! mirrors the Axle-side API.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -209,7 +209,7 @@ fn req_apply<F: FnOnce(&mut HttpRequestState)>(handle: i64, f: F) {
     });
 }
 
-/// Valid HTTP verbs accepted by the reqwest backend used in `HttpClient.send`.
+/// Valid HTTP verbs accepted by the reqwest backend used in `HttpClient::send`.
 const VALID_HTTP_VERBS: &[&str] = &["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 
 #[axle_native]
@@ -322,7 +322,7 @@ fn __axle_stdlib_net_HttpResponse_isSuccess(handle: i64) -> bool {
 }
 
 // ============================================================================
-// FFI — HttpClient.send (full request/response cycle)
+// FFI — HttpClient::send (full request/response cycle)
 // ============================================================================
 
 #[axle_native]
@@ -346,7 +346,7 @@ fn __axle_stdlib_net_HttpClient_send(
     let Some(state) = snapshot else {
         AxleException::raise(
             exception_class_name::IO_EXCEPTION,
-            "HttpClient.send(): invalid HttpRequest handle",
+            "HttpClient::send(): invalid HttpRequest handle",
         );
         return 0;
     };
@@ -382,7 +382,7 @@ fn __axle_stdlib_net_HttpClient_send(
         Err(e) => {
             AxleException::raise(
                 exception_class_name::IO_EXCEPTION,
-                &format!("HttpClient.send(): failed to build HTTP client: {}", e),
+                &format!("HttpClient::send(): failed to build HTTP client: {}", e),
             );
             return 0;
         }
@@ -416,7 +416,7 @@ fn __axle_stdlib_net_HttpClient_send(
         Err(e) => {
             AxleException::raise(
                 exception_class_name::IO_EXCEPTION,
-                &format!("HttpClient.send(): request failed: {}", e),
+                &format!("HttpClient::send(): request failed: {}", e),
             );
             0
         }

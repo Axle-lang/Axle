@@ -9,7 +9,7 @@ fn test_stdlib_import_basic() {
     // Test importing from stdlib (should parse and analyze correctly)
     let result = analyze_code(
         "use std::io::println; \
-             fn main() : void { Console.println(\"test\"); }",
+             fn main() : void { Console::println(\"test\"); }",
     );
     assert!(result.is_ok());
 }
@@ -19,7 +19,7 @@ fn test_stdlib_import_multiple_items() {
     // Test importing multiple items from stdlib
     let result = analyze_code(
         "use std::io::{println, print}; \
-             fn main() : void { Console.println(\"test\"); Console.print(\"hello\"); }",
+             fn main() : void { Console::println(\"test\"); Console::print(\"hello\"); }",
     );
     assert!(result.is_ok());
 }
@@ -29,7 +29,7 @@ fn test_stdlib_import_with_alias() {
     // Test importing with alias
     let result = analyze_code(
         "use std::io::println as print; \
-             fn main() : void { Console.print(\"test\"); }",
+             fn main() : void { Console::print(\"test\"); }",
     );
     assert!(result.is_ok());
 }
@@ -39,7 +39,7 @@ fn test_stdlib_import_multiple_with_aliases() {
     // Test importing multiple items with mixed aliases
     let result = analyze_code(
         "use std::io::{println as print, print as p}; \
-             fn main() : void { Console.print(\"test\"); p(\"hello\"); }",
+             fn main() : void { Console::print(\"test\"); p(\"hello\"); }",
     );
     assert!(result.is_ok());
 }
@@ -50,7 +50,7 @@ fn test_import_multiple_modules() {
     let result = analyze_code(
         "use std::io::println; \
              use std::system::exit; \
-             fn main() : void { Console.println(\"test\"); exit(0); }",
+             fn main() : void { Console::println(\"test\"); exit(0); }",
     );
     assert!(result.is_ok());
 }
@@ -83,7 +83,7 @@ fn test_import_and_function_definition() {
     let result = analyze_code(
         "use std::io::println; \
              fn greet(name : string) : void { \
-               Console.println(\"Hello\"); \
+               Console::println(\"Hello\"); \
              } \
              fn main() : void { greet(\"World\"); }",
     );
@@ -96,7 +96,7 @@ fn test_import_in_nested_scope() {
     // This tests that we handle import placement correctly
     let result = analyze_code(
         "fn main() : void { \
-               Console.println(\"test\"); \
+               Console::println(\"test\"); \
              }",
     );
     // Using println without importing it should fail
@@ -108,8 +108,8 @@ fn test_import_builtin_without_import() {
     // Builtins should work without explicit import
     let result = analyze_code(
         "fn main() : void { \
-               Console.println(\"test\"); \
-               Console.print(\"hello\"); \
+               Console::println(\"test\"); \
+               Console::print(\"hello\"); \
                exit(0); \
              }",
     );
@@ -144,9 +144,9 @@ fn test_import_with_variadic_function() {
     let result = analyze_code(
         "use std::io::println; \
              fn main() : void { \
-               Console.println(\"one\"); \
-               Console.println(\"one\", \"two\"); \
-               Console.println(\"one\", \"two\", \"three\"); \
+               Console::println(\"one\"); \
+               Console::println(\"one\", \"two\"); \
+               Console::println(\"one\", \"two\", \"three\"); \
              }",
     );
     assert!(result.is_ok());
@@ -197,8 +197,8 @@ fn test_multiple_imports_same_module() {
         "use std::io::println; \
              use std::io::print; \
              fn main() : void { \
-               Console.println(\"test\"); \
-               Console.print(\"hello\"); \
+               Console::println(\"test\"); \
+               Console::print(\"hello\"); \
              }",
     );
     assert!(result.is_ok());
@@ -210,7 +210,7 @@ fn test_import_duplicate_symbol() {
     let result = analyze_code(
         "use std::io::println; \
              use std::io::println; \
-             fn main() : void { Console.println(\"test\"); }",
+             fn main() : void { Console::println(\"test\"); }",
     );
     // Duplicate imports of builtins are silently skipped
     assert!(result.is_ok());
@@ -220,9 +220,9 @@ fn test_import_duplicate_symbol() {
 fn test_import_alias_collision() {
     // Test importing with an alias that collides with existing symbol
     let result = analyze_code(
-        "fn Console.println(x : i32) : void { } \
+        "fn Console::println(x : i32) : void { } \
              use std::io::print as println; \
-             fn main() : void { Console.println(\"test\"); }",
+             fn main() : void { Console::println(\"test\"); }",
     );
     // Aliasing to an existing function name should fail
     assert!(result.is_err());

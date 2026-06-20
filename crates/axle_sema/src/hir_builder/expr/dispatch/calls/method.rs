@@ -24,13 +24,20 @@ pub(crate) fn method_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // Static-style dispatch: a bare-identifier receiver that names a
-    // class / intrinsic / builtin / vector type routes to the static
-    // path, shared with the `ClassName::method(args)` (`::`) form via
-    // `static_identifier_call`.
+    // Static access via `.` on a bare-identifier receiver. SIMD vector
+    // builtins keep the dot form (`f32x8.splat(0.0)`) — they are
+    // type-constructor builtins, not class statics. Every other static
+    // receiver (class / builtin class / `Shared` / `Weak`) must use `::`:
+    // a `.` there is rejected with a migration hint, while an instance
+    // binding (local / param) falls through to value-receiver dispatch.
     if let ExpressionKind::Identifier(name) = &object.kind {
-        if let Some(call) = static_identifier_call(ctx, name, method, method_span, args, span) {
+        if let Some(call) = vector_builtins::try_vector_method(ctx, name, method, args, span) {
             return call;
+        }
+        if is_static_receiver(ctx, name) {
+            ctx.err(SemanticError::static_access_via_dot(name, method, span));
+            ctx.walk_args_for_errors(args);
+            return ctx.make_error(span, HirType::Unit);
         }
     }
     let receiver = convert_expression(ctx, object);
@@ -177,6 +184,19 @@ pub(crate) fn method_call(
             effect: Default::default(),
         }),
     )
+}
+
+/// `true` when `name` is a static receiver whose members must be reached
+/// with `::` — a class / enum type, a builtin class (`Console`, …), or
+/// the `Shared` / `Weak` ownership intrinsics. SIMD vector type names are
+/// deliberately excluded: they keep the dot form. An instance binding
+/// (local / param) is not a static receiver, so it falls through to
+/// value-receiver dispatch.
+fn is_static_receiver(ctx: &LowerCtx, name: &str) -> bool {
+    name == "Shared"
+        || name == "Weak"
+        || ctx.stdlib_meta.prelude.builtin_classes.contains_key(name)
+        || ctx.naming.ids.lookup_type(name).is_some()
 }
 
 /// Static-style call on a bare identifier that names a class /

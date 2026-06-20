@@ -134,7 +134,7 @@ fn escape_runs_before_slot_class() {
 
         fn main() : void {
             let r : i32 = local_only();
-            Console.println(r);
+            Console::println(r);
         }
     "#;
     let tokens = tokenize(src).expect("lex");
@@ -183,7 +183,7 @@ fn pure_helper_marked_non_throwing() {
         }
         fn main() : void {
             let x : i32 = pure_add(1, 2);
-            Console.println(x);
+            Console::println(x);
         }
     "#;
     let tokens = tokenize(src).expect("lex");
@@ -228,7 +228,7 @@ fn inline_trivial_runs_before_may_throw() {
         }
         fn main() : void {
             let r : i32 = caller();
-            Console.println(r);
+            Console::println(r);
         }
     "#;
     let tokens = tokenize(src).expect("lex");
@@ -306,9 +306,9 @@ fn may_throw_is_transitively_closed() {
         fn main() : void {
             try {
                 let v : i32 = middle();
-                Console.println(v);
+                Console::println(v);
             } catch e : Boom {
-                Console.println(0);
+                Console::println(0);
             }
         }
     "#;
@@ -439,7 +439,7 @@ fn may_throw_empty_on_pure_program() {
     "#;
     // No stdlib calls in `main` — keeps the invariant scoped to
     // *user-defined* throwing-ness rather than to a stdlib contract
-    // (a future stdlib build that flagged `Console.println` as
+    // (a future stdlib build that flagged `Console::println` as
     // throwing would otherwise fail this test spuriously, even
     // though the invariant about user code is unchanged).
     let tokens = tokenize(src).expect("lex");
@@ -476,7 +476,7 @@ fn analysis_is_deterministic() {
         }
         fn main() : void {
             let r : i32 = local_only();
-            Console.println(r);
+            Console::println(r);
         }
     "#;
     let run_once = || {
@@ -532,7 +532,7 @@ fn ownership_flow_walks_throw_stmt_body() {
                 let b : Box = new Box(7);
                 risky(b);
             } catch e : Boom {
-                Console.println(e.code);
+                Console::println(e.code);
             }
         }
     "#;
@@ -570,7 +570,7 @@ fn ownership_flow_walks_defer_stmt_body() {
         }
         fn risky(own b : Box) : void {
             drop_it(b);
-            defer Console.println(b.value);
+            defer Console::println(b.value);
         }
         fn main() : void {
             let b : Box = new Box(7);
@@ -580,7 +580,7 @@ fn ownership_flow_walks_defer_stmt_body() {
     let errs = analyze(src).expect_err("expected E0501 inside defer body");
     assert!(
         errs.iter().any(|e| format!("{}", e.code) == "E0501"),
-        "defer walker regressed — consume-then-read inside `defer Console.println(b.value)` \
+        "defer walker regressed — consume-then-read inside `defer Console::println(b.value)` \
          did not fire E0501. Got codes: {:?}",
         errs.iter()
             .map(|e| format!("{}", e.code))
@@ -649,9 +649,9 @@ fn catch_arm_binds_caught_variable() {
         fn main() : void {
             try {
                 let v : i32 = risky();
-                Console.println(v);
+                Console::println(v);
             } catch e : Boom {
-                Console.println(e.code);
+                Console::println(e.code);
             }
         }
     "#;
@@ -716,14 +716,14 @@ fn tail_call_and_termination_see_clean_terminators() {
     // call survives into `caller` and tail_call can find it.
     let src = r#"
         fn helper(n : i32) : i32 {
-            Console.println(n);
+            Console::println(n);
             return n + 1;
         }
         fn caller(n : i32) : i32 {
             return helper(n);
         }
         fn main() : void {
-            Console.println(caller(0));
+            Console::println(caller(0));
         }
     "#;
     let tokens = tokenize(src).expect("lex");
@@ -796,14 +796,14 @@ fn call_effect_mirrors_tail_call_sites() {
 
     let src = r#"
         fn helper(n : i32) : i32 {
-            Console.println(n);
+            Console::println(n);
             return n + 1;
         }
         fn caller(n : i32) : i32 {
             return helper(n);
         }
         fn main() : void {
-            Console.println(caller(0));
+            Console::println(caller(0));
         }
     "#;
     let tokens = tokenize(src).expect("lex");
@@ -974,7 +974,7 @@ fn const_fold_is_idempotent_on_literal_arith() {
     let src = r#"
         fn main() : void {
             let x : i32 = 1 + 2 + 3;
-            Console.println(x);
+            Console::println(x);
         }
     "#;
     let tokens = tokenize(src).expect("lex");

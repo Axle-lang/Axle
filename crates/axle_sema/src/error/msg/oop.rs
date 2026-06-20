@@ -1,6 +1,7 @@
 //! Object-orientation diagnostics — the `abstract` contract family
-//! (`E0022`..`E0025`) and the interface-conformance family
-//! (`E0026`, `E0029`, `E0030`). Abstract classes, abstract methods,
+//! (`E0022`..`E0025`), the static-access form (`E0027`), and the
+//! interface-conformance family (`E0026`, `E0029`, `E0030`). Abstract
+//! classes, abstract methods,
 //! and interface contracts are compile-time obligations: Axle
 //! resolves method calls statically, so an abstract base method can
 //! never be selected at runtime and an interface receiver may only
@@ -40,6 +41,14 @@ impl SemanticError {
          selected through the abstract base type",
         hint = "Call `{method}` on a value of the concrete subclass type (e.g. a \
                 concrete-typed field), not through the abstract base type."
+    );
+
+    def_error!(
+        static_access_via_dot(receiver: &str, method: &str) = E0027,
+        "static member `{method}` on `{receiver}` must be reached with `::`, \
+         not `.`",
+        hint = "Write `{receiver}::{method}(...)`. The `.` operator is for \
+                instance members; class / utility statics use the `::` path."
     );
 
     def_error!(

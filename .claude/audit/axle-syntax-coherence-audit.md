@@ -381,3 +381,12 @@ Avancement (plan de commit 14 étapes) :
   ByteArrayInputStream, Process, Optional, Result). Stdlib+cli rebuild ; corpus
   compile-and-run vert (hors 2 échecs pré-existants `spawn_throw_caught`/`arg_at`).
   Le `.` statique marche encore (retrait en C7).
+- **C7 — partiel (point 1 fait).** Accès statique par `.` désormais **rejeté**
+  (E0027, nouveau, `oop.rs`) avec hint vers `::` ; dispatch statique partagé via
+  `static_identifier_call`, gardé par `is_static_receiver` (vecteurs SIMD exclus —
+  gardent le `.`). Migration du Axle embarqué dans les `.rs` (tests sema +
+  `invariants.rs`, templates `axle new`, `emit.rs`/`merge.rs`, hints) vers `::`.
+  Sample `compile_fail` E0027. **Reporté (1a/1b) :** la conversion des classes
+  utilitaires-façade (Math/F64/I64/Path/…) en vraies `static fn` + suppression de
+  la synthèse `new ClassName()` — gros sweep stdlib mixte statique/instance, à
+  faire en effort dédié (la synthèse reste, inoffensive pour les classes sans état).

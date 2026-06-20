@@ -164,7 +164,7 @@ fn test_no_type_collision_on_same_span_start() {
     // Return uses both bindings so DCE keeps the surrounding decls.
     let tp = analyze_code(
         "fn run(n : i32) : i32 { let x : i32 = n + 2; let y : string = \"a\" + \"b\"; \
-         Console.println(y); return x; }",
+         Console::println(y); return x; }",
     )
     .unwrap();
 

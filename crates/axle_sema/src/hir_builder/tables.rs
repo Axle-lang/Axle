@@ -343,7 +343,7 @@ pub(crate) struct SignatureTable {
     /// Method table for every class TypeId. Maps method name to
     /// the list of `(MethodId, FunctionId)` overloads — multiple
     /// entries when the class has overloaded methods (e.g.
-    /// `Console.println(string)` and `Console.println(i32)`).
+    /// `Console::println(string)` and `Console::println(i32)`).
     /// The `MethodId` is the position in the class's method list;
     /// the `FunctionId` is where the body lives on
     /// `HirProgram.functions`.

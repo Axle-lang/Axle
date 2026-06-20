@@ -349,7 +349,7 @@ mod tests {
         fs::write(src.join("config.axle"), "const WIDTH : i32 = 800;\n").unwrap();
         fs::write(
             src.join("main.axle"),
-            "use crate::config;\nfn main() : i32 {\n  Console.println(\"config::WIDTH\");\n  return config::WIDTH;\n}\n",
+            "use crate::config;\nfn main() : i32 {\n  Console::println(\"config::WIDTH\");\n  return config::WIDTH;\n}\n",
         )
         .unwrap();
 

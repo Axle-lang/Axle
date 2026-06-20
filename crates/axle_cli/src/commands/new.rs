@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-const MAIN_TEMPLATE: &str = "fn main() : void {\n    Console.println(\"Hello from Axle!\");\n}\n";
+const MAIN_TEMPLATE: &str = "fn main() : void {\n    Console::println(\"Hello from Axle!\");\n}\n";
 
 /// A library's root exports one `pub` item so a dependent can `use` it
 /// immediately.
@@ -15,7 +15,7 @@ const LIB_TEMPLATE: &str =
 /// The workspace `app` binary calls into its sibling `core` library, so
 /// the scaffold is a working cross-crate build out of the box.
 const WORKSPACE_APP_TEMPLATE: &str =
-    "use core::greet;\n\nfn main() : void {\n    Console.println(greet(\"workspace\"));\n}\n";
+    "use core::greet;\n\nfn main() : void {\n    Console::println(greet(\"workspace\"));\n}\n";
 
 /// Render a `[package]` manifest. `deps` is a list of `(name, path)`
 /// path-dependencies; empty renders the commented hint.

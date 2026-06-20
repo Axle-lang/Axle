@@ -203,7 +203,11 @@ class MyClass extends Parent implements Iface1, Iface2 {
   constructor gets a synthesised zero-argument default: `new Box()`
   works out of the box, with every field zero-initialised.
 - Destructors named `~ClassName`
-- Static members with one-time init guard
+- Static members with one-time init guard. **Static access uses `::`**, not
+  `.`: `Console::println(…)`, `Math::sqrt(x)`, `MyClass::staticMethod(…)`.
+  A static member reached with `.` is **E0027** (the `.` operator is for
+  instance members). SIMD vector builtins (`f32x8.splat(…)`) keep the dot
+  form — they are type-constructor builtins, not class statics.
 - In a class/struct body, **fields** are comma-separated; **methods**,
   **constructors** and **destructors** are juxtaposed (no separator). The
   comma is a field-list separator, not a member separator.

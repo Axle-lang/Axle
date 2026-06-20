@@ -103,12 +103,12 @@ fn test_shift_right() {
 
 #[test]
 fn test_range_operator() {
-    assert!(analyze_code("fn main() : void { for i of 0..10 { Console.println(i); } }").is_ok());
+    assert!(analyze_code("fn main() : void { for i of 0..10 { Console::println(i); } }").is_ok());
 }
 
 #[test]
 fn test_range_inclusive_operator() {
-    assert!(analyze_code("fn main() : void { for i of 0..=10 { Console.println(i); } }").is_ok());
+    assert!(analyze_code("fn main() : void { for i of 0..=10 { Console::println(i); } }").is_ok());
 }
 
 // ============ COMPLEX EXPRESSION TESTS ============

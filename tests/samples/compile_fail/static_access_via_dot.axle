@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0027
+// Static access via `.` is rejected — class / utility statics use `::`.
+// `Console.println(...)` must be written `Console::println(...)`. SIMD
+// vector statics (`f32x8.splat`) keep the dot form and are unaffected.
+fn main() : i32 {
+    Console.println("dot static is rejected");
+    return 0;
+}
