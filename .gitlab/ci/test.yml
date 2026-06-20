@@ -173,19 +173,14 @@ test:clippy:
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   script:
-    # On MR pipelines, lint the library/binary surface only. On the
-    # default branch and on tags, expand to `--all-targets` so a
-    # warning in a test/bench/example also fails the pipeline. The
-    # MR-side narrow scope shaves ~30-40% off clippy wall-clock; a
-    # warning slipping past on MR is still caught by the test:unit
-    # build (which compiles the same targets) and by the next
-    # default-branch run.
-    - |
-        if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
-          cargo clippy --workspace -- -D warnings
-        else
-          cargo clippy --workspace --all-targets -- -D warnings
-        fi
+    # Lint the full target graph with `--all-targets` on every
+    # pipeline — MR included. A warning in test / bench / example code
+    # (e.g. an unused `#[cfg(test)]` import) must fail the MR that
+    # introduces it, not slip to the post-merge default-branch run
+    # after it has already landed on main. `test:unit` does not catch
+    # these: `nextest` builds without `-D warnings`. `-D warnings`
+    # makes every lint a hard failure.
+    - cargo clippy --workspace --all-targets -- -D warnings
     # Print sccache stats so a regression (cache miss explosion) is
     # visible in the job log without expanding into the artefact.
     - sccache --show-stats
