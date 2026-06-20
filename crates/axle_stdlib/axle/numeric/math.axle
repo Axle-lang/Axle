@@ -8,9 +8,8 @@
  *
  * Constants, pure-arithmetic helpers, transcendentals (delegated to
  * libm through the `std/ffi/libm` bindings), AND the `Math::X(...)`
- * class facade are all pure Axle. The facade static methods delegate to
- * the free fns in this file — `use std::numeric::math::sqrt` and
- * `Math::sqrt(x)` are the two equivalent call forms.
+ * class facade are all pure Axle. Every operation is exposed once,
+ * as a `Math::` static method; call with `Math::sqrt(x)`, etc.
  */
 
 // ─── libm bindings (cross-module use) ───────────────────────
@@ -22,681 +21,403 @@
 // (there) rather than re-declared inline here.
 use std::ffi::libm;
 
-// ─── Constants ──────────────────────────────────────────────
-
-/** π — ratio of a circle's circumference to its diameter. */
-fn pi() : f64 {
-    const PI : f64 = 3.141592653589793;
-    return PI;
-}
-
-/** e — base of the natural logarithm (Euler's number). */
-fn e() : f64 {
-    const E : f64 = 2.718281828459045;
-    return E;
-}
-
-/** τ — one full turn in radians (2·π). */
-fn tau() : f64 {
-    const TAU : f64 = 6.283185307179586;
-    return TAU;
-}
-
-// ─── Absolute value (per primitive width) ───────────────────
+// ─── Math — static utility class ─────────────────────────────
 
 /**
- * Absolute value of an `i32`. Wraps to a negative result on `i32::MIN`,
- * whose negation overflows; use `absCheckedI32` to reject that case.
- * @param x  value whose magnitude is taken
- */
-fn absI32(x : i32) : i32 {
-    if (x < 0) { return -x; }
-    return x;
-}
-
-/**
- * Absolute value of an `i64`. Wraps to a negative result on `i64::MIN`,
- * whose negation overflows; use `absCheckedI64` to reject that case.
- * @param x  value whose magnitude is taken
- */
-fn absI64(x : i64) : i64 {
-    if (x < 0) { return -x; }
-    return x;
-}
-
-/**
- * Absolute value of an `f32`. `absF32(-0.0)` is `0.0`; `NaN` is
- * returned unchanged.
- * @param x  value whose magnitude is taken
- */
-fn absF32(x : f32) : f32 {
-    if (x < 0.0) { return -x; }
-    return x;
-}
-
-/**
- * Absolute value of an `f64`. `absF64(-0.0)` is `0.0`; `NaN` is
- * returned unchanged.
- * @param x  value whose magnitude is taken
- */
-fn absF64(x : f64) : f64 {
-    if (x < 0.0) { return -x; }
-    return x;
-}
-
-/**
- * Checked abs: throws on i32::MIN where `-x` would overflow.
- * @param x  value whose magnitude is taken; `i32::MIN` throws
- */
-fn absCheckedI32(x : i32) : i32 ! ArithmeticException {
-    // i32::MIN = -(i32::MAX) - 1, where i32::MAX = 0x7FFFFFFF.
-    // Negating i32::MIN overflows the i32 range, so reject it.
-    if (x == 0 - 0x7FFFFFFF - 1) {
-        throw ArithmeticException("absolute value overflow");
-    }
-    if (x < 0) { return -x; }
-    return x;
-}
-
-/**
- * Checked abs for i64: throws on i64::MIN where `-x` would overflow.
- * i64::MIN is built as `-(i64::MAX) - 1` to avoid an out-of-range
- * positive literal (0x8000000000000000 exceeds i64::MAX).
- * @param x  value whose magnitude is taken; `i64::MIN` throws
- */
-fn absCheckedI64(x : i64) : i64 ! ArithmeticException {
-    // i64::MIN = -(i64::MAX) - 1, where i64::MAX = 0x7FFFFFFFFFFFFFFF.
-    // Negating i64::MIN overflows the i64 range, so reject it.
-    if (x == 0 - 0x7FFFFFFFFFFFFFFF - 1) {
-        throw ArithmeticException("absolute value overflow");
-    }
-    if (x < 0) { return -x; }
-    return x;
-}
-
-// ─── Min / max ──────────────────────────────────────────────
-
-/**
- * The smaller of two `i32` values.
- * @param a  first operand
- * @param b  second operand
- */
-fn minI32(a : i32, b : i32) : i32 {
-    if (a < b) { return a; }
-    return b;
-}
-
-/**
- * The larger of two `i32` values.
- * @param a  first operand
- * @param b  second operand
- */
-fn maxI32(a : i32, b : i32) : i32 {
-    if (a > b) { return a; }
-    return b;
-}
-
-/**
- * The smaller of two `i64` values.
- * @param a  first operand
- * @param b  second operand
- */
-fn minI64(a : i64, b : i64) : i64 {
-    if (a < b) { return a; }
-    return b;
-}
-
-/**
- * The larger of two `i64` values.
- * @param a  first operand
- * @param b  second operand
- */
-fn maxI64(a : i64, b : i64) : i64 {
-    if (a > b) { return a; }
-    return b;
-}
-
-/**
- * The smaller of two `f64` values. Comparison-based: if either operand
- * is `NaN` the `a < b` test is false, so `b` is returned.
- * @param a  first operand
- * @param b  second operand; returned when either operand is `NaN`
- */
-fn minF64(a : f64, b : f64) : f64 {
-    if (a < b) { return a; }
-    return b;
-}
-
-/**
- * The larger of two `f64` values. Comparison-based: if either operand
- * is `NaN` the `a > b` test is false, so `b` is returned.
- * @param a  first operand
- * @param b  second operand; returned when either operand is `NaN`
- */
-fn maxF64(a : f64, b : f64) : f64 {
-    if (a > b) { return a; }
-    return b;
-}
-
-// ─── Sign / classification ──────────────────────────────────
-
-/**
- * Sign of `x` as `-1.0`, `0.0`, or `1.0`; `sign(0.0)` is `0.0`.
- * `sign(NaN)` is `NaN` — the `!= x` self-compare detects it
- * because IEEE 754 says `NaN != NaN`.
- * @param x  value whose sign is taken
- */
-fn sign(x : f64) : f64 {
-    if (x != x) { return x; }   // NaN passes through
-    if (x > 0.0) { return 1.0; }
-    if (x < 0.0) { return -1.0; }
-    return 0.0;
-}
-
-/**
- * True iff `x` is `NaN`, via the IEEE 754 self-compare `x != x`.
- * @param x  value to classify
- */
-fn isNaN(x : f64) : bool {
-    return x != x;
-}
-
-/**
- * `isInfinite` uses the IEEE 754 identity `x - x == 0` iff `x`
- * is finite. For `±∞`, `inf - inf = NaN` and the comparison fails.
- * NaN itself is excluded by the self-compare first.
- * @param x  value to classify
- */
-fn isInfinite(x : f64) : bool {
-    if (x != x) { return false; }   // exclude NaN
-    return (x - x) != 0.0;
-}
-
-/**
- * True iff `x` is neither `NaN` nor `±∞`.
- * @param x  value to classify
- */
-fn isFinite(x : f64) : bool {
-    if (x != x) { return false; }      // NaN
-    return !isInfinite(x);
-}
-
-// ─── Transcendentals (Axle bodies, delegate to libm) ────────
-
-/**
- * `base` raised to the power `exp`. Follows IEEE 754 `pow`: `pow(x, 0)`
- * is `1.0` for any `x`, and a negative `base` with a non-integer `exp`
- * returns `NaN`.
- * @param base  the value to raise
- * @param exp   the exponent to raise `base` to
- */
-fn pow(base : f64, exp : f64) : f64 {
-    return libm::pow(base, exp);
-}
-
-/**
- * Square root of `x`. `sqrt` of a negative number is `NaN`;
- * `sqrt(0.0)` is `0.0` and `sqrt(+∞)` is `+∞`.
- * @param x  value to take the square root of; `NaN` if negative
- */
-fn sqrt(x : f64) : f64 {
-    return libm::sqrt(x);
-}
-
-/**
- * Real cube root of `x`. Defined for all reals, including negatives.
- * @param x  value to take the cube root of
- */
-fn cbrt(x : f64) : f64 {
-    return libm::cbrt(x);
-}
-
-/**
- * `e` raised to the power `x` (the natural exponential).
- * @param x  the exponent
- */
-fn exp(x : f64) : f64 {
-    return libm::exp(x);
-}
-
-/**
- * Natural logarithm (base `e`) of `x`. `ln` of a negative is `NaN`;
- * `ln(0.0)` is `-∞`.
- * @param x  value to take the logarithm of; must be `>= 0`
- */
-fn ln(x : f64) : f64 {
-    return libm::log(x);
-}
-
-/**
- * Base-2 logarithm of `x`. `log2` of a negative is `NaN`;
- * `log2(0.0)` is `-∞`.
- * @param x  value to take the logarithm of; must be `>= 0`
- */
-fn log2(x : f64) : f64 {
-    return libm::log2(x);
-}
-
-/**
- * Base-10 logarithm of `x`. `log10` of a negative is `NaN`;
- * `log10(0.0)` is `-∞`.
- * @param x  value to take the logarithm of; must be `>= 0`
- */
-fn log10(x : f64) : f64 {
-    return libm::log10(x);
-}
-
-/**
- * Euclidean distance `sqrt(x*x + y*y)`, computed without intermediate
- * overflow or underflow.
- * @param x  first leg of the right triangle
- * @param y  second leg of the right triangle
- */
-fn hypot(x : f64, y : f64) : f64 {
-    return libm::hypot(x, y);
-}
-
-/**
- * Sine of `x`.
- * @param x  angle in radians
- */
-fn sin(x : f64) : f64 {
-    return libm::sin(x);
-}
-
-/**
- * Cosine of `x`.
- * @param x  angle in radians
- */
-fn cos(x : f64) : f64 {
-    return libm::cos(x);
-}
-
-/**
- * Tangent of `x`.
- * @param x  angle in radians
- */
-fn tan(x : f64) : f64 {
-    return libm::tan(x);
-}
-
-/**
- * Arcsine of `x`, the principal value in `[-pi/2, pi/2]` radians.
- * @param x  sine value in `[-1, 1]`; outside that range yields `NaN`
- * @return `NaN` if `x` is outside `[-1, 1]`
- */
-fn asin(x : f64) : f64 {
-    return libm::asin(x);
-}
-
-/**
- * Arccosine of `x`, the principal value in `[0, pi]` radians.
- * @param x  cosine value in `[-1, 1]`; outside that range yields `NaN`
- * @return `NaN` if `x` is outside `[-1, 1]`
- */
-fn acos(x : f64) : f64 {
-    return libm::acos(x);
-}
-
-/**
- * Arctangent of `x`, the principal value in `[-pi/2, pi/2]` radians.
- * @param x  tangent value
- */
-fn atan(x : f64) : f64 {
-    return libm::atan(x);
-}
-
-/**
- * Arctangent of `y / x` using the signs of both arguments to select
- * the correct quadrant; result in `(-pi, pi]` radians.
- * @param y  ordinate (numerator)
- * @param x  abscissa (denominator)
- */
-fn atan2(y : f64, x : f64) : f64 {
-    return libm::atan2(y, x);
-}
-
-/**
- * Combined `sin` + `cos` of the same argument. The GNU `sincos`
- * extension would fuse the two through one shared argument reduction
- * (~33% on glibc / musl), but it isn't part of the MSVC / lld libm,
- * so a portable wrapper that issues both calls keeps the surface
- * usable everywhere.
- * @param x  angle in radians
- */
-fn sinCos(x : f64) : (f64, f64) {
-    return (libm::sin(x), libm::cos(x));
-}
-
-/**
- * Hyperbolic sine of `x`.
- * @param x  the argument
- */
-fn sinh(x : f64) : f64 {
-    return libm::sinh(x);
-}
-
-/**
- * Hyperbolic cosine of `x`.
- * @param x  the argument
- */
-fn cosh(x : f64) : f64 {
-    return libm::cosh(x);
-}
-
-/**
- * Hyperbolic tangent of `x`, with range `(-1, 1)`.
- * @param x  the argument
- */
-fn tanh(x : f64) : f64 {
-    return libm::tanh(x);
-}
-
-/**
- * Largest integral `f64` not greater than `x` (rounds toward `-∞`).
- * @param x  value to round down
- */
-fn floor(x : f64) : f64 {
-    return libm::floor(x);
-}
-
-/**
- * Smallest integral `f64` not less than `x` (rounds toward `+∞`).
- * @param x  value to round up
- */
-fn ceil(x : f64) : f64 {
-    return libm::ceil(x);
-}
-
-/**
- * Integral part of `x` with the fractional part removed (rounds toward zero).
- * @param x  value to truncate
- */
-fn trunc(x : f64) : f64 {
-    return libm::trunc(x);
-}
-
-/**
- * `round` returns `i64` in the Axle surface (rounds half away from zero)
- * while libm's `round` is `f64 -> f64`. Cast on the boundary.
- * @param x  value to round to the nearest integer
- */
-fn round(x : f64) : i64 {
-    return libm::round(x) as i64;
-}
-
-// ─── Float → int conversions ──────────────────────────────────
-//
-// A surface `f as i32` is rejected for user code; these are the
-// sanctioned entry points. The boundary `as i64` is the single
-// sanctioned float→int cast — it lowers through the saturating
-// `fptosi.sat` intrinsic, so out-of-range inputs clamp to the i64
-// bounds and NaN maps to 0 (never undefined).
-
-/**
- * Truncates `x` toward zero and returns it as `i64`.
- * @param x  value to truncate; out-of-range clamps, `NaN` maps to `0`
- */
-fn truncToInt(x : f64) : i64 {
-    return libm::trunc(x) as i64;
-}
-
-/**
- * Floors `x` toward `-∞` and returns it as `i64`.
- * @param x  value to floor; out-of-range clamps, `NaN` maps to `0`
- */
-fn floorToInt(x : f64) : i64 {
-    return libm::floor(x) as i64;
-}
-
-/**
- * Ceils `x` toward `+∞` and returns it as `i64`.
- * @param x  value to ceil; out-of-range clamps, `NaN` maps to `0`
- */
-fn ceilToInt(x : f64) : i64 {
-    return libm::ceil(x) as i64;
-}
-
-// ─── Math — conventional static utility class ─────────────────
-
-/**
- * Static-utility facade over the free functions above: `Math::sqrt(x)`,
- * `Math::pi()`, etc. Each static method delegates to the matching free fn
- * in this file, so the domain, range, and special-value behaviour are
- * identical — see the corresponding free function for details.
+ * Static-utility class for numeric math: constants, abs, min/max,
+ * transcendentals, rounding, and float classification.
+ *
+ * Every operation is a `static fn` on this class. There are no
+ * module-level free functions; `Math::sqrt(x)`, `Math::pi()`, etc.
+ * are the canonical call forms.
  */
 class Math {
-    /** π — see the free fn `pi`. */
-    static fn pi() : f64  { return pi(); }
-    /** e — see the free fn `e`. */
-    static fn e() : f64   { return e(); }
-    /** τ — see the free fn `tau`. */
-    static fn tau() : f64 { return tau(); }
+    /** π — ratio of a circle's circumference to its diameter. */
+    static fn pi() : f64 {
+        const PI : f64 = 3.141592653589793;
+        return PI;
+    }
+    /** e — base of the natural logarithm (Euler's number). */
+    static fn e() : f64 {
+        const E : f64 = 2.718281828459045;
+        return E;
+    }
+    /** τ — one full turn in radians (2·π). */
+    static fn tau() : f64 {
+        const TAU : f64 = 6.283185307179586;
+        return TAU;
+    }
 
     /**
-     * Absolute value of an `i32` — see `absI32`.
+     * Absolute value of an `i32`. Wraps to a negative result on `i32::MIN`,
+     * whose negation overflows; use `absCheckedI32` to reject that case.
      * @param x  value whose magnitude is taken
      */
-    static fn absI32(x : i32) : i32 { return absI32(x); }
+    static fn absI32(x : i32) : i32 {
+        if (x < 0) { return -x; }
+        return x;
+    }
     /**
-     * Checked `i32` abs; throws on `i32::MIN` — see `absCheckedI32`.
+     * Absolute value of an `i64`. Wraps to a negative result on `i64::MIN`,
+     * whose negation overflows; use `absCheckedI64` to reject that case.
+     * @param x  value whose magnitude is taken
+     */
+    static fn absI64(x : i64) : i64 {
+        if (x < 0) { return -x; }
+        return x;
+    }
+    /**
+     * Absolute value of an `f32`. `absF32(-0.0)` is `0.0`; `NaN` is
+     * returned unchanged.
+     * @param x  value whose magnitude is taken
+     */
+    static fn absF32(x : f32) : f32 {
+        if (x < 0.0) { return -x; }
+        return x;
+    }
+    /**
+     * Absolute value of an `f64`. `absF64(-0.0)` is `0.0`; `NaN` is
+     * returned unchanged.
+     * @param x  value whose magnitude is taken
+     */
+    static fn absF64(x : f64) : f64 {
+        if (x < 0.0) { return -x; }
+        return x;
+    }
+
+    /**
+     * Checked abs: throws on i32::MIN where `-x` would overflow.
+     * i32::MIN = -(i32::MAX) - 1, where i32::MAX = 0x7FFFFFFF.
+     * Negating i32::MIN overflows the i32 range, so reject it.
      * @param x  value whose magnitude is taken; `i32::MIN` throws
      */
-    static fn absCheckedI32(x : i32) : i32 ! ArithmeticException { return absCheckedI32(x); }
+    static fn absCheckedI32(x : i32) : i32 ! ArithmeticException {
+        if (x == 0 - 0x7FFFFFFF - 1) {
+            throw ArithmeticException("absolute value overflow");
+        }
+        if (x < 0) { return -x; }
+        return x;
+    }
     /**
-     * Absolute value of an `i64` — see `absI64`.
-     * @param x  value whose magnitude is taken
-     */
-    static fn absI64(x : i64) : i64 { return absI64(x); }
-    /**
-     * Checked `i64` abs; throws on `i64::MIN` — see `absCheckedI64`.
+     * Checked abs for i64: throws on i64::MIN where `-x` would overflow.
+     * i64::MIN is built as `-(i64::MAX) - 1` to avoid an out-of-range
+     * positive literal (0x8000000000000000 exceeds i64::MAX).
+     * i64::MIN = -(i64::MAX) - 1, where i64::MAX = 0x7FFFFFFFFFFFFFFF.
+     * Negating i64::MIN overflows the i64 range, so reject it.
      * @param x  value whose magnitude is taken; `i64::MIN` throws
      */
-    static fn absCheckedI64(x : i64) : i64 ! ArithmeticException { return absCheckedI64(x); }
-    /**
-     * Absolute value of an `f32` — see `absF32`.
-     * @param x  value whose magnitude is taken
-     */
-    static fn absF32(x : f32) : f32 { return absF32(x); }
-    /**
-     * Absolute value of an `f64` — see `absF64`.
-     * @param x  value whose magnitude is taken
-     */
-    static fn absF64(x : f64) : f64 { return absF64(x); }
+    static fn absCheckedI64(x : i64) : i64 ! ArithmeticException {
+        if (x == 0 - 0x7FFFFFFFFFFFFFFF - 1) {
+            throw ArithmeticException("absolute value overflow");
+        }
+        if (x < 0) { return -x; }
+        return x;
+    }
 
     /**
-     * Smaller of two `i32` values — see `minI32`.
+     * The smaller of two `i32` values.
      * @param a  first operand
      * @param b  second operand
      */
-    static fn minI32(a : i32, b : i32) : i32 { return minI32(a, b); }
+    static fn minI32(a : i32, b : i32) : i32 {
+        if (a < b) { return a; }
+        return b;
+    }
     /**
-     * Larger of two `i32` values — see `maxI32`.
+     * The larger of two `i32` values.
      * @param a  first operand
      * @param b  second operand
      */
-    static fn maxI32(a : i32, b : i32) : i32 { return maxI32(a, b); }
+    static fn maxI32(a : i32, b : i32) : i32 {
+        if (a > b) { return a; }
+        return b;
+    }
     /**
-     * Smaller of two `i64` values — see `minI64`.
+     * The smaller of two `i64` values.
      * @param a  first operand
      * @param b  second operand
      */
-    static fn minI64(a : i64, b : i64) : i64 { return minI64(a, b); }
+    static fn minI64(a : i64, b : i64) : i64 {
+        if (a < b) { return a; }
+        return b;
+    }
     /**
-     * Larger of two `i64` values — see `maxI64`.
+     * The larger of two `i64` values.
      * @param a  first operand
      * @param b  second operand
      */
-    static fn maxI64(a : i64, b : i64) : i64 { return maxI64(a, b); }
+    static fn maxI64(a : i64, b : i64) : i64 {
+        if (a > b) { return a; }
+        return b;
+    }
     /**
-     * Smaller of two `f64` values — see `minF64`.
+     * The smaller of two `f64` values. Comparison-based: if either operand
+     * is `NaN` the `a < b` test is false, so `b` is returned.
      * @param a  first operand
      * @param b  second operand; returned when either operand is `NaN`
      */
-    static fn minF64(a : f64, b : f64) : f64 { return minF64(a, b); }
+    static fn minF64(a : f64, b : f64) : f64 {
+        if (a < b) { return a; }
+        return b;
+    }
     /**
-     * Larger of two `f64` values — see `maxF64`.
+     * The larger of two `f64` values. Comparison-based: if either operand
+     * is `NaN` the `a > b` test is false, so `b` is returned.
      * @param a  first operand
      * @param b  second operand; returned when either operand is `NaN`
      */
-    static fn maxF64(a : f64, b : f64) : f64 { return maxF64(a, b); }
+    static fn maxF64(a : f64, b : f64) : f64 {
+        if (a > b) { return a; }
+        return b;
+    }
 
     /**
-     * `base` raised to `exp` — see `pow`.
+     * `base` raised to the power `exp`. Follows IEEE 754 `pow`: `pow(x, 0)`
+     * is `1.0` for any `x`, and a negative `base` with a non-integer `exp`
+     * returns `NaN`.
      * @param base  the value to raise
      * @param exp   the exponent to raise `base` to
      */
-    static fn pow(base : f64, exp : f64) : f64 { return pow(base, exp); }
+    static fn pow(base : f64, exp : f64) : f64 {
+        return libm::pow(base, exp);
+    }
     /**
-     * Square root; `NaN` for negatives — see `sqrt`.
+     * Square root of `x`. `sqrt` of a negative number is `NaN`;
+     * `sqrt(0.0)` is `0.0` and `sqrt(+∞)` is `+∞`.
      * @param x  value to take the square root of; `NaN` if negative
      */
-    static fn sqrt(x : f64) : f64              { return sqrt(x); }
+    static fn sqrt(x : f64) : f64 {
+        return libm::sqrt(x);
+    }
     /**
-     * Real cube root — see `cbrt`.
+     * Real cube root of `x`. Defined for all reals, including negatives.
      * @param x  value to take the cube root of
      */
-    static fn cbrt(x : f64) : f64              { return cbrt(x); }
+    static fn cbrt(x : f64) : f64 {
+        return libm::cbrt(x);
+    }
     /**
-     * Natural exponential `e^x` — see `exp`.
+     * `e` raised to the power `x` (the natural exponential).
      * @param x  the exponent
      */
-    static fn exp(x : f64) : f64               { return exp(x); }
+    static fn exp(x : f64) : f64 {
+        return libm::exp(x);
+    }
     /**
-     * Natural logarithm — see `ln`.
+     * Natural logarithm (base `e`) of `x`. `ln` of a negative is `NaN`;
+     * `ln(0.0)` is `-∞`.
      * @param x  value to take the logarithm of; must be `>= 0`
      */
-    static fn ln(x : f64) : f64                { return ln(x); }
+    static fn ln(x : f64) : f64 {
+        return libm::log(x);
+    }
     /**
-     * Base-2 logarithm — see `log2`.
+     * Base-2 logarithm of `x`. `log2` of a negative is `NaN`;
+     * `log2(0.0)` is `-∞`.
      * @param x  value to take the logarithm of; must be `>= 0`
      */
-    static fn log2(x : f64) : f64              { return log2(x); }
+    static fn log2(x : f64) : f64 {
+        return libm::log2(x);
+    }
     /**
-     * Base-10 logarithm — see `log10`.
+     * Base-10 logarithm of `x`. `log10` of a negative is `NaN`;
+     * `log10(0.0)` is `-∞`.
      * @param x  value to take the logarithm of; must be `>= 0`
      */
-    static fn log10(x : f64) : f64             { return log10(x); }
+    static fn log10(x : f64) : f64 {
+        return libm::log10(x);
+    }
     /**
-     * Euclidean distance `sqrt(x²+y²)` — see `hypot`.
+     * Euclidean distance `sqrt(x*x + y*y)`, computed without intermediate
+     * overflow or underflow.
      * @param x  first leg of the right triangle
      * @param y  second leg of the right triangle
      */
-    static fn hypot(x : f64, y : f64) : f64    { return hypot(x, y); }
+    static fn hypot(x : f64, y : f64) : f64 {
+        return libm::hypot(x, y);
+    }
 
     /**
-     * Sine; angle in radians — see `sin`.
+     * Sine of `x`.
      * @param x  angle in radians
      */
-    static fn sin(x : f64) : f64               { return sin(x); }
+    static fn sin(x : f64) : f64 {
+        return libm::sin(x);
+    }
     /**
-     * Cosine; angle in radians — see `cos`.
+     * Cosine of `x`.
      * @param x  angle in radians
      */
-    static fn cos(x : f64) : f64               { return cos(x); }
+    static fn cos(x : f64) : f64 {
+        return libm::cos(x);
+    }
     /**
-     * Tangent; angle in radians — see `tan`.
+     * Tangent of `x`.
      * @param x  angle in radians
      */
-    static fn tan(x : f64) : f64               { return tan(x); }
+    static fn tan(x : f64) : f64 {
+        return libm::tan(x);
+    }
     /**
-     * Arcsine in `[-pi/2, pi/2]` radians — see `asin`.
+     * Arcsine of `x`, the principal value in `[-pi/2, pi/2]` radians.
      * @param x  sine value in `[-1, 1]`; outside that range yields `NaN`
      */
-    static fn asin(x : f64) : f64              { return asin(x); }
+    static fn asin(x : f64) : f64 {
+        return libm::asin(x);
+    }
     /**
-     * Arccosine in `[0, pi]` radians — see `acos`.
+     * Arccosine of `x`, the principal value in `[0, pi]` radians.
      * @param x  cosine value in `[-1, 1]`; outside that range yields `NaN`
      */
-    static fn acos(x : f64) : f64              { return acos(x); }
+    static fn acos(x : f64) : f64 {
+        return libm::acos(x);
+    }
     /**
-     * Arctangent in `[-pi/2, pi/2]` radians — see `atan`.
+     * Arctangent of `x`, the principal value in `[-pi/2, pi/2]` radians.
      * @param x  tangent value
      */
-    static fn atan(x : f64) : f64              { return atan(x); }
+    static fn atan(x : f64) : f64 {
+        return libm::atan(x);
+    }
     /**
-     * Quadrant-aware arctangent of `y/x` — see `atan2`.
+     * Arctangent of `y / x` using the signs of both arguments to select
+     * the correct quadrant; result in `(-pi, pi]` radians.
      * @param y  ordinate (numerator)
      * @param x  abscissa (denominator)
      */
-    static fn atan2(y : f64, x : f64) : f64    { return atan2(y, x); }
+    static fn atan2(y : f64, x : f64) : f64 {
+        return libm::atan2(y, x);
+    }
 
     /**
-     * Combined sine and cosine of `x` — see `sinCos`.
+     * Combined `sin` + `cos` of the same argument. The GNU `sincos`
+     * extension would fuse the two through one shared argument reduction
+     * (~33% on glibc / musl), but it isn't part of the MSVC / lld libm,
+     * so a portable wrapper that issues both calls keeps the surface
+     * usable everywhere.
      * @param x  angle in radians
      */
-    static fn sinCos(x : f64) : (f64, f64)     { return sinCos(x); }
+    static fn sinCos(x : f64) : (f64, f64) {
+        return (libm::sin(x), libm::cos(x));
+    }
 
     /**
-     * Hyperbolic sine — see `sinh`.
+     * Hyperbolic sine of `x`.
      * @param x  the argument
      */
-    static fn sinh(x : f64) : f64              { return sinh(x); }
+    static fn sinh(x : f64) : f64 {
+        return libm::sinh(x);
+    }
     /**
-     * Hyperbolic cosine — see `cosh`.
+     * Hyperbolic cosine of `x`.
      * @param x  the argument
      */
-    static fn cosh(x : f64) : f64              { return cosh(x); }
+    static fn cosh(x : f64) : f64 {
+        return libm::cosh(x);
+    }
     /**
-     * Hyperbolic tangent — see `tanh`.
+     * Hyperbolic tangent of `x`, with range `(-1, 1)`.
      * @param x  the argument
      */
-    static fn tanh(x : f64) : f64              { return tanh(x); }
+    static fn tanh(x : f64) : f64 {
+        return libm::tanh(x);
+    }
 
     /**
-     * Floor toward `-∞`, as `f64` — see `floor`.
+     * Largest integral `f64` not greater than `x` (rounds toward `-∞`).
      * @param x  value to round down
      */
-    static fn floor(x : f64) : f64             { return floor(x); }
+    static fn floor(x : f64) : f64 {
+        return libm::floor(x);
+    }
     /**
-     * Ceil toward `+∞`, as `f64` — see `ceil`.
+     * Smallest integral `f64` not less than `x` (rounds toward `+∞`).
      * @param x  value to round up
      */
-    static fn ceil(x : f64) : f64              { return ceil(x); }
+    static fn ceil(x : f64) : f64 {
+        return libm::ceil(x);
+    }
     /**
-     * Round half away from zero, as `i64` — see `round`.
-     * @param x  value to round to the nearest integer
-     */
-    static fn round(x : f64) : i64             { return round(x); }
-    /**
-     * Truncate toward zero, as `f64` — see `trunc`.
+     * Integral part of `x` with the fractional part removed (rounds toward zero).
      * @param x  value to truncate
      */
-    static fn trunc(x : f64) : f64             { return trunc(x); }
+    static fn trunc(x : f64) : f64 {
+        return libm::trunc(x);
+    }
     /**
-     * Truncate toward zero, as `i64` — see `truncToInt`.
-     * @param x  value to truncate; out-of-range clamps, `NaN` maps to `0`
+     * `round` returns `i64` (rounds half away from zero) while libm's
+     * `round` is `f64 -> f64`. Cast on the boundary.
+     * @param x  value to round to the nearest integer
      */
-    static fn truncToInt(x : f64) : i64        { return truncToInt(x); }
-    /**
-     * Floor toward `-∞`, as `i64` — see `floorToInt`.
-     * @param x  value to floor; out-of-range clamps, `NaN` maps to `0`
-     */
-    static fn floorToInt(x : f64) : i64        { return floorToInt(x); }
-    /**
-     * Ceil toward `+∞`, as `i64` — see `ceilToInt`.
-     * @param x  value to ceil; out-of-range clamps, `NaN` maps to `0`
-     */
-    static fn ceilToInt(x : f64) : i64         { return ceilToInt(x); }
+    static fn round(x : f64) : i64 {
+        return libm::round(x) as i64;
+    }
+
+    // ─── Float → int conversions ──────────────────────────────
+    //
+    // A surface `f as i32` is rejected for user code; these are the
+    // sanctioned entry points. The boundary `as i64` is the single
+    // sanctioned float→int cast — it lowers through the saturating
+    // `fptosi.sat` intrinsic, so out-of-range inputs clamp to the i64
+    // bounds and NaN maps to 0 (never undefined).
 
     /**
-     * Sign as `-1.0`/`0.0`/`1.0`; `NaN` passes through — see `sign`.
+     * Truncates `x` toward zero and returns it as `i64`.
+     * @param x  value to truncate; out-of-range clamps, `NaN` maps to `0`
+     */
+    static fn truncToInt(x : f64) : i64 {
+        return libm::trunc(x) as i64;
+    }
+    /**
+     * Floors `x` toward `-∞` and returns it as `i64`.
+     * @param x  value to floor; out-of-range clamps, `NaN` maps to `0`
+     */
+    static fn floorToInt(x : f64) : i64 {
+        return libm::floor(x) as i64;
+    }
+    /**
+     * Ceils `x` toward `+∞` and returns it as `i64`.
+     * @param x  value to ceil; out-of-range clamps, `NaN` maps to `0`
+     */
+    static fn ceilToInt(x : f64) : i64 {
+        return libm::ceil(x) as i64;
+    }
+
+    /**
+     * Sign of `x` as `-1.0`, `0.0`, or `1.0`; `sign(0.0)` is `0.0`.
+     * `sign(NaN)` is `NaN` — the `!= x` self-compare detects it
+     * because IEEE 754 says `NaN != NaN`.
      * @param x  value whose sign is taken
      */
-    static fn sign(x : f64) : f64              { return sign(x); }
+    static fn sign(x : f64) : f64 {
+        if (x != x) { return x; }   // NaN passes through
+        if (x > 0.0) { return 1.0; }
+        if (x < 0.0) { return -1.0; }
+        return 0.0;
+    }
     /**
-     * True iff `x` is `NaN` — see `isNaN`.
+     * True iff `x` is `NaN`, via the IEEE 754 self-compare `x != x`.
      * @param x  value to classify
      */
-    static fn isNaN(x : f64) : bool         { return isNaN(x); }
+    static fn isNaN(x : f64) : bool {
+        return x != x;
+    }
     /**
-     * True iff `x` is `±∞` — see `isInfinite`.
+     * `isInfinite` uses the IEEE 754 identity `x - x == 0` iff `x`
+     * is finite. For `±∞`, `inf - inf = NaN` and the comparison fails.
+     * NaN itself is excluded by the self-compare first.
      * @param x  value to classify
      */
-    static fn isInfinite(x : f64) : bool    { return isInfinite(x); }
+    static fn isInfinite(x : f64) : bool {
+        if (x != x) { return false; }   // exclude NaN
+        return (x - x) != 0.0;
+    }
     /**
-     * True iff `x` is neither `NaN` nor `±∞` — see `isFinite`.
+     * True iff `x` is neither `NaN` nor `±∞`.
      * @param x  value to classify
      */
-    static fn isFinite(x : f64) : bool      { return isFinite(x); }
+    static fn isFinite(x : f64) : bool {
+        if (x != x) { return false; }      // NaN
+        return !Math::isInfinite(x);
+    }
 }

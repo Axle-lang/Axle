@@ -397,3 +397,7 @@ Avancement (plan de commit 14 étapes) :
   **partout** : runtime (`console.axle`), `tests/bench/*`, `tests/programs/*`
   (donut/mario/snake/tetris), corpus fuzz (259 fichiers, 899 sites). Workspace
   build + corpus compile-and-run 11/11 verts. Dédup des wrappers libres : voir C7c.
+- **C7c — fait (dédup 1a).** Doublon `math::X` (libre) vs `Math::X` (classe)
+  supprimé : les 45 fonctions libres de `numeric/math.axle` inlinées dans les
+  méthodes `static fn` de `class Math` puis supprimées (surface unique = `Math::`).
+  10 samples migrés (`use std::numeric::math::*` → `Math::*`). Corpus 11/11 vert.

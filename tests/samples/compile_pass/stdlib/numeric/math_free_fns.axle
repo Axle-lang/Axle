@@ -1,51 +1,34 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/math free functions not covered by math.axle:
+// Smoke-test std/math operations not covered by math.axle:
 // constants, abs widths, min/max widths, roots/exp/log, rounding.
-use std::numeric::math::e;
-use std::numeric::math::tau;
-use std::numeric::math::absI64;
-use std::numeric::math::absF64;
-use std::numeric::math::maxI32;
-use std::numeric::math::maxI64;
-use std::numeric::math::minI64;
-use std::numeric::math::minF64;
-use std::numeric::math::maxF64;
-use std::numeric::math::cbrt;
-use std::numeric::math::exp;
-use std::numeric::math::ln;
-use std::numeric::math::log2;
-use std::numeric::math::log10;
-use std::numeric::math::hypot;
-use std::numeric::math::floor;
-use std::numeric::math::ceil;
-use std::numeric::math::round;
-use std::numeric::math::trunc;
+// Exercises the Math class surface (the single canonical form).
+use std::numeric::math;
 
 fn main() : i32 {
-    if (e() < 2.71)                    { return 1; }
-    if (e() > 2.72)                    { return 2; }
-    if (tau() < 6.28)                  { return 3; }
-    if (tau() > 6.29)                  { return 4; }
+    if (Math::e() < 2.71)                    { return 1; }
+    if (Math::e() > 2.72)                    { return 2; }
+    if (Math::tau() < 6.28)                  { return 3; }
+    if (Math::tau() > 6.29)                  { return 4; }
 
-    if (absI64(0 - 99999999999) != 99999999999) { return 5; }
-    if (absF64(0.0 - 3.5) != 3.5)      { return 6; }
+    if (Math::absI64(0 - 99999999999) != 99999999999) { return 5; }
+    if (Math::absF64(0.0 - 3.5) != 3.5)      { return 6; }
 
-    if (maxI32(3, 8) != 8)             { return 7; }
-    if (maxI64(1, 99999999999) != 99999999999) { return 8; }
-    if (minI64(99999999999, 1) != 1)   { return 9; }
-    if (minF64(2.0, 5.0) != 2.0)       { return 10; }
-    if (maxF64(2.0, 5.0) != 5.0)       { return 11; }
+    if (Math::maxI32(3, 8) != 8)             { return 7; }
+    if (Math::maxI64(1, 99999999999) != 99999999999) { return 8; }
+    if (Math::minI64(99999999999, 1) != 1)   { return 9; }
+    if (Math::minF64(2.0, 5.0) != 2.0)       { return 10; }
+    if (Math::maxF64(2.0, 5.0) != 5.0)       { return 11; }
 
-    if (cbrt(27.0) != 3.0)             { return 12; }
-    if (exp(0.0) != 1.0)               { return 13; }
-    if (ln(1.0) != 0.0)                { return 14; }
-    if (log2(8.0) != 3.0)              { return 15; }
-    if (log10(1000.0) != 3.0)          { return 16; }
-    if (hypot(3.0, 4.0) != 5.0)        { return 17; }
+    if (Math::cbrt(27.0) != 3.0)             { return 12; }
+    if (Math::exp(0.0) != 1.0)               { return 13; }
+    if (Math::ln(1.0) != 0.0)                { return 14; }
+    if (Math::log2(8.0) != 3.0)              { return 15; }
+    if (Math::log10(1000.0) != 3.0)          { return 16; }
+    if (Math::hypot(3.0, 4.0) != 5.0)        { return 17; }
 
-    if (floor(2.9) != 2.0)             { return 18; }
-    if (ceil(2.1) != 3.0)              { return 19; }
-    if (round(2.6) != 3)               { return 20; }
-    if (trunc(2.9) != 2.0)             { return 21; }
+    if (Math::floor(2.9) != 2.0)             { return 18; }
+    if (Math::ceil(2.1) != 3.0)              { return 19; }
+    if (Math::round(2.6) != 3)               { return 20; }
+    if (Math::trunc(2.9) != 2.0)             { return 21; }
     return 0;
 }

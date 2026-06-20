@@ -1,34 +1,25 @@
 // EXPECTED_EXIT: 0
 // Smoke-test std/math trigonometry, hyperbolic and sign/classification
-// helpers, via both free fns and the Math static facade.
-use std::numeric::math::sin;
-use std::numeric::math::cos;
-use std::numeric::math::tan;
-use std::numeric::math::atan2;
-use std::numeric::math::sinh;
-use std::numeric::math::cosh;
-use std::numeric::math::tanh;
-use std::numeric::math::sign;
-use std::numeric::math::isInfinite;
-use std::numeric::math::isFinite;
+// helpers, via the Math static facade.
+use std::numeric::math;
 
 fn main() : i32 {
     // sin(0)=0, cos(0)=1, tan(0)=0.
-    if (sin(0.0) != 0.0)        { return 1; }
-    if (cos(0.0) != 1.0)        { return 2; }
-    if (tan(0.0) != 0.0)        { return 3; }
-    if (atan2(0.0, 1.0) != 0.0) { return 4; }
+    if (Math::sin(0.0) != 0.0)        { return 1; }
+    if (Math::cos(0.0) != 1.0)        { return 2; }
+    if (Math::tan(0.0) != 0.0)        { return 3; }
+    if (Math::atan2(0.0, 1.0) != 0.0) { return 4; }
 
     // Hyperbolic at 0.
-    if (sinh(0.0) != 0.0)       { return 5; }
-    if (cosh(0.0) != 1.0)       { return 6; }
-    if (tanh(0.0) != 0.0)       { return 7; }
+    if (Math::sinh(0.0) != 0.0)       { return 5; }
+    if (Math::cosh(0.0) != 1.0)       { return 6; }
+    if (Math::tanh(0.0) != 0.0)       { return 7; }
 
     // Sign / classification.
-    if (sign(0.0 - 4.0) != (0.0 - 1.0)) { return 8; }
-    if (sign(4.0) != 1.0)               { return 9; }
-    if (isInfinite(1.0))                { return 10; }
-    if (!isFinite(1.0))                 { return 11; }
+    if (Math::sign(0.0 - 4.0) != (0.0 - 1.0)) { return 8; }
+    if (Math::sign(4.0) != 1.0)               { return 9; }
+    if (Math::isInfinite(1.0))                { return 10; }
+    if (!Math::isFinite(1.0))                 { return 11; }
 
     // Math facade equivalents.
     if (Math::sin(0.0) != 0.0)           { return 12; }
