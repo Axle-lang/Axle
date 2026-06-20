@@ -4,25 +4,21 @@
 //! [`HirProgram::termination`] with a [`TerminationInfo`] per
 //! function so codegen can attach the matching LLVM attribute.
 //!
-//! ## Classification rule (today)
+//! ## Classification rule
 //!
 //! Conservative will-return detector — a function maps to
 //! `will_return = true` iff its body contains:
 //!
 //!   * no `while` / `do-while` / `for-loop` / `for-of` / `for-in`
 //!     statement (any loop is potentially infinite without a
-//!     trip-count proof we don't run yet),
+//!     trip-count proof this pass does not attempt),
 //!   * no recursive call to its own `FunctionId` (direct recursion
 //!     can be unbounded; mutual recursion is conservatively
-//!     accepted because chasing it requires a fixed-point pass).
+//!     accepted, as proving it bounded needs a fixed-point pass).
 //!
 //! `must_progress` is `true` whenever `will_return` is — Axle's
 //! semantics don't admit observable non-progress short of an
 //! infinite loop, so the two flags coincide.
-//!
-//! Loops with a const-bounded `for i in 0..N` shape are obvious
-//! candidates for a `will_return = true` lift; that lives in a
-//! follow-up paired with [`crate::bounds::infer`].
 
 use axle_hir::analysis::TerminationInfo;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -85,13 +81,10 @@ impl HirVisit for TerminationWalker {
                 }
             }
         }
-        // Delegate to the generic walker so we recurse into every
-        // operand-bearing variant (Field / Index / StructInit /
-        // ArrayInit / Cast / NullCoalesce / …). Earlier code relied on
-        // `trivial_leaf_children`, which deliberately stops at those
-        // shapes — a recursive self-call buried in `a[f()]` or
-        // `MyStruct { x: f() }` slipped past, so `willreturn` was
-        // emitted for genuinely recursive functions.
+        // Recurse into every operand-bearing variant (Field / Index /
+        // StructInit / ArrayInit / Cast / NullCoalesce / …) so a self-call
+        // buried in `a[f()]` or `MyStruct { x: f() }` is still seen — missing
+        // it would wrongly stamp `willreturn` on a recursive function.
         walk_hir_expr(self, expr);
     }
 }

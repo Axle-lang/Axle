@@ -253,7 +253,6 @@ pub(crate) fn dispatch_vec_instance(
     }
     let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
 
-    // Lane ops reuse the shared SSOT builders.
     match op {
         VectorOp::Extract => {
             if !expect_arity(ctx, shape, op, &extra, 1, span) {

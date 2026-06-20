@@ -1,6 +1,6 @@
-//! Nested-loop detector — used to cap unroll on small-trip outer
-//! loops whose body holds an inner loop. Moved from
-//! `axle_codegen::hir_codegen::loops::auto_hint::nested`.
+//! Nested-loop detector — caps unroll on small-trip outer loops whose
+//! body holds an inner loop (unrolling a loop already heavy with inner
+//! iterations only bloats code without hiding latency).
 
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 

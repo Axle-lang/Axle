@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 fn main() : i32 ! NoSuchElementException {
-    let m : HashMap<i64, f64> = new HashMap<i64, f64>()
-    m.put(1, 1.5)
-    m.put(2, 2.25)
+    let m : HashMap<i64, f64> = new HashMap<i64, f64>();
+    m.put(1, 1.5);
+    m.put(2, 2.25);
     if (m.get(1) != 1.5)    { return 1; }
     if (m.get(2) != 2.25)   { return 2; }
     if (m.size() != 2)      { return 3; }

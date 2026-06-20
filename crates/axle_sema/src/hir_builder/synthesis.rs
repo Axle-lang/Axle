@@ -57,53 +57,14 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
 /// `program.types.len()` and assigns user ids that match their
 /// final positions.
 pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
-    use axle_ast::{AxleType, ClassMember};
-
-    // Run for both user and stdlib compiles. The original guard
-    // disabled this pass for stdlib modules to avoid HIR pollution,
-    // but the stdlib build now filters synthesised classes /
-    // functions / interfaces out of `stdlib_meta.bin` (see
-    // `build_stdlib_metadata` in `axle_stdlib/build_modules/`), so
-    // letting synthesis run here is safe — and necessary, because
-    // any lazy synthesis triggered DURING lowering would push
-    // synthesised classes onto `program.types` AFTER preregister_ids
-    // has reserved user-class TypeIds, shifting indices and
-    // breaking the name→id invariant (cf. doc comment above).
-
-    // Collect every Named reference inside `ty` as a pair
-    // `(name, Option<generic_args>)`. `Some(args)` carries the original
-    // AST generic argument list so the caller can route through
-    // `try_instantiate` for `ArrayList<string>` and similar — eager
-    // instantiation here is what prevents the lazy push during
-    // `lower_declarations` from racing the user-class TypeId
-    // reservations.
-    fn collect_named<'a>(ty: &'a AxleType, out: &mut Vec<(&'a str, Option<&'a [AxleType]>)>) {
-        match ty {
-            AxleType::Named { name, generic_args } => {
-                let args_slot = if generic_args.is_empty() {
-                    None
-                } else {
-                    Some(generic_args.as_slice())
-                };
-                out.push((name.as_str(), args_slot));
-                for g in generic_args {
-                    collect_named(g, out);
-                }
-            }
-            AxleType::Pointer(Some(inner))
-            | AxleType::Nullable(inner)
-            | AxleType::Range(inner)
-            | AxleType::Task(inner)
-            | AxleType::Future(inner) => collect_named(inner, out),
-            AxleType::Array { element_type, .. } => collect_named(element_type, out),
-            AxleType::Tuple(ts) => {
-                for t in ts {
-                    collect_named(t, out);
-                }
-            }
-            _ => {}
-        }
-    }
+    // Runs for both user and stdlib compiles. Stdlib compiles are safe
+    // because the stdlib build filters synthesised classes / functions /
+    // interfaces out of `stdlib_meta.bin` (see `build_stdlib_metadata` in
+    // `axle_stdlib/build_modules/`). Running it here is also necessary:
+    // any lazy synthesis triggered DURING lowering would push synthesised
+    // classes onto `program.types` after `preregister_ids` has reserved
+    // user-class TypeIds, shifting indices and breaking the name→id
+    // invariant (cf. doc comment above).
 
     // Locally-declared class / interface / struct names — skip
     // synthesis for these so the file's own declaration (registered
@@ -127,62 +88,7 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
         }
     }
 
-    // Each entry is `(name, optional generic-arg list, span)`. The
-    // generic-arg list is `Some(_)` only for the outermost `Named`
-    // carrying a `<...>` — nested ones (e.g. the `string` inside
-    // `ArrayList<string>`) record `None`.
-    let mut to_resolve: Vec<(String, Option<Vec<AxleType>>, axle_diagnostics::Span)> = Vec::new();
-    let push_type = |ty: &AxleType, span: axle_diagnostics::Span, sink: &mut Vec<_>| {
-        let mut names = Vec::new();
-        collect_named(ty, &mut names);
-        for (n, args) in names {
-            sink.push((n.to_string(), args.map(|a| a.to_vec()), span));
-        }
-    };
-    for decl in &ast.declarations {
-        match &decl.kind {
-            DeclarationKind::Class(c) => {
-                if let Some(base) = &c.base_class {
-                    push_type(base, decl.span, &mut to_resolve);
-                }
-                for iface in &c.interfaces {
-                    push_type(iface, decl.span, &mut to_resolve);
-                }
-                for memb in &c.members {
-                    match memb {
-                        ClassMember::Field(f) => {
-                            push_type(&f.field_type, decl.span, &mut to_resolve);
-                        }
-                        ClassMember::Method(m) => {
-                            for p in &m.params {
-                                push_type(&p.param_type, decl.span, &mut to_resolve);
-                            }
-                            push_type(&m.return_type, decl.span, &mut to_resolve);
-                            for t in &m.throws {
-                                push_type(t, decl.span, &mut to_resolve);
-                            }
-                        }
-                        ClassMember::Constructor(ctor) => {
-                            for p in &ctor.params {
-                                push_type(&p.param_type, decl.span, &mut to_resolve);
-                            }
-                        }
-                        ClassMember::Destructor(_) => {}
-                    }
-                }
-            }
-            DeclarationKind::Function(f) => {
-                for p in &f.params {
-                    push_type(&p.param_type, decl.span, &mut to_resolve);
-                }
-                push_type(&f.return_type, decl.span, &mut to_resolve);
-                for t in &f.throws {
-                    push_type(t, decl.span, &mut to_resolve);
-                }
-            }
-            _ => {}
-        }
-    }
+    let to_resolve = collect_referenced_types(ast);
     for (name, generic_args, span) in to_resolve {
         // Skip user-defined names that will be registered by
         // `preregister_ids` — `find_class_any_module` only matches
@@ -212,6 +118,118 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
                 stdlib_class::synthesize(ctx, &name, span);
             }
         }
+    }
+}
+
+/// A type reference to (maybe) synthesise: `(name, optional generic-arg
+/// list, span)`. The generic-arg list is `Some(_)` only for the
+/// outermost `Named` carrying a `<...>` — nested references (e.g. the
+/// `string` inside `ArrayList<string>`) record `None`.
+type TypeRef = (
+    String,
+    Option<Vec<axle_ast::AxleType>>,
+    axle_diagnostics::Span,
+);
+
+/// Collect every type referenced by a class base / interface / member
+/// or a free-function signature across `ast`, flattened to a list of
+/// [`TypeRef`]s for `synthesize_user_class_bases` to resolve. Recording
+/// the outermost `<...>` lets the caller materialise generic
+/// instantiations eagerly, before `preregister_ids` reserves user slots.
+fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
+    use axle_ast::AxleType;
+
+    // Every `Named` reference inside `ty`, paired with the AST generic
+    // argument list of the outermost one (so a generic reference routes
+    // through `try_instantiate`). Recurses into wrappers and aggregates.
+    fn collect_named<'a>(ty: &'a AxleType, out: &mut Vec<(&'a str, Option<&'a [AxleType]>)>) {
+        match ty {
+            AxleType::Named { name, generic_args } => {
+                let args_slot = (!generic_args.is_empty()).then_some(generic_args.as_slice());
+                out.push((name.as_str(), args_slot));
+                for g in generic_args {
+                    collect_named(g, out);
+                }
+            }
+            AxleType::Pointer(Some(inner))
+            | AxleType::Nullable(inner)
+            | AxleType::Range(inner)
+            | AxleType::Task(inner)
+            | AxleType::Future(inner) => collect_named(inner, out),
+            AxleType::Array { element_type, .. } => collect_named(element_type, out),
+            AxleType::Tuple(ts) => {
+                for t in ts {
+                    collect_named(t, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut to_resolve: Vec<TypeRef> = Vec::new();
+    let push_type = |ty: &AxleType, span: axle_diagnostics::Span, sink: &mut Vec<TypeRef>| {
+        let mut names = Vec::new();
+        collect_named(ty, &mut names);
+        for (n, args) in names {
+            sink.push((n.to_string(), args.map(|a| a.to_vec()), span));
+        }
+    };
+
+    for decl in &ast.declarations {
+        match &decl.kind {
+            DeclarationKind::Class(c) => {
+                if let Some(base) = &c.base_class {
+                    push_type(base, decl.span, &mut to_resolve);
+                }
+                for iface in &c.interfaces {
+                    push_type(iface, decl.span, &mut to_resolve);
+                }
+                for memb in &c.members {
+                    collect_member_types(memb, decl.span, &push_type, &mut to_resolve);
+                }
+            }
+            DeclarationKind::Function(f) => {
+                for p in &f.params {
+                    push_type(&p.param_type, decl.span, &mut to_resolve);
+                }
+                push_type(&f.return_type, decl.span, &mut to_resolve);
+                for t in &f.throws {
+                    push_type(t, decl.span, &mut to_resolve);
+                }
+            }
+            _ => {}
+        }
+    }
+    to_resolve
+}
+
+/// Push every type referenced by a single class member (field type,
+/// method param / return / throws, constructor params) into `sink`.
+/// Destructors reference no types.
+fn collect_member_types(
+    memb: &axle_ast::ClassMember,
+    span: axle_diagnostics::Span,
+    push_type: &impl Fn(&axle_ast::AxleType, axle_diagnostics::Span, &mut Vec<TypeRef>),
+    sink: &mut Vec<TypeRef>,
+) {
+    use axle_ast::ClassMember;
+    match memb {
+        ClassMember::Field(f) => push_type(&f.field_type, span, sink),
+        ClassMember::Method(m) => {
+            for p in &m.params {
+                push_type(&p.param_type, span, sink);
+            }
+            push_type(&m.return_type, span, sink);
+            for t in &m.throws {
+                push_type(t, span, sink);
+            }
+        }
+        ClassMember::Constructor(ctor) => {
+            for p in &ctor.params {
+                push_type(&p.param_type, span, sink);
+            }
+        }
+        ClassMember::Destructor(_) => {}
     }
 }
 

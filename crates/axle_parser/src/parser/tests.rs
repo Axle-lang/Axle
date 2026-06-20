@@ -207,30 +207,6 @@ fn test_atomic_type_parsing_string() {
 }
 
 #[test]
-fn test_visibility_public_identifier() {
-    let source = "public";
-    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
-    assert_eq!(tokens.len(), 2); // public + EOF
-    assert!(matches!(tokens[0].token, Token::Public));
-}
-
-#[test]
-fn test_visibility_private_identifier() {
-    let source = "private";
-    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
-    assert_eq!(tokens.len(), 2); // private + EOF
-    assert!(matches!(tokens[0].token, Token::Private));
-}
-
-#[test]
-fn test_visibility_protected_identifier() {
-    let source = "protected";
-    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
-    assert_eq!(tokens.len(), 2); // protected + EOF
-    assert!(matches!(tokens[0].token, Token::Protected));
-}
-
-#[test]
 fn test_const_volatile_keywords() {
     let source = "const volatile";
     let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");

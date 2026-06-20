@@ -8,5 +8,5 @@ fn main() : void {
         sum = sum + n;
         sum_sq = sum_sq + n * n;
     }
-    Console.println(sum * sum - sum_sq);
+    Console::println(sum * sum - sum_sq);
 }

@@ -76,14 +76,14 @@ class Point {
     y: i32,
 
     constructor(a: i32, b: i32) {
-        this.x = a
-        this.y = b
+        this.x = a;
+        this.y = b;
     }
 }
 
 fn main() {
-    let p : Point = new Point(1, 2)
-    Console.println(p.x)
+    let p : Point = new Point(1, 2);
+    Console::println(p.x);
 }
 "#;
     let dir = std::env::temp_dir().join("axle_full_init_ctor");

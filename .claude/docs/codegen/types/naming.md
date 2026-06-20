@@ -1,16 +1,38 @@
 # Naming — `qualify` / `ctor_of` / `dtor_of` / `llvm_name`
 
-`axle_hir::naming` carries LLVM-name mangling helpers. **Never hand-mangled** at the call site.
+`axle_hir::naming` (`crates/axle_hir/src/naming.rs`) carries the name
+mangling helpers shared by sema and codegen. **Never hand-mangled** at
+the call site.
+
+Two separators, deliberately distinct: the **HIR key** uses `::`
+(`QUALIFIED_SEP`); the **LLVM symbol** uses `.` (`LLVM_SEP`). A class
+method's HIR lookup key is `"Counter::inc"`, its LLVM symbol is
+`"Counter.inc"`.
 
 ## Functions
 
 | Helper | Input | Output | Use |
 |---|---|---|---|
-| `qualify(class, method)` | `("MyClass", "foo")` | `"MyClass::foo"` | Class methods |
-| `ctor_of(class)` | `"MyClass"` | `"MyClass::__ctor"` | Synthetic constructor |
-| `dtor_of(class)` | `"MyClass"` | `"MyClass::__dtor"` | Synthetic destructor |
-| `llvm_name(fn_id, hir)` | `(fid, &hir)` | `"function_name"` or `"MyClass::method"` | Generic fallback |
-| `SELF_PARAM_NAME` | const | `"this"` | Self param name |
+| `qualify(class, member)` | `("Counter", "inc")` | `"Counter::inc"` | HIR key for a class member |
+| `ctor_of(class)` | `"Box"` | `"Box::__ctor"` | Synthetic constructor key |
+| `dtor_of(class)` | `"Box"` | `"Box::__dtor"` | Synthetic destructor key |
+| `llvm_name(class, member)` | `("Counter", "inc")` | `"Counter.inc"` | LLVM symbol for a class method |
+| `is_internal(name)` | `"__ctor"` | `true` | Synthetic `__`-prefixed name |
+| `is_synthetic_function(name)` | `"Box::__ctor"` | `true` | Ctor/dtor (LSP hides these) |
+
+Constants: `CTOR_SUFFIX` (`"::__ctor"`), `CTOR_NAME` (`"__ctor"`),
+`DTOR_SUFFIX` (`"::__dtor"`), `DTOR_NAME` (`"__dtor"`), `QUALIFIED_SEP`
+(`"::"`), `LLVM_SEP` (`"."`), `INTERNAL_PREFIX` (`"__"`),
+`SELF_PARAM_NAME` (`"self"` — the implicit receiver param, matched
+verbatim by `hir_codegen::functions` to locate `current_this`),
+`TASK_TYPE_NAME` / `FUTURE_TYPE_NAME` / `SHARED_TYPE_NAME` /
+`WEAK_TYPE_NAME` (the built-in generic wrappers).
+
+Async-frame naming (the `async fn` → coroutine-frame lowering) lives
+here too: `async_frame_name(fn_name)` (`"__AsyncFrame$<fn>"`),
+`ASYNC_STATE_FIELD` (`"__state"`), `ASYNC_FRAME_PARAM_NAME`
+(`"__frame"`), `async_pend_field_name(i)`, `async_await_temp_name(id)`.
+Temp/label helpers: `string_temp_name(id)`, `fallback_local_label(id)`.
 
 ## Why centralise
 
@@ -20,7 +42,7 @@ With `axle_hir::naming::ctor_of`, the change is local to one function. `grep` va
 
 ## Convention enforcement
 
-A `tools/check_no_hand_mangle.sh` linter (roadmap) greps for hand-typed patterns and fails on hits. Until then, `@reviewer` flags any occurrence.
+Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. A roadmap item in `.claude/roadmap/remaining.md` tracks promoting this to a mechanical grep-gate.
 
 ## See also
 

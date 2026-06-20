@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// `is`-narrowing reaches field access too: inside `if (b is Dog)` the
+// base-typed binding `b` is seen as `Dog`, so the Dog-only field `barks`
+// resolves. The narrowing is frame-scoped — it holds only inside the
+// then-branch.
+
+class Animal {
+    legs : i32,
+
+    constructor(legs : i32) {
+        this.legs = legs;
+    }
+}
+
+class Dog extends Animal {
+    barks : i32,
+
+    constructor(barks : i32) {
+        super(4);
+        this.barks = barks;
+    }
+}
+
+fn main() : i32 {
+    let b : Animal = new Dog(7);
+    if (b is Dog) {
+        return b.barks - 7;   // b seen as Dog → reads Dog.barks (=7) → 0
+    }
+    return 1;
+}

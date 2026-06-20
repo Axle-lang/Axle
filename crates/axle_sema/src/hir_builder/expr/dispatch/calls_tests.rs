@@ -82,18 +82,27 @@ fn builtin_class_method_call_uses_real_return_type() {
         .insert("Bytes".into(), "std/text".into());
     let mut ctx = LowerCtx::with_stdlib_metadata(meta);
 
-    let recv = Expression::new(
+    // `Bytes::string_byte_len("x")` — static access via `::`; the builtin
+    // returns i64.
+    let namespace = Expression::new(
         ExpressionKind::Identifier("Bytes".into()),
         sp(),
         NodeId::new(0),
     );
-    // `Bytes.string_byte_len("x")` — the builtin returns i64.
+    let callee = Expression::new(
+        ExpressionKind::ScopedPath {
+            namespace: Box::new(namespace),
+            name: "string_byte_len".into(),
+        },
+        sp(),
+        NodeId::new(0),
+    );
     let arg = Expression::new(
         ExpressionKind::StringLiteral("x".into()),
         sp(),
         NodeId::new(0),
     );
-    let e = method_call(&mut ctx, &recv, "string_byte_len", sp(), &[arg], sp());
+    let e = function_call(&mut ctx, &callee, &[arg], sp());
     let HirExprKind::Call(c) = &e.kind else {
         panic!("expected Call node, got {:?}", e.kind);
     };

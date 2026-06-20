@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// Regression: argAt(i) must return the real argv string, not "(null)".
+// Pins the direct-return throwing-native string ABI (mirrors currentExe).
+// The old out-param shim — fn(i32, *mut AxleString, *mut AxleException)
+// -> bool — wrote the string to a pointer codegen never passed and
+// returned the raised-flag where codegen read the string pointer, so
+// every in-range index produced "(null)".
+use std::system::process::argAt;
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    // argv[0] (the binary path) is always present in the harness, so
+    // argAt(0) must be a non-empty string.
+    let prog : string = argAt(0);
+    if (prog.length() == 0) {
+        return 1;
+    }
+
+    // An out-of-range index raises IndexOutOfBoundsException; the
+    // native raise must surface through the post-call poll to the catch.
+    let threw : i32 = 0;
+    try {
+        let bad : string = argAt(argc() + 100);
+        if (bad.length() == 0) { return 2; }
+    } catch e : IndexOutOfBoundsException {
+        threw = 1;
+    }
+    if (threw == 0) {
+        return 3;
+    }
+    return 0;
+}

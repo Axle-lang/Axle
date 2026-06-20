@@ -3,7 +3,7 @@
 // (ptrtoint on the resume return, inttoptr on the await side).
 
 async fn greet(name : string) : string {
-    await Async.sleep(1);
+    await Async::sleep(1);
     return "hello " + name;
 }
 

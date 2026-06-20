@@ -24,13 +24,13 @@ class Bot extends Greeter {
 }
 
 fn main() : void {
-    let b : Bot = new Bot(123)
-    Console.println("b.value expected 123:")
-    Console.println(b.value)
+    let b : Bot = new Bot(123);
+    Console::println("b.value expected 123:");
+    Console::println(b.value);
 
-    Console.println("b.handle() inherited from Greeter, expected 7:")
+    Console::println("b.handle() inherited from Greeter, expected 7:");
     let h : i32 = b.handle();
-    Console.println(h)
+    Console::println(h);
 
-    Console.println("Ended successfully")
+    Console::println("Ended successfully");
 }

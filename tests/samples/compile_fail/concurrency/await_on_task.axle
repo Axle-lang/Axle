@@ -11,5 +11,5 @@ fn work() : i32 {
 fn main() : void {
     let t : Task<i32> = spawn work();
     let v : i32 = await t;
-    Console.println(v);
+    Console::println(v);
 }

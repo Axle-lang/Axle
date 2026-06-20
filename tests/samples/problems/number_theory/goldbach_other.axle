@@ -33,7 +33,7 @@ fn main() : void {
                 k = k + 1;
             }
             if (!found) {
-                Console.println(n);
+                Console::println(n);
                 return;
             }
         }

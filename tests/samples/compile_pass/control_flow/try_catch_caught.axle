@@ -20,9 +20,9 @@ exception MyError {
 fn main() : i32 {
     let result : i32 = 0;
     try {
-        throw MyError("boom", "ctx")
+        throw MyError("boom", "ctx");
     } catch e : MyError {
-        result = 7
+        result = 7;
     }
     return result;
 }

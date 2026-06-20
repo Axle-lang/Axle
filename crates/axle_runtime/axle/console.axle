@@ -18,12 +18,12 @@
  *
  * One signature handles every printable type on stdout:
  *
- *     Console.println("Hello");       // string  → libc puts (this file)
- *     Console.println(42);            // i32     → axle_printf_d (codegen builtin)
- *     Console.println(seed);          // i64     → axle_printf_ld
- *     Console.println(3.14);          // f64     → axle_printf_f
- *     Console.println(found);         // bool → axle_printf_d
- *     Console.println("x=", x, " y=", y);  // mixed args → typed-variadic dispatch
+ *     Console::println("Hello");       // string  → libc puts (this file)
+ *     Console::println(42);            // i32     → axle_printf_d (codegen builtin)
+ *     Console::println(seed);          // i64     → axle_printf_ld
+ *     Console::println(3.14);          // f64     → axle_printf_f
+ *     Console::println(found);         // bool → axle_printf_d
+ *     Console::println("x=", x, " y=", y);  // mixed args → typed-variadic dispatch
  *
  * The typed printf family is NOT bindable directly from Axle —
  * `@link_name` mints one extern per declared signature and LLVM

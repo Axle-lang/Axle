@@ -69,13 +69,11 @@ pub struct Function {
 /// Per-field declared visibility. Matches the parser default
 /// (`axle_parser::declarations::structs::parse_field_modifiers`):
 /// no modifier ⇒ **Private**. Only `Public` reaches the rendered
-/// reference — private / protected fields are implementation
-/// detail (stdlib FFI `handle : i64` etc.) and would only pollute
-/// the public surface.
+/// reference — private fields are implementation detail (stdlib FFI
+/// `handle : i64` etc.) and would only pollute the public surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
     Public,
-    Protected,
     Private,
 }
 

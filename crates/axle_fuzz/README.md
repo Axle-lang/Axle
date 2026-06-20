@@ -1,7 +1,9 @@
 # axle-fuzz
 
-Coverage-guided fuzz harnesses for the Axle front-end. Excluded from
-the parent workspace because `libfuzzer-sys` is nightly-only.
+Coverage-guided fuzz harnesses for the Axle front-end (lexer → parser →
+sema → codegen) **and** the runtime (arena / refcount / exception).
+Excluded from the parent workspace because `libfuzzer-sys` is
+nightly-only.
 
 ## One-time setup
 
@@ -37,6 +39,9 @@ cargo +nightly fuzz run fuzz_parse              # lex + parse, panics / stack ov
 cargo +nightly fuzz run fuzz_sema               # lex + parse + sema, panics in analysis
 cargo +nightly fuzz run fuzz_codegen            # full pipeline + module.verify()
 cargo +nightly fuzz run fuzz_hir_meta_roundtrip # bincode roundtrip for StdlibMetadata
+cargo +nightly fuzz run fuzz_runtime_arena      # arena allocator API sequences
+cargo +nightly fuzz run fuzz_runtime_refcount   # refcount inc/dec/upgrade sequences
+cargo +nightly fuzz run fuzz_runtime_exception  # exception slot + class-registry calls
 ```
 
 The runner stays in the foreground; press `Ctrl-C` to stop. Corpus
@@ -52,6 +57,14 @@ and reproducers land under `corpus/<target>/` and `artifacts/<target>/`
 | `fuzz_sema`               | utf-8 + lex ok + parse ok            | full sema pipeline                 |
 | `fuzz_codegen`            | utf-8 + lex + parse + sema all clean | full codegen + `module.verify()`   |
 | `fuzz_hir_meta_roundtrip` | raw bytes                            | `StdlibMetadata` bincode roundtrip |
+| `fuzz_runtime_arena`      | raw bytes → op script                | `axle_runtime::arena` alloc/reset  |
+| `fuzz_runtime_refcount`   | raw bytes → op script                | `axle_runtime::refcount` counters  |
+| `fuzz_runtime_exception`  | raw bytes → op script                | `axle_runtime::exception` slot     |
+
+The first five targets walk the front-end pipeline; the three
+`fuzz_runtime_*` targets drive the runtime C-ABI directly, decoding the
+raw input into a sequence of allocator / refcount / exception calls to
+surface a panic crossing the FFI boundary (CONV-021/023).
 
 `fuzz_codegen` is the harshest contract: a *sema-clean* HIR that
 emits LLVM IR but fails `module.verify()` is a backend bug. The
@@ -73,9 +86,12 @@ heavy-duty coverage-guided complement.
 
 ## CI
 
-`.gitlab/ci/fuzz.yml` defines five jobs (`fuzz:lexer`, `fuzz:parse`,
-`fuzz:sema`, `fuzz:codegen`, `fuzz:hir_meta_roundtrip`) gated on
-`$CI_PIPELINE_SOURCE == "schedule"` or `$RUN_FUZZ == "true"`. Each
+`.gitlab/ci/fuzz.yml` defines five jobs for the front-end targets
+(`fuzz:lexer`, `fuzz:parse`, `fuzz:sema`, `fuzz:codegen`,
+`fuzz:hir_meta_roundtrip`) gated on
+`$CI_PIPELINE_SOURCE == "schedule"` or `$RUN_FUZZ == "true"`. The three
+`fuzz_runtime_*` targets are buildable locally but not wired into a CI
+job yet. Each
 gets `FUZZ_MAX_TOTAL_TIME` seconds of libfuzzer time (default 180s)
 plus a 20-minute hard CI timeout.
 

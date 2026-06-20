@@ -4,13 +4,13 @@
 use std::collections::ArrayList;
 
 fn main() : i32 ! IndexOutOfBoundsException {
-    let l : ArrayList<i32> = new ArrayList<i32>()
-    l.add(10)
-    l.add(20)
+    let l : ArrayList<i32> = new ArrayList<i32>();
+    l.add(10);
+    l.add(20);
 
     let caughtHigh : bool = false;
     try {
-        let x : i32 = l.get(5)
+        let x : i32 = l.get(5);
     } catch e : IndexOutOfBoundsException {
         caughtHigh = true;
     }
@@ -18,7 +18,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     let caughtNeg : bool = false;
     try {
-        let y : i32 = l.get(0 - 1)
+        let y : i32 = l.get(0 - 1);
     } catch e : IndexOutOfBoundsException {
         caughtNeg = true;
     }
@@ -26,7 +26,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     let caughtRemove : bool = false;
     try {
-        let z : i32 = l.removeAt(99)
+        let z : i32 = l.removeAt(99);
     } catch e : IndexOutOfBoundsException {
         caughtRemove = true;
     }
@@ -34,7 +34,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     let caughtSet : bool = false;
     try {
-        let w : i32 = l.set(7, 0)
+        let w : i32 = l.set(7, 0);
     } catch e : IndexOutOfBoundsException {
         caughtSet = true;
     }

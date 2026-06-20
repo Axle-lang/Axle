@@ -7,14 +7,14 @@
 
 use std::ffi::libc::{libc_malloc, libc_free, libc_memset};
 use std::ffi::libm::{sqrt, pow};
-use std::numeric::math::round;
+use std::numeric::math;
 
 fn main() : i32 {
     // 1. libm: sqrt(pow(3, 2) + pow(4, 2)) == 5  (Pythagorean triple).
     // Float→int needs a named conversion (`as` is rejected) — `round`
     // returns the nearest i64.
     let h : f64 = sqrt(pow(3.0, 2.0) + pow(4.0, 2.0));
-    if (round(h) != 5) { return 1; }
+    if (Math::round(h) != 5) { return 1; }
 
     // 2. libc heap round-trip through ptr
     unsafe {

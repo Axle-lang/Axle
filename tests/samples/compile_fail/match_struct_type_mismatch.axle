@@ -5,11 +5,11 @@
 // branch — `struct_pattern_type_mismatch`.
 
 class Point {
-    public x : i32;
+    pub x : i32;
 }
 
 class Other {
-    public z : i32;
+    pub z : i32;
 }
 
 fn main() : i32 {

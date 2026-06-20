@@ -4,7 +4,7 @@
  * `Path` is the single OO surface for file-system locations. It is a
  * regular heap class around a `repr : string`; methods chain —
  * `.parent()`, `.join(name)` — and only round-trip through `string`
- * at the boundaries (`.toString()` for display, `Path.from(s)` to
+ * at the boundaries (`.toString()` for display, `Path::from(s)` to
  * construct from a literal).
  *
  * The pure-name operations (`parent` / `join` / `fileName` /
@@ -22,6 +22,7 @@ use std::text::{bytesToString, bufferAddr};   // byte-array → string / address
 use std::ffi::runtime::{pathKind, pathMtimeMs, pathMkdir, pathMkdirs,
                         pathRemoveRecursive, getCwd, getExePath};
 use std::lang::IOException;
+use std::io::{FileInputStream, FileOutputStream, FileOpenMode, ByteArrayOutputStream};
 
 // ─── Byte-level helpers (lexical path logic) ─────────────────
 
@@ -191,6 +192,25 @@ fn __pathOsQuery(wantExe : bool) : string {
     return bytesToString(buf, n);
 }
 
+/**
+ * Emit a string's UTF-8 bytes to an open output stream in one
+ * `writeBytes`. Shared by `Path::writeText` / `Path::appendText`; the
+ * caller owns opening and closing `out`.
+ * @param out      open file stream positioned where the bytes go
+ * @param content  text whose bytes are written
+ */
+fn __pathWriteAll(out : FileOutputStream, content : string) : void ! IOException {
+    let n : i64 = strByteLen(content);
+    if (n <= 0) { return; }
+    let buf : i8[] = malloc<i8>(n);
+    let i : i64 = 0;
+    while (i < n) {
+        buf[i] = content.byteAt(i) as i8;
+        i = i + 1;
+    }
+    out.writeBytes(buf, 0, n);
+}
+
 // ─── Path — the public surface ───────────────────────────────
 
 /**
@@ -209,7 +229,7 @@ class Path {
 
     /**
      * Zero-state instance — the receiver sema allocates for the
-     * static-style `Path.from(..)` / `Path.cwd()` / `Path.exe()`
+     * static-style `Path::from(..)` / `Path::cwd()` / `Path::exe()`
      * dispatch. The factories below produce the real value.
      */
     constructor() {
@@ -223,21 +243,21 @@ class Path {
      * point. The text is stored verbatim.
      * @param s  path text, relative to the process working dir
      */
-    fn from(s : string) : Path {
+    static fn from(s : string) : Path {
         let p : Path = new Path();
         p.repr = s;
         return p;
     }
 
     /** Current working directory ("" if the OS query fails). */
-    fn cwd() : Path {
+    static fn cwd() : Path {
         let p : Path = new Path();
         p.repr = __pathOsQuery(false);
         return p;
     }
 
     /** Path of the running executable ("" if the OS refuses). */
-    fn exe() : Path {
+    static fn exe() : Path {
         let p : Path = new Path();
         p.repr = __pathOsQuery(true);
         return p;
@@ -368,7 +388,7 @@ class Path {
     fn size() : i64 ! IOException {
         let stream : ptr = fs::fopen(this.repr, "rb");
         if (__pathStreamId(stream) == 0) {
-            throw IOException("Path.size: cannot open file");
+            throw IOException("Path::size: cannot open file");
         }
         fs::fseek(stream, 0, fs::SEEK_END());
         let size : i64 = fs::ftell(stream);
@@ -384,7 +404,7 @@ class Path {
     fn lastModified() : i64 ! IOException {
         let ms : i64 = pathMtimeMs(this.repr);
         if (ms < 0) {
-            throw IOException("Path.lastModified: cannot stat path");
+            throw IOException("Path::lastModified: cannot stat path");
         }
         return ms;
     }
@@ -396,21 +416,19 @@ class Path {
      * @throws IOException if the file is missing or unreadable.
      */
     fn readText() : string ! IOException {
-        let stream : ptr = fs::fopen(this.repr, "rb");
-        if (__pathStreamId(stream) == 0) {
-            throw IOException("Path.readText failed");
+        const CHUNK : i64 = 8192;
+        let src : FileInputStream = new FileInputStream(this.repr);
+        let acc : ByteArrayOutputStream = new ByteArrayOutputStream();
+        let chunk : i8[] = malloc<i8>(CHUNK);
+        let n : i64 = src.readBytes(chunk, 0, CHUNK);
+        while (n > 0) {
+            acc.writeBytes(chunk, 0, n);
+            n = src.readBytes(chunk, 0, CHUNK);
         }
-        fs::fseek(stream, 0, fs::SEEK_END());
-        let size : i64 = fs::ftell(stream);
-        fs::fseek(stream, 0, fs::SEEK_SET());
-        if (size <= 0) {
-            fs::fclose(stream);
-            return "";
-        }
-        let buf : i8[] = malloc<i8>(size);
-        let got : i64 = fs::fread(__pathPtr(bufferAddr(buf)), 1, size, stream);
-        fs::fclose(stream);
-        return bytesToString(buf, got);
+        src.close();
+        let text : string = acc.toString();
+        acc.close();
+        return text;
     }
 
     /**
@@ -419,12 +437,9 @@ class Path {
      * @throws IOException if the path cannot be opened for writing.
      */
     fn writeText(content : string) : void ! IOException {
-        let stream : ptr = fs::fopen(this.repr, "wb");
-        if (__pathStreamId(stream) == 0) {
-            throw IOException("Path.writeText: cannot open for writing");
-        }
-        fs::fputs(content, stream);
-        fs::fclose(stream);
+        let out : FileOutputStream = new FileOutputStream(this.repr, FileOpenMode::WRITE);
+        __pathWriteAll(out, content);
+        out.close();
     }
 
     /**
@@ -433,12 +448,9 @@ class Path {
      * @throws IOException if the path cannot be opened for writing.
      */
     fn appendText(content : string) : void ! IOException {
-        let stream : ptr = fs::fopen(this.repr, "ab");
-        if (__pathStreamId(stream) == 0) {
-            throw IOException("Path.appendText: cannot open for writing");
-        }
-        fs::fputs(content, stream);
-        fs::fclose(stream);
+        let out : FileOutputStream = new FileOutputStream(this.repr, FileOpenMode::APPEND);
+        __pathWriteAll(out, content);
+        out.close();
     }
 
     /**
@@ -447,7 +459,7 @@ class Path {
      */
     fn mkdir() : void ! IOException {
         if (pathMkdir(this.repr) != 0) {
-            throw IOException("Path.mkdir: cannot create directory");
+            throw IOException("Path::mkdir: cannot create directory");
         }
     }
 
@@ -457,32 +469,32 @@ class Path {
      */
     fn mkdirs() : void ! IOException {
         if (pathMkdirs(this.repr) != 0) {
-            throw IOException("Path.mkdirs: cannot create directories");
+            throw IOException("Path::mkdirs: cannot create directories");
         }
     }
 
     /**
      * Move / rename this path to `to`.
      * @param to  destination as a plain string; wrap with
-     *            `Path.from(s).toString()` when it comes from a `Path`.
+     *            `Path::from(s).toString()` when it comes from a `Path`.
      * @throws IOException if the move fails.
      */
     fn rename(to : string) : void ! IOException {
         if (fs::rename(this.repr, to) != 0) {
-            throw IOException("Path.rename failed");
+            throw IOException("Path::rename failed");
         }
     }
 
     /**
      * Copy this file to `to`, byte-exact.
      * @param to  destination as a plain string; wrap with
-     *            `Path.from(s).toString()` when it comes from a `Path`.
+     *            `Path::from(s).toString()` when it comes from a `Path`.
      * @throws IOException if the copy fails.
      */
     fn copy(to : string) : void ! IOException {
         let src : ptr = fs::fopen(this.repr, "rb");
         if (__pathStreamId(src) == 0) {
-            throw IOException("Path.copy: cannot open source");
+            throw IOException("Path::copy: cannot open source");
         }
         fs::fseek(src, 0, fs::SEEK_END());
         let size : i64 = fs::ftell(src);
@@ -490,7 +502,7 @@ class Path {
         let dst : ptr = fs::fopen(to, "wb");
         if (__pathStreamId(dst) == 0) {
             fs::fclose(src);
-            throw IOException("Path.copy: cannot open destination");
+            throw IOException("Path::copy: cannot open destination");
         }
         if (size > 0) {
             let buf : i8[] = malloc<i8>(size);
@@ -507,7 +519,7 @@ class Path {
      */
     fn delete() : void ! IOException {
         if (pathRemoveRecursive(this.repr) != 0) {
-            throw IOException("Path.delete failed");
+            throw IOException("Path::delete failed");
         }
     }
 }

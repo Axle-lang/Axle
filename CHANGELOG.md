@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Release profile retuned for runtime speed over binary size:
+  `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`,
+  `strip = "symbols"`. The workspace also builds `libaxle_runtime.a` and
+  `libaxle_stdlib.a`, which are linked into every user program, so their
+  hot paths (arena alloc, refcount, println, collections) need real
+  codegen — `axle_runtime` / `axle_stdlib` are pinned to `opt-level = 3`
+  in dev and test as well.
+
 ## [0.1.0] - 2026-04-26
 
 First packaged release. The compiler is functional end-to-end and now

@@ -44,9 +44,8 @@ pub(crate) fn internalize_post_link(module: &Module<'_>) {
 /// user program never references; without this pass roughly 70 %
 /// of the externs in a typical `--emit llvm -O0` output are dead
 /// (popcount32 / leadingZeros32 / the entire ascii / process /
-/// random / system facades…). Deleting them now keeps the IR
-/// readable and shrinks the input the legacy-codegen `-O0` emit
-/// has to walk.
+/// random / system facades…). Deleting them keeps the IR readable
+/// and shrinks the input the `-O0` emit has to walk.
 ///
 /// Safe at every optimisation level: external defines / used
 /// declares are kept (`get_first_use().is_some()`), and the

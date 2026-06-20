@@ -29,11 +29,12 @@ use axle_hir::{
     NodeIdAllocator,
 };
 
+/// Hoist every nested owned-`string` producer into a named temp so the
+/// FFI-string ownership analysis can free it at scope exit.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
-    // Lambdas carry no own `locals` table (codegen rejects them today), so
-    // there is nowhere to register a hoisted temp — only top-level
-    // functions are rewritten.
+    // Lambdas carry no own `locals` table, so there is nowhere to register
+    // a hoisted temp — only top-level functions are rewritten.
     for f in program.functions.iter_mut() {
         if f.is_native {
             continue;

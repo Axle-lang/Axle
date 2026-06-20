@@ -1,28 +1,33 @@
 # Files and I/O
 
-`std/io` ships the file-and-stream API. Three high-level classes
-cover most needs :
+`std/io` ships the file-and-stream API. The pieces that cover most
+needs :
 
-- **`File`** — open-and-go : `readAll` / `writeAll` for whole-file
-  operations.
+- **`Path`** (`std/io/path`) — whole-file convenience :
+  `readText` / `writeText` / `appendText`, plus lexical path work.
+- **`File`** — a path wrapper for `exists` / `length` / `delete` and
+  for opening the byte streams below (`openRead` / `openWrite` /
+  `openAppend`).
+- **`FileInputStream`** / **`FileOutputStream`** — byte-oriented
+  streams.
 - **`BufferedReader`** / **`BufferedWriter`** — line-by-line and
   chunked I/O, wrap a stream.
 - **`Scanner`** — typed line reads from standard input (`nextI32`,
   `nextF64`, …).
 
-Every I/O class implements `Closeable` — pair every open with a
-`defer close()`.
+Every stream class implements `Closeable` — pair every open with a
+`defer close()`. There is no whole-file `File.readAll` / `writeAll`;
+reach for `Path::readText` / `writeText` (small files) or stream the
+bytes (large files).
 
 ## Read a whole file
 
 ```axle
-use std::io::File;
+use std::path::Path;
 use std::lang::IOException;
 
 fn loadText(path : string) : string ! IOException {
-    let f : File = new File(path);
-    defer f.close();
-    return f.readAll();
+    return Path::from(path).readText();         // slurps the whole file
 }
 
 fn main() : i32 {
@@ -36,25 +41,27 @@ fn main() : i32 {
 }
 ```
 
-`File.readAll()` slurps the entire file into a `string`. Only
+`Path::readText()` slurps the entire file into a `string`. Only
 appropriate for files that fit in memory.
 
 ## Write a whole file
 
 ```axle
+use std::path::Path;
+
 fn saveText(path : string, content : string) : void ! IOException {
-    let f : File = new File(path);
-    defer f.close();
-    f.writeAll(content);                        // truncates and writes
+    Path::from(path).writeText(content);        // truncates and writes
 }
 ```
 
-`writeAll` overwrites any existing content. For append semantics,
-see `FileOutputStream(path, append: true)` below.
+`writeText` overwrites any existing content; `appendText` adds to the
+end. For streaming append, see `FileOpenMode::APPEND` below.
 
 ## Existence and metadata
 
 ```axle
+use std::io::File;
+
 fn dump(path : string) : void ! IOException {
     let f : File = new File(path);
     if (!f.exists()) {
@@ -67,7 +74,7 @@ fn dump(path : string) : void ! IOException {
 ```
 
 `exists()` and `length()` don't throw — they short-circuit on
-errors.
+errors. A `File` holds no open handle, so its `close()` is a no-op.
 
 ## Line-by-line read
 
@@ -75,7 +82,7 @@ errors.
 use std::io::BufferedReader;
 use std::io::FileInputStream;
 
-fn countLines(path : string) : i32 ! IOException {
+fn countLines(path : string) : i32 ! IOException, FileNotFoundException {
     let input : FileInputStream = new FileInputStream(path);
     let reader : BufferedReader = new BufferedReader(input);
     defer reader.close();
@@ -96,20 +103,21 @@ closing the reader closes the file, and the source stream becomes
 inert, so one `defer reader.close()` covers both. `readLine()`
 strips the trailing newline and returns `""` at end of stream ; a
 blank line in the middle of a file also reads as `""`, so count
-files containing blank lines another way (e.g. `readAll` plus a
-newline scan).
+files containing blank lines another way (e.g. `Path::readText`
+plus a newline scan).
 
 ## Line-by-line write
 
 ```axle
 use std::io::BufferedWriter;
 use std::io::FileOutputStream;
+use std::io::FileOpenMode;
 use std::collections::ArrayList;
 
 fn writeLines(
   path : string, lines : ArrayList<string>
 ) : void ! IOException, IndexOutOfBoundsException {
-    let output : FileOutputStream = new FileOutputStream(path, false);
+    let output : FileOutputStream = new FileOutputStream(path, FileOpenMode::WRITE);
     let writer : BufferedWriter = new BufferedWriter(output);
     defer writer.close();                       // close flushes too — and closes the stolen stream
 
@@ -121,9 +129,9 @@ fn writeLines(
 }
 ```
 
-The `append : bool` parameter on `FileOutputStream` :
-- `false` truncates the file before writing.
-- `true` opens for append (writes go after existing content).
+The `mode : FileOpenMode` argument on `FileOutputStream` :
+- `FileOpenMode::WRITE` truncates the file before writing.
+- `FileOpenMode::APPEND` opens for append (writes go after existing content).
 
 `writer.close()` flushes the buffer ; an explicit `flush()` is
 only needed if you want to commit bytes before close (e.g. before
@@ -159,16 +167,17 @@ doesn't represent the requested type. For typed reads from a
 
 ```axle
 use std::io::FileOutputStream;
+use std::io::FileOpenMode;
 use std::io::PrintWriter;
 
 fn appendLog(path : string, message : string) : void ! IOException {
-    let writer : PrintWriter = new PrintWriter(new FileOutputStream(path, true));
+    let writer : PrintWriter = new PrintWriter(new FileOutputStream(path, FileOpenMode::APPEND));
     defer writer.close();
     writer.println(message);                 // appends message + a newline
 }
 ```
 
-`append: true` opens at end-of-file ; concurrent writers from
+`FileOpenMode::APPEND` opens at end-of-file ; concurrent writers from
 separate processes will serialise on most OSes (POSIX guarantees
 atomic append up to `PIPE_BUF` bytes).
 
@@ -177,12 +186,13 @@ atomic append up to `PIPE_BUF` bytes).
 ```axle
 use std::io::FileInputStream;
 use std::io::FileOutputStream;
+use std::io::FileOpenMode;
 
-fn copyStream(src : string, dst : string) : void ! IOException {
+fn copyStream(src : string, dst : string) : void ! IOException, FileNotFoundException {
     let input : FileInputStream = new FileInputStream(src);
     defer input.close();
 
-    let output : FileOutputStream = new FileOutputStream(dst, false);
+    let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
     let b : i32 = input.read();          // next byte 0..255, or -1 at end
@@ -197,7 +207,7 @@ The byte streams are unbuffered and byte-oriented: `read()` returns the
 next byte (0..255) or -1 at end of stream, and `write(b)` emits the low
 8 bits of `b`. `available()` reports the bytes still remaining to EOF.
 For bulk text, wrap the stream in a `BufferedReader`, or reach for
-`File.readAll` / `File.writeAll`.
+`Path::readText` / `writeText`.
 
 ## In-memory streams
 
@@ -208,7 +218,7 @@ use std::io::ByteArrayInputStream;
 use std::io::ByteArrayOutputStream;
 
 fn copyThroughMemory(payload : string) : string ! IOException {
-    let input : ByteArrayInputStream = new ByteArrayInputStream(payload);
+    let input : ByteArrayInputStream = ByteArrayInputStream::fromString(payload);
     defer input.close();
 
     let output : ByteArrayOutputStream = new ByteArrayOutputStream();
@@ -223,9 +233,11 @@ fn copyThroughMemory(payload : string) : string ! IOException {
 }
 ```
 
-`ByteArrayInputStream(content)` is an in-memory read cursor: `read()`
-returns the next byte (`-1` at end), alongside `available()`, `reset()`,
-and `close()`.
+`ByteArrayInputStream::fromString(s)` copies a string's bytes into an
+in-memory read cursor: `read()` returns the next byte (`-1` at end),
+alongside `available()` and `close()`. The plain
+`new ByteArrayInputStream(data, len)` constructor wraps a raw `i8[]`
+without copying.
 
 ## Console output — `PrintWriter`
 
@@ -244,24 +256,21 @@ fn report(out : PrintWriter) : void ! IOException {
 }
 ```
 
-For plain stdout / stderr, `Console.print` / `Console.println`
+For plain stdout / stderr, `Console::print` / `Console::println`
 (auto-imported from the runtime, output-only) are the simpler choice.
 
 ## Whole-file copy
 
 ```axle
+use std::path::Path;
+
 fn copy(src : string, dst : string) : void ! IOException {
-    let s : File = new File(src);
-    defer s.close();
-
-    let d : File = new File(dst);
-    defer d.close();
-
-    d.writeAll(s.readAll());
+    Path::from(dst).writeText(Path::from(src).readText());
 }
 ```
 
-Fine for small files. Large files should use the chunked variant
+`Path` also has a direct `copy(to)` method. Either form is fine for
+small files; large files should use the chunked `copyStream` variant
 above to avoid pulling the whole content into RAM.
 
 ## Paths — `Path`
@@ -273,7 +282,7 @@ lexical path manipulation and direct file operations :
 use std::path::Path;
 
 fn main() : i32 ! IOException {
-    let p : Path = Path.from("/tmp/notes/todo.txt");
+    let p : Path = Path::from("/tmp/notes/todo.txt");
 
     let dir : Path = p.parent();              // /tmp/notes
     dir.mkdirs();                             // create, parents included
@@ -293,7 +302,7 @@ fn main() : i32 ! IOException {
 
 | Group | Methods |
 |---|---|
-| Build | `Path.from(s)`, `Path.cwd()`, `Path.exe()` |
+| Build | `Path::from(s)`, `Path::cwd()`, `Path::exe()` |
 | Lexical | `parent()`, `join(part)`, `fileName()`, `extension()`, `stripExtension()`, `normalize()`, `isAbsolute()`, `toString()` |
 | Query | `exists()`, `isFile()`, `isDirectory()`, `size()`, `lastModified()` |
 | Content | `readText()`, `writeText(s)`, `appendText(s)` |
@@ -309,7 +318,7 @@ Lexical operations accept both `/` and `\` separators and emit `/`.
 use std::path::Path;
 
 fn writeAtomic(path : string, content : string) : void ! IOException {
-    let tmp : Path = Path.from(path + ".tmp");
+    let tmp : Path = Path::from(path + ".tmp");
     tmp.writeText(content);
     tmp.rename(path);                           // rename over the target
 }
@@ -321,48 +330,41 @@ half-written file" pattern.
 ### Read-process-write
 
 ```axle
+use std::path::Path;
+
 fn transform(src : string, dst : string) : void ! IOException {
-    let raw : string = readAllAndClose(src);
+    let raw : string = Path::from(src).readText();
     let result : string = transformText(raw);
-    writeAllAndClose(dst, result);
-}
-
-fn readAllAndClose(path : string) : string ! IOException {
-    let f : File = new File(path);
-    defer f.close();
-    return f.readAll();
-}
-
-fn writeAllAndClose(path : string, content : string) : void ! IOException {
-    let f : File = new File(path);
-    defer f.close();
-    f.writeAll(content);
+    Path::from(dst).writeText(result);
 }
 ```
 
-Wrapping in helpers keeps `defer` scope tight — each open is paired
-with a close within the helper.
+`Path::readText` / `writeText` open, transfer, and close in one call —
+no `defer` plumbing for the whole-file case.
 
 ## Common pitfalls
 
-### Forgetting `defer close()`
+### Forgetting `defer close()` on a stream
 
 ```axle
-fn leak() : string ! IOException {
-    let f : File = new File("/tmp/data");
-    return f.readAll();                         // file handle leaks !
+fn leak(path : string) : i32 ! IOException, FileNotFoundException {
+    let input : FileInputStream = new FileInputStream(path);
+    return input.read();                        // stream handle leaks !
 }
 ```
 
-Always pair :
+Always pair the open with a `defer close()` :
 
 ```axle
-fn ok() : string ! IOException {
-    let f : File = new File("/tmp/data");
-    defer f.close();
-    return f.readAll();
+fn ok(path : string) : i32 ! IOException, FileNotFoundException {
+    let input : FileInputStream = new FileInputStream(path);
+    defer input.close();
+    return input.read();
 }
 ```
+
+(The whole-file `Path::readText` / `writeText` helpers close their own
+handle, so they need no `defer`.)
 
 ### Catching `IOException` and continuing
 
@@ -391,17 +393,16 @@ class LoadResult {
 }
 ```
 
-### Using `readAll` on unbounded input
+### Using `readText` on unbounded input
 
 ```axle
 fn dangerous(path : string) : string ! IOException {
-    let f : File = new File(path);
-    defer f.close();
-    return f.readAll();                         // OK for config files ; not for logs
+    return Path::from(path).readText();         // OK for config files ; not for logs
 }
 ```
 
-For files larger than RAM, switch to chunked / line-by-line reads.
+`readText` pulls the whole file into a `string`. For files larger than
+RAM, switch to chunked / line-by-line reads.
 
 ## See also
 

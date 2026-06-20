@@ -1,10 +1,12 @@
 # Object-oriented programming
 
 Axle's class system is class-based : single inheritance, explicit
-constructors, and methods resolved against the receiver's declared
-type. Generics are specialised at compile time over four
-representations — `i32`, `i64`, `f64`, `string` — but feel like
-generic types in source.
+constructors and an optional `drop()` destructor, `abstract` classes and
+methods, and `interface` contracts. Class-method calls resolve
+statically on the receiver's declared type; an `interface`-typed receiver
+dispatches dynamically through a runtime type tag (see below). Generics
+are monomorphised at compile time over four representations — `i32`,
+`i64`, `f64`, `string` — but feel like generic types in source.
 
 ## A class
 
@@ -21,7 +23,7 @@ class Point {
     fn distanceTo(other : Point) : f64 {
         let dx : f64 = this.x - other.x;
         let dy : f64 = this.y - other.y;
-        return Math.sqrt(dx * dx + dy * dy);
+        return Math::sqrt(dx * dx + dy * dy);
     }
 }
 
@@ -29,7 +31,7 @@ fn main() : i32 {
     let a : Point = new Point(0.0, 0.0);
     let b : Point = new Point(3.0, 4.0);
     let d : f64   = a.distanceTo(b);            // 5.0
-    return Math.truncToInt(d) as i32;
+    return Math::truncToInt(d) as i32;
 }
 ```
 
@@ -59,7 +61,7 @@ class Circle extends Shape {
     }
 
     fn area() : f64 {
-        return Math.pi() * this.radius * this.radius;
+        return Math::pi() * this.radius * this.radius;
     }
 }
 
@@ -86,7 +88,10 @@ class Square extends Shape {
   `Circle.area`. Calls resolve against the receiver's declared
   type — a value held as `Shape` sees only `Shape`'s methods, and
   a base method calling `this.area()` runs the base version.
-  There is no virtual dispatch through a base-typed variable.
+  There is no virtual dispatch through a base-typed *class* variable —
+  to reach an override, narrow the binding with an `is` test (see
+  *Runtime type tests* below) or model the contract as an `interface`,
+  which dispatches dynamically.
 
 ### Single inheritance only
 
@@ -124,37 +129,53 @@ upcasts are free.
 
 ## Interfaces
 
+An `interface` is a contract that classes opt into with `implements` —
+and, unlike class inheritance, it **is** a dispatch mechanism: a value
+can be held or passed **as** the interface type, and the call is resolved
+at runtime from the receiver's concrete type.
+
 ```axle
-interface Shape {
-    area() : f64;
-    perimeter() : f64;
+interface Reader {
+    read() : i32;
 }
 
-class Rectangle implements Shape {
-    width  : f64,
-    height : f64,
+class Mem implements Reader {
+    v : i32,
+    constructor(v : i32) { this.v = v; }
+    fn read() : i32 { return this.v; }
+}
 
-    constructor(w : f64, h : f64) {
-        this.width  = w;
-        this.height = h;
-    }
+class Const implements Reader {
+    constructor() {}
+    fn read() : i32 { return 12; }
+}
 
-    fn area() : f64 { return this.width * this.height; }
-    fn perimeter() : f64 { return 2.0 * (this.width + this.height); }
+fn use_reader(r : Reader) : i32 {   // receiver held *as* the interface
+    return r.read();                // dispatched at runtime from r's type
+}
+
+fn main() : i32 {
+    let m : Mem   = new Mem(30);
+    let c : Const = new Const();
+    return use_reader(m) + use_reader(c);   // 30 + 12 = 42
 }
 ```
 
 - `interface` lists method signatures, no bodies.
-- `implements Interface1, Interface2` on a class — several
-  interfaces may be named.
+- `implements Interface1, Interface2` on a class — several interfaces may
+  be named.
+- The compiler **verifies conformance**: a class that names an interface
+  but omits one of its methods is **E0026**, and a provided method whose
+  signature doesn't match the contract is **E0029**.
+- Dispatch is dynamic: each instance carries a hidden type tag (a leading
+  RTTI header), and a call through an interface-typed receiver selects the
+  concrete class's body from it — `Mem` and `Const` flowing into the same
+  `Reader` slot run different `read` bodies. Calling, through an
+  interface, a method its contract doesn't declare is **E0030**.
 
-An `interface` is a declared contract, not a dispatch mechanism :
-the compiler accepts the declaration and the `implements` clause,
-but it does not verify that the class provides every listed
-method, and a value cannot be held or passed **as** the interface
-type — `fn describe(s : Shape)` rejects a `Rectangle` argument.
-Write call sites against the concrete class ; use the interface to
-document the contract a family of classes is meant to satisfy.
+Interfaces are the runtime-polymorphism path; class-inheritance method
+calls stay static (resolved on the declared type). Take an interface
+parameter when one routine must run different bodies per concrete type.
 
 ## Constructors and `super`
 
@@ -200,26 +221,42 @@ class Counter {
 implicit field shadowing rule. `value` alone refers to the
 parameter ; `this.value` refers to the field.
 
-## Downcasts and runtime type tests — not available
+## Runtime type tests — `is` / `!is` and `as`-downcast
 
-Compiled programs carry no runtime type information : a downcast
-(`s as Circle` on a `Shape`-typed value) is rejected at compile
-time, and `is` cannot recover a subclass from a base-typed value
-either. Hold the value as the more specific type from the start :
+Each class instance carries a hidden type tag stamped at allocation, so
+runtime type tests are real comparisons.
+
+- `x is T` / `x !is T` test a value's runtime type against `T` **and its
+  subclasses**.
+- A successful `is` **narrows** the binding (smart-cast): inside the
+  proven scope a base-typed `Local` / `Param` is seen as the subclass, so
+  its members resolve. The narrowing is flow-scoped (only inside the
+  then-branch / guarded body) and is dropped if the binding is
+  reassigned; `if (x !is T)` narrows the else-branch symmetrically.
 
 ```axle
-fn describeCircle(c : Circle) : string {
-    return "circle radius=" + c.radius.toString();
-}
-
-fn describeSquare(sq : Square) : string {
-    return "square side=" + sq.side.toString();
+fn measure(s : Shape) : i32 {
+    if (s is Square) {
+        return s.area();          // s seen as Square here → Square.area()
+    }
+    return 0;
 }
 ```
 
-When one routine must handle several variants, give each class its
-own method and call it through the concrete type, or model the
-variants as an `enum` and `match` on it.
+- An **upcast** (subclass → ancestor) is always a free reinterpret and
+  needs no check.
+- A **downcast** `x as Sub` is allowed **only** where an `is` has already
+  proven the type — the `is` is the runtime check, so the `as` collapses
+  to a zero-cost reinterpret. An unproven downcast is rejected; there is
+  no unchecked downcast.
+
+```axle
+let b : Animal = new Dog(5);
+if (b is Dog) {
+    let d : Dog = b as Dog;       // proven → identity reinterpret
+    return d.barks;
+}
+```
 
 ## Generics
 
@@ -245,15 +282,27 @@ representation at run time — they reuse the same compiled methods,
 while the compiler still enforces the source-level types so a
 `Box<Point>` and a `Box<Task>` never mix.
 
-### Limits
+### Multiple type parameters
 
-A user generic class takes a **single** type parameter, and its
-fields must use the parameter directly (`value : T`).
-Multi-parameter user generics (`Cache<K, V>`) and fields that nest
-the parameter inside another generic type (`items : ArrayList<T>`)
-are rejected — the stdlib containers (`ArrayList<T>`,
-`HashMap<K, V>`) are the multi-parameter surface. Hold a concrete
-instantiation instead :
+A user generic class may take several type parameters, each monomorphised
+independently:
+
+```axle
+class Pair<K, V> {
+    key   : K,
+    value : V,
+    constructor(k : K, v : V) { this.key = k; this.value = v; }
+    fn getKey()   : K { return this.key; }
+    fn getValue() : V { return this.value; }
+}
+
+let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
+```
+
+Fields use a type parameter directly (`key : K`, `value : T`). For
+ready-made multi-parameter containers the stdlib offers `ArrayList<T>`,
+`HashMap<K, V>`, etc. A class can also just hold a concrete
+instantiation as a field :
 
 ```axle
 use std::collections::HashMap;
@@ -269,32 +318,36 @@ class Cache {
 }
 ```
 
-## Abstract-like base classes — no `abstract` keyword
+## Abstract classes and methods
 
-Axle has no `abstract` keyword. Convention : throw
-`UnsupportedOperationException` from a placeholder body :
+`abstract` marks a class as non-instantiable and a method as a bodyless
+contract every concrete subclass must supply:
 
 ```axle
-class AnimalBase {
-    name : string,
-    constructor(name : string) { this.name = name; }
-
-    fn sound() : string ! UnsupportedOperationException {
-        throw UnsupportedOperationException("subclass must override sound()");
-    }
+abstract class Block {
+    abstract fn surface() : i32;        // no body — `abstract fn … ;`
+    fn rank() : i32 { return 10; }      // concrete, inherited unchanged
 }
 
-class Dog extends AnimalBase {
-    constructor() { super("Dog"); }
-    fn sound() : string { return "woof"; }
+class Dirt extends Block {
+    depth : i32,
+    constructor(depth : i32) { this.depth = depth; }
+    fn surface() : i32 { return 1; }
 }
 ```
 
-Forgetting to override surfaces at runtime via the exception, not
-at compile time — and since calls resolve against the declared
-type, the override is only reached through a `Dog`-typed receiver.
-Treat the placeholder as a guard against calling the base class
-directly, not as a dispatch mechanism.
+- `new Block()` on an abstract class is **E0022** — a contract has no body
+  to run.
+- An `abstract fn` is written with a `;` and no block, and is legal only
+  inside an `abstract class` (**E0023** otherwise).
+- A concrete subclass that fails to override an inherited abstract method
+  is **E0024**.
+- Because class methods resolve on the *declared* type, calling an
+  abstract method through a base-typed binding (`let b : Block = dirt;
+  b.surface()`) would land on the bodyless base — that's **E0025**.
+  Recover the concrete type with an `is` narrowing (`if (b is Dirt) {
+  b.surface(); }`), or model the contract as an `interface` when you want
+  polymorphism through the base.
 
 ## Comparing classes and interfaces
 
@@ -302,11 +355,12 @@ directly, not as a dispatch mechanism.
 |---|---|
 | share fields + method bodies | base class with `extends` |
 | document a contract several classes satisfy | interface with `implements` |
-| different behaviour per variant | one method per class, called through the concrete type |
+| runtime polymorphism (different body per concrete type) | an `interface` parameter (dynamically dispatched), or `is`-narrowing a base binding |
 | layered specialisation (Shape → Circle → ColoredCircle) | inheritance chain |
 
-Method calls resolve against the declared type, so design APIs
-around concrete classes ; the interface records intent.
+Class-method calls resolve against the declared type; for runtime
+polymorphism, take an `interface` parameter (dynamically dispatched) or
+narrow a base binding with `is`.
 
 ## Lifetime patterns
 
@@ -329,11 +383,19 @@ fn buildIndex() : Shared<Cache> {
 
 See [Memory model](../memory/memory.md) for tier selection.
 
-## Cleanup — `defer` + `close()`
+## Cleanup — `drop()`, `defer`, and `close()`
 
-Classes do not declare destructors. Cleanup is explicit : give the
-class a `close()` method (the convention every stdlib I/O class
-follows) and pair each acquisition with a `defer` :
+A class may declare a destructor named `drop()` — the compiler runs it
+deterministically when the instance's lifetime ends (scope exit for an
+owned stack/heap instance, refcount-zero for a `Shared<T>`). Memory
+itself never needs a hand-written hook: a class that owns heap fields,
+owned objects, or `Shared<T>` / `Weak<T>` handles gets a compiler-
+synthesised destructor that frees them. Reach for an explicit `drop()`
+only to release a *non-memory* resource the compiler can't see.
+
+For a resource you'd rather release at a precise point — or on a borrowed
+handle the callee doesn't own — the `close()`-method convention every
+stdlib I/O class follows, paired with `defer`, stays the explicit tool :
 
 ```axle
 class FileHandle {

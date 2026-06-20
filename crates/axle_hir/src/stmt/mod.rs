@@ -47,8 +47,8 @@ pub enum ArrayElementCleanup {
     /// responsibility, so the class id rides here for codegen to look up.
     /// `None` for a `Shared<U>` whose `U` has no destructor (POD payload).
     RefcountDec(Option<TypeId>),
-    /// User class with `~Class()` — the destructor is called on
-    /// every non-null slot, followed by `libc::free(slot)`, before
+    /// User class with a `drop()` destructor — the destructor is called
+    /// on every non-null slot, followed by `libc::free(slot)`, before
     /// the buffer is freed.
     DtorThenFree(TypeId),
 }
@@ -59,7 +59,7 @@ impl ArrayElementCleanup {
     /// destructor (explicit or synthesised).
     ///
     /// Order matters: a `Shared<U>` matches before the plain-class dtor
-    /// lookup, so a `Shared<UserClass>` with `~Class()` routes through
+    /// lookup, so a `Shared<UserClass>` with a `drop()` routes through
     /// the refcount path — and carries U's class id so codegen fires the
     /// destructor on the last-strong-drop branch (the runtime's
     /// `axle_shared_free` only releases storage, never the user dtor),

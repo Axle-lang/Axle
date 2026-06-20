@@ -252,10 +252,11 @@ pub(crate) fn build_stdlib_metadata(
 
         // Export `enum` declarations so user code can `use` them and
         // resolve `Enum::Variant` / enum-typed stdlib signatures (e.g.
-        // `FileOutputStream(path, FileOpenMode)`). A module's HIR only
-        // carries enums it declares itself — cross-module enums are not
-        // pre-discovered, so they never synthesise into a sibling — so
-        // every `Enum` typedef here is own.
+        // `FileOutputStream(path, FileOpenMode)`). A consuming module
+        // synthesises a cross-module enum into its own HIR on demand, so
+        // the export is filtered to enums this module actually declares —
+        // `is_own_enum` — otherwise a sibling re-exports an enum it borrows.
+        let is_own_enum = |name: &str| -> bool { own.enums.contains(name) };
         let types: Vec<HirTypeExport> = hir
             .types
             .iter()
@@ -265,7 +266,7 @@ pub(crate) fn build_stdlib_metadata(
                     backing,
                     variants,
                     ..
-                } => Some(HirTypeExport {
+                } if is_own_enum(name) => Some(HirTypeExport {
                     name: name.clone(),
                     kind: HirTypeExportKind::Enum {
                         backing: hir_type_to_ref_with_hir(hir, backing),

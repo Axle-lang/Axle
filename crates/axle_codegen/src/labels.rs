@@ -474,9 +474,6 @@ pub fn ll_fptosi_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
     format!("llvm.fptosi.sat.i{}.f{}", int_bits, float_bits)
 }
 
-/// LLVM intrinsic name for the horizontal float-add reduction —
-/// e.g. `llvm.vector.reduce.fadd.v8f32`. Takes an initial accumulator
-/// argument; the lowering passes a `0.0` scalar.
 /// LLVM intrinsic name for the horizontal bool-OR reduction over a
 /// `<N x i1>` predicate vector — e.g. `llvm.vector.reduce.or.v4i1`.
 /// The vector div/mod guard folds its per-lane "bad divisor" mask to
@@ -485,6 +482,9 @@ pub fn ll_reduce_or_i1_intrinsic(lanes: u32) -> String {
     format!("llvm.vector.reduce.or.v{}i1", lanes)
 }
 
+/// LLVM intrinsic name for the horizontal float-add reduction —
+/// e.g. `llvm.vector.reduce.fadd.v8f32`. Takes an initial accumulator
+/// argument; the lowering passes a `0.0` scalar.
 pub fn ll_reduce_fadd_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.vector.reduce.fadd.v{}{}", lanes, scalar)
 }

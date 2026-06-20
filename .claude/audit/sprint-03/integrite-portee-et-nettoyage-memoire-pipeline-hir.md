@@ -14,13 +14,24 @@
 >   gère `let q = p` ; le seul chemin non-sain (borrow stocké/retourné) est
 >   rejeté par E0513. Cf. note mémoire `refcount-shared-aliasing-sound`.
 > - **A.2 / A.4 — leak** d'un binding propriétaire dans un block-expression en
->   position de valeur (`walk_stmt_rewrite` ne descend pas dans les
->   expr-blocks) : **TOUJOURS OUVERT** (leak seul, jamais double-free) —
->   suivi dans `remaining.md` §0 (B-S2 cas iii). C'est la partie de ce doc qui
->   reste actionnable (l'esquisse `value_block_flatten`).
+>   position de valeur : **LANDÉ** via l'« Option Y » (cf. `_prepared.md`), pas
+>   l'aplatissement `value_block_flatten` de l'esquisse. Les helpers
+>   `rewrite_value_blocks` / `rewrite_value_blocks_in_stmt`
+>   (`axle_hir/src/visitor/rewrite.rs`, réexportés) font descendre `drop_insertion`
+>   (`mod.rs:381,389`) et `refcount_balance` (`refcount_balance.rs:185,228`) dans
+>   les blocs en position valeur (corps d'arm de `match`), nettoyés en place.
+>   Pinné par `test_value_block_owning_binding_gets_one_dec` + `count_decs_deep`.
+>   *(Distinct de `remaining.md` §0 B-S2 cas iii — un throw enterré dans un
+>   block-expr, propagation d'exception, qui reste ouvert.)*
+> - **A.6** (`licm` / `async_lowering` aveugles aux blocs-valeur) :
+>   **CORRECT-BY-DESIGN.** `await` en bras de `match` est supporté et testé
+>   (`compile_pass/concurrency/async_await_in_match.axle`, exit 6) ; ne PAS
+>   hisser un `await` hors d'un bras conditionnel (short-circuit) — lowering
+>   inline. `licm` ne hisse que les `let` top-level (conservateur, `licm.md`).
 > - **Thèmes B/C/D** (BuilderError avalé ; identité d'exception cross-module ;
->   `defer` function-scoped) : mineurs/latents/by-design — voir File 2
->   (`securite-memoire-...`) et `remaining.md`.
+>   `defer` function-scoped) : B résolu en pratique (`reduce`/`fma` propagent via
+>   `?`, hints `lifetime` documentés best-effort) ; C = durcissement HARD-01 fait
+>   (invariant doc + test) ; D confirmé by-design (`language.md` = function-scoped).
 >
 > ---
 

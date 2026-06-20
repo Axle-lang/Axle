@@ -1,11 +1,9 @@
 //! `T[count]` / `T[count](value)` orchestrator — dispatches on the
 //! sema-stamped [`HirAllocStrategy`] to the matching emission path.
 //!
-//! The decision (stack / calloc / malloc / huge-alloc tier) was
-//! lifted out of codegen by
-//! `axle_sema::hir_builder::analysis::alloc_routing`. Codegen is now
-//! a transcripteur: it matches on the variant and emits the
-//! corresponding LLVM IR sequence.
+//! The tier decision (stack / calloc / malloc / huge-alloc) is made in
+//! sema by `axle_sema::hir_analyses::alloc_routing`; codegen matches the
+//! stamped variant and emits the corresponding LLVM IR sequence.
 
 use axle_hir::{HirAllocStrategy, HirExpr};
 use inkwell::values::BasicValueEnum;

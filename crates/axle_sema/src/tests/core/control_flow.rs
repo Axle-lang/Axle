@@ -62,7 +62,7 @@ fn test_continue_outside_loop() {
 // ============ NON-VARIADIC ARITY TESTS ============
 //
 // The bare-name `print` / `println` builtin was retired ; all
-// output goes through `Console.print` / `Console.println` now.
+// output goes through `Console::print` / `Console::println` now.
 // The variadic-arity sema check still lives on the underlying
 // `BuiltinId` and is exercised through integration tests that
 // run with the real stdlib metadata loaded.
@@ -105,7 +105,7 @@ fn test_array_mixed_types_fails() {
 #[test]
 fn test_array_for_loop_rejected_until_iterator_protocol() {
     let result = analyze_code(
-        "fn main() : void { let arr = [1, 2, 3]; for x of arr { Console.println(x); } }",
+        "fn main() : void { let arr = [1, 2, 3]; for x of arr { Console::println(x); } }",
     );
     assert!(
         result.is_err(),
@@ -118,20 +118,20 @@ fn test_array_for_loop_rejected_until_iterator_protocol() {
 
 #[test]
 fn test_if_without_else() {
-    assert!(analyze_code("fn main() : void { if true { Console.println(\"yes\"); } }").is_ok());
+    assert!(analyze_code("fn main() : void { if true { Console::println(\"yes\"); } }").is_ok());
 }
 
 #[test]
 fn test_if_else_both_blocks() {
     assert!(analyze_code(
-        "fn main() : void { if true { Console.println(\"yes\"); } else { Console.println(\"no\"); } }"
+        "fn main() : void { if true { Console::println(\"yes\"); } else { Console::println(\"no\"); } }"
     )
     .is_ok());
 }
 
 #[test]
 fn test_if_condition_non_bool() {
-    let result = analyze_code("fn main() : void { if 42 { Console.println(\"yes\"); } }");
+    let result = analyze_code("fn main() : void { if 42 { Console::println(\"yes\"); } }");
     assert!(result.is_err());
 }
 
@@ -154,7 +154,7 @@ fn test_do_while_loop() {
 fn test_for_loop_with_condition() {
     // Classic C-style for loop with declared loop variable
     assert!(analyze_code(
-        "fn main() : void { let i : i32 = 0; for ; i < 10; i = i + 1 { Console.println(i); } }"
+        "fn main() : void { let i : i32 = 0; for ; i < 10; i = i + 1 { Console::println(i); } }"
     )
     .is_ok());
 }
@@ -164,9 +164,9 @@ fn test_match_same_types() {
     assert!(analyze_code(
         "fn main() : void { \
                match 1 { \
-                 1 => { Console.println(\"one\"); } \
-                 2 => { Console.println(\"two\"); } \
-                 _ => { Console.println(\"other\"); } \
+                 1 => { Console::println(\"one\"); } \
+                 2 => { Console::println(\"two\"); } \
+                 _ => { Console::println(\"other\"); } \
                } \
              }"
     )

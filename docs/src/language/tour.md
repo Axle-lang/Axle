@@ -120,7 +120,7 @@ before any member access:
 
 ```axle
 class Box {
-    public value : i32;
+    pub value : i32,
 }
 
 fn firstValue(b : Box | null) : i32 {
@@ -212,9 +212,9 @@ binary / octal forms with `_` separators: `0xFF`, `0b1010_0011`,
 Two guard rails on the numeric operators:
 
 - A float→int conversion via `as` is **rejected at compile time** —
-  it is lossy, so its rounding must be named. Use `Math.round(x)`
-  (nearest), `Math.truncToInt(x)` (toward zero), `Math.floorToInt(x)`
-  or `Math.ceilToInt(x)` instead; each returns an `i64` and saturates
+  it is lossy, so its rounding must be named. Use `Math::round(x)`
+  (nearest), `Math::truncToInt(x)` (toward zero), `Math::floorToInt(x)`
+  or `Math::ceilToInt(x)` instead; each returns an `i64` and saturates
   an out-of-range value (`NaN` maps to `0`).
 - Division by zero is an **error**, never an `Inf` / `NaN` producer:
   a literal `x / 0` is rejected at compile time, and a runtime zero
@@ -251,9 +251,9 @@ Class members take an optional visibility modifier — `public`
 
 ```axle
 class Account {
-    public owner    : string,
-    private balance : i64,
-    readonly id     : i64,       // assignable only in the constructor
+    pub owner    : string,
+    balance      : i64,          // no marker = private (crate-visible)
+    readonly id  : i64,          // assignable only in the constructor
 
     constructor(owner : string, id : i64) {
         this.owner = owner;
@@ -323,7 +323,8 @@ automatically; mark the site explicitly with a postfix `?`
 failure a function doesn't list in its `!` set must be caught — the
 compiler enforces it statically (E0005), and that holds for **every**
 family (`RuntimeException` and `Error` included): there is no unchecked
-exemption. Use `panic` for a bug you never want to surface.
+exemption. There is no `panic` keyword; for a bug you never want to
+surface, hard-abort with `std::ffi::runtime::panicMsg`.
 
 Declare your own exception types with the `exception` keyword — the
 body uses the same grammar as a class. An exception implicitly
@@ -357,7 +358,7 @@ try {
 } catch e : FileNotFoundException {
     recover();
 } catch e : IOException | ParseException {   // bound as the common base
-    Console.println(e.message);
+    Console::println(e.message);
 } finally {
     cleanup();                               // always runs
 }
@@ -373,10 +374,13 @@ exception hierarchy.
 ## Deferred cleanup
 
 ```axle
-fn read(path : string) : string ! IOException {
-    let f = openFile(path);
-    defer f.close();              // runs at every exit of `read`
-    return f.readAll();
+use std::io::BufferedReader;
+use std::io::FileInputStream;
+
+fn firstLine(path : string) : string ! IOException, FileNotFoundException {
+    let r = new BufferedReader(new FileInputStream(path));
+    defer r.close();              // runs at every exit of `firstLine`
+    return r.readLine();
 }
 ```
 
@@ -423,22 +427,23 @@ fn main() : i32 {
 }
 ```
 
-The synchronisation primitives (`Mutex`, `AtomicI32`,
+The synchronisation primitives (`ReentrantLock`, `AtomicI32`,
 `BoundedChannel`, …) live in `std::concurrent` — see
 [Multithreading](../concurrency/multithreading.md) for the patterns
 and the async restrictions.
 
 ## Modules and imports
 
-`use` has two shapes — import a **symbol**, or bind a whole
-**module** as a namespace:
+`use` imports a single **symbol** (bare name), several symbols from one
+module in **braces**, or binds a whole **module** as a namespace:
 
 ```axle
-use std::collections::ArrayList;     // symbol import — bare `ArrayList`
-use std::numeric::math;              // module alias — qualified access
+use std::collections::ArrayList;                  // one symbol — bare `ArrayList`
+use std::io::{FileInputStream, FileOutputStream}; // several from one module
+use std::numeric::math;                           // module alias — qualified access
 
 fn main() : i32 {
-    let r : f64 = math::sqrt(2.0);   // module::name
+    let r : f64 = math::sqrt(2.0);                // module::name
     return 0;
 }
 ```

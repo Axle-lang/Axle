@@ -14,7 +14,7 @@ backward-compatible imports):
 
 | Variant | Minted by | Consumed by |
 |---|---|---|
-| `Thread(JoinHandle<i64>)` | `axle_thread_spawn` | `axle_thread_await` (`.join()`) |
+| `Thread(JoinHandle<ThreadOutcome>)` | `axle_thread_spawn` | `axle_thread_await` (`.join()`) |
 | `Coro(CoroTask)` | `axle_coro_create` | `axle_coro_await` (`await`) |
 | `Done { result, exception }` | scheduler on coro completion | `axle_coro_await` |
 | `Timer { deadline }` | `axle_timer_create` | `axle_coro_await` once expired |

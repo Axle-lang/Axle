@@ -3,23 +3,23 @@
 use std::io::path::Path;
 
 fn main() : i32 ! IOException {
-    let dir : Path = Path.from("axle_sample_path_dir")
-    dir.mkdir()
+    let dir : Path = Path::from("axle_sample_path_dir");
+    dir.mkdir();
     if (!dir.exists())                        { return 1; }
     if (!dir.isDirectory())                   { return 2; }
 
-    let file : Path = dir.join("a.txt")
-    file.writeText("data")
-    file.copy("axle_sample_path_dir/b.txt")
-    let copied : Path = dir.join("b.txt")
+    let file : Path = dir.join("a.txt");
+    file.writeText("data");
+    file.copy("axle_sample_path_dir/b.txt");
+    let copied : Path = dir.join("b.txt");
     if (!copied.exists())                     { return 3; }
     if (!copied.readText().equals("data")) { return 4; }
 
-    copied.rename("axle_sample_path_dir/c.txt")
-    let renamed : Path = dir.join("c.txt")
+    copied.rename("axle_sample_path_dir/c.txt");
+    let renamed : Path = dir.join("c.txt");
     if (!renamed.exists())                    { return 5; }
 
-    dir.delete()
+    dir.delete();
     if (dir.exists())                         { return 6; }
     return 0;
 }

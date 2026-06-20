@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// Path::writeText / appendText / readText stream through std/io's
+// FileOutputStream / FileInputStream (a cross-module reference, enum
+// `FileOpenMode` included) instead of a whole-file `malloc` + `fputs`.
+// Roundtrip: write, append, read back, verify, delete.
+use std::io::path::Path;
+
+fn main() : i32 ! IOException {
+    let p : Path = Path::from("axle_sample_path_text.tmp");
+    p.writeText("hello ");
+    p.appendText("world");
+    let got : string = p.readText();
+    if (!got.equals("hello world")) {
+        p.delete();
+        return 1;
+    }
+    p.delete();
+    return 0;
+}

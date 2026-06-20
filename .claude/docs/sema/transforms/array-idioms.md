@@ -1,6 +1,6 @@
 # Array idioms — fill → memset, copy → memcpy
 
-`hir_passes/array_idioms.rs` — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
+`hir_passes/array_idioms/` (`mod.rs` + `alias.rs`) — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
 
 ## Fill pattern
 

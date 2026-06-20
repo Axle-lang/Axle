@@ -47,36 +47,22 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
         }
         HirExprKind::Param(id) => {
             let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
-            match s {
-                slot::ParamSlot::Alloca(alloca) => {
-                    // Static inline arrays cross the ABI as opaque
-                    // pointers (see `HirTypeMapper::param_abi_type`),
-                    // so a mutated `T[N]` param's alloca holds the
-                    // pointer to the caller's buffer — load it before
-                    // GEPing, same shape as the pointer-like wrappers.
-                    let is_static_array = matches!(
-                        &receiver.ty,
-                        axle_hir::HirType::Array {
-                            size: axle_hir::ArraySize::Static(_),
-                            ..
-                        }
-                    );
-                    if is_static_array {
-                        if let Some(cached) = cg.cached_heap_ptr(HeapPtrSlot::Param(id.0)) {
-                            return Ok(cached);
-                        }
-                        let ptr_ty = cg.opaque_ptr_type();
-                        let loaded = cg
-                            .mcg
-                            .builder
-                            .build_load(ptr_ty, alloca, labels::LL_HEAP_PTR_LOAD)?
-                            .into_pointer_value();
-                        cg.record_heap_ptr(HeapPtrSlot::Param(id.0), loaded);
-                        return Ok(loaded);
-                    }
-                    cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Param(id.0))
-                }
-                slot::ParamSlot::Direct(v) => Ok(v.into_pointer_value()),
+            let alloca = match s {
+                slot::ParamSlot::Direct(v) => return Ok(v.into_pointer_value()),
+                slot::ParamSlot::Alloca(alloca) => alloca,
+            };
+            let key = HeapPtrSlot::Param(id.0);
+            // A static inline `T[N]` param crosses the ABI as an opaque
+            // pointer (see `HirTypeMapper::param_abi_type`), so its
+            // alloca holds the pointer to the caller's buffer — load it
+            // before GEPing, same shape as the pointer-like wrappers.
+            // `cached_heap_pointer_payload` only loads for pointer-like
+            // / dynamic-array receivers, so the static-array case is
+            // handled here directly.
+            if is_static_array(&receiver.ty) {
+                load_cached_heap_pointer(cg, alloca, key)
+            } else {
+                cached_heap_pointer_payload(cg, &receiver.ty, alloca, key)
             }
         }
         _ => {
@@ -204,6 +190,29 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
         // to maintain. Skip the cache machinery.
         return Ok(slot_ptr);
     }
+    load_cached_heap_pointer(cg, slot_ptr, cache_key)
+}
+
+/// `true` when `ty` is a statically-sized inline array (`T[N]`).
+fn is_static_array(ty: &HirType) -> bool {
+    matches!(
+        ty,
+        HirType::Array {
+            size: axle_hir::ArraySize::Static(_),
+            ..
+        }
+    )
+}
+
+/// Load the heap-buffer pointer held in `slot_ptr` once per block,
+/// caching it under `cache_key`. A cache hit skips the reload — no
+/// aliased store can reach the slot without going through `addr_of`
+/// or a call, both of which clear the cache.
+fn load_cached_heap_pointer<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    slot_ptr: PointerValue<'ctx>,
+    cache_key: HeapPtrSlot,
+) -> Result<PointerValue<'ctx>, CodegenError> {
     if let Some(cached) = cg.cached_heap_ptr(cache_key) {
         return Ok(cached);
     }

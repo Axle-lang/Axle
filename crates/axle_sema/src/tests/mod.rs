@@ -19,7 +19,7 @@ use axle_parser::parse;
 /// Deserialise the embedded stdlib metadata once per test run so
 /// `analyze_code` mirrors the real compilation pipeline (Console
 /// auto-loaded, `[builtin_classes]` mapping live, …). Without
-/// this, tests calling `Console.println(x)` etc. fail with
+/// this, tests calling `Console::println(x)` etc. fail with
 /// `Undefined variable: Console` because the prelude is empty.
 fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
     use std::sync::OnceLock;

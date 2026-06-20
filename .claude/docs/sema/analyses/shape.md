@@ -10,7 +10,10 @@ See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 
 ## `ctor_init.rs`
 
-Checks a constructor initialises all fields before return. Emits E0001 if a field stays uninit.
+A read-only analysis (not a diagnostic check): it stamps
+`HirFunction::ctor_inits_all` — `true` when every declared field of the
+class is unconditionally written at the top level of the constructor
+body. It emits no error.
 
 ```axle
 class Point {
@@ -18,12 +21,18 @@ class Point {
 
     constructor(a : i32, b : i32) {
         this.x = a;
-        // E0001: this.y not initialized
+        this.y = b;
+        // ctor_inits_all = true — both fields written unconditionally
     }
 }
 ```
 
-For classes `extends Parent`, also checks a `super(...)` is called first (unless Parent has a default ctor).
+The flag is the input to `zero_init` (see
+[`lowering-stamps.md`](lowering-stamps.md)): a ctor that initialises
+all fields lets codegen skip the pre-ctor `memset(self, 0)`. A
+conditional or partial write leaves `ctor_inits_all = false`, so the
+memset is kept (conservative, never a correctness risk). `zero_init`
+must therefore run after `ctor_init`.
 
 ## `loop_shape.rs`
 

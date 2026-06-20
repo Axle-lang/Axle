@@ -42,9 +42,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
-/// Per-function rule. Pulled out as `pub fn` so test fixtures that
-/// build a `HirFunction` directly can reuse it without rebuilding
-/// a `HirProgram`.
+/// Per-function rule, exposed to the module so test fixtures can build
+/// a `HirFunction` directly and reuse it without a whole `HirProgram`.
 ///
 /// Three-tier decision:
 ///   - `Always`: the trivial-inline shapes documented in the
@@ -72,9 +71,7 @@ pub(super) fn decide(f: &HirFunction) -> InlineHint {
 
 /// Approximate body size — top-level statements only. A nested
 /// block counts as one statement; recursing inside would mis-
-/// classify short outer bodies whose inner block is large. A
-/// proper LLVM instruction-count cost model is the long-term
-/// replacement. Moved verbatim from codegen.
+/// classify short outer bodies whose inner block is large.
 fn body_stmt_count(body: &HirBlock) -> usize {
     body.stmts.len() + usize::from(body.result.is_some())
 }

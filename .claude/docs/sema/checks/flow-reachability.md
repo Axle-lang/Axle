@@ -20,7 +20,7 @@ earlier, during AST → HIR lowering (see "E0021 — unreachable" below).
 
 ## `flow/reachable_return.rs` — E0001 (missing return)
 
-Walks the CFG. For each non-void function, checks all paths reach a `return` (or `throw` / `panic`). If a path falls off the end without `return`, E0001.
+Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, or a divergent `while (true)` with no `break` (the terminator set in `axle_hir::control_flow::block_terminates`). If a path falls off the end without one, E0001.
 
 ```axle
 fn classify(x : i32) : string {

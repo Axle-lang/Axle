@@ -6,7 +6,7 @@ exception Boom {}
 fn main() : i32 {
     let x : i32 = 0;
     try {
-        throw Boom("Boom")
+        throw Boom("Boom");
     } catch e : Boom {
         x = 5;
     } finally {

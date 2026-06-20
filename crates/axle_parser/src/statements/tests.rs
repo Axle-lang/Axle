@@ -58,6 +58,30 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_let_mut_rejected() {
+        use crate::Parser;
+        use axle_lexer::tokenize;
+        // A `let` binding is already mutable, so `let mut x` is rejected at
+        // parse time — `mut` is only a parameter-ownership prefix.
+        let source = "let mut x : i32 = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        assert!(parser.parse_statement().is_err());
+    }
+
+    #[test]
+    fn test_parse_let_plain_still_mutable() {
+        use crate::Parser;
+        use axle_lexer::tokenize;
+        // The plain `let x` form keeps parsing — only the redundant `mut`
+        // spelling is rejected.
+        let source = "let x : i32 = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        assert!(parser.parse_statement().is_ok());
+    }
+
+    #[test]
     fn test_parse_for_of_simple() {
         use crate::Parser;
         use axle_ast::StatementKind;

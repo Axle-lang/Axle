@@ -66,7 +66,10 @@ pub(crate) fn settle_io(mut io: Box<dyn crate::coro::IoPollable>) -> TaskEntry {
 /// (whose pointer aliases the per-thread placeholder) is snapshotted here —
 /// at the only safe moment, before the next throw on this thread overwrites
 /// the cell; a user heap exception keeps its independently-owned pointer.
-fn capture_pending() -> Option<StashedException> {
+///
+/// Shared with [`crate::thread::axle_thread_spawn`]: a spawned worker captures
+/// its pending raise the same way the event loop does for a finished coroutine.
+pub(crate) fn capture_pending() -> Option<StashedException> {
     // SAFETY: inspects then takes this thread's exception slot; the snapshot
     // reads the placeholder before `axle_take_exception` clears the slot.
     unsafe {

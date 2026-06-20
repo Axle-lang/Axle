@@ -13,7 +13,6 @@
 | `stringStartsWith` / `stringEndsWith` / `stringContains` | `(string, string) : bool` | — |
 | `stringIndexOf` / `stringLastIndexOf` | `(string, string) : i32` | — (-1 if absent) |
 | `stringReplace(s, from, to)` | `(string, string, string) : string` | — |
-| `stringRepeat(s, n)` | `(string, i32) : string` | — |
 | `stringConcat(a, b)` / `stringReverse` | `(string, string) : string` / `(string) : string` | — |
 | `stringEquals` / `stringEqualsIgnoreCase` | `(string, string) : bool` | — |
 | `stringCompare(a, b)` | `(string, string) : i32` | — |
@@ -23,57 +22,63 @@
 | `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`bool` | `ParseException` |
 | `i32ToString` / `i64ToString` / `f64ToString` / `boolToString` | `(T) : string` | — |
 
+String repetition is an internal helper only: `__stringRepeat(s : string, n : i32) : string` (`""` when `n <= 0`) is `__`-prefixed and not part of the public free-function surface.
+
 The module also exposes two safe FFI bridges its own string builders use to materialise a `string` from a scratch byte buffer — `bytesToString(buf : i8[], len : i64) : string` and `bufferAddr(buf : i8[]) : i64` — which confine the single `array → ptr` decay to the native `stringFromBytes` inside an `unsafe` block (so call sites carry no raw `ptr` cast).
 
 ### `class StringBuilder`
 
-Mutable buffer (handle → `Mutex<String>`). Mutators return `this`.
+Pure-Axle growable UTF-8 byte buffer (`data : i8[]` over `libc_malloc`,
+plus `len` / `cap`; no native shim). Mutators return `this`.
 
 | Method | Signature |
 |---|---|
 | `append(s)` / `appendI32` / `appendI64` / `appendF64` / `appendBool` | `(T) : StringBuilder` |
 | `appendChar(c)` (`c` is a Unicode codepoint) | `(i32) : StringBuilder` |
-| `length` | `() : i32` |
+| `length` (UTF-8 byte count, fits `i32`) / `byteLength` | `() : i32` / `() : i64` |
 | `isEmpty` | `() : bool` |
 | `toString` | `() : string` |
 | `clear` / `reverse` | `() : StringBuilder` |
+| `dispose` (free the backing buffer) | `() : void` |
 
 ## `std/text/boxing` — static-utility classes
 
-Methods don't touch the synthesised handle.
+Named after the primitive they convert (`I32` / `I64` / `F64` / `Bool`),
+so they read naturally bare. Methods don't touch the synthesised handle.
+All four are auto-imported via `[builtin_classes]` in `prelude.toml`.
 
-### `class Integer`
+### `class I32`
 
 | Method | Signature | Throws |
 |---|---|---|
-| `parseInt(s)` / `parseIntBase(s, base)` | `(string) : i32` / `(string, i32) : i32` | `ParseException` |
-| `toString(v)` / `toBinaryString` / `toHexString` / `toOctalString` | `(i32) : string` | — |
+| `parse(s)` / `parseBase(s, base)` (radix 2..=36) | `(string) : i32` / `(string, i32) : i32` | `ParseException` |
+| `toString(v)` / `bin(v)` / `hex(v)` / `oct(v)` (unsigned 32-bit) | `(i32) : string` | — |
 | `min` / `max` | `() : i32` | — |
 
-### `class Long`
+### `class I64`
 
 | Method | Signature | Throws |
 |---|---|---|
-| `parseLong(s)` / `parseLongBase(s, base)` | `(string) : i64` / `(string, i32) : i64` | `ParseException` |
-| `toString(v)` / `toBinaryString` / `toHexString` | `(i64) : string` | — |
+| `parse(s)` / `parseBase(s, base)` (radix 2..=36) | `(string) : i64` / `(string, i32) : i64` | `ParseException` |
+| `toString(v)` / `bin(v)` / `hex(v)` (unsigned 64-bit) | `(i64) : string` | — |
 | `min` / `max` | `() : i64` | — |
 
-### `class Double`
+### `class F64`
 
 | Method | Signature | Throws |
 |---|---|---|
-| `parseDouble(s)` | `(string) : f64` | `ParseException` |
+| `parse(s)` | `(string) : f64` | `ParseException` |
 | `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f64) : string`/`bool` | — |
-| `min` / `max` / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f64` | — |
+| `min` (smallest positive normal) / `max` (largest finite) / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f64` | — |
 
-### `class Boolean`
+### `class Bool`
 
 | Method | Signature | Throws |
 |---|---|---|
-| `parseBool(s)` | `(string) : bool` | `ParseException` |
+| `parse(s)` (`"true"` / `"false"`, case-insensitive) | `(string) : bool` | `ParseException` |
 | `toString(v)` | `(bool) : string` | — |
 
-> ❌ Missing: `Float` / `Char` wrappers (FFI ABI gaps).
+> ❌ Missing: `Float` (f32) / `Char` wrappers (FFI ABI gaps).
 
 ## `std/text/regex`
 

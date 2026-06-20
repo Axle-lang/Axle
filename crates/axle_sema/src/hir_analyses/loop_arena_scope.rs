@@ -20,15 +20,13 @@
 //!    - the returned/thrown value (covered by 2),
 //!    - passed as a function call argument (callee might keep it).
 //!
-//! Bodies that fail the rule simply keep `arena_per_iteration =
-//! false` and behave as today — the function-exit
-//! `axle_arena_reset` still bounds total RSS, just not per-iter.
+//! Bodies that fail the rule keep `arena_per_iteration = false`: the
+//! function-exit `axle_arena_reset` still bounds total RSS, just not
+//! per-iteration.
 //!
-//! The rule is intentionally conservative : the cost of skipping a
-//! legitimate per-iter candidate is one more iteration's worth of
-//! arena footprint ; the cost of mis-firing on an escaping ref is
-//! a use-after-free. Missed cases can be widened later as the
-//! escape model matures.
+//! The rule is intentionally conservative: skipping a legitimate
+//! per-iter candidate costs one iteration's worth of arena footprint,
+//! whereas mis-firing on an escaping ref is a use-after-free.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{

@@ -1,9 +1,9 @@
 //! AST expression → HIR expression conversion dispatcher.
 //!
 //! Every `ExpressionKind` variant routes to a dedicated thematic
-//! module; any variant not yet implemented falls through to
-//! [`error_placeholder`] which produces a `HirExpr::Error` so the
-//! rest of the tree can still be walked.
+//! module. The match is exhaustive (no `_` arm): a parse-level
+//! `ExpressionKind::Error` lowers to [`error_placeholder`], which emits
+//! a `HirExpr::Error` so the rest of the tree can still be walked.
 
 pub mod access_grp;
 pub mod assignment;

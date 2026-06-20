@@ -107,10 +107,9 @@ impl TransformsToggle {
 }
 
 /// Diagnostic toggle. LSP / hover paths skip warnings; CLI / build
-/// paths emit them. Today the LSP path also flips `inline_trivial`
-/// to `false` via `AnalyzeOptions::with_inline_trivial`; we
-/// reproduce that signal here so a future LSP refactor can read it
-/// from one place.
+/// paths emit them. The LSP path also flips `inline_trivial` to
+/// `false` via `AnalyzeOptions::with_inline_trivial`; that signal is
+/// reproduced here so it can be read from one place.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DiagnosticToggle {
     #[default]
@@ -168,14 +167,14 @@ impl PipelineConfig {
 
 /// Run every enabled transform in canonical order.
 ///
-/// **Composition note.** The build pipeline today interleaves
-/// blocking sema checks (ownership / exception / flow / return-type
-/// / range-check) between the structural transforms — checks
-/// observe the post-fold / post-escape HIR but the trivial inliner
-/// and slot-class annotator must run **after** the checks (an
-/// inlined body could surface borrow / consume patterns the original
-/// `Call` shape never exposed). Transforms split into a pre-check
-/// half and a post-check half to preserve that invariant.
+/// **Composition note.** The build pipeline interleaves blocking sema
+/// checks (ownership / exception / flow / return-type / range-check)
+/// between the structural transforms — checks observe the post-fold /
+/// post-escape HIR, but the trivial inliner and slot-class annotator
+/// must run **after** the checks (an inlined body could surface borrow
+/// / consume patterns the original `Call` shape never exposed).
+/// Transforms split into a pre-check half and a post-check half to
+/// preserve that invariant.
 ///
 /// Callers that want to bypass the split (e.g. ad-hoc tests on a
 /// HIR that has no checks to run) can call this `run` and it
@@ -188,7 +187,7 @@ pub(crate) fn run(program: &mut HirProgram, config: &PipelineConfig) {
 }
 
 /// Phase A + Phase B (allocation only) — runs **before** the
-/// blocking sema checks. Today: `const_fold` + `escape_promote`.
+/// blocking sema checks: `const_fold` + `escape_promote`.
 /// `prof` records per-pass timing + RSS under `--verbose`.
 pub(crate) fn run_pre_check(
     program: &mut HirProgram,
@@ -275,10 +274,10 @@ pub(crate) fn run_post_check(
     if t.uninit_alloc {
         // Drop the calloc zero-fill on `let arr = T[N];` whose every
         // element is written by an immediately-following loop —
-        // codegen swaps `calloc` for plain `malloc`, saving 40 Mo of
-        // memset bandwidth on a `i32[10_000_000]`. Runs after DCE so
-        // a freshly-removed loop doesn't keep the flag set on a
-        // binding whose fill pattern no longer holds.
+        // codegen swaps `calloc` for plain `malloc`, saving a full
+        // memset over the buffer. Runs after DCE so a removed loop
+        // doesn't leave the flag set on a binding whose fill pattern
+        // no longer covers the buffer.
         timed(prof, "uninit_alloc", 2, || uninit_alloc::run(program));
     }
     if t.monotonic_break {

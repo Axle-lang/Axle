@@ -5,8 +5,8 @@
 // their booleans. The arm fires when either alternative hits.
 
 class Point {
-    public x : i32;
-    public y : i32;
+    pub x : i32;
+    pub y : i32;
 }
 
 fn main() : i32 {

@@ -21,7 +21,13 @@ pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span)
             ctx.err(SemanticError::await_on_task(&found, span));
             HirType::Unit
         }
-        _ => HirType::Unit,
+        // Any other operand has no future handle to drive; emitting the
+        // `Await` over it would resume a coroutine on a non-`Future` value.
+        _ => {
+            let found = ctx.pretty_type(&fut.ty);
+            ctx.err(SemanticError::await_non_future(&found, span));
+            HirType::Unit
+        }
     };
     ctx.make_expr(
         span,

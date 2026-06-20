@@ -15,10 +15,9 @@ optimization/
 │   ├── inline_hint.rs       # alwaysinline / cold / hot
 │   ├── runtime_attrs.rs     # pre-computed attr bundles for runtime fns
 │   └── param_attrs/
-│       ├── aliasing.rs      # noalias / nocapture
-│       ├── annotated.rs     # ParamAbiAttrs → LLVM (nonnull / noundef)
+│       ├── annotated.rs     # ParamAbiAttrs → LLVM (nonnull / noundef / noalias)
 │       ├── nullness.rs      # nonnull bookkeeping
-│       └── mod.rs
+│       └── mod.rs           # param-attr application entry (+ nocapture)
 ├── metadata/
 │   ├── align_md.rs          # align N on loads / stores
 │   ├── branch_weights.rs    # !prof !{!"branch_weights", N1, N2}

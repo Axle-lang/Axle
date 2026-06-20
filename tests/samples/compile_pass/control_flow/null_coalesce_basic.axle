@@ -8,7 +8,7 @@
 // exactly once.
 
 class Box {
-    public value : i32;
+    pub value : i32;
 }
 
 fn main() : i32 {

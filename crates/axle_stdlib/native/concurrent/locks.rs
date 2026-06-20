@@ -10,6 +10,7 @@ use axle_stdlib_macros::axle_native;
 use parking_lot::lock_api::{RawReentrantMutex, RawRwLock as _};
 use parking_lot::{Mutex, RawMutex, RawRwLock, RawThreadId};
 
+use crate::native::diagnostics;
 use crate::native::handles;
 
 // ============================================================================
@@ -173,7 +174,7 @@ fn __axle_stdlib_concurrent_Semaphore_acquire(handle: i64, _err: *mut AxleExcept
     handles::with_some_or_raise::<Semaphore, bool>(
         handle,
         handles::HandleRaise::io("Semaphore"),
-        || handles::diag::invalid_handle_for("Semaphore"),
+        || diagnostics::invalid_handle_for("Semaphore"),
         false,
         |sem| {
             let mut guard = sem.permits.lock();

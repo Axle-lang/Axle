@@ -10,7 +10,7 @@ use std::time::datetime::formatTime;
 use std::time::datetime::formatHttpDate;
 
 fn main() : i32 {
-    let ms : i64 = buildEpochMillis(2026, 5, 10, 14, 23, 45, 123)
+    let ms : i64 = buildEpochMillis(2026, 5, 10, 14, 23, 45, 123);
     if (minuteOf(ms) != 23)        { return 1; }
     if (secondOf(ms) != 45)        { return 2; }
     if (millisecondOf(ms) != 123)  { return 3; }

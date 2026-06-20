@@ -3,8 +3,8 @@
 Cross-platform runtime that gives one Axle binary the best SIMD
 implementation of `FMA` and the horizontal reductions (`sum` /
 `max` / `min`) on every x86-64 host without per-call branching in
-user code. NEON / SVE wiring is reserved at the dispatch layer but
-not yet populated; non-x86_64 hosts resolve to the baseline kernel.
+user code. The dispatch layer is x86-64-only: NEON / SVE have no
+kernels, and every non-x86_64 host resolves to the baseline kernel.
 
 ## Layout
 
@@ -70,14 +70,15 @@ pub extern "C" fn __axle_simd_init() {
   touch SIMD emit zero references to `__axle_simd_init`, paying
   zero cycles and zero static atomic stores at startup.
 - `install` writes each dispatch slot with `Ordering::Release`; the
-  per-shape trampolines load with `Ordering::Relaxed`. The release
-  store paired with any trampoline-side load guarantees the kernel
-  pointer is fully initialised. Idempotent: a second call rewrites
-  the same pointers with the same release ordering, so re-entry is
-  safe (e.g. dlopen-style scenarios).
+  per-shape trampolines load with `Ordering::Acquire`. The release
+  store paired with the acquire load guarantees the kernel pointer is
+  fully initialised before any trampoline jumps through it. Idempotent:
+  a second call rewrites the same pointers with the same release
+  ordering, so re-entry is safe (e.g. dlopen-style scenarios).
 
-`current_level()` is `pub` and reserved for a future
-`axle --simd-info` CLI. It's the same `detect()` call, ungated.
+`current_level()` is `pub` (an ungated wrapper over the same
+`detect()` call) so a host can query its resolved CPU tier without
+triggering installation.
 
 ## FMA dispatch (`fma.rs`)
 
@@ -115,9 +116,9 @@ Two variants per shape via the `define_fma_shape!` macro:
 
 - **`<shape>_baseline`** — portable scalar loop `out[i] = a[i] * b[i] + c[i]`.
   LLVM autovectorises under the crate's compile-time
-  `target-features` (host build is currently `+sse2`, which lowers
-  to `mulps + addps`; a `+fma`-built runtime folds it into
-  `vfmadd231ps`).
+  `target-features` (a stock x86-64 host build resolves to `+sse2`,
+  which lowers to `mulps + addps`; a `+fma`-built runtime folds it
+  into `vfmadd231ps`).
 - **`<shape>_v3`** — `#[target_feature(enable = "avx2,fma")]`. Emits
   one `_mm{,256}_fmadd_{ps,pd}` instruction directly (e.g.
   `vfmadd213ps ymm`). On non-x86_64 the `_v3` symbol aliases the
@@ -135,7 +136,7 @@ extra `pick` arm.
 pub unsafe extern "C" fn __axle_simd_fma_f32x8(
     a: *const u8, b: *const u8, c: *const u8, out: *mut u8,
 ) {
-    let ptr = FMA_F32X8.load(Ordering::Relaxed);
+    let ptr = FMA_F32X8.load(Ordering::Acquire);
     let f: FmaFn = if ptr.is_null() {
         fma_f32x8_baseline
     } else {
@@ -150,7 +151,7 @@ ran (e.g. test code calling `__axle_simd_fma_*` without going
 through `__axle_simd_init`), the load returns null and the
 trampoline falls back to the baseline kernel — never a wild jump.
 
-After warm-up: 1 `Relaxed` load + 1 indirect call,
+After warm-up: 1 `Acquire` load + 1 indirect call,
 branch-predicted perfectly.
 
 ## Reduction dispatch (`reduce.rs`)
@@ -196,10 +197,10 @@ only reaches them when the host is at least `V3` (which already
 implies SSE3) — the per-fn `target_feature` annotation is the LLVM
 contract, not a tighter probe.
 
-`max` / `min` have no V3 variant today — an AVX chain of
-`_mm_max_*` collapses to the same throughput as the scalar loop on
-the four wired shapes, and `install` always writes the baseline.
-Queued for follow-up if a real workload shows it matters.
+`max` / `min` have no V3 variant — an AVX chain of `_mm_max_*`
+collapses to the same throughput as the scalar loop on the four wired
+shapes, so `install` always writes the baseline for these two
+reductions.
 
 ### Floating-point determinism
 

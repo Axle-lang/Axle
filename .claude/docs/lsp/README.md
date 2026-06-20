@@ -74,17 +74,19 @@ resolve against stale source bytes.
 
 ## Sema configuration
 
-The LSP uses
-`AnalyzeOptions::with_stdlib(stdlib()).with_inline_trivial(false).with_require_main(false)`
-(`analysis.rs`; the stdlib metadata is deserialised once and borrowed
-per analysis, and a corrupt metadata blob degrades to an empty table
-instead of panicking the server). The `with_inline_trivial(false)`
-toggle selects `PipelineConfig::for_lsp()` inside
-`hir_passes/pipeline.rs`, which disables every transform
-that rewrites the HIR shape (`inline_trivial`, `dce`, `peephole`,
-`strength_reduce`, …). The LSP must see expressions as the user wrote
-them so hover, signature help, and goto-def land on real source
-spans rather than a folded constant or an inlined body.
+The LSP uses `AnalyzeOptions::for_lsp(stdlib())` (`analysis.rs`), the
+single source of truth for the preset, defined in
+`hir_builder/mod.rs` as
+`with_stdlib(meta).with_inline_trivial(false).with_require_main(false)`.
+The stdlib metadata is deserialised once and borrowed per analysis, and
+a corrupt metadata blob degrades to an empty table instead of panicking
+the server. `with_inline_trivial(false)` selects `PipelineConfig::for_lsp()`
+inside `hir_passes/pipeline.rs`, which disables every transform that
+rewrites the HIR shape (`inline_trivial`, `dce`, `peephole`,
+`strength_reduce`, …). `with_require_main(false)` lets an in-progress
+buffer with no entry point still analyse. The LSP must see expressions as
+the user wrote them so hover, signature help, and goto-def land on real
+source spans rather than a folded constant or an inlined body.
 
 See [`../sema/pipeline/config.md`](../sema/pipeline/config.md) for
 the full per-pass justification.
@@ -115,8 +117,12 @@ when a newer edit superseded it.
 - **Incremental (Salsa) layer.** Re-analysis still runs the full
   pipeline on a rope snapshot — no Salsa-style memoisation. Acceptable
   up to ~3 kLOC.
-- **Call / type hierarchy**, `completionItem/resolve`, a formatter,
-  semantic-token delta/range responses.
+- **Type hierarchy** (`prepareTypeHierarchy` + sub/supertypes), a
+  formatter, and `semanticTokens/full/delta` responses. Call hierarchy,
+  semantic-token `range`, hover, completion, signature help, inlay
+  hints, code actions, rename, references, document/workspace symbols,
+  folding, selection, and pull diagnostics all ship — see
+  [`capabilities.md`](capabilities.md) for the per-method matrix.
 
 ## Layer
 

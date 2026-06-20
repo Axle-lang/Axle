@@ -42,7 +42,8 @@ parser       — spawn / async fn / await / .join() / .timeout() surface
 sema         — type-check, async_lowering transform (async fn → state machine)
   ↓           async_check gates (E0721-E0726), double-await check (E0510)
 HIR          — HirType::Task / Future, HirExprKind::Spawn / CoroCreate /
-  ↓             Await / AwaitTimeout / TaskIsAlive
+  ↓             Await / AwaitTimeout / TaskIsAlive / FutureIsDone /
+  ↓             AsyncBlock (sema-rejected stub, E0701)
 codegen      — spawn thunk + axle_thread_spawn (thread world)
   ↓             axle_coro_create + resume fn (async world)
 runtime      — axle_runtime::thread, coro/, task_table, frame_pool

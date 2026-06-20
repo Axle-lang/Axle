@@ -10,7 +10,7 @@ use std::time::durationFromMinutes;
 use std::time::monotonicNanos;
 
 fn main() : i32 {
-    let t : i64 = instantNow()
+    let t : i64 = instantNow();
     if (t <= 0)                                     { return 1; }
     if (instantPlusMillis(t, 1000) - t != 1000)    { return 2; }
     if (t - instantMinusMillis(t, 500) != 500)     { return 3; }

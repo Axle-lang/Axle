@@ -1,13 +1,11 @@
 //! Per-variant dispatcher for [`crate::hir_codegen::ctx::Cleanup`].
 //!
-//! Moved here from `runtime/synchronized.rs`.
-//! `synchronized.rs` only knows about mutex lock/unlock; once a
-//! second `Cleanup` variant lands (`DeferredFree`, `ArenaUnpin`, …)
-//! the dispatcher would have nothing to do with mutexes anymore.
-//! Co-locating it with the rest of the cleanup-chain machinery
+//! Lives next to the rest of the cleanup-chain machinery
 //! (`cleanup_chain` for the stack flush, `unwind_chain` for the
-//! unwind sequence) keeps every "drain a Cleanup" path under one
-//! roof.
+//! unwind sequence) so every "drain a Cleanup" path sits under one
+//! roof — a second `Cleanup` variant (`DeferredFree`, `ArenaUnpin`,
+//! …) is dispatched here rather than inside the mutex-specific
+//! `synchronized` lowering.
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::emit_state::Cleanup;

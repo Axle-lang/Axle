@@ -15,7 +15,7 @@ use std::system::process::argc;
 
 class Wrap {
     value : i64,
-    constructor(v : i64) { this.value = v }
+    constructor(v : i64) { this.value = v; }
 }
 
 class Pair {
@@ -23,7 +23,7 @@ class Pair {
     b : Wrap,
     constructor(x : Wrap, y : Wrap) {
         this.a = x;
-        this.b = y
+        this.b = y;
     }
 }
 
@@ -46,6 +46,6 @@ fn main() : i32 {
         total = one_step(state, total);
         i = i + 1;
     }
-    Console.println(total);
+    Console::println(total);
     return 0;
 }

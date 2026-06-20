@@ -13,6 +13,9 @@ use super::return_ty::fn_return_type;
 use super::signature::{check_call_signature, check_call_signature_subst};
 use super::{primitives, shared_call, task_methods, vector_builtins, weak_call};
 
+/// Lower `obj.method(args)` (or static-style `ClassName.method(args)`)
+/// into a `HirExprKind::Call`, resolving the overload and stamping the
+/// `HirCallTarget` codegen dispatches on.
 pub(crate) fn method_call(
     ctx: &mut LowerCtx,
     object: &AstExpression,
@@ -21,61 +24,20 @@ pub(crate) fn method_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // Static-style dispatch : `ClassName.method(args)`. When the
-    // receiver is a bare identifier that names a known class
-    // (rather than a value), route to the static path. For classes
-    // in `[builtin_classes]`, a matching `__`-prefixed `BuiltinId`
-    // routes through codegen's typed-variadic dispatch instead of
-    // per-overload FFI symbols.
+    // Static access via `.` on a bare-identifier receiver. SIMD vector
+    // builtins keep the dot form (`f32x8.splat(0.0)`) — they are
+    // type-constructor builtins, not class statics. Every other static
+    // receiver (class / builtin class / `Shared` / `Weak`) must use `::`:
+    // a `.` there is rejected with a migration hint, while an instance
+    // binding (local / param) falls through to value-receiver dispatch.
     if let ExpressionKind::Identifier(name) = &object.kind {
-        // `Shared::wrap(x)` / `Shared::try_unwrap(s)` are compiler
-        // intrinsics that move ownership across the `own ↔
-        // Shared<T>` boundary. They lower to dedicated HIR variants
-        // — codegen turns them into `axle_shared_alloc` + memcpy +
-        // `libc::free` (wrap) and speculative
-        // `axle_refcount_decrement` + diamond (try_unwrap).
-        if name == "Shared" {
-            if let Some(call) = shared_call::shared_transition_call(ctx, method, args, span) {
-                return call;
-            }
-        }
-        // `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is
-        // still alive (`axle_weak_upgrade`), mirroring the `Shared::*`
-        // intrinsics above.
-        if name == "Weak" {
-            if let Some(call) = weak_call::weak_transition_call(ctx, method, args, span) {
-                return call;
-            }
-        }
-        // SIMD vector receiver: `f32x8.splat(0.0)`, `i32x4.fma(...)` etc.
-        // Detected by name shape (parse_simd_vec_name) and dispatched
-        // to a dedicated module that emits HirCallTarget::VectorBuiltin
-        // — see `vector_builtins.rs` for per-op arity/type checks.
         if let Some(call) = vector_builtins::try_vector_method(ctx, name, method, args, span) {
             return call;
         }
-        if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
-            if let Some(id) = axle_hir::builtins::id_for_method(method) {
-                ctx.note_builtin_usage(id);
-                let hir_args: Vec<HirExpr> =
-                    args.iter().map(|a| convert_expression(ctx, a)).collect();
-                // Type the call by the builtin's real return shape — a flat
-                // `Unit` corrupts typechecks on value-returning builtins.
-                let ret_ty = axle_hir::builtins::return_type_for(id).unwrap_or(HirType::Unit);
-                return ctx.make_expr(
-                    span,
-                    ret_ty,
-                    HirExprKind::Call(HirCallExpr {
-                        target: HirCallTarget::Builtin(id),
-                        args: hir_args,
-                        callee_span: method_span,
-                        effect: Default::default(),
-                    }),
-                );
-            }
-        }
-        if let Some(class_id) = ctx.naming.ids.lookup_type(name) {
-            return static_method_call(ctx, class_id, method, method_span, args, span);
+        if is_static_receiver(ctx, name) {
+            ctx.err(SemanticError::static_access_via_dot(name, method, span));
+            ctx.walk_args_for_errors(args);
+            return ctx.make_error(span, HirType::Unit);
         }
     }
     let receiver = convert_expression(ctx, object);
@@ -222,6 +184,93 @@ pub(crate) fn method_call(
             effect: Default::default(),
         }),
     )
+}
+
+/// `true` when `name` is a static receiver whose members must be reached
+/// with `::` — a class / enum type, a builtin class (`Console`, …), or
+/// the `Shared` / `Weak` ownership intrinsics. SIMD vector type names are
+/// deliberately excluded: they keep the dot form. An instance binding
+/// (local / param) is not a static receiver, so it falls through to
+/// value-receiver dispatch.
+fn is_static_receiver(ctx: &LowerCtx, name: &str) -> bool {
+    name == "Shared"
+        || name == "Weak"
+        || ctx.stdlib_meta.prelude.builtin_classes.contains_key(name)
+        || ctx.naming.ids.lookup_type(name).is_some()
+}
+
+/// Static-style call on a bare identifier that names a class /
+/// intrinsic / builtin / vector type — `Console::println(…)`,
+/// `Shared::wrap(x)`, `f32x8::splat(0.0)`, `Math::sqrt(x)`. Shared by
+/// the `ClassName.method()` (dot) and `ClassName::method()` (`::`) call
+/// forms; returns `None` when `name` is not a static receiver so the
+/// caller can fall through to value-receiver dispatch.
+pub(crate) fn static_identifier_call(
+    ctx: &mut LowerCtx,
+    name: &str,
+    method: &str,
+    method_span: Span,
+    args: &[AstExpression],
+    span: Span,
+) -> Option<HirExpr> {
+    // `Shared::wrap(x)` / `Shared::try_unwrap(s)` are compiler intrinsics
+    // that move ownership across the `own ↔ Shared<T>` boundary. They
+    // lower to dedicated HIR variants — codegen turns them into
+    // `axle_shared_alloc` + memcpy + `libc::free` (wrap) and speculative
+    // `axle_refcount_decrement` + diamond (try_unwrap).
+    if name == "Shared" {
+        if let Some(call) = shared_call::shared_transition_call(ctx, method, args, span) {
+            return Some(call);
+        }
+    }
+    // `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is still
+    // alive (`axle_weak_upgrade`), mirroring the `Shared::*` intrinsics.
+    if name == "Weak" {
+        if let Some(call) = weak_call::weak_transition_call(ctx, method, args, span) {
+            return Some(call);
+        }
+    }
+    // SIMD vector receiver: `f32x8::splat(0.0)`, `i32x4::fma(...)` etc.
+    // Detected by name shape and dispatched to a dedicated module that
+    // emits HirCallTarget::VectorBuiltin (per-op arity/type checks).
+    if let Some(call) = vector_builtins::try_vector_method(ctx, name, method, args, span) {
+        return Some(call);
+    }
+    // Builtin classes (`Console`, `System`, …): a matching `__`-prefixed
+    // `BuiltinId` routes through codegen's typed-variadic dispatch instead
+    // of per-overload FFI symbols.
+    if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
+        if let Some(id) = axle_hir::builtins::id_for_method(method) {
+            ctx.note_builtin_usage(id);
+            let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+            // Type the call by the builtin's real return shape — a flat
+            // `Unit` corrupts typechecks on value-returning builtins.
+            let ret_ty = axle_hir::builtins::return_type_for(id).unwrap_or(HirType::Unit);
+            return Some(ctx.make_expr(
+                span,
+                ret_ty,
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Builtin(id),
+                    args: hir_args,
+                    callee_span: method_span,
+                    effect: Default::default(),
+                }),
+            ));
+        }
+    }
+    // A user class (`Math`, `Path`, `F64`, …): resolve `method` on its
+    // table via the static-method path.
+    if let Some(class_id) = ctx.naming.ids.lookup_type(name) {
+        return Some(static_method_call(
+            ctx,
+            class_id,
+            method,
+            method_span,
+            args,
+            span,
+        ));
+    }
+    None
 }
 
 /// `ClassName.method(args)` — static-style dispatch. Desugars to

@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 42
 // End-to-end for the `own ↔ Shared<T>` transitions:
-//   * `Shared.wrap(own)` moves a single-owner value into a refcounted
+//   * `Shared::wrap(own)` moves a single-owner value into a refcounted
 //     slot (the owned source is consumed and its buffer reclaimed),
-//   * `Shared.try_unwrap` recovers sole ownership when this handle held
+//   * `Shared::try_unwrap` recovers sole ownership when this handle held
 //     the last reference — here it did, so it returns `Some(own Cell)`.
 // A miscompiled transition would corrupt the payload or double-free;
 // reading `42` back proves the copy + refcount + free path is sound.
@@ -17,8 +17,8 @@ class Cell {
 
 fn main() : i32 {
     let owned = new Cell(42);                        // own Cell
-    let shared : Shared<Cell> = Shared.wrap(owned);  // owned consumed
-    let recovered = Shared.try_unwrap(shared);       // Nullable<own Cell>
+    let shared : Shared<Cell> = Shared::wrap(owned);  // owned consumed
+    let recovered = Shared::try_unwrap(shared);       // Nullable<own Cell>
     if (recovered != null) {
         return recovered.n;
     }

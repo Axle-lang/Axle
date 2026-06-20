@@ -137,3 +137,61 @@ impl HirExprKind {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::expr::{HirExpr, HirExprKind};
+    use crate::ids::{HirNodeId, LocalId, ParamId, StringId};
+    use crate::ty::HirType;
+    use axle_diagnostics::Span;
+
+    fn filler() -> Box<HirExpr> {
+        Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        ))
+    }
+
+    #[test]
+    fn literal_variants_map_to_literal_family() {
+        for k in [
+            HirExprKind::IntLiteral(0),
+            HirExprKind::FloatLiteral(0.0),
+            HirExprKind::BoolLiteral(true),
+            HirExprKind::CharLiteral('a'),
+            HirExprKind::StringLiteral(StringId::new(0)),
+            HirExprKind::NullLiteral,
+        ] {
+            assert_eq!(k.family(), ExprFamily::Literal, "{k:?}");
+        }
+    }
+
+    #[test]
+    fn place_variants_map_to_place_family() {
+        for k in [
+            HirExprKind::Local(LocalId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
+            HirExprKind::This,
+        ] {
+            assert_eq!(k.family(), ExprFamily::Place, "{k:?}");
+        }
+    }
+
+    #[test]
+    fn aggregate_memory_and_error_families() {
+        assert_eq!(
+            HirExprKind::TupleInit(vec![]).family(),
+            ExprFamily::Aggregate
+        );
+        assert_eq!(
+            HirExprKind::ArrayInit(vec![]).family(),
+            ExprFamily::Aggregate
+        );
+        assert_eq!(HirExprKind::Deref(filler()).family(), ExprFamily::MemoryOp);
+        assert_eq!(HirExprKind::AddrOf(filler()).family(), ExprFamily::MemoryOp);
+        assert_eq!(HirExprKind::Error.family(), ExprFamily::Error);
+    }
+}

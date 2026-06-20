@@ -12,5 +12,5 @@ fn factorial(n : i32) : i32 {
 }
 
 fn main() : void {
-    Console.println(factorial(12));
+    Console::println(factorial(12));
 }

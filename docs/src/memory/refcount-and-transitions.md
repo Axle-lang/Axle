@@ -2,11 +2,11 @@
 
 `Shared<T>` is a refcounted handle. This page covers what's
 actually allocated, how the atomics are ordered, and how the
-explicit `Shared.wrap` / `Shared.try_unwrap` transitions lower.
+explicit `Shared::wrap` / `Shared::try_unwrap` transitions lower.
 
-Both transitions are fully implemented: `Shared.wrap` emits the
+Both transitions are fully implemented: `Shared::wrap` emits the
 shared allocation and copies the owned payload in;
-`Shared.try_unwrap` emits the speculative atomic decrement and
+`Shared::try_unwrap` emits the speculative atomic decrement and
 the unique-branch recovery.
 
 ## Header layout
@@ -78,11 +78,11 @@ state, both perfectly predicted.
 `Arc<T>` in Rust's stdlib makes the same trade-off (saturate +
 abort), so the per-clone overhead is identical.
 
-## `Shared.wrap` lowering
+## `Shared::wrap` lowering
 
 ```axle
 let owned = new Cache();                       // uniquely owned
-let s : Shared<Cache> = Shared.wrap(owned);    // owned consumed
+let s : Shared<Cache> = Shared::wrap(owned);    // owned consumed
 ```
 
 The emission sequence :
@@ -97,10 +97,10 @@ The source binding is consumed at compile time (`own` semantics) —
 no scope-exit cleanup runs on it later. The class identity is
 preserved bit-for-bit ; no constructor is re-invoked.
 
-## `Shared.try_unwrap` lowering
+## `Shared::try_unwrap` lowering
 
 ```axle
-let owned = Shared.try_unwrap(s);    // unique value, or null
+let owned = Shared::try_unwrap(s);    // unique value, or null
 ```
 
 The emission speculatively decrements the refcount and branches

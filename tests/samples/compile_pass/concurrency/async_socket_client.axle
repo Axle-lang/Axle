@@ -25,7 +25,7 @@ fn acceptOne(srv : ServerSocket) : i32 ! IOException {
 }
 
 async fn connectClient(port : i32) : i32 ! IOException {
-    await Async.sleep(1);                   // suspension → 2-state machine
+    await Async::sleep(1);                   // suspension → 2-state machine
     let staged : i32 = port;
     let s : Socket = new Socket("127.0.0.1", staged);
     s.connect();                            // state 1: real TCP handshake

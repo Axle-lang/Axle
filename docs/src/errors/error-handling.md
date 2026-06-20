@@ -53,7 +53,7 @@ Throwable
 ```
 
 The `RuntimeException` and `Error` families are *conceptually* bugs —
-the kind of thing you'd `panic` on. But Axle draws no checked/unchecked
+the kind of thing you'd treat as a hard fault. But Axle draws no checked/unchecked
 line in **user code**: if you explicitly `throw` one, or call something
 that lists one in its `!` set, you must declare it onward or catch it,
 exactly like any other family. There is **no unchecked exemption**.
@@ -64,8 +64,8 @@ exactly like any other family. There is **no unchecked exemption**.
 > Axle does **not** force you to list those on every arithmetic or index
 > expression — only an *explicit* `throw` (or a call whose `!` set names
 > the type) enters the visibility contract. For a bug you never want to
-> surface as a recoverable failure, use [`panic`](#panic-for-bugs)
-> instead of `throw`.
+> surface as a recoverable failure, [abort the process](#aborting-on-a-bug)
+> instead of `throw`-ing.
 
 All exception classes live in `std/lang` and are auto-imported — no
 `use` required.
@@ -296,21 +296,25 @@ Guarantees you can rely on:
 LIFO order:
 
 ```axle
-use std::io::File;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::FileOpenMode;
 
-fn copyFile(src : string, dst : string) : void ! IOException {
-    let input : File = new File(src);
+fn copyFile(src : string, dst : string)
+    : void ! IOException, FileNotFoundException
+{
+    let input : FileInputStream = new FileInputStream(src);
     defer input.close();                        // closes even on throw
 
-    let output : File = new File(dst);
+    let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let data : string = input.readAll();
-    output.writeAll(data);
+    let b : i32 = input.read();
+    while (b >= 0) { output.write(b); b = input.read(); }
 }
 ```
 
-If `output.writeAll(data)` fails with an `IOException`, both `defer`s
+If `output.write(b)` fails with an `IOException`, both `defer`s
 still fire:
 1. `output.close()` (LIFO — last registered, first to run)
 2. `input.close()`
@@ -393,23 +397,30 @@ Every exception carries at least `message : string`. Subclasses may add
 their own fields (e.g. the `code` and `path` fields on the `NotFound`
 exception declared above).
 
-## `panic` for bugs
+## Aborting on a bug
 
-For an unrecoverable bug you don't want to surface as a declared failure,
-`panic` aborts instead of entering the `!` contract:
+Axle has **no `panic` keyword** — exceptions (`throw` + `!`) are the whole
+failure model. For an unrecoverable bug you don't want to surface as a
+declared failure, `panicMsg` — a low-level intrinsic in `std::ffi::runtime`
+— aborts the process with a message instead of entering the `!` contract:
 
 ```axle
-fn mustParse(src : string) : Config {
-    return parse(src) catch _ {
-        panic("internal: parse of a built-in template failed");
-    };
+use std::ffi::runtime::panicMsg;
+
+fn applyBuiltinTemplate(name : string) : void {
+    if (!isKnownTemplate(name)) {
+        panicMsg("internal: unknown built-in template");   // aborts, never returns
+    }
+    // … safe to proceed …
 }
 ```
 
-`panic` is for "this can't happen / the program is broken" — it is never
-listed in an error set and never caught. Reach for it where Rust would
-reach for `panic!`; reach for `throw` + `!` where Rust would reach for
-`Result`.
+A hard abort is for "this can't happen / the program is broken" — it is
+never listed in an error set and never caught. Reach for it where Rust
+would reach for `panic!`; reach for `throw` + `!` where Rust would reach
+for `Result`. Note `panicMsg` is typed `: void` (Axle has no diverging /
+`Never` type), so it stands as a **statement**, not a value — it can't
+fill a `catch _ { … }` value slot.
 
 ## When **not** to use exceptions
 
@@ -501,13 +512,14 @@ fn squareRoot(x : f64) : f64 ! IllegalArgumentException {
     if (x < 0.0) {
         throw IllegalArgumentException("squareRoot of negative");
     }
-    return Math.sqrt(x);
+    return Math::sqrt(x);
 }
 ```
 
 Both are `RuntimeException` subclasses. They fire on programmer mistakes,
-so prefer `panic` when the caller genuinely cannot recover; declare them
-in `!` when a caller is expected to catch and react.
+so prefer a hard abort (`std::ffi::runtime::panicMsg`) when the caller
+genuinely cannot recover; declare them in `!` when a caller is expected to
+catch and react.
 
 ## Getting a value out of a `try`
 

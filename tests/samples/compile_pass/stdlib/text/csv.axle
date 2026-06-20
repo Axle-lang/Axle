@@ -6,7 +6,7 @@ use std::text::csv::csvEncode;
 use std::text::csv::csvJoin2;
 
 fn main() : i32 ! IndexOutOfBoundsException {
-    let row : string = "name,42,end"
+    let row : string = "name,42,end";
     if (csvFieldCount(row) != 3)                       { return 1; }
     if (!csvField(row, 0).equals("name"))       { return 2; }
     if (!csvField(row, 1).equals("42"))         { return 3; }

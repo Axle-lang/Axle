@@ -1,9 +1,8 @@
-//! Strided-scatter detector — moved from
-//! `axle_codegen::hir_codegen::loops::auto_hint::strided`.
+//! Strided-scatter detector.
 //!
 //! Identifies `arr[i] = c; i = i + s;` loop bodies where the stride
 //! `s` is a non-constant local. LLVM's LoopVectorize mis-judges the
-//! cost on x86-64, so we stamp the unroll directive accordingly.
+//! cost on x86-64, so this stamps the unroll directive accordingly.
 
 use axle_hir::{
     ArithOp, HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt,

@@ -44,15 +44,24 @@
 
 ### Optionnels (dédup / lisibilité — P1/P3, sans impact ABI)
 
-- **E2** — extraire un `native/diagnostics.rs` (messages user-facing) ;
-  `errors.rs` ne garde que `AxleError`/`AxleResult`. La dédup elle-même est
-  faite (un seul `invalid_handle_for`) ; ne reste que la séparation de module.
-- **E4** — helpers `handles.rs` : `HandleOps<T>` (fixe `T` une fois sur les
-  ~105 sites `with::<File,…>`) et `runtime::Registry<V>` (factorise `TASKS` +
-  les tables process-globales id→valeur). `register_locked` / `with_or_raise`
-  existent déjà.
-- **E6** — simplifications syntaxiques natives (`let-else`, expression-tail) ;
-  valider par `cargo clippy --workspace -- -D warnings`.
+> **MÀJ 2026-06-19 — E2 fait, E4 obsolète, E6 no-op.**
+
+- **E2** — **FAIT.** `native/diagnostics.rs` créé (porte `invalid_handle_for`) ;
+  `errors.rs` ne garde que `AxleError`/`AxleResult` ; les 8 sites
+  (`handles`, `latch`, `locks`, `http`, `socket`) consomment
+  `diagnostics::invalid_handle_for`. Build + `clippy -p axle_stdlib` verts.
+- **E4** — **OBSOLÈTE / superseded.** Le modèle de handles à *registre*
+  (id→valeur, lock, hashmap) que cet item visait a été remplacé par des
+  **pointeurs directs** (`handles.rs` : un handle EST l'adresse `Box` widenée
+  en `i64`, « no registry, no lock, no hash lookup ») — une consolidation plus
+  forte, déjà landée. Le `Registry<V>` n'a donc plus d'objet côté handles ; les
+  tables résiduelles (`TASKS` dans `axle_runtime` = `TaskTable` spécialisée avec
+  waiters, `mutex.rs` KEYS, registre d'exceptions, cache env) sont *cross-crate*
+  et de formes divergentes — les unifier serait une abstraction nette-négative.
+  Reste seulement un `HandleOps<T>` ergonomique sur 132 sites `with::<T,…>` à
+  `T` divers : churn élevé, gain marginal → **non fait à dessein**.
+- **E6** — **no-op.** `cargo clippy -p axle_stdlib -- -D warnings` ne remonte
+  aucune simplif (`let-else`/expr-tail) : le natif est déjà idiomatique.
 
 ---
 

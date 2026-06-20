@@ -8,27 +8,27 @@ use std::core::checks::requireNonEmpty;
 
 fn main() : i32 {
     try {
-        requireFalse(true, "should throw")
+        requireFalse(true, "should throw");
         return 1;
     } catch e : IllegalArgumentException { }
 
     try {
-        requirePositive(0, "should throw")
+        requirePositive(0, "should throw");
         return 2;
     } catch e : IllegalArgumentException { }
 
     try {
-        requireNonNegative(-1, "should throw")
+        requireNonNegative(-1, "should throw");
         return 3;
     } catch e : IllegalArgumentException { }
 
     try {
-        requireInRange(20, 0, 10, "should throw")
+        requireInRange(20, 0, 10, "should throw");
         return 4;
     } catch e : IllegalArgumentException { }
 
     try {
-        requireNonEmpty("", "should throw")
+        requireNonEmpty("", "should throw");
         return 5;
     } catch e : IllegalArgumentException { }
 

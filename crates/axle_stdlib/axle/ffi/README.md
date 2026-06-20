@@ -1,42 +1,49 @@
 # `std::ffi` — direct foreign-function bindings
 
-This directory exposes platform C libraries (libc, libm, …) directly
-to Axle code via the `@link_name("symbol")` annotation, which
-bypasses the standard `__axle_stdlib_*` symbol mangling. No Rust
-`#[axle_native]` wrapper is required — the LLVM extern declaration
-resolves straight to the platform linker.
+This directory exposes platform C libraries (libc, libm) and the Axle
+runtime's own C-ABI symbols directly to Axle code via the
+`@link_name("symbol")` annotation, which bypasses the standard
+`__axle_stdlib_*` symbol mangling. No Rust `#[axle_native]` wrapper is
+required — the LLVM extern declaration resolves straight to the platform
+linker (or to `libaxle_runtime.a` for the runtime bindings).
 
 ## Why
 
-Phase 0 of the stdlib Rust → Axle migration. The goal is to let
-Axle code call libc / libm directly so we can rewrite collections,
-parsers, math, and IO in Axle without going through a Rust FFI
-bridge.
+These bindings let pure-Axle stdlib code (collections, parsers, math, IO)
+call libc / libm and the runtime directly, without routing every call
+through a Rust FFI shim. A binding declared here is the single home for
+its `@link_name` symbol, so the same C symbol is never declared twice in
+one compiled module.
 
 ## Layout
 
-`libc/` holds the C standard library bindings; `libm.axle` sits
-beside it because the math library is historically a *separate*
-library (`-lm` on Linux, folded into the CRT elsewhere).
+`libc/` holds the C standard-library bindings; `libm.axle` sits beside it
+because the math library is a separate link unit (`-lm` on Linux, folded
+into the CRT elsewhere). `runtime.axle` binds the Axle runtime's own
+`extern "C"` surface.
 
-- `libc/mem.axle` — `malloc` / `free` / `memcpy` / `memset` /
-  `strlen` / `strcmp`. Returns / takes opaque `ptr` typed values.
-- `libc/fs.axle` — `fopen` / `fclose` / `fread` / `fwrite` /
-  `fseek` / `ftell` / `remove` (ISO C `<stdio.h>`).
-- `libm.axle` — transcendental functions (`sqrt` / `sin` / `cos` /
-  `exp` / `log` / `pow` / …), reached as `libm::sqrt(...)`. All
-  `f64`-only.
-
-Future modules (Phase 1+):
-
-- `libc/proc.axle` — `getpid` / `getcwd` / `getenv`
-- `libc/socket.axle` — BSD sockets
-- `libc/time.axle` — `clock_gettime` / `nanosleep`
+- `libc/mem.axle` — `malloc` / `calloc` / `realloc` / `free` / `memcpy` /
+  `memcmp`. Takes and returns opaque `ptr`-typed values, for raw-buffer
+  code.
+- `libc/cstr.axle` — `<string.h>` functions taking an Axle `string`
+  (marshalled as a NUL-terminated `i8*`) rather than a raw `ptr`, for
+  pure-Axle text code. Both forms resolve to the same libc symbol; a
+  module picks the binding matching its operands.
+- `libc/fs.axle` — `fopen` / `fclose` / `fread` / `fwrite` / `fseek` /
+  `ftell` / `remove` and the `SEEK_*` constants (ISO C `<stdio.h>`).
+- `libm.axle` — transcendental functions (`sqrt` / `sin` / `cos` / `exp`
+  / `log` / `pow` / …), reached as `libm::sqrt(...)`. All `f64`-only.
+- `runtime.axle` — `@link_name` bindings to `libaxle_runtime`: the panic
+  reporter (`axle_panic_msg`) and the filesystem / process-path shims
+  whose libc names diverge per OS (`axle_rt_path_kind`,
+  `axle_rt_path_mtime_ms`, `axle_rt_mkdir`, `axle_rt_getcwd`,
+  `axle_rt_exe_path`, …). Paths cross as Axle `string`; statuses use
+  `0` = success.
 
 ## Usage
 
 ```axle
-use std::ffi::libc::{libc_malloc, libc_free};
+use std::ffi::libc::mem::{libc_malloc, libc_free};
 use std::ffi::libm;
 
 fn main() : i32 {
@@ -49,12 +56,22 @@ fn main() : i32 {
 }
 ```
 
+A raw-pointer cast outside an `unsafe { … }` block is rejected by sema
+(E0707), mirrored at the stdlib boundary by
+`tools/check_no_raw_ptr_outside_unsafe.sh`.
+
 ## Cross-platform notes
 
-Symbols documented here are stable across the GNU / MS C runtimes
-unless noted. POSIX-only entries (`getpid`, `read`, …) will gate on
-the future `@cfg(unix)` attribute (Phase 5+); for now they are
-omitted from this directory.
+The libc symbols bound here are stable across the GNU / MS C runtimes.
+The runtime bindings in `runtime.axle` are the seam for operations whose
+libc spelling diverges per OS: the divergence is resolved once inside
+`axle_runtime`, so the Axle side sees one stable symbol per operation.
+`libm` (`sqrt`, `sin`, `cos`, …) is unconditionally portable.
 
-`libm` (`sqrt`, `sin`, `cos`, …) is the only domain that is
-unconditionally portable in Phase 0.
+## See also
+
+- `crates/axle_runtime/` — the `axle_rt_*` symbols `runtime.axle` binds
+- `axle_common::abi` — canonical names for the `__axle_*` runtime symbols
+- `docs/src/stdlib/reference/` — the auto-generated per-module reference
+  (`ffi/libc/mem`, `ffi/libc/cstr`, `ffi/libc/fs`, `ffi/libm`,
+  `ffi/runtime`)

@@ -5,7 +5,7 @@ class Counter {
     value : i32,
 
     constructor(initial : i32) {
-        this.value = initial
+        this.value = initial;
     }
 
     fn bump() : i32 {
@@ -19,21 +19,21 @@ class Counter {
 }
 
 fn main() : void {
-    let c : Counter = new Counter(10)
+    let c : Counter = new Counter(10);
 
-    Console.println("initial value, expected 10:")
-    Console.println(c.value)
+    Console::println("initial value, expected 10:");
+    Console::println(c.value);
 
-    Console.println("bump() returned, expected 11:")
-    let after_bump : i32 = c.bump()
-    Console.println(after_bump)
+    Console::println("bump() returned, expected 11:");
+    let after_bump : i32 = c.bump();
+    Console::println(after_bump);
 
-    Console.println("double() returned, expected 22:")
-    let doubled : i32 = c.double()
-    Console.println(doubled)
+    Console::println("double() returned, expected 22:");
+    let doubled : i32 = c.double();
+    Console::println(doubled);
 
-    Console.println("c.value after both, expected 11:")
-    Console.println(c.value)
+    Console::println("c.value after both, expected 11:");
+    Console::println(c.value);
 
-    Console.println("Ended successfully")
+    Console::println("Ended successfully");
 }

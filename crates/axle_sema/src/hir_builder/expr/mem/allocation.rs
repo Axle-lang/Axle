@@ -291,8 +291,8 @@ fn check_arg_types(ctx: &mut LowerCtx, args: &mut [HirExpr], param_types: &[HirT
     }
 }
 
-/// Compiler-inserted arena allocation (pass 5 decides to keep an
-/// object stack-local in its arena).
+/// Compiler-inserted arena allocation — escape analysis chose to keep
+/// the object stack-local in its enclosing arena.
 pub(crate) fn arena_allocate(
     ctx: &mut LowerCtx,
     class_name: &str,

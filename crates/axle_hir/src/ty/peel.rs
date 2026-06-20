@@ -5,8 +5,86 @@
 //! decision per peeler.
 
 use super::HirType;
+use crate::TypeId;
 
 impl HirType {
+    /// Peel pointer / nullable / arena wrappers down to the underlying
+    /// class id, if any. Returns `None` for primitives, tuples, arrays,
+    /// function types, … — surfaces a "this isn't a class shape" without
+    /// the caller doing the match itself.
+    pub fn peel_class_id(&self) -> Option<TypeId> {
+        match self {
+            HirType::User(id) => Some(*id),
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner) => inner.peel_class_id(),
+            HirType::ArenaRef(inner, _) => inner.peel_class_id(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::Error
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
+    /// Rebuild this type with its underlying class id replaced by `id`,
+    /// preserving the pointer / nullable / arena wrapper shape. The dual
+    /// of [`Self::peel_class_id`]: where that reads the class id out,
+    /// this writes a new one in. Used by `is`-narrowing to view a proven
+    /// binding at its narrowed subclass while keeping its ownership
+    /// wrapper (`HeapOwned<Biome>` → `HeapOwned<Dirt>`). A non-class
+    /// shape is returned unchanged.
+    pub fn with_class_id(&self, id: TypeId) -> HirType {
+        match self {
+            HirType::User(_) => HirType::User(id),
+            HirType::HeapOwned(inner) => HirType::HeapOwned(Box::new(inner.with_class_id(id))),
+            HirType::HeapShared(inner) => HirType::HeapShared(Box::new(inner.with_class_id(id))),
+            HirType::HeapWeak(inner) => HirType::HeapWeak(Box::new(inner.with_class_id(id))),
+            HirType::Borrow(inner) => HirType::Borrow(Box::new(inner.with_class_id(id))),
+            HirType::Nullable(inner) => HirType::Nullable(Box::new(inner.with_class_id(id))),
+            HirType::ArenaRef(inner, arena) => {
+                HirType::ArenaRef(Box::new(inner.with_class_id(id)), *arena)
+            }
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::Error
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => self.clone(),
+        }
+    }
+
     /// Recursively strip every memory-aware pointer wrapper
     /// (`HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef`) and
     /// return the addressable root underneath — typically `User`,

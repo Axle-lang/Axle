@@ -21,7 +21,7 @@
 //! * A single `HeapOwned<T>` object (or the `Nullable<HeapOwned<T>>` a
 //!   `Shared::try_unwrap` recovers) → `HirStmtKind::DropOwnedObject`:
 //!   optional `__dtor` then `libc::free` at the raw pointer.
-//! * A stack-promoted class with a `~Class()` → `HirStmtKind::StackDtor`
+//! * A stack-promoted class with a `drop()` → `HirStmtKind::StackDtor`
 //!   (no allocation to free — only the dtor runs before the frame pops).
 //!
 //! Insertion points (uniform for every shape):

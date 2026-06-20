@@ -3,7 +3,7 @@
 // stamps DONE, and the await discards the zero result.
 
 async fn fire(n : i32) : void {
-    await Async.sleep(1);
+    await Async::sleep(1);
     let x : i32 = n + 1;
     if (x < 0) { return; }
 }

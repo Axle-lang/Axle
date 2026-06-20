@@ -30,7 +30,7 @@ fn risky(seed : i32) : i32 ! Boom {
 // throwing call lives in `block.result`.
 fn compute() : i32 ! Boom {
     let box : Box = new Box(7);
-    risky(box.n)
+    risky(box.n);
 }
 
 fn main() : i32 {

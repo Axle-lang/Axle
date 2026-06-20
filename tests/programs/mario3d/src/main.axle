@@ -46,16 +46,16 @@ use config::frameMillis;
 fn main() : void {
     let w : i32 = screenW;
     let h : i32 = screenH;
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) { Console.println("SDL_Init failed"); return; }
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) { Console::println("SDL_Init failed"); return; }
     let win : ptr = SDL_CreateWindow("Axle Mario",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, SDL_WINDOW_SHOWN);
-    if (isNull(win)) { Console.println("SDL_CreateWindow failed"); SDL_Quit(); return; }
+    if (isNull(win)) { Console::println("SDL_CreateWindow failed"); SDL_Quit(); return; }
     let ren : ptr = SDL_CreateRenderer(win, 0 - 1, SDL_RENDERER_ACCEL_VSYNC);
-    if (isNull(ren)) { Console.println("SDL_CreateRenderer failed"); SDL_DestroyWindow(win); SDL_Quit(); return; }
+    if (isNull(ren)) { Console::println("SDL_CreateRenderer failed"); SDL_DestroyWindow(win); SDL_Quit(); return; }
     let tex : ptr = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
-    if (isNull(tex)) { Console.println("SDL_CreateTexture failed"); SDL_Quit(); return; }
+    if (isNull(tex)) { Console::println("SDL_CreateTexture failed"); SDL_Quit(); return; }
 
-    Console.println("Axle Mario — arrows/A-D move, Space jump, Esc quit.");
+    Console::println("Axle Mario — arrows/A-D move, Space jump, Esc quit.");
 
     let pixels : i64 = allocBytes((w as i64) * (h as i64) * 4);
     let ev : i64 = allocBytes(128);

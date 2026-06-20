@@ -11,21 +11,21 @@ use std::io::FileOutputStream;
 use std::io::FileOpenMode;
 
 fn main() : i32 ! IOException, FileNotFoundException {
-    let path : string = "axle_sample_buffered.tmp"
+    let path : string = "axle_sample_buffered.tmp";
 
-    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE))
-    bw.writeLine("alpha")
-    bw.writeLine("beta")
-    bw.close()
+    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
+    bw.writeLine("alpha");
+    bw.writeLine("beta");
+    bw.close();
 
-    let br : BufferedReader = new BufferedReader(new FileInputStream(path))
+    let br : BufferedReader = new BufferedReader(new FileInputStream(path));
     if (!br.readLine().equals("alpha")) { return 1; }
     if (!br.readLine().equals("beta"))  { return 2; }
-    br.close()
+    br.close();
 
-    let f : File = new File(path)
+    let f : File = new File(path);
     if (!f.exists())                    { return 3; }
-    f.delete()
-    f.close()
+    f.delete();
+    f.close();
     return 0;
 }

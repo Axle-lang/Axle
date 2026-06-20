@@ -4,16 +4,16 @@
 // region. With no outer handler and no `throws` on `main`, the
 // checked exception escapes unhandled.
 fn risky() : void ! IOException {
-    throw IOException("IOException")
+    throw IOException("IOException");
 }
 
 fn main() : i32 {
     try {
-        Console.println("body")
+        Console::println("body");
     } catch e : Exception {
-        Console.println("caught")
+        Console::println("caught");
     } finally {
-        risky()
+        risky();
     }
     return 0;
 }

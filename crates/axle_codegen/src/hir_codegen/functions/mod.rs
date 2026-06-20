@@ -160,7 +160,7 @@ mod tests {
         assert!(noop.get_type().get_return_type().is_none());
     }
 
-    // -- C.HIR.1 — exercising expression + statement lowering. --
+    // Expression + statement lowering coverage.
 
     use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind};
 

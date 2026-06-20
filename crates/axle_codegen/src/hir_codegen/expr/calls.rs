@@ -2,9 +2,9 @@
 //!
 //! `HirCallTarget::Function` dispatches to the registered user
 //! function. `HirCallTarget::Builtin` delegates to
-//! [`super::builtins::lower_builtin_call`]. Lambda / Import targets
-//! still return an Internal error — they need runtime-function
-//! tables that are not yet plugged into the HIR codegen.
+//! [`super::builtins::lower_builtin_call`]. A `Lambda` target is an
+//! internal error (sema rejects lambdas with E0700) and an `Import`
+//! target is `Unsupported` (deferred link-time resolution).
 
 use super::ProgramCodegen;
 use super::{allocation, args, builtins, exceptions};
@@ -22,17 +22,12 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     effect: CallEffect,
     expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // The callee is opaque to the cache — it might write through any
-    // alias we previously gave out via `addr_of`, or read a global
-    // whose value depends on a write we cached. Sema's
-    // `hir_analyses::call_effects` decides whether this specific call
-    // is provably alias-free (all args by-value scalars + non-throwing
-    // callee, or a pure builtin) and stamps `preserves_caller_locals`
-    // on the node; codegen reads the field (CONV-001) and drops the
-    // caches only when the call may clobber them. Keeping the cache
-    // across `lcg(state) : i32 → i32` / `hashStep(h, v)` style helpers
-    // in tight loops avoids re-loading every spilled local after each
-    // call.
+    // A call may clobber any local we cached a load for — by writing
+    // through an alias handed out via `addr_of`, or via a global a
+    // cached value depends on. Sema's `hir_analyses::call_effects`
+    // proves which calls are alias-free and stamps
+    // `preserves_caller_locals`; codegen reads the field (CONV-001) and
+    // keeps the cache across proven-safe helpers in tight loops.
     if !effect.preserves_caller_locals {
         cg.clear_local_load_cache();
     }
@@ -87,14 +82,11 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // and escape analysis found no stack candidate".
             allocation::heap_alloc(cg, *ty, args, expr_id)
         }
-        // Lambda / Import call targets are *deliberately* not
-        // lowered yet — they're a missing
-        // Lambda is rejected by sema's
-        // `checks::unsupported_features` with E0700 — reaching this
-        // arm means the check was bypassed. Import targets are
-        // deliberately left as a sema-time citizen (deferred
-        // link-time resolution); codegen surfaces `Unsupported`
-        // until proper Import lowering lands.
+        // Lambda is rejected by sema's `checks::unsupported_features`
+        // with E0700, so reaching this arm means the check was bypassed
+        // — fail loudly as an internal error. Import targets are a
+        // sema-time citizen (deferred link-time resolution); codegen
+        // surfaces `Unsupported` for them.
         HirCallTarget::Lambda(_) => Err(internal_err(msg::LAMBDA_LEAKED_PAST_SEMA)),
         HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
             std::mem::discriminant(target),

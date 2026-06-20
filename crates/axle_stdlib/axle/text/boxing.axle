@@ -192,7 +192,7 @@ class I32 {
      *
      * @param s    decimal text to parse
      */
-    fn parse(s : string) : i32 ! ParseException {
+    static fn parse(s : string) : i32 ! ParseException {
         return parseI32(s);
     }
 
@@ -202,7 +202,7 @@ class I32 {
      * @param s       text to parse in the given radix
      * @param base    radix, `2`..=`36`
      */
-    fn parseBase(s : string, base : i32) : i32 ! ParseException {
+    static fn parseBase(s : string, base : i32) : i32 ! ParseException {
         let wide : i64 = __parseRadix(s, base);
         if (wide > 2147483647 || wide < (0 - 2147483648)) {
             throw ParseException("value out of i32 range");
@@ -215,7 +215,7 @@ class I32 {
      *
      * @param v    `i32` to render in base 10
      */
-    fn toString(v : i32) : string {
+    static fn toString(v : i32) : string {
         return i64ToString(v as i64);
     }
 
@@ -224,7 +224,7 @@ class I32 {
      *
      * @param v    `i32` to render, read as unsigned 32-bit
      */
-    fn bin(v : i32) : string {
+    static fn bin(v : i32) : string {
         return __formatBinary((v as i64) & 0xFFFFFFFF, 32);
     }
 
@@ -233,7 +233,7 @@ class I32 {
      *
      * @param v    `i32` to render, read as unsigned 32-bit
      */
-    fn hex(v : i32) : string {
+    static fn hex(v : i32) : string {
         return __formatHex((v as i64) & 0xFFFFFFFF, 8);
     }
 
@@ -242,17 +242,17 @@ class I32 {
      *
      * @param v    `i32` to render, read as unsigned 32-bit
      */
-    fn oct(v : i32) : string {
+    static fn oct(v : i32) : string {
         return __formatOctal((v as i64) & 0xFFFFFFFF, 11);
     }
 
     /** Smallest representable `i32` (`i32::MIN`). */
-    fn min() : i32 {
+    static fn min() : i32 {
         return (0 - 2147483647) - 1;   // i32::MIN
     }
 
     /** Largest representable `i32` (`i32::MAX`). */
-    fn max() : i32 {
+    static fn max() : i32 {
         return 2147483647;             // i32::MAX
     }
 }
@@ -269,7 +269,7 @@ class I64 {
      *
      * @param s    decimal text to parse
      */
-    fn parse(s : string) : i64 ! ParseException {
+    static fn parse(s : string) : i64 ! ParseException {
         return parseI64(s);
     }
 
@@ -279,7 +279,7 @@ class I64 {
      * @param s       text to parse in the given radix
      * @param base    radix, `2`..=`36`
      */
-    fn parseBase(s : string, base : i32) : i64 ! ParseException {
+    static fn parseBase(s : string, base : i32) : i64 ! ParseException {
         return __parseRadix(s, base);
     }
 
@@ -288,7 +288,7 @@ class I64 {
      *
      * @param v    `i64` to render in base 10
      */
-    fn toString(v : i64) : string {
+    static fn toString(v : i64) : string {
         return i64ToString(v);
     }
 
@@ -297,7 +297,7 @@ class I64 {
      *
      * @param v    `i64` to render, read as unsigned 64-bit
      */
-    fn bin(v : i64) : string {
+    static fn bin(v : i64) : string {
         return __formatBinary(v, 64);
     }
 
@@ -306,17 +306,17 @@ class I64 {
      *
      * @param v    `i64` to render, read as unsigned 64-bit
      */
-    fn hex(v : i64) : string {
+    static fn hex(v : i64) : string {
         return __formatHex(v, 16);
     }
 
     /** Smallest representable `i64` (`i64::MIN`). */
-    fn min() : i64 {
+    static fn min() : i64 {
         return (0 - 9223372036854775807) - 1;   // i64::MIN
     }
 
     /** Largest representable `i64` (`i64::MAX`). */
-    fn max() : i64 {
+    static fn max() : i64 {
         return 9223372036854775807;              // i64::MAX
     }
 }
@@ -335,7 +335,7 @@ class F64 {
      *
      * @param s    floating-point text to parse
      */
-    fn parse(s : string) : f64 ! ParseException {
+    static fn parse(s : string) : f64 ! ParseException {
         return parseF64(s);
     }
 
@@ -344,7 +344,7 @@ class F64 {
      *
      * @param v    `f64` to render
      */
-    fn toString(v : f64) : string {
+    static fn toString(v : f64) : string {
         return f64ToString(v);
     }
 
@@ -353,7 +353,7 @@ class F64 {
      *
      * @param v    `f64` to classify
      */
-    fn isNaN(v : f64) : bool {
+    static fn isNaN(v : f64) : bool {
         return v != v;
     }
 
@@ -362,7 +362,7 @@ class F64 {
      *
      * @param v    `f64` to classify
      */
-    fn isInfinite(v : f64) : bool {
+    static fn isInfinite(v : f64) : bool {
         if (v != v) { return false; }   // exclude NaN
         return (v - v) != 0.0;
     }
@@ -372,23 +372,23 @@ class F64 {
      *
      * @param v    `f64` to classify
      */
-    fn isFinite(v : f64) : bool {
+    static fn isFinite(v : f64) : bool {
         if (v != v) { return false; }   // NaN is not finite
         return (v - v) == 0.0;
     }
 
     /** Smallest positive normal `f64`. */
-    fn min() : f64 {
+    static fn min() : f64 {
         return __f64FromBits(0x0010000000000000);
     }
 
     /** Largest finite `f64`. */
-    fn max() : f64 {
+    static fn max() : f64 {
         return __f64FromBits(0x7FEFFFFFFFFFFFFF);
     }
 
     /** `+∞`. */
-    fn positiveInfinity() : f64 {
+    static fn positiveInfinity() : f64 {
         return __f64FromBits(0x7FF0000000000000);
     }
 
@@ -397,12 +397,12 @@ class F64 {
      * can't be an `i64` hex literal directly — the two's complement of
      * `0x0010000000000000` is exactly that pattern.
      */
-    fn negativeInfinity() : f64 {
+    static fn negativeInfinity() : f64 {
         return __f64FromBits(0 - 0x0010000000000000);
     }
 
     /** A quiet NaN. */
-    fn notANumber() : f64 {
+    static fn notANumber() : f64 {
         return __f64FromBits(0x7FF8000000000000);
     }
 }
@@ -418,7 +418,7 @@ class Bool {
      *
      * @param s    bool text to parse
      */
-    fn parse(s : string) : bool ! ParseException {
+    static fn parse(s : string) : bool ! ParseException {
         return parseBool(s);
     }
 
@@ -427,7 +427,7 @@ class Bool {
      *
      * @param v    bool to render
      */
-    fn toString(v : bool) : string {
+    static fn toString(v : bool) : string {
         if (v) { return "true"; }
         return "false";
     }

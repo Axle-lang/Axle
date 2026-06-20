@@ -7,7 +7,7 @@
  *
  * Distinct from `std/system`, which exposes runtime-wide
  * constants and primitives (clock, OS info, standard streams).
- * `Process.exit` is a deliberate alias of `System.exit` — both
+ * `Process::exit` is a deliberate alias of `System::exit` — both
  * resolve to the same runtime call so users coming from
  * Node find the convention they expect.
  *
@@ -95,14 +95,14 @@ native fn parentPid() : i64;
 // ─── Lifecycle ─────────────────────────────────────────────
 
 /**
- * `Process.exit` mirrors `System.exit` — both terminate the
+ * `Process::exit` mirrors `System::exit` — both terminate the
  * process. Kept as a Process-namespaced form so Node-style code
  * reads naturally. `abort` raises SIGABRT for unrecoverable
  * failures.
  */
 
 /**
- * Terminate the process with status `code` (alias of `System.exit`).
+ * Terminate the process with status `code` (alias of `System::exit`).
  * @param code  exit status reported to the parent (`0` = success).
  */
 native fn exit(code : i32) : void;
@@ -187,6 +187,19 @@ class ProcessBuilder {
  */
 class Process implements Closeable {
     handle : i64,
+
+    /**
+     * Terminate the process with status `code` (alias of `System::exit`).
+     * @param code  exit status reported to the parent (`0` = success).
+     */
+    static fn exit(code : i32) : void { exit(code); }
+
+    /**
+     * Set environment variable `key` to `value`; inherited by child processes.
+     * @param key    environment variable name to assign.
+     * @param value  value to bind; overwrites any prior binding.
+     */
+    static fn setEnv(key : string, value : string) : void { setEnv(key, value); }
 
     /**
      * Block until the child exits.

@@ -47,11 +47,18 @@ args }`; codegen transcribes it:
 %frame = call ptr @axle_spawn_args_alloc(i64 sizeof_%__AsyncFrame$f)
 store i64 0, ptr %frame                          ; __state = START (word 0)
 store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
-%fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof)
+%fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
+                                  ptr %str_offsets, i64 %str_count)
 ```
 
-The frame layout (word-0 `__state`, then params, locals, pend slots)
-is sema's contract — codegen GEPs the indices it is given. The resume
+`axle_coro_create(resume, frame, frame_size, owned_str_offsets,
+owned_str_count)` takes the resume fn, the owned frame, its byte size,
+and a `(i64* offsets, i64 count)` table of the frame field offsets that
+hold owned `string` values — the runtime frees those at `Done`-cleanup.
+The offset table is emitted as a constant global named via
+`labels::ll_frame_owned_str_offsets(resume_fid)`. The frame layout
+(word-0 `__state`, then params, locals, pend slots) is sema's contract
+— codegen GEPs the indices it is given. The resume
 function is the rewritten `async fn` itself: its `i64 (ptr)` LLVM
 signature falls out of `effective_return_type = I64` + the sole
 `HeapOwned` frame param; a suspension `return;` produces `ret i64 0`
@@ -61,22 +68,26 @@ valued `return` widens through the spawn thunk's shared
 
 ## Consumption — verb dispatch (`await_op.rs`)
 
-The execution stack is read off the **sema-stamped handle type**
-(CONV-001 — codegen reads, never re-derives):
+Both `await f` and `task.join()` lower to a single `HirExprKind::Await`
+(`HirAwait { future, runtime }`). Sema stamps `runtime: AwaitRuntime` at
+HIR construction — `Thread` for a `Task<T>` handle, `Coro` for a
+`Future<T>` handle — and codegen reads **that scalar**, never re-inspecting
+the handle's `HirType` (CONV-001 — switching on the type here would
+re-derive a fact sema already settled):
 
-| HIR type of the handle | Runtime entry | Source verb |
-|---|---|---|
-| `Task<T>` | `axle_thread_await` (join the OS thread) | `t.join()` |
-| `Future<T>` | `axle_coro_await` (drive the event loop) | `await f` |
+| `HirAwait.runtime` | Stamped from | Runtime entry | Source verb |
+|---|---|---|---|
+| `AwaitRuntime::Thread` | `Task<T>` handle | `axle_thread_await` (join the OS thread) | `t.join()` |
+| `AwaitRuntime::Coro` | `Future<T>` handle | `axle_coro_await` (drive the event loop) | `await f` |
 
 Two more lowerings round out the async surface:
 `HirExprKind::FutureIsDone` → `axle_future_is_done` (the machine
 re-entry guard), and `HirExprKind::AwaitTimeout` (`fut.timeout(ms)`) →
 `axle_future_wait_for` + branch (consume via CORO_AWAIT, or cancel via
 `axle_future_cancel` + `axle_raise_timeout` on the expiry edge — the
-single-channel `TimeoutException`). `Async.sleep(ms)` is no longer a
-codegen builtin: it is a `std/concurrent` native (`__axle_stdlib_
-concurrent_Async_sleep`) that calls `axle_timer_create`.
+single-channel `TimeoutException`). `Async::sleep(ms)` is a
+`std/concurrent` native (`__axle_stdlib_concurrent_Async_sleep`) that
+calls `axle_timer_create`, not a codegen builtin.
 
 Both return the widened `i64`; `narrow_i64_to_hir_type` converts back
 (trunc / bitcast / inttoptr / composite unbox). `task.isAlive()` is a

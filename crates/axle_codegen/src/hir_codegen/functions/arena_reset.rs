@@ -1,7 +1,7 @@
 //! Arena reset emission.
 //!
 //! The "does this function use the arena?" decision is precomputed
-//! by sema's [`axle_sema::hir_builder::analysis::arena_usage`] pass
+//! by sema's [`axle_sema::hir_analyses::arena_usage`] pass
 //! and stored on [`axle_hir::HirFunction::uses_arena`]. Every exit
 //! path in codegen (return / throw / unwind) calls this helper,
 //! which reads the field on the function currently being lowered

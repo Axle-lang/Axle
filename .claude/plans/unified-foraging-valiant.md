@@ -2,13 +2,13 @@
 
 ## Context
 
-> ⚠️ **Update 2026-06-15.** The source audit `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md`
-> **no longer exists** (the `sprint-02/` directory has been emptied), and
-> `.claude/roadmap/remaining.md` carries no `BUG-008`/`BUG-015` reference. So **Part A2
-> below is moot** — there is no audit file to annotate and nothing to move in the roadmap.
-> The two headline bugs remain verified-fixed in code (below). The still-actionable work is
-> **A1** (regression sample) and **B1/B2/B3** (the three coverage-gap fixes) — all confirmed
-> still pending.
+> ⚠️ **Update 2026-06-19.** All of **Part A is now closed**: A1's regression sample
+> exists (`tests/samples/compile_fail/classes/field_write_on_temporary.axle`, the
+> `get_p().x = 42` temporary-field-write rejected with E0001), and A2 was already moot
+> (the source audit `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md` no longer exists,
+> `.claude/roadmap/remaining.md` carries no `BUG-008`/`BUG-015`). The two headline bugs
+> remain verified-fixed in code (below). **The only still-actionable work is B1/B2/B3**
+> (the three coverage-gap fixes) — all confirmed still pending.
 
 `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md` (now deleted) reported 2 bugs and 8
 coverage gaps. A line-by-line re-verification of the current code shows **both
@@ -39,35 +39,13 @@ Outcome of this work: the audit's findings are formally closed (regression test
 
 ---
 
-## Part A — Close the audit loop
+## ~~Part A — Close the audit loop~~ — ✅ DONE / MOOT
 
-### A1. Add the missing BUG-008 regression test
-Create `tests/samples/compile_fail/structs/field_write_temporary_rejected.axle`
-mirroring the existing `compile_fail` header convention (`// EXPECT_ERROR: E0001`
-+ a one-line rationale). Body reproduces the audit scenario:
-
-```axle
-// EXPECT_ERROR: E0001
-// Writing a field of a temporary (a by-value call result with no
-// backing storage) is rejected — the write would spill into a
-// throwaway alloca and be silently discarded. See
-// lvalue.rs `cannot_mutate_temporary_field`.
-struct P { x : i32, y : i32 }
-fn get_p() : P { return P { x: 1, y: 2 }; }
-fn main() : i32 {
-    get_p().x = 42;   // must be rejected, not a silent no-op
-    return 0;
-}
-```
-
-The sema sample harness (`crates/axle_sema/tests/samples.rs`) asserts purely on
-directory placement (`compile_fail/` ⇒ ≥1 diagnostic), so dropping the file in
-is sufficient; the `EXPECT_ERROR` comment is documentary.
-
-### ~~A2. Mark the audit + roadmap as resolved~~ — **MOOT (no targets exist)**
-The audit file `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md` has been deleted
-and `.claude/roadmap/remaining.md` carries no `BUG-008`/`BUG-015` reference, so there
-is nothing to annotate or move. Skip this step. (Only A1 remains for Part A.)
+- ~~A1. Add the missing BUG-008 regression test~~ — ✅ **DONE**: the sample exists at
+  `tests/samples/compile_fail/classes/field_write_on_temporary.axle` (`// EXPECT_ERROR: E0001`,
+  `get_p().x = 42` rejected as a temporary-field write).
+- ~~A2. Mark the audit + roadmap as resolved~~ — **MOOT**: the audit file and any
+  `BUG-008`/`BUG-015` roadmap reference no longer exist; nothing to annotate.
 
 ---
 
@@ -133,8 +111,6 @@ Comment states the invariant in timeless WHY form (CONV-029).
 
 | Change | File |
 |---|---|
-| A1 new sample | `tests/samples/compile_fail/structs/field_write_temporary_rejected.axle` |
-| A2 doc | `.claude/audit/sprint-02/AUDIT_BUGS_18_05_2026.md`, `.claude/roadmap/remaining.md` |
 | B1 (#7) | `crates/axle_sema/src/hir_checks/unsupported_features.rs` |
 | B2 (#6) | `crates/axle_sema/src/hir_checks/range_check.rs` |
 | B3 (#1) | `crates/axle_codegen/src/hir_codegen/array_storage.rs` |

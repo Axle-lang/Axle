@@ -86,7 +86,7 @@ See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 
 - Doesn't analyse across call boundaries (no inter-procedural escape) — function-local. A value passed to a function we don't have the source for is considered escaped.
 - Doesn't handle dynamic arrays (`MallocArray`) — always heap.
-- Classes with custom destructors stay stack-promotable but will need finer analysis to invoke the dtor correctly at frame pop (on the roadmap).
+- Classes with a `drop()` destructor stay stack-promotable; this pass does not itself emit the cleanup — `hir_passes::drop_insertion` pairs the binding with a `HirStmtKind::StackDtor` so the destructor runs at frame pop (a direct `<class>::__dtor(ptr)`, no `free`). The arena sub-pass additionally keeps dtor-bearing classes off the arena, whose bulk reset cannot run per-object dtors.
 
 ## See also
 

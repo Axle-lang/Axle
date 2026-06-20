@@ -1,6 +1,6 @@
 # stdlib — `std/*` modules
 
-42 `.axle` modules under `crates/axle_stdlib/axle/` (37 thematic + 5 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/axle_stdlib/native/` (~290 `#[axle_native]` exports across 34 source files) for the OS-boundary modules. Pure-algorithm modules (`core/*`, `text/{checksum,version,escape,hashing}`, `io/path`, …) have no native pair — they compile to bitcode like user code.
+42 `.axle` modules under `crates/axle_stdlib/axle/` (37 thematic + 5 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/axle_stdlib/native/` (~299 `#[axle_native]` exports across 40 source files) for the OS-boundary modules. Pure-algorithm modules (`core/*`, `text/{checksum,version,escape,hashing}`, `io/path`, …) have no native pair — they compile to bitcode like user code.
 
 Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`. When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path collapses to the umbrella (`std/io`).
 
@@ -69,7 +69,7 @@ same rule that governs the compiler's `method`-vs-`free-fn` choice
   are the archetype.
 - **Static method (façade)** — `Class.action(…)` — a stateless namespace
   that *delegates* to a module free fn or native shim, carrying no
-  instance state. `Math.sqrt(x)`, `System.getenv(k)`, `I32.max()`,
+  instance state. `Math::sqrt(x)`, `System::getenv(k)`, `I32::max()`,
   `BufferedReader.open(path)`. `check_facade_delegates.sh` enforces that
   a façade never re-declares a `native fn` its module already exposes —
   one FFI symbol keeps one Axle-side contract.
@@ -78,7 +78,7 @@ same rule that governs the compiler's `method`-vs-`free-fn` choice
   conversion reads better as a verb (`from(s)`; `of` is reserved).
 
 The choice is never "everything is a method". A numeric boxing helper
-(`I32.parseInt`) is static because there is no `I32` instance; a stream
+(`I32::parseInt`) is static because there is no `I32` instance; a stream
 read is an instance method because the stream is the subject; a string
 slice is a free fn because the `string` is plumbing, not a stateful
 owner.
@@ -93,8 +93,8 @@ owner.
 ## Sema-level enforcement
 
 - `throw X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
-- Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require an enclosing `throws` clause or `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (E0005).
-- `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in `throws` / `catch` / `extends` — no `use` needed for exception types.
+- Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require an enclosing `!` error-set declaration or a `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (E0005).
+- `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in a `!` error set / `catch` / `extends` — no `use` needed for exception types.
 
 ## Modules
 
@@ -113,12 +113,12 @@ owner.
 
 ## Prelude — auto-imported names
 
-`axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library: the exception hierarchy, `String`, and the system/process facades stay auto-imported; collections, I/O streams, net, concurrent primitives, regex, time, boxing wrappers, and `Pair` / `Optional` / `Path` all require an explicit `use std::<module>::<Name>;`. Four sections:
+`axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library: the exception hierarchy, `String`, and the system/process + primitive-conversion facades stay auto-imported; collections, I/O streams, net, concurrent primitives, regex, time, boxing wrappers, and `Pair` / `Optional` / `Path` all require an explicit `use std::<module>::<Name>;`. Three sections:
 
-- `[free_functions]` — bare names callable without `use`: `exit`, `sleep`, `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid` (`std/system/process`). Only primitive-typed natives are auto-imported; the string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` / `getEnv` / …) stay behind `use` until the `AxleString` return ABI is unified. Math / Random / Time / Text free fns are **not** auto-imported (collisions too easy — use `Math.sqrt(x)` or `use std::numeric::math`).
-- `[types]` — bare-name resolvable types: `Console` (`runtime/console`), `String` (`std/text`), and the full exception hierarchy (`Object` / `Throwable` / `Exception` / `Error` from `runtime/lang`, the rest from `std/lang`). `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Future` / `AsyncFuture` are library types and need an explicit `use`.
-- `[builtin_classes]` — auto-synthesised + static-style dispatch, limited to the system/process facades: `Console`, `Math`, `System`, `Random`, `ProcessBuilder`, `Process`. Library classes (`Integer` / `StringBuilder` / `Scanner` / `Pattern` / `LocalDateTime` / stream + net + concurrent classes) need an explicit `use`.
-- `[internal]` — compiler-lowered fns (prefix `__`): `__spawn_task`, `__await_future`, `__make_async_future` (`std/concurrent`), `__string_concat` (`std/text`), `__array_index_get` / `__array_index_set` (`std/collections`).
+- `[free_functions]` — bare names callable without `use`: `exit`, `sleep`, `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid` (`std/system/process`). Only primitive-typed natives are auto-imported; the string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` / `getEnv` / …) stay behind `use` until the `AxleString` return ABI is unified. Math / Random / Time / Text free fns are **not** auto-imported (collisions too easy — use `Math::sqrt(x)` or `use std::numeric::math`).
+- `[types]` — bare-name resolvable types: `Console` (`runtime/console`), `String` (`std/text`), and the full exception hierarchy (`Object` / `Throwable` / `Exception` / `Error` from `runtime/lang`, the rest from `std/lang`). `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Path` are library types and need an explicit `use`; `Task` / `Future` are built-in type wrappers (`spawn` mints `Task<T>`, an `async fn` call mints `Future<T>`) needing no `use`.
+- `[builtin_classes]` — auto-synthesised + static-style dispatch: `Console` (`runtime/console`); the static-utility facades `Math`, `System`, `Random`, `Async`; the process facades `ProcessBuilder`, `Process`; and the primitive-conversion facades `I32` / `I64` / `F64` / `Bool` (`std/text/boxing`). Library classes (`StringBuilder` / `Scanner` / `Pattern` / `LocalDateTime` / stream + net + concurrent classes) need an explicit `use`.
+- `[internal]` — compiler-lowered fns (prefix `__`): `__string_concat` (`std/text`), `__array_index_get` / `__array_index_set` (`std/collections`). The `spawn` / `await` lowering is built into sema, not a prelude entry.
 
 ## How metadata + bitcode are linked in
 

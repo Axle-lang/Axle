@@ -36,7 +36,7 @@ pub enum ErrorCode {
     E0005, // Unhandled exception
     E0006, // Wrong number of arguments
     E0008, // Break outside loop
-    E0009, // Return type mismatch
+    E0009, // Missing return value (bare `return;` in a non-void function)
     E0013, // Continue outside loop
     E0014, // Undefined type
     E0015, // Method not found on type
@@ -94,8 +94,8 @@ pub enum ErrorCode {
     /// caller-local. The spawned thread can outlive the caller's
     /// stack frame, so the borrow would dangle.
     E0509,
-    /// Double-await on the same future handle — each `Task<T>`
-    /// is a one-shot consumable.
+    /// Double-await on the same handle — a `Task<T>` / `Future<T>`
+    /// handle is a one-shot consumable, drained on the first await.
     E0510,
     /// A local of a `Closeable`-implementing class went out of scope
     /// without a visible `close()` call. The runtime resource (file
@@ -200,6 +200,11 @@ pub enum ErrorCode {
     /// above 32 cannot be represented and codegen's `zext` to `i32`
     /// would be invalid.
     E0727,
+    /// `await` on a non-`Future` operand — `await` peels `Future<T>`
+    /// only, so awaiting an already-resolved value (e.g. the result of
+    /// `fut.timeout(ms)`) or any non-awaitable would emit a coroutine
+    /// resume over a value with no future handle.
+    E0728,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -236,10 +241,51 @@ error_code_wire!(
     E0281, E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511,
     E0512, E0513, E0517, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714,
     E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727,
+    E0728,
 );
 
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}", self.stable_id())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ErrorCode;
+
+    // A representative spread across the families, including the most
+    // recently allocated slots (E0031, E0292) and the async/spawn tail.
+    const SAMPLE: &[ErrorCode] = &[
+        ErrorCode::E0001,
+        ErrorCode::E0022,
+        ErrorCode::E0031,
+        ErrorCode::E0292,
+        ErrorCode::E0294,
+        ErrorCode::E0501,
+        ErrorCode::E0707,
+        ErrorCode::E0719,
+        ErrorCode::E0727,
+    ];
+
+    #[test]
+    fn stable_id_round_trips_through_from_stable_id() {
+        for &c in SAMPLE {
+            assert_eq!(ErrorCode::from_stable_id(c.stable_id()), Some(c), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn display_matches_stable_id() {
+        for &c in SAMPLE {
+            assert_eq!(c.to_string(), c.stable_id(), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn unknown_wire_spelling_is_none() {
+        assert_eq!(ErrorCode::from_stable_id("E9999"), None);
+        assert_eq!(ErrorCode::from_stable_id("nonsense"), None);
+        assert_eq!(ErrorCode::from_stable_id(""), None);
     }
 }

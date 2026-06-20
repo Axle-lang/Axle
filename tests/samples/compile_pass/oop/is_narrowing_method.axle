@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// `is`-narrowing (smart-cast): inside `if (s is Square)` the base-typed
+// parameter `s` is seen as `Square`, so `s.area()` resolves against the
+// concrete `Square.area()` instead of the abstract base method (which
+// would otherwise be E0025, an abstract call through a base-typed
+// binding). The most-derived runtime tag stamped at allocation makes the
+// `is` test true, so the narrowed call runs Square's body.
+
+abstract class Shape {
+    abstract fn area() : i32;
+}
+
+class Square extends Shape {
+    side : i32,
+
+    constructor(side : i32) {
+        this.side = side;
+    }
+
+    fn area() : i32 {
+        return this.side * this.side;
+    }
+}
+
+fn measure(s : Shape) : i32 {
+    if (s is Square) {
+        return s.area();   // s narrowed to Square → Square.area()
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let sq : Square = new Square(3);
+    return measure(sq) - 9;   // 9 - 9 = 0
+}

@@ -176,19 +176,4 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
             }
         }
     }
-
-    fn on_impl_block(
-        &mut self,
-        ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
-        b: &axle_ast::declaration::ImplBlockDecl,
-        span: Span,
-    ) {
-        let self_class = ctx.naming.ids.lookup_type(&b.type_name);
-        for m in &b.methods {
-            let ty = types::resolve_type_silent(ctx, &m.return_type, span);
-            let key = naming::qualify(&b.type_name, &m.name);
-            Self::record_with_self(ctx, &key, ty, &m.params, span, self_class, m.is_async);
-        }
-    }
 }

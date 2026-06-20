@@ -91,73 +91,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         ctx.with_type_param_scope(&type_params, |ctx| {
             let def = type_def::class_def(ctx, id, c, span);
             ctx.program.set_type(id, def);
-            // Pre-resolve per-method fids from the declaration-order
-            // table populated by `preregister_ids`. The IdTable
-            // `lookup_function(class::name)` only sees the
-            // last-inserted overload, so we'd write every overload's
-            // body to the same slot if we relied on it.
-            let method_fids: Vec<axle_hir::FunctionId> = ctx
-                .naming
-                .sigs
-                .class_method_decl_fids
-                .get(&id)
-                .cloned()
-                .unwrap_or_default();
-            let mut method_pos: usize = 0;
-            for m in &c.members {
-                match m {
-                    ClassMember::Method(fd) => {
-                        let reserved = match method_fids.get(method_pos) {
-                            Some(fid) => *fid,
-                            None => {
-                                let key = naming::qualify(&c.name, &fd.name);
-                                ctx.err(SemanticError::pre_pass_missing(
-                                    &pre_pass_label::method(&key),
-                                    span,
-                                ));
-                                method_pos += 1;
-                                continue;
-                            }
-                        };
-                        method_pos += 1;
-                        let hf = function::convert_method(
-                            ctx,
-                            &function::MethodCtx {
-                                class_name: &c.name,
-                                class_type_id: id,
-                            },
-                            fd,
-                            span,
-                        );
-                        ctx.program.set_function(reserved, hf);
-                    }
-                    ClassMember::Constructor(ctor) => {
-                        let key = naming::ctor_of(&c.name);
-                        let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
-                            ctx.err(SemanticError::pre_pass_missing(
-                                &pre_pass_label::constructor(&key),
-                                span,
-                            ));
-                            continue;
-                        };
-                        let hf = function::convert_constructor(ctx, &c.name, ctor, span);
-                        ctx.program.set_function(reserved, hf);
-                    }
-                    ClassMember::Destructor(body) => {
-                        let key = naming::dtor_of(&c.name);
-                        let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
-                            ctx.err(SemanticError::pre_pass_missing(
-                                &pre_pass_label::destructor(&key),
-                                span,
-                            ));
-                            continue;
-                        };
-                        let hf = function::convert_destructor(ctx, &c.name, body, span);
-                        ctx.program.set_function(reserved, hf);
-                    }
-                    ClassMember::Field(_) => {}
-                }
-            }
+            lower_class_members(ctx, c, id, span);
         });
     }
 
@@ -214,57 +148,113 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         let def = type_def::alias_def(ctx, a, span);
         ctx.program.set_type(id, def);
     }
+}
 
-    fn on_impl_block(
-        &mut self,
-        ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
-        b: &axle_ast::declaration::ImplBlockDecl,
-        span: Span,
-    ) {
-        // Diagnose an unknown impl target type once, then lower the
-        // bodies as free fns to keep collecting downstream errors,
-        // and skip the method-table extension below (no class to
-        // attach to). Without this, the lookup miss fell through to
-        // `function::convert` which lowered the impl methods as free
-        // fns — producing a misleading E0002 at every call site
-        // instead of naming the missing type.
-        let class_type_id = ctx.naming.ids.lookup_type(&b.type_name);
-        if class_type_id.is_none() {
-            ctx.err(SemanticError::undefined_type(&b.type_name, span));
+/// Lower each member of a class body into its reserved function slot.
+///
+/// Methods resolve their `FunctionId` positionally against the
+/// declaration-order table populated by `preregister_ids`, since the
+/// IdTable's `lookup_function(class::name)` only sees the last-inserted
+/// overload — relying on it would write every overload's body to the
+/// same slot. Constructors / destructors have a single name, so they
+/// resolve through the IdTable directly. Fields carry no body.
+fn lower_class_members(
+    ctx: &mut LowerCtx,
+    c: &axle_ast::declaration::ClassDecl,
+    id: axle_hir::TypeId,
+    span: Span,
+) {
+    let method_fids: Vec<axle_hir::FunctionId> = ctx
+        .naming
+        .sigs
+        .class_method_decl_fids
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    let mut method_pos: usize = 0;
+    for m in &c.members {
+        match m {
+            ClassMember::Method(fd) => {
+                lower_method(ctx, c, id, &method_fids, &mut method_pos, fd, span);
+            }
+            ClassMember::Constructor(ctor) => lower_constructor(ctx, &c.name, ctor, span),
+            ClassMember::Destructor(body) => lower_destructor(ctx, &c.name, body, span),
+            ClassMember::Field(_) => {}
         }
-        for m in &b.methods {
-            let key = naming::qualify(&b.type_name, &m.name);
-            let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
-                ctx.err(SemanticError::pre_pass_missing(
-                    &pre_pass_label::impl_method(&key),
-                    span,
-                ));
-                continue;
-            };
-            let hf = if let Some(id) = class_type_id {
-                function::convert_method(
-                    ctx,
-                    &function::MethodCtx {
-                        class_name: &b.type_name,
-                        class_type_id: id,
-                    },
-                    m,
-                    span,
-                )
-            } else {
-                function::convert(ctx, m, &[], span)
-            };
-            ctx.program.set_function(reserved, hf);
-        }
-        // `method_tables` is now populated up-front by
-        // `preregister_ids::on_class`, with one `MethodEntry` per
-        // declared overload — that's the only place that sees
-        // each overload's distinct `FunctionId` before the
-        // IdTable collapses same-name methods onto a single
-        // entry. Re-populating here would round-trip through
-        // `lookup_function` (last-write-wins) and double every
-        // entry with the wrong fid.
-        let _ = class_type_id;
     }
+}
+
+/// Lower one class method into the `FunctionId` reserved for its
+/// declaration position. `method_pos` advances on every method member
+/// (including the unresolved case) so it stays in lock-step with the
+/// declaration-order `method_fids` table.
+fn lower_method(
+    ctx: &mut LowerCtx,
+    c: &axle_ast::declaration::ClassDecl,
+    id: axle_hir::TypeId,
+    method_fids: &[axle_hir::FunctionId],
+    method_pos: &mut usize,
+    fd: &axle_ast::declaration::FunctionDecl,
+    span: Span,
+) {
+    let reserved = method_fids.get(*method_pos).copied();
+    *method_pos += 1;
+    let Some(reserved) = reserved else {
+        let key = naming::qualify(&c.name, &fd.name);
+        ctx.err(SemanticError::pre_pass_missing(
+            &pre_pass_label::method(&key),
+            span,
+        ));
+        return;
+    };
+    let hf = function::convert_method(
+        ctx,
+        &function::MethodCtx {
+            class_name: &c.name,
+            class_type_id: id,
+        },
+        fd,
+        span,
+    );
+    ctx.program.set_function(reserved, hf);
+}
+
+/// Lower a class constructor into its reserved slot, resolved through
+/// the IdTable by its single canonical name (`naming::ctor_of`).
+fn lower_constructor(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    ctor: &axle_ast::declaration::ConstructorDecl,
+    span: Span,
+) {
+    let key = naming::ctor_of(class_name);
+    let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
+        ctx.err(SemanticError::pre_pass_missing(
+            &pre_pass_label::constructor(&key),
+            span,
+        ));
+        return;
+    };
+    let hf = function::convert_constructor(ctx, class_name, ctor, span);
+    ctx.program.set_function(reserved, hf);
+}
+
+/// Lower a class destructor into its reserved slot, resolved through the
+/// IdTable by its single canonical name (`naming::dtor_of`).
+fn lower_destructor(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    body: &axle_ast::statement::Block,
+    span: Span,
+) {
+    let key = naming::dtor_of(class_name);
+    let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
+        ctx.err(SemanticError::pre_pass_missing(
+            &pre_pass_label::destructor(&key),
+            span,
+        ));
+        return;
+    };
+    let hf = function::convert_destructor(ctx, class_name, body, span);
+    ctx.program.set_function(reserved, hf);
 }

@@ -17,13 +17,13 @@
 const esc : string = "\u{1b}";
 
 /** Clear the whole screen and move the cursor to the top-left. */
-fn clearScreen() : void { Console.print(esc + "[2J" + esc + "[H"); }
+fn clearScreen() : void { Console::print(esc + "[2J" + esc + "[H"); }
 
 /** Move the cursor to the top-left without clearing (overdraw a frame). */
-fn cursorHome() : void { Console.print(esc + "[H"); }
+fn cursorHome() : void { Console::print(esc + "[H"); }
 
 /** Hide the blinking cursor for the duration of the game. */
-fn hideCursor() : void { Console.print(esc + "[?25l"); }
+fn hideCursor() : void { Console::print(esc + "[?25l"); }
 
 /** Restore the cursor on exit. */
-fn showCursor() : void { Console.print(esc + "[?25h"); }
+fn showCursor() : void { Console::print(esc + "[?25h"); }

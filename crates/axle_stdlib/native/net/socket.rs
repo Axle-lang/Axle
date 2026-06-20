@@ -15,6 +15,7 @@ use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
 
+use crate::native::diagnostics;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
@@ -306,7 +307,7 @@ fn __axle_stdlib_net_Socket_getInputStream(handle: i64, _err: *mut AxleException
     if handles::with::<LockedSocket, ()>(handle, |_| ()).is_none() {
         AxleException::raise(
             exception_class_name::IO_EXCEPTION,
-            &handles::diag::invalid_handle_for(SOCKET_CLASS),
+            &diagnostics::invalid_handle_for(SOCKET_CLASS),
         );
         return 0;
     }
@@ -325,7 +326,7 @@ fn __axle_stdlib_net_Socket_getOutputStream(handle: i64, _err: *mut AxleExceptio
     if handles::with::<LockedSocket, ()>(handle, |_| ()).is_none() {
         AxleException::raise(
             exception_class_name::IO_EXCEPTION,
-            &handles::diag::invalid_handle_for(SOCKET_CLASS),
+            &diagnostics::invalid_handle_for(SOCKET_CLASS),
         );
         return 0;
     }

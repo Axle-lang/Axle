@@ -39,7 +39,7 @@
 //! The codegen emits a call to it as the first statement of `main`
 //! (see `axle_codegen::hir_codegen::functions::main_prologue`).
 //! Calling it more than once is safe — the per-shape slot writes
-//! use `Ordering::Release` so any trampoline whose `Relaxed` load
+//! use `Ordering::Release` so any trampoline whose `Acquire` load
 //! observes the new pointer also observes a fully-initialised
 //! kernel; redundant `init` calls rewrite the same pointer.
 //!
@@ -63,7 +63,7 @@ use cpu_features::CpuLevel;
 /// Idempotent: every re-entry probes the host again, picks the same
 /// level, and rewrites the same per-shape function pointers. The
 /// per-slot `Ordering::Release` store on the install side pairs with
-/// `Ordering::Relaxed` loads in the trampolines, which is enough
+/// `Ordering::Acquire` loads in the trampolines, which is enough
 /// because the variant pool is functionally equivalent (every kernel
 /// emits the same lane-by-lane FMA / reduction result).
 #[no_mangle]

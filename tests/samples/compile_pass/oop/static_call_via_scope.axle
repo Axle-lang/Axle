@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// Static access via `::`: a builtin class method (`Console::println`)
+// and a user class `static fn` (`MathX::triple`) both resolve through
+// the `::` callee. Enum / module `::` paths are unaffected.
+
+class MathX {
+    static fn triple(x : i32) : i32 {
+        return x * 3;
+    }
+}
+
+fn main() : i32 {
+    Console::println("static call via ::");
+    let t : i32 = MathX::triple(7);   // 21
+    return t - 21;                    // 0
+}

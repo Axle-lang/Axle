@@ -5,7 +5,7 @@
 
 /// IR optimization level requested by the caller. `O0` skips every
 /// IR pass; `O1`..`O3` / `Os` / `Oz` invoke the LLVM `PassManager`
-/// pipeline assembled in `compiler.rs`.
+/// pipeline assembled in `compiler::pipeline`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OptLevel {
     #[default]

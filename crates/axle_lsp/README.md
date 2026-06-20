@@ -3,7 +3,7 @@
 **Layer L4** — Language Server Protocol implementation.
 
 Long-running process speaking LSP over stdio. Drives `axle_sema`
-in `PipelineConfig::for_lsp()` mode (every HIR-rewriting transform
+through `AnalyzeOptions::for_lsp()` (the `inline_trivial` transform
 disabled so hover / signature-help / goto-def land on the user's
 source bytes).
 
@@ -83,10 +83,11 @@ Full matrix with rationale in
 
 ## Dependencies
 
-L1–L3 : `axle_diagnostics`, `axle_lexer`, `axle_parser`,
-`axle_hir`, `axle_sema`, `axle_stdlib` (prelude + symbol lookup).
-No direct dep on `axle_codegen`, `axle_runtime`, or `axle_ast`
-(the AST is reached via `axle_sema`).
+L1–L3 : `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir`,
+`axle_lexer`, `axle_parser`, `axle_project` (project discovery +
+import resolution, shared with the CLI), `axle_sema`, `axle_stdlib`
+(prelude + symbol lookup). No direct dep on `axle_codegen` or
+`axle_runtime` — the LSP never lowers to LLVM.
 
 External : `tower-lsp`, `tokio`, `dashmap` (concurrent document
 cache), `ropey` (rope-backed text), `tracing` +
@@ -105,5 +106,5 @@ cargo run -p axle_lsp --bin axle-lsp
   documentation (capabilities, semantic tokens, completion,
   identifier spans, VS Code extension)
 - [`.claude/docs/sema/pipeline/config.md`](../../.claude/docs/sema/pipeline/config.md)
-  — `PipelineConfig::for_lsp` preset
+  — the `AnalyzeOptions::for_lsp` preset
 - [`editors/vscode/`](../../editors/vscode/) — reference client

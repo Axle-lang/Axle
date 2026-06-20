@@ -172,11 +172,20 @@ fn test_qualifier_keywords() {
 }
 
 #[test]
-fn test_visibility_keywords() {
+fn test_visibility_keyword() {
+    // `pub` is the sole visibility keyword.
+    let tokens = tokenize("pub").unwrap();
+    assert_eq!(tokens[0].token, Token::Pub);
+}
+
+#[test]
+fn test_java_visibility_spellings_are_plain_identifiers() {
+    // The Java-style `public` / `private` / `protected` spellings were
+    // removed; they now lex as ordinary identifiers.
     let tokens = tokenize("public private protected").unwrap();
-    assert_eq!(tokens[0].token, Token::Public);
-    assert_eq!(tokens[1].token, Token::Private);
-    assert_eq!(tokens[2].token, Token::Protected);
+    assert!(matches!(tokens[0].token, Token::Identifier(_)));
+    assert!(matches!(tokens[1].token, Token::Identifier(_)));
+    assert!(matches!(tokens[2].token, Token::Identifier(_)));
 }
 
 #[test]

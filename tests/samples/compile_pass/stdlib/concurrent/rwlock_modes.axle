@@ -3,17 +3,17 @@
 use std::concurrent::ReadWriteLock;
 
 fn main() : i32 {
-    let rw : ReadWriteLock = new ReadWriteLock()
-    rw.writeLock()
-    rw.writeUnlock()
+    let rw : ReadWriteLock = new ReadWriteLock();
+    rw.writeLock();
+    rw.writeUnlock();
 
     if (!rw.tryReadLock())  { return 1; }
-    rw.readUnlock()
+    rw.readUnlock();
 
     if (!rw.tryWriteLock()) { return 2; }
-    rw.writeUnlock()
+    rw.writeUnlock();
 
-    rw.readLock()
-    rw.readUnlock()
+    rw.readLock();
+    rw.readUnlock();
     return 0;
 }

@@ -162,7 +162,7 @@ pub(in crate::hir_codegen) fn scalar_byte_size(
 
 /// Fallback: open-coded fill loop for values that aren't a single
 /// byte pattern (e.g. an `i32` literal whose top bytes differ from
-/// its low byte). Same shape as the original implementation.
+/// its low byte).
 fn emit_loop_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     buffer: PointerValue<'ctx>,
@@ -210,6 +210,10 @@ fn emit_loop_fill<'ctx, 'hir>(
         .build_conditional_branch(cmp, body_bb, exit_bb)?;
 
     cg.mcg.builder.position_at_end(body_bb);
+    // SAFETY: `cur` is the loop counter, kept in `0..count` by the
+    // `ULT cur, count` guard above, and `buffer` is the `count`-element
+    // allocation being filled — so the in-bounds GEP never steps past
+    // the backing storage.
     let gep = unsafe {
         cg.mcg
             .builder

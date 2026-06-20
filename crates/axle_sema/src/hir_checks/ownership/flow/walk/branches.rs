@@ -77,15 +77,10 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
             break;
         }
     }
-    // Hitting the cap without converging is sound: the lattice widens
-    // to the last computed state — it may miss a diagnostic the next
-    // iteration would have surfaced, but never reports a false one and
-    // never UB. The cap hit is benign for realistic programs (the
-    // lattice has 6 reachable states per binding), so it must never
-    // abort a legal program that genuinely needs more turns. The
-    // `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1` env var opts in to a stderr log
-    // so a user investigating ownership diagnostics on their own code
-    // can confirm whether the cap ever fires.
+    // Hitting the cap without converging is sound: the lattice widens to
+    // the last computed state — it may miss a diagnostic but never reports
+    // a false one, and never aborts a legal program. `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1`
+    // logs to stderr so a user can confirm whether the cap ever fires.
     if !converged
         && iterations == MAX_LOOP_ITERS
         && std::env::var_os("AXLE_DEBUG_OWNERSHIP_FIXPOINT").is_some()

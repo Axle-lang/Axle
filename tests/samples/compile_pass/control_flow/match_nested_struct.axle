@@ -7,11 +7,11 @@
 // `v` captures the loaded i32. End-to-end exit code 42.
 
 class Inner {
-    public value : i32;
+    pub value : i32;
 }
 
 class Outer {
-    public inner : Inner;
+    pub inner : Inner;
 }
 
 fn main() : i32 {

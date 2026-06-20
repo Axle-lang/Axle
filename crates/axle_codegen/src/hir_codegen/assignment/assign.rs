@@ -13,6 +13,10 @@ use crate::labels;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
+/// Lower `target = value`: resolve the lvalue pointer, coerce the RHS
+/// to the slot width (and `Bool`→`i8` array-storage shape), store, then
+/// refresh the load / DSE / GEP-forwarding caches. Returns the assigned
+/// value so `=` reads as an expression.
 pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
@@ -40,6 +44,9 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     Ok(v)
 }
 
+/// Lower a compound assignment (`+=`, `|=`, …): resolve the lvalue
+/// once, load the current value, apply `op` against the RHS, and store
+/// the result back through the same pointer. Returns the combined value.
 pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CompoundOp,
@@ -162,9 +169,9 @@ pub(super) fn record_gep_store_forwarding<'ctx, 'hir>(
 /// so the whole-struct value cached for that local is stale: they
 /// clear the load cache. `Index` writes mutate the pointed-to buffer
 /// rather than the receiver local's own value, so they keep their
-/// GEP-forwarding path. Aliasing concerns (call clobbers, `&local`)
-/// keep the same conservative full-clear rules they had before — only
-/// the *single-local* invalidation is upgraded to a store-forward.
+/// GEP-forwarding path. Other aliasing concerns (call clobbers,
+/// `&local`) conservatively full-clear the cache elsewhere; only the
+/// single-local store here forwards the written value.
 pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,

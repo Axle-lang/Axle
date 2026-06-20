@@ -99,9 +99,6 @@ pub mod pre_pass_label {
     pub fn destructor(key: &str) -> String {
         format!("destructor `{}`", key)
     }
-    pub fn impl_method(key: &str) -> String {
-        format!("impl-block method `{}`", key)
-    }
     pub fn interface(name: &str) -> String {
         format!("interface `{}`", name)
     }

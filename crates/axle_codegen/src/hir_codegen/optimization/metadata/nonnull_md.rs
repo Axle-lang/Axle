@@ -6,7 +6,7 @@
 //! (`HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef`, never
 //! `Nullable<T>`). The predicate itself lives on
 //! [`HirType::is_nonnull_pointer`] and is evaluated once, in sema's
-//! `analysis::load_abi_attrs` / `param_abi_attrs` — never re-derived here
+//! `hir_analyses::load_abi_attrs` / `param_abi_attrs` — never re-derived here
 //! (CONV-001: sema decides, codegen reads).
 //!
 //! The `!noundef` and `!dereferenceable` siblings are deferred — they

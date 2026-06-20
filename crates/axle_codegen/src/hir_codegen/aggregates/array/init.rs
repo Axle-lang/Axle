@@ -8,6 +8,9 @@ use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
+/// Lower an `[a, b, c]` array literal: alloca the `[N x T]`, store each
+/// element into its slot, and load the aggregate back as the value.
+/// `Bool` elements widen to their `i8` storage shape before the store.
 pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elements: &[HirExpr],
@@ -27,6 +30,9 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         };
         let idx0 = i32_ty.const_int(0, false);
         let idx_i = i32_ty.const_int(i as u64, false);
+        // SAFETY: `i` ranges over `0..elements.len()`, and the alloca was
+        // typed `[elements.len() x T]`, so the `[0, i]` GEP addresses an
+        // in-bounds slot of the array.
         let gep = unsafe {
             cg.mcg.builder.build_in_bounds_gep(
                 arr_ty.as_basic_type_enum(),

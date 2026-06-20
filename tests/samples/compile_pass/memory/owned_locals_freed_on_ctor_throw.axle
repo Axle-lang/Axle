@@ -13,7 +13,7 @@ class Bomb {
 
     constructor(v: i32) ! RuntimeException {
         if (v > 0) {
-            throw RuntimeException("ctor boom")
+            throw RuntimeException("ctor boom");
         }
         this.n = v;
     }
@@ -30,7 +30,7 @@ fn main() : i32 {
     let i : i32 = 0;
     while (i < 200) {
         try {
-            holder()
+            holder();
         } catch e : RuntimeException {
         }
         i = i + 1;

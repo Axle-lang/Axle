@@ -36,5 +36,5 @@ fn main() : void {
         count = count - 1;
         k = k + 1;
     }
-    Console.println(result);
+    Console::println(result);
 }

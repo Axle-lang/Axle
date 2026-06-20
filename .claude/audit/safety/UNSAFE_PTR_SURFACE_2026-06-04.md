@@ -23,6 +23,23 @@
 > Ne reste que la **réduction de surface** (soustractif, hygiène/perf — plus un
 > trou de sûreté) ci-dessous.
 
+> **MÀJ 2026-06-19 — reliquat clôturé.**
+> - **U-004** : réduction faite (text 10→3, io 4→2). Les **5 blocs restants**
+>   (`text.axle` `bytesToString`/`bufferAddr`/`StringBuilder._reserve`,
+>   `io.axle` `asStream`/`streamHandle`) sont des **seams FFI irréductibles**
+>   (décay `i8[]→ptr` pour `stringFromBytes`/`libc_memcpy`, bridges `i64↔ptr`
+>   pour les `FILE*`). Non supprimables sans un type wrapper langage ; déjà
+>   confinés + commentés « seam FFI » + verts au watchdog
+>   `check_no_raw_ptr_outside_unsafe.sh`. **Pas d'action — c'est le contrat.**
+> - **Axe C** (`Shared<T>` payload non-classe) : limite **documentée** —
+>   `docs/memory/tiers/shared-refcount.md` §"Payload shapes" (les deux gardes
+>   `unsupported` sur payload non-classe + le rationale).
+> - **Perf** (élision OOB sur `T[]` dynamique) : **hors-scope assumé** —
+>   soundness-critique (exige une preuve formelle de plage d'induction, jamais
+>   une heuristique). Suivi comme follow-up futur dans `remaining.md`.
+> - **philosophy.md** documente déjà ce que la surface ne garantit pas
+>   (aliasing mutable, cycle-leak hors `Weak`, `ptr` confiné E0707).
+
 ---
 
 ## U-004 (fin) — Réduire les `unsafe` restants de la stdlib (Axe B)

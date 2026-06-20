@@ -148,13 +148,10 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
 
         // ── Recurse-only variants ─────────────────────────────────
-        // No binding state changes here, but each carries
-        // `HirExpr` children whose reads the tracker must observe
-        // (use-after-free / use-after-consume) so it issues
-        // E0506 / E0508 in aggregate / pointer / branch / async /
-        // match positions. Pure leaves remain `=> {}`. Adding a
-        // new variant below must be a deliberate decision: leaf
-        // or recurse — never silent fall-through.
+        // No binding state changes, but each carries `HirExpr` children
+        // whose reads the tracker must observe to issue E0506 / E0508.
+        // Pure leaves remain `=> {}`; a new variant must be a deliberate
+        // leaf-or-recurse choice, never silent fall-through.
         HirExprKind::StringConcat { parts } => {
             for p in parts {
                 walk_expr(t, p, state);

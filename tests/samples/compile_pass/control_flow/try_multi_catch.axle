@@ -9,7 +9,7 @@ exception ErrB {}
 fn main() : i32 {
     let x : i32 = 0;
     try {
-        throw ErrB("ErrB")
+        throw ErrB("ErrB");
     } catch e : ErrA | ErrB {
         x = 7;
     }

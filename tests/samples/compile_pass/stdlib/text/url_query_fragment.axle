@@ -7,7 +7,7 @@ use std::text::url::urlEncodeForm;
 use std::text::url::urlDecodeForm;
 
 fn main() : i32 ! ParseException {
-    let url : string = "https://example.com/p?k=v&x=y#sec"
+    let url : string = "https://example.com/p?k=v&x=y#sec";
     if (!urlQuery(url).equals("k=v&x=y"))    { return 1; }
     if (!urlFragment(url).equals("sec"))      { return 2; }
     if (urlPort(url) != -1)                          { return 3; }

@@ -35,7 +35,13 @@ spawn-of-async, E0725 arena-in-async, E0726 async-fn-no-suspension).
    (b) Hoist every await into `let __awN = await fut;` — root-position
    awaits in decls / bare exprs / assigns are already the normal form
    and stay put. After this pass the only suspension shape is
-   `<slot> = await <fut>`.
+   `<slot> = await <fut>`. The hoist descends *unconditional* positions
+   only: `child_exprs_mut` deliberately does **not** enter `match` arms or
+   short-circuit operands (`&&` / `||` / `??`), because hoisting an await
+   out of a conditionally-evaluated arm would evaluate it unconditionally
+   and break the short-circuit. An await left inside such an arm is lowered
+   **inline** (driving the loop where the chosen arm runs), preserving the
+   selection — pinned by `compile_pass/concurrency/async_await_in_match.axle`.
 2. **`frame`** — synthesise the `__AsyncFrame$<fn>` class
    (post-freeze append, the `synth_dtor` precedent):
 
@@ -98,7 +104,7 @@ pinned by `async_thousand_one_thread.axle`). A finished machine
 parks its result (or its captured in-flight exception, re-stashed at
 consumption) in a `Done` entry; its frame is freed at completion.
 When a full round makes no progress the loop parks until the nearest
-timer deadline (`Async.sleep`) or a short poll tick for OS-thread
+timer deadline (`Async::sleep`) or a short poll tick for OS-thread
 joins. Promise.all semantics fall out for free: awaiting futures one
 by one still advances all of them.
 
@@ -131,7 +137,7 @@ Two table entry kinds make every stdlib IO resource awaitable
   falls back to a bounded blocking call.
 - **`Offload(JoinHandle<OffloadOutcome>)`** — blocking work with no
   readiness fd (`readFileAsync` / `writeFileAsync` /
-  `dnsResolveAsync` / `HttpClient.getAsync` / `postAsync`) runs on a
+  `dnsResolveAsync` / `HttpClient::getAsync` / `postAsync`) runs on a
   worker thread; an error outcome is raised on the CONSUMING thread
   at the await (the worker's exception slot dies with its TLS).
 

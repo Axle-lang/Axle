@@ -50,8 +50,10 @@ pub(crate) fn cast(
     }
     // User↔User goes through a hierarchy-aware classifier first so
     // we can distinguish upcast (safe Reinterpret) from downcast
-    // (rejected — needs RTTI we don't have yet) and from unrelated
-    // pairs (statically impossible match — invalid cast). The
+    // (rejected unless a preceding `is` already narrowed the source to
+    // the target — that narrowing makes this an identity Reinterpret, so
+    // a downcast reaching here is by definition unproven) and from
+    // unrelated pairs (statically impossible match — invalid cast). The
     // structural classifier `classify_cast` handles every other
     // shape (numeric widen / truncate, pointer-pointer, …).
     let kind = match classify_user_cast(ctx, &source.ty, &to) {
@@ -60,7 +62,7 @@ pub(crate) fn cast(
             let to_p = ctx.pretty_type(&to);
             match reason {
                 UserCastReject::Downcast => ctx.err(
-                    crate::error::SemanticError::downcast_needs_rtti(&from_p, &to_p, span),
+                    crate::error::SemanticError::downcast_without_is_proof(&from_p, &to_p, span),
                 ),
                 UserCastReject::Unrelated => ctx.err(
                     crate::error::SemanticError::cast_unrelated_classes(&from_p, &to_p, span),
@@ -135,8 +137,10 @@ enum UserCastVerdict {
 }
 
 enum UserCastReject {
-    /// `child as Parent` is fine; `Parent as Child` needs a runtime
-    /// type tag (RTTI) before we can prove the conversion is sound.
+    /// `child as Parent` is fine; `Parent as Child` is sound only once an
+    /// `is` test has proven the type. A proven source already reads as the
+    /// subclass (smart-cast), so the cast classifies as identity here — a
+    /// `Downcast` reaching this point is therefore always unproven.
     Downcast,
     /// Neither class is in the other's ancestor chain — the cast
     /// can never succeed at runtime, so reject statically.

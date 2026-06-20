@@ -12,21 +12,21 @@ exception MyError {
 }
 
 fn raiseUser() : void ! MyError {
-    throw MyError("user-boom")
+    throw MyError("user-boom");
 }
 
 fn raiseStdlib() : void ! IOException {
-    throw IOException("io-boom")
+    throw IOException("io-boom");
 }
 
 fn main() : i32 {
     try {
-        raiseUser()
+        raiseUser();
     } catch e : MyError {
         if (!e.message.equals("user-boom")) { return 1; }
     }
     try {
-        raiseStdlib()
+        raiseStdlib();
     } catch e : IOException {
         if (!e.message.equals("io-boom")) { return 2; }
     }

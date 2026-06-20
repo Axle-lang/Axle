@@ -1,5 +1,13 @@
 # PREPARED — Intégrité de portée / nettoyage mémoire (HIR)
 
+> **✅ IMPLÉMENTÉ (vérifié 2026-06-19).** L'« Option Y » décrite ici est landée :
+> `rewrite_value_blocks` + `rewrite_value_blocks_in_stmt`
+> (`axle_hir/src/visitor/rewrite.rs`, réexportés `visitor/mod.rs`), appelés par
+> `drop_insertion/mod.rs` (`rewrite_block`) et `refcount_balance.rs`
+> (`impl HirStmtRewrite`). Tests `test_value_block_owning_binding_gets_one_dec` +
+> `count_decs_deep`. Ce document reste comme trace du design ; ne rien ré-appliquer.
+
+
 > **But.** Pré-mâcher la tâche de l'audit `integrite-portee-…-hir.md` pour qu'au
 > reset du quota l'implémentation prenne ~quelques minutes (hors run/tests).
 > Code ancré sur les **vrais types/chemins** vérifiés fichier par fichier

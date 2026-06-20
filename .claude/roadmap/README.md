@@ -62,7 +62,7 @@ See [`remaining.md`](remaining.md) for the full breakdown.
 .claude/roadmap/
 ├── README.md               this file (overview + navigation)
 ├── remaining.md            open-work ledger
-└── lsp-roadmap.md          Phase 5 salsa scope
+└── lsp-roadmap.md          LSP open-work ledger (P0 salsa … P3 polish)
 ```
 
 ---

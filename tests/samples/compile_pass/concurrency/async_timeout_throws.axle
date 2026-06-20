@@ -5,7 +5,7 @@
 // is torn down (owned strings freed) on the expiry edge.
 
 async fn work(ms : i32, v : i32) : i32 {
-    await Async.sleep(ms);
+    await Async::sleep(ms);
     return v;
 }
 

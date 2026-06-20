@@ -7,16 +7,16 @@ fn test_nested_struct() {
     }
 
     let p: Point = Point { x: 1, y: 2 };
-    Console.println("Point created");
+    Console::println("Point created");
 }
 
 fn test_nested_function() {
     fn inner_add(a: i32, b: i32) : i32 {
-        a + b
+        a + b;
     }
 
     let result: i32 = inner_add(5, 3);
-    Console.println(result);
+    Console::println(result);
 }
 
 fn main() {

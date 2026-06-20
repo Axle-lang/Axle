@@ -11,8 +11,8 @@ class Cell {
 
 fn main() : i32 {
     let s : Shared<Cell> = new shared Cell(42);
-    let w = Shared.downgrade(s);      // Weak<Cell> (inferred)
-    let r = Weak.upgrade(w);          // Nullable<Shared<Cell>>
+    let w = Shared::downgrade(s);      // Weak<Cell> (inferred)
+    let r = Weak::upgrade(w);          // Nullable<Shared<Cell>>
     if (r != null) {
         return r.n;
     }

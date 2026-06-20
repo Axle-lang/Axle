@@ -29,12 +29,11 @@
 //!   as `StackPromoter`: the LLVM value is an `i64` registry handle,
 //!   not a struct on the heap.
 //! - **Conditional / If expression branches escape conservatively**
-//!   to frame. Tracking the result-of-conditional flow is a
-//!   follow-up.
+//!   to frame; the result-of-conditional flow is not tracked.
 //! - **Lambda capture is opaque** — any value visible in a lambda's
 //!   body is treated as if it escaped past the enclosing function.
-//!   This pass does not yet model the cross-frame closure path; the
-//!   default is to leave such allocs on the heap.
+//!   The cross-frame closure path is not modelled, so such allocs
+//!   stay on the heap.
 //!
 //! ## Layout
 //!

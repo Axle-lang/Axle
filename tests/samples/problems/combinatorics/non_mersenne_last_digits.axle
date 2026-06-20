@@ -12,5 +12,5 @@ fn main() : void {
         i = i + 1;
     }
     let answer : i64 = (28433 * power + 1) % modulus;
-    Console.println(answer);
+    Console::println(answer);
 }

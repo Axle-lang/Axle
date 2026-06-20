@@ -1,5 +1,5 @@
 //! Synthesise a destructor for every class that owns heap-backed
-//! fields but declares no explicit `~Class()`.
+//! fields but declares no explicit `drop()`.
 //!
 //! Without it a class like the pure-Axle `HashMap` (three `malloc<T>`
 //! field buffers) leaks those buffers when an instance is destroyed:
@@ -49,14 +49,12 @@ fn owned_field_cleanup(ty: &HirType, has_dtor: &HashSet<TypeId>) -> Option<Field
             |c| has_dtor.contains(&c),
         ))),
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
-        // A single-object `HeapOwned<T>` field (`class Outer { inner :
-        // Inner }`) owns one heap allocation: dtor-then-`free` it at the
-        // parent's destruction. The `TypeId` is `Some` only
-        // when the element class has its own destructor (run before the
-        // free). Sound by single-ownership: a `HeapOwned` field is filled
+        // A single-object `HeapOwned<T>` field owns one heap allocation:
+        // dtor-then-free it at the parent's destruction (the `TypeId` is
+        // `Some` only when the element class has its own destructor, run
+        // before the free). Sound by single-ownership: the field is filled
         // only by an `own` / `new` value (a borrow would be E0513), so the
-        // parent dtor is the sole releaser. The free uses the proven
-        // `Free` / dtor-call path, never a header offset.
+        // parent dtor is the sole releaser.
         HirType::HeapOwned(inner) => Some(FieldCleanup::DropObject(
             inner.peel_class_id().filter(|c| has_dtor.contains(c)),
         )),
@@ -297,11 +295,10 @@ fn field_cleanup_stmt(
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)
         }
-        // POD-element field → the proven `Free` path (`libc::free` at the
-        // field pointer, no header). Element-with-dtor field → the
-        // `DropOwnedObject` node which calls `<class>::__dtor` then frees;
-        // `nullable: false` since a `ctor_init`-checked field is never
-        // null (a null guard on a non-null field load would mis-emit).
+        // POD element → `Free`; element-with-dtor → `DropOwnedObject`
+        // (calls `<class>::__dtor` then frees). `nullable: false` because a
+        // `ctor_init`-checked field is never null — a null guard on a
+        // non-null field load would mis-emit.
         FieldCleanup::DropObject(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
         FieldCleanup::DropObject(Some(class)) => HirStmt::new(
             HirStmtKind::DropOwnedObject {

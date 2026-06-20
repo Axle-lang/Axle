@@ -16,5 +16,6 @@ cargo run -p axle_cli -- build tests/samples/compile_pass/hello.axle --emit llvm
 ```
 
 Toolchain setup (LLVM 18, `LLVM_SYS_181_PREFIX`, `lld`) lives in
-[`docs/src/build.md`](docs/src/build.md) and [`README.md`](README.md); Windows
-specifics in [`SETUP-WINDOWS.md`](SETUP-WINDOWS.md).
+[`docs/src/getting-started/build.md`](docs/src/getting-started/build.md) and
+[`README.md`](README.md); Windows specifics in
+[`SETUP-WINDOWS.md`](SETUP-WINDOWS.md).

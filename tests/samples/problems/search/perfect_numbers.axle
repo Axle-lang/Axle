@@ -28,5 +28,5 @@ fn main() : void {
         }
         n = n + 1;
     }
-    Console.println(total);
+    Console::println(total);
 }

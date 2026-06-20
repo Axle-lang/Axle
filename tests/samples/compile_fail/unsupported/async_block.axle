@@ -6,6 +6,6 @@
 
 fn main() : void {
     let _b = async {
-        Console.println(42);
+        Console::println(42);
     };
 }

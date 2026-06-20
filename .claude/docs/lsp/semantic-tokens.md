@@ -92,25 +92,28 @@ construction.
 `encode_tokens` :
 
 1. Resolves each `RawToken { span, ty }` to `(line, character,
-   length, type)` via `SourceMap::locate` — 0-based lines, **byte**
-   columns (not the UTF-16 conversion the range handlers use), so a
-   line containing multi-byte characters before a token paints it
-   shifted. Tokens are byte-length too.
-2. Sorts by `(line, character)` so the delta encoding is monotonic.
-3. Dedupes consecutive tokens that share `(line, character, length)`
-   to absorb HIR nodes whose spans overlap.
+   length, type)` via `SourceMap::span_to_lsp_range` — the one
+   UTF-16-aware conversion the diagnostics path already uses, so a line
+   containing multi-byte characters before (or inside) a token shifts
+   neither its column nor its length (the wire format counts UTF-16
+   code units, not bytes). Tokens whose start and end land on different
+   lines are dropped (the delta format can't encode multi-line tokens),
+   and zero-length tokens are skipped.
+2. For a `range` request, keeps only tokens on a line inside the
+   requested window.
+3. Sorts by `(line, character)` so the delta encoding is monotonic.
 4. Emits deltas. The first token's `deltaLine` / `deltaStart` are
    absolute; subsequent ones are relative to the previous token.
 
 ## Status
 
-Implemented for the legend above. Pending:
+Implemented for the legend above. `semanticTokens/range` ships
+(`range: Some(true)` in capabilities; `semantic_tokens::tokens_in_range`
+shares the full walk + encoding, filtered to the requested line window).
+Pending:
 
 - **`semanticTokens/full/delta`** — currently always sends the full
   vector; planned.
-- **`semanticTokens/range`** — `range: Some(false)` in capabilities;
-  planned, would walk only the HIR slice intersecting the requested
-  range.
 - **`NAMESPACE` emission** — type index 13 is reserved; emission for
   `use std::…` path segments is planned alongside import navigation.
 - **Multi-line tokens** — silently dropped today. Acceptable for

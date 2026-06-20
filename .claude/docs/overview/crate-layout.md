@@ -6,7 +6,7 @@ is a nightly-only `cargo-fuzz` target — see `crates/axle_fuzz/README.md`.
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
-| `axle_common` | L1 | NodeId, AxleType (re-export), ABI constants, VectorizeHint | `crates/axle_common/README.md` |
+| `axle_common` | L1 | NodeId, ABI constants (`abi::*`), `limits::*`, `VectorizeHint`, `SimdCapabilities`, `Profiler` | `crates/axle_common/README.md` |
 | `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | `crates/axle_diagnostics/README.md` |
 | `axle_ast` | L1 | AST nodes + AstVisitor | `crates/axle_ast/README.md` |
 | `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata | `crates/axle_hir/README.md` |

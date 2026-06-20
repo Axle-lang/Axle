@@ -83,12 +83,6 @@ pub enum Token {
     /// deprecated Java-style spellings kept parsing during migration.
     #[token("pub")]
     Pub,
-    #[token("public")]
-    Public,
-    #[token("private")]
-    Private,
-    #[token("protected")]
-    Protected,
 
     // === KEYWORDS: OOP ===
     #[token("new")]
@@ -101,10 +95,14 @@ pub enum Token {
     Extends,
     #[token("implements")]
     Implements,
-    #[token("impl")]
-    Impl,
     #[token("constructor")]
     Constructor,
+    /// Reserved class-member name introducing the user destructor —
+    /// `drop() { … }`. The symmetric closing counterpart of
+    /// `constructor`; the compiler still synthesises field-cleanup, this
+    /// body runs first.
+    #[token("drop")]
+    Drop,
 
     // === KEYWORDS: MEMORY ===
     #[token("malloc")]

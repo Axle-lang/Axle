@@ -1,89 +1,212 @@
-# Dispatch — expr / stmt families + exhaustiveness
+# Dispatch — expr / stmt routing + exhaustiveness
 
-Expr and stmt dispatchers are codegen's lowering backbone. Each is **exhaustive** by construction.
+The two dispatchers are codegen's lowering backbone. Each is a pure
+`match` router: it emits **no IR** itself, only routes each HIR variant
+to a focused lowerer in a sibling module. Each is **exhaustive** by
+construction — no wildcard arm, so adding an `HirExprKind` /
+`HirStmtKind` variant breaks codegen compilation until it is handled.
+
+```
+                  HirProgram (immutable, sema-stamped)
+                              │
+                  functions::emit_body  (pass 3)
+                              │
+                  stmt::dispatcher::lower_block
+                              │  walks block.stmts in source order
+                              ▼
+        ┌──────────── stmt::dispatcher::lower ────────────┐
+        │  match &stmt.kind { HirStmtKind::… => lower }    │
+        └──────────────────────┬──────────────────────────┘
+                               │ expression statements / trailing result
+                               ▼
+        ┌──────────── expr::dispatcher::lower ────────────┐
+        │  match &expr.kind { HirExprKind::… => lower }    │
+        └──────────────────────┬──────────────────────────┘
+                               ▼
+              focused lowerers (ops / mem / aggregates / …)
+                               ▼
+                          LLVM IR
+```
 
 ## `stmt::dispatcher`
 
-`hir_codegen/stmt/dispatcher.rs` — matches on `HirStmtKind`. Sibling
-files in `stmt/`:
+`hir_codegen/stmt/dispatcher.rs` matches on `HirStmtKind`. Two entry
+points:
 
-- `stmt/if_stmt.rs`
-- `stmt/var_decl.rs`
-- `stmt/return_stmt.rs`
-- `stmt/break_continue.rs`
-- `stmt/cleanup.rs` — the cleanup statement kinds (`StringFree`,
-  `MutexDestroy`, `StackDtor`, …) sema's `drop_insertion` emits, kept out
-  of the dispatcher so it stays a pure router
-- `stmt/mod.rs` (re-exports)
-- `stmt/tests.rs`
+- `lower_block(cg, block)` — walks `block.stmts` in source order,
+  dispatching each through `lower`; stops early when the current block
+  is terminated (dead code), then evaluates `block.result` (the
+  trailing expression, invariant I11) for its value/side effects.
+- `lower(cg, stmt)` — the `match HirStmtKind` router itself.
 
-The public `lower_block` entry point lives in `stmt/dispatcher.rs`
-(re-exported as `dispatch_stmt`). Loops and throw / try-catch lowering
-live in dedicated top-level dirs (`loops/`, `exceptions/`) rather than
-under `stmt/`.
+`lower_block` is re-exported as `dispatch_stmt`. Routing:
+
+| `HirStmtKind` | Lowerer |
+|---|---|
+| `Return(opt)` | `return_stmt::lower_return` |
+| `Expression(e)` | `expr::lower` (value discarded) |
+| `VariableDecl(v)` | `var_decl::lower_variable_decl` |
+| `If(i)` | `if_stmt::lower_if` |
+| `While(w)` / `DoWhile(dw)` | `loops::lower_while` / `loops::lower_do_while` |
+| `Break` / `Continue` | `break_continue::lower_break` / `lower_continue` |
+| `Block(b)` | `lower_block` (recurse) |
+| `ForLoop(fl)` | `loops::lower_for_loop` |
+| `ForOf(…)` (over `Range`) | `loops::for_of_range` |
+| `Throw(t)` | `exceptions::lower_throw` |
+| `Free(e)` | `free_stmt::lower_free` |
+| `FreeArray { … }` | `array_free::lower_free_array` |
+| `StringFree(e)` | `cleanup::lower_string_free` |
+| `MutexDestroy(e)` | `cleanup::lower_mutex_destroy` |
+| `StackDtor { class, ptr }` | `cleanup::lower_stack_dtor` |
+| `DropOwnedObject { … }` | `free_stmt::lower_drop_owned_object` |
+| `DropArray { … }` | `free_stmt::lower_drop_array` |
+| `DropEnumPayload { … }` | `drop_enum::lower_drop_enum_payload` |
+| `TryCatch(…)` | `exceptions::lower_try_catch` |
+| `Synchronized(…)` | `synchronized::lower_synchronized` |
+| `Defer(inner)` | pushes onto `state.scopes.defer_stack` (emits no IR) |
+| `SuperCall(sc)` | `super_call::lower_super_call` |
+| `ArrayFill(af)` / `ArrayCopy(ac)` | `loops::lower_array_fill` / `lower_array_copy` |
+| `NestedItem(Function)` | no-op (body lifted to top level) |
+| `TryResources(_)` | `internal_err` (sema rejects with E0703) |
+| `NestedItem(Type)` | `internal_err` (sema rejects with E0705) |
+| `Error` | `internal_err` |
+
+Sibling files under `stmt/`: `if_stmt.rs`, `var_decl.rs`,
+`return_stmt.rs`, `break_continue.rs`, `cleanup.rs` (the cleanup
+statement kinds — `StringFree`, `MutexDestroy`, `StackDtor` — emitted by
+sema's `drop_insertion`), `drop_enum.rs`. `free`/`free_array`/drop
+statements route into `alloc/{free,array_free}.rs`; loops and
+throw/try-catch live in dedicated top-level dirs (`loops/`,
+`exceptions/`), reached through the flat re-exports in `stmt/mod.rs`.
+
+Multi-statement peepholes (e.g. `srem` → `abs`) live in sema's
+`transforms::abs_idiom`: they emit a single `Call(Builtin(abs), …)` HIR
+that codegen lowers through the standard builtin path, so this
+dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 
 ## `expr::dispatcher`
 
-`hir_codegen/expr/dispatcher.rs` — matches on `HirExprKind`. Sibling
-files under `expr/`:
+`hir_codegen/expr/dispatcher.rs` matches on `HirExprKind` in
+`lower(cg, expr)`. Routing by family:
 
-- `expr/leaves/` — `literals.rs` (bool / char / int / float / null
-  routed through `lower_*`), `locals.rs`, `globals.rs`, `string_literal.rs`
-- `expr/control.rs` — ternary, `if` as expression, `??` (null coalesce)
-- `expr/diamond.rs` — reusable phi-merge helpers shared by `control.rs`
-  and any other 2-way diamond site
-- `expr/match_expr.rs` — match expressions
-- `expr/calls.rs` — call lowering (free fn / method / builtin)
-- `expr/casts.rs` — `as T`
-- `expr/logic.rs` — short-circuit `&&` / `||`
-- `expr/numeric.rs` — numeric coercion + promote-pair helpers
-- `expr/range_value.rs` — `Range<T>` as a value
-- `expr/rtti.rs` — `is` / `!is` type checks (downcasts are not lowered here; `CastKind::Downcast` is rejected as `Unsupported` in `expr/casts.rs`)
-- `expr/strings.rs` — concat + interpolation lowering
-- `expr/super_call.rs`
-- `expr/args.rs` — argument lowering helpers (used by `calls.rs` /
-  allocators)
-- `expr/stubs.rs` — `internal_err` stubs for `AsyncBlock` / `Lambda`,
-  which sema rejects (E0701 / E0700) before codegen; the stubs fire
-  only on a bypassed check (direct-HIR fixture or sema regression)
+| Family | Variants | Lowerer |
+|---|---|---|
+| Literals | `IntLiteral` `FloatLiteral` `BoolLiteral` `CharLiteral` `NullLiteral` | `leaves::literals::lower_*` |
+| String literal | `StringLiteral(id)` | `leaves::string_literal::lower` |
+| Reads | `Local` `Param` | `leaves::locals::load_local` / `load_param` |
+| Global | `Global(id)` | `leaves::globals::load_global` (inline constant) |
+| Arithmetic | `ArithBinary` `BitBinary` `Unary` | `ops::arith` / `ops::bit` / `ops::unary` |
+| Comparison | `CmpBinary` | `ops::cmp` (reads `unified_ty`) |
+| Logic | `LogicBinary` | `logic::logic` (short-circuit) |
+| Call | `Call(c)` | `calls::lower_call` (reads `c.effect`) |
+| Assignment | `Assign` `Compound` `IncDec` `AddrOf` `Deref` | `assignment::*` |
+| 2-way diamond | `Ternary` `If` | `control::lower_diamond` |
+| Block-expr | `Block(b)` | `control::block_expr` |
+| Null-coalesce | `NullCoalesce` | `control::null_coalesce` |
+| Cast | `Cast(c)` | `casts::lower` (reads `c.kind`) |
+| Tuples | `TupleInit` `TupleAccess` | `aggregates::tuple_init` / `tuple_access` |
+| Arrays | `ArrayInit` `ArrayRepeat` | `aggregates::array_init` / `array_repeat` (reads `strategy`) |
+| Class self | `This` | `aggregates::this_expr` |
+| Enum | `ScopedPath` `EnumCtor` | `aggregates::scoped_path` / `enum_ctor` |
+| Field | `Field` `SafeField` | `mem::field` / `mem::safe_field` (read `load_attrs`) |
+| Index | `Index(i)` | `mem::index` (reads `idx_signedness`, `check`) |
+| Struct init | `StructInit(s)` | `mem::struct_init` |
+| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap,stack,arena,shared}_alloc` |
+| Array alloc | `MallocArray(m)` | `mem::malloc_array` (reads `strategy`, `runtime_check`) |
+| Refcount | `RefcountInc` `RefcountDec` | `refcount::refcount_inc` / `refcount_dec` |
+| Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
+| Range value | `RangeBinary(r)` | `range_value::range_binary` (elem from `expr.ty.range_elem()`) |
+| String concat | `StringConcat` | `strings::string_concat` |
+| Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `TaskIsAlive` `FutureIsDone` | `concurrency::*` |
+| Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
+| RTTI | `TypeCheck(t)` | `rtti::type_check` (`is` / `!is`) |
+| Match | `Match(m)` | `match_expr::match_expr` |
+| Lambda | `Lambda(_)` | `stubs::lambda` (`internal_err`, E0700) |
+| Error | `Error` | `internal_err` |
+
+Sibling files under `expr/`: `leaves/` (`literals.rs`, `locals.rs`,
+`globals.rs`, `string_literal.rs`), `control.rs` (ternary / `if`-expr /
+`??`), `diamond.rs` (reusable phi-merge helpers shared by 2-way diamond
+sites), `match_expr.rs` + `match_enum.rs` (match expressions; enum-arm
+specialisation), `calls.rs`, `casts.rs`, `logic.rs`, `numeric.rs`
+(numeric coercion + promote-pair helpers), `range_value.rs`, `rtti.rs`
+(`is` / `!is`; `CastKind::Downcast` is rejected as `Unsupported` in
+`casts.rs`), `interface_dispatch.rs` (interface-method dispatch over the
+implementor closure), `strings.rs`, `super_call.rs`, `args.rs`
+(argument lowering — used by `calls.rs` and the allocators), `stubs.rs`.
 
 Arithmetic / bitwise / comparison / unary ops live one level up under
-`hir_codegen/ops/{arith, cmp, mod}.rs` because they're called from
-multiple expr families.
+`hir_codegen/ops/{arith,cmp,mod}.rs` because they're called from
+multiple expr families. Allocation arms route into `alloc/` and
+ownership transitions into `alloc/transitions.rs`.
 
-## Exhaustiveness invariant
+## CONV-002 — `match &x.kind` whitelist
 
-No wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`. Adding a HIR variant breaks compilation of **every** consumer until handled.
+Matching on `HirExprKind` / `HirStmtKind` outside a declared dispatcher
+is a shape decision that belongs in sema. The
+`check_no_kind_match_outside_dispatcher.sh` watchdog permits the match
+only in these files:
 
-Variants reaching codegen without a lowering path are handled as data, never `_ => panic!()`. Two routes:
+- `expr/dispatcher.rs`, `stmt/dispatcher.rs` — the two routers
+- `assignment/mod.rs` — lvalue routing
+- `concurrency/spawn.rs` — spawn-arg shape
+- `mem/index/gep.rs`, `mem/index/receiver.rs` — index addressing unpackers
+- `loops/range.rs` — range-iterable unpacker
+- `expr/args.rs` — addressing unpacker (resolves the backing-storage
+  pointer of a static-array argument)
 
-- Variants sema rejects upstream (`AsyncBlock` → E0701, `Lambda` → E0700) get an `internal_err` stub in `expr/stubs.rs` — unreachable in a sema-clean compile.
-- Genuinely-unsupported shapes that slip through return `CodegenError::Unsupported { feature }` at their site (e.g. `CastKind::Downcast` without RTTI, `HirCallTarget::Import`, unsupported match patterns). The `check_unsupported_in_codegen.sh` watchdog caps these sites.
+Any other `match &x.kind` fails the watchdog: move the decision into a
+sema analysis (stamp a HIR field) and read the field here, or extend the
+whitelist with a one-line justification.
+
+## Exhaustiveness — invariant
+
+No wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`.
+Adding a HIR variant breaks compilation of **every** consumer until
+handled. Variants reaching codegen without a runtime lowering are
+handled as data, never `_ => panic!()`:
+
+- Variants sema rejects upstream (`AsyncBlock` → E0701, `Lambda` →
+  E0700; statements `TryResources` → E0703, `NestedItem::Type` → E0705)
+  return an `internal_err` — unreachable in a sema-clean compile.
+- Genuinely-unsupported shapes that slip through return
+  `CodegenError::Unsupported { feature }` at their site (e.g.
+  `CastKind::Downcast` without RTTI, `HirCallTarget::Import`,
+  unsupported match patterns). `check_unsupported_in_codegen.sh` caps
+  these sites — each is a feature sema should reject upstream with an
+  E0xxx.
 
 ## Facts the lowerers read off the HIR (CONV-001)
 
-The dispatchers and their lowerers never re-derive a fact from HIR shape;
-sema stamps it and codegen reads the field:
+The dispatchers and their lowerers never re-derive a fact from HIR
+shape; sema stamps it and codegen reads the field:
 
-- **Tail position** — `expr/calls.rs` reads the call node's
-  `HirCallExpr.effect.tail_position` (stamped by `hir_analyses::call_effects`)
-  and applies the LLVM `tail` qualifier; it does **not** consult the
-  program-level `tail_call_sites` set per call.
-- **Catch closure** — exception dispatch (`exceptions/`) reads
-  `HirProgram::catch_closure(expected) -> Vec<TypeId>` (backed by sema's
-  `subclass_closure` stamp) for the catch-arm id set, instead of holding a
-  `catch_id_set` in codegen state or recomputing the `extends` closure.
-- **Non-null loads** — `expr/leaves/locals.rs` reads
-  `HirLocal::load_nonnull` (and field loads read `HirFieldExpr.load_attrs`)
-  to attach `!nonnull` to the load, never testing the HIR type itself.
-- **Unwind cleanups** — the four alloc dispatcher arms thread `expr.id`
-  into `heap_alloc` / `stack_alloc` / `arena_alloc` / `shared_alloc`;
+- **Tail position** — `calls::lower_call` reads `HirCallExpr.effect`
+  (`HirCallEffect`, stamped by sema's call-effect analysis) and applies
+  the LLVM `tail` qualifier per call site.
+- **Catch closure** — exception dispatch (`exceptions/dispatch.rs`)
+  reads `HirProgram::catch_closure(expected) -> Vec<TypeId>` (backed by
+  sema's `hir_analyses::subclass_closure` stamp on
+  `HirProgram::subclass_closure`) for the catch-arm id set, instead of
+  recomputing the `extends` closure.
+- **Non-null loads** — `leaves/locals.rs` reads `HirLocal::load_nonnull`
+  (field loads read `HirFieldExpr.load_attrs`) to attach `!nonnull`,
+  never testing the HIR type itself.
+- **Index signedness** — `mem::index` reads `HirIndexExpr.idx_signedness`
+  (stamped by `hir_analyses::index_signedness`) instead of recomputing
+  non-negativity.
+- **Allocation tier** — the four alloc arms dispatch on the
+  sema-stamped strategy; codegen emits the matching sequence and never
+  re-derives the tier from size/threshold.
+- **Unwind cleanups** — the alloc arms thread `expr.id` into
+  `heap_alloc` / `stack_alloc` / `arena_alloc` / `shared_alloc`;
   `exceptions::emit_post_call_unwind_check` reads
   `HirProgram::call_site_unwind_cleanups` (stamped by sema's
-  drop-insertion for throwing calls **and** ctor-invoking allocs) and
+  drop-insertion for throwing calls and ctor-invoking allocs) and
   re-lowers the stamped statements on the no-enclosing-try unwind edge.
 
-See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md).
+See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)
+for the producer side of every stamp.
 
 ## Add pattern
 
@@ -91,11 +214,14 @@ When adding a new `HirExprKind::Foo`:
 
 1. The `match` in `expr/dispatcher.rs` breaks compilation.
 2. Add an arm `HirExprKind::Foo(...) => emit_foo(cg, ...)`.
-3. Create `emit_foo` in the right sibling module (`expr/<area>.rs`).
-4. Tests: add fixture in `tests/samples/compile_pass/` or compile_fail.
+3. Create `emit_foo` in the right sibling module (`expr/<area>.rs` or a
+   top-level construct dir).
+4. Add a fixture in `tests/samples/compile_pass/` or `compile_fail/`.
 
 ## See also
 
 - [`overview.md`](overview.md) — the 3 passes
-- [`state-carriers.md`](state-carriers.md) — EmitState the dispatchers mutate
-- [`../types/labels.md`](../types/labels.md) — LLVM labels used
+- [`state-carriers.md`](state-carriers.md) — `EmitState` the dispatchers mutate
+- [`../types/labels.md`](../types/labels.md) — LLVM labels the lowerers use
+- [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) — how lowerers reach runtime symbols
+- [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — the sema side of CONV-001

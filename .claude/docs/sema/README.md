@@ -9,9 +9,16 @@ pub fn analyze_with_opts(
     program: &axle_ast::Program,
     opts:    AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>>;
+
+// Workspace path: N dependency-ordered crates → one HirProgram with
+// crate-aware name resolution, `pub` visibility, and crate-mangled symbols.
+pub fn analyze_workspace(
+    crates: &[CrateInput],
+    opts:    AnalyzeOptions<'_>,
+) -> Result<HirProgram, Vec<SemanticError>>;
 ```
 
-`AnalyzeOptions` constructors / builders: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, `for_lsp(meta)`, plus the builder-style toggles `with_inline_trivial(bool)` and `with_require_main(bool)`. The struct also carries `simd_capabilities: Option<SimdCapabilities>` — populated by the CLI from the codegen-side host scrape, defaulted to `None` in tests.
+`AnalyzeOptions` constructors: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, `for_lsp(meta)`; builder-style toggles `with_inline_trivial(bool)`, `with_require_main(bool)`, `with_strict_error_model(bool)`, `with_profiler(&Profiler)`. The struct carries `stdlib_meta`, `is_stdlib_module`, `inline_trivial`, `simd_capabilities: Option<SimdCapabilities>` (populated by the CLI from the codegen-side host scrape, `None` in tests), `require_main`, `strict_error_model`, and a borrowed `profiler: Option<&Profiler>` (set only on `axle build --verbose`).
 
 Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_lsp(meta)` — the named preset that sets `inline_trivial = false` (preserving original Call shapes hover / signature-help / goto-def need) and `require_main = false` (so `main`-less snippets don't flood diagnostics). The `inline_trivial = false` signal routes the orchestrator to `PipelineConfig::for_lsp()`.
 
@@ -19,14 +26,14 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 
 - [`pipeline/`](pipeline/) — 6-stage orchestration + pre-passes + config
 - [`lowering/`](lowering/) — AST→HIR contract, LowerCtx, type resolution, stdlib class synthesis, int eval
-- [`typing/`](typing/) — assignability, nullable narrowing, bounds analysis
+- [`typing/`](typing/) — assignability, nullable narrowing, type narrowing, bounds analysis
 - [`transforms/`](transforms/) — pre-check + post-check passes (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`, plus the check-interleaved `refcount_balance`, `drop_insertion/`, `return_widening`, and the `pipeline.rs` driver)
 - [`checks/`](checks/) — blocking diagnostics: `ownership/` (incl. the [`borrow_escape`](checks/borrow-escape.md) rule, E0513), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `closeable_check`, `range_check`, the [`abstract_methods`](checks/abstract-classes.md) contract (E0023/E0024/E0025), `main_present`, `unsupported_features`, plus the inline raw-pointer [`unsafe` gate](checks/unsafe-gate.md) (E0707 — raised in `hir_builder` lowering, not a separate `hir_checks` pass)
 - [`analyses/`](analyses/) — read-only fact gathering, grouped thematically:
-  - [`effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`
+  - [`effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
   - [`shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`
   - [`tail-call-inline.md`](analyses/tail-call-inline.md) — `tail_call`, `inline_decision`
-  - [`lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `call_effects`, `subclass_closure`, `ffi_string_ownership`
+  - [`lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`. (`interface_vtables` is the per-`(interface, class)` dispatch-row cache, also driven by `run_all`.)
 
 ## Crate layout (`crates/axle_sema/src/`)
 
@@ -37,9 +44,9 @@ builder, plus three thematic post-build groupings, so each surface
 | Sub-dir | Role |
 |---|---|
 | `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx`, a one-line delegator to `SemaPipeline::new(ast, ctx).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver, `checks_run.rs` = the `CheckRegistry` blocking-check sequence), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
-| `hir_checks/` | Blocking diagnostics: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `main_present`, `range_check`, `unsupported_features`, `closeable_check` (E0511 — `Closeable` local without `close()`), `abstract_methods` (E0023/E0024/E0025 — the `abstract` contract). |
+| `hir_checks/` | Blocking diagnostics, sequenced by `CheckRegistry`: `ownership/` (with `flow/`), `exception_check`, `flow/` (reachability + non-bool condition), `return_type`, `range_check`, `double_await`, `async_check` (E0721-E0726 — async state-machine structural gates), `closeable_check` (E0511 — `Closeable` local without `close()`), `abstract_methods` (E0023/E0024/E0025 — the `abstract` contract), `interface_conformance` (E0026/E0029), `unsupported_features`, `main_present`. |
 | `hir_passes/` | HIR rewrites. The pre-check / post-check ones are driven by `hir_passes::pipeline::{run_pre_check, run_post_check}`: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`. The check-interleaved transforms (`refcount_balance`, `drop_insertion/`, `return_widening`) are invoked from the `CheckRegistry`. |
-| `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `ffi_string_ownership`, `alloc_routing/`, `index_signedness/`, `loop_unroll/`, `loop_arena_scope`, `subclass_closure`. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
+| `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`, in order: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `loop_unroll/`, `index_signedness/`, `main_signature`, `tail_expr`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `interface_vtables`. Two more — `returns_owned_string` and `ffi_string_ownership` — run earlier (in `pipeline/orchestrate.rs`) because they need a pre-rewrite HIR shape. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
 | `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories. |
 
 Entry-point flavours of `AnalyzeOptions`:
@@ -95,7 +102,7 @@ are stamped on the HIR and consumed by codegen and later passes :
 Run before any HIR rewrite that depends on their decisions. Diagnostics carry their span and an actionable hint; the checker collects every error in the function before returning, never bails on the first one.
 
 - **Ownership** — `mut` / `own` parameter prefixes (+ `Shared<T>` type) drive consume / borrow tracking. Descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`.
-- **Exception** — checked-vs-unchecked distinction; `throws` clause matching; throwing a non-`Throwable` is rejected. The hierarchy is walked via `is_exception_class()`, not against a name allowlist.
+- **Exception** — every thrown / propagated exception must be listed in the enclosing `!` error set or caught (E0005); throwing a non-exception value is rejected (E0001, `throw_non_exception` / `catch_non_throwable`). The hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist; the strict model (`strict_error_model`) is on by default for user code, lenient for stdlib modules.
 - **Type** — assignability, nullable narrowing, bounds inference (`N < i` mirror form, `i == N` equality narrowing on `Add` / `Sub` / `Mul`).
 - **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, try-catch exhaustiveness.
 

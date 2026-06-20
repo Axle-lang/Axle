@@ -51,5 +51,5 @@ fn main() : void {
         }
         start = start + 1;
     }
-    Console.println(best_prime);
+    Console::println(best_prime);
 }

@@ -68,6 +68,6 @@ fn main() : void {
 
     render(game);
     showCursor();
-    Console.println("");
-    Console.println("Game over — score: " + game.score + "  lines: " + game.lines);
+    Console::println("");
+    Console::println("Game over — score: " + game.score + "  lines: " + game.lines);
 }

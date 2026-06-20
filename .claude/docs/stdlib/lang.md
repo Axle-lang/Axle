@@ -8,11 +8,13 @@ Roots (`Object` / `Throwable` / `Exception` / `Error`) live in [`../runtime/lang
 >
 > **Constructor inheritance is NOT** — an exception that needs a ctor declares one in its body (class grammar); it forwards the message to the base with `super(message)` (first statement), then sets its own fields. A ctor never assigns `this.message` directly.
 >
+> **Error sets ride the `!` syntax** — a fallible signature lists the exceptions it raises after a `!` (`fn read() : i32 ! IOException`). There is no `throws` keyword; `!` is the single surface for checked-error declaration, and `catch` / the `?` operator consume it.
+>
 > **Subclass `catch` dispatch is wired** — codegen's dispatch chain (`exceptions/dispatch.rs`) matches the caught class id against the expected id *and every subclass id* (`catch_id_set`), so `catch e : Exception` covers all descendants, mirroring sema's polymorphic exception check.
 
 ## Unchecked — `RuntimeException` family
 
-Sema does **not** require `throws`.
+Sema does **not** require a `!` error-set declaration or a `catch`.
 
 - `exception RuntimeException`
 - `exception IllegalArgumentException extends RuntimeException`
@@ -25,7 +27,7 @@ Sema does **not** require `throws`.
 - `exception NoSuchElementException extends RuntimeException`
 - `exception ConcurrentModificationException extends RuntimeException`
 
-## Checked — sema E0005 requires `throws` or `catch`
+## Checked — sema E0005 requires a `!` error set or `catch`
 
 - `exception IOException`
 - `exception FileNotFoundException extends IOException`

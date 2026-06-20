@@ -5,7 +5,7 @@
 exception Boom {}
 
 async fn risky() : i32 {
-    await Async.sleep(1);
+    await Async::sleep(1);
     return 1;
 }
 
@@ -15,7 +15,7 @@ async fn safe() : i32 {
     } catch e : Boom {
         return 2;
     } finally {
-        Console.println("cleanup");
+        Console::println("cleanup");
     }
 }
 

@@ -19,7 +19,7 @@ fn main() : i32 {
         if (flags[i]) { count = count + 1; }
     }
 
-    Console.println(count);
+    Console::println(count);
     if (count != 5) { exit(101); }
     if (!flags[0]) { exit(102); }
     if (flags[1])  { exit(103); }

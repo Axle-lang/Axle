@@ -14,5 +14,5 @@ fn main() : void {
             amount = amount + 1;
         }
     }
-    Console.println(ways[target]);
+    Console::println(ways[target]);
 }

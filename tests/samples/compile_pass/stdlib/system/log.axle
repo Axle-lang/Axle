@@ -11,14 +11,14 @@ use std::system::log::error;
 use std::system::log::isEnabled;
 
 fn main() : i32 {
-    setLevel(LogLevel::INFO)
+    setLevel(LogLevel::INFO);
     if (getLevel() != LogLevel::INFO)  { return 1; }
     if (!isEnabled(LogLevel::INFO))    { return 2; }
     if (!isEnabled(LogLevel::ERROR))   { return 3; }
     if (isEnabled(LogLevel::TRACE))    { return 4; }   // TRACE below INFO
 
-    info("info msg")
-    warn("warn msg")
-    error("error msg")
+    info("info msg");
+    warn("warn msg");
+    error("error msg");
     return 0;
 }

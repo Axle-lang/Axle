@@ -11,17 +11,14 @@
 //!   `#[axle_native]` are exported as `extern "C"` symbols matching
 //!   the `__axle_stdlib_*` naming convention.
 
-// `module_inception` is allowed because several group directories
-// still pair an `.axle` file with a same-named `.rs` sibling
-// (`axle_stdlib::concurrent::concurrent`, `…::net::net`, …). The
-// `io` group has been split into per-class submodules, but the
-// lint allowance is kept for the remaining groups until they're
-// split too.
+// Several group directories pair an `.axle` file with a same-named
+// `.rs` sibling (`axle_stdlib::concurrent::concurrent`, `…::net::net`,
+// …), which trips `module_inception`.
 #![allow(clippy::module_inception)]
 
-// Mount the native/ tree as an internal `native` module so both
-// `axle_stdlib::native::io::…` and the shorter `axle_stdlib::io::…`
-// paths resolve to the same code.
+// Mounting `native/` under a `native` module lets both the canonical
+// `axle_stdlib::native::io::…` path and the shorter `axle_stdlib::io::…`
+// re-export resolve to the same code.
 #[path = "../native/mod.rs"]
 pub mod native;
 
@@ -32,13 +29,13 @@ pub use native::system;
 
 pub use errors::{AxleError, AxleResult};
 
-/// Print a value to stdout — temporary compatibility helper used
-/// by legacy integration tests. The real `print` / `println` FFI
-/// symbols arrive in S.3 once `#[axle_native]` is applied.
+/// Print a value to stdout. Compatibility helper for integration tests
+/// that predate the `#[axle_native]` `print` / `println` FFI symbols.
 pub fn print(value: &str) {
     println!("{}", value);
 }
 
+/// Semantic version of the embedded standard library.
 pub const STDLIB_VERSION: &str = "0.1.0";
 
 /// LLVM bitcode of every non-native Axle function in the stdlib

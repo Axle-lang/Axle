@@ -145,7 +145,7 @@ pub const SUPER_BASE_MISSING: &str = "super(...) in a class with no base";
 
 // ── `spawn` lowering — see `hir_codegen::concurrency::spawn`.
 
-// The user-facing rejection for these shapes now lives in sema
+// The user-facing rejection for these shapes lives in sema
 // (`checks::unsupported_features`, codes E0710..E0713). Codegen only
 // reaches these constants if a HIR rejected by sema somehow leaks
 // past — surfaced as an internal error so the regression is loud.
@@ -178,12 +178,9 @@ pub const GLOBAL_ID_OUT_OF_RANGE: &str =
 
 /// `for (x of expr)` / `for (x in expr)` where `expr` is not a
 /// `Range<T>` requires the iterator protocol (`expr.iter()`,
-/// `Iterator::next`, `Iterator::done`), which has not yet been
-/// lowered. The previous behaviour silently ran the body
-/// **exactly once** with the loop variable zero-initialised,
-/// producing binaries that "compiled" but didn't honour the
-/// source semantics. A future change will replace this stub with
-/// real iterator-protocol lowering.
+/// `Iterator::next`, `Iterator::done`), which codegen does not
+/// lower. Only `for (x of lo..hi)` is supported; any other iterable
+/// is rejected here rather than silently mis-lowered.
 pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
     "for-of/for-in over a non-Range iterable — iterator protocol \
      lowering is pending; only `for (x of lo..hi)` is currently supported";
@@ -265,11 +262,9 @@ pub const RANGE_BINARY_NON_RANGE_TYPE: &str =
     "RangeBinary expression typed as non-Range — sema/codegen invariant broken";
 pub const TAIL_RETURNS_NO_RESULT: &str = "tail_returns set but body has no result expression";
 
-// `runtime_basic_call_returned_void(symbol)` (see `error::msg::runtime`)
-// now folds the per-runtime-call invariant messages — the dedicated
-// `AXLE_HAS_EXCEPTION_NO_VALUE` / `AXLE_TAKE_EXCEPTION_NO_VALUE` /
-// `AXLE_CURRENT_EXC_CLASS_ID_NO_VALUE` / `STRING_CONCAT_RUNTIME_VOID`
-// constants are retired with `RuntimeCall::build_basic`.
+// Per-runtime-call "returned void where a basic value was expected"
+// invariants are emitted through `runtime_basic_call_returned_void(symbol)`
+// (see `error::msg::runtime`), keyed by the runtime symbol name.
 
 pub const RANGE_STRUCT_LOAD_FAILED: &str = "Range struct load failed";
 

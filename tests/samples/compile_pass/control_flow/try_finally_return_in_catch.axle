@@ -8,7 +8,7 @@ exception Boom {}
 fn run() : i32 {
     let x : i32 = 0;
     try {
-        throw Boom("b")
+        throw Boom("b");
     } catch e : Boom {
         x = 7;
         return x;

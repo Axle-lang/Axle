@@ -18,6 +18,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::null_scope::NullKey;
+use crate::hir_builder::type_scope::TypeKey;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -36,7 +37,7 @@ pub(crate) fn assign(
     let rhs = convert_expression(ctx, value);
     // Upstream already diagnosed an invalid target — its type maps to
     // `Unit`, which would spuriously fail the assignability gate below
-    // and stack a second diagnostic on the same span. Short-circuit.
+    // and stack a second diagnostic on the same span.
     if matches!(lv, HirLValue::Error) {
         return ctx.make_error(span, HirType::Unit);
     }
@@ -50,6 +51,7 @@ pub(crate) fn assign(
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
     invalidate_null_narrowing(ctx, &lv, &rhs);
+    invalidate_type_narrowing(ctx, &lv);
     ctx.make_expr(
         span,
         lv_ty,
@@ -77,6 +79,21 @@ fn invalidate_null_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: &HirExpr
     if may_be_null {
         ctx.fn_ctx.null_scope.clear_non_null(key);
     }
+}
+
+/// Reassigning a `Local` / `Param` invalidates any `is`-narrowing proven
+/// earlier in this scope: the binding may now hold a value of a different
+/// subclass, so a later member access must resolve against the declared
+/// type again. Unlike null-narrowing (cleared only on a possibly-null
+/// RHS), **any** reassignment drops the type proof — the new value's
+/// runtime class is not tracked.
+fn invalidate_type_narrowing(ctx: &mut LowerCtx, lv: &HirLValue) {
+    let key = match lv {
+        HirLValue::Local(id) => TypeKey::Local(*id),
+        HirLValue::Param(id) => TypeKey::Param(*id),
+        _ => return,
+    };
+    ctx.fn_ctx.type_scope.clear(key);
 }
 
 pub(crate) fn compound(
@@ -219,6 +236,7 @@ fn logical_compound(
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
     invalidate_null_narrowing(ctx, &lv, &combined);
+    invalidate_type_narrowing(ctx, &lv);
     ctx.make_expr(
         span,
         ty,
@@ -297,21 +315,14 @@ fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
     })
 }
 
-/// Real walk of a [`HirLValue`] to determine its type. Used by
-/// `assign` / `compound` / `inc_dec` so the result expression is
-/// typed from the lvalue rather than a hardcoded `I32`.
+/// Walk a [`HirLValue`] to its type, so `assign` / `compound` /
+/// `inc_dec` type the result expression from the target rather than a
+/// hardcoded `I32`.
 ///
-/// * `Local(id)` / `Param(id)` — looked up in scope via
-///   [`ScopeEnv::type_of_local`] / [`type_of_param`]. Unknown IDs
-///   fall back to `HirType::Unit` (an upstream error path dropped
-///   the binding; caller already emitted a diagnostic).
-/// * `Field { origin, index, .. }` — indexed into
-///   `naming.sigs.field_layouts[origin]`.
-/// * `Index { receiver, .. }` — element type of `receiver.ty`
-///   (peeling `HeapOwned` / `HeapShared` / `Borrow` / `Array` / `ArenaRef`
-///   wrappers to find the element).
-/// * `Deref(inner)` — peels one pointer wrapper of `inner.ty`.
-/// * `Error` — already-errored placeholder, type is `Unit`.
+/// `Index` peels the pointer/array wrappers (`HeapOwned` / `HeapShared`
+/// / `Borrow` / `Array` / `ArenaRef`) to reach the element type.
+/// Unknown `Local` / `Param` IDs fall back to `Unit` — an upstream error
+/// path dropped the binding and already emitted a diagnostic.
 pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
     match lv {
         HirLValue::Local(id) => ctx.fn_ctx.scope.type_of_local(*id).unwrap_or(HirType::Unit),

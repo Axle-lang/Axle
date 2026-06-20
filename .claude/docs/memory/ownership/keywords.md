@@ -41,7 +41,7 @@ fn share(x : Shared<MyClass>)         { /* x is a refcounted handle */ }
 
 ## Shared is a type, not a qualifier
 
-`Shared<T>` has a **distinct runtime representation** (a 16-byte `AtomicU64 strong + u64 size` header in front of the payload), while `mut` / `own` / borrow all compile to the same pointer with different contracts. So `Shared<T>` is a real type-constructor (capital S, generic-like brackets) — not a prefix keyword. It composes naturally with containers:
+`Shared<T>` has a **distinct runtime representation** (a 16-byte `[strong: AtomicU32 | weak: AtomicU32 | size: u64]` header in front of the payload), while `mut` / `own` / borrow all compile to the same pointer with different contracts. So `Shared<T>` is a real type-constructor (capital S, generic-like brackets) — not a prefix keyword. It composes naturally with containers:
 
 ```axle
 class Pool {

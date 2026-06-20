@@ -80,7 +80,8 @@ so `i32x4 % i32x4` produces `srem <4 x i32>`.
 ## Divisor guard
 
 Vector `/` and `%` carry the same runtime UB guard as their scalar
-counterparts, lifted lane-wise (`ops/arith.rs::emit_vector_div_guard`):
+counterparts, lifted lane-wise (`ops/vector_div_guard.rs::emit_vector_div_guard`,
+called from `ops/arith.rs`):
 the per-lane "bad divisor" mask (`r == 0`; for integers also
 `l == INT_MIN && r == -1`) folds to one `i1` through
 `llvm.vector.reduce.or.vNi1` and aborts via `axle_panic_msg` before the

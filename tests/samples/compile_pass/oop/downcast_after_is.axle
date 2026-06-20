@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// A downcast `b as Dog` is accepted once `is` has proven the type: the
+// `is` is the runtime check, so the `as` collapses to a zero-cost
+// reinterpret. Inside the proven scope the narrowed binding `b` and the
+// explicit `b as Dog` are interchangeable.
+
+class Animal {
+    legs : i32,
+
+    constructor(legs : i32) {
+        this.legs = legs;
+    }
+}
+
+class Dog extends Animal {
+    barks : i32,
+
+    constructor(barks : i32) {
+        super(4);
+        this.barks = barks;
+    }
+}
+
+fn main() : i32 {
+    let b : Animal = new Dog(5);
+    if (b is Dog) {
+        let d : Dog = b as Dog;   // proven → identity reinterpret
+        return d.barks - 5;       // 5 - 5 = 0
+    }
+    return 1;
+}

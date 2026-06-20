@@ -132,7 +132,7 @@ class HttpClient {
 
     /** GET on a worker thread — awaitable full round-trip. Stateless
      * (no per-client config), so it is static: the native shim takes no
-     * receiver, matching `File.readAsync`. */
+     * receiver. */
     static native fn getAsync(url : string) : Future<string> ! IOException;
     /**
      * Issues a blocking POST with `body` and returns the response body.
@@ -217,7 +217,7 @@ class HttpRequest {
 }
 
 /**
- * The result of an `HttpClient.send`: status line, headers, and body.
+ * The result of an `HttpClient::send`: status line, headers, and body.
  */
 class HttpResponse {
     handle : i64,
@@ -238,8 +238,8 @@ class HttpResponse {
 // ─── InetAddress — host + IP address pair ──────────────────
 
 /**
- * Pattern: `InetAddress.getByName(host)` resolves a hostname,
- * `InetAddress.getLocalHost()` returns the machine's primary
+ * Pattern: `InetAddress::getByName(host)` resolves a hostname,
+ * `InetAddress::getLocalHost()` returns the machine's primary
  * address. Static-style calls go through the synthesised
  * zero-arg ctor + method dispatch (`new InetAddress().method`).
  */

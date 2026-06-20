@@ -13,7 +13,7 @@ fn main() : i32 {
     let probe : i32 = 0;
     try {
         try {
-            throw Original("first-cause")
+            throw Original("first-cause");
         } finally {
             probe = touch();
         }

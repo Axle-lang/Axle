@@ -18,7 +18,7 @@ class Cell {
 }
 
 fn boom() : void ! IOException {
-    throw IOException("boom")
+    throw IOException("boom");
 }
 
 fn holder() : void ! IOException {
@@ -32,7 +32,7 @@ fn main() : i32 {
     let i : i32 = 0;
     while (i < 200) {
         try {
-            holder()
+            holder();
         } catch e : IOException {
         }
         i = i + 1;

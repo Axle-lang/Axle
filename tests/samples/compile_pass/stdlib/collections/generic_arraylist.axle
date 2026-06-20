@@ -4,12 +4,12 @@
 use std::collections::ArrayList;
 
 fn main() : i32 ! IndexOutOfBoundsException {
-    let lst : ArrayList<i32> = new ArrayList<i32>()
-    lst.add(3)
-    lst.add(1)
-    lst.add(4)
-    lst.add(1)
-    lst.add(5)
+    let lst : ArrayList<i32> = new ArrayList<i32>();
+    lst.add(3);
+    lst.add(1);
+    lst.add(4);
+    lst.add(1);
+    lst.add(5);
 
     if (lst.size() != 5)        { return 1; }
     if (lst.isEmpty())          { return 2; }
@@ -20,15 +20,15 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (lst.indexOf(1) != 1)    { return 7; }
     if (lst.indexOf(99) != 0 - 1) { return 8; }
 
-    let old : i32 = lst.set(0, 99)
+    let old : i32 = lst.set(0, 99);
     if (old != 3)               { return 9; }
     if (lst.get(0) != 99)       { return 10; }
 
-    let removed : i32 = lst.removeAt(0)
+    let removed : i32 = lst.removeAt(0);
     if (removed != 99)          { return 11; }
     if (lst.size() != 4)        { return 12; }
 
-    lst.clear()
+    lst.clear();
     if (!lst.isEmpty())         { return 13; }
     return 0;
 }

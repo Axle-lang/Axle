@@ -30,11 +30,11 @@ pub struct SimdCapabilities {
 
 ## Sema usage
 
-`AnalyzeOptions::simd_capabilities` (an `Option<SimdCapabilities>`) is set by the CLI from `host_simd_capabilities()`; LSP / test paths leave it as `None` and the analyses fall back to the permissive baseline. The value gates the `vectorize_width_unsupported` rejection (`axle_sema::error::msg::flow`, **E0001**) so the host's actual lane width drives the `@vectorize(width: N)` verdict.
+`AnalyzeOptions::simd_capabilities` (an `Option<SimdCapabilities>`) is set by the CLI from `host_simd_capabilities()`; LSP / test paths leave it as `None` and the analyses fall back to the permissive baseline. The value gates the `vectorize_width_unsupported` rejection (`axle_sema::error::msg::flow`, **E0292**) so the host's actual lane width drives the `@vectorize(width: N)` verdict.
 
 ## Cross-compile
 
-The CLI's `--target` flag eventually overrides the host scrape with the requested target's feature set, so cross-compilation still rejects unsupported widths against the *target*, not the build machine. Until that wiring is exposed end-to-end, only host compilation observes the target-correct verdict.
+The CLI always populates `simd_capabilities` from `host_simd_capabilities()` (`axle_cli::pipeline`), so the `@vectorize(width: N)` verdict is gated against the **build machine**, not the `--target` triple. A cross-compile therefore validates lane widths against the host's feature set; the `--target` triple does not feed the SIMD-capability gate.
 
 ## Compile-time vs runtime
 

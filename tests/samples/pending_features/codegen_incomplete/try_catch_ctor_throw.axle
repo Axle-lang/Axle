@@ -2,7 +2,7 @@
 //
 // Pending (codegen gap): when the thrown class derives the stdlib
 // `Exception` base, codegen's `new Foo(args)` lowering skips the user
-// ctor body (Validator's `Console.println("ctor start")` is never
+// ctor body (Validator's `Console::println("ctor start")` is never
 // observed; `new Validator(-5)` returns immediately with exit 0).
 // Tracked in `.claude/roadmap/remaining.md`.
 //
@@ -17,7 +17,7 @@ class Validator {
     value: i32,
     constructor(input: i32) {
         if (input < 0) {
-            throw RangeError("RangeError")
+            throw RangeError("RangeError");
         }
         this.value = input;
     }

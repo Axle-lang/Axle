@@ -11,32 +11,32 @@ use std::io::BufferedWriter;
 use std::io::FileOpenMode;
 
 fn readBack(path : string) : string ! IOException, FileNotFoundException {
-    let fis : FileInputStream = new FileInputStream(path)
-    let acc : ByteArrayOutputStream = new ByteArrayOutputStream()
-    let b : i32 = fis.read()
+    let fis : FileInputStream = new FileInputStream(path);
+    let acc : ByteArrayOutputStream = new ByteArrayOutputStream();
+    let b : i32 = fis.read();
     while (b >= 0) {
-        acc.write(b)
-        b = fis.read()
+        acc.write(b);
+        b = fis.read();
     }
-    fis.close()
-    let text : string = acc.toString()
-    acc.close()
+    fis.close();
+    let text : string = acc.toString();
+    acc.close();
     return text;
 }
 
 fn main() : i32 ! IOException, FileNotFoundException {
-    let path : string = "axle_sample_file_io.tmp"
+    let path : string = "axle_sample_file_io.tmp";
 
-    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE))
-    bw.write("hello stdlib")
-    bw.close()
+    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
+    bw.write("hello stdlib");
+    bw.close();
 
-    let f : File = new File(path)
+    let f : File = new File(path);
     if (!f.exists())                            { return 1; }
     if (f.length() != 12)                       { return 2; }
     if (!readBack(path).equals("hello stdlib")) { return 3; }
-    f.delete()
+    f.delete();
     if (f.exists())                             { return 4; }
-    f.close()
+    f.close();
     return 0;
 }

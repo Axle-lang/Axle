@@ -2,12 +2,12 @@
 // StackAlloca tier. Float-zero is byte-replicable (`+0.0`'s bit pattern
 // is all-zero, so byte 0x00), and sema's `byte_replicable_fill_byte`
 // and codegen agree on that, so the stack fill lowers correctly.
-use std::numeric::math::truncToInt;
+use std::numeric::math;
 
 fn main() : i32 {
     let buf : f64[16] = f64[16];
     buf[3] = 1.5;
     // `as` float→int is rejected; convert explicitly then narrow the
     // i64 result to the i32 return slot (int→int narrowing is allowed).
-    return truncToInt(buf[3] * 2.0) as i32;
+    return Math::truncToInt(buf[3] * 2.0) as i32;
 }

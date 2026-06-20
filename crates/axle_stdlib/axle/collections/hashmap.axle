@@ -8,7 +8,7 @@
 // ─── HashMap<K, V> — pure-Axle SwissTable ─────────────────────
 
 /**
- * `get(K) -> V throws NoSuchElementException` instead of a
+ * `get(K) : V ! NoSuchElementException` instead of a
  * `V | null` because Axle's V slot is non-nullable. Use
  * `containsKey` first when absence is expected. `remove` returns
  * `bool` rather than the prior value for the same reason.

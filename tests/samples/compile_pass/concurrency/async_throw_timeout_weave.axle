@@ -16,19 +16,19 @@
 //  7 — the running total disagreed
 
 async fn throwsSoon(n : i32) : i32 ! ArithmeticException {
-    await Async.sleep(1);
+    await Async::sleep(1);
     if (n == 0) { throw ArithmeticException("zero"); }
     return 100 / n;
 }
 
 async fn throwsLate() : i32 ! ArithmeticException {
-    await Async.sleep(60000);
+    await Async::sleep(60000);
     throw ArithmeticException("late");   // unreachable under a short deadline
 }
 
 // Propagates whatever `throwsSoon` does, across its own suspension.
 async fn wrapper(n : i32) : i32 ! ArithmeticException {
-    await Async.sleep(1);
+    await Async::sleep(1);
     let v : i32 = await throwsSoon(n);
     return v + 1;
 }

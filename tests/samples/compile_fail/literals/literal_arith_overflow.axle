@@ -4,5 +4,5 @@
 // codegen silently truncates.
 fn main() : void {
     let x : i8 = 100 + 100;
-    Console.println(x);
+    Console::println(x);
 }

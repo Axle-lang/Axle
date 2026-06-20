@@ -15,7 +15,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0005 | Unhandled / undeclared exception |
 | E0006 | Wrong number of arguments |
 | E0008 | `break` outside a loop |
-| E0009 | Return-type mismatch |
+| E0009 | Missing return value (bare `return;` in a non-void function) |
 | E0013 | `continue` outside a loop |
 | E0014 | Undefined type |
 | E0015 | Method not found on type |
@@ -37,6 +37,25 @@ Axle resolves method calls statically (no virtual dispatch), so `abstract` is a 
 | E0023 | `abstract fn` declared in a non-abstract class (also rejects `abstract` + `static`/`native`/`async`) |
 | E0024 | A non-abstract class inherits an abstract method without overriding it |
 | E0025 | A method call statically resolves to an abstract method (receiver typed as the abstract base) — call it on the concrete subclass type |
+
+## Interface conformance (E0026, E0029-E0030)
+
+Enforced by `hir_checks::interface_conformance` — a class that names an interface in its `implements` clause must satisfy the whole contract, and an interface-typed receiver only sees the contract.
+
+| Code | Trigger |
+|---|---|
+| E0026 | A class declares `implements I` but is missing one of `I`'s methods |
+| E0029 | A class method's signature does not match the interface contract (parameter / return types differ) |
+| E0030 | A method called through an interface-typed receiver is not in the interface's contract |
+
+## Cross-crate resolution (E0027-E0028)
+
+Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reaches into a declared dependency.
+
+| Code | Trigger |
+|---|---|
+| E0027 | The named item does not exist in the referenced dependency |
+| E0028 | The item exists in the dependency but is not `pub` |
 
 ## Shared allocation of a handle class (E0031)
 
@@ -95,7 +114,7 @@ exhaustiveness (`expr::ctrl::match_expr`).
 | E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
 | E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `this` for chaining is sound). See [`../sema/checks/borrow-escape.md`](../sema/checks/borrow-escape.md). |
 
-**Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement. **Retired** : E0512 — refcounted / destructor-bearing element types in `T[]` are lowered safely via the element-cleanup walk, so no diagnostic is needed.
+**Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement; defined in `axle_diagnostics::ErrorCode` but no factory mints them. E0512 — the variant exists in `error::code::ErrorCode` but no factory mints it: `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely, because the cleanup pass emits the matching per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed.
 
 ## `own ↔ Shared<T>` transitions (E0520-E0522, reserved)
 
@@ -180,11 +199,12 @@ Sema-time rejections at the surface call site for vector builtins. See [`../simd
 | E0718 | Lane-kind op on the wrong lane family — a float-only op (`fma`) on integer lanes, or an integer-only op (`movemask`) on float lanes; promotes the codegen-side lane-type invariant to a sema-time diagnostic |
 | E0727 | `v.movemask()` on a shape with more than 32 lanes (`i8x64`) — one bit per lane cannot pack into the result `i32` |
 
-## Concurrency verbs (E0719)
+## Concurrency verbs (E0719, E0728)
 
 | Code | Trigger |
 |---|---|
 | E0719 | Wrong consumption verb across the two concurrency worlds: `await` on a `Task<T>` (a thread is **joined** — hint points at `.join()`) or `.join()` on a `Future<T>` (an async machine is **awaited**). |
+| E0728 | `await` on a non-`Future` operand — `await` peels `Future<T>` only, so awaiting an already-resolved value (e.g. the result of `fut.timeout(ms)`) or any non-awaitable would resume a coroutine over a value with no future handle. Both E0719 and E0728 are minted by `error::msg::concurrency`. |
 
 ## Top-level constants (E0720)
 

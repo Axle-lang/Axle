@@ -21,9 +21,9 @@ fn main() : i32 {
     arr[2] = arr[2] - 30;                // {10, 20, 0, 40, 50}
     let mutated : i32 = arr[2];
 
-    Console.println(sum_loop);
-    Console.println(sum_lit);
-    Console.println(mutated);
+    Console::println(sum_loop);
+    Console::println(sum_lit);
+    Console::println(mutated);
 
     if (sum_loop != 150) { exit(101); }
     if (sum_lit  != 60)  { exit(102); }

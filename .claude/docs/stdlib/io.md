@@ -144,8 +144,8 @@ These await front-end / runtime work and are intentionally absent today:
   `native fn`. Tracked in `roadmap/remaining.md`.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
-  `own` / `shared` interface-typed fields (currently parse-only). The text
-  wrappers above are the file-only stopgap.
+  `own` / `shared` interface-typed fields, which parse but have no codegen
+  lowering. The text wrappers above are the file-only alternative.
 
 ## `std/io/path` — `class Path`
 
@@ -169,6 +169,6 @@ via the zero-arg ctor.
 | `mkdir` / `mkdirs` / `delete` | `() : void` | `IOException` |
 | `rename(to)` / `copy(to)` | `(string) : void` | `IOException` |
 
-> `Path.readText` / `writeText` / `appendText` still load whole-file content
+> `Path::readText` / `writeText` / `appendText` still load whole-file content
 > into memory — the same anti-pattern `File` shed. Porting them onto the
 > streams is tracked in `roadmap/remaining.md`.

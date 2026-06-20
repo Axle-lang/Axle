@@ -40,5 +40,5 @@ fn main() : void {
         }
         n = n + 1;
     }
-    Console.println(count);
+    Console::println(count);
 }

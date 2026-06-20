@@ -35,7 +35,7 @@ Same names as the free fns; each method is a same-file pure-Axle delegation to t
 | `hasEnv(key)` | `(string) : bool` | — |
 | `setEnv(key, value)` / `unsetEnv(key)` | `(string, string) : void` / `(string) : void` | — |
 | `pid()` / `parentPid()` | `() : i64` | — |
-| `exit(code)` (alias `System.exit`) | `(i32) : void` | — |
+| `exit(code)` (alias `System::exit`) | `(i32) : void` | — |
 | `abort()` (SIGABRT) | `() : void` | — |
 
 ### `class ProcessBuilder`

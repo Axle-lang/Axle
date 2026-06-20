@@ -138,7 +138,7 @@ fn test_error_if_condition_non_bool() {
     // If condition must be bool
     let result = analyze_code(
         "fn main() : void { \
-               if (42) { Console.println(\"oops\"); } \
+               if (42) { Console::println(\"oops\"); } \
              }",
     );
     assert!(result.is_err());
@@ -149,7 +149,7 @@ fn test_error_while_condition_non_bool() {
     // While condition must be bool
     let result = analyze_code(
         "fn main() : void { \
-               while (\"never\") { Console.println(\"loop\"); } \
+               while (\"never\") { Console::println(\"loop\"); } \
              }",
     );
     assert!(result.is_err());
@@ -243,14 +243,14 @@ fn test_error_builtin_wrong_type() {
 #[test]
 fn test_valid_variadic_builtin_zero_args() {
     // print/println accept zero or more arguments
-    let result = analyze_code("fn main() : void { Console.println(); }");
+    let result = analyze_code("fn main() : void { Console::println(); }");
     assert!(result.is_ok());
 }
 
 #[test]
 fn test_valid_variadic_builtin_multiple_args() {
     // print/println accept multiple arguments
-    let result = analyze_code("fn main() : void { Console.println(1, 2, 3); }");
+    let result = analyze_code("fn main() : void { Console::println(1, 2, 3); }");
     assert!(result.is_ok());
 }
 
@@ -258,7 +258,7 @@ fn test_valid_variadic_builtin_multiple_args() {
 fn test_error_non_variadic_function_wrong_arity() {
     // User-defined functions with specific arity must match
     let result = analyze_code(
-        "fn greet(name : string) : void { Console.println(name); } \
+        "fn greet(name : string) : void { Console::println(name); } \
              fn main() : void { greet(\"Alice\", \"Bob\"); }",
     );
     assert!(result.is_err());

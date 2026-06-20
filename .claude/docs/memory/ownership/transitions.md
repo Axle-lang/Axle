@@ -22,7 +22,7 @@ if let Nullable::Some(uniq) = Shared::try_unwrap(shared_buf) {
 - `HirExprKind::ShareOwned(Box<HirExpr>)` — `Shared::wrap(own x)`. Carries the source expression to be moved into the refcounted slot.
 - `HirExprKind::TryUnwrapShared(Box<HirExpr>)` — `Shared::try_unwrap(s)`. Returns `Nullable<own T>` ; lowered as a diamond on the runtime strong count.
 
-Sema recognises the stdlib static methods `Shared.wrap` and `Shared.try_unwrap` via the stdlib metadata and routes them to the dedicated HIR forms rather than treating them as regular FFI calls. The dispatch lives in `axle_sema::hir_builder::expr::dispatch::calls::method::shared_transition_call`.
+Sema recognises the stdlib static methods `Shared::wrap` and `Shared::try_unwrap` via the stdlib metadata and routes them to the dedicated HIR forms rather than treating them as regular FFI calls. The dispatch lives in `axle_sema::hir_builder::expr::dispatch::calls::method::shared_transition_call`.
 
 ## Ownership-flow handling
 
@@ -30,8 +30,8 @@ The flow lattice (`hir_checks::ownership::flow`) handles the two transition vari
 
 | Variant | Flow-lattice effect |
 |---|---|
-| `ShareOwned` (`Shared.wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed`. A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
-| `TryUnwrapShared` (`Shared.try_unwrap(s)`) | The operand is walked as a read, then **`Consumed`** — the speculative `axle_refcount_decrement` IS the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
+| `ShareOwned` (`Shared::wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed`. A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
+| `TryUnwrapShared` (`Shared::try_unwrap(s)`) | The operand is walked as a read, then **`Consumed`** — the speculative `axle_refcount_decrement` IS the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
 Both transitions therefore consume their operand. Drop-insertion (`hir_passes::drop_insertion`) collects every transition operand and **excludes it from scope-exit cleanup** (the transition lowering reclaims the storage itself), so the binding is released exactly once. The unique-vs-shared decision is taken at runtime by the strong-count check below.
 

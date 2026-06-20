@@ -2,7 +2,7 @@
 //!
 //! Built on `reqwest::blocking`. The class-pair (`HttpRequest`
 //! holds the user-built request state; `HttpResponse` holds the
-//! response materialised after a synchronous `HttpClient.send`)
+//! response materialised after a synchronous `HttpClient::send`)
 //! mirrors the Axle-side API.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -15,6 +15,7 @@ use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
 
+use crate::native::diagnostics;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
@@ -130,7 +131,7 @@ fn do_http(handle: i64, op: impl FnOnce() -> AxleResult<String>) -> AxleString {
     if handles::with::<HttpClient, ()>(handle, |_| ()).is_none() {
         AxleException::raise(
             exception_class_name::IO_EXCEPTION,
-            &handles::diag::invalid_handle_for(HTTP_CLIENT_CLASS),
+            &diagnostics::invalid_handle_for(HTTP_CLIENT_CLASS),
         );
         return AxleString::empty();
     }
@@ -208,7 +209,7 @@ fn req_apply<F: FnOnce(&mut HttpRequestState)>(handle: i64, f: F) {
     });
 }
 
-/// Valid HTTP verbs accepted by the reqwest backend used in `HttpClient.send`.
+/// Valid HTTP verbs accepted by the reqwest backend used in `HttpClient::send`.
 const VALID_HTTP_VERBS: &[&str] = &["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 
 #[axle_native]
@@ -321,7 +322,7 @@ fn __axle_stdlib_net_HttpResponse_isSuccess(handle: i64) -> bool {
 }
 
 // ============================================================================
-// FFI — HttpClient.send (full request/response cycle)
+// FFI — HttpClient::send (full request/response cycle)
 // ============================================================================
 
 #[axle_native]
@@ -345,7 +346,7 @@ fn __axle_stdlib_net_HttpClient_send(
     let Some(state) = snapshot else {
         AxleException::raise(
             exception_class_name::IO_EXCEPTION,
-            "HttpClient.send(): invalid HttpRequest handle",
+            "HttpClient::send(): invalid HttpRequest handle",
         );
         return 0;
     };
@@ -381,7 +382,7 @@ fn __axle_stdlib_net_HttpClient_send(
         Err(e) => {
             AxleException::raise(
                 exception_class_name::IO_EXCEPTION,
-                &format!("HttpClient.send(): failed to build HTTP client: {}", e),
+                &format!("HttpClient::send(): failed to build HTTP client: {}", e),
             );
             return 0;
         }
@@ -415,7 +416,7 @@ fn __axle_stdlib_net_HttpClient_send(
         Err(e) => {
             AxleException::raise(
                 exception_class_name::IO_EXCEPTION,
-                &format!("HttpClient.send(): request failed: {}", e),
+                &format!("HttpClient::send(): request failed: {}", e),
             );
             0
         }

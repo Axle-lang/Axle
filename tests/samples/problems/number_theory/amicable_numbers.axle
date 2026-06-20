@@ -27,5 +27,5 @@ fn main() : void {
             total = total + a + b;
         }
     }
-    Console.println(total);
+    Console::println(total);
 }

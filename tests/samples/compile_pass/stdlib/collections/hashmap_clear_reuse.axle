@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 
 fn main() : i32 {
-    let m : HashMap<i64, i64> = new HashMap<i64, i64>()
-    m.put(1, 1)
-    m.put(2, 2)
-    m.clear()
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    m.put(1, 1);
+    m.put(2, 2);
+    m.clear();
     if (!m.isEmpty())       { return 1; }
     if (m.size() != 0)      { return 2; }
-    m.put(9, 99)
+    m.put(9, 99);
     if (m.size() != 1)      { return 3; }
     if (!m.containsKey(9))  { return 4; }
     return 0;

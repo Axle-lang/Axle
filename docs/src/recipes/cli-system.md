@@ -95,7 +95,7 @@ fn main() : i32 ! IOException {
 ```
 
 Use these instead of hardcoded paths — they Do The Right Thing
-per-OS without `if (System.osName() == "Linux")` ladders.
+per-OS without `if (System::osName() == "Linux")` ladders.
 
 ## Process introspection
 
@@ -114,11 +114,11 @@ process::chdir("/tmp");                         // throws IOException
 ```axle
 use std::system::System;
 
-let name : string = System.osName();              // "Linux" / "Windows" / "macOS"
-let arch : string = System.osArch();              // "x86_64" / "aarch64"
-let nl   : string = System.lineSeparator();       // "\n" or "\r\n"
-let sep  : string = System.fileSeparator();       // "/" or "\\"
-let psep : string = System.pathSeparator();       // ":" or ";"
+let name : string = System::osName();              // "Linux" / "Windows" / "macOS"
+let arch : string = System::osArch();              // "x86_64" / "aarch64"
+let nl   : string = System::lineSeparator();       // "\n" or "\r\n"
+let sep  : string = System::fileSeparator();       // "/" or "\\"
+let psep : string = System::pathSeparator();       // ":" or ";"
 ```
 
 `lineSeparator()` is the platform-native newline — use it when
@@ -132,17 +132,17 @@ use std::system::System;
 
 fn main() : i32 {
     if (sanityCheckFailed()) {
-        System.exit(2);                          // explicit exit code
+        System::exit(2);                          // explicit exit code
     }
     return 0;
 }
 ```
 
-`fn main` returning a non-zero `i32` and `System.exit(code)` both
+`fn main` returning a non-zero `i32` and `System::exit(code)` both
 work ; the explicit form is needed when you want to bail from
 deep inside the call stack.
 
-`System.abort()` skips destructors and `defer` blocks — use only
+`System::abort()` skips destructors and `defer` blocks — use only
 for unrecoverable corruption ; otherwise prefer `exit`.
 
 ## Sleeping / timing
@@ -150,11 +150,11 @@ for unrecoverable corruption ; otherwise prefer `exit`.
 ```axle
 use std::system::System;
 
-System.sleep(500);                                // milliseconds — blocks the thread
+System::sleep(500);                                // milliseconds — blocks the thread
 
-let start : i64 = System.nanoTime();              // monotonic
+let start : i64 = System::nanoTime();              // monotonic
 work();
-let elapsed_ns : i64 = System.nanoTime() - start;
+let elapsed_ns : i64 = System::nanoTime() - start;
 ```
 
 See [numeric & time](./numeric-time.md) for `LocalDateTime` and
@@ -238,9 +238,10 @@ still-running child before releasing the handle, so a
 
 ```axle
 use std::system::log;
+use std::system::log::LogLevel;
 
 fn main() : i32 {
-    log::setLevel(20);                           // TRACE=0 DEBUG=10 INFO=20 WARN=30 ERROR=40
+    log::setLevel(LogLevel::INFO);               // TRACE / DEBUG / INFO / WARN / ERROR
 
     log::trace("very chatty");                   // suppressed below INFO
     log::debug("variable details");              // suppressed
@@ -248,7 +249,7 @@ fn main() : i32 {
     log::warn("config file missing — using defaults");
     log::error("connection failed");
 
-    if (log::isEnabled(10)) {
+    if (log::isEnabled(LogLevel::DEBUG)) {
         // build an expensive debug message only if debug is on
     }
     return 0;
@@ -256,15 +257,16 @@ fn main() : i32 {
 ```
 
 Output goes to stderr (one line per call, with a millisecond
-timestamp + level prefix). The default minimum level is `INFO`
-(20) ; `setLevel(n)` changes it process-wide and `getLevel()`
-reads it back. Calls below the threshold are O(1) — the message
-is not formatted.
+timestamp + level prefix). Levels are the `LogLevel` enum
+(`TRACE=0`, `DEBUG=10`, `INFO=20`, `WARN=30`, `ERROR=40`). The
+default minimum is `INFO` ; `setLevel(level)` changes it
+process-wide and `getLevel()` reads it back. Calls below the
+threshold are O(1) — the message is not formatted.
 
 ### Conditional expensive logging
 
 ```axle
-if (log::isEnabled(10)) {                         // DEBUG level
+if (log::isEnabled(LogLevel::DEBUG)) {
     let sb : StringBuilder = new StringBuilder();
     sb.append("dump: ");
     // … expensive serialization …
@@ -283,12 +285,12 @@ A small key/value store for runtime config :
 ```axle
 use std::system::System;
 
-if (System.hasProperty("axle.profile")) {
-    let p : string = System.getProperty("axle.profile");
+if (System::hasProperty("axle.profile")) {
+    let p : string = System::getProperty("axle.profile");
     // …
 }
 
-System.setProperty("my.key", "value");
+System::setProperty("my.key", "value");
 ```
 
 These are process-local and not persisted — closer to env vars in
@@ -301,6 +303,7 @@ without colliding with the OS environment.
 use std::system::process;
 use std::system::cli;
 use std::system::log;
+use std::system::log::LogLevel;
 use std::system::env;
 
 fn main() : i32 ! IOException, IndexOutOfBoundsException {
@@ -309,9 +312,9 @@ fn main() : i32 ! IOException, IndexOutOfBoundsException {
         return 0;
     }
 
-    let level : i32 = 20;                              // INFO
-    if (cli::argParseFlag("--verbose")) { level = 10; } // DEBUG
-    if (cli::argParseFlag("--quiet"))   { level = 30; } // WARN
+    let level : LogLevel = LogLevel::INFO;
+    if (cli::argParseFlag("--verbose")) { level = LogLevel::DEBUG; }
+    if (cli::argParseFlag("--quiet"))   { level = LogLevel::WARN; }
     log::setLevel(level);
 
     let cfg : string = cli::argHasOption("--config")

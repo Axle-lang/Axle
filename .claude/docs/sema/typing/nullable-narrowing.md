@@ -1,15 +1,15 @@
 # Nullable narrowing — flow-sensitive
 
-`null_propagate.rs` + `null_scope.rs` — narrows `T?` to `T` when the flow proves it.
+`null_propagate.rs` + `null_scope.rs` — narrows `T | null` to `T` when the flow proves it.
 
 ## The need
 
 ```axle
-fn process(x : MyClass?) {
+fn process(x : MyClass | null) {
     if (x != null) {
         x.field         // valid: x is T here
     }
-    x.field             // error: x is T? here
+    x.field             // error: x is T | null here
 }
 ```
 
@@ -18,7 +18,7 @@ fn process(x : MyClass?) {
 A stack of frames, each a flat `HashSet<NullKey>` of bindings *proven
 non-null* in that frame. There is no per-binding state enum — a binding
 is either present in some live frame (proven non-null at the current
-expression position) or absent (treated as full `T?`).
+expression position) or absent (treated as full `T | null`).
 
 ```rust
 pub(crate) enum NullKey {
@@ -38,7 +38,7 @@ Push on `if` / `while` / `match`-arm body entry, pop on exit — popping a
 frame discards every narrowing it established, so a fact proven in a
 then-branch never leaks into siblings or the enclosing scope. The
 narrowing is consumed by `expr::access::field_access` to decide whether
-to peel a `Nullable<T>` receiver; an un-narrowed `T?` field access is
+to peel a `Nullable<T>` receiver; an un-narrowed `T | null` field access is
 rejected with `field_on_nullable_receiver`.
 
 ## Narrowing triggers
@@ -69,5 +69,5 @@ purely lexical-frame-scoped.
 
 ## See also
 
-- [`assignability.md`](assignability.md) — `T → T?` and `T? → T` rules
+- [`assignability.md`](assignability.md) — `T → T | null` and `T | null → T` rules
 - [`../checks/flow-reachability.md`](../checks/flow-reachability.md) — reachability analysis it relies on

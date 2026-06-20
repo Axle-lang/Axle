@@ -10,17 +10,17 @@ use std::core::checks::checkState;
 
 fn main() : i32 ! IllegalArgumentException, IllegalStateException {
     // Non-throwing calls — must not raise.
-    requireTrue(true, "ok")
-    requireFalse(false, "ok")
-    requirePositive(5, "must be > 0")
-    requireNonNegative(0, "must be ≥ 0")
-    requireInRange(7, 0, 10, "in [0, 10]")
-    requireNonEmpty("hi", "non-empty")
-    checkState(true, "state ok")
+    requireTrue(true, "ok");
+    requireFalse(false, "ok");
+    requirePositive(5, "must be > 0");
+    requireNonNegative(0, "must be ≥ 0");
+    requireInRange(7, 0, 10, "in [0, 10]");
+    requireNonEmpty("hi", "non-empty");
+    checkState(true, "state ok");
 
     // Throwing call wrapped in try/catch.
     try {
-        requireTrue(false, "should throw")
+        requireTrue(false, "should throw");
     } catch e : IllegalArgumentException {
         return 0;
     }

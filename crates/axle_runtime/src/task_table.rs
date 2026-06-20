@@ -30,14 +30,25 @@ use std::ops::Deref;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
+/// What a spawned worker thread hands back: its widened `i64` result and any
+/// exception it raised, captured on the worker (before its thread-local slot
+/// dies) so the joiner can re-stash it. `None` on the normal-return path.
+pub(crate) type ThreadOutcome = (i64, Option<crate::coro::StashedException>);
+
 /// One registered task — the entry kind decides which consumption verb is
 /// legal: a thread handle is `join`ed ([`crate::thread::axle_thread_await`]),
 /// a coroutine handle is `await`ed ([`crate::coro::axle_coro_await`]). Both
 /// worlds share the same handle space so an `i64` handle is globally
 /// unambiguous.
 pub(crate) enum TaskEntry {
-    /// OS thread launched by [`crate::thread::axle_thread_spawn`].
-    Thread(JoinHandle<i64>),
+    /// OS thread launched by [`crate::thread::axle_thread_spawn`]. The worker
+    /// returns its widened result paired with any exception it raised: a throw
+    /// arms the worker's thread-local exception slot and returns normally (the
+    /// polling model), but that slot dies with the thread — so the worker
+    /// captures the raise into a `Send` [`crate::coro::StashedException`] that
+    /// [`crate::thread::axle_thread_await`] re-stashes on the joiner, mirroring
+    /// the coroutine `Done` path.
+    Thread(JoinHandle<ThreadOutcome>),
     /// Live coroutine registered by [`crate::coro::axle_coro_create`],
     /// advanced by the event loop.
     Coro(crate::coro::CoroTask),

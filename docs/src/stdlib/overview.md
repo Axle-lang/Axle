@@ -41,7 +41,7 @@ name the same module, pick whichever reads better:
 | [`std/net`](./reference/net.md)          | TCP sockets, HTTP client, DNS resolution                  | — |
 | [`std/time`](./reference/time.md)         | Time, datetime, sleep                                     | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/system`](./reference/system.md)       | Process / env / sysinfo / log / CLI args                  | [CLI tools and system](../recipes/cli-system.md) |
-| [`std/concurrent`](./reference/concurrent.md)   | Mutex, channels, atomics                                  | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
+| [`std/concurrent`](./reference/concurrent.md)   | Locks (`ReentrantLock`, `ReadWriteLock`), channels, atomics | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | [`std/ffi/libc`](./reference/ffi_libm.md) | libc / libm bindings (`sqrt`, `malloc`, `free`, …)        | [FFI](../interop/ffi.md) |
 
 ## API reference

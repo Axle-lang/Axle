@@ -33,8 +33,8 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::hir_passes) enum OriginVariants {
     /// Stack promotion pass — only `HeapAlloc` is a recognisable
-    /// origin ; the other allocation variants do not appear in the
-    /// HIR yet at this stage.
+    /// origin; at this stage no other allocation variant has been
+    /// introduced into the HIR.
     HeapOnly,
     /// Arena promotion pass — every allocation variant counts as an
     /// origin (some `HeapAlloc`s have already been rewritten by the

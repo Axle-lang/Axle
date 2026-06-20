@@ -153,8 +153,8 @@ fn map_field_types<'ctx>(
         .collect()
 }
 
-/// Variant label for the `opaque_struct_missing` diagnostic — matches
-/// the per-variant wording the resolver previously emitted inline.
+/// Source-level keyword for a type definition, used as the variant
+/// label in the `opaque_struct_missing` diagnostic.
 fn def_kind(def: &HirTypeDef) -> &'static str {
     match def {
         HirTypeDef::Struct { .. } => "record",

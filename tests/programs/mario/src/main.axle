@@ -67,10 +67,10 @@ fn main() : void {
 
     render(world);
     showCursor();
-    Console.println("");
+    Console::println("");
     if (world.state == stWon) {
-        Console.println("YOU WIN!  Score: " + world.score);
+        Console::println("YOU WIN!  Score: " + world.score);
     } else {
-        Console.println("GAME OVER.  Score: " + world.score);
+        Console::println("GAME OVER.  Score: " + world.score);
     }
 }

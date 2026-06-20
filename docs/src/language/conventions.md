@@ -120,8 +120,8 @@ details.
 A function's failure set lives in its return type — `: R ! E1, E2`. A
 function that can fail **must** list it there ; callers must either
 propagate (declare it onward, or mark the site with `?`) or catch. This
-holds for every family — there is no unchecked exemption ; use `panic`
-for a bug you never want to surface.
+holds for every family — there is no unchecked exemption ; for a bug you
+never want to surface, hard-abort with `std::ffi::runtime::panicMsg`.
 
 ```axle
 // Declares what it can fail with — checked at compile time.
@@ -169,15 +169,17 @@ Pair every acquisition with a `defer` for the release, immediately
 after acquisition :
 
 ```axle
-fn copyFile(src : string, dst : string) : void ! IOException {
-    let input : File = new File(src);
+fn copyFile(src : string, dst : string)
+    : void ! IOException, FileNotFoundException
+{
+    let input : FileInputStream = new FileInputStream(src);
     defer input.close();                    // releases on every exit path
 
-    let output : File = new File(dst);
+    let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let bytes : string = input.readAll();
-    output.writeAll(bytes);
+    let b : i32 = input.read();
+    while (b >= 0) { output.write(b); b = input.read(); }
 }
 ```
 

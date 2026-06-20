@@ -14,7 +14,7 @@ Two ownership prefixes on params (`mut`, `own`) + the `Shared<T>` type wrapper c
 - **borrowed (default, no prefix)** — read-only, caller keeps ownership
 - **`mut name: T`** — borrow with mutation, caller keeps ownership
 - **`own name: T`** — move / consume, callee takes ownership
-- **`Shared<T>`** — refcounted reference, cross-thread safe. Spelled as a *type*, not as a prefix, because the runtime representation is distinct (16-byte AtomicU64 header).
+- **`Shared<T>`** — refcounted reference, cross-thread safe. Spelled as a *type*, not as a prefix, because the runtime representation is distinct (16-byte header: two `AtomicU32` counts — strong + weak — plus a `u64` payload size).
 
 Four storage tiers picked by the compiler:
 

@@ -16,6 +16,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access::self_field_ref;
 use crate::hir_builder::scope::SymbolKind;
+use crate::hir_builder::type_scope::TypeKey;
 use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
@@ -37,7 +38,13 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
                 SymbolKind::Local(id) => HirExprKind::Local(id),
                 SymbolKind::Param(id) => HirExprKind::Param(id),
             };
-            ctx.make_expr(span, sym.ty, kind)
+            // Smart-cast: a read of a binding the flow proved to be a
+            // subclass (`if (b is Dirt) { b … }`) carries the narrowed
+            // type, so member resolution and a proven `b as Dirt` see
+            // `Dirt`. Reads only — the lvalue path keeps the declared
+            // type, and a reassignment clears the proof.
+            let ty = narrowed_read_type(ctx, &kind, sym.ty);
+            ctx.make_expr(span, ty, kind)
         }
         None => {
             // Inside a class method, bare names that aren't locals /
@@ -59,6 +66,26 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
             ctx.err(SemanticError::undefined_variable(name, span));
             ctx.make_error(span, HirType::Unit)
         }
+    }
+}
+
+/// Apply any `is`-narrowing proof in scope to a binding read. Returns
+/// the narrowed type only when the proven class is a **strict subclass**
+/// of the declared one — never widening to a superclass nor crossing to
+/// an unrelated class — so a redundant `if (dog is Animal)` can't
+/// downgrade `dog`'s view to `Animal`.
+fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> HirType {
+    let key = match kind {
+        HirExprKind::Local(id) => TypeKey::Local(*id),
+        HirExprKind::Param(id) => TypeKey::Param(*id),
+        _ => return declared,
+    };
+    let Some(narrowed) = ctx.fn_ctx.type_scope.narrowed(key) else {
+        return declared;
+    };
+    match (narrowed.peel_class_id(), declared.peel_class_id()) {
+        (Some(n), Some(d)) if n != d && ctx.is_subclass_or_same(n, d) => narrowed,
+        _ => declared,
     }
 }
 

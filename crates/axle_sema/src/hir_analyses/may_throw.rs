@@ -30,7 +30,7 @@
 //! Conservative members (always added):
 //!
 //! - Builtins, runtime calls, lambdas, imports — these go through
-//!   call paths that don't pass via `lower_llvm_call` today, so they
+//!   call paths that don't pass via `lower_llvm_call`, so they
 //!   aren't relevant for the polling skip.
 //!
 //! Algorithmic shape: `O(N + E)` where `N` is the function count and
@@ -40,9 +40,9 @@
 //! known callees. The fixpoint is then propagated via a worklist on
 //! the *inverse* call graph (callers of a freshly-tainted function
 //! become candidates) — each function id enters the worklist at most
-//! once. The earlier implementation re-walked every body on every
-//! fixpoint pass, which was `O(N · D)` (D = call-graph depth) and
-//! quadratic on the stdlib once depth started biting.
+//! once. The single body walk keeps the fixpoint propagating only
+//! predicate implications, never re-walking a body (which would be
+//! `O(N · D)` in the call-graph depth, quadratic on the stdlib).
 
 use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -154,13 +154,10 @@ pub(crate) fn compute(program: &mut HirProgram) {
     }
 
     // Mirror the result onto each `HirFunction.may_throw` flag so
-    // downstream HIR-mut passes / future readers can ask the
-    // function directly without round-tripping through the
-    // program-wide `HashSet`. The two representations are kept
-    // strictly in lockstep here — flipping a reader off the
-    // HashSet onto the per-function flag is then a one-line
-    // change with no analysis re-run needed. The HashSet stays
-    // the canonical lookup-table for callers that scan many
+    // downstream HIR-mut passes can ask the function directly without
+    // round-tripping through the program-wide `HashSet`. The two
+    // representations are kept strictly in lockstep here. The HashSet
+    // stays the canonical lookup-table for callers that scan many
     // function ids in a tight loop (codegen's
     // `emit_post_call_unwind_check`).
     for f in program.functions.iter_mut() {
@@ -171,10 +168,9 @@ pub(crate) fn compute(program: &mut HirProgram) {
 
 /// Single-pass body scanner — collects the may_throw seed predicate
 /// (`direct_throw`, `unresolvable`) and the set of statically-known
-/// callees in one walk per function. One walk replaces an earlier
-/// re-walk-per-fixpoint-iteration shape; the seed sets are immutable
-/// after the initial scan so the fixpoint only re-evaluates predicate
-/// implications, not the bodies.
+/// callees in one walk per function. The seed sets are immutable
+/// after this scan, so the fixpoint only re-evaluates predicate
+/// implications, never the bodies.
 struct BodyScanner<'a> {
     ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
     /// `(class, method)` → `FunctionId`, so a `HirCallTarget::Method`
@@ -246,10 +242,9 @@ impl<'a> HirVisit for BodyScanner<'a> {
                         // synthesised FFI `_new()`, registered under
                         // the mangled symbol (not `ctor_of`) so it
                         // misses `ctor_lookup`. `_new` is synthesised
-                        // `throws`-free — not a taint. Without this,
-                        // every function that does `new HashMap()`
-                        // was wrongly tainted `may_throw`, forcing
-                        // its callers to emit a dead exception poll.
+                        // `throws`-free, so the miss is not a taint —
+                        // otherwise every `new HashMap()` would taint
+                        // its caller into emitting a dead exception poll.
                     }
                     None => {
                         // A genuine unresolved ctor (user class with
@@ -272,7 +267,7 @@ impl<'a> HirVisit for BodyScanner<'a> {
                     // throw. VectorBuiltin lowers to LLVM vector
                     // intrinsics that cannot throw either. Lambdas /
                     // imports go through paths that aren't
-                    // polling-instrumented today; treat them as
+                    // polling-instrumented; treat them as
                     // not-throwing for the may_throw analysis.
                 }
             }

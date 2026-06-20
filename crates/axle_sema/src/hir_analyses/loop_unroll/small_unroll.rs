@@ -1,5 +1,5 @@
-//! Detector for small-trip `0..K` outer loops. Moved from
-//! `axle_codegen::hir_codegen::loops::auto_hint::small_unroll`.
+//! Detector for small-trip `0..K` outer loops (the candidates whose
+//! unroll a heavy inner loop should suppress).
 
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary};
 

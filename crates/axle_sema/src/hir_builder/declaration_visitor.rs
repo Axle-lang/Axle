@@ -9,8 +9,8 @@
 
 use super::ctx::LowerCtx;
 use axle_ast::declaration::{
-    ClassDecl, EnumDecl, FunctionDecl, ImplBlockDecl, InterfaceDecl, StructDecl, TypeAliasDecl,
-    UseDecl, VariableDecl,
+    ClassDecl, EnumDecl, FunctionDecl, InterfaceDecl, StructDecl, TypeAliasDecl, UseDecl,
+    VariableDecl,
 };
 use axle_ast::{Declaration, DeclarationKind, Program};
 use axle_diagnostics::Span;
@@ -53,14 +53,6 @@ pub(super) trait DeclarationVisitor {
         _span: Span,
     ) {
     }
-    fn on_impl_block(
-        &mut self,
-        _ctx: &mut LowerCtx,
-        _decl: &Declaration,
-        _b: &ImplBlockDecl,
-        _span: Span,
-    ) {
-    }
     fn on_use(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _u: &UseDecl, _span: Span) {}
     fn on_variable(
         &mut self,
@@ -92,7 +84,6 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
             DeclarationKind::Interface(i) => visitor.on_interface(ctx, decl, i, decl.span),
             DeclarationKind::Enum(e) => visitor.on_enum(ctx, decl, e, decl.span),
             DeclarationKind::TypeAlias(a) => visitor.on_type_alias(ctx, decl, a, decl.span),
-            DeclarationKind::ImplBlock(b) => visitor.on_impl_block(ctx, decl, b, decl.span),
             DeclarationKind::Variable(v) => visitor.on_variable(ctx, decl, v, decl.span),
             DeclarationKind::Use(u) => visitor.on_use(ctx, decl, u, decl.span),
         }

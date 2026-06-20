@@ -14,5 +14,5 @@ fn lcm(a : i32, b : i32) : i32 {
 }
 
 fn main() : void {
-    Console.println(lcm(21, 6));
+    Console::println(lcm(21, 6));
 }

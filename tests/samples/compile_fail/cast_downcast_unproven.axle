@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0001
+// E0001: `Animal as Dog` is a downcast with no covering `is` test, so
+// sema rejects it. A downcast is only allowed where an `is` has already
+// proven the type (`if (a is Dog) { … a as Dog … }`); without that proof
+// the cast could reinterpret memory the receiver never had.
+
+class Animal {
+    pub legs : i32;
+}
+
+class Dog extends Animal {
+    pub bark : i32;
+}
+
+fn main() : i32 {
+    let a : Animal = new Animal();
+    a.legs = 4;
+    // Downcast Animal → Dog requires RTTI we don't have.
+    let d : Dog = a as Dog;
+    return d.bark;
+}

@@ -6,7 +6,7 @@
 // Locks that this compiles and runs: pick(1) -> await fetch(3) -> 6.
 
 async fn fetch(k : i32) : i32 {
-    await Async.sleep(1);
+    await Async::sleep(1);
     return k * 2;
 }
 

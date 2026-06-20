@@ -100,20 +100,16 @@ fn byte_ptr_of<'ctx, 'hir>(
 }
 
 /// Tighten every interned string global to `private constant
-/// unnamed_addr`. The triple :
+/// unnamed_addr`, the triple that lets the global be hoisted and
+/// deduplicated:
 ///
-/// - `set_constant(true)` — the byte sequence never mutates after
-///   init, so LLVM can hoist loads out of loops and skip alias
-///   analysis on the global.
-/// - `set_linkage(Private)` — the global is invisible to the
-///   linker's symbol table. `private` is strictly tighter than
-///   the default `internal` `build_global_string_ptr` ships ;
-///   it lets lld drop the symbol table entry entirely.
-/// - `set_unnamed_address(Global)` — semantically the global has
-///   no identity, only contents. Lets lld fold equal-content
-///   globals across translation units even when the post-LTO
-///   linker sees multiple copies (string-heavy programs see a
-///   measurable binary-size drop).
+/// - `constant` — contents never mutate, so LLVM hoists loads and
+///   skips alias analysis on the global.
+/// - `Private` linkage — tighter than the default `internal`; lld
+///   drops the symbol-table entry entirely.
+/// - `unnamed_addr` — the global has identity only by contents, so
+///   lld folds equal-content globals (a binary-size win in
+///   string-heavy programs).
 fn mark_string_global(global: GlobalValue<'_>) {
     global.set_constant(true);
     global.set_linkage(Linkage::Private);

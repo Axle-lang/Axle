@@ -47,14 +47,14 @@ hasEnv           = "std/system/process"
 pid              = "std/system/process"
 parentPid        = "std/system/process"
 # `exit` (std/system/system) covers process termination in the
-# prelude. `Process.exit` / `Process.abort` stay reachable via
+# prelude. `Process::exit` / `Process::abort` stay reachable via
 # `use std::system::process` for the class-form spelling.
 
 # Math / Random / Time free fns are NOT auto-imported. Bare names
 # like `pow`, `round`, `floor`, `seed`, `sin` are too common in
 # user code (cf. tests/samples/problems/arithmetic/integer_pow.axle
-# which redefines `pow`). Use the class-form facade (`Math.sqrt`,
-# `Random.nextI32`) — those classes ARE in the prelude — or
+# which redefines `pow`). Use the class-form facade (`Math::sqrt`,
+# `Random::nextI32`) — those classes ARE in the prelude — or
 # `use std::numeric::math;`.
 
 [types]
@@ -122,7 +122,7 @@ ParseException                = "std/lang"
 # unsuffixed names (`println`, `print`) genuinely do not exist
 # in the user namespace : `id_for("println")` returns `None`,
 # so there is nothing to "mask". `println(x)` outside
-# `Console.println(x)` surfaces as
+# `Console::println(x)` surfaces as
 # `E0002 Undefined function: println`.
 #
 # Only the system/process facades and the primitive conversion
@@ -137,7 +137,7 @@ ParseException                = "std/lang"
 Console = "runtime/console"
 
 # Static-utility facades — the class-form surface
-# (`Math.sqrt`, `System.now`, `Random.nextI32`, `Async.sleep`).
+# (`Math::sqrt`, `System::now`, `Random::nextI32`, `Async::sleep`).
 Math    = "std/numeric/math"
 System  = "std/system"
 Random  = "std/numeric/random"
@@ -148,7 +148,7 @@ ProcessBuilder = "std/system/process"
 Process        = "std/system/process"
 
 # Primitive conversion facades — text ⇄ value for each Axle
-# primitive (`I32.parse`, `F64.toString`, `Bool.parse`, …). Named
+# primitive (`I32::parse`, `F64::toString`, `Bool::parse`, …). Named
 # after the primitive they serve, so they read naturally bare.
 I32  = "std/text/boxing"
 I64  = "std/text/boxing"

@@ -75,7 +75,7 @@ Refcount HIR variants:
 | `HirExprKind::WeakDec(inner)` | `axle_weak_decrement(ptr)` — `Weak<T>` drop: weak--, dealloc the block when 0 |
 | `HirStmtKind::Free(ptr)` | `libc::free(ptr)` |
 
-The three `Weak<T>` variants are lowered in `axle_codegen::…::alloc::transitions` / `refcount`; a `Weak<T>` local gets a scope-exit `WeakDec` from `hir_passes::drop_insertion` (`emit_dec.rs`), and `Weak.upgrade()`'s `Nullable<Shared<T>>` recovery gets a null-guarded `RefcountDec`. All routed via `runtime/call_builder.rs::RuntimeCall` (see [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)).
+The three `Weak<T>` variants are lowered in `axle_codegen::…::alloc::transitions` / `refcount`; a `Weak<T>` local gets a scope-exit `WeakDec` from `hir_passes::drop_insertion` (`emit_dec.rs`), and `Weak::upgrade()`'s `Nullable<Shared<T>>` recovery gets a null-guarded `RefcountDec`. All routed via `runtime/call_builder.rs::RuntimeCall` (see [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)).
 
 ### Drop pipeline
 

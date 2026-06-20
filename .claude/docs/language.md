@@ -6,7 +6,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 
 - **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
-- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`, `panic` for bugs. Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption. `Option` is `T?` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
+- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`. Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption. `Option` is `T | null` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
 
 ## Identity
 
@@ -27,8 +27,8 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 
 Example:
 ```axle
-public static readonly MAX_SIZE : i32 = 1024;
-private counter : i64 = 0;
+pub static readonly MAX_SIZE : i32 = 1024;
+counter : i64 = 0;              // no marker = private
 ```
 
 ## Types
@@ -63,7 +63,7 @@ carry no raw `ptr` and need no `unsafe`. See "C interop" below and
 confined".
 
 ### Opt-in nullable (non-primitive)
-- `T?` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md))
+- `T | null` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form.
 
 ### Composite
 - `T[N]` — fixed-size array. Indexing is **runtime bounds-checked** when sema cannot prove the index in range: codegen emits one unsigned compare (`icmp uge idx, N`) that traps on an out-of-bounds access. When sema proves the index is always in range, the guard is elided and the access costs nothing. `T[]` dynamic / heap arrays are also bounds-checked: the buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`); a constant-count buffer checks against its compile-time size.
@@ -94,17 +94,34 @@ confined".
 
 | Modifier | Effect |
 |---|---|
-| `pub` | **Canonical visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker. See [Crates & workspaces](#crates--workspaces). |
-| `public` | Deprecated Java-style spelling of `pub` (still parses). |
-| `private` | File/crate-private (the default; deprecated as an explicit field marker). |
-| `protected` | Subclass-visible (field marker). |
+| `pub` | **The sole visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker; the absence of `pub` is private. The Java-style `public` / `private` / `protected` spellings are not keywords. See [Crates & workspaces](#crates--workspaces). |
 | `static` | Class-level (not instance) |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
-| `atomic` | (SPEC) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
-| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop (N machines interleave on one thread). Gates: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0724 (no spawn-of-async), E0725 (no arena), E0726 (a body must contain a suspension point). Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async.sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). Every stdlib IO resource has an awaitable verb: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor, `poll(2)`), `readFileAsync` / `writeFileAsync` / `dnsResolveAsync` / `HttpClient.getAsync/postAsync` (worker offload). |
+| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop (N machines interleave on one thread). Gates: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0724 (no spawn-of-async), E0725 (no arena), E0726 (a body must contain a suspension point). Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async::sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). Every stdlib IO resource has an awaitable verb: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor, `poll(2)`), `readFileAsync` / `writeFileAsync` / `dnsResolveAsync` / `HttpClient::getAsync/postAsync` (worker offload). |
+
+These modifiers span **three orthogonal channels** — keep them distinct:
+
+1. **Ownership of a parameter** — the prefixes `own` (consume) and `mut`
+   (mutable borrow), default = immutable borrow. They govern *who owns the
+   argument*, only at a parameter position.
+2. **Sharing of a heap value** — the `Shared<T>` *type* (refcounted,
+   cross-thread). It governs *aliasing/lifetime*, and is a type, not a prefix.
+3. **Writability of a binding/field** — `const` (binding) and `readonly`
+   (field) reject post-init writes (E0004); `volatile` marks a field's reads
+   ordered. They govern *mutation*, not ownership or sharing.
+
+## Statement termination
+
+Every statement ends with a mandatory `;` — variable declarations,
+expression statements, `return` / `break` / `continue` / `throw`, and
+`super(...)`. There is **no** automatic semicolon insertion and no
+newline-based termination; a missing `;` is a parse error. Block-bodied
+forms (`if` / `while` / `for` / `match` / a function or class body) are
+terminated by their closing `}` and take no trailing `;`. The `;` inside
+a `for (init; cond; step)` header separates clauses, not statements.
 
 ## Variable declarations
 
@@ -113,16 +130,16 @@ The type annotation is optional; it is inferred from the initialiser
 when absent.
 
 ```axle
-let x : i32 = 0           // mutable; reassignment allowed
-let y = "hello"           // type inferred → string
+let x : i32 = 0;          // mutable; reassignment allowed
+let y = "hello";          // type inferred → string
 
-const MAX : i32 = 1024    // immutable; reassignment is E0004
-const pi = 3.14159        // type inferred → f64
+const MAX : i32 = 1024;   // immutable; reassignment is E0004
+const pi = 3.14159;       // type inferred → f64
 ```
 
-`let mut x = …` is accepted as a redundant-but-legal form of `let x = …`
-(both produce a mutable binding); `const` is the only way to opt into
-immutability.
+`let` always declares a mutable binding, so `let mut x = …` is **rejected** —
+`mut` is only a parameter-ownership prefix (mutable borrow), never a `let`
+modifier. `const` is the only way to opt into immutability.
 
 ### `const` semantics
 
@@ -145,9 +162,9 @@ immutability.
 
 ```axle
 fn main() : void {
-    const limit : i32 = 10
+    const limit : i32 = 10;
     for (i of 0..limit) {
-        print(i)
+        print(i);
     }
     // limit = 20      // ❌ E0004 — Cannot assign to immutable variable 'limit'
 }
@@ -178,7 +195,7 @@ class MyClass extends Parent implements Iface1, Iface2 {
         this.field = x;
     }
 
-    ~MyClass() {
+    drop() {
         // destructor
     }
 
@@ -192,8 +209,18 @@ class MyClass extends Parent implements Iface1, Iface2 {
   only the instantiation expression). A class with no explicit
   constructor gets a synthesised zero-argument default: `new Box()`
   works out of the box, with every field zero-initialised.
-- Destructors named `~ClassName`
-- Static members with one-time init guard
+- Destructors are declared with the reserved `drop()` member (no
+  parameters). The compiler still synthesises per-field cleanup; the
+  `drop()` body runs first. A class with no `drop()` relies entirely on
+  the synthesised destructor.
+- Static members with one-time init guard. **Static access uses `::`**, not
+  `.`: `Console::println(…)`, `Math::sqrt(x)`, `MyClass::staticMethod(…)`.
+  A static member reached with `.` is **E0027** (the `.` operator is for
+  instance members). SIMD vector builtins (`f32x8.splat(…)`) keep the dot
+  form — they are type-constructor builtins, not class statics.
+- In a class/struct body, **fields** are comma-separated; **methods**,
+  **constructors** and **destructors** are juxtaposed (no separator). The
+  comma is a field-list separator, not a member separator.
 
 ### Abstract classes & methods
 
@@ -218,10 +245,39 @@ class Dirt extends Biome {
 - Dispatch is **static** — Axle has no virtual table. A call is resolved
   on the receiver's *concrete* type at compile time. Calling an abstract
   method through a base-typed binding (`let b : Biome = dirt; b.surface()`)
-  resolves to the bodyless base method and is **E0025**; call it on the
-  concrete type instead (e.g. hold each implementation in a
-  concrete-typed field). Because the override is selected by the static
-  type, `dirt.surface()` correctly runs `Dirt.surface`.
+  resolves to the bodyless base method and is **E0025**; recover the
+  concrete type with an `is` test (see below) or hold each implementation
+  in a concrete-typed field. Because the override is selected by the
+  static type, `dirt.surface()` correctly runs `Dirt.surface`.
+
+### Runtime type tests: `is` / `!is` and `as`-downcast
+
+`x is T` / `x !is T` test a class value's runtime type against `T` (and
+its subclasses). Each class instance carries a hidden type tag stamped at
+allocation, so the test is a real runtime comparison.
+
+A successful `is` test **narrows** the binding (smart-cast): inside the
+proven scope a base-typed `Local` / `Param` is seen as the subclass, so
+its subclass members resolve and the E0025 above lifts.
+
+```axle
+fn measure(s : Shape) : i32 {
+    if (s is Square) {
+        return s.area();          // s seen as Square here → Square.area()
+    }
+    return 0;
+}
+```
+
+The narrowing is flow-scoped (it holds only inside the then-branch / the
+guarded loop body) and is dropped if the binding is reassigned. The
+else-branch of `if (x !is T)` narrows symmetrically.
+
+A **downcast** `x as Sub` (base → subclass) is allowed **only** where an
+`is` has already proven the type; the `is` is the runtime check, so the
+`as` is then a zero-cost reinterpret. A downcast without a covering `is`
+is rejected — there is no unchecked downcast. An **upcast** (subclass →
+ancestor) is always a safe reinterpret and needs no `is`.
 
 ## Structs
 
@@ -343,7 +399,7 @@ receiver in a local first.
 `receiver?.field` reads a field through a possibly-null receiver: when
 `receiver` is null the whole expression short-circuits to `null` instead
 of dereferencing, so the result type is the field's type made nullable.
-This is the sanctioned way to reach into a `T?` without first narrowing
+This is the sanctioned way to reach into a `T | null` without first narrowing
 it — a plain `nullable.field` is **E0001** (the hint points here).
 
 **Shipped surface: field access only.** `obj?.field` is lexed, parsed,
@@ -362,13 +418,15 @@ match x {
 }
 ```
 
-Supported patterns: integer / bool / char literals, ranges (`1..10`,
-`1..=10`), wildcard `_`, variable bindings, guards (`n if n > 100`),
-or-patterns (`a | b`), and struct destructuring (`Point { x: 0, y: _ }`).
+Supported patterns: integer / bool / char / null literals, ranges
+(`1..10`, `1..=10`), wildcard `_`, variable bindings, guards
+(`n if n > 100`), or-patterns (`a | b`), enum variant patterns including
+payload destructuring (`Shape::Rect(w, h)`), and struct destructuring
+(`Point { x: 0, y: _ }`).
 
 Not yet implemented (sema rejects with a diagnostic): tuple patterns,
-enum-data variant patterns (`Some(value)`), string / float literal
-patterns, and a binding inside an or-pattern branch.
+string / float literal patterns, and a binding inside an or-pattern
+branch.
 
 ## Control flow
 
@@ -445,8 +503,10 @@ fn lookup(path : string) : i32 ! NotFound {
 calls something that throws) an exception must list it in the enclosing `!`
 error set or catch it — **every** family, including `RuntimeException` /
 `Error`, otherwise E0005. A constructor declares its error set the same way:
-`constructor(...) ! E { … }`, and `new X(...)` propagates `E` to its caller
-like any call. Use `panic` for unrecoverable bugs you don't want to declare.
+`constructor(...) ! E { … }`, and constructing it (`throw X(...)`) propagates
+`E` to its caller like any call. For unrecoverable bugs you don't want to
+declare, hard-abort with `std::ffi::runtime::panicMsg` (outside the `!`
+contract — there is no `panic` keyword).
 
 **Catching.** The binding is name-first (`catch e : Type`, like `let x : T`),
 never the C-style `catch (Type e)`. A clause may union several types with `|`,
@@ -523,7 +583,7 @@ let cfg : Config = load("app.toml") catch e {
 ```
 
 `!`/`?`/`catch` are surface spellings over the existing polling-based exception
-machinery (the binary is unchanged); `Option` is `T?`, `Result` is `T ! E`.
+machinery (the binary is unchanged); `Option` is `T | null`, `Result` is `T ! E`.
 **Non-silence is total**: every thrown or propagated exception — *any* family,
 `RuntimeException` and `Error` included — must be declared in the enclosing `!`
 set or caught, else E0005. There is no unchecked exemption in user code; a
@@ -533,7 +593,7 @@ exactly once before propagating `E`. (The stdlib is compiled on a lenient
 variant — only the checked families need declaring — while its surface still
 uses `!`; this is an internal transition seam, set in `pipeline::orchestrate`
 via `HirProgram::strict_error_model`.) For an unrecoverable bug you don't want
-to surface, use `panic` instead of `throw`.
+to surface, hard-abort with `std::ffi::runtime::panicMsg` instead of `throw`.
 
 Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException`
 / `IOException` / `ParseException` / `InterruptedException` / `TimeoutException`.
@@ -587,9 +647,9 @@ spanned error because codegen has no lowering for them yet:
 A `const` / `let` written at file scope is a **top-level constant**:
 
 ```axle
-const SCREEN_W : i32 = 960
-const GRAVITY  : f64 = -9.81
-const TITLE          = "axle"   // type inferred → string
+const SCREEN_W : i32 = 960;
+const GRAVITY  : f64 = -9.81;
+const TITLE          = "axle";   // type inferred → string
 ```
 
 The initialiser must be a compile-time constant — a literal, optionally
@@ -619,7 +679,9 @@ fn main() : i32 {
 `use crate::config::SCREEN_W;` (symbol import, bare `SCREEN_W`) and
 `use crate::config;` (module alias, `config::SCREEN_W`) are both valid; the
 alias keeps a busy file's imports to a single line. `as` renames the alias
-(`use crate::config as cfg;` → `cfg::SCREEN_W`).
+(`use crate::config as cfg;` → `cfg::SCREEN_W`). Several symbols from one
+module collapse into braces — `use std::io::{FileInputStream,
+FileOutputStream};` is shorthand for one `use` per name.
 
 ### Stdlib short module paths
 

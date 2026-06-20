@@ -50,10 +50,6 @@ pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty, ac.lower_mode)
 }
 
-// The memset byte is stamped on `HirArrayFillStmt.fill_byte` by
-// sema's `transforms::array_idioms`; codegen reads the field rather
-// than re-extracting it from `HirArrayFillStmt.value`.
-
 fn emit_memset_for_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -73,19 +69,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
     let align = array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
-    let dst = if is_zero_constant(start_offset_bytes) {
-        buffer
-    } else {
-        let i8_ty = cg.context.i8_type();
-        unsafe {
-            cg.mcg.builder.build_in_bounds_gep(
-                i8_ty,
-                buffer,
-                &[start_offset_bytes],
-                labels::LL_INDEX_GEP,
-            )?
-        }
-    };
+    let dst = offset_buffer(cg, buffer, start_offset_bytes)?;
     cg.mcg.builder.build_memset(dst, align, byte, total_bytes)?;
     cg.invalidate_loads_through_buffer();
     Ok(())
@@ -117,31 +101,8 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     }
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
-    let i8_ty = cg.context.i8_type();
-    let dst_ptr = if is_zero_constant(start_offset_bytes) {
-        dst_buffer
-    } else {
-        unsafe {
-            cg.mcg.builder.build_in_bounds_gep(
-                i8_ty,
-                dst_buffer,
-                &[start_offset_bytes],
-                labels::LL_INDEX_GEP,
-            )?
-        }
-    };
-    let src_ptr = if is_zero_constant(start_offset_bytes) {
-        src_buffer
-    } else {
-        unsafe {
-            cg.mcg.builder.build_in_bounds_gep(
-                i8_ty,
-                src_buffer,
-                &[start_offset_bytes],
-                labels::LL_INDEX_GEP,
-            )?
-        }
-    };
+    let dst_ptr = offset_buffer(cg, dst_buffer, start_offset_bytes)?;
+    let src_ptr = offset_buffer(cg, src_buffer, start_offset_bytes)?;
     // Sema picked the lowering shape : `Inline { bytes }` routes
     // through `@llvm.memcpy.inline` (LLVM lowers to a fixed
     // load+store sequence) ; `RuntimeIntrinsic` falls back to
@@ -159,6 +120,32 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     }
     cg.invalidate_loads_through_buffer();
     Ok(())
+}
+
+/// Advance a byte-addressed buffer by `start_offset_bytes`. A zero
+/// constant offset (the `lo == 0` common case) returns the buffer
+/// unchanged so no redundant GEP is emitted.
+fn offset_buffer<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    buffer: PointerValue<'ctx>,
+    start_offset_bytes: IntValue<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    if is_zero_constant(start_offset_bytes) {
+        return Ok(buffer);
+    }
+    let i8_ty = cg.context.i8_type();
+    // SAFETY: the offset stays within the array allocation — sema's
+    // `array_idioms` only rewrites loops whose bounds are in range, and
+    // `compute_byte_extent` clamps a reversed range to a zero length.
+    let gep = unsafe {
+        cg.mcg.builder.build_in_bounds_gep(
+            i8_ty,
+            buffer,
+            &[start_offset_bytes],
+            labels::LL_INDEX_GEP,
+        )?
+    };
+    Ok(gep)
 }
 
 fn is_same_buffer<'ctx>(a: PointerValue<'ctx>, b: PointerValue<'ctx>) -> bool {

@@ -51,7 +51,7 @@ deps.
 cargo test -p axle_parser
 ```
 
-Snapshot tests via `insta` for AST shape. Fixtures under `tests/`.
+Integration tests under `tests/` (`parser_integration.rs`, `samples.rs`, `use_decl.rs`) assert AST shape over fixtures; `fuzz_smoke.rs` runs a deterministic random-bytes loop through `tokenize` + `parse_program` on every run (the stable-side complement to the `axle_fuzz` libfuzzer targets).
 
 ## See also
 

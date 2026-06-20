@@ -6,24 +6,15 @@
 //! downstream uses into constants once it discovers the pointed-to
 //! global.
 //!
-//! Sites wired today:
+//! Wired sites:
 //!
-//!   * **String global derefs** — every `read_string_byte_ptr`-style
-//!     load of an `@.str.N` symbol carries `!invariant.load`. Axle
-//!     string literals are emitted as `private unnamed_addr constant`
-//!     globals so the contract holds trivially.
+//!   * **RTTI tag load** (`expr/rtti.rs`) — `__type_id` is written once
+//!     at allocation and never re-stored, so the tag fetch is invariant.
+//!   * **Array length load** (`mem/index/gep.rs`) — the length header is
+//!     fixed once at allocation.
 //!
-//! Sites with no caller in the codegen:
-//!
-//!   * Vtable lookups — virtual dispatch is not wired; the hook
-//!     attaches unchanged wherever the load is emitted.
-//!   * `final` struct fields — depend on a HirField mutability flag
-//!     that does not exist; the attacher takes the load instruction
-//!     so wiring the call is a one-liner.
-//!
-//! `@llvm.invariant.start` / `@llvm.invariant.end` ride the same
-//! module — left as a follow-up because they require an explicit
-//! lifetime tracker similar to `lifetime.rs`.
+//! `@llvm.invariant.start` / `@llvm.invariant.end` are not emitted: they
+//! need an explicit lifetime tracker like the one in `lifetime.rs`.
 
 use inkwell::context::Context;
 use inkwell::values::{BasicValueEnum, InstructionValue};
@@ -35,10 +26,9 @@ const KIND_INVARIANT_LOAD: &str = "invariant.load";
 
 /// Stamp `!invariant.load !{}` onto `inst`. Caller must guarantee
 /// the loaded location never observes a write after the load
-/// becomes reachable. Today's wiring uses this on the RTTI tag
-/// load (`__type_id` is written exactly once at allocation, never
-/// re-stored) so LLVM may CSE / hoist the tag fetch across
-/// repeated `is T` checks.
+/// becomes reachable — e.g. the RTTI tag load (`__type_id` is
+/// written exactly once at allocation, never re-stored) so LLVM may
+/// CSE / hoist the tag fetch across repeated `is T` checks.
 #[allow(dead_code)]
 pub(in crate::hir_codegen) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>) {
     let kind = context.get_kind_id(KIND_INVARIANT_LOAD);

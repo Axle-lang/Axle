@@ -21,27 +21,46 @@ spanless `CodegenError::Unsupported`.
 
 ## `double_await.rs` — E0510
 
-Linear-use analysis on `Future<T>` / `AsyncFuture<T>` handles: a future
-can only be `await`-ed **once** (the runtime drains the slot on the first
-`await`).
+Linear-use analysis on `Task<T>` / `Future<T>` handles: a handle is a
+one-shot consumable and may be consumed **once** (the runtime drains the
+slot on the first consumption; a second read goes through a freed promise
+— undefined behaviour). The two worlds spell the consumption differently
+but share one rule: `.join()` on a `Task<T>` lowers to the **same**
+`HirExprKind::Await` node as `await` on a `Future<T>`
+(`hir_builder::…::task_methods`), so a single check covers both
+double-await and double-join.
 
 ```axle
-let f = spawn fn();
-let a = await f;                 // OK: first await
-let b = await f;                 // E0510: Future already awaited
+async fn fetch() : i32 { await Async::sleep(1); return 1; }
+
+fn main() : i32 {
+    let f : Future<i32> = fetch();   // async-fn call → Future<i32>
+    let a = await f;                 // OK: first consumption
+    let b = await f;                 // E0510: handle already consumed
+    return a + b;
+}
 ```
 
-The walker pre-indexes every `Future`- / `AsyncFuture`-typed `Local` /
-`Param` (keyed by a `FutureKey::{Local, Param}`) and rides `HirVisit`,
-recording each awaited binding in a set; a second `HirExprKind::Await` on
-the same binding emits E0510.
+The identical rule rejects a double `.join()` on a `Task<T>`. Mixing the
+verbs across worlds (`await` on a `Task<T>`, `.join()` on a `Future<T>`)
+is a *different* error, E0719 — caught before this check, on the wrong
+verb itself.
 
-### Limits
+The walker pre-indexes every `Task`- / `Future`-typed `Local` / `Param`
+(keyed by a `TaskKey::{Local, Param}`) and rides `HirVisit`, recording
+each consumed binding in a set; a second `HirExprKind::Await` on a binding
+already in the set emits E0510.
 
-- Not branch-aware today — an `await` consumed "for the rest of the
-  function" rather than per-branch, so an `await` in `if` + another in
-  `else` is rejected even if only one executes. Workaround: bind to an
-  intermediate local or restructure.
+### Flow sensitivity
+
+The analysis is **branch-aware**: the `awaited` set holds the bindings
+consumed on **every** control-flow path reaching the current point. Each
+arm of an `if` / `match` starts from the pre-branch snapshot and the join
+keeps only the bindings consumed on all arms, so
+`if c { await x } else { await x }` is clean — `x` is consumed on exactly
+one path at runtime. E0510 fires when a binding is consumed a second time
+on a path where it was already consumed (a repeat in a loop body, or a
+re-consume after a consume that dominates it).
 
 ## See also
 

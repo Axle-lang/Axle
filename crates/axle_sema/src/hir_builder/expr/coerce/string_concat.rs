@@ -45,13 +45,11 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
     if matches!(expr.ty, HirType::Error) {
         return expr;
     }
-    // Use the canonical FFI names from `axle_common::abi::stdlib_text`
-    // — the stdlib only exports the `__`-prefixed forms (the leading
-    // underscores mark them as internal-prefix names that user code
-    // can't shadow). Routing through unprefixed `"i32ToString"`
-    // silently misses every lookup and `ensure_string` falls through
-    // its lenient branch, leaving an i32 reaching `__string_concat`
-    // as ptr (caught by the fuzz harness on `"x" + n`).
+    // The stdlib only exports the `__`-prefixed stringify symbols (the
+    // leading underscores mark them as internal names user code can't
+    // shadow); an unprefixed lookup would silently miss, leaving the raw
+    // i32 to reach `__string_concat` as a pointer. Use the canonical
+    // names from `axle_common::abi::stdlib_text`.
     use axle_common::abi::stdlib_text as text_sym;
     let stringify_fn = match &expr.ty {
         HirType::I8 | HirType::I16 | HirType::I32 => Some(text_sym::I32_TO_STRING),
@@ -124,16 +122,11 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
 }
 
 /// Lower a template string (`StringInterpolation`) into a
-/// `StringConcat` of its parts. Literal segments become
-/// interned `StringLiteral`s; embedded expressions are converted
-/// recursively and pushed through [`ensure_string`] so non-string
-/// operands acquire the same `*ToString` stringify wrapper that
-/// `"a" + 42` gets via [`concat_two`]. Without this, an i32
-/// expression inside `f"${...}"` reaches codegen unwrapped and
-/// surfaces as "Call parameter type does not match function
-/// signature!" (i32 passed where ptr expected at
-/// `__string_concat`) — caught by the fuzz harness on a mutated
-/// interpolation site.
+/// `StringConcat` of its parts. Literal segments become interned
+/// `StringLiteral`s; embedded expressions are converted recursively and
+/// pushed through [`ensure_string`] so non-string operands acquire the
+/// same `*ToString` wrapper `"a" + 42` gets via [`concat_two`] —
+/// otherwise a raw i32 reaches `__string_concat` where a ptr is expected.
 pub(crate) fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span: Span) -> HirExpr {
     let hir_parts: Vec<HirExpr> = parts
         .iter()

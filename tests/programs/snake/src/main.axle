@@ -50,6 +50,6 @@ fn main() : void {
     }
 
     showCursor();
-    Console.println("");
-    Console.println("Game over — final score: " + game.score);
+    Console::println("");
+    Console::println("Game over — final score: " + game.score);
 }

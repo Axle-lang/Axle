@@ -21,7 +21,7 @@ fn acceptOne(srv : ServerSocket) : i32 ! IOException {
 }
 
 async fn connectClient(port : i32) : i32 ! IOException {
-    await Async.sleep(1);                         // suspension before connect
+    await Async::sleep(1);                         // suspension before connect
     let s : Socket = new Socket("localhost", port);
     await s.connectAsync();                        // offload resolve + connect
     let ok : i32 = 0;

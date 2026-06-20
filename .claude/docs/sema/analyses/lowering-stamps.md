@@ -58,11 +58,13 @@ the heuristic detectors (small-trip + nested loops, non-affine
 indexed reads, strided-scatter shapes) into a single sema-decided
 directive.
 
-Stamps `unroll_directive: LoopUnrollDirective` onto `HirForOfStmt` /
-`HirForInStmt`. Variants encode small-trip + nested loops,
-non-affine indexed reads, and strided-scatter shapes. Codegen reads
-the variant at the latch and translates to `!llvm.loop.unroll.count`
-/ `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.disable`.
+Stamps `unroll_directive: LoopUnrollDirective` onto every loop
+statement that carries the field — `HirForOfStmt`, `HirWhileStmt`,
+`HirDoWhileStmt`, `HirForLoopStmt`. Variants encode small-trip +
+nested loops, non-affine indexed reads, and strided-scatter shapes.
+Codegen reads the variant at the latch and translates to
+`!llvm.loop.unroll.count` / `!llvm.loop.vectorize.enable` /
+`!llvm.loop.unroll.disable`.
 
 ## `loop_arena_scope`
 
@@ -146,9 +148,9 @@ Stamps two per-call-site facts on `HirCallExpr.effect`:
   calls. Codegen clears the caches exactly when this is `false`.
 
 This is a per-call-site fact (it depends on *this* call's args), not a
-per-function one — hence it belongs on the node, not the callee. Same
-fact codegen used to re-derive, moved to the node it belongs to
-(§6.2). Must run after `tail_call` and `may_throw`.
+per-function one — hence it belongs on the node, not the callee. Sema
+stamps it so codegen reads the field instead of re-deriving the alias
+safety (CONV-001, §6.2). Must run after `tail_call` and `may_throw`.
 
 ## `tail_expr`
 

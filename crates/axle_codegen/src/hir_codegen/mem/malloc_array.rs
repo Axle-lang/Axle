@@ -16,7 +16,7 @@
 //! into a clean abort at the offending call site.
 //!
 //! The guard is elided when sema's
-//! `axle_sema::hir_builder::analysis::alloc_routing` stamps
+//! `axle_sema::hir_analyses::alloc_routing` stamps
 //! [`MallocRuntimeCheck::None`] on the call site — sema already
 //! rejects literal-zero/negative, so a literal positive `count`
 //! propagates a `None` runtime check and the guard is skipped.

@@ -236,20 +236,6 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         );
     }
 
-    fn on_impl_block(
-        &mut self,
-        ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
-        b: &axle_ast::declaration::ImplBlockDecl,
-        span: Span,
-    ) {
-        for m in &b.methods {
-            let qualified = naming::qualify(&b.type_name, &m.name);
-            let fid = self.take_fn(ctx, &qualified, span);
-            reg_fn(&mut ctx.naming.ids, &mut ctx.errors, qualified, fid, span);
-        }
-    }
-
     fn on_use(
         &mut self,
         ctx: &mut LowerCtx,

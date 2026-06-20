@@ -103,16 +103,18 @@ fn classify(x : i32) : string {
 **Exceptions with typed, hierarchy-aware catches:**
 
 ```axle
-fn readConfig(path : string) : string throws IOException {
+fn readConfig(path : string) : string ! IOException {
     try {
-        return File.readAll(path);
+        let reader = BufferedReader.open(path);   // raises FileNotFoundException
+        defer reader.close();                     // LIFO — runs on every exit path
+        return reader.readLine();
     } catch e : FileNotFoundException {
-        return "{}";                      // subclass catch
-    } finally {
-        Console.println("done");          // runs on every exit path
+        return "{}";                              // subclass catch
     }
 }
 ```
+
+The error set after `:` … `!` is the function's checked-exception contract: every exception a function can raise is attested there (or caught), enforced by sema in user code.
 
 **Nullables that the compiler actually tracks:**
 
@@ -128,7 +130,7 @@ cfg ??= defaultBox();          // assign only when null (short-circuit)
 fn process(path : string) {
     let f = openFile(path);
     defer f.close();           // LIFO, runs at every return
-    // … destructors (`~ClassName`) and scope-exit frees are automatic
+    // … destructors (`drop()`) and scope-exit frees are automatic
 }
 ```
 
@@ -174,7 +176,29 @@ Deep dive: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
                                             (every decision is stamped on the HIR)
 ```
 
-16 Rust crates in a strictly layered workspace (L1 data → L2 front-end → L3 back-end → L4 drivers). The founding contract: **sema decides, codegen transcribes** — the backend never re-derives a semantic fact, which is what keeps the memory model trustworthy. Architecture rules are enforced in CI by a suite of watchdog scripts ([`tools/`](tools/)).
+Seventeen Rust crates in a strictly layered workspace (L1 data → L2 front-end → L3 back-end → L4 drivers). The founding contract: **sema decides, codegen transcribes** — the backend never re-derives a semantic fact, which is what keeps the memory model trustworthy. Architecture rules are enforced in CI by a suite of watchdog scripts ([`tools/`](tools/)).
+
+Each crate carries its own README detailing its role, dependencies, public entry points, and invariants:
+
+| Layer | Crate | Role |
+|---|---|---|
+| **L1** data / core | [`axle_common`](crates/axle_common/) | Shared domain constants, ABI symbol names, limits, `NodeId` |
+| | [`axle_diagnostics`](crates/axle_diagnostics/) | `Span` / `SourceMap` / `Diagnostic` / `ErrorCode` |
+| | [`axle_ast`](crates/axle_ast/) | AST node definitions + visitor traits |
+| | [`axle_hir`](crates/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract |
+| **L2** front-end | [`axle_lexer`](crates/axle_lexer/) | Source bytes → `Vec<SpannedToken>` (logos) |
+| | [`axle_parser`](crates/axle_parser/) | Tokens → AST (recursive descent + Pratt) |
+| | [`axle_sema`](crates/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
+| **L3** back-end | [`axle_project`](crates/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
+| | [`axle_codegen`](crates/axle_codegen/) | HIR → LLVM IR (inkwell) → object → binary (lld) |
+| | [`axle_runtime`](crates/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, mutex, exception, FFI |
+| | [`axle_stdlib`](crates/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |
+| | [`axle_stdlib_macros`](crates/axle_stdlib_macros/) | `#[axle_native]` proc-macro backing the stdlib FFI layer |
+| **L4** drivers | [`axle_cli`](crates/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
+| | [`axle_lsp`](crates/axle_lsp/) | The `axle-lsp` Language Server |
+| | [`axle_bench`](crates/axle_bench/) | Benchmark + profile harness (backs `axle bench` / `profile`) |
+| | [`axle_doc`](crates/axle_doc/) | Stdlib doc-comment extractor → mdBook reference pages |
+| _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
 
 Full internals documentation — written to be read before the code — under [`.claude/docs/`](.claude/docs/README.md).
 

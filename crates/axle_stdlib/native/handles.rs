@@ -27,21 +27,9 @@
 //!   default-constructed (`handle = 0`) instance fails cleanly
 //!   instead of dereferencing null.
 
+use crate::native::diagnostics;
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
-
-/// Diagnostic strings for handle failures — the single source every
-/// `native/*.rs` FFI shim raises through, so the message format never
-/// drifts. (`native::errors` carries only the Rust-internal `AxleError`
-/// typing, no user-facing strings.)
-pub mod diag {
-    /// Built when a handle is null / invalid. Pairs `class` to
-    /// disambiguate (`"invalid File handle"`, `"invalid Socket
-    /// handle"`, …).
-    pub fn invalid_handle_for(class: &str) -> String {
-        format!("invalid {} handle", class)
-    }
-}
 
 /// Heap-`Box` `value` and return its address as an `i64` handle.
 /// Never returns `0` for a real allocation.
@@ -198,7 +186,7 @@ where
         None => {
             AxleException::raise(
                 raise.exception_class,
-                &diag::invalid_handle_for(raise.class),
+                &diagnostics::invalid_handle_for(raise.class),
             );
             default
         }
@@ -231,7 +219,7 @@ where
         None => {
             AxleException::raise(
                 raise.exception_class,
-                &diag::invalid_handle_for(raise.class),
+                &diagnostics::invalid_handle_for(raise.class),
             );
             default
         }

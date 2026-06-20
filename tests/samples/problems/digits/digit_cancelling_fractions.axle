@@ -38,5 +38,5 @@ fn main() : void {
         n = n + 1;
     }
     let g : i32 = gcd(num_product, den_product);
-    Console.println(den_product / g);
+    Console::println(den_product / g);
 }

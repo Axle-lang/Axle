@@ -5,8 +5,8 @@
 // `struct_pattern_unknown_type`.
 
 class Point {
-    public x : i32;
-    public y : i32;
+    pub x : i32;
+    pub y : i32;
 }
 
 fn main() : i32 {

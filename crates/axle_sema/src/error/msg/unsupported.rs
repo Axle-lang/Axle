@@ -81,7 +81,7 @@ impl SemanticError {
         spawn_builtin() = E0713,
         "builtin functions cannot be spawned",
         hint = "Wrap the builtin in a named Axle function and spawn that: \
-                `fn task() : void {{ Console.println(...); }}` then \
+                `fn task() : void {{ Console::println(...); }}` then \
                 `spawn task()`. Builtins have no thunk-compatible symbol \
                 to schedule on a worker thread."
     );

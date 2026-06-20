@@ -35,9 +35,8 @@ Files without a marker describe production code.
 ## Per-crate docs
 
 The workspace has 16 crates (a 17th, `axle_fuzz`, is a nightly-only
-`cargo-fuzz` target kept outside the workspace). `axle_project` ships
-no README — its surface is documented through its `lib.rs` module doc.
-Every other crate has one :
+`cargo-fuzz` target kept outside the workspace). Each crate carries its
+own README :
 
 | Crate | README |
 |---|---|
@@ -48,12 +47,13 @@ Every other crate has one :
 | `axle_ast` | `crates/axle_ast/README.md` |
 | `axle_hir` | `crates/axle_hir/README.md` |
 | `axle_sema` | `crates/axle_sema/README.md` |
+| `axle_project` | `crates/axle_project/README.md` |
 | `axle_codegen` | `crates/axle_codegen/README.md` |
 | `axle_runtime` | `crates/axle_runtime/README.md` |
 | `axle_stdlib` | `crates/axle_stdlib/README.md` |
+| `axle_stdlib_macros` | `crates/axle_stdlib_macros/README.md` |
 | `axle_cli` | `crates/axle_cli/README.md` |
 | `axle_lsp` | `crates/axle_lsp/README.md` |
 | `axle_bench` | `crates/axle_bench/README.md` |
 | `axle_doc` | `crates/axle_doc/README.md` |
-| `axle_stdlib_macros` | `crates/axle_stdlib_macros/README.md` |
 | `axle_fuzz` | `crates/axle_fuzz/README.md` |

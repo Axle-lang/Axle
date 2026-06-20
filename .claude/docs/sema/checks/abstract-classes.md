@@ -59,10 +59,18 @@ method tables are settled), in two parts:
 With static dispatch, `let b : Biome = dirt; b.surface()` resolves on
 the *static* type `Biome` → the abstract `Biome.surface` (no body),
 **not** `Dirt.surface`. E0025 turns that silent trap into a diagnostic.
-The idiomatic way to keep polymorphic-looking code working is to hold
-each implementation in a **concrete-typed** binding or field (a
-registry of `dirt : Dirt`, `grass : Grass`, …): `registry.dirt.surface()`
-is typed `Dirt`, so it resolves to the override.
+Two ways recover the override:
+- **`is`-narrowing** — inside `if (b is Dirt) { … }` the base-typed
+  binding is seen as `Dirt`, so `b.surface()` resolves to `Dirt.surface`
+  and E0025 lifts (pinned by
+  `compile_pass/oop/is_narrowing_method.axle`).
+- **Concrete-typed binding/field** — hold each implementation in a
+  `dirt : Dirt`, `grass : Grass`, … so `registry.dirt.surface()` is typed
+  `Dirt` and resolves to the override directly.
+
+For dynamic polymorphism through a base-typed receiver without a prior
+`is`, model the contract as an `interface` (RTTI-backed dispatch) instead
+of an abstract class — see the `interface_conformance` sibling below.
 
 ## Codegen
 
@@ -72,3 +80,22 @@ return) and dropped by DCE, while its `FunctionId` slot keeps the
 function table dense (the write-once / frozen invariant, CONV-027).
 The flow checks (`reachable_return`, `bare_return`) skip abstract
 functions — a bodyless contract has no path to terminate.
+
+## Sibling: interface conformance (`interface_conformance`, E0026 / E0029)
+
+The same per-class contract obligation for `implements` interfaces lives
+in `hir_checks/interface_conformance.rs`, scheduled right after
+`abstract_methods` in the `CheckRegistry` (`requires(AbstractMethods)` —
+an abstract class is exempt, its override duty already diagnosed here). A
+concrete class that names an interface in its `implements` list but omits
+one of its methods raises **E0026** (`class_missing_interface_method`); a
+provided method whose parameter or return types do not match the
+interface contract raises **E0029**
+(`interface_method_signature_mismatch`). Calling, through an interface,
+a method outside its declared contract raises **E0030** during call
+dispatch (lowering), not in this pass.
+
+## See also
+
+- [`../pipeline/overview.md`](../pipeline/overview.md) — where `abstract_methods` / `interface_conformance` sit in the check sequence
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0022-E0030 detail

@@ -34,10 +34,10 @@ fn main() : i32 {
     let dp : i32 = manhattan(p);     // 5 + 12 = 17
     let dq : i32 = manhattan(q);     // 1 + 2  = 3
 
-    Console.println(dp);
-    Console.println(dq);
-    Console.println(p.x);
-    Console.println(q.x);
+    Console::println(dp);
+    Console::println(dq);
+    Console::println(p.x);
+    Console::println(q.x);
 
     if (dp != 17)                    { exit(101); }
     if (dq != 3)                     { exit(102); }

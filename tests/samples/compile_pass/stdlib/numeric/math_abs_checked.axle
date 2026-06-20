@@ -2,23 +2,22 @@
 // std/math checked-abs — absCheckedI32 / absCheckedI64. The normal
 // path returns the magnitude; the i32::MIN / i64::MIN inputs (where
 // `-x` would overflow) throw ArithmeticException, caught here.
-use std::numeric::math::absCheckedI32;
-use std::numeric::math::absCheckedI64;
+use std::numeric::math;
 
 fn main() : i32 ! ArithmeticException {
-    // Normal magnitudes — free fn.
-    if (absCheckedI32(0 - 5) != 5)                     { return 1; }
-    if (absCheckedI32(5) != 5)                         { return 2; }
-    if (absCheckedI64(0 - 5000000000) != 5000000000)   { return 3; }
+    // Normal magnitudes — Math facade.
+    if (Math::absCheckedI32(0 - 5) != 5)                     { return 1; }
+    if (Math::absCheckedI32(5) != 5)                         { return 2; }
+    if (Math::absCheckedI64(0 - 5000000000) != 5000000000)   { return 3; }
 
     // Math facade — same names.
-    if (Math.absCheckedI32(0 - 9) != 9)                { return 4; }
-    if (Math.absCheckedI64(0 - 9) != 9)                { return 5; }
+    if (Math::absCheckedI32(0 - 9) != 9)                { return 4; }
+    if (Math::absCheckedI64(0 - 9) != 9)                { return 5; }
 
     // i32::MIN overflow path throws ArithmeticException.
     let caught32 : i32 = 0;
     try {
-        let v : i32 = absCheckedI32(0 - 2147483648);
+        let v : i32 = Math::absCheckedI32(0 - 2147483648);
     } catch e : ArithmeticException {
         caught32 = 1;
     }
@@ -27,7 +26,7 @@ fn main() : i32 ! ArithmeticException {
     // i64::MIN overflow path throws ArithmeticException.
     let caught64 : i32 = 0;
     try {
-        let w : i64 = absCheckedI64(0 - 9223372036854775807 - 1);
+        let w : i64 = Math::absCheckedI64(0 - 9223372036854775807 - 1);
     } catch e : ArithmeticException {
         caught64 = 1;
     }

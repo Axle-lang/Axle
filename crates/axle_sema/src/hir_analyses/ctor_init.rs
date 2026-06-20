@@ -47,8 +47,8 @@ pub(crate) fn run(program: &mut HirProgram) {
             // Conservative: no fields means nothing to init (memset
             // is trivially skippable but the flag isn't load-bearing
             // here — keep `false` so the answer is uniformly read
-            // from the analysis); a base class requires the base
-            // ctor to also be total, which we don't track yet.
+            // from the analysis); a base class would require the base
+            // ctor to also be total, which this pass does not track.
             f.ctor_inits_all = false;
             continue;
         }

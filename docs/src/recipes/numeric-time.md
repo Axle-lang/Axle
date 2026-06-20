@@ -46,7 +46,7 @@ Class method (the same function, reached through the auto-imported
 `Math` facade) :
 
 ```axle
-let r : f64 = Math.sqrt(2.0);
+let r : f64 = Math::sqrt(2.0);
 ```
 
 Both forms call the same routine — pick whichever reads better.
@@ -98,15 +98,15 @@ a branch.
 use std::numeric::random::Random;
 
 fn main() : i32 {
-    Random.seed(42);                             // deterministic from here on
+    Random::seed(42);                             // deterministic from here on
 
-    let a : i32 = Random.nextI32();              // uniform i32
-    let b : i64 = Random.nextI64();
-    let f : f64 = Random.nextF64();              // [0.0, 1.0)
-    let p : bool = Random.nextBool();
+    let a : i32 = Random::nextI32();              // uniform i32
+    let b : i64 = Random::nextI64();
+    let f : f64 = Random::nextF64();              // [0.0, 1.0)
+    let p : bool = Random::nextBool();
 
-    let dice : i32 = Random.nextRangeI32(1, 7);  // [1, 7) — i.e. 1..6
-    let big  : i64 = Random.nextRangeI64(0, 1000000);
+    let dice : i32 = Random::nextRangeI32(1, 7);  // [1, 7) — i.e. 1..6
+    let big  : i64 = Random::nextRangeI64(0, 1000000);
 
     return dice;
 }
@@ -129,7 +129,7 @@ fn pickRandom(items : ArrayList<string>) : string
     if (items.isEmpty()) {
         throw IndexOutOfBoundsException("pickRandom: empty list");
     }
-    let i : i32 = Random.nextRangeI32(0, items.size());
+    let i : i32 = Random::nextRangeI32(0, items.size());
     return items.get(i);
 }
 ```
@@ -139,11 +139,11 @@ fn pickRandom(items : ArrayList<string>) : string
 ```axle
 use std::system::System;
 
-let nowMs : i64 = System.now();                   // Unix epoch milliseconds
-let nowNs : i64 = System.nanoTime();              // monotonic nanoseconds — not wall-clock !
+let nowMs : i64 = System::now();                   // Unix epoch milliseconds
+let nowNs : i64 = System::nanoTime();              // monotonic nanoseconds — not wall-clock !
 ```
 
-Use `System.now()` for "what's the date" and `System.nanoTime()`
+Use `System::now()` for "what's the date" and `System::nanoTime()`
 for "how long did this take" — they're different counters with
 different guarantees.
 
@@ -151,9 +151,9 @@ different guarantees.
 
 ```axle
 fn timeIt() : i64 {
-    let start : i64 = System.nanoTime();
+    let start : i64 = System::nanoTime();
     doWork();
-    let end : i64 = System.nanoTime();
+    let end : i64 = System::nanoTime();
     return end - start;                           // nanoseconds elapsed
 }
 ```
@@ -167,7 +167,7 @@ adjustments. Always use it for benchmarks.
 use std::time::datetime::LocalDateTime;
 
 fn main() : i32 {
-    let dt : LocalDateTime = LocalDateTime.now();
+    let dt : LocalDateTime = LocalDateTime::now();
     let y  : i32 = dt.getYear();
     let m  : i32 = dt.getMonth();                 // 1..12
     let d  : i32 = dt.getDay();                   // 1..31
@@ -180,13 +180,13 @@ fn main() : i32 {
 ### From a timestamp
 
 ```axle
-let dt : LocalDateTime = LocalDateTime.fromMillis(1715342400000);
+let dt : LocalDateTime = LocalDateTime::fromMillis(1715342400000);
 ```
 
 ### Building explicitly
 
 ```axle
-let dt : LocalDateTime = LocalDateTime.fromComponents(
+let dt : LocalDateTime = LocalDateTime::fromComponents(
     2026, 5, 10,                                  // year, month, day
     14, 23, 45                                    // hour, minute, second
 );
@@ -197,7 +197,7 @@ let dt : LocalDateTime = LocalDateTime.fromComponents(
 ```axle
 use std::time::datetime;
 
-let ms  : i64 = System.now();
+let ms  : i64 = System::now();
 let iso : string = datetime::formatIso8601(ms);   // "2026-05-10T14:23:45.123Z"
 let d   : string = datetime::formatDate(ms);      // "2026-05-10"
 let t   : string = datetime::formatTime(ms);      // "14:23:45"
@@ -234,11 +234,11 @@ use std::system::System;
 
 fn rateLimited() : void {
     doWork();
-    System.sleep(1000);                          // 1 second
+    System::sleep(1000);                          // 1 second
 }
 ```
 
-`System.sleep(ms)` is millisecond-resolution. For sub-millisecond
+`System::sleep(ms)` is millisecond-resolution. For sub-millisecond
 delays use `nanoTime` busy-wait (rare ; usually a sign the
 algorithm is wrong).
 
@@ -246,15 +246,15 @@ algorithm is wrong).
 
 ```axle
 fn pollUntil(deadlineMs : i64) : bool {
-    while (System.now() < deadlineMs) {
+    while (System::now() < deadlineMs) {
         if (check()) { return true; }
-        System.sleep(50);
+        System::sleep(50);
     }
     return false;
 }
 
 fn main() : i32 {
-    let now : i64 = System.now();
+    let now : i64 = System::now();
     let ok  : bool = pollUntil(now + 5000);   // 5-second deadline
     if (ok) { return 0; }
     return 1;
@@ -267,19 +267,19 @@ fn main() : i32 {
 let a : i32 = 42;
 let b : i64 = a as i64;                          // widening — always safe
 let c : f64 = a as f64;                          // i32 → f64 — exact for |a| < 2^53
-let d : i32 = Math.truncToInt(3.9) as i32;       // 3 — truncate toward zero
-let e : i32 = Math.truncToInt(-3.9) as i32;      // -3
+let d : i32 = Math::truncToInt(3.9) as i32;       // 3 — truncate toward zero
+let e : i32 = Math::truncToInt(-3.9) as i32;      // -3
 ```
 
 `as` converts between integer widths and to `f64`, but **not** from a
 float to an integer — that rounding decision must be explicit. Use
-`Math.truncToInt` to truncate toward zero, or `Math.round` /
-`Math.floorToInt` / `Math.ceilToInt` to round :
+`Math::truncToInt` to truncate toward zero, or `Math::round` /
+`Math::floorToInt` / `Math::ceilToInt` to round :
 
 ```axle
-let t : i32 = Math.truncToInt(3.9) as i32;       // 3 — toward zero
-let r : i64 = Math.round(3.5);                   // 4
-let q : i64 = Math.round(2.5);                   // 2 (banker's rounding)
+let t : i32 = Math::truncToInt(3.9) as i32;       // 3 — toward zero
+let r : i64 = Math::round(3.5);                   // 4
+let q : i64 = Math::round(2.5);                   // 2 (banker's rounding)
 ```
 
 ## Overflow semantics

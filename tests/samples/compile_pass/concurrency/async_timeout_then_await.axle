@@ -7,12 +7,12 @@
 // path end to end.
 
 async fn quick() : i32 {
-    await Async.sleep(1);
+    await Async::sleep(1);
     return 10;
 }
 
 async fn slow() : i32 {
-    await Async.sleep(2);
+    await Async::sleep(2);
     return 32;
 }
 

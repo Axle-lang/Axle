@@ -3,10 +3,10 @@
 use std::collections::ArrayList;
 
 fn main() : i32 {
-    let l : ArrayList<i32> = new ArrayList<i32>()
-    l.add(100)
-    l.add(200)
-    l.add(300)
+    let l : ArrayList<i32> = new ArrayList<i32>();
+    l.add(100);
+    l.add(200);
+    l.add(300);
     if (l.indexOf(200) != 1)   { return 1; }
     if (l.indexOf(999) != 0 - 1) { return 2; }
     if (!l.contains(300))      { return 3; }

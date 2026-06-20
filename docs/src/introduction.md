@@ -25,7 +25,7 @@ class Point {
 fn main() : i32 {
     let a : Point = new Point(0, 0);
     let b : Point = new Point(3, 4);
-    Console.println(a.distance(b));
+    Console::println(a.distance(b));
     return 0;
 }
 ```
@@ -48,8 +48,9 @@ compiler does the optimisations a hand-tuned C version would.
   return type — `: R ! E1, E2` ("returns `R`, or fails with `E`").
   Callers must propagate (declare it onward, or mark the site with `?`)
   or catch every listed failure — no silent escapes, and no unchecked
-  exemption. A value that may be absent is a nullable `T | null`; `panic`
-  is for bugs. See [Error handling](./errors/error-handling.md).
+  exemption. A value that may be absent is a nullable `T | null`; a value
+  that may fail carries an error set `T ! E`. See
+  [Error handling](./errors/error-handling.md).
 - **First-class SIMD.** `a.fma(b, c)`, `v.sum()`,
   vector arithmetic `a + b`, with the same binary running
   AVX2+FMA on Haswell and the SSE2 fallback on Westmere. See
@@ -57,7 +58,7 @@ compiler does the optimisations a hand-tuned C version would.
 - **Deterministic cleanup with `defer`.** No try-with-resources
   ceremony — `defer f.close();` runs on every exit path.
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`,
-  `Console.println`, `IOException` — the names you already
+  `Console::println`, `IOException` — the names you already
   know, in the [Standard library](./stdlib/overview.md).
 
 ## Where to start

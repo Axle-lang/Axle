@@ -17,7 +17,7 @@
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerType` (ptr to header + data) |
 | `Tuple([T1, T2, ...])` | anonymous `StructType` |
-| `User(TypeId)` | registered `StructType` (Pass 0) — class / struct / enum (see §"Enum representation") |
+| `User(TypeId)` | registered `StructType` (Pass 1) — class / struct / enum (see §"Enum representation") |
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructType` |
 | `Task<T>` | `IntType(i64)` (OS-thread handle ID — `t.join()` consumes it) |
 | `Future<T>` | `IntType(i64)` (coroutine handle ID — `await f` consumes it) |
@@ -38,9 +38,9 @@ NUL-terminated UTF-8 payload:
 ```
 
 The `i64` byte length lives in the 8 bytes immediately before the data
-(`axle_common::limits::STRING_HEADER_SIZE` = 8, offset
-`STRING_LEN_OFFSET` = −8), so `length` / `byteAt` / `as_str` are an O(1)
-header load rather than a `strlen` scan. The trailing NUL keeps the
+(`axle_common::limits::STRING_HEADER_SIZE` = 8, so the header sits at
+`ptr - STRING_HEADER_SIZE`), so `length` / `byteAt` / `as_str` are an
+O(1) header load rather than a `strlen` scan. The trailing NUL keeps the
 payload a valid C string for `printf %s` and libc.
 
 The header's **high bit** (`STRING_STATIC_LEN_TAG` = `1 << 63`) is an
@@ -67,7 +67,7 @@ fat-pointer string is not viable). Two production sites:
   → string conversions, native returns, exception messages) are heap
   allocated through the single `axle_runtime::marshal::alloc_string`
   (header + bytes + NUL); `axle_string_free` releases the libc base at
-  `ptr + STRING_LEN_OFFSET`. See [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)
+  `ptr - STRING_HEADER_SIZE`. See [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)
   for how this interacts with `string[]` storage.
 
 ## Enum representation
@@ -89,9 +89,9 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
   at scope exit (`stmt::drop_enum`). See
   [`../lowering/memory.md`](../lowering/memory.md).
 
-## Pass 0 declare types
+## Pass 1 declare types
 
-User struct/class types are declared in **topological order** at Pass 0 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
+User struct/class types are declared in **topological order** at Pass 1 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
 
 ## Caching
 

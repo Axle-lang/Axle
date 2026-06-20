@@ -7,9 +7,9 @@ use inkwell::context::Context;
 
 /// Apply LLVM function attributes to runtime externs whose
 /// observable effects are narrower than "may read and write
-/// arbitrary memory and unwind". Today this covers the
-/// polling-model exception-state readers + a couple of helpers
-/// that the codegen calls in the hot post-call path.
+/// arbitrary memory and unwind". This covers the polling-model
+/// exception-state readers + a couple of helpers that the codegen
+/// calls in the hot post-call path.
 ///
 /// The attribute is attached at first declaration only;
 /// `declare_runtime_fn` short-circuits on subsequent lookups and
@@ -18,12 +18,11 @@ use inkwell::context::Context;
 ///
 /// LLVM 18 replaced the single-bit `readonly` function attribute
 /// with the richer `memory(read)`, which inkwell 0.9 doesn't expose
-/// via a typed builder. We therefore only apply `nounwind` here —
-/// it lets LLVM fold the calls across throwing user-fn calls in
-/// the same basic block and avoid emitting unwind-table entries
-/// for them. CSE / LICM gains from `memory(read)` will land when
-/// the bumped inkwell exposes the attribute (or via raw
-/// `LLVMAddAttributeAtIndex` / `llvm-sys` if we go direct).
+/// via a typed builder. Only `nounwind` is applied here — it lets
+/// LLVM fold the calls across throwing user-fn calls in the same
+/// basic block and avoid emitting unwind-table entries for them.
+/// `memory(read)` is not attached (no typed builder), so the
+/// runtime readers keep the default memory effect.
 pub(super) fn apply_runtime_purity_attrs<'ctx>(
     ctx: &'ctx Context,
     symbol: &str,

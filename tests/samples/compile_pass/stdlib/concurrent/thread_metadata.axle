@@ -3,7 +3,7 @@
 use std::concurrent::Thread;
 
 fn main() : i32 {
-    let t : Thread = new Thread("worker")
+    let t : Thread = new Thread("worker");
     if (!t.getName().equals("worker")) { return 1; }
     if (t.isAlive())                          { return 2; }
     if (t.isDaemon())                         { return 3; }

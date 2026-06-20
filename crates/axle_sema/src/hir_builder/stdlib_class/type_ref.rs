@@ -30,50 +30,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
         F64 => HirType::F64,
         Char => HirType::Char,
         String => HirType::String,
-        User(name) => match ctx.naming.resolve_user_type(name) {
-            Some(ty) => ty,
-            None => {
-                // Forward reference: a class method's signature
-                // names a sibling class that hasn't been
-                // synthesised yet (typical when classes in the
-                // same stdlib module reference each other —
-                // `Pattern.matcher() : Matcher` etc.). Re-enter
-                // `synthesize` to materialise the type now; the
-                // early-return `lookup_type` guard short-circuits
-                // any cycle.
-                if ctx.stdlib_meta.find_class_any_module(name).is_some() {
-                    let _ = synthesize(ctx, name, span);
-                    if let Some(ty) = ctx.naming.resolve_user_type(name) {
-                        return ty;
-                    }
-                }
-                // Interface fallback — stdlib functions taking an
-                // interface receiver (`ThreadPoolExecutor.execute(Runnable)`,
-                // `try-with-resources` on `Closeable`, …) reach here
-                // with `User("Runnable")` / `User("Closeable")`. Synthesise
-                // a `HirTypeDef::Interface` from `stdlib_meta.bin` so the
-                // resolution yields a real `User(TypeId)` instead of
-                // pushing `stdlib_metadata_unknown_type`.
-                if ctx.stdlib_meta.find_interface_any_module(name).is_some() {
-                    let _ = synthesize_interface(ctx, name, span);
-                    if let Some(ty) = ctx.naming.resolve_user_type(name) {
-                        return ty;
-                    }
-                }
-                // Enum fallback — an enum-typed stdlib signature (e.g.
-                // `FileOutputStream(path, FileOpenMode)`) reaches here with
-                // `User("FileOpenMode")`. Synthesise the enum from
-                // `stdlib_meta.bin` so it resolves to a real `User(TypeId)`.
-                if ctx.stdlib_meta.find_enum_any_module(name).is_some() {
-                    let _ = synthesize_enum(ctx, name, span);
-                    if let Some(ty) = ctx.naming.resolve_user_type(name) {
-                        return ty;
-                    }
-                }
-                ctx.err(SemanticError::stdlib_metadata_unknown_type(name, span));
-                HirType::Error
-            }
-        },
+        User(name) => resolve_user_type_ref(ctx, name, span),
         HeapOwned(inner) => {
             // A class name already resolves to `HeapOwned(User(..))`
             // (`resolve_user_type` wraps `class_type_ids`). An explicit
@@ -114,6 +71,42 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
         Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(lower_type_ref(ctx, inner, span)))),
         TypeParam(idx) => HirType::TypeParam(*idx),
     }
+}
+
+/// Resolve a metadata `User(name)` reference to a `HirType`, synthesising
+/// the named type from `stdlib_meta.bin` on demand when it isn't in the
+/// type table yet. The fallbacks run in order — class, interface, enum —
+/// each materialising its kind so a forward / cross-module reference
+/// resolves to a real `User(TypeId)`; the `lookup_type` guard inside each
+/// synthesiser short-circuits any cycle. An unresolved name pushes
+/// `stdlib_metadata_unknown_type` and degrades to `HirType::Error`.
+fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType {
+    if let Some(ty) = ctx.naming.resolve_user_type(name) {
+        return ty;
+    }
+    // A sibling class named by a signature (`Pattern.matcher() : Matcher`).
+    if ctx.stdlib_meta.find_class_any_module(name).is_some() {
+        let _ = synthesize(ctx, name, span);
+        if let Some(ty) = ctx.naming.resolve_user_type(name) {
+            return ty;
+        }
+    }
+    // An interface receiver (`execute(Runnable)`, `Closeable`).
+    if ctx.stdlib_meta.find_interface_any_module(name).is_some() {
+        let _ = synthesize_interface(ctx, name, span);
+        if let Some(ty) = ctx.naming.resolve_user_type(name) {
+            return ty;
+        }
+    }
+    // An enum-typed signature (`FileOutputStream(path, FileOpenMode)`).
+    if ctx.stdlib_meta.find_enum_any_module(name).is_some() {
+        let _ = synthesize_enum(ctx, name, span);
+        if let Some(ty) = ctx.naming.resolve_user_type(name) {
+            return ty;
+        }
+    }
+    ctx.err(SemanticError::stdlib_metadata_unknown_type(name, span));
+    HirType::Error
 }
 
 /// Resolve a native fn's declared `throws` class names (from

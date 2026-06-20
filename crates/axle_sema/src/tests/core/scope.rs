@@ -83,9 +83,9 @@ fn test_variable_shadowing() {
                let x : i32 = 5; \
                { \
                  let x : i32 = 10; \
-                 Console.println(x); \
+                 Console::println(x); \
                } \
-               Console.println(x); \
+               Console::println(x); \
              }"
     )
     .is_ok());
@@ -95,9 +95,9 @@ fn test_variable_shadowing() {
 fn test_mutable_variable_assignment() {
     assert!(analyze_code(
         "fn main() : void { \
-               let mut x : i32 = 5; \
+               let x : i32 = 5; \
                x = 10; \
-               Console.println(x); \
+               Console::println(x); \
              }"
     )
     .is_ok());
@@ -117,7 +117,7 @@ fn test_multiple_declarations_same_scope() {
                let x : i32 = 1; \
                let y : i32 = 2; \
                let z : i32 = 3; \
-               Console.println(x); Console.println(y); Console.println(z); \
+               Console::println(x); Console::println(y); Console::println(z); \
              }"
     )
     .is_ok());

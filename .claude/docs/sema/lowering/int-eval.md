@@ -34,13 +34,14 @@ own:
 - Integer literals (`HirExprKind::IntLiteral`)
 - Unary negation (`-expr`)
 - Arithmetic binary: `+`, `-`, `*`, `/`, `%`
+- Bitwise / shift binary: `&`, `|`, `^`, `<<`, `>>`
 
-Each arm uses checked arithmetic; a wrap, or a `/` / `%` by zero,
-propagates `None`.
+Each arm uses checked arithmetic; a wrap, a `/` / `%` by zero, or a shift
+amount outside `0..64` propagates `None`.
 
 ## Not evaluable
 
-- Bitwise / shift operators, comparisons, `??`
+- Comparisons, `??`, the ternary `c ? a : b`
 - References to a `const NAME`, locals, params, field access
 - Function calls, `new T(...)`
 - Anything that reaches a binding
