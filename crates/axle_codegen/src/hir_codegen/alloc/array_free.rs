@@ -12,7 +12,7 @@
 //!   is `Some` — U has one registered) and then `axle_shared_free(slot)`
 //!   before the buffer is freed. `axle_shared_free` only releases the
 //!   block, so the dtor call is the compiler's responsibility here.
-//! * `DtorThenFree(class)` — user class with `~Class()`. Codegen
+//! * `DtorThenFree(class)` — user class with a `drop()` destructor. Codegen
 //!   emits `<class>::__dtor(slot) + libc::free(slot)` on every
 //!   non-null slot before the buffer is freed.
 //!

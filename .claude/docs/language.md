@@ -185,7 +185,7 @@ class MyClass extends Parent implements Iface1, Iface2 {
         this.field = x;
     }
 
-    ~MyClass() {
+    drop() {
         // destructor
     }
 
@@ -199,7 +199,10 @@ class MyClass extends Parent implements Iface1, Iface2 {
   only the instantiation expression). A class with no explicit
   constructor gets a synthesised zero-argument default: `new Box()`
   works out of the box, with every field zero-initialised.
-- Destructors named `~ClassName`
+- Destructors are declared with the reserved `drop()` member (no
+  parameters). The compiler still synthesises per-field cleanup; the
+  `drop()` body runs first. A class with no `drop()` relies entirely on
+  the synthesised destructor.
 - Static members with one-time init guard. **Static access uses `::`**, not
   `.`: `Console::println(…)`, `Math::sqrt(x)`, `MyClass::staticMethod(…)`.
   A static member reached with `.` is **E0027** (the `.` operator is for

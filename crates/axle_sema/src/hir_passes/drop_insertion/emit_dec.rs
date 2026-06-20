@@ -1,7 +1,7 @@
 //! Emit the actual cleanup statement for one owning binding.
 //!
 //! `mk_dec_stmt` picks the right shape — `StackDtor` for stack-promoted
-//! classes with `~Class()`, `FreeArray` for dynamic `T[]` buffers
+//! classes with a `drop()`, `FreeArray` for dynamic `T[]` buffers
 //! (with a per-element cleanup discriminator), `RefcountDec` for
 //! `Shared<T>` bindings.
 

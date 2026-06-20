@@ -97,6 +97,12 @@ pub enum Token {
     Implements,
     #[token("constructor")]
     Constructor,
+    /// Reserved class-member name introducing the user destructor —
+    /// `drop() { … }`. The symmetric closing counterpart of
+    /// `constructor`; the compiler still synthesises field-cleanup, this
+    /// body runs first.
+    #[token("drop")]
+    Drop,
 
     // === KEYWORDS: MEMORY ===
     #[token("malloc")]

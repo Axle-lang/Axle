@@ -41,7 +41,7 @@ d'accès / déclaration. La plupart des points ci-dessous en découlent.
 | 2 | Instanciation : garder **`new MyClass()`** ; `constructor` conservé | Revu : on garde `new X()` (pas `X::new()`) | ✅ Acté (revu) |
 | 3 | Exceptions construites sans `new` (`throw X()`) | Voulu : `throw` est le verbe constructeur | ✅ Acté |
 | 3a | Spec se contredit (`new X(...)` pour exception) | Corriger la doc | 📄 Doc |
-| 4 | Destructeur `~ClassName()` asymétrique avec `new()` | À trancher | 🟡 Ouvert |
+| 4 | Destructeur `~ClassName()` asymétrique avec `new()` | Membre réservé `drop()` (dtors synthétisés) — câblé | ✅ Acté |
 | 5 | Nullable : `T?` (doc) vs `T \| null` (réel) | Rester `T \| null` (voir `Optional<T>` plus tard) | ✅ Acté |
 | 6 | Points-virgules optionnels sans règle ASI | À trancher | 🟡 Ouvert |
 | 7 | Visibilité : `pub` + `public/private/protected` | À trancher | 🟡 Ouvert |
@@ -421,3 +421,11 @@ Avancement (plan de commit 14 étapes) :
   messages `ERR_*_IMPL*`, factory morte `pre_pass_label::impl_method`. Sample
   `compile_fail/impl_unknown_type.axle` supprimé (feature disparue). Aucune réf restante
   hors `Implements`. Build + tests workspace verts.
+- **C13 — fait (point 4).** Destructeur utilisateur câblé sur le membre réservé
+  **`drop()`** (token `Token::Drop`, `parse_destructor` → `ClassMember::Destructor(body)`
+  dans `parse_class_body`). Tout l'aval sema/codegen anticipait déjà ce variant
+  (synth_dtor, escape/arena « user destructor », drop_insertion, `convert_destructor`) :
+  point purement parser. Tests parser (parse OK, params rejetés, `drop` réservé hors
+  classe) + sample `compile_pass/memory/drop_user_destructor.axle` (preuve runtime :
+  exécution unique du dtor via compteur heap). Docs `~ClassName()` → `drop()`
+  (language.md, memory/runtime/destructors.md, README, docs/src, commentaires codegen/hir/sema).

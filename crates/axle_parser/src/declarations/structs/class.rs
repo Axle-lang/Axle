@@ -3,7 +3,9 @@
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_FIELD_INITIALIZERS_NOT_SUPPORTED};
 use crate::parser::Parser;
-use axle_ast::{Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField};
+use axle_ast::{
+    Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
+};
 use axle_lexer::Token;
 
 impl Parser {
@@ -52,6 +54,12 @@ impl Parser {
             if self.check(&Token::Constructor) {
                 let ctor = self.parse_constructor()?;
                 members.push(ClassMember::Constructor(ctor));
+                continue;
+            }
+
+            if self.check(&Token::Drop) {
+                let body = self.parse_destructor()?;
+                members.push(ClassMember::Destructor(body));
                 continue;
             }
 
@@ -140,5 +148,60 @@ impl Parser {
             throws,
             body,
         })
+    }
+
+    /// Parse `drop() { body }` — the user destructor. It takes no
+    /// parameters and declares no error set: the compiler still
+    /// synthesises per-field cleanup, this body runs first. The
+    /// reserved `drop` member is the symmetric counterpart of
+    /// `constructor`; only the body travels on the AST
+    /// (`ClassMember::Destructor`), keyed by sema on the class name.
+    pub(crate) fn parse_destructor(&mut self) -> Result<Block, ParseError> {
+        self.expect(Token::Drop)?;
+        self.expect(Token::LParen)?;
+        self.expect(Token::RParen)?;
+        self.parse_block()
+    }
+}
+
+#[cfg(test)]
+mod destructor_tests {
+    use crate::Parser;
+    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_lexer::tokenize;
+
+    fn parse_class(src: &str) -> Result<DeclarationKind, ()> {
+        let tokens = tokenize(src).expect("lex");
+        let mut parser = Parser::new(tokens);
+        parser.parse_declaration().map(|d| d.kind).map_err(|_| ())
+    }
+
+    #[test]
+    fn test_parse_class_drop_member_lowers_to_destructor() {
+        let kind = parse_class("class C { drop() { return; } }").expect("parse");
+        let DeclarationKind::Class(c) = kind else {
+            panic!("expected a class declaration");
+        };
+        assert!(
+            c.members
+                .iter()
+                .any(|m| matches!(m, ClassMember::Destructor(_))),
+            "`drop()` must parse to a ClassMember::Destructor"
+        );
+    }
+
+    #[test]
+    fn test_parse_class_drop_with_params_rejected() {
+        // A destructor takes no parameters — `drop(x : i32)` must fail.
+        assert!(parse_class("class C { drop(x : i32) { return; } }").is_err());
+    }
+
+    #[test]
+    fn test_parse_drop_is_reserved_outside_class() {
+        // `drop` is a reserved keyword, so it can no longer name a free
+        // function — `fn drop()` must fail to parse.
+        let tokens = tokenize("fn drop() : i32 { return 0; }").expect("lex");
+        let mut parser = Parser::new(tokens);
+        assert!(parser.parse_declaration().is_err());
     }
 }

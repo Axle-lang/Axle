@@ -130,7 +130,7 @@ cfg ??= defaultBox();          // assign only when null (short-circuit)
 fn process(path : string) {
     let f = openFile(path);
     defer f.close();           // LIFO, runs at every return
-    // … destructors (`~ClassName`) and scope-exit frees are automatic
+    // … destructors (`drop()`) and scope-exit frees are automatic
 }
 ```
 

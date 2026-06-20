@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// User destructor wired through the `drop()` reserved member. `Guard`
+// holds the address of an i32 cell and increments it from `drop()`.
+// The instance leaves scope exactly once, so the cell must read 1:
+//   * a missing drop would leave it 0  → return 1
+//   * a doubled drop would leave it 2  → return 2
+// This is the end-to-end proof that `drop() { … }` parses, lowers to
+// `ClassMember::Destructor`, and fires at scope exit exactly once.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64,
+
+    constructor(c : i64) {
+        this.cell = c;
+    }
+
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    {
+        let g : Guard = new Guard(cell);
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe { libc_free(cell as ptr); }
+
+    if (seen == 0) { return 1; }
+    if (seen != 1) { return 2; }
+    return 0;
+}

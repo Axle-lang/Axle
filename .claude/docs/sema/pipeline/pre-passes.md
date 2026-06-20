@@ -24,7 +24,7 @@ ctx.naming.ids.freeze()
 
 Locks the name → id tables and publishes `next_node_id` on the program so later passes can mint fresh `HirNodeId`s without colliding. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise.
 
-After the freeze — and before any check runs — `synth_dtor::run` appends a synthesised field-freeing destructor for every class that owns heap fields and declares no `~Class()` (see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)). Running post-freeze gives the synthesised functions fresh `FunctionId`s with no index shift; running pre-check lets escape / drop passes read the destructor registry.
+After the freeze — and before any check runs — `synth_dtor::run` appends a synthesised field-freeing destructor for every class that owns heap fields and declares no `drop()` (see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)). Running post-freeze gives the synthesised functions fresh `FunctionId`s with no index shift; running pre-check lets escape / drop passes read the destructor registry.
 
 ## Source
 

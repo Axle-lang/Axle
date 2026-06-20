@@ -222,11 +222,12 @@ fn main() : i32 {
                                          // then the Holder itself
 ```
 
-Writing a destructor body of your own (`~ClassName()`) is not
-part of the accepted surface syntax; the cleanup the compiler can
-prove — owned fields, refcounted handles — is inserted for you.
-For external resources (files, sockets), pair the object with a
-`defer … close()`.
+Writing a destructor body of your own uses the reserved `drop()`
+member (no parameters); it runs first, then the compiler appends the
+cleanup it can prove — owned fields, refcounted handles. A class with
+no `drop()` relies entirely on that synthesised cleanup. For external
+resources (files, sockets), put the release in `drop()` or pair the
+object with a `defer … close()`.
 
 ---
 

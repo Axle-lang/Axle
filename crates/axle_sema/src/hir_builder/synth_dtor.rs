@@ -1,5 +1,5 @@
 //! Synthesise a destructor for every class that owns heap-backed
-//! fields but declares no explicit `~Class()`.
+//! fields but declares no explicit `drop()`.
 //!
 //! Without it a class like the pure-Axle `HashMap` (three `malloc<T>`
 //! field buffers) leaks those buffers when an instance is destroyed:

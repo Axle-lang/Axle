@@ -34,7 +34,7 @@ stack and double-freeing a stack address corrupts the allocator.
 | `f32` / `f64`                        | safe | safe | POD bytes |
 | `string`                             | safe | safe | a slot holds the `string` pointer, not the bytes it points at — no refcount, no per-slot cleanup |
 | `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk decrements each non-null slot ; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }` ; no leak |
-| `User<MyClass>` (`new`-allocated, not `shared`) with `~MyClass()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak |
+| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak |
 | Pointer / `ptr<T>` / opaque handles  | safe | safe | The array owns the handle bytes, not what they point at |
 
 `string` sits in the safe column because of how Axle represents the
@@ -120,7 +120,7 @@ buf = malloc<i64>(32)    // old 16-elem buffer leaks; no double-free at exit
 
 `drop_insertion` frees dynamic-array **locals**, never a class's own
 fields. A class that stores `T[]` (or `Shared<U>`) fields and declares
-no explicit `~Class()` would therefore leak those buffers when an
+no explicit `drop()` would therefore leak those buffers when an
 instance is destroyed. `hir_builder::synth_dtor` closes that gap: for
 every such class it appends a `Destructor`-kind `HirFunction` whose
 body frees each owned field — a `HirStmtKind::FreeArray { ptr:

@@ -4,12 +4,12 @@ Deterministic cleanup without GC: auto-invoked destructors, LIFO `defer`, RAII f
 
 ## Destructors
 
-A class with `~ClassName()` compiles to a synthetic `ClassName::__dtor(self)` function, mangled by `axle_hir::naming::dtor_of`.
+A class with a `drop()` member compiles to a synthetic `ClassName::__dtor(self)` function, mangled by `axle_hir::naming::dtor_of`. `drop()` takes no parameters; the synthesised per-field cleanup is appended after the user body.
 
 ### Synthesised destructors
 
 A class that **owns heap fields** (`T[]`, `Shared<U>`, `HeapOwned<U>`,
-`Weak<U>`) but declares no `~Class()` gets one synthesised by
+`Weak<U>`) but declares no `drop()` gets one synthesised by
 `hir_builder::synth_dtor` — a `Destructor`-kind `HirFunction` that frees
 each owned field (`synth_dtor::owned_field_cleanup` maps a
 `HeapOwned<class>` field to `FieldCleanup::DropObject`, invoking the
@@ -27,7 +27,7 @@ the inherited fields.
 class Buffer {
     handle : i32,
 
-    ~Buffer() {
+    drop() {
         close(this.handle);
     }
 }
@@ -36,8 +36,8 @@ class Buffer {
 Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 
 - **`HeapShared` binding** → `RefcountDec` ; on `count == 0` the dec branch calls the destructor then `axle_shared_free`.
-- **`HeapAlloc` / `MallocArray`** → `libc::free(ptr)` ; if the type carries a `~Class()`, the destructor fires from the dec branch of an enclosing `Shared<T>` wrapper.
-- **`StackAlloc` of a user class with `~Class()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
+- **`HeapAlloc` / `MallocArray`** → `libc::free(ptr)` ; if the type carries a `drop()`, the destructor fires from the dec branch of an enclosing `Shared<T>` wrapper.
+- **`StackAlloc` of a user class with `drop()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
 - **`T[]` with refcounted or destructor-bearing element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd or destructed individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Element cleanup walk".
 
 ### Arena objects
