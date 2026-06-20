@@ -38,7 +38,7 @@ d'accès / déclaration. La plupart des points ci-dessous en découlent.
 | 1 | Accès statique : `.` (classes) vs `::` (enums/modules) | Tout le statique → `::` | ✅ Acté |
 | 1a | Double API `Math.sqrt()` / `math::sqrt()` | Fusionner sur `::` | ✅ Acté |
 | 1b | Synthèse cachée `new ClassName()` pour pseudo-statiques | Bannir, exiger `static fn` réel | ✅ Acté |
-| 2 | Instanciation `new MyClass()` → `MyClass::new()` ; `constructor` → `new()` | Acté | ✅ Acté |
+| 2 | Instanciation : garder **`new MyClass()`** ; `constructor` conservé | Revu : on garde `new X()` (pas `X::new()`) | ✅ Acté (revu) |
 | 3 | Exceptions construites sans `new` (`throw X()`) | Voulu : `throw` est le verbe constructeur | ✅ Acté |
 | 3a | Spec se contredit (`new X(...)` pour exception) | Corriger la doc | 📄 Doc |
 | 4 | Destructeur `~ClassName()` asymétrique avec `new()` | À trancher | 🟡 Ouvert |
@@ -401,3 +401,9 @@ Avancement (plan de commit 14 étapes) :
   supprimé : les 45 fonctions libres de `numeric/math.axle` inlinées dans les
   méthodes `static fn` de `class Math` puis supprimées (surface unique = `Math::`).
   10 samples migrés (`use std::numeric::math::*` → `Math::*`). Corpus 11/11 vert.
+- **Point 2 (instanciation) — révisé, NON migré.** Décision finale (utilisateur) :
+  **garder `new MyClass()`** (et le mot-clé `constructor`), PAS `MyClass::new()`. La
+  migration `::new` / `new()`-ctor avait été tentée puis **uncommitée** (l'historique
+  ne la contient pas). `new`/`constructor` restent inchangés ; seul l'accès statique
+  *méthode* utilise `::`. L'instanciation et la déclaration de constructeur gardent
+  leur forme d'origine.
