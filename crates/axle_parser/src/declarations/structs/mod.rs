@@ -7,7 +7,6 @@
 //! - [`interface`] — `parse_interface_decl`
 //! - [`enum_decl`] — `parse_enum_decl`
 //! - [`type_alias`] — `parse_type_alias`
-//! - [`impl_block`] — `parse_impl_block`
 //!
 //! Cross-cutting field/`implements` helpers stay here and are reused
 //! by the specific parsers above.
@@ -15,7 +14,6 @@
 mod class;
 mod enum_decl;
 mod exception;
-mod impl_block;
 mod interface;
 mod struct_decl;
 mod type_alias;

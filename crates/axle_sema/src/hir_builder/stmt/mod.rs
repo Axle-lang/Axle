@@ -120,7 +120,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         // `functions_by_name` so subsequent calls resolve, and
         // represented at the nest point by a `NestedItem(Function)`
         // marker. Nested types (class / struct / enum / interface /
-        // alias / impl) and nested `let` / `use` are not part of the
+        // alias) and nested `let` / `use` are not part of the
         // language surface; reaching them here means the parser let
         // through something the language forbids, so we emit an
         // error placeholder.
@@ -132,8 +132,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             | axle_ast::DeclarationKind::Interface(_)
             | axle_ast::DeclarationKind::TypeAlias(_)
             | axle_ast::DeclarationKind::Variable(_)
-            | axle_ast::DeclarationKind::Use(_)
-            | axle_ast::DeclarationKind::ImplBlock(_) => error_placeholder(ctx, stmt),
+            | axle_ast::DeclarationKind::Use(_) => error_placeholder(ctx, stmt),
         },
     }
 }

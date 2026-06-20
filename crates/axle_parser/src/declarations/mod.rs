@@ -9,7 +9,7 @@
 //! - **Structs / Classes**: `parse_struct_decl`, `parse_class_decl`,
 //!   `parse_struct_field`, `parse_class_field`
 //! - **Other types**: `parse_enum_decl`, `parse_interface_decl`,
-//!   `parse_impl_block`, `parse_type_alias`
+//!   `parse_type_alias`
 //! - **Modules**: `parse_use`
 //! - **Annotations**: `parse_annotations`, `parse_annotation_arg`
 //!
@@ -97,10 +97,6 @@ impl Parser {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_TYPE_ALIAS)?;
                 self.parse_type_alias()?
             }
-            Token::Impl => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_IMPL_BLOCK)?;
-                self.parse_impl_block()?
-            }
             Token::Use => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_USE)?;
                 self.parse_use()?
@@ -113,14 +109,10 @@ impl Parser {
             _ => return Err(self.error(&format!("Expected declaration, got {:?}", self.peek()))),
         };
 
-        // `pub` only names an exportable item; `use`/`impl` define none.
+        // `pub` only names an exportable item; `use` defines none.
         if visibility == Visibility::Public {
-            match &kind {
-                DeclarationKind::Use(_) => return Err(self.error(messages::ERR_PUB_ON_USE)),
-                DeclarationKind::ImplBlock(_) => {
-                    return Err(self.error(messages::ERR_PUB_ON_IMPL_BLOCK))
-                }
-                _ => {}
+            if let DeclarationKind::Use(_) = &kind {
+                return Err(self.error(messages::ERR_PUB_ON_USE));
             }
         }
 
@@ -185,14 +177,6 @@ mod visibility_tests {
         assert!(
             parse_one("pub use crate::math::add;").is_err(),
             "'pub' on a use declaration must be rejected"
-        );
-    }
-
-    #[test]
-    fn test_parse_pub_impl_rejected() {
-        assert!(
-            parse_one("pub impl Point { fn area() : i32 { return 0; } }").is_err(),
-            "'pub' on an impl block must be rejected"
         );
     }
 }

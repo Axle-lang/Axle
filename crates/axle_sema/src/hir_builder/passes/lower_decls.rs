@@ -148,59 +148,6 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         let def = type_def::alias_def(ctx, a, span);
         ctx.program.set_type(id, def);
     }
-
-    fn on_impl_block(
-        &mut self,
-        ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
-        b: &axle_ast::declaration::ImplBlockDecl,
-        span: Span,
-    ) {
-        // Diagnose an unknown impl target type once, then lower the
-        // bodies as free fns to keep collecting downstream errors, and
-        // skip the method-table extension below (no class to attach
-        // to). The explicit `undefined_type` diagnostic names the
-        // missing type; without it the lookup miss would lower the impl
-        // methods as free fns and surface a misleading E0002 at every
-        // call site instead.
-        let class_type_id = ctx.naming.ids.lookup_type(&b.type_name);
-        if class_type_id.is_none() {
-            ctx.err(SemanticError::undefined_type(&b.type_name, span));
-        }
-        for m in &b.methods {
-            let key = naming::qualify(&b.type_name, &m.name);
-            let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
-                ctx.err(SemanticError::pre_pass_missing(
-                    &pre_pass_label::impl_method(&key),
-                    span,
-                ));
-                continue;
-            };
-            let hf = if let Some(id) = class_type_id {
-                function::convert_method(
-                    ctx,
-                    &function::MethodCtx {
-                        class_name: &b.type_name,
-                        class_type_id: id,
-                    },
-                    m,
-                    span,
-                )
-            } else {
-                function::convert(ctx, m, &[], span)
-            };
-            ctx.program.set_function(reserved, hf);
-        }
-        // `method_tables` is populated up-front by
-        // `preregister_ids::on_class`, with one `MethodEntry` per
-        // declared overload — the only place that sees each
-        // overload's distinct `FunctionId` before the IdTable
-        // collapses same-name methods onto a single entry.
-        // Re-populating here would round-trip through
-        // `lookup_function` (last-write-wins) and double every
-        // entry with the wrong fid.
-        let _ = class_type_id;
-    }
 }
 
 /// Lower each member of a class body into its reserved function slot.

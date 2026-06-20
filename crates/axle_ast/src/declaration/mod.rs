@@ -5,13 +5,12 @@
 //! Every concrete shape lives in a thematic submodule:
 //! [`function`], [`variable`], [`struct_decl`], [`class`],
 //! [`interface`], [`enum_decl`], [`type_alias`], [`use_decl`],
-//! [`annotation`], [`impl_block`].
+//! [`annotation`].
 
 mod annotation;
 mod class;
 mod enum_decl;
 mod function;
-mod impl_block;
 mod interface;
 mod struct_decl;
 mod type_alias;
@@ -25,7 +24,6 @@ pub use annotation::{Annotation, AnnotationArg};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl};
 pub use enum_decl::{EnumDecl, EnumVariant};
 pub use function::{FunctionDecl, GenericParam, Parameter};
-pub use impl_block::ImplBlockDecl;
 pub use interface::{InterfaceDecl, InterfaceMethod};
 pub use struct_decl::{StructDecl, StructField};
 pub use type_alias::TypeAliasDecl;
@@ -119,7 +117,4 @@ pub enum DeclarationKind {
     ///
     /// Rust-style path-based import.
     Use(UseDecl),
-
-    /// impl TypeName { methods }
-    ImplBlock(ImplBlockDecl),
 }

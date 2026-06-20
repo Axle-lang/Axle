@@ -48,7 +48,7 @@ d'accès / déclaration. La plupart des points ci-dessous en découlent.
 | 8 | `mut`/`own`/`Shared<T>`/`readonly`/`const` : 3 mécanismes | Partiel (cf. 8a, 8b) | 🟡 Ouvert |
 | 8a | `let mut x` redondant | Supprimé | ✅ Acté |
 | 8b | `atomic` modificateur | Supprimé (n'est pas un token) | ✅ Acté |
-| 9 | `impl` mot-clé mort | À trancher | 🟡 Ouvert |
+| 9 | `impl` mot-clé mort | Retiré (lexer/parser/ast/sema) | ✅ Acté |
 | 10 | Liste `KEYWORDS` désynchronisée des tokens | À resynchroniser | 🟡 Ouvert |
 | 11 | `is`/`!is` : RTTI réelle mais feature inachevée | Garder + compléter | 🔧 À compléter |
 | 12 | `for (x of …)` restreint aux ranges | À noter | 🟡 Ouvert |
@@ -414,3 +414,10 @@ Avancement (plan de commit 14 étapes) :
   ne la contient pas). `new`/`constructor` restent inchangés ; seul l'accès statique
   *méthode* utilise `::`. L'instanciation et la déclaration de constructeur gardent
   leur forme d'origine.
+- **C12 — fait (point 9).** Mot-clé `impl` retiré de bout en bout : token `Token::Impl`
+  (lexer), `parse_impl_block` + dispatch + `mod impl_block` (parser), `ImplBlockDecl` +
+  `DeclarationKind::ImplBlock` + visitor `visit_impl_block`/`walk_impl_block` (ast),
+  `on_impl_block` (trait `DeclarationVisitor` + 3 passes sema), arm `stmt/mod.rs`,
+  messages `ERR_*_IMPL*`, factory morte `pre_pass_label::impl_method`. Sample
+  `compile_fail/impl_unknown_type.axle` supprimé (feature disparue). Aucune réf restante
+  hors `Implements`. Build + tests workspace verts.

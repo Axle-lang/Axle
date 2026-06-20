@@ -95,8 +95,6 @@ pub enum Token {
     Extends,
     #[token("implements")]
     Implements,
-    #[token("impl")]
-    Impl,
     #[token("constructor")]
     Constructor,
 
