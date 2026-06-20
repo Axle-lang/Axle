@@ -228,8 +228,8 @@ fn test_nested_function_preserves_outer_return_type() {
 #[test]
 fn test_owned_param_consumed_twice_rejected() {
     let result = analyze_code(
-        "fn drop(own x : i32) : void { } \
-         fn caller(own x : i32) : void { drop(x); drop(x); }",
+        "fn consume(own x : i32) : void { } \
+         fn caller(own x : i32) : void { consume(x); consume(x); }",
     );
     assert!(
         result.is_err(),
@@ -403,7 +403,7 @@ fn test_shared_binding_emits_refcount_dec_at_scope_exit() {
     let src = "
         class Cell { value : i32 }
         fn use_shared() : void {
-            let c : Shared<Cell> = new shared Cell(7)
+            let c : Shared<Cell> = new shared Cell(7);
         }
     ";
     let tp = analyze_code(src).unwrap();
@@ -429,8 +429,8 @@ fn test_shared_alias_balances_inc_and_dec() {
     let src = "
         class Cell { value : i32 }
         fn alias_shared() : void {
-            let p : Shared<Cell> = new shared Cell(1)
-            let q : Shared<Cell> = p
+            let p : Shared<Cell> = new shared Cell(1);
+            let q : Shared<Cell> = p;
         }
     ";
     let tp = analyze_code(src).unwrap();
@@ -462,8 +462,8 @@ fn test_break_emits_cleanup_for_shared_binding() {
         class Cell { value : i32 }
         fn loop_break() : void {
             for (let i : i32 = 0; i < 10; i = i + 1) {
-                let c : Shared<Cell> = new shared Cell(i)
-                if (i > 5) { break }
+                let c : Shared<Cell> = new shared Cell(i);
+                if (i > 5) { break; }
             }
         }
     ";
@@ -492,7 +492,7 @@ fn test_no_e0512_emitted_anywhere_in_sema() {
     let src = "
         class Cell { value : i32 }
         fn make_shared_cell() : void {
-            let c : Shared<Cell> = new shared Cell(7)
+            let c : Shared<Cell> = new shared Cell(7);
         }
     ";
     let errs = analyze_code(src).unwrap_err_or_default();

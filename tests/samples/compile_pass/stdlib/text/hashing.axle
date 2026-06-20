@@ -12,7 +12,7 @@ use std::text::hashing::hashCombine;
 
 fn main() : i32 {
     // FNV-1a is deterministic. Known value for empty string.
-    let h_empty : i64 = fnv1aBytes("")
+    let h_empty : i64 = fnv1aBytes("");
     if (h_empty == 0)            { return 1; }
     if (fnv1aBytes("a") == h_empty) { return 2; }
 
@@ -27,8 +27,8 @@ fn main() : i32 {
     if (hashString("test") == 0)    { return 6; }
 
     // hashCombine deterministic.
-    let a : i64 = hashCombine(1, 2)
-    let b : i64 = hashCombine(1, 2)
+    let a : i64 = hashCombine(1, 2);
+    let b : i64 = hashCombine(1, 2);
     if (a != b)                     { return 7; }
     if (hashCombine(1, 2) == hashCombine(2, 1)) { return 8; }
     return 0;

@@ -2,18 +2,18 @@
 // Nested try/catch: the inner handler swallows its exception, the
 // outer body then throws its own and is caught separately.
 fn raise() : void ! IOException {
-    throw IOException("IOException")
+    throw IOException("IOException");
 }
 
 fn main() : i32 {
     let log : i32 = 0;
     try {
         try {
-            raise()
+            raise();
         } catch inner : IOException {
             log = log + 1;
         }
-        raise()
+        raise();
     } catch outer : IOException {
         log = log + 10;
     }

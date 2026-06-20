@@ -14,7 +14,7 @@ class Box {
 
 fn step(b : Box, doThrow : bool) : i32 ! Boom {
     try {
-        if (doThrow) { throw Boom("boom") }
+        if (doThrow) { throw Boom("boom"); }
         return 1;
     } finally {
         b.value = b.value + 10;

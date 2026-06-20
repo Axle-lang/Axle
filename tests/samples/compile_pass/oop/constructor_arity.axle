@@ -12,10 +12,10 @@ class Pair {
 }
 
 fn main() : void {
-    let p : Pair = new Pair(7, 5)
-    Console::println("p.a expected 7:")
-    Console::println(p.a)
-    Console::println("p.b expected 5:")
-    Console::println(p.b)
-    Console::println("Ended successfully")
+    let p : Pair = new Pair(7, 5);
+    Console::println("p.a expected 7:");
+    Console::println(p.a);
+    Console::println("p.b expected 5:");
+    Console::println(p.b);
+    Console::println("Ended successfully");
 }

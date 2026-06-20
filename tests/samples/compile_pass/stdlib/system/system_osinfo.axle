@@ -18,9 +18,9 @@ fn main() : i32 {
 
     // sleep + gc are callable; nanoTime stays monotonic across sleep.
     let t0 : i64 = nanoTime();
-    sleep(1)
+    sleep(1);
     let t1 : i64 = nanoTime();
     if (t1 < t0) { return 6; }
-    gc()
+    gc();
     return 0;
 }

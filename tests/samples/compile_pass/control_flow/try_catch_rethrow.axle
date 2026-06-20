@@ -22,12 +22,12 @@ fn main() : i32 {
     let result : i32 = 0;
     try {
         try {
-            throw ErrorB("ErrorB")
+            throw ErrorB("ErrorB");
         } catch e : ErrorA {
-            result = 1
+            result = 1;
         }
     } catch e : ErrorB {
-        result = 7
+        result = 7;
     }
     return result;
 }

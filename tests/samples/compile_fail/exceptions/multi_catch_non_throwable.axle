@@ -12,7 +12,7 @@ class Plain {
 
 fn main() : i32 {
     try {
-        throw ErrA("Msg")
+        throw ErrA("Msg");
     } catch e : ErrA | Plain {
         return 1;
     }

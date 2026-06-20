@@ -119,11 +119,13 @@ impl Parser {
         })
     }
 
-    /// Parse variable declaration with optional semicolon (at statement level)
+    /// Parse a statement- / top-level variable declaration. The
+    /// terminating `;` is mandatory (the language has no ASI); a
+    /// `for`-header initialiser uses [`Self::parse_variable_decl_inner`]
+    /// directly, since its own `;` separates the clauses.
     pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
         let decl = self.parse_variable_decl_inner()?;
-        // Semicolon is optional (for newline-based syntax)
-        self.match_token(&Token::Semicolon);
+        self.expect(Token::Semicolon)?;
         Ok(decl)
     }
 }

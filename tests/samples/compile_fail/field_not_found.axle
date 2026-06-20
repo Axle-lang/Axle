@@ -5,14 +5,14 @@ class Counter {
     value: i32,
 
     constructor(initial: i32) {
-        this.value = initial
+        this.value = initial;
     }
 }
 
 fn main() : void {
-    let c : Counter = new Counter(0)
+    let c : Counter = new Counter(0);
     // rvalue side: access.rs should emit E0016 + return HirExpr::Error
-    let v : i32 = c.no_such_field
+    let v : i32 = c.no_such_field;
     // lvalue side: lvalue.rs should emit E0016 + return HirLValue::Error
-    c.also_missing = 42
+    c.also_missing = 42;
 }

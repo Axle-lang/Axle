@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 fn main() : i32 {
-    let s : HashSet<string> = new HashSet<string>()
+    let s : HashSet<string> = new HashSet<string>();
     if (!s.add("red"))     { return 1; }
     if (!s.add("green"))   { return 2; }
     if (s.add("red"))      { return 3; }

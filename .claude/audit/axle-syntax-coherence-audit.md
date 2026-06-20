@@ -43,7 +43,7 @@ d'accès / déclaration. La plupart des points ci-dessous en découlent.
 | 3a | Spec se contredit (`new X(...)` pour exception) | Corriger la doc | 📄 Doc |
 | 4 | Destructeur `~ClassName()` asymétrique avec `new()` | Membre réservé `drop()` (dtors synthétisés) — câblé | ✅ Acté |
 | 5 | Nullable : `T?` (doc) vs `T \| null` (réel) | Rester `T \| null` (voir `Optional<T>` plus tard) | ✅ Acté |
-| 6 | Points-virgules optionnels sans règle ASI | À trancher | 🟡 Ouvert |
+| 6 | Points-virgules optionnels sans règle ASI | `;` obligatoire partout (corpus migré) | ✅ Acté |
 | 7 | Visibilité : `pub` + `public/private/protected` | À trancher | 🟡 Ouvert |
 | 8 | `mut`/`own`/`Shared<T>`/`readonly`/`const` : 3 mécanismes | Partiel (cf. 8a, 8b) | 🟡 Ouvert |
 | 8a | `let mut x` redondant | Supprimé | ✅ Acté |
@@ -435,3 +435,14 @@ Avancement (plan de commit 14 étapes) :
   mots-clés manquants (type, exception, void, inline, native, pub, super, malloc, free,
   ptr, volatile, synchronized, bool, char, string, …). Tests `test_reserved_words_are_listed`
   (sens complétude) + `test_no_duplicate_keywords`. Consommé par l'LSP (complétion) sans régression.
+- **C15 — fait (point 6).** `;` rendu **obligatoire** : 6 sites parser passés de
+  `match_token` à `expect(Token::Semicolon)` (break, continue, super, expression, throw,
+  déclaration de variable ; `return`/`free` l'exigeaient déjà ; les `;` séparateurs de
+  champs / bras de match / ressources `try` restent optionnels). Pas d'ASI. Migration
+  mécanique du corpus via un fixeur utilisant le parser comme oracle (insertion d'un `;`
+  exactement là où le parser l'exige, itératif, vérifié) : **326 fichiers .axle, 1339 `;`
+  insérés** ; 453 seeds fuzz en syntaxe obsolète laissés intacts (déjà non-parsables),
+  3 `compile_fail`/pending volontairement non-parsables préservés. Fixtures Rust inline
+  corrigées (invariants sema interne + externe, `emit.rs`). Spec : section « Statement
+  termination » ajoutée. Workspace tests + 724 samples sema + corpus compile-and-run +
+  clippy + fmt + watchdogs : verts.

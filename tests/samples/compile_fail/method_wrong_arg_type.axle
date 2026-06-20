@@ -12,6 +12,6 @@ class Accumulator {
 }
 
 fn main() : void {
-    let acc : Accumulator = new Accumulator(0)
+    let acc : Accumulator = new Accumulator(0);
     let bad : i32 = acc.add("not an integer");
 }

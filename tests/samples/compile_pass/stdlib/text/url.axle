@@ -8,7 +8,7 @@ use std::text::url::urlDecode;
 use std::text::url::urlEncode;
 
 fn main() : i32 ! ParseException {
-    let url : string = "https://example.com:8080/api?k=v"
+    let url : string = "https://example.com:8080/api?k=v";
     if (!urlScheme(url).equals("https"))       { return 1; }
     if (!urlHost(url).equals("example.com"))   { return 2; }
     if (urlPort(url) != 8080)                          { return 3; }

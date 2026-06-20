@@ -9,14 +9,14 @@ use std::system::log::debug;
 use std::system::log::isEnabled;
 
 fn main() : i32 {
-    setLevel(LogLevel::TRACE)
+    setLevel(LogLevel::TRACE);
     if (getLevel() != LogLevel::TRACE)  { return 1; }
     if (!isEnabled(LogLevel::TRACE))    { return 2; }   // TRACE now enabled
     if (!isEnabled(LogLevel::DEBUG))    { return 3; }   // DEBUG enabled
-    trace("trace msg")
-    debug("debug msg")
+    trace("trace msg");
+    debug("debug msg");
 
-    setLevel(LogLevel::ERROR)
+    setLevel(LogLevel::ERROR);
     if (isEnabled(LogLevel::TRACE))     { return 4; }   // TRACE gated out
     if (isEnabled(LogLevel::DEBUG))     { return 5; }   // DEBUG gated out
     return 0;

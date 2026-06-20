@@ -22,9 +22,9 @@ exception ConfigError extends AppError {
 fn main() : i32 {
     let r : i32 = 0;
     try {
-        throw ConfigError(3, "bad config")
+        throw ConfigError(3, "bad config");
     } catch e : AppError {
-        r = 5
+        r = 5;
     }
     return r;
 }

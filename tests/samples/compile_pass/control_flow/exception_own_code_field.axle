@@ -14,12 +14,12 @@ exception HttpError {
 }
 
 fn notFound() : void ! HttpError {
-    throw HttpError("not found", 404)
+    throw HttpError("not found", 404);
 }
 
 fn main() : i32 {
     try {
-        notFound()
+        notFound();
     } catch e : HttpError {
         if (!e.message.equals("not found")) { return 1; }
         if (e.code != 404) { return 2; }

@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 
 fn main() : i32 ! NoSuchElementException {
-    let m : HashMap<i64, i64> = new HashMap<i64, i64>()
-    m.put(5, 1)
-    m.put(5, 2)
-    m.put(5, 999)
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    m.put(5, 1);
+    m.put(5, 2);
+    m.put(5, 999);
     if (m.size() != 1)      { return 1; }
     if (m.get(5) != 999)    { return 2; }
     return 0;

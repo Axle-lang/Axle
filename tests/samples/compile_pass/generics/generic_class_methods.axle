@@ -8,7 +8,7 @@
 
 class Box<T> {
     value : T,
-    constructor(v : T) { this.value = v }
+    constructor(v : T) { this.value = v; }
     fn get() : T { return this.value; }
     fn setOne(v : T) : void { this.value = v; }
 }

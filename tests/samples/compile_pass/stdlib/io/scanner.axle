@@ -6,16 +6,16 @@
 use std::io::Scanner;
 
 fn main() : i32 ! IOException, ParseException {
-    let sc : Scanner = new Scanner()
+    let sc : Scanner = new Scanner();
     while (sc.hasNextLine()) {
-        let line : string = sc.nextLine()
-        Console::println("line: " + line)
+        let line : string = sc.nextLine();
+        Console::println("line: " + line);
     }
-    let n : i32 = sc.nextI32()
-    let big : i64 = sc.nextI64()
-    let x : f64 = sc.nextF64()
-    Console::println("sum=" + ((n as i64) + big))
-    Console::println("x=" + x)
-    sc.close()
+    let n : i32 = sc.nextI32();
+    let big : i64 = sc.nextI64();
+    let x : f64 = sc.nextF64();
+    Console::println("sum=" + ((n as i64) + big));
+    Console::println("x=" + x);
+    sc.close();
     return 0;
 }

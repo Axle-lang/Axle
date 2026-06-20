@@ -17,9 +17,9 @@ exception BadInput extends AppError {
 fn main() : i32 {
     let r : i32 = 0;
     try {
-        throw BadInput("Bad input", 9)
+        throw BadInput("Bad input", 9);
     } catch e : AppError {
-        r = 5
+        r = 5;
     }
     return r;
 }

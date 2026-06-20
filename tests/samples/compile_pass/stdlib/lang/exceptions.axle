@@ -7,17 +7,17 @@
 exception MyError {}
 
 fn raise_user() : void ! MyError {
-    throw MyError("MyError")
+    throw MyError("MyError");
 }
 
 fn raise_io() : void ! IOException {
-    throw IOException("IOException")
+    throw IOException("IOException");
 }
 
 fn main() : i32 {
     let caught_user : i32 = 0;
     try {
-        raise_user()
+        raise_user();
     } catch e : MyError {
         caught_user = 1;
     }
@@ -25,7 +25,7 @@ fn main() : i32 {
 
     let caught_io : i32 = 0;
     try {
-        raise_io()
+        raise_io();
     } catch e : IOException {
         caught_io = 1;
     }

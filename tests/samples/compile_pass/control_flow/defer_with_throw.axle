@@ -12,10 +12,10 @@
 exception FatalError {}
 
 fn boom() : void ! FatalError {
-    defer Console::println("deferred-cleanup")
-    throw FatalError("FatalError")
+    defer Console::println("deferred-cleanup");
+    throw FatalError("FatalError");
 }
 
 fn main() : void ! FatalError {
-    boom()
+    boom();
 }

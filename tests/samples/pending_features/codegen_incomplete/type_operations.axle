@@ -1,10 +1,10 @@
 // Type casting and checking
 fn main() {
-    let x: i32 = 42
-    let y: f64 = x as f64
-    let z: i32 = y as i32
+    let x: i32 = 42;
+    let y: f64 = x as f64;
+    let z: i32 = y as i32;
 
     // Type checking
-    let is_int = x is i32
-    let is_not_float = x !is f64
+    let is_int = x is i32;
+    let is_not_float = x !is f64;
 }

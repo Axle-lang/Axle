@@ -9,9 +9,9 @@ exception NotFound {}
 fn main() : i32 {
     let result : i32 = 0;
     try {
-        throw NotFound("NotFound")
+        throw NotFound("NotFound");
     } catch e : NotFound {
-        result = 7
+        result = 7;
     }
     return result;
 }

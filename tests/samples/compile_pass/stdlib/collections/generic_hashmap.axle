@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 
 fn main() : i32 ! NoSuchElementException {
-    let m : HashMap<string, i64> = new HashMap<string, i64>()
-    m.put("alice", 1)
-    m.put("bob", 2)
-    m.put("carol", 3)
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+    m.put("alice", 1);
+    m.put("bob", 2);
+    m.put("carol", 3);
 
     if (m.size() != 3)              { return 1; }
     if (m.get("alice") != 1)        { return 2; }
@@ -18,7 +18,7 @@ fn main() : i32 ! NoSuchElementException {
     if (m.containsKey("bob"))       { return 7; }
     if (m.size() != 2)              { return 8; }
 
-    m.clear()
+    m.clear();
     if (!m.isEmpty())               { return 9; }
     return 0;
 }

@@ -1,22 +1,22 @@
 // Test: range literals type as Range<T> and still iterate in for-of.
 
 fn main() : void {
-    Console::println("for-of 0..3 should print 0, 1, 2:")
+    Console::println("for-of 0..3 should print 0, 1, 2:");
     for (i of 0..3) {
         Console::println(i);
     }
 
-    Console::println("for-of 10..=12 should print 10, 11, 12:")
+    Console::println("for-of 10..=12 should print 10, 11, 12:");
     for (i of 10..=12) {
         Console::println(i);
     }
 
-    Console::println("sum 1..5, expected 10 (1+2+3+4):")
+    Console::println("sum 1..5, expected 10 (1+2+3+4):");
     let sum : i32 = 0;
     for (n of 1..5) {
         sum = sum + n;
     }
     Console::println(sum);
 
-    Console::println("Ended successfully")
+    Console::println("Ended successfully");
 }

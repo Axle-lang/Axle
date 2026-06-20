@@ -5,20 +5,20 @@ use std::concurrent::AtomicI64;
 use std::concurrent::AtomicBoolean;
 
 fn main() : i32 {
-    let ai : AtomicI32 = new AtomicI32(5)
-    ai.decrementAndGet()
+    let ai : AtomicI32 = new AtomicI32(5);
+    ai.decrementAndGet();
     if (ai.get() != 4)              { return 1; }
     if (ai.addAndGet(0 - 2) != 2)   { return 2; }
 
-    let al : AtomicI64 = new AtomicI64(10)
+    let al : AtomicI64 = new AtomicI64(10);
     if (al.decrementAndGet() != 9)  { return 3; }
-    al.set(100)
+    al.set(100);
     if (al.get() != 100)            { return 4; }
 
-    let ab : AtomicBoolean = new AtomicBoolean(false)
-    ab.set(true)
+    let ab : AtomicBoolean = new AtomicBoolean(false);
+    ab.set(true);
     if (!ab.get())                  { return 5; }
-    ab.set(false)
+    ab.set(false);
     if (ab.get())                   { return 6; }
     return 0;
 }

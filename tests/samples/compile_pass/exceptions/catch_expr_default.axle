@@ -17,10 +17,10 @@ fn readRaw(fail : bool) : i32 ! ConfigError {
 
 fn main() : i32 {
     let a : i32 = readRaw(true) catch e {
-        99                                // handler supplies fallback
+        99;                                // handler supplies fallback
     };
     let b : i32 = readRaw(false) catch _ {
-        99                                // not reached; b stays 7
+        99;                                // not reached; b stays 7
     };
     if (a == 99 && b == 7) {
         return 0;

@@ -3,12 +3,12 @@
 use std::collections::ArrayList;
 
 fn main() : i32 ! IndexOutOfBoundsException {
-    let l : ArrayList<i32> = new ArrayList<i32>()
-    l.add(1)
-    l.add(2)
-    l.add(3)
-    l.add(4)
-    let removed : i32 = l.removeAt(1)
+    let l : ArrayList<i32> = new ArrayList<i32>();
+    l.add(1);
+    l.add(2);
+    l.add(3);
+    l.add(4);
+    let removed : i32 = l.removeAt(1);
     if (removed != 2)    { return 1; }
     if (l.size() != 3)   { return 2; }
     if (l.get(0) != 1)   { return 3; }

@@ -3,14 +3,14 @@
 use std::collections::ArrayList;
 
 fn main() : i32 ! IndexOutOfBoundsException {
-    let l : ArrayList<string> = new ArrayList<string>()
-    l.add("one")
-    l.add("two")
-    l.add("three")
+    let l : ArrayList<string> = new ArrayList<string>();
+    l.add("one");
+    l.add("two");
+    l.add("three");
     if (l.size() != 3)            { return 1; }
     if (!l.contains("two"))       { return 2; }
     if (l.indexOf("three") != 2)  { return 3; }
-    l.removeAt(0)
+    l.removeAt(0);
     if (l.size() != 2)            { return 4; }
     if (l.indexOf("two") != 0)    { return 5; }
     return 0;

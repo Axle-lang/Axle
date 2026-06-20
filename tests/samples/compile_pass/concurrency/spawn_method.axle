@@ -7,7 +7,7 @@ class Counter {
     value : i32,
 
     constructor(initial : i32) {
-        this.value = initial
+        this.value = initial;
     }
 
     fn add(delta : i32) : i32 {

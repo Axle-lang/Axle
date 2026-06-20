@@ -61,12 +61,12 @@ impl Parser {
             Token::Match => self.parse_match(),
             Token::Break => {
                 self.advance();
-                self.match_token(&Token::Semicolon);
+                self.expect(Token::Semicolon)?;
                 Ok(self.make_stmt(StatementKind::Break, start.merge(self.previous_span())))
             }
             Token::Continue => {
                 self.advance();
-                self.match_token(&Token::Semicolon);
+                self.expect(Token::Semicolon)?;
                 Ok(self.make_stmt(StatementKind::Continue, start.merge(self.previous_span())))
             }
             Token::Return => self.parse_return(),
@@ -78,7 +78,7 @@ impl Parser {
             Token::Super => {
                 self.advance();
                 let args = self.parse_call_args()?;
-                self.match_token(&Token::Semicolon);
+                self.expect(Token::Semicolon)?;
                 Ok(self.make_stmt(
                     StatementKind::SuperCall { args },
                     start.merge(self.previous_span()),
@@ -105,7 +105,7 @@ impl Parser {
             }
             _ => {
                 let expr = self.parse_expression()?;
-                self.match_token(&Token::Semicolon);
+                self.expect(Token::Semicolon)?;
                 Ok(self.make_stmt(
                     StatementKind::Expression(expr),
                     start.merge(self.previous_span()),

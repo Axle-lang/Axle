@@ -6,14 +6,14 @@
 use std::io::path::Path;
 
 fn main() : i32 ! IOException {
-    let p : Path = Path::from("axle_sample_path_text.tmp")
-    p.writeText("hello ")
-    p.appendText("world")
-    let got : string = p.readText()
+    let p : Path = Path::from("axle_sample_path_text.tmp");
+    p.writeText("hello ");
+    p.appendText("world");
+    let got : string = p.readText();
     if (!got.equals("hello world")) {
-        p.delete()
+        p.delete();
         return 1;
     }
-    p.delete()
+    p.delete();
     return 0;
 }

@@ -3,10 +3,10 @@
 use std::collections::HashSet;
 
 fn main() : i32 {
-    let s : HashSet<i64> = new HashSet<i64>()
+    let s : HashSet<i64> = new HashSet<i64>();
     let i : i64 = 0;
     while (i < 30) {
-        s.add(i % 10)
+        s.add(i % 10);
         i = i + 1;
     }
     if (s.size() != 10)   { return 1; }

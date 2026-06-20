@@ -11,7 +11,7 @@ fn main() : i32 {
     let x : i32 = 0;
     try {
         try {
-            throw ErrB("ErrB")
+            throw ErrB("ErrB");
         } catch e : ErrA {
             x = 1;
         } finally {

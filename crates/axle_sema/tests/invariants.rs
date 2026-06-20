@@ -923,7 +923,7 @@ fn stdlib_exception_subclass_carries_base_link() {
         }
         fn main() : i32 {
             let a : i32 = 0;
-            try { raise_fnf() } catch e : IOException { a = 1; }
+            try { raise_fnf(); } catch e : IOException { a = 1; }
             return a;
         }
     "#;
@@ -1022,7 +1022,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
 
             constructor(v: i32) ! RuntimeException {
                 if (v > 0) {
-                    throw RuntimeException("ctor boom")
+                    throw RuntimeException("ctor boom");
                 }
                 this.n = v;
             }

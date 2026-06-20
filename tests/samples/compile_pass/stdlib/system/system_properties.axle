@@ -7,12 +7,12 @@ use std::system::setProperty;
 fn main() : i32 {
     if (hasProperty("axle.test.unset.key")) { return 1; }
 
-    setProperty("axle.test.prop", "value1")
+    setProperty("axle.test.prop", "value1");
     if (!hasProperty("axle.test.prop")) { return 2; }
     if (!getProperty("axle.test.prop").equals("value1")) { return 3; }
 
     // Overwrite is visible.
-    setProperty("axle.test.prop", "value2")
+    setProperty("axle.test.prop", "value2");
     if (!getProperty("axle.test.prop").equals("value2")) { return 4; }
 
     // System facade shares the same store.

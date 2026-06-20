@@ -5,16 +5,16 @@
 use std::net::HttpRequest;
 
 fn main() : i32 ! IllegalArgumentException {
-    let req : HttpRequest = new HttpRequest("http://example.com/api")
+    let req : HttpRequest = new HttpRequest("http://example.com/api");
     if (!req.getUrl().equals("http://example.com/api")) { return 1; }
 
-    req.setMethod("POST")
+    req.setMethod("POST");
     if (!req.getMethod().equals("POST")) { return 2; }
 
-    req.setBody("{\"k\":\"v\"}")
+    req.setBody("{\"k\":\"v\"}");
     if (req.getBody().length() == 0) { return 3; }
 
-    req.addHeader("Content-Type", "application/json")
-    req.setTimeoutMillis(5000)
+    req.addHeader("Content-Type", "application/json");
+    req.setTimeoutMillis(5000);
     return 0;
 }

@@ -15,7 +15,7 @@ fn main() : i32 {
     if (System::lineSeparator().length() == 0) { return 6; }
 
     // Property store roundtrip.
-    System::setProperty("axle.test.key", "ok")
+    System::setProperty("axle.test.key", "ok");
     if (!System::hasProperty("axle.test.key")) { return 7; }
     if (!System::getProperty("axle.test.key").equals("ok")) { return 8; }
     return 0;

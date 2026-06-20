@@ -3,15 +3,15 @@
 use std::text::StringBuilder;
 
 fn main() : i32 {
-    let sb : StringBuilder = new StringBuilder()
-    sb.appendI64(9000000000)
-    sb.append(" ")
-    sb.appendBool(true)
+    let sb : StringBuilder = new StringBuilder();
+    sb.appendI64(9000000000);
+    sb.append(" ");
+    sb.appendBool(true);
     if (!sb.toString().contains("9000000000")) { return 1; }
     if (!sb.toString().contains("true"))       { return 2; }
 
-    let sb2 : StringBuilder = new StringBuilder()
-    sb2.appendF64(1.5)
+    let sb2 : StringBuilder = new StringBuilder();
+    sb2.appendF64(1.5);
     if (!sb2.toString().contains("1.5"))       { return 3; }
     return 0;
 }

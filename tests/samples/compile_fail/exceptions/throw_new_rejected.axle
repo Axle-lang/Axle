@@ -5,5 +5,5 @@
 exception MyError {}
 
 fn main() : i32 {
-    throw new MyError(1)
+    throw new MyError(1);
 }

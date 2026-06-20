@@ -13,15 +13,15 @@ exception MyError {
 }
 
 fn throwIt() : void ! MyError {
-    throw MyError("from helper", 7)
+    throw MyError("from helper", 7);
 }
 
 fn main() : i32 {
     let result : i32 = 0;
     try {
-        throwIt()
+        throwIt();
     } catch e : MyError {
-        result = 7
+        result = 7;
     }
     return result;
 }

@@ -13,7 +13,7 @@ struct File {
 // }
 
 fn open_file() : File {
-    File { handle: 1 }
+    File { handle: 1 };
 }
 
 fn test_try_resources() {

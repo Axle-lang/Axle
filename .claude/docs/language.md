@@ -113,6 +113,16 @@ These modifiers span **three orthogonal channels** — keep them distinct:
    (field) reject post-init writes (E0004); `volatile` marks a field's reads
    ordered. They govern *mutation*, not ownership or sharing.
 
+## Statement termination
+
+Every statement ends with a mandatory `;` — variable declarations,
+expression statements, `return` / `break` / `continue` / `throw`, and
+`super(...)`. There is **no** automatic semicolon insertion and no
+newline-based termination; a missing `;` is a parse error. Block-bodied
+forms (`if` / `while` / `for` / `match` / a function or class body) are
+terminated by their closing `}` and take no trailing `;`. The `;` inside
+a `for (init; cond; step)` header separates clauses, not statements.
+
 ## Variable declarations
 
 Two forms — `let` for mutable bindings, `const` for immutable ones.
@@ -120,11 +130,11 @@ The type annotation is optional; it is inferred from the initialiser
 when absent.
 
 ```axle
-let x : i32 = 0           // mutable; reassignment allowed
-let y = "hello"           // type inferred → string
+let x : i32 = 0;          // mutable; reassignment allowed
+let y = "hello";          // type inferred → string
 
-const MAX : i32 = 1024    // immutable; reassignment is E0004
-const pi = 3.14159        // type inferred → f64
+const MAX : i32 = 1024;   // immutable; reassignment is E0004
+const pi = 3.14159;       // type inferred → f64
 ```
 
 `let` always declares a mutable binding, so `let mut x = …` is **rejected** —
