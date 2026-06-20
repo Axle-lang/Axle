@@ -36,7 +36,7 @@ pub enum ErrorCode {
     E0005, // Unhandled exception
     E0006, // Wrong number of arguments
     E0008, // Break outside loop
-    E0009, // Return type mismatch
+    E0009, // Missing return value (bare `return;` in a non-void function)
     E0013, // Continue outside loop
     E0014, // Undefined type
     E0015, // Method not found on type
@@ -94,8 +94,8 @@ pub enum ErrorCode {
     /// caller-local. The spawned thread can outlive the caller's
     /// stack frame, so the borrow would dangle.
     E0509,
-    /// Double-await on the same future handle — each `Task<T>`
-    /// is a one-shot consumable.
+    /// Double-await on the same handle — a `Task<T>` / `Future<T>`
+    /// handle is a one-shot consumable, drained on the first await.
     E0510,
     /// A local of a `Closeable`-implementing class went out of scope
     /// without a visible `close()` call. The runtime resource (file

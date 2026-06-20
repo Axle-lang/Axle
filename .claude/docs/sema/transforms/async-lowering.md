@@ -104,7 +104,7 @@ pinned by `async_thousand_one_thread.axle`). A finished machine
 parks its result (or its captured in-flight exception, re-stashed at
 consumption) in a `Done` entry; its frame is freed at completion.
 When a full round makes no progress the loop parks until the nearest
-timer deadline (`Async.sleep`) or a short poll tick for OS-thread
+timer deadline (`Async::sleep`) or a short poll tick for OS-thread
 joins. Promise.all semantics fall out for free: awaiting futures one
 by one still advances all of them.
 
@@ -137,7 +137,7 @@ Two table entry kinds make every stdlib IO resource awaitable
   falls back to a bounded blocking call.
 - **`Offload(JoinHandle<OffloadOutcome>)`** — blocking work with no
   readiness fd (`readFileAsync` / `writeFileAsync` /
-  `dnsResolveAsync` / `HttpClient.getAsync` / `postAsync`) runs on a
+  `dnsResolveAsync` / `HttpClient::getAsync` / `postAsync`) runs on a
   worker thread; an error outcome is raised on the CONSUMING thread
   at the await (the worker's exception slot dies with its TLS).
 

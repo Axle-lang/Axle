@@ -25,7 +25,7 @@ class Point {
 fn main() : i32 {
     let a : Point = new Point(0, 0);
     let b : Point = new Point(3, 4);
-    Console.println(a.distance(b));
+    Console::println(a.distance(b));
     return 0;
 }
 ```
@@ -57,7 +57,7 @@ compiler does the optimisations a hand-tuned C version would.
 - **Deterministic cleanup with `defer`.** No try-with-resources
   ceremony — `defer f.close();` runs on every exit path.
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`,
-  `Console.println`, `IOException` — the names you already
+  `Console::println`, `IOException` — the names you already
   know, in the [Standard library](./stdlib/overview.md).
 
 ## Where to start

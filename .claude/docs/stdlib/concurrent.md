@@ -18,7 +18,7 @@
   calling one runs nothing until awaited. An `async fn` must contain at
   least one suspension point (`await`, `.join()`, `.timeout`) — else
   **E0726**.
-- `Async.sleep(ms) : Future<void>` — the loop's base awaitable (a timer).
+- `Async::sleep(ms) : Future<void>` — the loop's base awaitable (a timer).
 - `await f1; await f2; …` advances **all** in-flight futures (Promise.all
   semantics fall out for free — a thousand 30 ms sleepers finish in
   ~30 ms on one thread).
@@ -35,7 +35,7 @@
   spawn-of-async, **E0725** arena-in-async.
 - IO is awaitable: `Socket.connectAsync/readAsync/writeAsync`,
   `ServerSocket.acceptAsync`, `readFileAsync`/`writeFileAsync`,
-  `HttpClient.getAsync/postAsync`, `dnsResolveAsync` (see net.md / io.md).
+  `HttpClient::getAsync/postAsync`, `dnsResolveAsync` (see net.md / io.md).
 
 ## Interfaces
 

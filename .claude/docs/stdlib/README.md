@@ -69,7 +69,7 @@ same rule that governs the compiler's `method`-vs-`free-fn` choice
   are the archetype.
 - **Static method (façade)** — `Class.action(…)` — a stateless namespace
   that *delegates* to a module free fn or native shim, carrying no
-  instance state. `Math.sqrt(x)`, `System.getenv(k)`, `I32.max()`,
+  instance state. `Math::sqrt(x)`, `System::getenv(k)`, `I32::max()`,
   `BufferedReader.open(path)`. `check_facade_delegates.sh` enforces that
   a façade never re-declares a `native fn` its module already exposes —
   one FFI symbol keeps one Axle-side contract.
@@ -78,7 +78,7 @@ same rule that governs the compiler's `method`-vs-`free-fn` choice
   conversion reads better as a verb (`from(s)`; `of` is reserved).
 
 The choice is never "everything is a method". A numeric boxing helper
-(`I32.parseInt`) is static because there is no `I32` instance; a stream
+(`I32::parseInt`) is static because there is no `I32` instance; a stream
 read is an instance method because the stream is the subject; a string
 slice is a free fn because the `string` is plumbing, not a stateful
 owner.
@@ -115,7 +115,7 @@ owner.
 
 `axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library: the exception hierarchy, `String`, and the system/process + primitive-conversion facades stay auto-imported; collections, I/O streams, net, concurrent primitives, regex, time, boxing wrappers, and `Pair` / `Optional` / `Path` all require an explicit `use std::<module>::<Name>;`. Three sections:
 
-- `[free_functions]` — bare names callable without `use`: `exit`, `sleep`, `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid` (`std/system/process`). Only primitive-typed natives are auto-imported; the string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` / `getEnv` / …) stay behind `use` until the `AxleString` return ABI is unified. Math / Random / Time / Text free fns are **not** auto-imported (collisions too easy — use `Math.sqrt(x)` or `use std::numeric::math`).
+- `[free_functions]` — bare names callable without `use`: `exit`, `sleep`, `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid` (`std/system/process`). Only primitive-typed natives are auto-imported; the string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` / `getEnv` / …) stay behind `use` until the `AxleString` return ABI is unified. Math / Random / Time / Text free fns are **not** auto-imported (collisions too easy — use `Math::sqrt(x)` or `use std::numeric::math`).
 - `[types]` — bare-name resolvable types: `Console` (`runtime/console`), `String` (`std/text`), and the full exception hierarchy (`Object` / `Throwable` / `Exception` / `Error` from `runtime/lang`, the rest from `std/lang`). `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Path` are library types and need an explicit `use`; `Task` / `Future` are built-in type wrappers (`spawn` mints `Task<T>`, an `async fn` call mints `Future<T>`) needing no `use`.
 - `[builtin_classes]` — auto-synthesised + static-style dispatch: `Console` (`runtime/console`); the static-utility facades `Math`, `System`, `Random`, `Async`; the process facades `ProcessBuilder`, `Process`; and the primitive-conversion facades `I32` / `I64` / `F64` / `Bool` (`std/text/boxing`). Library classes (`StringBuilder` / `Scanner` / `Pattern` / `LocalDateTime` / stream + net + concurrent classes) need an explicit `use`.
 - `[internal]` — compiler-lowered fns (prefix `__`): `__string_concat` (`std/text`), `__array_index_get` / `__array_index_set` (`std/collections`). The `spawn` / `await` lowering is built into sema, not a prelude entry.

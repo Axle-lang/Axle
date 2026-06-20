@@ -33,7 +33,7 @@ shows the server state:
 
 | Feature | What it does |
 |---|---|
-| **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Console.println("hi")` it colours the `Console` namespace and the `println` method, never the parens or the string argument. Classes, interfaces, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
+| **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Console::println("hi")` it colours the `Console` namespace and the `println` method, never the parens or the string argument. Classes, interfaces, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
 | **Contextual completion** | After `.` you only see fields and methods of the receiver type. After `::` you see enum variants or module exports. After `use std::` you walk the stdlib path tree. In a type position (`let x : `, `fn f(x : `) you only see types — never statement keywords like `if` or `let`. |
 | **Hover** | The expression's type plus a kind classification, the symbol's doc-comment (yours or the stdlib's), and — on locals and parameters — a **memory-behaviour summary**: which storage tier the compiler chose, the ownership contract, whether the binding is reassigned. |
 | **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration — **across project files**. `Go to Type Definition` and `Go to Implementations` (interface → implementing classes) work too. |
@@ -152,7 +152,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `doc` | Doc-comment skeleton |
 | `native` | `@link_name(…)` + `native fn` |
 | `use` | `use std::…;` |
-| `println` | `Console.println(value);` |
+| `println` | `Console::println(value);` |
 
 ## Other editors
 

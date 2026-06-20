@@ -28,7 +28,7 @@ error[E0001]: the variable `x` is declared `i32`, but the
   │     ─       ^^^^^^ this is a string literal
   │     └ declared as i32 here
   │
-  hint: parse the literal with `I32.parse("ten")` (it
+  hint: parse the literal with `I32::parse("ten")` (it
         throws `ParseException`) or change the declared type to
         `string`
 ```
@@ -72,7 +72,7 @@ The catalogue is organised by concern, not by phase:
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0513`         | A `borrowed` / `mut` reference escapes its owner — returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
 | `E0517`         | `for … of` iterable that isn't a `Range<T>`                                       |
-| `E0520`–`E0522` | *(reserved, not emitted)* `Shared.wrap` / `Shared.try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
+| `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected |
 | `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, nested type declarations). `E0702` and `E0704` are unused slots in this range, never emitted |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |

@@ -169,7 +169,7 @@ fn main() : i32 ! IOException {
     // `async fn` (that is what E0721 restricts). Each await drives the loop.
     for (j of 0..3) {
         let ip : string = await futures[j];        // first IP, or "" on none
-        Console.println(ip);
+        Console::println(ip);
     }
     return 0;
 }
@@ -186,7 +186,7 @@ worker thread; the driving loop suspends until each resolves.
 
 ## HTTP
 
-`HttpClient.getAsync` and `postAsync` run the full HTTP round-trip
+`HttpClient::getAsync` and `postAsync` run the full HTTP round-trip
 (including DNS + TLS + body) on a worker thread:
 
 ```axle
@@ -201,7 +201,7 @@ fn main() : i32 ! IOException {
     ];
     let futures : Future<string>[3];
     for (i of 0..3) {
-        futures[i] = HttpClient.getAsync(urls[i]);   // all requests in flight
+        futures[i] = HttpClient::getAsync(urls[i]);   // all requests in flight
     }
     let ok : i32 = 0;
     for (j of 0..3) {                                 // plain fn: await-in-loop ok
@@ -218,8 +218,8 @@ fn main() : i32 ! IOException {
 
 | Method | Returns | Notes |
 |---|---|---|
-| `HttpClient.getAsync(url)` | `Future<string>` | GET; body as string |
-| `HttpClient.postAsync(url, body)` | `Future<string>` | POST with body |
+| `HttpClient::getAsync(url)` | `Future<string>` | GET; body as string |
+| `HttpClient::postAsync(url, body)` | `Future<string>` | POST with body |
 
 ---
 
@@ -241,7 +241,7 @@ async fn reliableRead(path : string) : string {
 
 async fn reliableFetch(url : string) : string {
     try {
-        return HttpClient.getAsync(url).timeout(3000);
+        return HttpClient::getAsync(url).timeout(3000);
     } catch e : TimeoutException {
         return "";
     } catch e : IOException {
@@ -263,7 +263,7 @@ them exactly like synchronous errors:
 ```axle
 async fn safeGet(url : string) : string {
     try {
-        return await HttpClient.getAsync(url);
+        return await HttpClient::getAsync(url);
     } catch e : IOException {
         return "error: " + e.message;
     }

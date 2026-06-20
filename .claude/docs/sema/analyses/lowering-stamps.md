@@ -148,9 +148,9 @@ Stamps two per-call-site facts on `HirCallExpr.effect`:
   calls. Codegen clears the caches exactly when this is `false`.
 
 This is a per-call-site fact (it depends on *this* call's args), not a
-per-function one — hence it belongs on the node, not the callee. Same
-fact codegen used to re-derive, moved to the node it belongs to
-(§6.2). Must run after `tail_call` and `may_throw`.
+per-function one — hence it belongs on the node, not the callee. Sema
+stamps it so codegen reads the field instead of re-deriving the alias
+safety (CONV-001, §6.2). Must run after `tail_call` and `may_throw`.
 
 ## `tail_expr`
 

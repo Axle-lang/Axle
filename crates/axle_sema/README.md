@@ -9,7 +9,9 @@ for codegen.
 
 ```rust
 pub fn analyze_with_opts(program: &Program, opts: AnalyzeOptions<'_>)
-    -> Result<HirProgram, Vec<SemanticError>>;
+    -> SemanticResult<HirProgram>;                              // single translation unit
+pub fn analyze_workspace(crates: &[CrateInput<'_>], opts: AnalyzeOptions<'_>)
+    -> SemanticResult<HirProgram>;                             // multi-crate workspace
 
 pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 
@@ -19,6 +21,7 @@ impl<'a> AnalyzeOptions<'a> {
     pub fn for_stdlib() -> Self;                                // compiling a stdlib .axle source
     pub fn with_stdlib(meta: &'a StdlibMetadata) -> Self;       // feed the deserialised meta blob
     pub fn for_stdlib_with(meta: &'a StdlibMetadata) -> Self;
+    pub fn for_lsp(meta: &'a StdlibMetadata) -> Self;           // LSP preset (inline_trivial off)
     pub fn with_inline_trivial(self, enabled: bool) -> Self;
 }
 
@@ -46,23 +49,22 @@ See `.claude/docs/sema/pipeline/overview.md` for the full ordering rationale.
 | `hir_builder/ctx/`                                   | `LowerCtx` state + RAII scope guards                                            |
 | `hir_builder/scope.rs` + `tables.rs`                 | Scope env + ID tables                                                           |
 | `hir_builder/passes/`                                | Pre-passes (id/sig preregistration, decl lowering, freeze)                      |
-| `hir_builder/declaration_visitor.rs` + `type_def.rs` | Declaration walker + per-type-def slots                                         |
+| `hir_builder/declaration_visitor.rs` + `type_def/` | Declaration walker + per-type-def slots                                         |
 | `hir_builder/expr/`                                  | AST→HIR expression lowering                                                     |
 | `hir_builder/stmt/`                                  | AST→HIR statement lowering                                                      |
 | `hir_builder/types/`                                 | Type expression resolution + IdTable lookup                                     |
 | `hir_builder/function/`                              | Function signature & body lowering                                              |
 | `hir_builder/int_eval/`                              | Compile-time integer evaluation (consts, array sizes)                           |
 | `hir_builder/stdlib_class/`                          | Builtin class shape synthesis                                                   |
-| `hir_builder/transforms/`                            | Pre-check + post-check rewrites (folds, idioms, escape, DCE)                    |
-| `hir_builder/checks/`                                | Ownership / exception / flow / range / gates                                    |
-| `hir_builder/analysis/`                              | Effects, tail-call/inline, shape (arena_usage, ctor_init, loop_shape, main_sig) |
 | `hir_builder/bounds/`                                | bounds infer + propagate (feeds `!range` metadata)                              |
 | `hir_builder/null_propagate.rs` + `null_scope.rs`    | Nullable-narrowing flow tracking                                                |
 | `hir_builder/util/`                                  | Shared helpers (no business logic)                                              |
+| `hir_passes/`                                        | Pre-check + post-check HIR rewrites (folds, idioms, escape→stack, DCE)          |
+| `hir_checks/`                                        | Ownership / exception / flow / range / unsupported gates                        |
+| `hir_analyses/`                                      | Stamping passes: effects, tail-call/inline, shape, index-signedness            |
 | `assignability/`                                     | Coercion + numeric promotion rules                                              |
 | `error/`                                             | `SemanticError` + `msg/` (centralized strings — no inline `format!`)            |
-| `span_index.rs`                                      | Span ↔ NodeId index (used by LSP)                                               |
-| `pretty.rs`                                          | HIR pretty-printer for debugging                                                |
+| `pretty/`                                            | HIR pretty-printer + `pretty_type` for diagnostics                             |
 | `tests/`                                             | Integration tests (compile_pass / compile_fail)                                 |
 
 ## Invariants

@@ -120,7 +120,7 @@ before any member access:
 
 ```axle
 class Box {
-    public value : i32;
+    pub value : i32,
 }
 
 fn firstValue(b : Box | null) : i32 {
@@ -212,9 +212,9 @@ binary / octal forms with `_` separators: `0xFF`, `0b1010_0011`,
 Two guard rails on the numeric operators:
 
 - A float→int conversion via `as` is **rejected at compile time** —
-  it is lossy, so its rounding must be named. Use `Math.round(x)`
-  (nearest), `Math.truncToInt(x)` (toward zero), `Math.floorToInt(x)`
-  or `Math.ceilToInt(x)` instead; each returns an `i64` and saturates
+  it is lossy, so its rounding must be named. Use `Math::round(x)`
+  (nearest), `Math::truncToInt(x)` (toward zero), `Math::floorToInt(x)`
+  or `Math::ceilToInt(x)` instead; each returns an `i64` and saturates
   an out-of-range value (`NaN` maps to `0`).
 - Division by zero is an **error**, never an `Inf` / `NaN` producer:
   a literal `x / 0` is rejected at compile time, and a runtime zero
@@ -251,9 +251,9 @@ Class members take an optional visibility modifier — `public`
 
 ```axle
 class Account {
-    public owner    : string,
-    private balance : i64,
-    readonly id     : i64,       // assignable only in the constructor
+    pub owner    : string,
+    balance      : i64,          // no marker = private (crate-visible)
+    readonly id  : i64,          // assignable only in the constructor
 
     constructor(owner : string, id : i64) {
         this.owner = owner;
@@ -357,7 +357,7 @@ try {
 } catch e : FileNotFoundException {
     recover();
 } catch e : IOException | ParseException {   // bound as the common base
-    Console.println(e.message);
+    Console::println(e.message);
 } finally {
     cleanup();                               // always runs
 }

@@ -142,7 +142,7 @@ Codegen GEPs with negative offset to access the header (`arr.length`).
 Two HIR shapes reach codegen for dynamic-array release :
 
 - `HirStmtKind::Free(ptr)` — POD element type. Lowered as a single `libc::free(ptr)`.
-- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with `~U()`), then `libc::free(arr)` once the walk completes.
+- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`), then `libc::free(arr)` once the walk completes.
 
 ## Transitions — `alloc/transitions.rs`
 
@@ -153,7 +153,7 @@ Two HIR shapes reach codegen for dynamic-array release :
 
 `HirStmtKind::StackDtor { class, ptr }` is the frame-pop destructor for stack-promoted user classes : a direct `<class>::__dtor(ptr)` call without `free` (the alloca is reclaimed by the LLVM frame). A field-bearing stdlib collection (`HashMap`) is stack-promoted and torn down through exactly this path — its synthesised `__dtor` `FreeArray`s the internal buffers.
 
-`HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` frees a single owned heap object — the `Shared.try_unwrap` recovery and any `HeapOwned<class>` binding/field : an optional null-guard (when `nullable`), then the registered `<class>::__dtor(ptr)` (if any), then `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`).
+`HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` frees a single owned heap object — the `Shared::try_unwrap` recovery and any `HeapOwned<class>` binding/field : an optional null-guard (when `nullable`), then the registered `<class>::__dtor(ptr)` (if any), then `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`).
 
 `HirStmtKind::DropEnumPayload { local, enum_ty }` (`stmt/drop_enum.rs`) tears down a payload-bearing enum **local** at scope exit. The enum is an inline value-type union (`{ tag, storage }`), so there is no allocation to free — only the owned resources a variant's payload holds. Codegen loads the tag, `switch`es on the discriminant, and in each variant block that owns a field GEPs the variant struct off `storage` and frees it (a `string` via `axle_string_free`); variants with no owning field fall through the switch default. Drop-insertion registers the local as a single value-owner (`collectors::collect_owning_enums`), so a `let b = a` alias / by-value pass frees the inline string exactly once. Today only `string` payloads are owning; other owning types are gated upstream in sema (`hir_builder::type_def::enum_::is_supported_payload`).
 

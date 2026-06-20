@@ -115,7 +115,7 @@ section covers it.
 | `E0509`–`E0510` | Concurrency (`spawn` borrow, double join / await) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0511` | `Closeable` local without `close()` | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0517` | `for … of` non-`Range<T>` iterable | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0520`–`E0522` | *(reserved, not emitted)* `Shared.wrap` / `Shared.try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0526` | *(reserved, not emitted)* dynamic-array alias origin | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |

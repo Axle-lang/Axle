@@ -63,7 +63,9 @@ A field-bearing stdlib class is synthesised in one of three shapes:
   mangles a non-generic `Class::__ctor` through `mangle_method`, and
   `type_ref::lower_type_ref` collapses a doubled `HeapOwned` (a class name
   already resolves to `HeapOwned(User)`, so a metadata `HeapOwned<Class>`
-  return must not stack a second wrapper). Non-generic only for now.
+  return must not stack a second wrapper). The external-ctor path covers
+non-generic classes; a generic class with a compiled body is synthesised
+through the Phase 2 monomorphisation path below.
 
 ### Module-namespace reachability (`use std;` / `use std::concurrent;`)
 

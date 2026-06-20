@@ -2,11 +2,17 @@
 
 ## `std/numeric/math`
 
-IEEE-754; constants exposed as zero-arg fns. Pure Axle: constants and pure-arithmetic helpers have Axle bodies, transcendentals delegate to libm through the shared `std/ffi/libm` binding module (`use std::ffi::libm;` — no inline externs), `absCheckedI32` / `absCheckedI64` throw `ArithmeticException` directly.
+IEEE-754; a pure static-utility class. There are **no module-level free
+functions** — every operation is a `static fn` on `class Math`, called as
+`Math::sqrt(x)`, `Math::pi()`, … Constants are zero-arg static methods.
+Pure Axle: constants and pure-arithmetic helpers have Axle bodies,
+transcendentals delegate to libm through the shared `std/ffi/libm`
+binding module (`use std::ffi::libm;` — no inline externs),
+`absCheckedI32` / `absCheckedI64` throw `ArithmeticException` directly.
 
-### Free functions
+### `class Math` static methods
 
-| fn | sig |
+| static method | sig |
 |---|---|
 | `pi` / `e` / `tau` | `() : f64` |
 | `absI32` / `absI64` | `(i32) : i32` / `(i64) : i64` |
@@ -30,9 +36,13 @@ IEEE-754; constants exposed as zero-arg fns. Pure Axle: constants and pure-arith
 | `sign` | `(f64) : f64` |
 | `isNaN` / `isInfinite` / `isFinite` | `(f64) : bool` |
 
-### `class Math` (static facade)
-
-Same names as the free fns (`absCheckedI32` / `absCheckedI64` and `sinCos` included). Each method is a same-file pure-Axle delegation to the free fn of the same name (no `native fn` inside the façade — enforced by `tools/check_facade_delegates.sh`).
+Math holds no state, allocates nothing, and (apart from the two
+`absChecked*` methods) throws nothing — failing operations follow IEEE
+754 and return `NaN` / `±∞`. Unlike `Random` below, Math is **not** a
+facade over a set of free functions: there is no free-function layer to
+delegate to, so the watchdog `tools/check_facade_delegates.sh` (which
+fires only when a static facade re-declares a `native fn` its module
+already exposes as a free fn) is vacuously satisfied here.
 
 ## `std/numeric/random`
 

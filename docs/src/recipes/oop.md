@@ -21,7 +21,7 @@ class Point {
     fn distanceTo(other : Point) : f64 {
         let dx : f64 = this.x - other.x;
         let dy : f64 = this.y - other.y;
-        return Math.sqrt(dx * dx + dy * dy);
+        return Math::sqrt(dx * dx + dy * dy);
     }
 }
 
@@ -29,7 +29,7 @@ fn main() : i32 {
     let a : Point = new Point(0.0, 0.0);
     let b : Point = new Point(3.0, 4.0);
     let d : f64   = a.distanceTo(b);            // 5.0
-    return Math.truncToInt(d) as i32;
+    return Math::truncToInt(d) as i32;
 }
 ```
 
@@ -59,7 +59,7 @@ class Circle extends Shape {
     }
 
     fn area() : f64 {
-        return Math.pi() * this.radius * this.radius;
+        return Math::pi() * this.radius * this.radius;
     }
 }
 

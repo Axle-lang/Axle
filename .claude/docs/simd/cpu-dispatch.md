@@ -196,10 +196,10 @@ only reaches them when the host is at least `V3` (which already
 implies SSE3) — the per-fn `target_feature` annotation is the LLVM
 contract, not a tighter probe.
 
-`max` / `min` have no V3 variant today — an AVX chain of
-`_mm_max_*` collapses to the same throughput as the scalar loop on
-the four wired shapes, and `install` always writes the baseline.
-Queued for follow-up if a real workload shows it matters.
+`max` / `min` have no V3 variant — an AVX chain of `_mm_max_*`
+collapses to the same throughput as the scalar loop on the four wired
+shapes, so `install` always writes the baseline for these two
+reductions.
 
 ### Floating-point determinism
 

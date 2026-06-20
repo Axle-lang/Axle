@@ -42,7 +42,7 @@ With `axle_hir::naming::ctor_of`, the change is local to one function. `grep` va
 
 ## Convention enforcement
 
-A `tools/check_no_hand_mangle.sh` linter (roadmap) greps for hand-typed patterns and fails on hits. Until then, `@reviewer` flags any occurrence.
+Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. A roadmap item in `.claude/roadmap/remaining.md` tracks promoting this to a mechanical grep-gate.
 
 ## See also
 

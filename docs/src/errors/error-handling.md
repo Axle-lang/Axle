@@ -501,7 +501,7 @@ fn squareRoot(x : f64) : f64 ! IllegalArgumentException {
     if (x < 0.0) {
         throw IllegalArgumentException("squareRoot of negative");
     }
-    return Math.sqrt(x);
+    return Math::sqrt(x);
 }
 ```
 

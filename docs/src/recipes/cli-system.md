@@ -95,7 +95,7 @@ fn main() : i32 ! IOException {
 ```
 
 Use these instead of hardcoded paths — they Do The Right Thing
-per-OS without `if (System.osName() == "Linux")` ladders.
+per-OS without `if (System::osName() == "Linux")` ladders.
 
 ## Process introspection
 
@@ -114,11 +114,11 @@ process::chdir("/tmp");                         // throws IOException
 ```axle
 use std::system::System;
 
-let name : string = System.osName();              // "Linux" / "Windows" / "macOS"
-let arch : string = System.osArch();              // "x86_64" / "aarch64"
-let nl   : string = System.lineSeparator();       // "\n" or "\r\n"
-let sep  : string = System.fileSeparator();       // "/" or "\\"
-let psep : string = System.pathSeparator();       // ":" or ";"
+let name : string = System::osName();              // "Linux" / "Windows" / "macOS"
+let arch : string = System::osArch();              // "x86_64" / "aarch64"
+let nl   : string = System::lineSeparator();       // "\n" or "\r\n"
+let sep  : string = System::fileSeparator();       // "/" or "\\"
+let psep : string = System::pathSeparator();       // ":" or ";"
 ```
 
 `lineSeparator()` is the platform-native newline — use it when
@@ -132,17 +132,17 @@ use std::system::System;
 
 fn main() : i32 {
     if (sanityCheckFailed()) {
-        System.exit(2);                          // explicit exit code
+        System::exit(2);                          // explicit exit code
     }
     return 0;
 }
 ```
 
-`fn main` returning a non-zero `i32` and `System.exit(code)` both
+`fn main` returning a non-zero `i32` and `System::exit(code)` both
 work ; the explicit form is needed when you want to bail from
 deep inside the call stack.
 
-`System.abort()` skips destructors and `defer` blocks — use only
+`System::abort()` skips destructors and `defer` blocks — use only
 for unrecoverable corruption ; otherwise prefer `exit`.
 
 ## Sleeping / timing
@@ -150,11 +150,11 @@ for unrecoverable corruption ; otherwise prefer `exit`.
 ```axle
 use std::system::System;
 
-System.sleep(500);                                // milliseconds — blocks the thread
+System::sleep(500);                                // milliseconds — blocks the thread
 
-let start : i64 = System.nanoTime();              // monotonic
+let start : i64 = System::nanoTime();              // monotonic
 work();
-let elapsed_ns : i64 = System.nanoTime() - start;
+let elapsed_ns : i64 = System::nanoTime() - start;
 ```
 
 See [numeric & time](./numeric-time.md) for `LocalDateTime` and
@@ -283,12 +283,12 @@ A small key/value store for runtime config :
 ```axle
 use std::system::System;
 
-if (System.hasProperty("axle.profile")) {
-    let p : string = System.getProperty("axle.profile");
+if (System::hasProperty("axle.profile")) {
+    let p : string = System::getProperty("axle.profile");
     // …
 }
 
-System.setProperty("my.key", "value");
+System::setProperty("my.key", "value");
 ```
 
 These are process-local and not persisted — closer to env vars in

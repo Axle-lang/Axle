@@ -50,9 +50,9 @@ Arena objects **do not** run their destructor on `axle_arena_reset` — the aren
 
 ```axle
 fn process(path : string) {
-    let f = openFile(path)
-    defer f.close()                  // runs at any return
-    if (error) return                // close() called here
+    let f = openFile(path);
+    defer f.close();                 // runs at any return
+    if (error) { return; }           // close() called here
 }                                     // close() called here
 ```
 

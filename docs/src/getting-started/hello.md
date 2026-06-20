@@ -3,7 +3,7 @@
 ```axle
 // hello.axle
 fn main() : i32 {
-    Console.println("Hello, Axle!");
+    Console::println("Hello, Axle!");
     return 0;
 }
 ```
@@ -46,12 +46,12 @@ fn main() : i32 ! IndexOutOfBoundsException {
         sum = sum + xs.get(j);
         j = j + 1;
     }
-    Console.println(sum);      // 285
+    Console::println(sum);      // 285
     return 0;
 }
 ```
 
-`Console.println` is overloaded over `string` / `i32` / `i64` /
+`Console::println` is overloaded over `string` / `i32` / `i64` /
 `f64` / `bool`; the compiler picks the matching overload
 at the call site, no per-type variant name.
 

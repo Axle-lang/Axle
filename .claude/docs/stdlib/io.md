@@ -169,6 +169,6 @@ via the zero-arg ctor.
 | `mkdir` / `mkdirs` / `delete` | `() : void` | `IOException` |
 | `rename(to)` / `copy(to)` | `(string) : void` | `IOException` |
 
-> `Path.readText` / `writeText` / `appendText` still load whole-file content
+> `Path::readText` / `writeText` / `appendText` still load whole-file content
 > into memory — the same anti-pattern `File` shed. Porting them onto the
 > streams is tracked in `roadmap/remaining.md`.

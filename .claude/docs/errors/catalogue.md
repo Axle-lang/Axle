@@ -15,7 +15,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0005 | Unhandled / undeclared exception |
 | E0006 | Wrong number of arguments |
 | E0008 | `break` outside a loop |
-| E0009 | Return-type mismatch |
+| E0009 | Missing return value (bare `return;` in a non-void function) |
 | E0013 | `continue` outside a loop |
 | E0014 | Undefined type |
 | E0015 | Method not found on type |

@@ -13,11 +13,11 @@ Whether a bare `free(arr)` alone is safe therefore depends on `T`.
 ## Surface syntax
 
 ```axle
-let buf : i64[]    = malloc<i64>(16)      // contiguous 16 × i64 slot
-let ks  : string[] = malloc<string>(64)   // 64 × i64 string handle
-buf[0] = 42
-buf[1] = buf[0] * 2
-free(buf)                                 // explicit, or auto at scope exit
+let buf : i64[]    = malloc<i64>(16);     // contiguous 16 × i64 slot
+let ks  : string[] = malloc<string>(64);  // 64 × i64 string handle
+buf[0] = 42;
+buf[1] = buf[0] * 2;
+free(buf);                                // explicit, or auto at scope exit
 ```
 
 `free(arr)` is also inserted automatically by
@@ -61,7 +61,7 @@ Index bounds enforcement is split by array kind :
 
 ## Element cleanup walk
 
-For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec(class)`, `DtorThenFree(class)`, or `None`. The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the libc base at `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). For the two non-`None` shapes codegen lowers a slot-iteration walk before the buffer `free` :
+For element types that carry ownership (`HeapShared<U>` or a user class with a `drop()`), `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec(class)`, `DtorThenFree(class)`, or `None`. The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the libc base at `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). For the two non-`None` shapes codegen lowers a slot-iteration walk before the buffer `free` :
 
 ```llvm
 for i in 0..len(arr) {

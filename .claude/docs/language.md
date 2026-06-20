@@ -27,8 +27,8 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 
 Example:
 ```axle
-public static readonly MAX_SIZE : i32 = 1024;
-private counter : i64 = 0;
+pub static readonly MAX_SIZE : i32 = 1024;
+counter : i64 = 0;              // no marker = private
 ```
 
 ## Types
@@ -100,7 +100,7 @@ confined".
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
-| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop (N machines interleave on one thread). Gates: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0724 (no spawn-of-async), E0725 (no arena), E0726 (a body must contain a suspension point). Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async.sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). Every stdlib IO resource has an awaitable verb: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor, `poll(2)`), `readFileAsync` / `writeFileAsync` / `dnsResolveAsync` / `HttpClient.getAsync/postAsync` (worker offload). |
+| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop (N machines interleave on one thread). Gates: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0724 (no spawn-of-async), E0725 (no arena), E0726 (a body must contain a suspension point). Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async::sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). Every stdlib IO resource has an awaitable verb: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor, `poll(2)`), `readFileAsync` / `writeFileAsync` / `dnsResolveAsync` / `HttpClient::getAsync/postAsync` (worker offload). |
 
 These modifiers span **three orthogonal channels** — keep them distinct:
 
@@ -162,9 +162,9 @@ modifier. `const` is the only way to opt into immutability.
 
 ```axle
 fn main() : void {
-    const limit : i32 = 10
+    const limit : i32 = 10;
     for (i of 0..limit) {
-        print(i)
+        print(i);
     }
     // limit = 20      // ❌ E0004 — Cannot assign to immutable variable 'limit'
 }

@@ -26,7 +26,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 
 - [`pipeline/`](pipeline/) — 6-stage orchestration + pre-passes + config
 - [`lowering/`](lowering/) — AST→HIR contract, LowerCtx, type resolution, stdlib class synthesis, int eval
-- [`typing/`](typing/) — assignability, nullable narrowing, bounds analysis
+- [`typing/`](typing/) — assignability, nullable narrowing, type narrowing, bounds analysis
 - [`transforms/`](transforms/) — pre-check + post-check passes (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`, plus the check-interleaved `refcount_balance`, `drop_insertion/`, `return_widening`, and the `pipeline.rs` driver)
 - [`checks/`](checks/) — blocking diagnostics: `ownership/` (incl. the [`borrow_escape`](checks/borrow-escape.md) rule, E0513), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `closeable_check`, `range_check`, the [`abstract_methods`](checks/abstract-classes.md) contract (E0023/E0024/E0025), `main_present`, `unsupported_features`, plus the inline raw-pointer [`unsafe` gate](checks/unsafe-gate.md) (E0707 — raised in `hir_builder` lowering, not a separate `hir_checks` pass)
 - [`analyses/`](analyses/) — read-only fact gathering, grouped thematically:

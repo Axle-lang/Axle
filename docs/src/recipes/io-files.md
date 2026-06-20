@@ -244,7 +244,7 @@ fn report(out : PrintWriter) : void ! IOException {
 }
 ```
 
-For plain stdout / stderr, `Console.print` / `Console.println`
+For plain stdout / stderr, `Console::print` / `Console::println`
 (auto-imported from the runtime, output-only) are the simpler choice.
 
 ## Whole-file copy
@@ -273,7 +273,7 @@ lexical path manipulation and direct file operations :
 use std::path::Path;
 
 fn main() : i32 ! IOException {
-    let p : Path = Path.from("/tmp/notes/todo.txt");
+    let p : Path = Path::from("/tmp/notes/todo.txt");
 
     let dir : Path = p.parent();              // /tmp/notes
     dir.mkdirs();                             // create, parents included
@@ -293,7 +293,7 @@ fn main() : i32 ! IOException {
 
 | Group | Methods |
 |---|---|
-| Build | `Path.from(s)`, `Path.cwd()`, `Path.exe()` |
+| Build | `Path::from(s)`, `Path::cwd()`, `Path::exe()` |
 | Lexical | `parent()`, `join(part)`, `fileName()`, `extension()`, `stripExtension()`, `normalize()`, `isAbsolute()`, `toString()` |
 | Query | `exists()`, `isFile()`, `isDirectory()`, `size()`, `lastModified()` |
 | Content | `readText()`, `writeText(s)`, `appendText(s)` |
@@ -309,7 +309,7 @@ Lexical operations accept both `/` and `\` separators and emit `/`.
 use std::path::Path;
 
 fn writeAtomic(path : string, content : string) : void ! IOException {
-    let tmp : Path = Path.from(path + ".tmp");
+    let tmp : Path = Path::from(path + ".tmp");
     tmp.writeText(content);
     tmp.rename(path);                           // rename over the target
 }

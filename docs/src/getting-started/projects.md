@@ -93,7 +93,7 @@ mathx = { path = "../mathx" }
 use mathx::clampI32;
 
 fn main() : void {
-    Console.println("clamped: " + clampI32(15, 0, 10));   // 10
+    Console::println("clamped: " + clampI32(15, 0, 10));   // 10
 }
 ```
 

@@ -81,7 +81,7 @@ Two more lowerings round out the async surface:
 re-entry guard), and `HirExprKind::AwaitTimeout` (`fut.timeout(ms)`) →
 `axle_future_wait_for` + branch (consume via CORO_AWAIT, or cancel via
 `axle_future_cancel` + `axle_raise_timeout` on the expiry edge — the
-single-channel `TimeoutException`). `Async.sleep(ms)` is a
+single-channel `TimeoutException`). `Async::sleep(ms)` is a
 `std/concurrent` native (`__axle_stdlib_concurrent_Async_sleep`) that
 calls `axle_timer_create`, not a codegen builtin.
 

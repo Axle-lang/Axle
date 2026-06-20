@@ -23,7 +23,7 @@ class Cell {
 
 fn main() : i32 {
     let p = new shared Cell(42);    // refcount = 1
-    Console.println(p.n);
+    Console::println(p.n);
     return 0;
 }                                    // scope exit → refcount = 0
                                      // → destructor (if any) → free
@@ -245,12 +245,12 @@ class Cache {
 
 fn promote() : Shared<Cache> {
     let owned = new Cache();             // uniquely owned (heap)
-    return Shared.wrap(owned);           // → Shared<Cache>, refcount = 1
+    return Shared::wrap(owned);           // → Shared<Cache>, refcount = 1
 }
 
 fn main() : i32 {
     let s = promote();
-    let unique = Shared.try_unwrap(s);   // sole owner → value, else null
+    let unique = Shared::try_unwrap(s);   // sole owner → value, else null
     if (unique != null) {
         return unique.hits;              // unique ownership recovered
     }
@@ -258,10 +258,10 @@ fn main() : i32 {
 }
 ```
 
-- **`Shared.wrap(x)`** takes a uniquely-owned value and always
+- **`Shared::wrap(x)`** takes a uniquely-owned value and always
   succeeds. The source binding is consumed — reading it after the
   wrap is a compile-time error (E0501).
-- **`Shared.try_unwrap(s)`** returns the unique value if you held
+- **`Shared::try_unwrap(s)`** returns the unique value if you held
   the sole strong reference, `null` otherwise — and **consumes
   `s` either way**: the call releases your reference, and reading
   `s` afterwards is a compile-time error (E0501). On the `null`
@@ -369,11 +369,11 @@ their backing storage.
 ### ✅ Breaking cycles with `Weak<T>`
 
 A `Weak<T>` is a non-owning reference: it does **not** keep the
-payload alive. Make the back edge weak with `Shared.downgrade(…)`,
+payload alive. Make the back edge weak with `Shared::downgrade(…)`,
 and the payload is reclaimed when the strong owners drop. Recover
-a usable handle with `Weak.upgrade(…)`, which returns
+a usable handle with `Weak::upgrade(…)`, which returns
 `Shared<T> | null` — `null` once the payload is gone.
-`Weak.upgrade` takes a non-null `Weak<T>`, so narrow a nullable
+`Weak::upgrade` takes a non-null `Weak<T>`, so narrow a nullable
 field into a local first:
 
 ```axle
@@ -390,11 +390,11 @@ fn main() : i32 {
     let a = new shared Node(1);
     let b = new shared Node(2);
     a.next = b;                        // strong, forward
-    b.parent = Shared.downgrade(a);    // weak, back — breaks the cycle
+    b.parent = Shared::downgrade(a);    // weak, back — breaks the cycle
 
     let back = b.parent;
     if (back != null) {                // narrow the nullable field
-        let p = Weak.upgrade(back);    // Shared<Node> | null
+        let p = Weak::upgrade(back);    // Shared<Node> | null
         if (p != null) {               // a still alive → non-null
             return p.n - 1;            // → 0
         }
@@ -448,6 +448,6 @@ default escape analysis is faster and just as correct.
   primary user of `Shared<T>` across thread boundaries.
 - [Refcount and transitions](./refcount-and-transitions.md)
   — the 16-byte header, atomic ordering, and the
-  `Shared.wrap` / `try_unwrap` lowering.
+  `Shared::wrap` / `try_unwrap` lowering.
 - [Concept index](../language/concept-index.md) — every shared-memory
   concept cross-linked.

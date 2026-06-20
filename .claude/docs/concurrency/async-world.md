@@ -126,9 +126,9 @@ awaiting thread. A bare `try`/`catch` around an `await` catches it inline
 
 ---
 
-## `Async.sleep` and timers
+## `Async::sleep` and timers
 
-`Async.sleep(ms)` is `std/concurrent`'s `__axle_stdlib_concurrent_Async_sleep`
+`Async::sleep(ms)` is `std/concurrent`'s `__axle_stdlib_concurrent_Async_sleep`
 native, which calls `axle_timer_create(ms)`. The timer is a
 `TaskEntry::Timer { deadline }` in the task table; the scheduler parks until
 the nearest deadline when idle.

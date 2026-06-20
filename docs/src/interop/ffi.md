@@ -166,7 +166,7 @@ use std::ffi::libc::mem::libc_free;
 ```
 
 The stdlib's own `std::numeric::math` provides Axle-friendly names
-(`Math.sqrt(x)`, `Math.sin(x)`) layered on top — prefer those for
+(`Math::sqrt(x)`, `Math::sin(x)`) layered on top — prefer those for
 ordinary numeric work. Drop down to `std::ffi::libm` only
 when you need the raw FFI shape (e.g. for benchmarking).
 
