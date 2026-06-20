@@ -7,26 +7,29 @@ Orchestrates the full pipeline: source files → lexer → parser → sema → c
 ## Public surface
 
 ```bash
-axle build   [SOURCE] [--opt-level N] [--out PATH]
+axle new     <NAME> [--lib] [--workspace]   # scaffold a new package / workspace
+axle build   [SOURCE] [--opt-level N] [-o PATH] [--emit KIND] [--target TRIPLE] [--link-lib LIB] [--timings] [--verbose]
 axle run     [SOURCE] [--opt-level N]
-axle check   [SOURCE]                 # sema only, no codegen
+axle check   [SOURCE]                        # sema only, no codegen
 axle bench   [SOURCE] [--compare cpp,rust,...] [--format text|json] [--warmup N]
 axle profile [SOURCE] [--frequency N] [--output FILE.svg] [--timeout SECS]
 ```
 
-`bench` / `profile` consume `axle_bench` as a library (no separate binary). Exit codes: `0` success, `1` user error (
-diagnostics rendered via `colored` + sema's span/source info).
+`build`/`run`/`check` accept either a single `.axle` file or a package directory containing `axle.toml` (resolved through `axle_project`). `--emit` stops the build at an intermediate stage (`ast`, `hir`, `llvm`, `bitcode`, `asm`, `object`, `binary`). `bench` / `profile` consume `axle_bench` as a library (no separate binary). Exit codes: `0` success, `1` user error (diagnostics rendered via `ariadne` + `colored` over sema's span/source info).
 
 ## Module map
 
-| File          | Role                                                                                    |
-|---------------|-----------------------------------------------------------------------------------------|
-| `main.rs`     | clap entrypoint + subcommand dispatch (`Build` / `Run` / `Check` / `Bench` / `Profile`) |
-| `lib.rs`      | Re-exports for integration tests                                                        |
-| `pipeline.rs` | End-to-end orchestration                                                                |
-| `errors.rs`   | CLI-side error wrapping + ariadne rendering                                             |
+| File / dir      | Role                                                                                      |
+|-----------------|-------------------------------------------------------------------------------------------|
+| `main.rs`       | clap entrypoint + subcommand dispatch (`New` / `Build` / `Run` / `Check` / `Bench` / `Profile`) |
+| `cli_args.rs`   | clap argument structs (`Cli`, `Commands`, `EmitKind`)                                      |
+| `lib.rs`        | Public module surface for integration tests                                               |
+| `commands/`     | One module per subcommand (`new`, `build`, `run`, `check`, `bench`, `profile`)             |
+| `pipeline/`     | End-to-end orchestration + `--emit` staging + per-pass profiling                          |
+| `project.rs` + `manifest.rs` | `axle.toml` loading + package/workspace scaffolding for `axle new`            |
+| `errors.rs`     | CLI-side error wrapping + ariadne rendering                                               |
 
-### Library API (`pipeline.rs`)
+### Library API (`pipeline/`)
 
 ```rust
 pub struct PipelineOptions { /* opt-level, sema toggles, output paths */ }
@@ -62,11 +65,11 @@ Any phase failure prints all diagnostics with source context and exits `1`.
 
 ## Dependencies
 
-L1-L3: `axle_diagnostics`, `axle_lexer`, `axle_parser`, `axle_ast`, `axle_sema`, `axle_hir`, `axle_codegen`,
-`axle_stdlib` (embedded bitcode + metadata), `axle_runtime` (runtime bitcode), `axle_bench` (library backing `bench` /
-`profile` subcommands).
+L1-L3: `axle_common`, `axle_diagnostics`, `axle_lexer`, `axle_parser`, `axle_ast`, `axle_sema`, `axle_hir`,
+`axle_project` (manifest + import resolution), `axle_codegen`, `axle_stdlib` (embedded bitcode + metadata),
+`axle_runtime` (runtime bitcode), `axle_bench` (library backing `bench` / `profile` subcommands).
 
-External: `clap`, `colored`, `bincode`.
+External: `clap`, `colored`, `ariadne`, `bincode` (+ `windows-sys` for the RSS probe on Windows).
 
 ## See also
 

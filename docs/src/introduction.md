@@ -48,8 +48,9 @@ compiler does the optimisations a hand-tuned C version would.
   return type — `: R ! E1, E2` ("returns `R`, or fails with `E`").
   Callers must propagate (declare it onward, or mark the site with `?`)
   or catch every listed failure — no silent escapes, and no unchecked
-  exemption. A value that may be absent is a nullable `T | null`; `panic`
-  is for bugs. See [Error handling](./errors/error-handling.md).
+  exemption. A value that may be absent is a nullable `T | null`; a value
+  that may fail carries an error set `T ! E`. See
+  [Error handling](./errors/error-handling.md).
 - **First-class SIMD.** `a.fma(b, c)`, `v.sum()`,
   vector arithmetic `a + b`, with the same binary running
   AVX2+FMA on Haswell and the SSE2 fallback on Westmere. See

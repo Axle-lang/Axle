@@ -144,8 +144,8 @@ These await front-end / runtime work and are intentionally absent today:
   `native fn`. Tracked in `roadmap/remaining.md`.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
-  `own` / `shared` interface-typed fields (currently parse-only). The text
-  wrappers above are the file-only stopgap.
+  `own` / `shared` interface-typed fields, which parse but have no codegen
+  lowering. The text wrappers above are the file-only alternative.
 
 ## `std/io/path` — `class Path`
 

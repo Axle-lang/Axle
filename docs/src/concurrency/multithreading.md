@@ -142,31 +142,36 @@ is already consumed. Use it for progress loops and timeout counters.
 
 ```axle
 use std::concurrent::BoundedChannel;
+use std::io::BufferedReader;
+use std::io::FileInputStream;
 
 fn readLines(path : string, out : BoundedChannel) : i32
-    ! InterruptedException
+    ! InterruptedException, IOException, FileNotFoundException
 {
-    let lines : string[] = new File(path).readAll().split("\n");
-    for (line of 0..lines.length()) {
-        out.send(lines[line].hashCode());
+    let reader : BufferedReader = new BufferedReader(new FileInputStream(path));
+    defer reader.close();
+    let line : string = reader.readLine();
+    while (!line.isEmpty()) {
+        out.send(line.length());          // a cheap per-line value to forward
+        line = reader.readLine();
     }
     out.send(-1);       // shutdown sentinel
     return 0;
 }
 
-fn hashLines(in : BoundedChannel, out : BoundedChannel) : i32
+fn hashLines(input : BoundedChannel, out : BoundedChannel) : i32
     ! InterruptedException
 {
-    let v : i32 = in.receive();
+    let v : i32 = input.receive();
     while (v != -1) {
         out.send(v * 2654435761);
-        v = in.receive();
+        v = input.receive();
     }
     out.send(-1);
     return 0;
 }
 
-fn main() : i32 ! InterruptedException {
+fn main() : i32 ! InterruptedException, IOException, FileNotFoundException {
     let raw    : BoundedChannel = new BoundedChannel(64);
     let hashed : BoundedChannel = new BoundedChannel(64);
 
@@ -278,31 +283,40 @@ fn main() : i32 {
 All four HTTP requests are in-flight simultaneously on a single
 thread. Total time is the slowest response, not the sum.
 
-### Reading and writing files asynchronously
+### Files run on threads, not the reactor
+
+Files have no fd the event loop can poll, so there is no `File`
+coroutine verb — file work belongs in the **thread world**. Hand each
+file to a `spawn`ed `Task` and `.join()` the results; the OS schedules
+the blocking reads across cores:
 
 ```axle
-async fn transform(input : string, output : string) : void
-    ! IOException
-{
-    let content : string = await File.readAsync(input);
-    await File.writeAsync(output, content.toUpperCase());
+use std::io::BufferedReader;
+use std::io::FileInputStream;
+
+fn lineCount(path : string) : i32 ! IOException, FileNotFoundException {
+    let reader : BufferedReader = new BufferedReader(new FileInputStream(path));
+    defer reader.close();
+    let n : i32 = 0;
+    let line : string = reader.readLine();
+    while (!line.isEmpty()) { n = n + 1; line = reader.readLine(); }
+    return n;
 }
 
-fn main() : i32 ! IOException {
-    let jobs : Future<void>[4];
-    let files : string[] = ["a.txt", "b.txt", "c.txt", "d.txt"];
-    for (i of 0..4) {
-        jobs[i] = transform(files[i], files[i] + ".out");
-    }
-    for (j of 0..4) { await jobs[j]; }
-    return 4;
+fn main() : i32 {
+    let files : string[4] = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    let jobs  : Task<i32>[4];
+    for (i of 0..4) { jobs[i] = spawn lineCount(files[i]); }
+
+    let total : i32 = 0;
+    for (j of 0..4) { total = total + jobs[j].join(); }
+    return total;
 }
 ```
 
-`File.readAsync` and `File.writeAsync` offload the blocking
-filesystem call to a worker thread and return a `Future<T>`. The
-calling coroutine suspends until the worker is done. All four files
-are processed concurrently.
+Each `lineCount` runs on its own worker thread, so all four files are
+read concurrently. The async world (`async fn` / reactor) is for
+sockets, DNS and HTTP — see [Async I/O](./async-io.md).
 
 ### DNS + async connect
 
@@ -355,10 +369,10 @@ A bare `try`/`catch` around an `await` works exactly like around a
 regular call:
 
 ```axle
-async fn readSafe(path : string) : string {
+async fn fetchSafe(url : string) : string {
     try {
-        return await File.readAsync(path);
-    } catch e : IOException {       // readAsync declares `! IOException`
+        return await HttpClient::getAsync(url);
+    } catch e : IOException {       // getAsync declares `! IOException`
         return "";
     }
 }
@@ -375,8 +389,8 @@ fn compress(data : string) : string {
 }
 
 async fn processRequest(raw : string) : string ! IOException {
-    let schema : string = await File.readAsync("/config/schema.json");
-    let worker : Task<string> = spawn compress(raw + schema);
+    let extra : string = await HttpClient::getAsync("https://config/schema");
+    let worker : Task<string> = spawn compress(raw + extra);
     return worker.join();            // suspends — loop keeps running
 }
 ```

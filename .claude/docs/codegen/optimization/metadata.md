@@ -62,7 +62,7 @@ LLVM uses these for cold-path placement (off the hot icache line), inlining, and
 
 ## `distinct !{}` — identity-pinned MDNodes
 
-`optimization/metadata/distinct_md.rs::patch_self_reference` — `!llvm.loop` / `!tbaa` / `!llvm.access.group` consumers identify nodes by *identity*, not by structural equality. inkwell 0.9 has no `metadata_node_distinct` builder, so we patch the self-reference operand in via `LLVMReplaceMDNodeOperandWith` (the only `unsafe` block in `optimization/`). Used by `loops/metadata.rs::attach_loop_metadata` ; reserved for future TBAA-struct-hierarchy and access-group emission sites.
+`optimization/metadata/distinct_md.rs::patch_self_reference` — `!llvm.loop` / `!tbaa` / `!llvm.access.group` consumers identify nodes by *identity*, not by structural equality. inkwell 0.9 has no `metadata_node_distinct` builder, so we patch the self-reference operand in via `LLVMReplaceMDNodeOperandWith` (the only `unsafe` block in `optimization/`). Used by `loops/metadata.rs::attach_loop_metadata`; the same helper backs any other identity-pinned MDNode site (TBAA-struct-hierarchy, access-group) that needs a `distinct` node.
 
 ## Fast-math flags
 

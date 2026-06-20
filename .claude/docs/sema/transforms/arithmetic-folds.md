@@ -51,12 +51,20 @@ if (x < 0) { x = -x; }   →   x = abs(x);
 ## `strength_reduce`
 
 `hir_passes/strength_reduce.rs` — substitutes expensive ops with cheaper ones.
+Gated to the signed integer widths `i8` / `i16` / `i32` / `i64` (Axle has no
+unsigned integer types).
 
 | Pattern | Rewrite |
 |---|---|
-| `x * 2^k` | `x << k` (signed) |
-| `x / 2^k` (unsigned) | `x >> k` |
-| `x % 2^k` (unsigned) | `x & (2^k - 1)` |
+| `x * 2^k` | `x << k` |
+| `x + x*c` / `x*c + x` | `x*(c+1)` (then folds to `x << k` when `c+1` is a power of two) |
+| `x - x*c` / `x*c - x` | `x*(1-c)` (same fall-through into the `mul → shl` rewrite) |
+
+`Div(x, 2^k)` and `Mod(x, 2^k)` are **intentionally not** rewritten: signed
+division rounds toward zero while `ashr` rounds toward negative infinity, so
+the bit-level form is not equivalent. LLVM's instcombine handles the safe
+sub-cases at `-O1+`; the `(x % k).abs()` shape is covered by codegen's
+`srem_abs_peephole`.
 
 ## Why not all in LLVM
 

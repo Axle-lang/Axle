@@ -14,7 +14,7 @@ Axle rejects **both** GC and user-facing borrow checker. Instead:
 |---|---|---|---|---|
 | **Stack** | Object proven local (doesn't escape) | LLVM `alloca` | Frame pop | none |
 | **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate` | `axle_arena_reset` (O(chunks)) | none |
-| **Heap (owned)** | `new T(...)` that's neither stack nor arena | `__axle_runtime_huge_alloc` (≥2 MiB) or `malloc` | `free` / dtor | none |
+| **Heap (owned)** | `new T(...)` that's neither stack nor arena | `malloc` (single objects; large `T[]` buffers use the huge tier — see [`tiers/huge-alloc.md`](tiers/huge-alloc.md)) | `free` / dtor | none |
 | **Shared** | Long-lived collections, threaded `spawn`, ctor return | `axle_shared_alloc` | refcount → `axle_shared_free(ptr)` | 16 B (strong + weak `AtomicU32` + payload `size`) |
 
 The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAlloc, SharedAlloc}`). Codegen routes each through `alloc/heap.rs::lower_alloc`, which dispatches on an internal `AllocKind`.
@@ -51,7 +51,7 @@ sema.escape → HIR alloc-kind → codegen.lower_alloc → runtime allocator
                    │                                          │
                    ├── StackAlloc  → alloca                  ─→ frame pop
                    ├── ArenaAlloc  → axle_arena_allocate     ─→ axle_arena_reset (per-fn) / axle_arena_free_all (process exit, unhandled throw)
-                   ├── HeapAlloc   → __axle_runtime_huge_alloc (≥ 2 MiB) or malloc ─→ free / dtor
+                   ├── HeapAlloc   → malloc                  ─→ free / dtor
                    └── SharedAlloc → axle_shared_alloc (16 B refcount header)        ─→ refcount_dec → axle_shared_free
 ```
 
@@ -67,7 +67,6 @@ Items intentionally outside the current memory subsystem :
 - **Per-scope arena pinning** — `arena { … }` nested blocks (sub-arena with its own reset boundary) are not implemented. The granularity is per-function and per-loop only.
 - **Destructors on arena objects** — `axle_arena_reset` is a bulk free by design ; per-object dtors do not run on reset. Classes owning OS resources must use `Shared<T>` or explicit `defer …close()`.
 - **`try-resources` codegen lowering** — sema accepts and lowers the construct ; codegen returns `CodegenError::Unsupported` until the real resource-cleanup machinery lands. Bodies that do not need it compile fine via plain `try`.
-- **`__axle_runtime_huge_free` codegen integration** — the runtime symbol exists, but codegen does not yet track allocator-origin per binding to decide between `munmap` and `libc::free` at release time. Today, the kernel reclaims `mmap` regions at process exit.
 
 ## Runtime safety guarantees
 

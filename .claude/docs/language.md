@@ -6,7 +6,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 
 - **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
-- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`, `panic` for bugs. Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption. `Option` is `T | null` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
+- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`. Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption. `Option` is `T | null` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
 
 ## Identity
 
@@ -418,13 +418,15 @@ match x {
 }
 ```
 
-Supported patterns: integer / bool / char literals, ranges (`1..10`,
-`1..=10`), wildcard `_`, variable bindings, guards (`n if n > 100`),
-or-patterns (`a | b`), and struct destructuring (`Point { x: 0, y: _ }`).
+Supported patterns: integer / bool / char / null literals, ranges
+(`1..10`, `1..=10`), wildcard `_`, variable bindings, guards
+(`n if n > 100`), or-patterns (`a | b`), enum variant patterns including
+payload destructuring (`Shape::Rect(w, h)`), and struct destructuring
+(`Point { x: 0, y: _ }`).
 
 Not yet implemented (sema rejects with a diagnostic): tuple patterns,
-enum-data variant patterns (`Some(value)`), string / float literal
-patterns, and a binding inside an or-pattern branch.
+string / float literal patterns, and a binding inside an or-pattern
+branch.
 
 ## Control flow
 
@@ -502,8 +504,9 @@ calls something that throws) an exception must list it in the enclosing `!`
 error set or catch it — **every** family, including `RuntimeException` /
 `Error`, otherwise E0005. A constructor declares its error set the same way:
 `constructor(...) ! E { … }`, and constructing it (`throw X(...)`) propagates
-`E` to its caller like any call. Use `panic` for unrecoverable bugs you don't
-want to declare.
+`E` to its caller like any call. For unrecoverable bugs you don't want to
+declare, hard-abort with `std::ffi::runtime::panicMsg` (outside the `!`
+contract — there is no `panic` keyword).
 
 **Catching.** The binding is name-first (`catch e : Type`, like `let x : T`),
 never the C-style `catch (Type e)`. A clause may union several types with `|`,
@@ -590,7 +593,7 @@ exactly once before propagating `E`. (The stdlib is compiled on a lenient
 variant — only the checked families need declaring — while its surface still
 uses `!`; this is an internal transition seam, set in `pipeline::orchestrate`
 via `HirProgram::strict_error_model`.) For an unrecoverable bug you don't want
-to surface, use `panic` instead of `throw`.
+to surface, hard-abort with `std::ffi::runtime::panicMsg` instead of `throw`.
 
 Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException`
 / `IOException` / `ParseException` / `InterruptedException` / `TimeoutException`.
@@ -644,9 +647,9 @@ spanned error because codegen has no lowering for them yet:
 A `const` / `let` written at file scope is a **top-level constant**:
 
 ```axle
-const SCREEN_W : i32 = 960
-const GRAVITY  : f64 = -9.81
-const TITLE          = "axle"   // type inferred → string
+const SCREEN_W : i32 = 960;
+const GRAVITY  : f64 = -9.81;
+const TITLE          = "axle";   // type inferred → string
 ```
 
 The initialiser must be a compile-time constant — a literal, optionally
@@ -676,7 +679,9 @@ fn main() : i32 {
 `use crate::config::SCREEN_W;` (symbol import, bare `SCREEN_W`) and
 `use crate::config;` (module alias, `config::SCREEN_W`) are both valid; the
 alias keeps a busy file's imports to a single line. `as` renames the alias
-(`use crate::config as cfg;` → `cfg::SCREEN_W`).
+(`use crate::config as cfg;` → `cfg::SCREEN_W`). Several symbols from one
+module collapse into braces — `use std::io::{FileInputStream,
+FileOutputStream};` is shorthand for one `use` per name.
 
 ### Stdlib short module paths
 

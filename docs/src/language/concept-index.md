@@ -22,7 +22,7 @@ section covers it.
 | Operators + compound assigns (`+=` … `??=` `&&=` `\|\|=`) | [Language tour → Operators](./tour.md#operators) |
 | `as` (numeric cast) · `is` / `!is` (type test) | [Language tour → Operators](./tour.md#operators) |
 | `break` / `continue` | [Language tour → Control flow](./tour.md#control-flow) |
-| `try` / `catch` / `finally` / `throw` / `!` (error set) / `?` (propagate) / `panic` | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
+| `try` / `catch` / `finally` / `throw` / `!` (error set) / `?` (propagate) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `exception` (declare a throwable type) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `defer` | [Language tour → Deferred cleanup](./tour.md#deferred-cleanup) · [Memory model → defer](../memory/memory.md#defer-for-ad-hoc-cleanup) |
 | `spawn` / `Task<T>` / `.join()` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Multithreading](../concurrency/multithreading.md) |
@@ -100,7 +100,7 @@ section covers it.
 | File I/O, paths | [`std/io`](../stdlib/reference/io.md), [`std/io/path`](../stdlib/reference/io_path.md) | [Files and I/O](../recipes/io-files.md) |
 | TCP / HTTP / DNS | [`std/net`](../stdlib/reference/net.md), [`std/net/dns`](../stdlib/reference/net_dns.md) | — |
 | Process, env, sysinfo, args, log | [`std/system`](../stdlib/reference/system.md) and submodules | [CLI tools and system](../recipes/cli-system.md) |
-| Mutex / atomics / channels | [`std/concurrent`](../stdlib/reference/concurrent.md) | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
+| Locks / atomics / channels | [`std/concurrent`](../stdlib/reference/concurrent.md) | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | libc FFI helpers (`sqrt`, `malloc`, …) | [`std/ffi/libm`](../stdlib/reference/ffi_libm.md), [`std/ffi/libc/mem`](../stdlib/reference/ffi_libc_mem.md) | [FFI](../interop/ffi.md) |
 | `Console` typed I/O | [`std/lang`](../stdlib/reference/lang.md) | every recipe uses it |
 

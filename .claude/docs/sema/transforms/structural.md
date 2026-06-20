@@ -6,7 +6,7 @@ Three post-check passes eliminating code and substituting bodies.
 
 `hir_passes/dce.rs` — removes:
 - `let x = expr;` where `x` is never used (and `expr` is pure)
-- Statements after a `return` / `throw` / `panic`
+- Statements after a `return` / `throw`
 - Dead branches detected by const folding (`if (false) { ... }`)
 
 No sophisticated intra-BB DCE (e.g. dead store in `x = a; x = b;`) — left to LLVM.

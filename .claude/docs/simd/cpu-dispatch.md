@@ -3,8 +3,8 @@
 Cross-platform runtime that gives one Axle binary the best SIMD
 implementation of `FMA` and the horizontal reductions (`sum` /
 `max` / `min`) on every x86-64 host without per-call branching in
-user code. NEON / SVE wiring is reserved at the dispatch layer but
-not yet populated; non-x86_64 hosts resolve to the baseline kernel.
+user code. The dispatch layer is x86-64-only: NEON / SVE have no
+kernels, and every non-x86_64 host resolves to the baseline kernel.
 
 ## Layout
 
@@ -76,8 +76,9 @@ pub extern "C" fn __axle_simd_init() {
   a second call rewrites the same pointers with the same release
   ordering, so re-entry is safe (e.g. dlopen-style scenarios).
 
-`current_level()` is `pub` and reserved for a future
-`axle --simd-info` CLI. It's the same `detect()` call, ungated.
+`current_level()` is `pub` (an ungated wrapper over the same
+`detect()` call) so a host can query its resolved CPU tier without
+triggering installation.
 
 ## FMA dispatch (`fma.rs`)
 
@@ -115,9 +116,9 @@ Two variants per shape via the `define_fma_shape!` macro:
 
 - **`<shape>_baseline`** — portable scalar loop `out[i] = a[i] * b[i] + c[i]`.
   LLVM autovectorises under the crate's compile-time
-  `target-features` (host build is currently `+sse2`, which lowers
-  to `mulps + addps`; a `+fma`-built runtime folds it into
-  `vfmadd231ps`).
+  `target-features` (a stock x86-64 host build resolves to `+sse2`,
+  which lowers to `mulps + addps`; a `+fma`-built runtime folds it
+  into `vfmadd231ps`).
 - **`<shape>_v3`** — `#[target_feature(enable = "avx2,fma")]`. Emits
   one `_mm{,256}_fmadd_{ps,pd}` instruction directly (e.g.
   `vfmadd213ps ymm`). On non-x86_64 the `_v3` symbol aliases the

@@ -104,6 +104,8 @@ The `tools/check_*.sh` family validates each invariant in CI:
 | `check_facade_delegates.sh` | A stateless static façade class never re-declares a `native fn` its module already exposes as a free fn — it delegates |
 | `check_single_libc_binding.sh` | Every libc/libm symbol has exactly one `@link_name` binding, under `ffi/`; consumers go through `use std::ffi::…` |
 | `check_no_vestigial_handle.sh` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
+| `check_hash_seed_before_use.sh` | `emit_hash_seed_init` stays in `main`'s prologue and no pre-main static initialiser is emitted, so no `hash_key` ever hashes against the zero key (the HashDoS guard at the codegen boundary) |
+| `check_windows_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for `x86_64-pc-windows-gnu`; every OS-specific lives behind a single seam, so a unix-only import outside it fails the gate instead of breaking the other platform |
 
 The authoritative script → rule mapping is the §11 table of
 `.claude/rules/CONVENTIONS.md`; this table mirrors it.

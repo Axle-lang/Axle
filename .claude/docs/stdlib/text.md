@@ -13,7 +13,6 @@
 | `stringStartsWith` / `stringEndsWith` / `stringContains` | `(string, string) : bool` | — |
 | `stringIndexOf` / `stringLastIndexOf` | `(string, string) : i32` | — (-1 if absent) |
 | `stringReplace(s, from, to)` | `(string, string, string) : string` | — |
-| `stringRepeat(s, n)` | `(string, i32) : string` | — |
 | `stringConcat(a, b)` / `stringReverse` | `(string, string) : string` / `(string) : string` | — |
 | `stringEquals` / `stringEqualsIgnoreCase` | `(string, string) : bool` | — |
 | `stringCompare(a, b)` | `(string, string) : i32` | — |
@@ -22,6 +21,8 @@
 | `stringHashCode(s)` (31-polynomial string hash) | `(string) : i32` | — |
 | `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`bool` | `ParseException` |
 | `i32ToString` / `i64ToString` / `f64ToString` / `boolToString` | `(T) : string` | — |
+
+String repetition is an internal helper only: `__stringRepeat(s : string, n : i32) : string` (`""` when `n <= 0`) is `__`-prefixed and not part of the public free-function surface.
 
 The module also exposes two safe FFI bridges its own string builders use to materialise a `string` from a scratch byte buffer — `bytesToString(buf : i8[], len : i64) : string` and `bufferAddr(buf : i8[]) : i64` — which confine the single `array → ptr` decay to the native `stringFromBytes` inside an `unsafe` block (so call sites carry no raw `ptr` cast).
 

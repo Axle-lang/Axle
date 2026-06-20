@@ -407,7 +407,7 @@ writes.
 
 ## See also
 
-- [Multithreading basics](./multithreading.md) — `spawn` / `await`
+- [Multithreading basics](./multithreading.md) — the two worlds (`spawn`/`join`, `async`/`await`)
 - [`Shared<T>` reference counting](../memory/shared.md) — lifetime
 - [`std/concurrent` reference](../stdlib/reference/concurrent.md) — full API
 - [Concept index](../language/concept-index.md) — every concurrency primitive cross-linked

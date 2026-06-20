@@ -71,9 +71,9 @@ Supported patterns:
 - Wildcard (`_`), guards (`pat if cond`)
 
 Enum `match` is checked for exhaustiveness in sema, so a fully-covered
-`match` needs no `_` arm. Not yet: tuple patterns, string / float literal
-patterns — tracked in
-[`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
+`match` needs no `_` arm. Tuple patterns and string / float literal
+patterns are unsupported (open work tracked in
+[`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md)).
 
 ## `break` / `continue` / `return`
 

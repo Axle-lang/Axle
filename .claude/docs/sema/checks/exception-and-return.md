@@ -1,6 +1,6 @@
-# `exception_check` + `return_type` — E0005 / E0014 + return type compat
+# `exception_check` + `return_type` — E0005 / E0001 + return type compat
 
-## `exception_check.rs` — E0005 / E0014
+## `exception_check.rs` — E0005 / E0001
 
 A `HirVisit` walk. For each call whose callee declares a thrown type `X`
 in its `HirFunction::throws` set (`HirCallTarget::Function`, `Method`, or
@@ -42,7 +42,7 @@ a parent covers every descendant, because the check walks the thrown
 class's `base` chain (`thrown_name_chain`) and matches any name in the
 active catch frames or the function's own error set
 (`is_covered_chain`). A non-class / non-throwable thrown or caught value
-is rejected with **E0014** (`throw_non_exception` / `catch_non_throwable`,
+is rejected with **E0001** (`throw_non_exception` / `catch_non_throwable`,
 gated by `class_is_throwable`).
 
 > **Invariant — name-based coverage ≡ id-based catch.** This check decides

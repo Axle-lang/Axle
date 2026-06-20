@@ -23,10 +23,11 @@ Command anatomy, in order:
 3. `/DEBUG` — only when the `AXLE_DEBUG_INFO` env var is set (sidecar
    `.pdb` from the COFF public-symbol table; consumed by `axle
    profile` / blondie)
-4. Nine system `/DEFAULTLIB:` entries pulled in by Rust std +
+4. Ten system `/DEFAULTLIB:` entries pulled in by Rust std +
    transitive deps: `kernel32`, `ntdll`, `user32`, `ws2_32`,
-   `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime` (`libcmt` —
-   the static CRT — stays out: mutually exclusive with `msvcrt`)
+   `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime`, `bcrypt`
+   (the last for `BCryptGenRandom`, pulled in by `getrandom`; `libcmt`
+   — the static CRT — stays out: mutually exclusive with `msvcrt`)
 5. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
    ending in `.lib` passes verbatim)
 

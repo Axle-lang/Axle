@@ -29,7 +29,7 @@ See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
 |---|---|---|---|
 | 6 | `inline_trivial` | `inline_trivial/` | Substitutes small pure callees inline. **Skipped by LSP** |
 | 7 | `self_tail_call` | `self_tail_call/` | Tail-recursion → `while(true)` loop — see [`tail-call-tre.md`](tail-call-tre.md). **Skipped by LSP** |
-| 8 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k`, `x % 2^k → x & (2^k-1)`, etc. |
+| 8 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k` (signed widths only); `x + x*c → x*(c+1)` then folds to a shift. `Div`/`Mod` by `2^k` are deliberately **not** rewritten (signed rounding asymmetry). |
 | 9 | `licm` | `licm/` | Hoists loop-invariant scalar `let`s into the pre-header — see [`licm.md`](licm.md). **Skipped by LSP** |
 | 10 | `cse` | `cse.rs` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
 | 11 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements. **Skipped by LSP** |

@@ -132,7 +132,7 @@ class HttpClient {
 
     /** GET on a worker thread — awaitable full round-trip. Stateless
      * (no per-client config), so it is static: the native shim takes no
-     * receiver, matching `File.readAsync`. */
+     * receiver. */
     static native fn getAsync(url : string) : Future<string> ! IOException;
     /**
      * Issues a blocking POST with `body` and returns the response body.

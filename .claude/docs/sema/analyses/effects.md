@@ -7,7 +7,11 @@ codegen to attach LLVM attributes.
 ## `analyses/may_throw.rs`
 
 Computes for each `HirFunction` whether it **can** throw (directly or
-via a transitive callee). Stored on `HirFunction.may_throw: bool`.
+via a transitive callee) via a worklist fixpoint over the call graph.
+The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
+(queried through `HirProgram::may_throw_for(id)`); the same result is
+mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
+lockstep so a consumer can read either representation.
 
 Codegen uses it to:
 - Skip the `axle_has_exception()` post-call poll when `may_throw == false` (zero hot-path cost)

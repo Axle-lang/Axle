@@ -238,9 +238,10 @@ still-running child before releasing the handle, so a
 
 ```axle
 use std::system::log;
+use std::system::log::LogLevel;
 
 fn main() : i32 {
-    log::setLevel(20);                           // TRACE=0 DEBUG=10 INFO=20 WARN=30 ERROR=40
+    log::setLevel(LogLevel::INFO);               // TRACE / DEBUG / INFO / WARN / ERROR
 
     log::trace("very chatty");                   // suppressed below INFO
     log::debug("variable details");              // suppressed
@@ -248,7 +249,7 @@ fn main() : i32 {
     log::warn("config file missing — using defaults");
     log::error("connection failed");
 
-    if (log::isEnabled(10)) {
+    if (log::isEnabled(LogLevel::DEBUG)) {
         // build an expensive debug message only if debug is on
     }
     return 0;
@@ -256,15 +257,16 @@ fn main() : i32 {
 ```
 
 Output goes to stderr (one line per call, with a millisecond
-timestamp + level prefix). The default minimum level is `INFO`
-(20) ; `setLevel(n)` changes it process-wide and `getLevel()`
-reads it back. Calls below the threshold are O(1) — the message
-is not formatted.
+timestamp + level prefix). Levels are the `LogLevel` enum
+(`TRACE=0`, `DEBUG=10`, `INFO=20`, `WARN=30`, `ERROR=40`). The
+default minimum is `INFO` ; `setLevel(level)` changes it
+process-wide and `getLevel()` reads it back. Calls below the
+threshold are O(1) — the message is not formatted.
 
 ### Conditional expensive logging
 
 ```axle
-if (log::isEnabled(10)) {                         // DEBUG level
+if (log::isEnabled(LogLevel::DEBUG)) {
     let sb : StringBuilder = new StringBuilder();
     sb.append("dump: ");
     // … expensive serialization …
@@ -301,6 +303,7 @@ without colliding with the OS environment.
 use std::system::process;
 use std::system::cli;
 use std::system::log;
+use std::system::log::LogLevel;
 use std::system::env;
 
 fn main() : i32 ! IOException, IndexOutOfBoundsException {
@@ -309,9 +312,9 @@ fn main() : i32 ! IOException, IndexOutOfBoundsException {
         return 0;
     }
 
-    let level : i32 = 20;                              // INFO
-    if (cli::argParseFlag("--verbose")) { level = 10; } // DEBUG
-    if (cli::argParseFlag("--quiet"))   { level = 30; } // WARN
+    let level : LogLevel = LogLevel::INFO;
+    if (cli::argParseFlag("--verbose")) { level = LogLevel::DEBUG; }
+    if (cli::argParseFlag("--quiet"))   { level = LogLevel::WARN; }
     log::setLevel(level);
 
     let cfg : string = cli::argHasOption("--config")

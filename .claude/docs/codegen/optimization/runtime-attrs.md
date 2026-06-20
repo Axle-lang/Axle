@@ -86,7 +86,7 @@ catalog stamps only the LLVM function attributes, the ordering lives in
 [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
 The invariants above are test-locked in `runtime_attrs::tests`.
 
-`memory(...)` (the typed LLVM 16+ attribute) is intentionally absent — inkwell 0.9 has no builder for it. The `readonly` single-bit proxy survives ; `argmemonly` / `inaccessiblememonly` were dropped in LLVM 16 and inkwell can't currently round-trip the typed `memory(...)` replacement. The catalog will swap to the typed builder when inkwell exposes it; no codegen-call-site change is needed (the projection is exhaustive on `MemoryEffect`).
+Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `readonly: bool` flag maps to `add_fn_memory_effect(_, _, MemoryEffect::ReadOnly)` (i.e. LLVM `memory(read)`), the same `attr::api::add_fn_memory_effect` helper the user-function path uses. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
 
 ## Benefit
 

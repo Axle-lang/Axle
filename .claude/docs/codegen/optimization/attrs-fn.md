@@ -1,4 +1,4 @@
-# Function attributes — `alwaysinline` / `cold` / `hot` / `nounwind` / `willreturn` / `memory()`
+# Function attributes — `alwaysinline` / `cold` / `hot` / `nounwind` / `willreturn` / `memory(...)`
 
 `hir_codegen/optimization/attrs/fn_attrs.rs` + `attrs/inline_hint.rs`
 + `functions/declare.rs::apply_purity_attrs` — attaches LLVM
@@ -16,26 +16,28 @@ attributes on fn `declare` / `define`.
 | `nounwind` | `may_throw == false` | `hir_analyses::may_throw` |
 | `willreturn` | `termination.will_return` | `hir_analyses::termination` |
 | `mustprogress` | `termination.must_progress` | `hir_analyses::termination` |
-| `readnone` | `purity.memory_effect == None` | `hir_analyses::purity` |
-| `readonly` | `purity.memory_effect == ReadOnly` or `ArgMemRead` | `hir_analyses::purity` |
-| `writeonly` | `purity.memory_effect == WriteOnly` or `ArgMemWrite` | `hir_analyses::purity` |
+| `memory(...)` | `purity.memory_effect` (any non-default variant) | `hir_analyses::purity` |
 | `nofree` | `purity.no_free` | `hir_analyses::purity` |
 | `nosync` | `purity.no_sync` | `hir_analyses::purity` |
 
-The `memory()` typed attribute family (`memory(none)`, `memory(read)`,
-`memory(argmem: write)`, …) is the long-term target; today inkwell 0.9
-only exposes the legacy single-bit `readnone` / `readonly` /
-`writeonly` enum form, which LLVM still accepts as the conservative
-coarse-grained equivalent. The match in `apply_purity_attrs` is
-exhaustive on every `MemoryEffect` variant, so a future swap to the
-typed builder is a one-place change.
+`apply_purity_attrs` projects the sema `MemoryEffect` onto LLVM 18's
+**typed** `memory(...)` attribute via
+`attr::api::add_fn_memory_effect`. The legacy single-bit `readnone` /
+`readonly` / `writeonly` fn-level enums are rejected by the LLVM
+verifier from version 16 onwards, so they are never emitted. The pack
+layout mirrors LLVM's `MemoryEffects::toIntValue` (2 bits per location
+— `argmem | inaccessible << 2 | other << 4`; access kind
+0/1/2/3 = NoAccess/Read/Write/ReadWrite). The `Unknown` /
+`InaccessibleMem` variants pack to the implicit default (full r/w
+everywhere) and no-op the attach; the helper also no-ops on LLVM builds
+where `get_named_enum_kind_id("memory") == 0`.
 
 ## Why attach
 
 LLVM reads these to:
 - **Inline** more aggressively (`alwaysinline` / `inlinehint`)
-- **Hoist** calls out of loops (`readnone` + `nounwind` + `willreturn`)
-- **DCE** calls whose result isn't used (`readnone` or `readonly` + no side-effects)
+- **Hoist** calls out of loops (`memory(none)` + `nounwind` + `willreturn`)
+- **DCE** calls whose result isn't used (`memory(none)` / `memory(read)` + no side-effects)
 - **Optimise scheduling** (`cold` vs `hot` block placement)
 
 ## See also

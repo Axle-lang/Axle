@@ -168,8 +168,9 @@ The three `Weak<T>` operations lower the strong ↔ weak boundary :
 For `StackAlloc`s, emits `@llvm.lifetime.start` at the function's
 entry block (after the alloca) and `@llvm.lifetime.end` immediately
 before every function-exit terminator. Granularity is
-**function-scope** — lexical-scope emission (which would let
-LLVM stack-color disjoint bindings) is planned.
+**function-scope**: the intrinsics span the whole body rather than the
+lexical scope of each binding, so LLVM does not stack-color disjoint
+bindings into the same slot.
 
 See [`../optimization/lifetime-fn.md`](../optimization/lifetime-fn.md).
 

@@ -102,7 +102,7 @@ are stamped on the HIR and consumed by codegen and later passes :
 Run before any HIR rewrite that depends on their decisions. Diagnostics carry their span and an actionable hint; the checker collects every error in the function before returning, never bails on the first one.
 
 - **Ownership** — `mut` / `own` parameter prefixes (+ `Shared<T>` type) drive consume / borrow tracking. Descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`.
-- **Exception** — every thrown / propagated exception must be listed in the enclosing `!` error set or caught (E0005); throwing a non-exception value is rejected (E0014). The hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist; the strict model (`strict_error_model`) is on by default for user code, lenient for stdlib modules.
+- **Exception** — every thrown / propagated exception must be listed in the enclosing `!` error set or caught (E0005); throwing a non-exception value is rejected (E0001, `throw_non_exception` / `catch_non_throwable`). The hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist; the strict model (`strict_error_model`) is on by default for user code, lenient for stdlib modules.
 - **Type** — assignability, nullable narrowing, bounds inference (`N < i` mirror form, `i == N` equality narrowing on `Add` / `Sub` / `Mul`).
 - **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, try-catch exhaustiveness.
 

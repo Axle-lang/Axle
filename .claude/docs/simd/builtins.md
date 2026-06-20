@@ -216,7 +216,7 @@ Horizontal reduce-max / reduce-min.
 - **Codegen**: `vector_builtins/reduce.rs::lower_reduce_minmax`:
   - **Runtime kernel path** (float lane + `has_runtime_kernel`). Same `__axle_simd_reduce_<op>_…` symbol family with `op_tag` = `"fmax"` / `"fmin"`.
   - **Inline float path**. `llvm.vector.reduce.fmax/fmin.v<lanes>f<bits>`.
-  - **Inline integer path**. `llvm.vector.reduce.smax/smin.v<lanes>i<bits>` — Axle treats integer vectors as **signed** by default (matches the scalar `i32` / `i64` semantics). An `umax` / `umin` helper is reserved in `labels::ll_reduce_umax_intrinsic` for future unsigned-lane work.
+  - **Inline integer path**. The lane signedness picks the opcode (`shape.elem.is_signed()`): signed lanes emit `llvm.vector.reduce.smax/smin.v<lanes>i<bits>`, unsigned lanes (`u8x16`, …) emit `umax/umin`. The four intrinsic factories are `labels::ll_reduce_{smax,smin,umax,umin}_intrinsic`.
 
 ### `Select` — `Tx<L>.select(mask, a, b)`
 
@@ -273,7 +273,7 @@ post-comparison reducer for SwissTable probing.
 
 - **Arity**: 0 (receiver only — `v.movemask()`).
 - **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a float-lane receiver is rejected in sema with **E0718** (`vector_op_requires_float`, reframed as integer-only) — codegen's MSB pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. Above 32 lanes the mask cannot fit the result `i32`, rejected with **E0727** (`movemask_lanes_exceed_i32`). Float-lane support would need a sign-bit bitcast to the integer-lane shape before the compare; the path is intentionally deferred.
-- **Sema**: receiver-shape check in `vector_builtins/mask.rs::check_movemask_shape`, called from `dispatch_vec_instance`. `VectorOp::requires_float()` returns `false` for `Movemask`, consistent with "integer lanes only, float lanes need extra IR".
+- **Sema**: receiver-shape check in `vector_builtins/mask.rs::check_movemask_shape`, called from `dispatch_vec_instance`. The integer-lanes-only restriction is enforced there, not through `VectorOp::requires_float()` (that predicate names only `Fma`, the one float-restricted op).
 - **Codegen**: `vector_builtins/mask.rs::lower_movemask`:
   1. `icmp slt v, 0` → `<lanes x i1>` (bit set ⇔ lane MSB was set);
   2. `bitcast <lanes x i1>` → `i<lanes>` (via `Context::custom_width_int_type(NonZeroU32::new(lanes))`);

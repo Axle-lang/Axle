@@ -12,7 +12,8 @@
 //!   diagnostic shape shared across phases.
 //!
 //! These primitives live in their own L1 crate so every phase consumes the
-//! same `Diagnostic` and `Span` types. `axle_common` re-exports them.
+//! same `Diagnostic` and `Span` types; consumers import them from
+//! `axle_diagnostics` directly — `axle_common` does not re-export them.
 
 pub mod code;
 pub mod diagnostic;

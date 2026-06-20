@@ -59,10 +59,18 @@ method tables are settled), in two parts:
 With static dispatch, `let b : Biome = dirt; b.surface()` resolves on
 the *static* type `Biome` → the abstract `Biome.surface` (no body),
 **not** `Dirt.surface`. E0025 turns that silent trap into a diagnostic.
-The idiomatic way to keep polymorphic-looking code working is to hold
-each implementation in a **concrete-typed** binding or field (a
-registry of `dirt : Dirt`, `grass : Grass`, …): `registry.dirt.surface()`
-is typed `Dirt`, so it resolves to the override.
+Two ways recover the override:
+- **`is`-narrowing** — inside `if (b is Dirt) { … }` the base-typed
+  binding is seen as `Dirt`, so `b.surface()` resolves to `Dirt.surface`
+  and E0025 lifts (pinned by
+  `compile_pass/oop/is_narrowing_method.axle`).
+- **Concrete-typed binding/field** — hold each implementation in a
+  `dirt : Dirt`, `grass : Grass`, … so `registry.dirt.surface()` is typed
+  `Dirt` and resolves to the override directly.
+
+For dynamic polymorphism through a base-typed receiver without a prior
+`is`, model the contract as an `interface` (RTTI-backed dispatch) instead
+of an abstract class — see the `interface_conformance` sibling below.
 
 ## Codegen
 

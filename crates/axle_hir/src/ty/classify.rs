@@ -111,7 +111,7 @@ impl HirType {
     }
 
     /// `true` when `self` lowers to an LLVM pointer Axle's ownership
-    /// rules prove is never null. The four owning / borrowing pointer
+    /// rules prove is never null. The five owning / borrowing pointer
     /// wrappers qualify; `Nullable<T>` and non-pointer primitives do
     /// not. Single source of truth for the `nonnull` LLVM attribute
     /// (parameters) and the `!nonnull` load-instruction metadata.

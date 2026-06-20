@@ -1,6 +1,6 @@
 # Async I/O
 
-Every stdlib I/O resource exposes an `*Async` verb that returns a
+The network and DNS resources expose an `*Async` verb that returns a
 `Future<T>`. From the caller's perspective the API is identical
 regardless of what backs it — `await` the future, handle errors with
 `try`/`catch`, compose with other futures freely.
@@ -10,13 +10,18 @@ Two mechanisms back async I/O under the hood:
 - **Reactor I/O** (sockets): the socket is put in non-blocking mode;
   the event loop watches the fd with `poll(2)` / `WSAPoll` and wakes
   the coroutine the instant data arrives. **No thread is blocked.**
-- **Offload workers** (files, DNS, HTTP): the blocking call runs on a
+- **Offload workers** (DNS, HTTP): the blocking call runs on a
   dedicated worker thread; the event loop wakes the coroutine when the
   thread finishes. **One thread per in-flight operation.**
 
 The difference matters for scale: reactor I/O handles thousands of
 simultaneous connections with zero extra threads; offload workers are
-fine for tens or low hundreds of concurrent file/DNS/HTTP operations.
+fine for tens or low hundreds of concurrent DNS/HTTP operations.
+
+File I/O has no async verb — there is no fd the reactor can watch for a
+regular file, so file work belongs in the **thread world**: hand it to a
+`spawn`ed `Task` and `.join()` it. See
+[Multithreading § Files run on threads](./multithreading.md#files-run-on-threads-not-the-reactor).
 
 ---
 
@@ -110,39 +115,39 @@ costing only its heap frame.
 
 ---
 
-## Files
+## Files — use a thread, not the reactor
 
-`File.readAsync` and `File.writeAsync` offload the blocking syscall to
-a worker thread:
+There is no `File` async verb. Concurrent file work runs in the thread
+world: `spawn` a `Task` per file and `.join()` the results, so the OS
+schedules the blocking reads across cores.
 
 ```axle
-// Two sequential awaits, no loop → a valid `async fn` leaf.
-async fn copyFile(src : string, dst : string) : void ! IOException {
-    let content : string = await File.readAsync(src);
-    await File.writeAsync(dst, content);
+use std::io::BufferedReader;
+use std::io::FileInputStream;
+
+fn loadLines(path : string) : i32 ! IOException, FileNotFoundException {
+    let reader : BufferedReader = new BufferedReader(new FileInputStream(path));
+    defer reader.close();
+    let n : i32 = 0;
+    let line : string = reader.readLine();
+    while (!line.isEmpty()) { n = n + 1; line = reader.readLine(); }
+    return n;
 }
 
-fn main() : i32 ! IOException {
-    let srcs : string[] = ["a.txt", "b.txt", "c.txt"];
-    let dsts : string[] = ["a.bak", "b.bak", "c.bak"];
-    let jobs : Future<void>[3];
-    for (i of 0..3) {
-        jobs[i] = copyFile(srcs[i], dsts[i]);   // each copy starts now
-    }
-    for (j of 0..3) {                            // plain fn: await-in-loop ok
-        await jobs[j];
-    }
-    return 0;
+fn main() : i32 {
+    let paths : string[3] = ["a.txt", "b.txt", "c.txt"];
+    let jobs  : Task<i32>[3];
+    for (i of 0..3) { jobs[i] = spawn loadLines(paths[i]); }   // each starts now
+
+    let total : i32 = 0;
+    for (j of 0..3) { total = total + jobs[j].join(); }
+    return total;
 }
 ```
 
-All copies run concurrently — each on its own worker thread. The
-driving loop suspends until every job completes.
-
-| Method | Returns | Notes |
-|---|---|---|
-| `File.readAsync(path)` | `Future<string>` | Whole-file read; `FileNotFoundException` if missing |
-| `File.writeAsync(path, data)` | `Future<void>` | Create or truncate; `IOException` on failure |
+All three files are read concurrently, each on its own worker thread.
+See [Files and I/O](../recipes/io-files.md) for the synchronous file
+surface and [Multithreading](./multithreading.md) for the thread world.
 
 ---
 
@@ -228,14 +233,14 @@ fn main() : i32 ! IOException {
 `.timeout(ms)` works uniformly across all async I/O:
 
 ```axle
-async fn reliableRead(path : string) : string {
+async fn reliableResolve(host : string) : string {
     try {
         // `.timeout(ms)` IS the await-with-deadline — no extra `await`.
-        return File.readAsync(path).timeout(5000);
+        return dnsResolveAsync(host).timeout(5000);
     } catch e : TimeoutException {
         return "";
     } catch e : IOException {
-        return "";            // the read itself can fail, too
+        return "";            // the lookup itself can fail, too
     }
 }
 
@@ -291,7 +296,7 @@ operation — a single non-blocking syscall attempt. Only if nothing
 makes progress does it call `poll` / `WSAPoll` to park efficiently
 until a fd is ready.
 
-### Offload workers (files, DNS, HTTP)
+### Offload workers (DNS, HTTP)
 
 A fresh OS thread runs the blocking call and communicates the result
 (success value or exception class + message) back to the event loop

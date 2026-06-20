@@ -68,13 +68,17 @@ valued `return` widens through the spawn thunk's shared
 
 ## Consumption — verb dispatch (`await_op.rs`)
 
-The execution stack is read off the **sema-stamped handle type**
-(CONV-001 — codegen reads, never re-derives):
+Both `await f` and `task.join()` lower to a single `HirExprKind::Await`
+(`HirAwait { future, runtime }`). Sema stamps `runtime: AwaitRuntime` at
+HIR construction — `Thread` for a `Task<T>` handle, `Coro` for a
+`Future<T>` handle — and codegen reads **that scalar**, never re-inspecting
+the handle's `HirType` (CONV-001 — switching on the type here would
+re-derive a fact sema already settled):
 
-| HIR type of the handle | Runtime entry | Source verb |
-|---|---|---|
-| `Task<T>` | `axle_thread_await` (join the OS thread) | `t.join()` |
-| `Future<T>` | `axle_coro_await` (drive the event loop) | `await f` |
+| `HirAwait.runtime` | Stamped from | Runtime entry | Source verb |
+|---|---|---|---|
+| `AwaitRuntime::Thread` | `Task<T>` handle | `axle_thread_await` (join the OS thread) | `t.join()` |
+| `AwaitRuntime::Coro` | `Future<T>` handle | `axle_coro_await` (drive the event loop) | `await f` |
 
 Two more lowerings round out the async surface:
 `HirExprKind::FutureIsDone` → `axle_future_is_done` (the machine
