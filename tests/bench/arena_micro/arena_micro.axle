@@ -46,6 +46,6 @@ fn main() : i32 {
         total = one_step(state, total);
         i = i + 1;
     }
-    Console.println(total);
+    Console::println(total);
     return 0;
 }

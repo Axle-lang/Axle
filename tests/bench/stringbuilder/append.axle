@@ -26,7 +26,7 @@ fn main() : i32 {
     // bytes). Reading individual bytes back via `byteAt` would be
     // O(n) per call (AxleString carries no length → `strlen`), which
     // would measure the string ABI, not the builder.
-    Console.println(sb.byteLength());
+    Console::println(sb.byteLength());
     sb.dispose();
     return 0;
 }

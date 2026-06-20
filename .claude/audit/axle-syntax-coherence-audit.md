@@ -390,3 +390,10 @@ Avancement (plan de commit 14 étapes) :
   utilitaires-façade (Math/F64/I64/Path/…) en vraies `static fn` + suppression de
   la synthèse `new ClassName()` — gros sweep stdlib mixte statique/instance, à
   faire en effort dédié (la synthèse reste, inoffensive pour les classes sans état).
+- **C7b — fait.** Conversion façades→`static fn` (@stdlib) : Math (44), boxing
+  F64/I64/I32/Bool, Random, System, Path/net/io/process — méthodes appelées en
+  statique marquées `static fn` (les natives à handle-first restent `native fn`,
+  la synthèse leur sert encore de receveur). Migration `.`→`::` finalisée
+  **partout** : runtime (`console.axle`), `tests/bench/*`, `tests/programs/*`
+  (donut/mario/snake/tetris), corpus fuzz (259 fichiers, 899 sites). Workspace
+  build + corpus compile-and-run 11/11 verts. Dédup des wrappers libres : voir C7c.

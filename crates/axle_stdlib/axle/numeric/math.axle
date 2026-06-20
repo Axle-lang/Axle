@@ -7,10 +7,10 @@
  * and returns NaN / ±∞ rather than throwing.
  *
  * Constants, pure-arithmetic helpers, transcendentals (delegated to
- * libm through the `std/ffi/libm` bindings), AND the `Math.X(...)`
- * class facade are all pure Axle. The facade methods delegate to
- * the free fns above them in the same file — same-file class-method
- * → free-fn resolution is exercised end-to-end.
+ * libm through the `std/ffi/libm` bindings), AND the `Math::X(...)`
+ * class facade are all pure Axle. The facade static methods delegate to
+ * the free fns in this file — `use std::numeric::math::sqrt` and
+ * `Math::sqrt(x)` are the two equivalent call forms.
  */
 
 // ─── libm bindings (cross-module use) ───────────────────────
@@ -461,242 +461,242 @@ fn ceilToInt(x : f64) : i64 {
 
 /**
  * Static-utility facade over the free functions above: `Math::sqrt(x)`,
- * `Math::pi()`, etc. Each method delegates to the matching free fn in
- * this file, so the domain, range, and special-value behaviour are
+ * `Math::pi()`, etc. Each static method delegates to the matching free fn
+ * in this file, so the domain, range, and special-value behaviour are
  * identical — see the corresponding free function for details.
  */
 class Math {
     /** π — see the free fn `pi`. */
-    fn pi() : f64  { return pi(); }
+    static fn pi() : f64  { return pi(); }
     /** e — see the free fn `e`. */
-    fn e() : f64   { return e(); }
+    static fn e() : f64   { return e(); }
     /** τ — see the free fn `tau`. */
-    fn tau() : f64 { return tau(); }
+    static fn tau() : f64 { return tau(); }
 
     /**
      * Absolute value of an `i32` — see `absI32`.
      * @param x  value whose magnitude is taken
      */
-    fn absI32(x : i32) : i32 { return absI32(x); }
+    static fn absI32(x : i32) : i32 { return absI32(x); }
     /**
      * Checked `i32` abs; throws on `i32::MIN` — see `absCheckedI32`.
      * @param x  value whose magnitude is taken; `i32::MIN` throws
      */
-    fn absCheckedI32(x : i32) : i32 ! ArithmeticException { return absCheckedI32(x); }
+    static fn absCheckedI32(x : i32) : i32 ! ArithmeticException { return absCheckedI32(x); }
     /**
      * Absolute value of an `i64` — see `absI64`.
      * @param x  value whose magnitude is taken
      */
-    fn absI64(x : i64) : i64 { return absI64(x); }
+    static fn absI64(x : i64) : i64 { return absI64(x); }
     /**
      * Checked `i64` abs; throws on `i64::MIN` — see `absCheckedI64`.
      * @param x  value whose magnitude is taken; `i64::MIN` throws
      */
-    fn absCheckedI64(x : i64) : i64 ! ArithmeticException { return absCheckedI64(x); }
+    static fn absCheckedI64(x : i64) : i64 ! ArithmeticException { return absCheckedI64(x); }
     /**
      * Absolute value of an `f32` — see `absF32`.
      * @param x  value whose magnitude is taken
      */
-    fn absF32(x : f32) : f32 { return absF32(x); }
+    static fn absF32(x : f32) : f32 { return absF32(x); }
     /**
      * Absolute value of an `f64` — see `absF64`.
      * @param x  value whose magnitude is taken
      */
-    fn absF64(x : f64) : f64 { return absF64(x); }
+    static fn absF64(x : f64) : f64 { return absF64(x); }
 
     /**
      * Smaller of two `i32` values — see `minI32`.
      * @param a  first operand
      * @param b  second operand
      */
-    fn minI32(a : i32, b : i32) : i32 { return minI32(a, b); }
+    static fn minI32(a : i32, b : i32) : i32 { return minI32(a, b); }
     /**
      * Larger of two `i32` values — see `maxI32`.
      * @param a  first operand
      * @param b  second operand
      */
-    fn maxI32(a : i32, b : i32) : i32 { return maxI32(a, b); }
+    static fn maxI32(a : i32, b : i32) : i32 { return maxI32(a, b); }
     /**
      * Smaller of two `i64` values — see `minI64`.
      * @param a  first operand
      * @param b  second operand
      */
-    fn minI64(a : i64, b : i64) : i64 { return minI64(a, b); }
+    static fn minI64(a : i64, b : i64) : i64 { return minI64(a, b); }
     /**
      * Larger of two `i64` values — see `maxI64`.
      * @param a  first operand
      * @param b  second operand
      */
-    fn maxI64(a : i64, b : i64) : i64 { return maxI64(a, b); }
+    static fn maxI64(a : i64, b : i64) : i64 { return maxI64(a, b); }
     /**
      * Smaller of two `f64` values — see `minF64`.
      * @param a  first operand
      * @param b  second operand; returned when either operand is `NaN`
      */
-    fn minF64(a : f64, b : f64) : f64 { return minF64(a, b); }
+    static fn minF64(a : f64, b : f64) : f64 { return minF64(a, b); }
     /**
      * Larger of two `f64` values — see `maxF64`.
      * @param a  first operand
      * @param b  second operand; returned when either operand is `NaN`
      */
-    fn maxF64(a : f64, b : f64) : f64 { return maxF64(a, b); }
+    static fn maxF64(a : f64, b : f64) : f64 { return maxF64(a, b); }
 
     /**
      * `base` raised to `exp` — see `pow`.
      * @param base  the value to raise
      * @param exp   the exponent to raise `base` to
      */
-    fn pow(base : f64, exp : f64) : f64 { return pow(base, exp); }
+    static fn pow(base : f64, exp : f64) : f64 { return pow(base, exp); }
     /**
      * Square root; `NaN` for negatives — see `sqrt`.
      * @param x  value to take the square root of; `NaN` if negative
      */
-    fn sqrt(x : f64) : f64              { return sqrt(x); }
+    static fn sqrt(x : f64) : f64              { return sqrt(x); }
     /**
      * Real cube root — see `cbrt`.
      * @param x  value to take the cube root of
      */
-    fn cbrt(x : f64) : f64              { return cbrt(x); }
+    static fn cbrt(x : f64) : f64              { return cbrt(x); }
     /**
      * Natural exponential `e^x` — see `exp`.
      * @param x  the exponent
      */
-    fn exp(x : f64) : f64               { return exp(x); }
+    static fn exp(x : f64) : f64               { return exp(x); }
     /**
      * Natural logarithm — see `ln`.
      * @param x  value to take the logarithm of; must be `>= 0`
      */
-    fn ln(x : f64) : f64                { return ln(x); }
+    static fn ln(x : f64) : f64                { return ln(x); }
     /**
      * Base-2 logarithm — see `log2`.
      * @param x  value to take the logarithm of; must be `>= 0`
      */
-    fn log2(x : f64) : f64              { return log2(x); }
+    static fn log2(x : f64) : f64              { return log2(x); }
     /**
      * Base-10 logarithm — see `log10`.
      * @param x  value to take the logarithm of; must be `>= 0`
      */
-    fn log10(x : f64) : f64             { return log10(x); }
+    static fn log10(x : f64) : f64             { return log10(x); }
     /**
      * Euclidean distance `sqrt(x²+y²)` — see `hypot`.
      * @param x  first leg of the right triangle
      * @param y  second leg of the right triangle
      */
-    fn hypot(x : f64, y : f64) : f64    { return hypot(x, y); }
+    static fn hypot(x : f64, y : f64) : f64    { return hypot(x, y); }
 
     /**
      * Sine; angle in radians — see `sin`.
      * @param x  angle in radians
      */
-    fn sin(x : f64) : f64               { return sin(x); }
+    static fn sin(x : f64) : f64               { return sin(x); }
     /**
      * Cosine; angle in radians — see `cos`.
      * @param x  angle in radians
      */
-    fn cos(x : f64) : f64               { return cos(x); }
+    static fn cos(x : f64) : f64               { return cos(x); }
     /**
      * Tangent; angle in radians — see `tan`.
      * @param x  angle in radians
      */
-    fn tan(x : f64) : f64               { return tan(x); }
+    static fn tan(x : f64) : f64               { return tan(x); }
     /**
      * Arcsine in `[-pi/2, pi/2]` radians — see `asin`.
      * @param x  sine value in `[-1, 1]`; outside that range yields `NaN`
      */
-    fn asin(x : f64) : f64              { return asin(x); }
+    static fn asin(x : f64) : f64              { return asin(x); }
     /**
      * Arccosine in `[0, pi]` radians — see `acos`.
      * @param x  cosine value in `[-1, 1]`; outside that range yields `NaN`
      */
-    fn acos(x : f64) : f64              { return acos(x); }
+    static fn acos(x : f64) : f64              { return acos(x); }
     /**
      * Arctangent in `[-pi/2, pi/2]` radians — see `atan`.
      * @param x  tangent value
      */
-    fn atan(x : f64) : f64              { return atan(x); }
+    static fn atan(x : f64) : f64              { return atan(x); }
     /**
      * Quadrant-aware arctangent of `y/x` — see `atan2`.
      * @param y  ordinate (numerator)
      * @param x  abscissa (denominator)
      */
-    fn atan2(y : f64, x : f64) : f64    { return atan2(y, x); }
+    static fn atan2(y : f64, x : f64) : f64    { return atan2(y, x); }
 
     /**
      * Combined sine and cosine of `x` — see `sinCos`.
      * @param x  angle in radians
      */
-    fn sinCos(x : f64) : (f64, f64)     { return sinCos(x); }
+    static fn sinCos(x : f64) : (f64, f64)     { return sinCos(x); }
 
     /**
      * Hyperbolic sine — see `sinh`.
      * @param x  the argument
      */
-    fn sinh(x : f64) : f64              { return sinh(x); }
+    static fn sinh(x : f64) : f64              { return sinh(x); }
     /**
      * Hyperbolic cosine — see `cosh`.
      * @param x  the argument
      */
-    fn cosh(x : f64) : f64              { return cosh(x); }
+    static fn cosh(x : f64) : f64              { return cosh(x); }
     /**
      * Hyperbolic tangent — see `tanh`.
      * @param x  the argument
      */
-    fn tanh(x : f64) : f64              { return tanh(x); }
+    static fn tanh(x : f64) : f64              { return tanh(x); }
 
     /**
      * Floor toward `-∞`, as `f64` — see `floor`.
      * @param x  value to round down
      */
-    fn floor(x : f64) : f64             { return floor(x); }
+    static fn floor(x : f64) : f64             { return floor(x); }
     /**
      * Ceil toward `+∞`, as `f64` — see `ceil`.
      * @param x  value to round up
      */
-    fn ceil(x : f64) : f64              { return ceil(x); }
+    static fn ceil(x : f64) : f64              { return ceil(x); }
     /**
      * Round half away from zero, as `i64` — see `round`.
      * @param x  value to round to the nearest integer
      */
-    fn round(x : f64) : i64             { return round(x); }
+    static fn round(x : f64) : i64             { return round(x); }
     /**
      * Truncate toward zero, as `f64` — see `trunc`.
      * @param x  value to truncate
      */
-    fn trunc(x : f64) : f64             { return trunc(x); }
+    static fn trunc(x : f64) : f64             { return trunc(x); }
     /**
      * Truncate toward zero, as `i64` — see `truncToInt`.
      * @param x  value to truncate; out-of-range clamps, `NaN` maps to `0`
      */
-    fn truncToInt(x : f64) : i64        { return truncToInt(x); }
+    static fn truncToInt(x : f64) : i64        { return truncToInt(x); }
     /**
      * Floor toward `-∞`, as `i64` — see `floorToInt`.
      * @param x  value to floor; out-of-range clamps, `NaN` maps to `0`
      */
-    fn floorToInt(x : f64) : i64        { return floorToInt(x); }
+    static fn floorToInt(x : f64) : i64        { return floorToInt(x); }
     /**
      * Ceil toward `+∞`, as `i64` — see `ceilToInt`.
      * @param x  value to ceil; out-of-range clamps, `NaN` maps to `0`
      */
-    fn ceilToInt(x : f64) : i64         { return ceilToInt(x); }
+    static fn ceilToInt(x : f64) : i64         { return ceilToInt(x); }
 
     /**
      * Sign as `-1.0`/`0.0`/`1.0`; `NaN` passes through — see `sign`.
      * @param x  value whose sign is taken
      */
-    fn sign(x : f64) : f64              { return sign(x); }
+    static fn sign(x : f64) : f64              { return sign(x); }
     /**
      * True iff `x` is `NaN` — see `isNaN`.
      * @param x  value to classify
      */
-    fn isNaN(x : f64) : bool         { return isNaN(x); }
+    static fn isNaN(x : f64) : bool         { return isNaN(x); }
     /**
      * True iff `x` is `±∞` — see `isInfinite`.
      * @param x  value to classify
      */
-    fn isInfinite(x : f64) : bool    { return isInfinite(x); }
+    static fn isInfinite(x : f64) : bool    { return isInfinite(x); }
     /**
      * True iff `x` is neither `NaN` nor `±∞` — see `isFinite`.
      * @param x  value to classify
      */
-    fn isFinite(x : f64) : bool      { return isFinite(x); }
+    static fn isFinite(x : f64) : bool      { return isFinite(x); }
 }

@@ -191,7 +191,7 @@ fn main() : void {
         j = j + 1;
     }
 
-    Console.println(m.size());
-    Console.println(hits);
-    Console.println(sum);
+    Console::println(m.size());
+    Console::println(hits);
+    Console::println(sum);
 }

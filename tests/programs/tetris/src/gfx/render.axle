@@ -52,6 +52,6 @@ fn render(game : Game) : void {
     sb.append("A/D move  W rotate  S soft  Space drop  Q quit\n");
 
     cursorHome();
-    Console.print(sb.toString());
-    Console.flush();
+    Console::print(sb.toString());
+    Console::flush();
 }

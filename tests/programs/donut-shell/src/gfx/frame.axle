@@ -128,7 +128,7 @@ class Frame {
             y = y + 1;
         }
         cursorHome();
-        Console.print(sb.toString());
-        Console.flush();
+        Console::print(sb.toString());
+        Console::flush();
     }
 }

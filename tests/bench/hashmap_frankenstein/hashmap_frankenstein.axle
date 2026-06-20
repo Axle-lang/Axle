@@ -128,7 +128,7 @@ fn main() : i32 {
         run = run + 1;
     }
 
-    Console.println(grand);
-    Console.println(reps * outer_runs);
+    Console::println(grand);
+    Console::println(reps * outer_runs);
     return 0;
 }

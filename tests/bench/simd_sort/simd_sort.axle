@@ -130,20 +130,20 @@ fn main() : void {
     // ── On success prints nothing (stdout stays byte-for-byte      ──
     // ── identical to the Rust reference); on mismatch flags it.    ──
     if (sum_out < sum_in) {
-        Console.println("CORRUPTED");
+        Console::println("CORRUPTED");
     }
     if (sum_out > sum_in) {
-        Console.println("CORRUPTED");
+        Console::println("CORRUPTED");
     }
     if (out_pos < 1048576) {
-        Console.println("MISSING ELEMENTS");
+        Console::println("MISSING ELEMENTS");
     }
 
     // ── Cross-impl sanity prints — first / mid / last sorted   ──
     // ── slot, in micro-units so println-of-i64 matches the      ──
     // ── Rust reference output byte-for-byte.                    ──
-    Console.println(truncToInt(buf[0]       * 1000000.0));
-    Console.println(truncToInt(buf[524288]  * 1000000.0));
-    Console.println(truncToInt(buf[1048575] * 1000000.0));
-    Console.println("Done!");
+    Console::println(truncToInt(buf[0]       * 1000000.0));
+    Console::println(truncToInt(buf[524288]  * 1000000.0));
+    Console::println(truncToInt(buf[1048575] * 1000000.0));
+    Console::println("Done!");
 }

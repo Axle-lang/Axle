@@ -243,21 +243,21 @@ class Path {
      * point. The text is stored verbatim.
      * @param s  path text, relative to the process working dir
      */
-    fn from(s : string) : Path {
+    static fn from(s : string) : Path {
         let p : Path = new Path();
         p.repr = s;
         return p;
     }
 
     /** Current working directory ("" if the OS query fails). */
-    fn cwd() : Path {
+    static fn cwd() : Path {
         let p : Path = new Path();
         p.repr = __pathOsQuery(false);
         return p;
     }
 
     /** Path of the running executable ("" if the OS refuses). */
-    fn exe() : Path {
+    static fn exe() : Path {
         let p : Path = new Path();
         p.repr = __pathOsQuery(true);
         return p;

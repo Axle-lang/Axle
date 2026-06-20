@@ -56,23 +56,23 @@ fn main() : void {
 
     // Cast ×1e9 → i64 to drop sub-nanounit noise while still letting
     // libm drift surface as a sum-of-ULP mismatch.
-    Console.println(truncToInt(trig_sum * 1000000000.0));
-    Console.println(truncToInt(exp_sum  * 1000000000.0));
-    Console.println(truncToInt(mix_sum  * 1000000000.0));
+    Console::println(truncToInt(trig_sum * 1000000000.0));
+    Console::println(truncToInt(exp_sum  * 1000000000.0));
+    Console::println(truncToInt(mix_sum  * 1000000000.0));
 
     // ── Specific sample points — sanity-pin libm vs the reference. ──
     // Cast ×1e15 → i64 so a single-ULP libm drift surfaces as a
     // unit-level mismatch.
-    Console.println(truncToInt(sin(1.0)    * 1000000000000000.0));
-    Console.println(truncToInt(cos(1.5)    * 1000000000000000.0));
-    Console.println(truncToInt(tan(0.5)    * 1000000000000000.0));
-    Console.println(truncToInt(sqrt(2.0)   * 1000000000000000.0));
-    Console.println(truncToInt(cbrt(27.0)  * 1000000000000000.0));
-    Console.println(truncToInt(exp(1.0)    * 1000000000000000.0));
-    Console.println(truncToInt(ln(2.0)     * 1000000000000000.0));
-    Console.println(truncToInt(log10(1000.0) * 1000000000000000.0));
-    Console.println(truncToInt(hypot(3.0, 4.0) * 1000000000000000.0));
-    Console.println(truncToInt(atan2(1.0, 1.0) * 1000000000000000.0));
+    Console::println(truncToInt(sin(1.0)    * 1000000000000000.0));
+    Console::println(truncToInt(cos(1.5)    * 1000000000000000.0));
+    Console::println(truncToInt(tan(0.5)    * 1000000000000000.0));
+    Console::println(truncToInt(sqrt(2.0)   * 1000000000000000.0));
+    Console::println(truncToInt(cbrt(27.0)  * 1000000000000000.0));
+    Console::println(truncToInt(exp(1.0)    * 1000000000000000.0));
+    Console::println(truncToInt(ln(2.0)     * 1000000000000000.0));
+    Console::println(truncToInt(log10(1000.0) * 1000000000000000.0));
+    Console::println(truncToInt(hypot(3.0, 4.0) * 1000000000000000.0));
+    Console::println(truncToInt(atan2(1.0, 1.0) * 1000000000000000.0));
 
     // ── Integer reductions: abs / min / max / sign. ──
     // Same N, deterministic input distribution so any branch-prediction
@@ -87,7 +87,7 @@ fn main() : void {
         let s : f64 = sign(a as f64);
         int_sum = int_sum + truncToInt(s);
     }
-    Console.println(int_sum);
+    Console::println(int_sum);
 
     // ── Floor / ceil / trunc / round on a swept input. ──
     let round_sum : i64 = 0;
@@ -96,9 +96,9 @@ fn main() : void {
         round_sum = round_sum + floorToInt(x);
         round_sum = round_sum + ceilToInt(x);
         round_sum = round_sum + truncToInt(x);
-        round_sum = round_sum + Math.round(x);
+        round_sum = round_sum + Math::round(x);
     }
-    Console.println(round_sum);
+    Console::println(round_sum);
 
     // NOTE: a `isFinite` / `isInfinite` / `isNaN` sweep belongs here
     // logically, but axle's codegen currently folds the `x != x` self-
@@ -108,5 +108,5 @@ fn main() : void {
     // the classification reduction here once the fold is gated behind
     // a `-ffast-math`-style opt-in.
 
-    Console.println("Done!");
+    Console::println("Done!");
 }

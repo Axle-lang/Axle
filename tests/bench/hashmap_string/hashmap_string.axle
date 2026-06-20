@@ -4,11 +4,11 @@
 // pure-Axle `hashStringSeeded` mix).
 //
 // Workload :
-//   1. Pre-allocate `keyspace` string keys via `I64.toString(i)`
+//   1. Pre-allocate `keyspace` string keys via `I64::toString(i)`
 //      so the put/get loop measures the HashMap algorithm, not
 //      string allocation. (Without precompute, the FFI-returned
 //      `AxleString` buffers leak — `axle_string_free` codegen
-//      emission is still pending — and `I64.toString` dominates
+//      emission is still pending — and `I64::toString` dominates
 //      the timing on both Axle and JVM.)
 //   2. 500,000 inserts into a HashMap<string, i64> using keys
 //      drawn from that pool by a deterministic LCG (heavy
@@ -36,7 +36,7 @@ fn main() : i32 {
     let keys : string[] = malloc<string>(keyspace);
     let p : i64 = 0;
     while (p < keyspace) {
-        keys[p] = I64.toString(p);
+        keys[p] = I64::toString(p);
         p = p + 1;
     }
 
@@ -60,7 +60,7 @@ fn main() : i32 {
         j = j + 1;
     }
 
-    Console.println(m.size());
-    Console.println(sum);
+    Console::println(m.size());
+    Console::println(sum);
     return 0;
 }

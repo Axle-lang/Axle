@@ -60,6 +60,6 @@ fn render(game : Game) : void {
     sb.append("    (WASD or arrows to steer, Q to quit)\n");
 
     cursorHome();
-    Console.print(sb.toString());
-    Console.flush();
+    Console::print(sb.toString());
+    Console::flush();
 }

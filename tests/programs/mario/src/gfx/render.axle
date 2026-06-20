@@ -62,6 +62,6 @@ fn render(world : World) : void {
     }
 
     cursorHome();
-    Console.print(sb.toString());
-    Console.flush();
+    Console::print(sb.toString());
+    Console::flush();
 }
