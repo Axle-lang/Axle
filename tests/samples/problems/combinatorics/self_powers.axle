@@ -39,5 +39,5 @@ fn main() : void {
         sum = (sum + powmod(n, n, modulus)) % modulus;
         n = n + 1;
     }
-    Console.println(sum);
+    Console::println(sum);
 }

@@ -33,11 +33,11 @@ fn main() : i32 {
     let logic : i32 = 0;
     if (f_ok == 1 && ctr == 15) { logic = 1; }
 
-    Console.println(x);
-    Console.println(widened);
-    Console.println(ctr);
-    Console.println(f_ok);
-    Console.println(logic);
+    Console::println(x);
+    Console::println(widened);
+    Console::println(ctr);
+    Console::println(f_ok);
+    Console::println(logic);
 
     if (x != 35)         { exit(101); }
     if (widened != 35)   { exit(102); }

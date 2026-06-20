@@ -4,5 +4,5 @@
 // literal modulo case before codegen sees it.
 fn main() : void {
     let x : i32 = -2147483648 % -1;
-    Console.println(x)
+    Console::println(x)
 }

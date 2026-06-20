@@ -3,15 +3,15 @@
 use std::io::path::Path;
 
 fn main() : i32 {
-    let base : Path = Path.from("foo")
+    let base : Path = Path::from("foo")
     let joined : Path = base.join("bar.txt")
     if (!joined.fileName().equals("bar.txt")) { return 1; }
 
-    let messy : Path = Path.from("foo/./baz/../bar.txt")
+    let messy : Path = Path::from("foo/./baz/../bar.txt")
     let clean : Path = messy.normalize()
     if (!clean.fileName().equals("bar.txt"))  { return 2; }
 
-    let exe : Path = Path.exe()
+    let exe : Path = Path::exe()
     if (!exe.exists())                               { return 3; }
     if (!exe.isAbsolute())                           { return 4; }
     return 0;

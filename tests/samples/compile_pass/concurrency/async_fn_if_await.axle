@@ -6,12 +6,12 @@
 // exit codes: 1 — then-branch path wrong; 2 — else-branch path wrong
 
 async fn double(x : i32) : i32 {
-    await Async.sleep(1);
+    await Async::sleep(1);
     return x * 2;
 }
 
 async fn triple(x : i32) : i32 {
-    await Async.sleep(1);
+    await Async::sleep(1);
     return x * 3;
 }
 

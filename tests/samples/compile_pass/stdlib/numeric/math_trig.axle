@@ -31,19 +31,19 @@ fn main() : i32 {
     if (!isFinite(1.0))                 { return 11; }
 
     // Math facade equivalents.
-    if (Math.sin(0.0) != 0.0)           { return 12; }
-    if (Math.cosh(0.0) != 1.0)          { return 13; }
-    if (Math.tanh(0.0) != 0.0)          { return 14; }
-    if (Math.atan2(0.0, 1.0) != 0.0)    { return 15; }
-    if (Math.isInfinite(2.0))           { return 16; }
-    if (Math.e() < 2.71)                { return 17; }
-    if (Math.tau() < 6.28)              { return 18; }
-    if (Math.cbrt(8.0) != 2.0)          { return 19; }
-    if (Math.exp(0.0) != 1.0)           { return 20; }
-    if (Math.ln(1.0) != 0.0)            { return 21; }
-    if (Math.hypot(6.0, 8.0) != 10.0)   { return 22; }
-    if (Math.trunc(5.9) != 5.0)         { return 23; }
-    if (Math.maxF64(1.0, 2.0) != 2.0)   { return 24; }
-    if (Math.absI64(0 - 5) != 5)        { return 25; }
+    if (Math::sin(0.0) != 0.0)           { return 12; }
+    if (Math::cosh(0.0) != 1.0)          { return 13; }
+    if (Math::tanh(0.0) != 0.0)          { return 14; }
+    if (Math::atan2(0.0, 1.0) != 0.0)    { return 15; }
+    if (Math::isInfinite(2.0))           { return 16; }
+    if (Math::e() < 2.71)                { return 17; }
+    if (Math::tau() < 6.28)              { return 18; }
+    if (Math::cbrt(8.0) != 2.0)          { return 19; }
+    if (Math::exp(0.0) != 1.0)           { return 20; }
+    if (Math::ln(1.0) != 0.0)            { return 21; }
+    if (Math::hypot(6.0, 8.0) != 10.0)   { return 22; }
+    if (Math::trunc(5.9) != 5.0)         { return 23; }
+    if (Math::maxF64(1.0, 2.0) != 2.0)   { return 24; }
+    if (Math::absI64(0 - 5) != 5)        { return 25; }
     return 0;
 }

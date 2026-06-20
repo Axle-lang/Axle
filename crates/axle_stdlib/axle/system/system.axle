@@ -9,10 +9,10 @@
  *   - process exit / sleep
  *
  * API shape: free functions exposed via the prelude
- * (`System.now()` / `System.exit()`).
+ * (`System::now()` / `System::exit()`).
  *
- * Node-style split: `System.exit(0)` is the canonical form
- * here; `Process.exit(0)` (in `std/process`) is the Node-style
+ * Node-style split: `System::exit(0)` is the canonical form
+ * here; `Process::exit(0)` (in `std/process`) is the Node-style
  * alias and resolves to the same OS-level call.
  */
 
@@ -83,7 +83,7 @@ native fn gc() : void;
  * `getProperty` / `setProperty` operate on a process-wide
  * `OnceLock<Mutex<HashMap>>` rather than the host environment.
  * Writes via `setProperty` survive only inside this process;
- * child processes do NOT inherit them. Use `Process.setEnv` for
+ * child processes do NOT inherit them. Use `Process::setEnv` for
  * inherited values.
  */
 
@@ -110,7 +110,7 @@ native fn setProperty(key : string, value : string) : void;
 // ─── System — conventional static utility class ───────────────
 
 /**
- * `System.now()` / `System.exit(0)` etc., routed through the
+ * `System::now()` / `System::exit(0)` etc., routed through the
  * same FFI helpers as the free functions above — a static
  * facade over the process / time free functions.
  */

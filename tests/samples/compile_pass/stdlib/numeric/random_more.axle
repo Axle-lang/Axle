@@ -20,26 +20,26 @@ fn main() : i32 {
     if (r >= 100)                { return 3; }
 
     // Random facade shares the global stream + is deterministic.
-    Random.seed(321)
-    let v1 : i64 = Random.nextI64()
-    Random.seed(321)
-    if (Random.nextI64() != v1)  { return 4; }
+    Random::seed(321)
+    let v1 : i64 = Random::nextI64()
+    Random::seed(321)
+    if (Random::nextI64() != v1)  { return 4; }
 
     // Facade range + f64 bounds.
-    Random.seed(8)
-    let rr : i32 = Random.nextRangeI32(5, 9)
+    Random::seed(8)
+    let rr : i32 = Random::nextRangeI32(5, 9)
     if (rr < 5)                  { return 5; }
     if (rr >= 9)                 { return 6; }
 
-    let f : f64 = Random.nextF64()
+    let f : f64 = Random::nextF64()
     if (f < 0.0)                 { return 7; }
     if (f >= 1.0)                { return 8; }
 
     // Facade nextBool determinism.
-    Random.seed(2)
-    let fb : bool = Random.nextBool()
-    Random.seed(2)
-    if (Random.nextBool() != fb) { return 9; }
+    Random::seed(2)
+    let fb : bool = Random::nextBool()
+    Random::seed(2)
+    if (Random::nextBool() != fb) { return 9; }
 
     // Stream advances.
     seed(1)

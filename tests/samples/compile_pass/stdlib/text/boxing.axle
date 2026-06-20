@@ -3,24 +3,24 @@
 // static-utility facades (parse / toString / constants).
 
 fn main() : i32 ! ParseException {
-    if (I32.parse("42") != 42)                   { return 1; }
-    if (I32.parseBase("ff", 16) != 255)          { return 2; }
-    if (!I32.hex(255).equals("ff"))  { return 3; }
-    if (!I32.bin(10).equals("1010")) { return 4; }
-    if (!I32.oct(8).equals("10"))  { return 5; }
-    if (I32.max() != 2147483647)               { return 6; }
-    if (I32.min() != 0 - 2147483648)           { return 7; }
+    if (I32::parse("42") != 42)                   { return 1; }
+    if (I32::parseBase("ff", 16) != 255)          { return 2; }
+    if (!I32::hex(255).equals("ff"))  { return 3; }
+    if (!I32::bin(10).equals("1010")) { return 4; }
+    if (!I32::oct(8).equals("10"))  { return 5; }
+    if (I32::max() != 2147483647)               { return 6; }
+    if (I32::min() != 0 - 2147483648)           { return 7; }
 
-    if (I64.parse("9999999999") != 9999999999)     { return 8; }
-    if (!I64.hex(255).equals("ff"))     { return 9; }
+    if (I64::parse("9999999999") != 9999999999)     { return 8; }
+    if (!I64::hex(255).equals("ff"))     { return 9; }
 
-    if (F64.parse("3.5") != 3.5)               { return 10; }
-    if (F64.isNaN(0.0))                              { return 11; }
-    if (!F64.isFinite(1.0))                          { return 12; }
-    if (F64.isInfinite(1.0))                         { return 13; }
+    if (F64::parse("3.5") != 3.5)               { return 10; }
+    if (F64::isNaN(0.0))                              { return 11; }
+    if (!F64::isFinite(1.0))                          { return 12; }
+    if (F64::isInfinite(1.0))                         { return 13; }
 
-    if (!Bool.parse("true"))                     { return 14; }
-    if (Bool.parse("false"))                     { return 15; }
-    if (!Bool.toString(true).equals("true"))  { return 16; }
+    if (!Bool::parse("true"))                     { return 14; }
+    if (Bool::parse("false"))                     { return 15; }
+    if (!Bool::toString(true).equals("true"))  { return 16; }
     return 0;
 }

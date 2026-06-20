@@ -4,7 +4,7 @@
 // so a timeout inside a loop is gated exactly as an await is.
 
 async fn work(x : i32) : i32 {
-    await Async.sleep(1);
+    await Async::sleep(1);
     return x;
 }
 

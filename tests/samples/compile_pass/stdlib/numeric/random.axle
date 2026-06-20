@@ -29,8 +29,8 @@ fn main() : i32 {
     // Class facade — same global stream.
     seed(123)
     let v1 : i32 = nextI32()
-    Random.seed(123)
-    if (Random.nextI32() != v1)  { return 7; }
+    Random::seed(123)
+    if (Random::nextI32() != v1)  { return 7; }
     if (nextI64() == nextI64())  { return 8; }   // sequence must advance
     return 0;
 }

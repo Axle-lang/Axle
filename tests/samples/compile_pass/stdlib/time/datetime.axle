@@ -16,7 +16,7 @@ fn main() : i32 {
     if (hourOf(ms) != 14)     { return 4; }
     if (!formatIso8601(ms).equals("2026-05-12T14:23:45.000Z")) { return 5; }
 
-    let dt : LocalDateTime = LocalDateTime.fromComponents(2026, 1, 15, 10, 30, 0)
+    let dt : LocalDateTime = LocalDateTime::fromComponents(2026, 1, 15, 10, 30, 0)
     if (dt.getMonth() != 1)   { return 6; }
     if (dt.getDay() != 15)    { return 7; }
 

@@ -12,6 +12,6 @@ class Handle {
 
 fn main() : void {
     try (h : Handle = new Handle(1)) {
-        Console.println(h.id);
+        Console::println(h.id);
     }
 }

@@ -25,7 +25,7 @@ fn main() : i32 {
     let d : i32 = classify(100);  // 3 (via the literal in the same or)
     let e : i32 = classify(42);   // 4 (wildcard)
 
-    Console.println(a); Console.println(b); Console.println(c); Console.println(d); Console.println(e);
+    Console::println(a); Console::println(b); Console::println(c); Console::println(d); Console::println(e);
 
     if (a != 1) { exit(101); }
     if (b != 2) { exit(102); }

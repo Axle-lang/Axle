@@ -16,16 +16,16 @@ fn main() : i32 {
     if (minI32(3, 8) != 3)         { return 6; }
 
     // Math static facade — same names.
-    if (Math.sqrt(81.0) != 9.0)            { return 7; }
-    if (Math.pow(3.0, 3.0) != 27.0)        { return 8; }
-    if (Math.absI32(0 - 17) != 17)         { return 9; }
-    if (Math.minI32(7, 12) != 7)           { return 10; }
-    if (Math.maxI32(7, 12) != 12)          { return 11; }
-    if (Math.minI64(99999999999, 1) != 1)  { return 12; }
-    if (Math.floor(3.7) != 3.0)            { return 13; }
-    if (Math.ceil(3.2) != 4.0)             { return 14; }
-    if (Math.round(2.0) != 2)              { return 15; }
-    if (Math.isNaN(0.0))                   { return 16; }
-    if (!Math.isFinite(1.0))               { return 17; }
+    if (Math::sqrt(81.0) != 9.0)            { return 7; }
+    if (Math::pow(3.0, 3.0) != 27.0)        { return 8; }
+    if (Math::absI32(0 - 17) != 17)         { return 9; }
+    if (Math::minI32(7, 12) != 7)           { return 10; }
+    if (Math::maxI32(7, 12) != 12)          { return 11; }
+    if (Math::minI64(99999999999, 1) != 1)  { return 12; }
+    if (Math::floor(3.7) != 3.0)            { return 13; }
+    if (Math::ceil(3.2) != 4.0)             { return 14; }
+    if (Math::round(2.0) != 2)              { return 15; }
+    if (Math::isNaN(0.0))                   { return 16; }
+    if (!Math::isFinite(1.0))               { return 17; }
     return 0;
 }

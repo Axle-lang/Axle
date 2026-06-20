@@ -37,5 +37,5 @@ fn main() : void {
         }
         n = n + 1;
     }
-    Console.println(best_n);
+    Console::println(best_n);
 }

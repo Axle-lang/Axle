@@ -33,5 +33,5 @@ fn main() : void {
         }
         d = d + 1;
     }
-    Console.println(best_d);
+    Console::println(best_d);
 }

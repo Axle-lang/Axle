@@ -8,7 +8,7 @@ struct File {
 // impl blocks not yet supported
 // impl File {
 //     fn close(self) {
-//         Console.println("Closing file");
+//         Console::println("Closing file");
 //     }
 // }
 
@@ -18,7 +18,7 @@ fn open_file() : File {
 
 fn test_try_resources() {
     try (file: File = open_file()) {
-        Console.println("Using file");
+        Console::println("Using file");
     }
 }
 

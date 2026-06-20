@@ -40,7 +40,7 @@ fn main() : void {
         while (j >= 1) {
             let pj : i64 = pentagonal(j);
             if (is_pentagonal(pi - pj) && is_pentagonal(pi + pj)) {
-                Console.println(pi - pj);
+                Console::println(pi - pj);
                 return;
             }
             j = j - 1;

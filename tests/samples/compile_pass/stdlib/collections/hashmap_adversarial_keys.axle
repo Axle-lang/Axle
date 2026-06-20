@@ -19,12 +19,12 @@ fn main() : i32 ! NoSuchElementException {
     let sm : HashMap<string, i64> = new HashMap<string, i64>();
     let s : i64 = 0;
     while (s < n) {
-        sm.put("common_prefix_payload_" + I64.toString(s), s * 3);
+        sm.put("common_prefix_payload_" + I64::toString(s), s * 3);
         s = s + 1;
     }
     let t : i64 = 0;
     while (t < n) {
-        if (sm.get("common_prefix_payload_" + I64.toString(t)) != t * 3) { return 5; }
+        if (sm.get("common_prefix_payload_" + I64::toString(t)) != t * 3) { return 5; }
         t = t + 1;
     }
     if (sm.size() != n) { return 6; }

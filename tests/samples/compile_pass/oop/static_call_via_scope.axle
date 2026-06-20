@@ -1,8 +1,7 @@
 // EXPECTED_EXIT: 0
 // Static access via `::`: a builtin class method (`Console::println`)
 // and a user class `static fn` (`MathX::triple`) both resolve through
-// the `::` callee — the same static dispatch the legacy `Console.println`
-// dot form uses. Enum / module `::` paths are unaffected.
+// the `::` callee. Enum / module `::` paths are unaffected.
 
 class MathX {
     static fn triple(x : i32) : i32 {

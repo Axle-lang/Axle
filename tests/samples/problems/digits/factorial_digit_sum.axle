@@ -30,5 +30,5 @@ fn main() : void {
         sum = sum + digit[k];
         k = k + 1;
     }
-    Console.println(sum);
+    Console::println(sum);
 }

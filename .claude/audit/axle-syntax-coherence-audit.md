@@ -375,3 +375,9 @@ Avancement (plan de commit 14 étapes) :
   encore). Dispatch statique extrait de `method_call` en `static_identifier_call`
   (Shared/Weak/vector/builtin-class/user-static) ; `scoped_path_call` y route après
   le check enum-ctor. Sample `compile_pass` (`Console::println`, `MathX::triple`).
+- **C6 — fait.** Migration mécanique `.`→`::` du statique sur 194 fichiers (479 sites)
+  pour les receveurs statiques stdlib/builtin (Console, Async, Math, Path, F64, F32,
+  System, Random, I64, I32, Bool, Shared, Weak, InetAddress, LocalDateTime, HttpClient,
+  ByteArrayInputStream, Process, Optional, Result). Stdlib+cli rebuild ; corpus
+  compile-and-run vert (hors 2 échecs pré-existants `spawn_throw_caught`/`arg_at`).
+  Le `.` statique marche encore (retrait en C7).

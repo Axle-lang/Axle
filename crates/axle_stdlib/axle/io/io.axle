@@ -856,7 +856,7 @@ class PrintWriter implements Closeable {
 
     /**
      * No varargs: writes the format string verbatim (the file-output
-     * sibling of `Console.print`).
+     * sibling of `Console::print`).
      * @param format  format string written verbatim; no substitution
      * @throws IOException if the stream is closed.
      */

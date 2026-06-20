@@ -4,7 +4,7 @@
  * `Optional<T>` and `Pair<A, B>` are implementable in pure Axle
  * without any FFI: they're tiny generic classes whose methods are
  * straight assignments / branches over their fields. The richer
- * `Optional.map(fn)` / `Result.mapErr(fn)` variants require lambda
+ * `Optional::map(fn)` / `Result::mapErr(fn)` variants require lambda
  * support, so this module exposes the no-lambda subset.
  */
 

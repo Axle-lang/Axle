@@ -11,7 +11,7 @@ fn main() : i32 ! ParseException {
     if (parsed != ms)  { return 1; }
     if (!formatIso8601(parsed).equals("2026-05-10T14:23:45.000Z")) { return 2; }
 
-    let dt : LocalDateTime = LocalDateTime.fromMillis(ms)
+    let dt : LocalDateTime = LocalDateTime::fromMillis(ms)
     if (dt.toMillis() != ms)   { return 3; }
     if (dt.getYear() != 2026)  { return 4; }
     if (dt.getHour() != 14)    { return 5; }

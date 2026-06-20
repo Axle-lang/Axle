@@ -72,5 +72,5 @@ fn main() : void {
         }
         a = a + 1;
     }
-    Console.println(total);
+    Console::println(total);
 }

@@ -3,7 +3,7 @@
 use std::io::path::Path;
 
 fn main() : i32 {
-    let p : Path = Path.from("foo/bar.txt")
+    let p : Path = Path::from("foo/bar.txt")
     if (!p.fileName().equals("bar.txt"))   { return 1; }
     // `extension()` returns the leading-dot form (`.txt`), matching
     // Node's `path.extname()` rather than Rust's no-dot convention.
@@ -13,7 +13,7 @@ fn main() : i32 {
     if (!stripped.fileName().equals("bar")) { return 4; }
     let parent : Path = p.parent()
     if (!parent.toString().equals("foo"))   { return 5; }
-    let cwd : Path = Path.cwd()
+    let cwd : Path = Path::cwd()
     if (!cwd.exists())                             { return 6; }
     if (!cwd.isDirectory())                        { return 7; }
     return 0;

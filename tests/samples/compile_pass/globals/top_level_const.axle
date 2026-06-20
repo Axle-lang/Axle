@@ -13,10 +13,10 @@ const TAG : string = "axle";
 const INFERRED = 100;
 
 fn main() : i32 {
-    Console.println(RATE);
-    Console.println(TAG);
-    Console.println(NEG);
-    Console.println(INFERRED);
+    Console::println(RATE);
+    Console::println(TAG);
+    Console::println(NEG);
+    Console::println(INFERRED);
     if (!FLAG) { return 1; }
     return A + B;
 }

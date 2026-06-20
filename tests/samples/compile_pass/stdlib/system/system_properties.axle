@@ -16,6 +16,6 @@ fn main() : i32 {
     if (!getProperty("axle.test.prop").equals("value2")) { return 4; }
 
     // System facade shares the same store.
-    if (!System.getProperty("axle.test.prop").equals("value2")) { return 5; }
+    if (!System::getProperty("axle.test.prop").equals("value2")) { return 5; }
     return 0;
 }

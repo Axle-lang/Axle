@@ -13,21 +13,21 @@
 //  4 — a computed total disagreed
 
 async fn fast(v : i32) : i32 {
-    await Async.sleep(1);
+    await Async::sleep(1);
     return v;
 }
 
 async fn slow(v : i32) : i32 {
-    await Async.sleep(60000);          // never resolves within a short deadline
+    await Async::sleep(60000);          // never resolves within a short deadline
     return v;
 }
 
 // Three timer suspensions in a row, then a value — a four-state machine
 // that must drain across rounds without starving the deadline check.
 async fn chained(v : i32) : i32 {
-    await Async.sleep(1);
-    await Async.sleep(1);
-    await Async.sleep(1);
+    await Async::sleep(1);
+    await Async::sleep(1);
+    await Async::sleep(1);
     return v + 1;
 }
 

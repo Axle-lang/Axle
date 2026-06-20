@@ -41,5 +41,5 @@ fn main() : void {
         total = total + count_word(n);
         n = n + 1;
     }
-    Console.println(total);
+    Console::println(total);
 }

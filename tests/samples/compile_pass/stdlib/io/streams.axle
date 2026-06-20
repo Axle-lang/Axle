@@ -33,7 +33,7 @@ fn main() : i32 ! IOException, FileNotFoundException {
     baos.close()
 
     // ── ByteArrayInputStream: read bytes, hit EOF, reset.
-    let bais : ByteArrayInputStream = ByteArrayInputStream.fromString("abc")
+    let bais : ByteArrayInputStream = ByteArrayInputStream::fromString("abc")
     if (bais.read() != 97)        { return 3; }   // 'a'
     if (bais.read() != 98)        { return 4; }   // 'b'
     if (bais.available() != 1)    { return 5; }

@@ -4,13 +4,13 @@
 use std::io::path::Path;
 
 fn main() : i32 ! IOException {
-    let dir : Path = Path.from("axle_sample_path_exists_dir")
+    let dir : Path = Path::from("axle_sample_path_exists_dir")
     dir.mkdirs()
     if (!dir.exists())          { return 1; }
     if (!dir.isDirectory())     { return 2; }
     if (dir.isFile())           { return 3; }
 
-    let cwd : Path = Path.cwd()
+    let cwd : Path = Path::cwd()
     if (!cwd.exists())          { return 4; }
     if (!cwd.isDirectory())     { return 5; }
 

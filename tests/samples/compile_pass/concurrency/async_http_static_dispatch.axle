@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 7
-// Regression: HttpClient.getAsync is a `static native fn` whose shim takes
+// Regression: HttpClient::getAsync is a `static native fn` whose shim takes
 // no receiver. Declared as an instance method it crashed — codegen
 // prepended the receiver, so `url` received the handle and decoded it as a
 // string pointer (misaligned-pointer abort). Here the call must dispatch
@@ -9,13 +9,13 @@
 use std::net::HttpClient;
 
 async fn fetch() : string ! IOException {
-    return await HttpClient.getAsync("http://127.0.0.1:9/regress");
+    return await HttpClient::getAsync("http://127.0.0.1:9/regress");
 }
 
 fn main() : i32 {
     try {
         let body : string = await fetch();
-        Console.println(body);
+        Console::println(body);
         return 0;                 // a server answered (not expected on :9)
     } catch e : IOException {
         return 7;                 // clean throw — the ABI is correct

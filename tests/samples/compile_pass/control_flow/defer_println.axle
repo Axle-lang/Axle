@@ -12,9 +12,9 @@
 // semantic contract for when we do.
 
 fn main() : void {
-    Console.println("start")
-    defer Console.println("deferred-first")
-    Console.println("middle")
-    defer Console.println("deferred-second")
-    Console.println("end")
+    Console::println("start")
+    defer Console::println("deferred-first")
+    Console::println("middle")
+    defer Console::println("deferred-second")
+    Console::println("end")
 }

@@ -460,8 +460,8 @@ fn ceilToInt(x : f64) : i64 {
 // ─── Math — conventional static utility class ─────────────────
 
 /**
- * Static-utility facade over the free functions above: `Math.sqrt(x)`,
- * `Math.pi()`, etc. Each method delegates to the matching free fn in
+ * Static-utility facade over the free functions above: `Math::sqrt(x)`,
+ * `Math::pi()`, etc. Each method delegates to the matching free fn in
  * this file, so the domain, range, and special-value behaviour are
  * identical — see the corresponding free function for details.
  */

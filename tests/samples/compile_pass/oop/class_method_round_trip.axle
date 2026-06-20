@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 21
 // End-to-end binary-emit round-trip for class instantiation +
 // method dispatch through the exit-code path. Sibling of
-// `class_methods.axle` (which exercises the Console.println( surface) —
+// `class_methods.axle` (which exercises the Console::println( surface) —
 // this one pins the runtime value flow `new C(args).method()`
 // into `i32 main`.
 

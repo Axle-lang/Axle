@@ -1,8 +1,8 @@
 // EXPECT_ERROR: E0501
-// `Shared.try_unwrap(s)` consumes `s` — the speculative refcount
+// `Shared::try_unwrap(s)` consumes `s` — the speculative refcount
 // decrement IS the drop of this handle's reference. Reading `s`
 // afterwards is a use-after-move and must be rejected by the
-// ownership-flow lattice (mirror of `Shared.wrap`, which already
+// ownership-flow lattice (mirror of `Shared::wrap`, which already
 // consumes its operand).
 class Cell {
     n: i32,
@@ -14,6 +14,6 @@ class Cell {
 
 fn main() : i32 {
     let s : Shared<Cell> = new shared Cell(1);
-    let r = Shared.try_unwrap(s);
+    let r = Shared::try_unwrap(s);
     return s.n;   // E0501: `s` was consumed by try_unwrap
 }

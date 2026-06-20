@@ -2,6 +2,6 @@
 // for-of requires a Range / Array / collection iterable.
 fn main() : void {
     for (i of 42) {
-        Console.println(i);
+        Console::println(i);
     }
 }

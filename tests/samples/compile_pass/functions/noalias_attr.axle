@@ -25,7 +25,7 @@ fn main() : i32 {
     let p : Pair = new Pair(1, 2);
     let q : Pair = new Pair(0, 3);
     let total : i32 = sum(p, q);          // 1+2+0+3
-    Console.println(total);
+    Console::println(total);
     if (total != 6) { exit(101); }
     return total;
 }

@@ -38,7 +38,7 @@ fn main() : void {
         diagonal = diagonal + 4;
         // Compare primes/diagonal < 1/10 without floating point.
         if (primes * 10 < diagonal) {
-            Console.println(side);
+            Console::println(side);
             return;
         }
         r = r + 1;

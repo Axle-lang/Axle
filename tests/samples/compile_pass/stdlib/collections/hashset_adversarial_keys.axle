@@ -12,12 +12,12 @@ fn main() : i32 {
     let ss : HashSet<string> = new HashSet<string>();
     let a : i64 = 0;
     while (a < n) {
-        ss.add("common_prefix_payload_" + I64.toString(a));
+        ss.add("common_prefix_payload_" + I64::toString(a));
         a = a + 1;
     }
     let b : i64 = 0;
     while (b < n) {
-        if (!ss.contains("common_prefix_payload_" + I64.toString(b))) { return 6; }
+        if (!ss.contains("common_prefix_payload_" + I64::toString(b))) { return 6; }
         b = b + 1;
     }
     if (ss.size() != n) { return 7; }

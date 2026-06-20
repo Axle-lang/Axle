@@ -10,5 +10,5 @@ fn main() : void {
         let side : i64 = 2 * k + 1;
         total = total + 4 * side * side - 12 * k;
     }
-    Console.println(total);
+    Console::println(total);
 }
