@@ -80,21 +80,19 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
     && rustup target add x86_64-pc-windows-msvc \
     && rustup toolchain install --profile minimal "${NIGHTLY_TOOLCHAIN}"
 
-# ── Layer 3: cargo helpers (deb / xwin / nextest / mdbook) ──────────
+# ── Layer 3: cargo helpers (deb / xwin / nextest) ──────────
 # Pin the binary versions so the image is reproducible across rebuilds.
 # `cargo-binstall` would be faster but adds a moving dep; one-time
 # `cargo install` cost is acceptable for a manually-rebuilt image.
 #
-# nextest + mdbook are pre-baked here so the test:unit / pages jobs
-# don't spend ~60s on a cold `cargo install` per pipeline run. The
-# YAML still falls back to `command -v ... || cargo install` so the
-# pipeline keeps working between an upstream change and the next
-# manual image rebuild.
+# nextest is pre-baked here so the test:unit job doesn't spend ~60s on a
+# cold `cargo install` per pipeline run. The YAML still falls back to
+# `command -v ... || cargo install` so the pipeline keeps working
+# between an upstream change and the next manual image rebuild.
 RUN cargo install --locked cargo-deb@2.7.0 \
     && cargo install --locked cargo-xwin@0.18.0 \
     && cargo install --locked --version 0.6.5 xwin \
     && cargo install --locked cargo-nextest@0.9.115 \
-    && cargo install --locked mdbook@0.4.43 \
     # Source-based coverage via the rustc profiler runtime +
     # `llvm-profdata` / `llvm-cov` from the `llvm-tools-preview`
     # component installed in layer 2. cargo-llvm-cov drives both
@@ -185,7 +183,6 @@ RUN rustc --version && cargo --version \
     && cargo deny --version \
     && cargo "+${NIGHTLY_TOOLCHAIN}" fuzz --version \
     && sccache --version \
-    && mdbook --version \
     && wixl --version
 
 WORKDIR /work
