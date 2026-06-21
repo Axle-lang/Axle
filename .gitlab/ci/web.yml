@@ -162,7 +162,13 @@ web:bench:
     - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
     - apt-get install -y nodejs
   script:
-    - cargo build --release -p axle_cli
+    # `axle bench` links each program AOT against the runtime + stdlib
+    # staticlibs, so they must sit next to the `axle` binary in
+    # target/release/. Building -p axle_cli alone produces only the
+    # compiler (the stdlib bitcode is embedded at build time, but the
+    # `.a` archive is a separate cargo target) — every bench then fails
+    # with "libaxle_stdlib.a not found". Build the three together.
+    - cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime
     - sccache --show-stats
     # One BenchReport JSON per program, keyed by the .axle stem.
     # http_server is excluded (long-running server, not a one-shot exec).
