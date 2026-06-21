@@ -1,6 +1,7 @@
 {
   "sample": true,
-  "langs": ["Axle", "C++", "Rust"],
+  "version": null,
+  "langs": [],
   "metrics": [
     { "key": "runMs", "label": "Run time", "unit": "ms", "group": "Run", "lowerBetter": true },
     { "key": "cpuMs", "label": "CPU time", "unit": "ms", "group": "Run", "lowerBetter": true },
@@ -21,13 +22,7 @@
             "C++": "int mandel(double cx, double cy) {\n    double x = 0, y = 0;\n    for (int i = 0; i < 50; ++i) {\n        if (x*x + y*y > 4.0) return i;\n        double nx = x*x - y*y + cx;\n        y = 2*x*y + cy; x = nx;\n    }\n    return 50;\n}",
             "Rust": "fn mandel(cx: f64, cy: f64) -> i32 {\n    let (mut x, mut y) = (0.0, 0.0);\n    for i in 0..50 {\n        if x*x + y*y > 4.0 { return i; }\n        let nx = x*x - y*y + cx;\n        y = 2.0*x*y + cy; x = nx;\n    }\n    50\n}"
           },
-          "results": [
-            { "lang": "Axle", "opt": "-O0", "runMs": 1180, "cpuMs": 1175, "runRssKb": 18200, "compileMs": 900, "compileRssKb": 184000, "binaryBytes": 96000 },
-            { "lang": "Axle", "opt": "-O2", "runMs": 318, "cpuMs": 312, "runRssKb": 18200, "compileMs": 1450, "compileRssKb": 271000, "binaryBytes": 104000 },
-            { "lang": "Axle", "opt": "-O3", "runMs": 304, "cpuMs": 299, "runRssKb": 18200, "compileMs": 1600, "compileRssKb": 295000, "binaryBytes": 123000 },
-            { "lang": "C++", "opt": "-O2", "runMs": 297, "cpuMs": 291, "runRssKb": 17600, "compileMs": 2100, "compileRssKb": 142000, "binaryBytes": 38000 },
-            { "lang": "Rust", "opt": "-O2", "runMs": 309, "cpuMs": 303, "runRssKb": 19400, "compileMs": 3400, "compileRssKb": 410000, "binaryBytes": 412000 }
-          ]
+          "results": []
         }
       ]
     },
@@ -42,13 +37,7 @@
             "C++": "std::map<std::string,int>\ncount(const std::vector<std::string>& words) {\n    std::map<std::string,int> m;\n    for (auto& w : words) m[w]++;\n    return m;\n}",
             "Rust": "fn count(words: &[String]) -> HashMap<String, i32> {\n    let mut m = HashMap::new();\n    for w in words {\n        *m.entry(w.clone()).or_insert(0) += 1;\n    }\n    m\n}"
           },
-          "results": [
-            { "lang": "Axle", "opt": "-O0", "runMs": 412, "cpuMs": 405, "runRssKb": 96000, "compileMs": 820, "compileRssKb": 178000, "binaryBytes": 108000 },
-            { "lang": "Axle", "opt": "-O2", "runMs": 188, "cpuMs": 183, "runRssKb": 96000, "compileMs": 1380, "compileRssKb": 264000, "binaryBytes": 116000 },
-            { "lang": "Axle", "opt": "-O3", "runMs": 182, "cpuMs": 178, "runRssKb": 96000, "compileMs": 1520, "compileRssKb": 288000, "binaryBytes": 134000 },
-            { "lang": "C++", "opt": "-O2", "runMs": 240, "cpuMs": 235, "runRssKb": 132000, "compileMs": 1900, "compileRssKb": 156000, "binaryBytes": 52000 },
-            { "lang": "Rust", "opt": "-O2", "runMs": 171, "cpuMs": 166, "runRssKb": 88000, "compileMs": 3650, "compileRssKb": 430000, "binaryBytes": 438000 }
-          ]
+          "results": []
         }
       ]
     }

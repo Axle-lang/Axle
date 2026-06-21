@@ -10,7 +10,7 @@
     "prepare": "svelte-kit sync || echo ''"
   },
   "dependencies": {
-    "@axle-lang/ui": "^0.1.1",
+    "@axle-lang/ui": "^0.1.2",
     "svelte-i18n": "^4.0.1"
   },
   "devDependencies": {

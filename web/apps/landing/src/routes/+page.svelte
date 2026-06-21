@@ -20,7 +20,7 @@
     Seo
   } from '@axle-lang/ui';
   import { K } from '$lib/messages.js';
-  import { route } from '$lib/site.js';
+  import { route, version as siteVersion } from '$lib/site.js';
   import { t } from 'svelte-i18n';
 
   let { data } = $props();
@@ -28,13 +28,17 @@
 
   // The landing teaser shows the first program in the same table view as
   // /benchmarks (one program only); the full set lives at /benchmarks.
+  // Suppressed while the data is the placeholder sample so the home page
+  // never shows numbers that aren't real measurements.
   const firstCategory = data.benchmarks.categories?.[0];
-  const previewBench = firstCategory
-    ? {
-        metrics: data.benchmarks.metrics,
-        categories: [{ name: firstCategory.name, programs: [firstCategory.programs[0]] }]
-      }
-    : null;
+  const previewBench =
+    !data.benchmarks.sample && firstCategory
+      ? {
+          metrics: data.benchmarks.metrics,
+          categories: [{ name: firstCategory.name, programs: [firstCategory.programs[0]] }]
+        }
+      : null;
+  const benchVersion = data.benchmarks.version ? `v${data.benchmarks.version}` : siteVersion;
 </script>
 
 <Seo title={L.seo.title} description={L.seo.description} />
@@ -81,7 +85,14 @@
   <Section bordered>
     <SectionHeading eyebrow={L.bench.eyebrow} title={L.bench.title}>{L.bench.note}</SectionHeading>
     {#if previewBench}
-      <div class="mt-8 max-w-[880px]"><BenchExplorer data={previewBench} /></div>
+      <p class="mt-6 text-[13px] font-medium text-faint">
+        {$t(K.page.benchmarks.runFor, { values: { version: benchVersion } })}
+      </p>
+      <div class="mt-3 max-w-[880px]"><BenchExplorer data={previewBench} /></div>
+    {:else}
+      <p class="mt-6 max-w-[52ch] text-[14px] text-muted">
+        {$t(K.page.benchmarks.pendingTitle, { values: { version: benchVersion } })}
+      </p>
     {/if}
     <div class="mt-5">
       <Button href={route('benchmarks')} variant="secondary"

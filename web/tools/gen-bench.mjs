@@ -16,6 +16,14 @@ const repoRoot = resolve(here, '..', '..');
 const inputDir = process.argv[2] || resolve(repoRoot, 'web/bench-input');
 const out = resolve(here, '..', 'apps/landing/src/lib/data/benchmarks.json');
 
+// Stamp the compiler version these numbers were measured against, so the
+// site can render "Benchmarks for vX.Y.Z". Read from the SSOT Cargo.toml
+// like gen-version; null if it cannot be parsed (the badge then falls
+// back to the live site version).
+const cargoToml = readFileSync(resolve(repoRoot, 'Cargo.toml'), 'utf8');
+const version =
+  cargoToml.match(/\[workspace\.package\][\s\S]*?\bversion\s*=\s*"([^"]+)"/)?.[1] ?? null;
+
 const METRICS = [
   { key: 'runMs', label: 'Run time', unit: 'ms', group: 'Run', lowerBetter: true },
   { key: 'cpuMs', label: 'CPU time', unit: 'ms', group: 'Run', lowerBetter: true },
@@ -94,7 +102,11 @@ const categories = [...byCat].map(([name, programs]) => ({ name, programs }));
 
 writeFileSync(
   out,
-  JSON.stringify({ sample: false, langs: [...langs], metrics: METRICS, categories }, null, 2) + '\n'
+  JSON.stringify(
+    { sample: false, version, langs: [...langs], metrics: METRICS, categories },
+    null,
+    2
+  ) + '\n'
 );
 console.log(
   `gen-bench: ${programs.length} program(s) in ${categories.length} categor(ies) -> benchmarks.json`

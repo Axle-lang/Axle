@@ -1,15 +1,5 @@
 [
   {
-    "title": "Overview",
-    "items": [
-      {
-        "label": "Introduction",
-        "href": "/",
-        "indent": false
-      }
-    ]
-  },
-  {
     "title": "Getting started",
     "items": [
       {

@@ -1,7 +1,5 @@
 # Summary
 
-[Introduction](./introduction.md)
-
 # Getting started
 
 - [Install the compiler](./getting-started/install.md)
