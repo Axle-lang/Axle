@@ -1,0 +1,74 @@
+name: benchmarks
+
+# Produces REAL benchmark data: builds the axle compiler (LLVM 18),
+# runs `axle bench --compare cpp,rust` over the corpus in bench/*.axle
+# (each with sibling <name>.cpp / <name>.rs), normalises the BenchReport
+# JSON with gen-bench, and commits the refreshed benchmarks.json.
+#
+# Heavy + machine-dependent, so it runs on demand / on a schedule —
+# never on every push. The committed benchmarks.json is the sample until
+# this first runs.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1' # weekly, Monday 06:00 UTC
+
+permissions:
+  contents: write
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 18 + compare toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-18 llvm-18-dev lld-18 clang-18 build-essential hyperfine
+          echo "LLVM_SYS_181_PREFIX=/usr/lib/llvm-18" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the compiler
+        run: cargo build --release -p axle_cli
+
+      - name: Run the benchmark corpus
+        run: |
+          mkdir -p web/bench-input
+          shopt -s nullglob
+          for f in bench/*.axle; do
+            name="$(basename "${f%.axle}")"
+            echo "benching $name"
+            ./target/release/axle bench "$f" --compare cpp,rust --format json \
+              > "web/bench-input/$name.json"
+          done
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Normalise → benchmarks.json
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm gen:bench
+
+      - name: Commit refreshed benchmarks
+        run: |
+          if ! git diff --quiet -- web/apps/landing/src/lib/data/benchmarks.json; then
+            git config user.name  'axle-bench-bot'
+            git config user.email 'bench@axle-lang.dev'
+            git add web/apps/landing/src/lib/data/benchmarks.json
+            git commit -m 'chore(web): refresh benchmarks from axle bench'
+            git push
+          else
+            echo 'benchmarks unchanged'
+          fi

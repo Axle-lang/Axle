@@ -139,4 +139,5 @@ include:
   - local: .gitlab/ci/package.yml
   - local: .gitlab/ci/publish.yml
   - local: .gitlab/ci/release.yml
+  - local: .gitlab/ci/web.yml
   - local: .gitlab/ci/fuzz.yml

@@ -162,11 +162,13 @@ vendor/*
 !vendor/blondie/
 /deps/
 
-# Lockfiles
+# Lockfiles — stray ones stay ignored, but the web/ pnpm workspace's
+# lockfile is committed (CI installs with --frozen-lockfile).
 pipenv.lock
 package-lock.json
 yarn.lock
 pnpm-lock.yaml
+!web/pnpm-lock.yaml
 
 ################################################################################
 # LLVM & Compiler Specific
