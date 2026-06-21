@@ -5,9 +5,15 @@ Auto-generates the public stdlib API reference from the canonical `.axle` source
 ## What it does
 
 Walks a root directory recursively (default: `crates/axle_stdlib/axle/`), tokenises every `*.axle` file via
-`axle_lexer`, and writes one markdown page per source file under an output directory (default:
-`docs/src/stdlib/reference/`). Each declaration is rendered with the doc-comment block that preceded it, so prose
-written next to a class / function ships straight into the public book.
+`axle_lexer`, and writes one structured `{slug}.json` per source file under an output directory (default:
+`web/apps/docs/src/content/reference/`) plus an `index.json` listing every module. Each declaration carries the
+doc-comment block that preceded it, so prose written next to a class / function ships straight into the reference.
+
+The JSON model carries: the module description, each member's plain-text signature, the parsed
+`@param` / `@return` / `@throws` tags, and the folded generic instantiations. Prose fields (`description`, `desc`,
+param / returns / throws text) are rendered to **inline HTML** (Markdown code spans become `<code>`); the Svelte docs
+site (`web/apps/docs`) consumes the JSON directly — its `MethodSummary` / `MethodDetail` components emit the prose with
+`{@html}`, so no Markdown is re-parsed in JS.
 
 ## Doc comments — `///` lines and `/** … */` TS-doc blocks
 
@@ -22,8 +28,8 @@ Two comment styles are recognised:
 The first block in a file is taken as the **module header**.
 
 Inside a block, write a description followed by TS-doc tags — `@param <name> …`, `@return …`, `@throws <Type> …`,
-`@see`, `@since`, `@deprecated`. The description, the per-parameter notes, and the return / throws prose are rendered
-into the member's detail card:
+`@since`, `@deprecated`. The description, the per-parameter notes, and the return / throws prose are carried in the
+member's JSON entry (`@see` and any unrecognised tag are ignored):
 
 ```axle
 /**
@@ -40,18 +46,13 @@ fn put(key : K, value : V) : void { … }
 ## Generic factory shims are folded
 
 A pure-Axle generic container ships one `@link_name`-annotated `new` shim per supported instantiation (
-`__hashmap_new_i32_i32`, `__hashmap_new_string_f64`, …). Rather than one row per pair, `axle_doc` folds a run of `__`
--prefixed shims that differ only by a trailing type-suffix into a **single** entry showing the generic signature (
-`fn __hashmap_new() : HashMap<K, V>`) plus a chip list of the concrete instantiations (`render/group.rs`).
+`__hashmap_new_i32_i32`, `__hashmap_new_string_f64`, …). Rather than one entry per pair, `axle_doc` folds a run of `__`
+-prefixed shims that differ only by a trailing type-suffix into a **single** synthetic constructor showing the generic
+signature (`new HashMap<K, V>()`) plus the concrete instantiations as a list (`render/group.rs`).
 
-After the per-module pages are written, the tool:
-
-1. Emits a `README.md` index at the root of the output directory, listing every module alphabetically.
-2. Patches the mdBook `SUMMARY.md` between the markers `<!-- AXLE_DOC_REFERENCE_BEGIN -->` and
-   `<!-- AXLE_DOC_REFERENCE_END -->` so the per-module pages become navigable chapters.
-
-The patch is idempotent — re-running converges on the current module set, including module renames and removals (stale
-`*.md` files in the output root are deleted at the start of each run).
+After the per-module files are written, the tool emits an `index.json` at the root of the output directory, listing
+every module (slug + label) sorted by label. Stale `*.json` files in the output root are deleted at the start of each
+run, so module renames and removals converge.
 
 ## Why lexer-only
 
@@ -80,43 +81,21 @@ separate entry.
 
 ```bash
 cargo run --release -p axle_doc -- \
-    --root    crates/axle_stdlib/axle \
-    --out     docs/src/stdlib/reference \
-    --summary docs/src/SUMMARY.md \
+    --root crates/axle_stdlib/axle \
+    --out  web/apps/docs/src/content/reference \
     --verbose
 ```
 
-All four flags have sensible defaults; the bare `cargo run -p axle_doc` form works from the repo root.
+All flags have sensible defaults; the bare `cargo run -p axle_doc` form works from the repo root. In the web build the
+tool is invoked by `web/tools/gen-reference.mjs`.
 
 ## CLI
 
-| Flag               | Default                     | Meaning                                                                       |
-|--------------------|-----------------------------|-------------------------------------------------------------------------------|
-| `--root`           | `crates/axle_stdlib/axle`   | Directory scanned recursively for `*.axle` files.                             |
-| `--out`            | `docs/src/stdlib/reference` | Where per-module `.md` files and the `README.md` index are written.           |
-| `--summary`        | `docs/src/SUMMARY.md`       | mdBook summary to patch with auto-generated sub-entries (skipped if missing). |
-| `-v` / `--verbose` | _off_                       | Prints one summary line per processed file.                                   |
-
-## `sitemap` sub-command
-
-A sitemap must enumerate the *rendered* HTML, which only exists after
-`mdbook build`. axle_doc itself runs before mdBook (it emits markdown),
-so sitemap generation is a separate mode that walks the built tree:
-
-```bash
-mdbook build book
-axle_doc sitemap --site book/book           # or --site public in CI
-```
-
-It writes `sitemap.xml` (one `<loc>` per page) and a `robots.txt` that
-references it, both at the root of `--site`. `404.html` and mdBook's
-`print.html` are excluded; `index.html` collapses to a trailing-slash
-directory URL.
-
-| Flag         | Default                                       | Meaning                                                                                                                                                                                                                                                  |
-|--------------|-----------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `--site`     | _(required)_                                  | Directory of rendered mdBook HTML to enumerate.                                                                                                                                                                                                          |
-| `--base-url` | `$CI_PAGES_URL` → `https://doc.axle-lang.dev` | Canonical `<loc>` origin. Precedence: explicit flag, then `CI_PAGES_URL` (GitLab-provided), then the built-in default. CI passes the domain explicitly via the `PAGES_BASE_URL` pipeline variable, so the canonical origin can change without a rebuild. |
+| Flag               | Default                                  | Meaning                                                           |
+|--------------------|------------------------------------------|------------------------------------------------------------------|
+| `--root`           | `crates/axle_stdlib/axle`                | Directory scanned recursively for `*.axle` files.                |
+| `--out`            | `web/apps/docs/src/content/reference`    | Where per-module `{slug}.json` and the `index.json` are written. |
+| `-v` / `--verbose` | _off_                                    | Prints one summary line per processed file.                      |
 
 ## Layer
 
@@ -124,5 +103,5 @@ L4 (handler). Stand-alone binary; not pulled in by any other compiler crate.
 
 ## Dependencies
 
-`axle_lexer`, `axle_diagnostics`, `clap`. Nothing else from the compiler workspace — no parser, no sema, no codegen, no
-LLVM.
+`axle_lexer`, `axle_diagnostics`, `clap`, `serde`, `serde_json`. Nothing else from the compiler workspace — no parser,
+no sema, no codegen, no LLVM.

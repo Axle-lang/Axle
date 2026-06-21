@@ -96,7 +96,6 @@ pub struct Class {
     pub header: String,
     pub fields: Vec<Field>,
     pub constructors: Vec<Function>,
-    pub destructors: Vec<Function>,
     pub methods: Vec<Function>,
 }
 
