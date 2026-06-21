@@ -1,3 +1,9 @@
+---
+title: "Reading compiler errors"
+description: "The five rules behind Axle's compiler diagnostics — no jargon, always a hint, always the source — that make error messages easy to scan and fix."
+tags: ["errors", "diagnostics", "compiler", "troubleshooting"]
+---
+
 # Reading compiler errors
 
 Axle's compiler is built around five rules for error messages.

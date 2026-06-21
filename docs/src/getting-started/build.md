@@ -1,3 +1,9 @@
+---
+title: "Build the compiler"
+description: "Build the Axle compiler from source: workspace layout, LLVM 18 prerequisites and the cargo commands for hacking on the toolchain itself."
+tags: ["build", "from-source", "llvm", "contributing"]
+---
+
 # Build the compiler
 
 For everyday use, install the pre-built `axle` binary —

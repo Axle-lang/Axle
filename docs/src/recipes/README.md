@@ -1,3 +1,9 @@
+---
+title: "Recipes"
+description: "Task-oriented Axle examples you can paste and run — each page focuses on one theme, from collections and I/O to OOP, strings and CLI tools."
+tags: ["recipes", "examples", "how-to", "cookbook"]
+---
+
 # Recipes
 
 Task-oriented examples. Each page focuses on one theme and shows

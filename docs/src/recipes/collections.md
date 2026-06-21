@@ -1,3 +1,9 @@
+---
+title: "Collections"
+description: "Use Axle's generic containers — ArrayList<T>, HashMap<K,V> and HashSet<T>: construction, iteration, lookup and their performance characteristics."
+tags: ["collections", "arraylist", "hashmap", "hashset"]
+---
+
 # Collections
 
 `std/collections` ships three generic containers — `ArrayList<T>`,

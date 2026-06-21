@@ -1,3 +1,9 @@
+---
+title: "Refcount and transitions"
+description: "Inside Shared<T>: what gets allocated, how the reference-count atomics are ordered, and how the Shared::wrap / try_unwrap transitions lower."
+tags: ["memory", "refcount", "shared", "atomics"]
+---
+
 # Refcount and transitions
 
 `Shared<T>` is a refcounted handle. This page covers what's

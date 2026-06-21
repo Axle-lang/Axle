@@ -1,3 +1,9 @@
+---
+title: "Install the compiler"
+description: "Install Axle the fast way: a pre-built binary from the apt repository (Debian/Ubuntu) or the official Docker image. Get running in minutes."
+tags: ["install", "setup", "apt", "docker"]
+---
+
 # Install the compiler
 
 The fast path: install a pre-built `axle` binary from the

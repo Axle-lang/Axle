@@ -1,3 +1,9 @@
+---
+title: "Memory model"
+description: "No GC, no borrow checker: how Axle places every object across its four memory tiers and frees it deterministically — what new really does."
+tags: ["memory", "ownership", "allocation", "no-gc"]
+---
+
 # Memory model — what `new` actually does
 
 Axle has neither a garbage collector nor a user-facing borrow

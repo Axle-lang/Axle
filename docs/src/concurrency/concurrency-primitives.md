@@ -1,3 +1,9 @@
+---
+title: "Concurrency primitives"
+description: "Coordinate OS threads in Axle with mutexes, channels and atomics in the thread world (spawn / Task<T>) — and how to tell when you actually need them."
+tags: ["concurrency", "threads", "mutex", "channels", "atomics"]
+---
+
 # Concurrency primitives
 
 These primitives coordinate threads in the **thread world** (`spawn`

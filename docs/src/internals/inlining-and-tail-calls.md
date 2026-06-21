@@ -1,3 +1,9 @@
+---
+title: "Inlining and tail calls"
+description: "How Axle decides to inline a function, rewrite self-recursion into a loop, and apply the LLVM tail call qualifier — and when each one kicks in."
+tags: ["internals", "inlining", "tail-calls", "optimization"]
+---
+
 # Inlining and tail calls
 
 Three adjacent decisions the compiler makes on every function :

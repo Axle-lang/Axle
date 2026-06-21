@@ -1,3 +1,9 @@
+---
+title: "Language tour"
+description: "A whirlwind tour of Axle's surface syntax — types, functions, control flow, classes and error sets — the language proper in a single read."
+tags: ["language", "syntax", "tour", "overview"]
+---
+
 # Language tour
 
 A whirlwind tour of the surface syntax. The

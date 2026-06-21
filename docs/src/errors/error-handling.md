@@ -1,3 +1,9 @@
+---
+title: "Error handling"
+description: "Axle puts failure in the return type: a function lists its error set after the type with !. Learn checked exceptions, throw, catch and propagation."
+tags: ["errors", "exceptions", "checked-exceptions"]
+---
+
 # Error handling
 
 Axle's failure model lives **in the return type**. A function that can

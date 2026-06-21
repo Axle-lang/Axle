@@ -1,3 +1,9 @@
+---
+title: "Editor support"
+description: "Set up the Axle language server (axle-lsp) and the VS Code extension: type-aware hover, goto-definition, find references, rename and diagnostics."
+tags: ["lsp", "editor", "vscode", "tooling"]
+---
+
 # Editor support
 
 Axle ships a language server (`axle-lsp`) and an official VS Code

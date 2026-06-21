@@ -1,3 +1,9 @@
+---
+title: "Multithreading and async"
+description: "Axle has two concurrency worlds: threads (spawn / Task<T>) and async (async fn / Future<T>). Compare their execution models, costs and sweet spots."
+tags: ["concurrency", "threads", "async", "parallelism"]
+---
+
 # Multithreading and async
 
 Axle has **two distinct concurrency worlds**. They are not different

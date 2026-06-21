@@ -1,3 +1,9 @@
+---
+title: "Compiler internals"
+description: "What the Axle compiler actually does with ordinary code — the analyses it runs, the rewrites it applies, and the LLVM IR shape it chooses."
+tags: ["internals", "compiler", "optimization", "llvm"]
+---
+
 # Compiler internals
 
 These pages describe **what the compiler does** when you write

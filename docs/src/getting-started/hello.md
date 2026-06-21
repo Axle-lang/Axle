@@ -1,3 +1,9 @@
+---
+title: "Hello, Axle"
+description: "Write, compile and run your first Axle program: the classic hello world, the main signature, and how to build and execute a .axle file."
+tags: ["getting-started", "tutorial", "hello-world"]
+---
+
 # Hello, Axle
 
 ```axle

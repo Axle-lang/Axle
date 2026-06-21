@@ -1,3 +1,9 @@
+---
+title: "Numeric and time"
+description: "Math helpers, random numbers, dates and durations in Axle, backed by std/numeric and std/time — with practical, runnable snippets."
+tags: ["numeric", "math", "random", "time"]
+---
+
 # Numeric and time
 
 Math helpers, random numbers, dates and durations — backed by
