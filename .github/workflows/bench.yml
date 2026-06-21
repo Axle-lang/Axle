@@ -38,7 +38,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build the compiler
-        run: cargo build --release -p axle_cli
+        # `axle bench` links each program AOT against the runtime + stdlib
+        # staticlibs, so they must sit next to the `axle` binary in
+        # target/release/. Building -p axle_cli alone produces only the
+        # compiler — every bench then fails with "libaxle_stdlib.a not found".
+        run: cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime
 
       - name: Run the benchmark corpus
         run: |
