@@ -1,0 +1,71 @@
+name: web
+
+# Builds the landing + docs sites and deploys each to its own Cloudflare
+# Pages project. Content is regenerated from the compiler sources first
+# (axle_doc JSON, nav from SUMMARY.md, prose, version from Cargo.toml).
+#
+# Required Cloudflare credentials (repo secrets):
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+# Domains (repo variables; fall back to the built-in defaults if unset):
+#   PUBLIC_LANDING_DOMAIN, PUBLIC_DOCS_DOMAIN
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'docs/**'
+      - 'crates/axle_doc/**'
+      - 'crates/axle_stdlib/axle/**'
+      - 'Cargo.toml'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    env:
+      PUBLIC_LANDING_DOMAIN: ${{ vars.PUBLIC_LANDING_DOMAIN }}
+      PUBLIC_DOCS_DOMAIN: ${{ vars.PUBLIC_DOCS_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # axle_doc is lexer-only (no LLVM) — builds in seconds.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate content (version, stdlib reference, nav, prose)
+        run: pnpm gen
+
+      - name: Build
+        run: pnpm -r build
+
+      - name: Deploy landing → axle-landing
+        run: pnpm dlx wrangler@3 pages deploy apps/landing/build --project-name=axle-landing --branch=main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy docs → axle-docs
+        run: pnpm dlx wrangler@3 pages deploy apps/docs/build --project-name=axle-docs --branch=main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

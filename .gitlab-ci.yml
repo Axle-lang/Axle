@@ -56,10 +56,6 @@ variables:
   # asserts a non-empty name. Set it here so the host-introspection
   # sample resolves a user on Linux like it does on dev machines.
   USER: "axle-ci"
-  # Canonical public origin for the docs sitemap. Kept here (not baked
-  # into the axle_doc binary) so the domain lives in one CI-visible
-  # place; the `pages` job passes it to `axle_doc sitemap --base-url`.
-  PAGES_BASE_URL: "https://doc.axle-lang.dev"
   # ── sccache wraps rustc with a content-addressed object cache.
   # Set globally so every cargo invocation across the pipeline hits
   # the same cache; the `.sccache/` directory below is shared across
@@ -122,8 +118,7 @@ variables:
 # branch + tags stay unconditional so a manual pipeline run / a
 # scheduled run / a periodic rebuild can never be skipped.
 #
-# Saves a full clippy + nextest run (~5 min) on docs-only MRs and
-# a full mdbook + axle_doc rebuild on code-only MRs.
+# Saves a full clippy + nextest run (~5 min) on docs-only MRs.
 .rules-rust-touch: &rules-rust-touch
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
@@ -138,23 +133,11 @@ variables:
         - "tests/**/*"
         - "rust-toolchain*"
 
-.rules-docs-touch: &rules-docs-touch
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
-        - "docs/**/*"
-        - "book/**/*"
-        - "crates/axle_doc/**/*"
-        - "crates/axle_stdlib/axle/**/*"
-        - ".gitlab/ci/pages.yml"
-
 include:
   - local: .gitlab/ci/test.yml
   - local: .gitlab/ci/build.yml
   - local: .gitlab/ci/package.yml
   - local: .gitlab/ci/publish.yml
   - local: .gitlab/ci/release.yml
-  - local: .gitlab/ci/pages.yml
+  - local: .gitlab/ci/web.yml
   - local: .gitlab/ci/fuzz.yml

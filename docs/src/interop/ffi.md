@@ -1,3 +1,9 @@
+---
+title: "FFI — calling C from Axle"
+description: "Call libc, libm or any C-ABI symbol from Axle. The four ingredients — native fn, @link_name, raw pointers and unsafe — with worked examples."
+tags: ["ffi", "interop", "c", "native", "unsafe"]
+---
+
 # FFI — calling C from Axle
 
 When the stdlib doesn't already wrap what you need, Axle can call

@@ -1,3 +1,9 @@
+---
+title: "SIMD CPU dispatch"
+description: "One Axle binary, best kernel per CPU: SIMD code picks the optimal implementation at startup via runtime feature detection, with zero per-call cost."
+tags: ["simd", "cpu-dispatch", "performance"]
+---
+
 # SIMD CPU dispatch
 
 Same binary on a 2010 Westmere CPU and a 2023 Zen 4 — Axle programs

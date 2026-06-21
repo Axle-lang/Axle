@@ -1,0 +1,109 @@
+<script>
+  // Landing page — all copy lives in content/*.md, parsed at build
+  // (see +page.server.js). Library components are content-agnostic shells.
+  import {
+    PageShell,
+    Hero,
+    RecipeDeck,
+    FeatureGrid,
+    FeatureCard,
+    ComparisonPanel,
+    BenchExplorer,
+    Section,
+    SectionHeading,
+    CTASection,
+    Eyebrow,
+    HandNote,
+    Button,
+    Icon,
+    CopyCommand,
+    Seo
+  } from '@axle-lang/ui';
+  import { K } from '$lib/messages.js';
+  import { route } from '$lib/site.js';
+  import { t } from 'svelte-i18n';
+
+  let { data } = $props();
+  const L = data.landing;
+
+  // The landing teaser shows the first program in the same table view as
+  // /benchmarks (one program only); the full set lives at /benchmarks.
+  const firstCategory = data.benchmarks.categories?.[0];
+  const previewBench = firstCategory
+    ? {
+        metrics: data.benchmarks.metrics,
+        categories: [{ name: firstCategory.name, programs: [firstCategory.programs[0]] }]
+      }
+    : null;
+</script>
+
+<Seo title={L.seo.title} description={L.seo.description} />
+
+<PageShell>
+  <!-- HERO -->
+  <Hero>
+    {#snippet media()}
+      <RecipeDeck recipes={data.recipes} />
+    {/snippet}
+
+    <div class="mb-4 md:mb-5">
+      <HandNote>{@html L.hero.kicker}</HandNote>
+    </div>
+    <h1 class="text-[clamp(36px,5.2vw,58px)] leading-[1.04] font-semibold tracking-[-0.025em]">
+      {@html L.hero.title}
+    </h1>
+    <p class="mt-6 text-[17px] leading-[1.6] text-muted max-w-[48ch]">{L.hero.lead}</p>
+    <div class="mt-8 flex flex-wrap items-center gap-3">
+      <Button href={route('guide')}>{L.hero.ctaPrimary} <Icon name="arrow" stroke={2} /></Button>
+      <Button href={route('reference')} variant="secondary">{L.hero.ctaSecondary}</Button>
+    </div>
+    <CopyCommand command={L.hero.install} class="mt-7 max-w-[460px]" />
+  </Hero>
+
+  <!-- WHY AXLE -->
+  <FeatureGrid>
+    {#snippet header()}
+      <Eyebrow>{L.why.eyebrow}</Eyebrow>
+      <h2 class="text-[clamp(27px,3.6vw,40px)] font-semibold tracking-[-0.02em] mt-3 leading-[1.1]">
+        {L.why.title}
+      </h2>
+    {/snippet}
+
+    {#each data.features as f}
+      <FeatureCard icon={f.icon} title={f.title}>{f.desc}</FeatureCard>
+    {/each}
+  </FeatureGrid>
+
+  <!-- SIDE BY SIDE (interactive — stays a component, fed by data) -->
+  <ComparisonPanel scenarios={data.scenarios} />
+
+  <!-- BENCHMARKS -->
+  <Section bordered>
+    <SectionHeading eyebrow={L.bench.eyebrow} title={L.bench.title}>{L.bench.note}</SectionHeading>
+    {#if previewBench}
+      <div class="mt-8 max-w-[880px]"><BenchExplorer data={previewBench} /></div>
+    {/if}
+    <div class="mt-5">
+      <Button href={route('benchmarks')} variant="secondary"
+        >{$t(K.action.seeAllBenchmarks)} <Icon name="arrow" stroke={2} /></Button
+      >
+    </div>
+  </Section>
+
+  <!-- CTA -->
+  <CTASection>
+    <div class="mb-4 md:mb-5">
+      <HandNote>{@html L.cta.kicker}</HandNote>
+    </div>
+    <h2
+      class="text-[clamp(28px,4vw,44px)] font-semibold tracking-[-0.025em] leading-[1.08] max-w-[720px] mx-auto"
+    >
+      {@html L.cta.title}
+    </h2>
+    <p class="mt-5 text-[17px] text-muted max-w-[52ch] mx-auto">{L.cta.lead}</p>
+    <div class="mt-8 flex flex-wrap justify-center gap-3">
+      <Button href={route('guide')}>{L.cta.ctaPrimary} <Icon name="arrow" stroke={2} /></Button>
+      <Button href={route('repo')} variant="secondary"><Icon name="git" /> {L.cta.ctaRepo}</Button>
+    </div>
+  </CTASection>
+</PageShell>

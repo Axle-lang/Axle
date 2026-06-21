@@ -1,3 +1,9 @@
+---
+title: "Strings and text"
+description: "Work with Axle's immutable UTF-8 string type and the std/text surface — slicing, searching, formatting and encoding, much of it auto-imported."
+tags: ["strings", "text", "utf-8", "formatting"]
+---
+
 # Strings and text
 
 `string` is a built-in immutable UTF-8 type. The full operator and

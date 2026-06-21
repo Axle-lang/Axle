@@ -1,3 +1,9 @@
+---
+title: "Shared<T> reference counting"
+description: "Axle's refcounted pointer Shared<T>: when to reach for multiple owners, how cloning and dropping work, and the thread-safe sharing rules."
+tags: ["memory", "shared", "refcount", "ownership"]
+---
+
 # `Shared<T>` reference counting
 
 `Shared<T>` is Axle's refcounted-pointer type. Use it when a

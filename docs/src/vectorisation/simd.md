@@ -1,3 +1,9 @@
+---
+title: "SIMD and auto-vectorisation"
+description: "Axle's two SIMD surfaces: explicit vector types like f32x8 and i32x4 for manual lane control, and automatic vectorisation of ordinary loops."
+tags: ["simd", "vectorisation", "performance", "vectors"]
+---
+
 # SIMD and auto-vectorisation
 
 Axle has two complementary SIMD surfaces :

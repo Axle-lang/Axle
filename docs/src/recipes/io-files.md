@@ -1,3 +1,9 @@
+---
+title: "Files and I/O"
+description: "Read and write files and streams in Axle with std/io: the Path whole-file helpers, buffered streams, and error handling for filesystem work."
+tags: ["io", "files", "filesystem", "streams"]
+---
+
 # Files and I/O
 
 `std/io` ships the file-and-stream API. The pieces that cover most

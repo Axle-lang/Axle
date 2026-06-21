@@ -1,3 +1,9 @@
+---
+title: "Exception dispatch"
+description: "How Axle lowers throw / catch with a polling model instead of LLVM landingpad/resume — what the compiler emits and the runtime cost it carries."
+tags: ["exceptions", "codegen", "runtime", "internals"]
+---
+
 # Exception dispatch
 
 Axle's `throw` / `catch` uses a **polling model** — not the strict

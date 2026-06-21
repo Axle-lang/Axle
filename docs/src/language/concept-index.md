@@ -1,3 +1,9 @@
+---
+title: "Concept index"
+description: "Every Axle keyword, type, annotation and runtime guarantee on one page, each linked to the chapter that documents it — your quick lookup."
+tags: ["reference", "index", "keywords", "glossary"]
+---
+
 # Concept index
 
 Every Axle keyword, type, annotation, and runtime guarantee on

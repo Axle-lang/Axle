@@ -1,3 +1,9 @@
+---
+title: "Standard library overview"
+description: "How Axle's standard library is organised and reached via use — the std modules from collections and io to net, text, numeric and system."
+tags: ["stdlib", "standard-library", "modules"]
+---
+
 # Standard library overview
 
 Every public symbol in Axle's standard library is reachable

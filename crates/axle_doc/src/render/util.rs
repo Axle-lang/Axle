@@ -1,29 +1,8 @@
-//! Small render helpers: signature splitting + slug / escape utils.
+//! Small render helpers: signature splitting + inline-Markdown / HTML
+//! utilities shared by the JSON emitter.
 
-use std::fmt::Write;
-
-/// CSS class names for the syntax-coloured signature spans. Centralised
-/// so a stylesheet rename is one edit here, not a sweep across every
-/// `format!` site in `util.rs` / `decl.rs`.
-pub(super) mod css {
-    pub(in crate::render) const SIG_ID: &str = "sig-id";
-    pub(in crate::render) const SIG_KW: &str = "sig-kw";
-    pub(in crate::render) const SIG_TYPE: &str = "sig-type";
-    pub(in crate::render) const SIG_PUNCT: &str = "sig-punct";
-    pub(in crate::render) const SIG_PARAM: &str = "sig-param";
-    pub(in crate::render) const SIG_BANG: &str = "sig-bang";
-    pub(in crate::render) const SIG_EXC: &str = "sig-exc";
-}
-
-/// Wrap `inner` (already HTML-safe) in a `<span class="…">` of the given
-/// signature CSS class — the single `<span class>` emission point shared
-/// by every signature renderer.
-pub(super) fn sig_span(class: &str, inner: &str) -> String {
-    format!("<span class=\"{class}\">{inner}</span>")
-}
-
-/// Pieces extracted from a raw signature string so the Summary
-/// table can split them into two columns.
+/// Pieces extracted from a raw signature string so the JSON emitter can
+/// expose the bare name, return type and a plain-text signature.
 pub(super) struct SignatureParts<'a> {
     native: bool,
     method: &'a str,
@@ -60,170 +39,45 @@ impl<'a> SignatureParts<'a> {
         }
     }
 
-    pub(super) fn modret_cell(&self) -> String {
-        let mut s = String::new();
-        if self.native {
-            s.push_str("native ");
-        }
-        s.push_str(if self.ret_ty.is_empty() {
-            "—"
-        } else {
-            self.ret_ty
-        });
-        s
-    }
-
-    /// The `name(params)` portion of the signature as syntax-coloured
-    /// HTML — the linked method cell of a summary table. The return
-    /// type sits in the adjacent modifier/type column and any `!` error
-    /// set is detail-only, so both are omitted here.
-    pub(super) fn method_html(&self) -> String {
-        format!(
-            "{}{}",
-            sig_span(css::SIG_ID, &html_escape(&self.name)),
-            render_params(self.param_list()),
-        )
-    }
-
     /// Return type without the leading `:` (empty when none).
     pub(super) fn ret_ty(&self) -> &str {
         self.ret_ty
     }
 
-    /// The `(…)` parameter list as it appears in the signature.
-    pub(super) fn param_list(&self) -> &str {
-        match self.method.find('(') {
-            Some(at) => &self.method[at..],
-            None => "()",
-        }
+    /// Bare member name (`get`), no parameters or types.
+    pub(super) fn name(&self) -> &str {
+        &self.name
     }
 
-    pub(super) fn anchor_seed(&self) -> String {
-        if self.name == "constructor" {
-            format!("ctor-{}", self.method.replace(' ', ""))
-        } else {
-            format!("fn-{}", self.name)
-        }
+    /// Whether the member is a `native` (FFI) declaration.
+    pub(super) fn native(&self) -> bool {
+        self.native
     }
 
-    /// The member declaration as syntax-coloured HTML — the name
-    /// highlighted, types in the type colour, the `native` keyword and
-    /// `!` error set marked. Used as the card's focal heading
-    /// (javadoc / rustdoc style) so the name is never repeated as a
-    /// separate title above the signature.
-    pub(super) fn signature_html(&self) -> String {
-        let mut s = String::new();
-        if self.native {
-            s.push_str(&sig_span(css::SIG_KW, "native"));
-            s.push(' ');
-        }
-        s.push_str(&sig_span(css::SIG_ID, &html_escape(&self.name)));
-        s.push_str(&render_params(self.param_list()));
+    /// Plain-text signature for the JSON model:
+    /// `get(index : i32) : T ! IndexOutOfBoundsException`.
+    pub(super) fn plain_sig(&self) -> String {
+        let mut s = self.method.to_string();
         if !self.ret_ty.is_empty() {
-            let _ = write!(
-                s,
-                "{}{}",
-                sig_span(css::SIG_PUNCT, " : "),
-                render_type(self.ret_ty)
-            );
+            s.push_str(" : ");
+            s.push_str(self.ret_ty);
         }
         if !self.error_set.is_empty() {
-            // The error type gets its own colour (a deeper violet than the
-            // `!` marker), so it reads as an exception, not a plain type.
-            let _ = write!(
-                s,
-                "{}{}",
-                sig_span(css::SIG_BANG, " ! "),
-                sig_span(css::SIG_EXC, &html_escape(self.error_set.trim()))
-            );
+            s.push_str(" ! ");
+            s.push_str(self.error_set.trim());
         }
         s
     }
 }
 
-/// Wrap a type spelling in the signature type colour.
-pub(super) fn render_type(ty: &str) -> String {
-    sig_span(css::SIG_TYPE, &html_escape(ty.trim()))
-}
-
-/// Render a `(a : i32, m : HashMap<K, V>)` parameter list with the
-/// parameter names plain and their types coloured. Commas inside
-/// `<>` / `[]` / `()` don't split a parameter.
-pub(super) fn render_params(param_list: &str) -> String {
-    let inner = param_list
-        .trim()
-        .strip_prefix('(')
-        .and_then(|s| s.strip_suffix(')'))
-        .unwrap_or("")
-        .trim();
-    if inner.is_empty() {
-        return sig_span(css::SIG_PUNCT, "()");
-    }
-    let params: Vec<String> = split_top_level_commas(inner)
-        .iter()
-        .map(|p| render_one_param(p.trim()))
-        .collect();
-    format!(
-        "{}{}{}",
-        sig_span(css::SIG_PUNCT, "("),
-        params.join(&sig_span(css::SIG_PUNCT, ", ")),
-        sig_span(css::SIG_PUNCT, ")"),
-    )
-}
-
-fn render_one_param(param: &str) -> String {
-    match param.split_once(':') {
-        Some((name, ty)) => format!(
-            "{}{}{}",
-            sig_span(css::SIG_PARAM, &html_escape(name.trim())),
-            sig_span(css::SIG_PUNCT, " : "),
-            render_type(ty),
-        ),
-        None => html_escape(param),
-    }
-}
-
-/// Split on commas that sit at bracket depth zero, so generic / array
-/// type arguments stay with their parameter.
-fn split_top_level_commas(s: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut depth: i32 = 0;
-    let mut start = 0;
-    for (i, ch) in s.char_indices() {
-        match ch {
-            '<' | '[' | '(' => depth += 1,
-            '>' | ']' | ')' => depth -= 1,
-            ',' if depth == 0 => {
-                out.push(&s[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(&s[start..]);
-    out
-}
-
-pub(super) fn anchor_from(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut prev_dash = false;
-    for ch in s.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-            prev_dash = false;
-        } else if !prev_dash {
-            out.push('-');
-            prev_dash = true;
-        }
-    }
-    out.trim_matches('-').to_string()
-}
-
-/// Render a one-line summary for a table cell: inline `` `code` ``
-/// spans become `<code>`, everything else is HTML-escaped. Summary
-/// cells live inside emitted HTML, so mdBook never runs Markdown over
-/// them — without this the backticks show through literally.
-pub(super) fn summary_html(s: &str) -> String {
+/// Render inline Markdown to HTML: `` `code` `` spans become `<code>`,
+/// everything else is HTML-escaped. Block constructs are intentionally
+/// left untouched — the consumer drops this into a `<p>` / `<span>`
+/// where only inline HTML is valid, and any newlines are preserved by
+/// the caller's CSS. The Svelte site renders the field with `{@html}`,
+/// never re-parsing Markdown in JS; without this the backticks show
+/// through literally.
+pub(super) fn inline_md_html(s: &str) -> String {
     let mut out = String::new();
     let mut buf = String::new();
     let mut in_code = false;
@@ -244,9 +98,8 @@ pub(super) fn summary_html(s: &str) -> String {
     out
 }
 
-/// Minimal HTML escape for the text we substitute into the
-/// `<table>` / `<dl>` cells. Doesn't try to handle the full
-/// HTML5 entity set — just the four that break tables / cells.
+/// Minimal HTML escape for the four characters that break a cell /
+/// attribute. Doesn't try to handle the full HTML5 entity set.
 pub(super) fn html_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {

@@ -1,3 +1,9 @@
+---
+title: "Escape analysis and promotion"
+description: "new T(...) looks like a heap allocation, but Axle's escape analysis often promotes it to the stack or arena. How the compiler decides where it lives."
+tags: ["memory", "escape-analysis", "stack", "optimization"]
+---
+
 # Escape analysis and promotion
 
 `new T(...)` always looks like a heap allocation in the source.

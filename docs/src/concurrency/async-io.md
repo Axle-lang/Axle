@@ -1,3 +1,9 @@
+---
+title: "Async I/O"
+description: "Non-blocking network and DNS in Axle: the *Async verbs return a Future<T> you await, with checked errors and an epoll/kqueue/IOCP reactor."
+tags: ["async", "futures", "io", "networking"]
+---
+
 # Async I/O
 
 The network and DNS resources expose an `*Async` verb that returns a

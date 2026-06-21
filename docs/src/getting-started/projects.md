@@ -1,3 +1,9 @@
+---
+title: "Projects and dependencies"
+description: "Axle's project system: the axle.toml manifest, local dependencies and native-library linking, driven by axle new, axle build and axle run."
+tags: ["projects", "dependencies", "axle-toml", "build"]
+---
+
 # Projects and dependencies
 
 Beyond compiling a single `.axle` file, Axle has a lightweight project

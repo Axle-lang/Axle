@@ -1,3 +1,9 @@
+---
+title: "Loop and idiom rewrites"
+description: "The source-level rewrites Axle runs before codegen: peepholes, memset/memcpy loop recognition and other idiom transforms that cut work."
+tags: ["internals", "optimization", "loops", "rewrites"]
+---
+
 # Loop and idiom rewrites
 
 The compiler runs a set of source-level rewrites before any

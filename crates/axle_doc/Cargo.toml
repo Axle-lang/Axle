@@ -15,8 +15,11 @@ path = "src/main.rs"
 # Going through the full parser would add complexity without
 # meaningful gain for the API-extraction use case.
 axle_lexer.workspace = true
-axle_diagnostics.workspace = true
 clap = { workspace = true, features = ["derive"] }
+# Serialise the extracted module model to the JSON the Svelte docs site
+# consumes (one `{slug}.json` per module + `index.json`).
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 
 [dev-dependencies]
 # The doc walker re-implements the `exception` grammar over raw

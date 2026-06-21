@@ -1,3 +1,9 @@
+---
+title: "Annotations reference"
+description: "Every @… annotation the Axle parser recognises, what it attaches to and how the compiler reacts — from @inline to @vectorize and @unroll."
+tags: ["annotations", "attributes", "vectorize", "reference"]
+---
+
 # Annotations reference
 
 Every `@…` form the parser recognises, what it attaches to, and

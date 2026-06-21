@@ -1,3 +1,9 @@
+---
+title: "CLI tools and system access"
+description: "Build command-line tools in Axle: read args and env, resolve user config paths, spawn child processes and log output with the std/system package."
+tags: ["cli", "system", "process", "environment"]
+---
+
 # CLI tools and system access
 
 Build a command-line tool — read args and env, find user config

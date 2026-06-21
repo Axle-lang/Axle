@@ -1,3 +1,9 @@
+---
+title: "Object-oriented programming"
+description: "Axle's class system: single inheritance, constructors and drop() destructors, abstract classes and interface contracts, with method resolution."
+tags: ["oop", "classes", "inheritance", "interfaces"]
+---
+
 # Object-oriented programming
 
 Axle's class system is class-based : single inheritance, explicit

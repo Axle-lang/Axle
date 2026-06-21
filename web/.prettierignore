@@ -1,0 +1,13 @@
+# Build output / deps
+build/
+.svelte-kit/
+dist/
+node_modules/
+pnpm-lock.yaml
+
+# Generated content (owned by the gen-*.mjs tools)
+apps/docs/src/content/
+apps/docs/src/lib/nav.json
+apps/landing/src/lib/data/benchmarks.json
+apps/landing/src/lib/version.js
+apps/docs/src/lib/version.js

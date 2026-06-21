@@ -1,3 +1,9 @@
+---
+title: "Conventions"
+description: "Idiomatic Axle: the naming, layout and API patterns the compiler, stdlib and tooling expect, so your code matches the rest of the ecosystem."
+tags: ["conventions", "style", "idioms", "best-practices"]
+---
+
 # Conventions
 
 Idiomatic Axle. Patterns the compiler, stdlib, and built-in tooling

@@ -1,0 +1,86 @@
+name: benchmarks
+
+# Produces REAL benchmark data: builds the axle compiler (LLVM 18),
+# runs `axle bench --compare cpp,rust` over the corpus in
+# tests/bench/<name>/<stem>.axle (each with sibling <stem>.cpp / .rs;
+# a missing comparison source is skipped with a warning), normalises the
+# BenchReport JSON with gen-bench, and commits the refreshed
+# benchmarks.json. http_server is excluded — it is a long-running server
+# benchmark, not a one-shot exec bench.
+#
+# Heavy + machine-dependent, so it runs on demand / on a schedule —
+# never on every push. The committed benchmarks.json is the sample until
+# this first runs.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1' # weekly, Monday 06:00 UTC
+
+permissions:
+  contents: write
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 18 + compare toolchains
+        # clang-18 builds the C++ comparison; build-essential covers the
+        # C variants. No hyperfine — axle_bench does its own timing.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-18 llvm-18-dev lld-18 clang-18 build-essential
+          echo "LLVM_SYS_181_PREFIX=/usr/lib/llvm-18" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the compiler
+        run: cargo build --release -p axle_cli
+
+      - name: Run the benchmark corpus
+        run: |
+          mkdir -p web/bench-input
+          # One JSON per program, keyed by the .axle stem (unique across
+          # the corpus). http_server is skipped (long-running server).
+          while IFS= read -r f; do
+            name="$(basename "${f%.axle}")"
+            echo "benching $name ($f)"
+            # A broken program must not abort the whole corpus (the step
+            # runs under `set -e`); warn and move on so the rest still
+            # populate the page.
+            if ! ./target/release/axle bench "$f" --compare cpp,rust --format json \
+                --output "web/bench-input/$name.json"; then
+              echo "::warning::axle bench failed for $name — skipped"
+              rm -f "web/bench-input/$name.json"
+            fi
+          done < <(find tests/bench -name '*.axle' -not -path '*/http_server/*' | sort)
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Normalise → benchmarks.json
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm gen:bench
+
+      - name: Commit refreshed benchmarks
+        run: |
+          if ! git diff --quiet -- web/apps/landing/src/lib/data/benchmarks.json; then
+            git config user.name  'axle-bench-bot'
+            git config user.email 'bench@axle-lang.dev'
+            git add web/apps/landing/src/lib/data/benchmarks.json
+            git commit -m 'chore(web): refresh benchmarks from axle bench'
+            git push
+          else
+            echo 'benchmarks unchanged'
+          fi
