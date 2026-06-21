@@ -1,9 +1,12 @@
 name: benchmarks
 
 # Produces REAL benchmark data: builds the axle compiler (LLVM 18),
-# runs `axle bench --compare cpp,rust` over the corpus in bench/*.axle
-# (each with sibling <name>.cpp / <name>.rs), normalises the BenchReport
-# JSON with gen-bench, and commits the refreshed benchmarks.json.
+# runs `axle bench --compare cpp,rust` over the corpus in
+# tests/bench/<name>/<stem>.axle (each with sibling <stem>.cpp / .rs;
+# a missing comparison source is skipped with a warning), normalises the
+# BenchReport JSON with gen-bench, and commits the refreshed
+# benchmarks.json. http_server is excluded — it is a long-running server
+# benchmark, not a one-shot exec bench.
 #
 # Heavy + machine-dependent, so it runs on demand / on a schedule —
 # never on every push. The committed benchmarks.json is the sample until
@@ -24,9 +27,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install LLVM 18 + compare toolchains
+        # clang-18 builds the C++ comparison; build-essential covers the
+        # C variants. No hyperfine — axle_bench does its own timing.
         run: |
           sudo apt-get update
-          sudo apt-get install -y llvm-18 llvm-18-dev lld-18 clang-18 build-essential hyperfine
+          sudo apt-get install -y llvm-18 llvm-18-dev lld-18 clang-18 build-essential
           echo "LLVM_SYS_181_PREFIX=/usr/lib/llvm-18" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
@@ -38,13 +43,20 @@ jobs:
       - name: Run the benchmark corpus
         run: |
           mkdir -p web/bench-input
-          shopt -s nullglob
-          for f in bench/*.axle; do
+          # One JSON per program, keyed by the .axle stem (unique across
+          # the corpus). http_server is skipped (long-running server).
+          while IFS= read -r f; do
             name="$(basename "${f%.axle}")"
-            echo "benching $name"
-            ./target/release/axle bench "$f" --compare cpp,rust --format json \
-              > "web/bench-input/$name.json"
-          done
+            echo "benching $name ($f)"
+            # A broken program must not abort the whole corpus (the step
+            # runs under `set -e`); warn and move on so the rest still
+            # populate the page.
+            if ! ./target/release/axle bench "$f" --compare cpp,rust --format json \
+                --output "web/bench-input/$name.json"; then
+              echo "::warning::axle bench failed for $name — skipped"
+              rm -f "web/bench-input/$name.json"
+            fi
+          done < <(find tests/bench -name '*.axle' -not -path '*/http_server/*' | sort)
 
       - uses: pnpm/action-setup@v4
         with:

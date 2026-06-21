@@ -1,10 +1,10 @@
 // Normalise `axle bench --format json` output into the shape the
 // benchmarks page + landing preview consume. CI runs
-//   axle bench <prog> --compare cpp,rust --format json
+//   axle bench tests/bench/<name>/<stem>.axle --compare cpp,rust --format json
 // for each program and drops the BenchReport JSON into web/bench-input/;
 // this reads the variants (language × opt-level) + sibling sources and
 // writes apps/landing/src/lib/data/benchmarks.json. Programs are grouped
-// into categories via an optional bench/manifest.json
+// into categories via an optional tests/bench/manifest.json
 //   { "mandelbrot": { "category": "Numerics", "blurb": "…" }, … }
 // With no input it keeps the committed sample. Run via `pnpm gen:bench`.
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
@@ -37,7 +37,7 @@ if (files.length === 0) {
   process.exit(0);
 }
 
-const manifestPath = resolve(repoRoot, 'bench/manifest.json');
+const manifestPath = resolve(repoRoot, 'tests/bench/manifest.json');
 const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
 
 const cpu = (s) => Math.round((s?.mean_user_ms ?? 0) + (s?.mean_system_ms ?? 0));

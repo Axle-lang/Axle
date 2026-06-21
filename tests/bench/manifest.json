@@ -1,0 +1,62 @@
+{
+  "mandelbrot": {
+    "category": "Numerics",
+    "blurb": "Escape-time fractal over a 16M-pixel grid — a tight floating-point inner loop."
+  },
+  "math_intensive": {
+    "category": "Numerics",
+    "blurb": "Transcendental math (sin / cos / sqrt / pow) hammered in a hot loop."
+  },
+  "bits_intensive": {
+    "category": "Numerics",
+    "blurb": "Bit-twiddling throughput — popcount, rotates, masks over a large array."
+  },
+  "simd_sort": {
+    "category": "SIMD",
+    "blurb": "Vectorised sort kernel exercising the explicit SIMD lane types."
+  },
+  "arena_micro": {
+    "category": "Memory",
+    "blurb": "Arena-allocation micro-benchmark — millions of short-lived objects."
+  },
+  "arraylist_intensive": {
+    "category": "Collections",
+    "blurb": "ArrayList push / get / remove churn with geometric growth."
+  },
+  "hashmap_int": {
+    "category": "Collections",
+    "blurb": "HashMap<i32, i32> insert + lookup churn."
+  },
+  "hashmap_string": {
+    "category": "Collections",
+    "blurb": "HashMap with string keys — hashing + probing over text."
+  },
+  "hashmap_frankenstein": {
+    "category": "Collections",
+    "blurb": "Mixed HashMap workload — interleaved insert / erase / rehash stress."
+  },
+  "hashset_intensive": {
+    "category": "Collections",
+    "blurb": "HashSet membership tests and insertion churn."
+  },
+  "strmap_intensive": {
+    "category": "Collections",
+    "blurb": "String-keyed map under a heavy insert / lookup mix."
+  },
+  "nucleotides": {
+    "category": "Algorithms",
+    "blurb": "DNA k-mer frequency counting over a large nucleotide sequence."
+  },
+  "append": {
+    "category": "Strings",
+    "blurb": "StringBuilder append throughput — building one large string."
+  },
+  "churn": {
+    "category": "Strings",
+    "blurb": "StringBuilder grow / reset churn across many small builders."
+  },
+  "int": {
+    "category": "Strings",
+    "blurb": "Integer-to-string formatting via StringBuilder."
+  }
+}
