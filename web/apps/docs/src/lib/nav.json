@@ -1,0 +1,442 @@
+[
+  {
+    "title": "Overview",
+    "items": [
+      {
+        "label": "Introduction",
+        "href": "/",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Getting started",
+    "items": [
+      {
+        "label": "Install the compiler",
+        "href": "/getting-started/install",
+        "indent": false
+      },
+      {
+        "label": "Build the compiler",
+        "href": "/getting-started/build",
+        "indent": false
+      },
+      {
+        "label": "Hello, Axle",
+        "href": "/getting-started/hello",
+        "indent": false
+      },
+      {
+        "label": "Projects and dependencies",
+        "href": "/getting-started/projects",
+        "indent": false
+      },
+      {
+        "label": "Editor support",
+        "href": "/getting-started/editor",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Learning the language",
+    "items": [
+      {
+        "label": "Language tour",
+        "href": "/language/tour",
+        "indent": false
+      },
+      {
+        "label": "Concept index",
+        "href": "/language/concept-index",
+        "indent": false
+      },
+      {
+        "label": "Conventions",
+        "href": "/language/conventions",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Memory and ownership",
+    "items": [
+      {
+        "label": "Memory model",
+        "href": "/memory/memory",
+        "indent": false
+      },
+      {
+        "label": "Shared<T> reference counting",
+        "href": "/memory/shared",
+        "indent": false
+      },
+      {
+        "label": "Escape analysis and promotion",
+        "href": "/memory/escape-and-promotion",
+        "indent": false
+      },
+      {
+        "label": "Refcount and transitions",
+        "href": "/memory/refcount-and-transitions",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Vectorisation",
+    "items": [
+      {
+        "label": "SIMD and auto-vectorisation",
+        "href": "/vectorisation/simd",
+        "indent": false
+      },
+      {
+        "label": "Annotations reference",
+        "href": "/vectorisation/annotations",
+        "indent": false
+      },
+      {
+        "label": "SIMD CPU dispatch",
+        "href": "/vectorisation/simd-cpu-dispatch",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Concurrency",
+    "items": [
+      {
+        "label": "Multithreading and async",
+        "href": "/concurrency/multithreading",
+        "indent": false
+      },
+      {
+        "label": "Async I/O — sockets, files, HTTP",
+        "href": "/concurrency/async-io",
+        "indent": false
+      },
+      {
+        "label": "Concurrency primitives",
+        "href": "/concurrency/concurrency-primitives",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Errors and exceptions",
+    "items": [
+      {
+        "label": "Reading compiler errors",
+        "href": "/errors/errors",
+        "indent": false
+      },
+      {
+        "label": "Error handling",
+        "href": "/errors/error-handling",
+        "indent": false
+      },
+      {
+        "label": "Exception dispatch",
+        "href": "/errors/exception-dispatch",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Interop (C / FFI)",
+    "items": [
+      {
+        "label": "FFI — calling C from Axle",
+        "href": "/interop/ffi",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Recipes",
+    "items": [
+      {
+        "label": "Overview",
+        "href": "/recipes/README",
+        "indent": false
+      },
+      {
+        "label": "Collections",
+        "href": "/recipes/collections",
+        "indent": false
+      },
+      {
+        "label": "Object-oriented programming",
+        "href": "/recipes/oop",
+        "indent": false
+      },
+      {
+        "label": "Files and I/O",
+        "href": "/recipes/io-files",
+        "indent": false
+      },
+      {
+        "label": "Strings and text",
+        "href": "/recipes/strings-text",
+        "indent": false
+      },
+      {
+        "label": "Numeric and time",
+        "href": "/recipes/numeric-time",
+        "indent": false
+      },
+      {
+        "label": "CLI tools and system",
+        "href": "/recipes/cli-system",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Compiler internals",
+    "items": [
+      {
+        "label": "Overview",
+        "href": "/internals/README",
+        "indent": false
+      },
+      {
+        "label": "Loop and idiom rewrites",
+        "href": "/internals/loop-and-idiom-rewrites",
+        "indent": false
+      },
+      {
+        "label": "Inlining and tail calls",
+        "href": "/internals/inlining-and-tail-calls",
+        "indent": false
+      }
+    ]
+  },
+  {
+    "title": "Standard library",
+    "items": [
+      {
+        "label": "Overview",
+        "href": "/stdlib/overview",
+        "indent": false
+      },
+      {
+        "label": "API reference (auto-generated)",
+        "href": "/reference",
+        "indent": false
+      },
+      {
+        "label": "std/collections",
+        "href": "/reference/collections",
+        "indent": true
+      },
+      {
+        "label": "std/collections/arraylist",
+        "href": "/reference/collections_arraylist",
+        "indent": true
+      },
+      {
+        "label": "std/collections/hashmap",
+        "href": "/reference/collections_hashmap",
+        "indent": true
+      },
+      {
+        "label": "std/collections/hashset",
+        "href": "/reference/collections_hashset",
+        "indent": true
+      },
+      {
+        "label": "std/concurrent",
+        "href": "/reference/concurrent",
+        "indent": true
+      },
+      {
+        "label": "std/core/ascii",
+        "href": "/reference/core_ascii",
+        "indent": true
+      },
+      {
+        "label": "std/core/bits",
+        "href": "/reference/core_bits",
+        "indent": true
+      },
+      {
+        "label": "std/core/bytes",
+        "href": "/reference/core_bytes",
+        "indent": true
+      },
+      {
+        "label": "std/core/checks",
+        "href": "/reference/core_checks",
+        "indent": true
+      },
+      {
+        "label": "std/core/util",
+        "href": "/reference/core_util",
+        "indent": true
+      },
+      {
+        "label": "std/ffi/libc/cstr",
+        "href": "/reference/ffi_libc_cstr",
+        "indent": true
+      },
+      {
+        "label": "std/ffi/libc/fs",
+        "href": "/reference/ffi_libc_fs",
+        "indent": true
+      },
+      {
+        "label": "std/ffi/libc/mem",
+        "href": "/reference/ffi_libc_mem",
+        "indent": true
+      },
+      {
+        "label": "std/ffi/libm",
+        "href": "/reference/ffi_libm",
+        "indent": true
+      },
+      {
+        "label": "std/ffi/runtime",
+        "href": "/reference/ffi_runtime",
+        "indent": true
+      },
+      {
+        "label": "std/io",
+        "href": "/reference/io",
+        "indent": true
+      },
+      {
+        "label": "std/io/path",
+        "href": "/reference/io_path",
+        "indent": true
+      },
+      {
+        "label": "std/lang",
+        "href": "/reference/lang",
+        "indent": true
+      },
+      {
+        "label": "std/net",
+        "href": "/reference/net",
+        "indent": true
+      },
+      {
+        "label": "std/net/dns",
+        "href": "/reference/net_dns",
+        "indent": true
+      },
+      {
+        "label": "std/numeric/math",
+        "href": "/reference/numeric_math",
+        "indent": true
+      },
+      {
+        "label": "std/numeric/random",
+        "href": "/reference/numeric_random",
+        "indent": true
+      },
+      {
+        "label": "std/system",
+        "href": "/reference/system",
+        "indent": true
+      },
+      {
+        "label": "std/system/cli",
+        "href": "/reference/system_cli",
+        "indent": true
+      },
+      {
+        "label": "std/system/env",
+        "href": "/reference/system_env",
+        "indent": true
+      },
+      {
+        "label": "std/system/log",
+        "href": "/reference/system_log",
+        "indent": true
+      },
+      {
+        "label": "std/system/process",
+        "href": "/reference/system_process",
+        "indent": true
+      },
+      {
+        "label": "std/system/sysinfo",
+        "href": "/reference/system_sysinfo",
+        "indent": true
+      },
+      {
+        "label": "std/text",
+        "href": "/reference/text",
+        "indent": true
+      },
+      {
+        "label": "std/text/boxing",
+        "href": "/reference/text_boxing",
+        "indent": true
+      },
+      {
+        "label": "std/text/checksum",
+        "href": "/reference/text_checksum",
+        "indent": true
+      },
+      {
+        "label": "std/text/csv",
+        "href": "/reference/text_csv",
+        "indent": true
+      },
+      {
+        "label": "std/text/encoding",
+        "href": "/reference/text_encoding",
+        "indent": true
+      },
+      {
+        "label": "std/text/escape",
+        "href": "/reference/text_escape",
+        "indent": true
+      },
+      {
+        "label": "std/text/hashing",
+        "href": "/reference/text_hashing",
+        "indent": true
+      },
+      {
+        "label": "std/text/json",
+        "href": "/reference/text_json",
+        "indent": true
+      },
+      {
+        "label": "std/text/regex",
+        "href": "/reference/text_regex",
+        "indent": true
+      },
+      {
+        "label": "std/text/url",
+        "href": "/reference/text_url",
+        "indent": true
+      },
+      {
+        "label": "std/text/uuid",
+        "href": "/reference/text_uuid",
+        "indent": true
+      },
+      {
+        "label": "std/text/version",
+        "href": "/reference/text_version",
+        "indent": true
+      },
+      {
+        "label": "std/time",
+        "href": "/reference/time",
+        "indent": true
+      },
+      {
+        "label": "std/time/datetime",
+        "href": "/reference/time_datetime",
+        "indent": true
+      }
+    ]
+  }
+]
