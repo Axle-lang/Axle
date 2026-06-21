@@ -104,6 +104,7 @@ test-results/
 *.profraw
 *.profdata
 coverage/
+coverage.xml
 *.gcda
 *.gcno
 
