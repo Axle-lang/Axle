@@ -12,13 +12,22 @@
 #                    apps, and `wrangler pages deploy`s each. Default
 #                    branch + tags only.
 #   web:check      — Node. Same build, no deploy — gates web-touching MRs.
+#   web:bench      — Rust+Node, MANUAL only. Mirror of GitHub `bench.yml`:
+#                    builds the compiler, runs `axle bench` over the
+#                    corpus, regenerates `benchmarks.json`, commits + pushes.
 #
-# The benchmark refresh stays on GitHub Actions (`bench.yml`): it owns
-# the committed `benchmarks.json`, and running it on both forges would
-# double the heavy LLVM build and race two commits.
+# `web:bench` is `when: manual`, default branch only — never scheduled
+# here. The scheduled refresh lives on GitHub `bench.yml`; keeping the
+# GitLab side manual avoids double-running the heavy LLVM build and
+# racing two commits onto `benchmarks.json`. The committed file ships a
+# placeholder (`sample: true`, no numbers) until either job runs.
 #
 # Required CI/CD variables (Settings → CI/CD → Variables, masked):
-#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID  (deploy)
+#   BENCH_PUSH_TOKEN                             (web:bench only — a
+#     project access token with `write_repository`, so the manual bench
+#     job can push the refreshed benchmarks.json back. CI_JOB_TOKEN
+#     cannot push.)
 # Optional (fall back to the built-in defaults in @axle-lang/ui):
 #   PUBLIC_LANDING_DOMAIN, PUBLIC_DOCS_DOMAIN
 
@@ -123,3 +132,67 @@ web:check:
   <<: *web-rules-mr
   script:
     - echo "web build OK (gate-only, no deploy)"
+
+# Manual benchmark refresh (mirror of GitHub `bench.yml`). Builds the
+# compiler on the default CI image (Rust + LLVM 18), adds the C++ and
+# node toolchains in before_script, runs `axle bench --compare cpp,rust`
+# over tests/bench, regenerates benchmarks.json (gen-bench is pure node,
+# no pnpm install), and pushes the result back. Manual + default-branch
+# only — heavy LLVM build.
+web:bench:
+  stage: test
+  needs: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  # Full clone: pushing a fresh commit on top of a depth-1 shallow clone
+  # is refused by the server ("shallow update not allowed").
+  variables:
+    GIT_DEPTH: "0"
+  cache:
+    - *sccache-cache-web
+  before_script:
+    # The default CI image is Rust + LLVM only. axle bench --compare cpp
+    # needs a C++ driver, and gen-bench needs node (rustc is already
+    # present for the rust comparison). Debian's node is too old for the
+    # ESM script, so pull node 22 from nodesource.
+    - apt-get update
+    - apt-get install -y --no-install-recommends clang build-essential curl ca-certificates
+    - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+    - apt-get install -y nodejs
+  script:
+    - cargo build --release -p axle_cli
+    - sccache --show-stats
+    # One BenchReport JSON per program, keyed by the .axle stem.
+    # http_server is excluded (long-running server, not a one-shot exec).
+    # A broken program warns and is skipped so the rest still populate.
+    - mkdir -p web/bench-input
+    - find tests/bench -name '*.axle' -not -path '*/http_server/*' | sort > bench-list.txt
+    - |
+      while IFS= read -r f; do
+        name="$(basename "${f%.axle}")"
+        echo "benching $name ($f)"
+        if ! ./target/release/axle bench "$f" --compare cpp,rust --format json \
+            --output "web/bench-input/$name.json"; then
+          echo "axle bench failed for $name — skipped"
+          rm -f "web/bench-input/$name.json"
+        fi
+      done < bench-list.txt
+    # gen-bench only uses node builtins — no install step.
+    - node web/tools/gen-bench.mjs
+    - |
+      if git diff --quiet -- web/apps/landing/src/lib/data/benchmarks.json; then
+        echo 'benchmarks unchanged'
+      elif [ -z "$BENCH_PUSH_TOKEN" ]; then
+        echo 'benchmarks changed but BENCH_PUSH_TOKEN is unset — not pushing.' >&2
+        git --no-pager diff -- web/apps/landing/src/lib/data/benchmarks.json
+        exit 1
+      else
+        git config user.name  'axle-bench-bot'
+        git config user.email 'bench@axle-lang.dev'
+        git add web/apps/landing/src/lib/data/benchmarks.json
+        git commit -m 'chore(web): refresh benchmarks from axle bench'
+        git push "https://oauth2:${BENCH_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" \
+          "HEAD:${CI_COMMIT_BRANCH}"
+      fi

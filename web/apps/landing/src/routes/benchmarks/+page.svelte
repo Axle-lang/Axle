@@ -1,9 +1,15 @@
 <script>
   import { PageShell, BenchExplorer, Seo, Eyebrow } from '@axle-lang/ui';
   import { K } from '$lib/messages.js';
+  import { version as siteVersion } from '$lib/site.js';
   import { t } from 'svelte-i18n';
 
   let { data } = $props();
+
+  // The benchmark set is stamped with the compiler version it was run
+  // against; until CI produces real data it falls back to the live site
+  // version so the badge still reads "for vX.Y.Z".
+  const benchVersion = data.benchmarks.version ? `v${data.benchmarks.version}` : siteVersion;
 </script>
 
 <Seo title={$t(K.page.benchmarks.seoTitle)} description={$t(K.page.benchmarks.seoDesc)} />
@@ -16,12 +22,24 @@
     </h1>
     <p class="mt-4 text-[16px] leading-relaxed text-muted max-w-[62ch]">
       {$t(K.page.benchmarks.lead)}
-      {#if data.benchmarks.sample}<span class="text-faint">{$t(K.page.benchmarks.sample)}</span
-        >{/if}
     </p>
 
     <div class="mt-10">
-      <BenchExplorer data={data.benchmarks} />
+      {#if data.benchmarks.sample}
+        <div class="rounded-lg border border-line bg-surface px-6 py-12 text-center">
+          <p class="text-[15px] font-semibold">
+            {$t(K.page.benchmarks.pendingTitle, { values: { version: benchVersion } })}
+          </p>
+          <p class="mt-2 mx-auto max-w-[52ch] text-[14px] text-muted">
+            {$t(K.page.benchmarks.pendingBody)}
+          </p>
+        </div>
+      {:else}
+        <p class="mb-4 text-[13px] font-medium text-faint">
+          {$t(K.page.benchmarks.runFor, { values: { version: benchVersion } })}
+        </p>
+        <BenchExplorer data={data.benchmarks} />
+      {/if}
     </div>
   </section>
 </PageShell>
