@@ -18,13 +18,21 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 
 /// Validate the const lane index `idx` against `shape` (integer type,
-/// const-foldable, in `[0, lanes)`). Emits at most one `E0716`.
-fn validate_lane_index(ctx: &mut LowerCtx, shape: VectorShape, idx: &HirExpr, span: Span) {
+/// const-foldable, in `[0, lanes)`). `op` is the actual calling op
+/// (`Extract` for `v.lane(k)`, `Insert` for `v.withLane(k, x)`) so the
+/// diagnostic names the correct method. Emits at most one `E0716`.
+fn validate_lane_index(
+    ctx: &mut LowerCtx,
+    shape: VectorShape,
+    op: VectorOp,
+    idx: &HirExpr,
+    span: Span,
+) {
     if !idx.ty.is_integer() {
         ctx.err(SemanticError::vector_method_arg_type(
             &shape.name(),
-            VectorOp::Extract.method_name(),
-            "i32",
+            op.method_name(),
+            LANE_INDEX_EXPECTED_TY,
             &ctx.pretty_type(&idx.ty),
             span,
         ));
@@ -47,6 +55,11 @@ fn validate_lane_index(ctx: &mut LowerCtx, shape: VectorShape, idx: &HirExpr, sp
     }
 }
 
+/// Display name of the expected integer type for a lane index argument.
+/// Any integer width is accepted by `idx.ty.is_integer()`; this name
+/// is shown only in the "got non-integer" diagnostic branch.
+const LANE_INDEX_EXPECTED_TY: &str = "integer";
+
 /// `v[k]` / `v.lane(k)` — extract lane `k` as the lane scalar. `recv`
 /// and `idx` are already lowered. Result type comes from
 /// `vector_builtin_return_type` (the lane scalar) via `make_vec_call`.
@@ -57,7 +70,7 @@ pub(crate) fn build_lane_extract(
     idx: HirExpr,
     span: Span,
 ) -> HirExpr {
-    validate_lane_index(ctx, shape, &idx, span);
+    validate_lane_index(ctx, shape, VectorOp::Extract, &idx, span);
     make_vec_call(ctx, shape, VectorOp::Extract, vec![recv, idx], span)
 }
 
@@ -71,7 +84,7 @@ pub(crate) fn build_lane_insert(
     val: HirExpr,
     span: Span,
 ) -> HirExpr {
-    validate_lane_index(ctx, shape, &idx, span);
+    validate_lane_index(ctx, shape, VectorOp::Insert, &idx, span);
     if !type_matches_scalar(&val.ty, shape.elem) {
         ctx.err(SemanticError::vector_method_arg_type(
             &shape.name(),

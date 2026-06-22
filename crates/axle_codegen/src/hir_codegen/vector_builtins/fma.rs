@@ -120,7 +120,7 @@ fn emit_runtime_fma<'ctx, 'hir>(
         false,
     );
     let sym = symbol::simd_fma_symbol(inputs.shape.elem.bit_tag(), inputs.shape.lanes);
-    let f = cg.declare_runtime_fn(&sym, fn_ty);
+    let f = cg.declare_runtime_fn(&sym, fn_ty)?;
     let _ = cg.mcg.builder.build_call(
         f,
         &[a_ptr.into(), b_ptr.into(), c_ptr.into(), out_ptr.into()],

@@ -173,7 +173,7 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
             f(&n.lhs);
             f(&n.rhs);
         }
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+        HirExprKind::Ternary(c) => {
             f(&c.cond);
             f(&c.then_expr);
             f(&c.else_expr);

@@ -2,7 +2,7 @@
 //! the routing decision for each shape so a refactor that changes
 //! the mapping is caught.
 
-use super::strategy::{decide_array_repeat, decide_malloc_array};
+use super::strategy::{array_repeat_freed_when_uninit, decide_array_repeat, decide_malloc_array};
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -103,6 +103,44 @@ fn uninit_ok_skips_calloc_tier() {
     );
 }
 
+// --- The safety invariant `uninit_alloc` relies on: it may only flip
+// `uninit_ok` when the post-flip buffer is still on a freed heap tier.
+// A buffer that would stay on `StackAlloca` registered no scope-exit
+// free (drop_insertion ran earlier and saw the stack tier), so flipping
+// it would make codegen `malloc` a buffer nobody frees — a leak. These
+// pin `array_repeat_freed_when_uninit` as the exact guard.
+
+#[test]
+fn test_freed_when_uninit_stack_tier_buffer_returns_false() {
+    // i32[1000] = 4000 bytes: > 512 (so it is an ArrayRepeat, not an
+    // inline ArrayInit) and ≤ 32 KiB → StackAlloca at uninit_ok=false.
+    // The fill must NOT be dropped: there is no scope-exit free for it.
+    let value = lit_int(0, HirType::I32);
+    let count = lit_int(1000, HirType::I64);
+    const _: () = assert!(1000_u64 * 4 <= STACK_ALLOC_BYTES_MAX);
+    assert_eq!(
+        decide_array_repeat(&value, &count, false),
+        HirAllocStrategy::StackAlloca
+    );
+    assert!(
+        !array_repeat_freed_when_uninit(&value, &count),
+        "a stack-tier buffer is not freed, so its zero-fill must be retained"
+    );
+}
+
+#[test]
+fn test_freed_when_uninit_heap_tier_buffer_returns_true() {
+    // i32[20_000] = 80_000 bytes > 32 KiB → libc tier. Dropping the
+    // fill is sound: drop_insertion registers a FreeArray/DropArray.
+    let value = lit_int(0, HirType::I32);
+    let count = lit_int(20_000, HirType::I64);
+    const _: () = assert!(20_000_u64 * 4 > STACK_ALLOC_BYTES_MAX);
+    assert!(
+        array_repeat_freed_when_uninit(&value, &count),
+        "a libc-tier buffer is freed, so the zero-fill may be dropped"
+    );
+}
+
 #[test]
 fn dynamic_count_routes_libc_malloc() {
     let value = lit_int(0, HirType::I32);
@@ -170,4 +208,83 @@ fn malloc_array_huge_total_routes_huge_alloc() {
     };
     let (strat, _) = decide_malloc_array(&m);
     assert_eq!(strat, HirAllocStrategy::HugeAlloc);
+}
+
+// --- Router-level tests: the `HirVisitMut` that *stamps* the strategy
+// onto each allocation node (vs. the pure classifiers above). These
+// pin that `AllocRouter::visit_expr` writes the right strategy per
+// variant and materialise the exhaustiveness invariant of the router.
+
+mod router {
+    use super::super::AllocRouter;
+    use axle_diagnostics::Span;
+    use axle_hir::visitor::HirVisitMut;
+    use axle_hir::{
+        ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
+        HirNodeId, HirType, TypeId,
+    };
+
+    fn alloc_payload() -> HirAllocation {
+        HirAllocation {
+            ty: TypeId::new(1),
+            args: vec![],
+            strategy: HirAllocStrategy::default(),
+        }
+    }
+
+    fn route(kind: HirExprKind) -> HirExpr {
+        let mut e = HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind);
+        let mut router = AllocRouter;
+        router.visit_expr(&mut e);
+        e
+    }
+
+    #[test]
+    fn test_router_heap_alloc_stamps_libc_malloc() {
+        let e = route(HirExprKind::HeapAlloc(alloc_payload()));
+        match e.kind {
+            HirExprKind::HeapAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcMalloc),
+            _ => panic!("expected HeapAlloc"),
+        }
+    }
+
+    #[test]
+    fn test_router_stack_alloc_stamps_libc_malloc() {
+        let e = route(HirExprKind::StackAlloc(alloc_payload()));
+        match e.kind {
+            HirExprKind::StackAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::LibcMalloc),
+            _ => panic!("expected StackAlloc"),
+        }
+    }
+
+    #[test]
+    fn test_router_shared_alloc_stamps_shared_alloc() {
+        let e = route(HirExprKind::SharedAlloc(alloc_payload()));
+        match e.kind {
+            HirExprKind::SharedAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::SharedAlloc),
+            _ => panic!("expected SharedAlloc"),
+        }
+    }
+
+    #[test]
+    fn test_router_arena_alloc_stamps_arena_bump() {
+        let e = route(HirExprKind::ArenaAlloc(HirArenaAllocation {
+            ty: TypeId::new(1),
+            args: vec![],
+            arena: ArenaId(0),
+            strategy: HirAllocStrategy::default(),
+        }));
+        match e.kind {
+            HirExprKind::ArenaAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::ArenaBump),
+            _ => panic!("expected ArenaAlloc"),
+        }
+    }
+
+    #[test]
+    fn test_router_non_alloc_node_leaves_no_strategy() {
+        // A non-allocation node must pass through untouched (the
+        // exhaustive non-alloc arm is a no-op).
+        let e = route(HirExprKind::IntLiteral(7));
+        assert!(matches!(e.kind, HirExprKind::IntLiteral(7)));
+    }
 }

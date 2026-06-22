@@ -190,7 +190,7 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
     let sym = symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.bit_tag(), inputs.shape.lanes);
-    let f = cg.declare_runtime_fn(&sym, fn_ty);
+    let f = cg.declare_runtime_fn(&sym, fn_ty)?;
     let _ = cg.mcg.builder.build_call(
         f,
         &[in_ptr.into(), out_ptr.into()],

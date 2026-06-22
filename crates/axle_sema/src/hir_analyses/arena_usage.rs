@@ -1,8 +1,11 @@
 //! Per-function "uses arena" analysis.
 //!
 //! Walks each non-native function body once and flips
-//! [`axle_hir::HirFunction::uses_arena`] when a reachable
-//! `HirExprKind::ArenaAlloc` is found. Codegen reads the field at
+//! [`axle_hir::HirFunction::uses_arena`] when any
+//! `HirExprKind::ArenaAlloc` is found — including one in dead code
+//! (after an unconditional `return`/`throw`). The over-approximation
+//! is safe: an extra `axle_arena_reset` on an unused arena is a
+//! no-op. Codegen reads the field at
 //! every exit path (return / throw / unwind) to decide whether to
 //! emit the `axle_arena_reset` runtime call — keeping the analysis
 //! here means every codegen-side exit path is a one-line
@@ -26,9 +29,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
     }
 }
 
-/// `true` iff `body` contains a reachable `HirExprKind::ArenaAlloc`.
-/// Short-circuits as soon as one is observed — for arena-heavy code
-/// the walk bails out at the first hit.
+/// `true` iff `body` contains any `HirExprKind::ArenaAlloc` (the walk
+/// has no reachability model, so an `ArenaAlloc` in dead code counts —
+/// the over-approximation is safe, a reset of an unused arena is a
+/// no-op). Short-circuits as soon as one is observed — for arena-heavy
+/// code the walk bails out at the first hit.
 fn body_uses_arena(body: &HirBlock) -> bool {
     #[derive(Default)]
     struct Detector {

@@ -158,6 +158,36 @@ fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
     }
 }
 
+/// `true` when flipping `uninit_ok` to `true` on this `ArrayRepeat`
+/// would still leave the buffer on a tier that `drop_insertion` frees
+/// at scope exit (i.e. [`classify_array_buffer_init`] returns `Some`
+/// for the post-flip shape).
+///
+/// `uninit_alloc` calls this *before* setting `uninit_ok`: dropping the
+/// zero-fill is only sound when the resulting buffer is heap-allocated
+/// and freed. A buffer that stays on [`HirAllocStrategy::StackAlloca`]
+/// (or any tier `buffer_drop` returns `None` for) must keep its fill —
+/// `drop_insertion` ran earlier and registered no free for it, so a
+/// later flip-then-malloc would leak. Reusing the same tier classifiers
+/// keeps this guard in lock-step with the free-site decision (no
+/// duplicated threshold, CONV-007).
+pub(crate) fn array_repeat_freed_when_uninit(value: &HirExpr, count: &HirExpr) -> bool {
+    // Evaluate the *pre-flip* tier (`uninit_ok = false`) — the exact shape
+    // `drop_insertion` classified earlier when it decided whether to
+    // register a free. A `StackAlloca` buffer there got no free, so a later
+    // flip-then-malloc would leak; only a tier `buffer_drop` frees is safe
+    // to flip. (Evaluating at `true` is wrong: that shape is always a plain
+    // malloc, so it would always report "freed" and never block the flip.)
+    let strat = decide_array_repeat(value, count, false);
+    buffer_drop(
+        strat,
+        const_count(count),
+        value.ty.storage_size_bytes(),
+        false,
+    )
+    .is_some()
+}
+
 /// Decide the strategy for `HirExprKind::ArrayRepeat { value, count, uninit_ok, .. }`.
 ///
 /// `value.ty` is the element type *before* storage widening — the
@@ -212,6 +242,17 @@ pub(super) fn decide_array_repeat(
 }
 
 /// Decide the strategy + runtime guard for `malloc<T>(count)`.
+///
+/// The huge-page tier decision compares the **payload** size
+/// (`elem_size * count`) against the threshold, not the real
+/// allocation (`payload + ARRAY_HEADER_SIZE`). This is intentional:
+/// the threshold gates on the user-visible payload. Pairing stays
+/// safe because `payload ≥ THRESH ⇒ payload + header ≥ THRESH`, so a
+/// payload routed to `HugeAlloc` is always freed via the huge path,
+/// and a payload kept on `LibcMalloc` is always freed via `libc::free`
+/// — no mmap/libc mismatch. The only effect is that a payload sitting
+/// just under the threshold (within one header of it) stays on libc,
+/// a pure heuristic boundary, never a correctness issue.
 pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, MallocRuntimeCheck) {
     let runtime_check = if m.count.as_int_literal().is_some_and(|n| n > 0) {
         MallocRuntimeCheck::None

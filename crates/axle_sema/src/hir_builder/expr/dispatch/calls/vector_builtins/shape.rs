@@ -11,8 +11,9 @@
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::int_eval;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirType, VectorElem, VectorOp, VectorShape};
+use axle_hir::{HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
 /// `true` when `ty` is the scalar (bit) form of `elem` — e.g.
 /// `HirType::F32` for `VectorElem::F32`. Unsigned lanes share their
@@ -75,10 +76,16 @@ pub(super) fn check_integer_index_arg(
 }
 
 /// Validate the `indices` argument of `Tx<L>.shuffle(v, indices)`.
-/// Expected shape: an `i32[lanes]` static array. The strict
-/// const-fold + range check (each entry in `[0, 2*lanes)`) is gated
-/// on int-eval being extended to array literals; today we only
-/// ensure the surface type matches.
+///
+/// Two-stage check:
+/// 1. Surface type: must be `i32[lanes]` (a static array of the correct
+///    length). Any other type is rejected with E0716.
+/// 2. Value range: when the argument is an `ArrayInit` literal, each
+///    element is const-folded via `int_eval::try_eval`; a value outside
+///    `[0, 2 * lanes)` is rejected with E0716. If const-folding fails
+///    (a non-literal element) the entry is accepted silently — the
+///    restriction "shuffle indices must be compile-time constants" is a
+///    future constraint.
 pub(super) fn check_shuffle_indices_arg(
     ctx: &mut LowerCtx,
     arg: &HirExpr,
@@ -101,5 +108,25 @@ pub(super) fn check_shuffle_indices_arg(
             &ctx.pretty_type(&arg.ty),
             span,
         ));
+        return;
+    }
+    // Type is correct: validate each literal element's range.
+    if let HirExprKind::ArrayInit(elems) = &arg.kind {
+        let valid_hi = 2 * shape.lanes as i64;
+        for elem in elems {
+            if let Some(v) = int_eval::try_eval(elem) {
+                if v < 0 || v >= valid_hi {
+                    ctx.err(SemanticError::vector_shuffle_index_out_of_range(
+                        &shape.name(),
+                        v,
+                        shape.lanes,
+                        span,
+                    ));
+                }
+            }
+            // Non-const elements: silently accepted; a future const-only
+            // restriction would add a `vector_lane_index_not_const`-style
+            // diagnostic here.
+        }
     }
 }

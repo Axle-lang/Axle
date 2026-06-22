@@ -48,6 +48,29 @@ impl SemanticError {
         hint = "Write a literal like `v[2]` / `v.lane(2)`; dynamic lane access is not supported.",
     );
 
+    /// E0716 — A shuffle index array contains a value outside `[0, 2 * lanes)`.
+    pub fn vector_shuffle_index_out_of_range(
+        vec_type: &str,
+        idx: i64,
+        lanes: u32,
+        span: Span,
+    ) -> Self {
+        Self::with_hint(
+            ErrorCode::E0716,
+            format!(
+                "Shuffle index {idx} is out of range for `{vec_type}` \
+                 (valid indices: 0..{})",
+                2 * lanes
+            ),
+            span,
+            format!(
+                "Each entry in the shuffle index array must be in [0, {}). \
+                 Use a literal in-range value.",
+                2 * lanes
+            ),
+        )
+    }
+
     def_error!(
         movemask_lanes_exceed_i32(vec_type: &str, lanes: u32) = E0727,
         "`{vec_type}.movemask` packs one bit per lane into an `i32`, \

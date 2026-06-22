@@ -59,7 +59,8 @@ mod splat;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::{HirExpr, HirNodeId, HirType, VectorElem, VectorOp, VectorShape};
+use axle_common::limits::SIMD_DISPATCH_SHAPES;
+use axle_hir::{HirExpr, HirNodeId, HirType, VectorOp, VectorShape};
 use inkwell::types::VectorType;
 use inkwell::values::BasicValueEnum;
 
@@ -99,11 +100,17 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 /// CPU-dispatched runtime trampoline; for any other shape we keep
 /// emitting the inline LLVM intrinsic (LLVM legalises it per the
 /// host's compile-time `target-features`).
+///
+/// The set is the single canonical list `axle_common::limits::SIMD_DISPATCH_SHAPES`
+/// so that codegen and `axle_runtime`'s `define_fma_shape!` /
+/// `define_reduce_shape!` registrations stay in lock-step. A shape
+/// present here but absent from the runtime causes a link error; a shape
+/// absent here but present in the runtime means the kernel is never
+/// called — both are caught by keeping the list in one place.
 pub(super) fn has_runtime_kernel(shape: VectorShape) -> bool {
-    matches!(
-        (shape.elem, shape.lanes),
-        (VectorElem::F32, 4) | (VectorElem::F32, 8) | (VectorElem::F64, 2) | (VectorElem::F64, 4)
-    )
+    SIMD_DISPATCH_SHAPES
+        .iter()
+        .any(|(tag, lanes)| shape.elem.name() == *tag && shape.lanes == *lanes)
 }
 
 /// Materialise the `<lanes x elem>` LLVM type via the canonical

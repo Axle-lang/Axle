@@ -60,18 +60,22 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // needed here — avoid the full `TypeIndices::compute` (codegen
     // recomputes it later anyway and we don't need `class_defs` /
     // `class_bases` / `class_by_name`).
+    // Index `name → FunctionId` in one pass over `functions` so the
+    // ctor resolution below is O(1) per class instead of re-scanning
+    // every function for each class — keeping the whole build at
+    // O(F + T) as the module docstring claims.
+    let fn_by_name: HashMap<&str, FunctionId> = program
+        .functions
+        .iter()
+        .map(|f| (f.name.as_str(), f.id))
+        .collect();
     let ctor_lookup: HashMap<axle_hir::TypeId, FunctionId> = program
         .types
         .iter()
         .filter_map(|(class_id, def)| match def {
-            HirTypeDef::Class { name, .. } => {
-                let qualified = ctor_of(name);
-                program
-                    .functions
-                    .iter()
-                    .find(|f| f.name == qualified)
-                    .map(|ctor_fn| (*class_id, ctor_fn.id))
-            }
+            HirTypeDef::Class { name, .. } => fn_by_name
+                .get(ctor_of(name).as_str())
+                .map(|ctor_fid| (*class_id, *ctor_fid)),
             HirTypeDef::Struct { .. }
             | HirTypeDef::Interface { .. }
             | HirTypeDef::Enum { .. }
@@ -153,13 +157,12 @@ pub(crate) fn compute(program: &mut HirProgram) {
         }
     }
 
-    // Mirror the result onto each `HirFunction.may_throw` flag so
-    // downstream HIR-mut passes can ask the function directly without
-    // round-tripping through the program-wide `HashSet`. The two
-    // representations are kept strictly in lockstep here. The HashSet
-    // stays the canonical lookup-table for callers that scan many
-    // function ids in a tight loop (codegen's
-    // `emit_post_call_unwind_check`).
+    // Mirror the result onto each `HirFunction.may_throw` flag and
+    // write the canonical `HashSet` in the same loop so the two stay in
+    // lockstep (single writer). The `HashSet` is the table every
+    // operational consumer reads (codegen's `callee_may_throw` /
+    // `call_effects`); the per-function `bool` feeds only the HIR debug
+    // dump. Both are populated here and nowhere else.
     for f in program.functions.iter_mut() {
         f.may_throw = set.contains(&f.id);
     }
@@ -193,6 +196,31 @@ struct BodyScanner<'a> {
     callees: HashSet<FunctionId>,
 }
 
+impl<'a> BodyScanner<'a> {
+    /// Record the call edge from a `new Foo(args)` allocation site to
+    /// `Foo`'s constructor — the surface lowers `new` to an allocation
+    /// expression (`HeapAlloc` / `StackAlloc` / `SharedAlloc` /
+    /// `ArenaAlloc`), never to a `HirCallTarget::Constructor`, so the
+    /// `Call` arm below never sees it. Without this edge the fixpoint
+    /// never taints the allocating function, the caller skips its
+    /// post-call poll, and a throwing constructor's exception is
+    /// swallowed. The resolution mirrors the `Constructor` arm exactly:
+    /// a found ctor is a precise edge; a stdlib handle class' missing
+    /// `ctor_of` is the synthesised `throws`-free `_new` (no taint); a
+    /// genuine miss stays conservative.
+    fn record_ctor_edge(&mut self, ty: axle_hir::TypeId) {
+        match self.ctor_lookup.get(&ty) {
+            Some(ctor_id) => {
+                self.callees.insert(*ctor_id);
+            }
+            None if self.stdlib_handle_classes.contains(&ty) => {}
+            None => {
+                self.unresolvable = true;
+            }
+        }
+    }
+}
+
 impl<'a> HirVisit for BodyScanner<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if matches!(stmt.kind, HirStmtKind::Throw(_)) {
@@ -213,6 +241,17 @@ impl<'a> HirVisit for BodyScanner<'a> {
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
         ) {
             self.direct_throw = true;
+        }
+        // `new Foo(args)` is lowered to an allocation expression, not a
+        // `HirCallTarget::Constructor`. Treat the allocation as a call
+        // edge to `Foo`'s ctor so a throwing constructor taints the
+        // allocating function (then the caller's post-call poll fires).
+        match &expr.kind {
+            HirExprKind::HeapAlloc(a)
+            | HirExprKind::StackAlloc(a)
+            | HirExprKind::SharedAlloc(a) => self.record_ctor_edge(a.ty),
+            HirExprKind::ArenaAlloc(a) => self.record_ctor_edge(a.ty),
+            _ => {}
         }
         if let HirExprKind::Call(call) = &expr.kind {
             match &call.target {
@@ -402,5 +441,88 @@ mod tests {
         p.push_function(f);
         compute(&mut p);
         assert_eq!(p.may_throw.len(), 1);
+    }
+
+    /// Register class `name` and its constructor; the ctor declares
+    /// `throws` iff `ctor_throws` is non-empty. Returns the class
+    /// `TypeId`, so a fixture can build a `new <name>()` alloc against
+    /// it.
+    fn push_class_with_ctor(
+        p: &mut HirProgram,
+        name: &str,
+        ctor_throws: Vec<HirType>,
+    ) -> axle_hir::TypeId {
+        let class_id = p.push_type(HirTypeDef::Class {
+            name: name.into(),
+            is_abstract: false,
+            base: None,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        p.push_function(dummy_fn(&ctor_of(name), empty_block(), ctor_throws));
+        class_id
+    }
+
+    /// Build a function whose body is a single `new <class>()` heap
+    /// allocation expression — the surface form for a constructor call.
+    fn alloc_fn(name: &str, class: axle_hir::TypeId) -> HirFunction {
+        let alloc_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(class),
+            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                ty: class,
+                args: vec![],
+                strategy: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(alloc_expr),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        dummy_fn(name, body, vec![])
+    }
+
+    /// A function whose body allocates a class with a throwing ctor must
+    /// be tainted `may_throw`, even though it has no direct `throw`, no
+    /// `throws` clause, and no `Call` — the `new Foo()` alloc is the
+    /// call edge to the throwing constructor.
+    #[test]
+    fn function_allocating_throwing_ctor_is_in_set() {
+        let mut p = HirProgram::new();
+        let foo = push_class_with_ctor(
+            &mut p,
+            "Foo",
+            vec![HirType::User(axle_hir::TypeId::new(99))],
+        );
+        let make_id = p.push_function(alloc_fn("make", foo));
+        compute(&mut p);
+        assert!(
+            p.may_throw.contains(&make_id),
+            "allocating a throwing ctor must taint the caller"
+        );
+    }
+
+    /// A function allocating a class whose ctor never throws stays out
+    /// of the set — the alloc edge propagates the ctor's verdict, not a
+    /// blanket taint, so no dead post-call poll is forced on callers.
+    #[test]
+    fn function_allocating_nonthrowing_ctor_is_not_in_set() {
+        let mut p = HirProgram::new();
+        let foo = push_class_with_ctor(&mut p, "Foo", vec![]);
+        let make_id = p.push_function(alloc_fn("make", foo));
+        compute(&mut p);
+        assert!(
+            !p.may_throw.contains(&make_id),
+            "a non-throwing ctor must not taint the caller"
+        );
     }
 }

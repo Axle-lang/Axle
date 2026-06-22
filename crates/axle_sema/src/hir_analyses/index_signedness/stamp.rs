@@ -70,3 +70,99 @@ fn idx_is_nonneg(expr: &HirExpr, nonneg: &HashSet<LocalId>) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirNodeId, HirRangeBinary, HirType, ParamId};
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    #[test]
+    fn test_classify_idx_nonneg_literal_is_known_nonneg() {
+        let set = HashSet::new();
+        assert_eq!(
+            classify_idx(&expr(HirExprKind::IntLiteral(3)), &set),
+            IndexSignedness::KnownNonNeg
+        );
+    }
+
+    #[test]
+    fn test_classify_idx_negative_literal_is_signed() {
+        let set = HashSet::new();
+        assert_eq!(
+            classify_idx(&expr(HirExprKind::IntLiteral(-1)), &set),
+            IndexSignedness::Signed
+        );
+    }
+
+    #[test]
+    fn test_classify_idx_local_in_set_is_known_nonneg() {
+        let mut set = HashSet::new();
+        set.insert(LocalId::new(4));
+        assert_eq!(
+            classify_idx(&expr(HirExprKind::Local(LocalId::new(4))), &set),
+            IndexSignedness::KnownNonNeg
+        );
+    }
+
+    #[test]
+    fn test_classify_idx_local_not_in_set_is_signed() {
+        let set = HashSet::new();
+        assert_eq!(
+            classify_idx(&expr(HirExprKind::Local(LocalId::new(4))), &set),
+            IndexSignedness::Signed
+        );
+    }
+
+    #[test]
+    fn test_classify_idx_param_is_signed() {
+        // A bare parameter read is never proven nonneg → conservative.
+        let set = HashSet::new();
+        assert_eq!(
+            classify_idx(&expr(HirExprKind::Param(ParamId::new(0))), &set),
+            IndexSignedness::Signed
+        );
+    }
+
+    #[test]
+    fn test_stamp_range_both_literal_nonneg_is_both_nonneg() {
+        let mut e = expr(HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(expr(HirExprKind::IntLiteral(0))),
+            hi: Box::new(expr(HirExprKind::IntLiteral(8))),
+            signedness: RangeSignedness::MixedSigned,
+        }));
+        let nonneg = HashSet::new();
+        let mut stamper = IndexStamper { nonneg: &nonneg };
+        stamper.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::RangeBinary(r) => {
+                assert_eq!(r.signedness, RangeSignedness::BothNonNeg)
+            }
+            _ => panic!("expected RangeBinary"),
+        }
+    }
+
+    #[test]
+    fn test_stamp_range_negative_lo_is_mixed_signed() {
+        let mut e = expr(HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(expr(HirExprKind::IntLiteral(-1))),
+            hi: Box::new(expr(HirExprKind::IntLiteral(8))),
+            signedness: RangeSignedness::BothNonNeg,
+        }));
+        let nonneg = HashSet::new();
+        let mut stamper = IndexStamper { nonneg: &nonneg };
+        stamper.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::RangeBinary(r) => {
+                assert_eq!(r.signedness, RangeSignedness::MixedSigned)
+            }
+            _ => panic!("expected RangeBinary"),
+        }
+    }
+}

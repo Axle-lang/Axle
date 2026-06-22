@@ -130,6 +130,22 @@ pub const SIMD_BASELINE_LANE_BITS: u32 = 128;
 /// simply runs zero times for a small `n` and only the tail executes.
 pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 
+/// `(elem_tag, lanes)` pairs whose FMA + horizontal-reduction kernels
+/// have CPU-dispatched implementations in `axle_runtime::simd_dispatch`.
+///
+/// `elem_tag` is the string suffix in the ABI symbol
+/// (`__axle_simd_fma_f32x4` → `"f32"`, lanes = 4). This is the single
+/// source of truth consumed by both:
+/// - `axle_codegen` — `has_runtime_kernel` routes these shapes to the
+///   runtime trampoline instead of the inline LLVM intrinsic.
+/// - `axle_runtime` — `define_fma_shape!` / `define_reduce_shape!`
+///   macros register exactly these shapes in the dispatch table.
+///
+/// Divergence between the two consumers causes either a link error
+/// (shape in codegen but not in runtime) or a silent perf loss (shape
+/// in runtime but not in codegen, so the kernel is never called).
+pub const SIMD_DISPATCH_SHAPES: &[(&str, u32)] = &[("f32", 4), ("f32", 8), ("f64", 2), ("f64", 4)];
+
 // Cross-module contracts (CONV-007 SSOT), enforced at compile time. The
 // values themselves are arbitrary, but the *relationships* between them
 // encode layout / routing invariants codegen and sema both rely on; a
