@@ -4,6 +4,16 @@
 //! `v` is a local that is **not** the for-of induction variable.
 //! Such loads are likely to miss cache; bumping the unroll factor
 //! lets multiple outstanding loads hide DRAM latency.
+//!
+//! The expression walk is **deliberately conservative**: it descends
+//! the common arithmetic / call / collection shapes but treats every
+//! other `HirExprKind` as carrying no indexed read of interest
+//! (`_ => {}` in [`walk_expr_children`]). An `arr[v]` buried inside, say,
+//! a `StructInit` field or an alloc-count sub-expression is therefore
+//! *under-detected* (missed boost), never *over-detected* (false
+//! boost). Since the directive is a perf hint with no correctness
+//! bearing, missing one is benign — the trade-off is intentional, not
+//! an oversight.
 
 use std::collections::HashSet;
 
@@ -134,6 +144,9 @@ fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>, written: &mut HashSet<u
             collect_expr(&c.value, indexed, written);
         }
         HirExprKind::IncDec(d) => collect_lvalue_write(&d.target, indexed, written),
+        // Every other shape descends through `walk_expr_children`, whose
+        // own `_ => {}` arm bounds the conservative under-detection
+        // documented on this module.
         _ => walk_expr_children(e, &mut |sub| collect_expr(sub, indexed, written)),
     }
 }
@@ -208,5 +221,57 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirStmt, HirType, IndexSignedness};
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn local(id: u32) -> HirExpr {
+        expr(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    fn index_read(receiver: u32, idx: HirExpr) -> HirExpr {
+        expr(HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(local(receiver)),
+            idx: Box::new(idx),
+            idx_signedness: IndexSignedness::Signed,
+            check: BoundsCheckPolicy::Checked,
+        }))
+    }
+
+    fn body_of(e: HirExpr) -> HirBlock {
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(e), Span::dummy())],
+            Span::dummy(),
+        )
+    }
+
+    #[test]
+    fn test_has_non_affine_indexed_read_non_induction_idx_is_true() {
+        // `arr[v]` where `v` (local#1) is not the induction (local#0).
+        let body = body_of(index_read(2, local(1)));
+        assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_has_non_affine_indexed_read_induction_idx_is_false() {
+        // `arr[i]` where `i` is the induction local — affine, no boost.
+        let body = body_of(index_read(2, local(0)));
+        assert!(!has_non_affine_indexed_read(&body, LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_has_non_affine_indexed_read_literal_idx_is_false() {
+        // `arr[3]` — constant index, not a local read.
+        let body = body_of(index_read(2, expr(HirExprKind::IntLiteral(3))));
+        assert!(!has_non_affine_indexed_read(&body, LocalId::new(0)));
     }
 }

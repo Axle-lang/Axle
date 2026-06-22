@@ -53,3 +53,106 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
     }
     block(body)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirType, HirWhileStmt, LoopUnrollDirective,
+    };
+
+    fn empty_block() -> HirBlock {
+        HirBlock::new(vec![], Span::dummy())
+    }
+
+    fn bool_lit() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
+    }
+
+    fn while_stmt() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: bool_lit(),
+                body: empty_block(),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn block_with(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_direct_while_is_true() {
+        assert!(contains_heavy_inner_loop(&block_with(vec![while_stmt()])));
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_inside_if_then_is_true() {
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: block_with(vec![while_stmt()]),
+                else_block: None,
+                else_if: None,
+            }),
+            Span::dummy(),
+        );
+        assert!(contains_heavy_inner_loop(&block_with(vec![if_stmt])));
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_inside_else_if_is_true() {
+        // A loop reachable only through an `else if` arm still counts.
+        let nested_if = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: block_with(vec![while_stmt()]),
+                else_block: None,
+                else_if: None,
+            }),
+            Span::dummy(),
+        );
+        let outer = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: empty_block(),
+                else_block: None,
+                else_if: Some(Box::new(nested_if)),
+            }),
+            Span::dummy(),
+        );
+        assert!(contains_heavy_inner_loop(&block_with(vec![outer])));
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_no_loop_is_false() {
+        let expr_stmt = HirStmt::new(HirStmtKind::Break, Span::dummy());
+        assert!(!contains_heavy_inner_loop(&block_with(vec![expr_stmt])));
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_inside_synchronized_is_false() {
+        // The detector deliberately does not descend into a
+        // `Synchronized` body — locks the documented non-descent.
+        use axle_hir::HirSynchronizedStmt;
+        let sync = HirStmt::new(
+            HirStmtKind::Synchronized(HirSynchronizedStmt {
+                lock: None,
+                body: block_with(vec![while_stmt()]),
+            }),
+            Span::dummy(),
+        );
+        assert!(!contains_heavy_inner_loop(&block_with(vec![sync])));
+    }
+}

@@ -16,8 +16,12 @@ enum IdxVar {
 }
 
 pub(super) fn is_strided_scatter(body: &HirBlock) -> bool {
+    // A match consumes exactly one `IndexedStoreOfConst` and one
+    // `IndexBumpByLocal` (two statements). Any third statement is an
+    // `Other`, which `absorb` rejects — so only a body of exactly two
+    // statements can match. A wider window would be dead.
     let total = body.stmts.len() + body.result.is_some() as usize;
-    if !(2..=3).contains(&total) {
+    if total != 2 {
         return false;
     }
     let mut indexed_store: Option<IdxVar> = None;
@@ -141,4 +145,84 @@ fn is_const_literal(e: &HirExpr) -> bool {
             | HirExprKind::CharLiteral(_)
             | HirExprKind::NullLiteral
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{BoundsCheckPolicy, HirNodeId, HirType, IndexSignedness};
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn local(id: u32) -> HirExpr {
+        expr(HirExprKind::Local(LocalId(id)))
+    }
+
+    fn int(n: i64) -> HirExpr {
+        expr(HirExprKind::IntLiteral(n))
+    }
+
+    /// `arr[idx_local] = <value>;`
+    fn indexed_store(arr: u32, idx_local: u32, value: HirExpr) -> HirStmt {
+        let assign = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Index {
+                receiver: Box::new(local(arr)),
+                idx: Box::new(local(idx_local)),
+                idx_signedness: IndexSignedness::Signed,
+                check: BoundsCheckPolicy::Checked,
+            },
+            value: Box::new(value),
+        }));
+        HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())
+    }
+
+    /// `target = target + by;`
+    fn bump(target: u32, by: HirExpr) -> HirStmt {
+        let add = expr(HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Add,
+            lhs: Box::new(local(target)),
+            rhs: Box::new(by),
+            unified_ty: HirType::I64,
+        }));
+        let assign = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId(target)),
+            value: Box::new(add),
+        }));
+        HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())
+    }
+
+    fn block(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    #[test]
+    fn test_is_strided_scatter_local_stride_is_true() {
+        // `arr[i] = 7; i = i + s;` with `s` a local stride → scatter.
+        let body = block(vec![indexed_store(2, 0, int(7)), bump(0, local(1))]);
+        assert!(is_strided_scatter(&body));
+    }
+
+    #[test]
+    fn test_is_strided_scatter_const_stride_is_false() {
+        // `arr[i] = 7; i = i + 1;` — constant stride, not a scatter.
+        let body = block(vec![indexed_store(2, 0, int(7)), bump(0, int(1))]);
+        assert!(!is_strided_scatter(&body));
+    }
+
+    #[test]
+    fn test_is_strided_scatter_single_statement_is_false() {
+        let body = block(vec![indexed_store(2, 0, int(7))]);
+        assert!(!is_strided_scatter(&body));
+    }
+
+    #[test]
+    fn test_is_strided_scatter_three_statements_is_false() {
+        // A third (Other) statement defeats the two-statement match.
+        let other = HirStmt::new(HirStmtKind::Break, Span::dummy());
+        let body = block(vec![indexed_store(2, 0, int(7)), bump(0, local(1)), other]);
+        assert!(!is_strided_scatter(&body));
+    }
 }
