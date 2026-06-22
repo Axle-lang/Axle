@@ -107,10 +107,12 @@ impl ScopeEnv {
                 self.param_mut.insert(id.0, sym.mutability.clone());
             }
         }
-        // SAFETY: `assert_invariant()` above already proves `frames` is
+        // INVARIANT: `assert_invariant()` above already proves `frames` is
         // non-empty in debug builds. In release, `push`/`pop` are the only
         // mutators and both preserve the ≥1-frame invariant by construction,
-        // so `last_mut()` cannot return `None` here.
+        // so `last_mut()` cannot return `None` here. (Not a `// SAFETY:`
+        // marker — this is a safe block; CONV-030 reserves `SAFETY` for
+        // `unsafe`.)
         if let Some(top) = self.frames.last_mut() {
             top.insert(name, sym);
         }

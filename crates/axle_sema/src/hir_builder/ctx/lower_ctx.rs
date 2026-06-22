@@ -392,8 +392,10 @@ impl LowerCtx {
         std::mem::take(&mut self.fn_ctx.current_locals)
     }
 
-    /// Walk a class's `base` chain and decide whether `sub` is the
-    /// same as, or a (transitive) subclass of, `sup`. Wraps
+    /// The *subtype* relation: `true` when `sub` is `sup`, a
+    /// (transitive) subclass of a class `sup`, OR a class implementing
+    /// an interface `sup`. Does **not** recognise interface →
+    /// super-interface beyond identity (see `remaining.md` §5.10). Wraps
     /// [`crate::assignability::is_subclass_of`] so the late-pass
     /// `ReturnTypeChecker` can share the same implementation.
     pub(crate) fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
@@ -407,8 +409,8 @@ impl LowerCtx {
     /// [`Self::is_subclass_or_same`].
     pub(crate) fn is_assignable_in(
         &self,
-        from: &axle_hir::HirType,
-        to: &axle_hir::HirType,
+        from: &HirType,
+        to: &HirType,
         ctx: crate::assignability::AssignContext,
     ) -> bool {
         crate::assignability::is_assignable_checked(from, to, ctx, |sub, sup| {
@@ -482,6 +484,84 @@ mod tests {
         let a = ctx.intern_string("hi".into());
         let b = ctx.intern_string("hi".into());
         assert_eq!(a, b);
+    }
+
+    /// `begin_function` must clear `unsafe_depth` so an unbalanced
+    /// `unsafe` region in one function can never leak the raw-pointer
+    /// gate into the next. With `begin_function` resetting via
+    /// `FunctionCtx::fresh`, the depth is 0 even after a deliberately
+    /// unbalanced bump.
+    #[test]
+    fn test_begin_function_clears_unsafe_depth_between_functions() {
+        let mut ctx = LowerCtx::new();
+        // Simulate an unbalanced `unsafe` bump in "function N".
+        ctx.fn_ctx.unsafe_depth = 3;
+        assert!(ctx.in_unsafe());
+        // Entering "function N+1" must wipe it.
+        ctx.begin_function();
+        assert!(
+            !ctx.in_unsafe(),
+            "unsafe_depth must not leak from one function into the next"
+        );
+    }
+
+    /// `begin_function` resets every per-function narrowing scope to a
+    /// single root frame, so pushed-but-not-popped frames from one
+    /// function don't bleed into the next.
+    #[test]
+    fn test_begin_function_resets_per_fn_scopes_to_root() {
+        let mut ctx = LowerCtx::new();
+        // Push frames without popping (simulating an aborted lowering).
+        ctx.fn_ctx.bounds_scope.push();
+        ctx.fn_ctx.null_scope.push();
+        ctx.fn_ctx.type_scope.push();
+        assert!(ctx.fn_ctx.bounds_scope.frame_count() > 1);
+
+        ctx.begin_function();
+        assert_eq!(
+            ctx.fn_ctx.bounds_scope.frame_count(),
+            1,
+            "bounds_scope must reset to one root frame"
+        );
+        assert_eq!(ctx.fn_ctx.null_scope.frame_count(), 1);
+        assert_eq!(ctx.fn_ctx.type_scope.frame_count(), 1);
+    }
+
+    /// `lookup_type_or_err` on an unregistered name emits E0014 and
+    /// returns `None` — it must never mint a `TypeId(0)` sentinel
+    /// (CONV-025).
+    #[test]
+    fn test_lookup_type_or_err_unknown_emits_e0014_and_returns_none() {
+        use crate::error::ErrorCode;
+        let mut ctx = LowerCtx::new();
+        let got = ctx.lookup_type_or_err("Inconnu", axle_diagnostics::Span::dummy());
+        assert!(got.is_none(), "unknown type must resolve to None");
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0014),
+            "an unknown type must surface E0014; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// `walk_args_for_errors` type-checks each argument for its side
+    /// effects (diagnostic accumulation) even though the produced
+    /// `HirExpr`s are discarded — an undefined identifier argument must
+    /// land an error in the sink.
+    #[test]
+    fn test_walk_args_for_errors_accumulates_diagnostics() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let bad = Expression::new(
+            ExpressionKind::Identifier("ghost".to_string()),
+            axle_diagnostics::Span::dummy(),
+            NodeId::new(0),
+        );
+        assert!(ctx.errors.is_empty());
+        ctx.walk_args_for_errors(std::slice::from_ref(&bad));
+        assert!(
+            !ctx.errors.is_empty(),
+            "an undefined-identifier argument must accumulate a diagnostic"
+        );
     }
 
     // `LowerCtx::new()` starts with `StdlibMetadata::empty()`;
