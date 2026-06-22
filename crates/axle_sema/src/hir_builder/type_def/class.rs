@@ -132,13 +132,28 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
     // `class::method` to one fid (last write wins), so two
     // overloads of `hash` both look up to the same id. Sema's
     // `preregister_ids::on_class` records the per-declaration-
-    // position fid in `class_method_decl_fids` so we can pick the
-    // right one here instead of going through the lossy IdTable
-    // lookup. Ctor / dtor stay on the lookup path — they're unique
-    // per class so the IdTable holds the correct id by construction.
-    let class_id = ctx.naming.ids.lookup_type(&decl.name);
-    let method_fids: Vec<FunctionId> = class_id
-        .and_then(|id| ctx.naming.sigs.class_method_decl_fids.get(&id).cloned())
+    // position fid in `class_method_decl_fids`, surfaced here through
+    // the shared `class_methods_with_fids` iterator — the single source
+    // of truth for the positional `(method, fid)` matching, also consumed
+    // by `passes::lower_decls::lower_class_members`. Ctor / dtor stay on
+    // the IdTable lookup path — they're unique per class so the IdTable
+    // holds the correct id by construction.
+    //
+    // The method→fid pairing is collected up front (releasing the shared
+    // borrow of `ctx.naming.sigs`) and consumed in source-member order
+    // via a method counter, so the interleaved `method_ids` ordering
+    // (ctor / dtor positions included) is preserved exactly.
+    let method_fids: Vec<Option<FunctionId>> = ctx
+        .naming
+        .ids
+        .lookup_type(&decl.name)
+        .map(|id| {
+            ctx.naming
+                .sigs
+                .class_methods_with_fids(id, decl)
+                .map(|(_, fid)| fid)
+                .collect()
+        })
         .unwrap_or_default();
     let mut method_pos: usize = 0;
 
@@ -155,7 +170,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
                 fields.push(hir_field);
             }
             ClassMember::Method(m) => {
-                let fid = method_fids.get(method_pos).copied();
+                let fid = method_fids.get(method_pos).copied().flatten();
                 method_pos += 1;
                 let Some(fid) = fid else {
                     ctx.err(SemanticError::pre_pass_missing(
@@ -224,22 +239,11 @@ fn lower_class_inheritance(
         .base_class
         .as_ref()
         .and_then(|t| resolve_inherited_type(ctx, t, span));
-    // A user `class` may not extend `Exception` (or any of its
-    // subclasses) — declare it with `exception X { … }` instead. The
-    // desugared `exception` form sets `is_exception` and is exempt;
-    // the stdlib roots (`Throwable` / `Error` / `Object`) don't descend
-    // from `Exception`, so they pass. In stdlib modules a base may not
-    // resolve (cross-module isolation → `base` is `None`), so the rule
-    // naturally only bites user code where the base is resolvable.
-    if !decl.is_exception {
-        if let (Some(base_id), Some(exc_id)) = (base, ctx.naming.ids.lookup_type("Exception")) {
-            if base_id == exc_id || ctx.program.class_extends(base_id, exc_id) {
-                ctx.err(SemanticError::class_extends_exception_forbidden(
-                    &decl.name, span,
-                ));
-            }
-        }
-    }
+    // The `class … extends Exception` rejection (E0001) and the
+    // inheritance-cycle rejection (E0032) both need the *complete* base
+    // chain — a forward-referenced base is still a placeholder here in
+    // pass 3 — so they live in `passes::check_inheritance`, which runs
+    // once every class id is registered and is order-independent.
     let interfaces = decl
         .interfaces
         .iter()
@@ -259,10 +263,7 @@ fn resolve_inherited_type(
     span: Span,
 ) -> Option<TypeId> {
     let Some(name) = as_named(ty) else {
-        ctx.err(SemanticError::type_mismatch(
-            "class base must be a named type (interfaces or classes)",
-            span,
-        ));
+        ctx.err(SemanticError::class_base_not_named(span));
         return None;
     };
     if let Some(id) = ctx.naming.ids.lookup_type(name) {

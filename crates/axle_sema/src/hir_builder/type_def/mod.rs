@@ -181,4 +181,79 @@ mod tests {
         };
         assert_eq!(target, HirType::I32);
     }
+
+    #[test]
+    fn test_struct_def_duplicate_field_emits_e0003() {
+        let mut ctx = LowerCtx::new();
+        let decl = StructDecl {
+            name: "Dup".into(),
+            // Two fields named `x` — the second is a phantom slot.
+            fields: vec![field("x", AxleType::I32), field("x", AxleType::F64)],
+            methods: vec![],
+            generic_params: vec![],
+            implements: vec![],
+        };
+        let _ = struct_def(&mut ctx, TypeId::new(3), &decl, sp());
+        let errs = ctx.take_errors();
+        assert!(
+            errs.iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0003),
+            "expected E0003 for the duplicate field, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_enum_def_duplicate_variant_emits_e0003() {
+        let mut ctx = LowerCtx::new();
+        let decl = EnumDecl {
+            name: "Bad".into(),
+            backing: None,
+            variants: vec![
+                EnumVariant {
+                    name: "A".into(),
+                    fields: vec![],
+                    discriminant: None,
+                    span: sp(),
+                },
+                EnumVariant {
+                    name: "A".into(),
+                    fields: vec![],
+                    discriminant: None,
+                    span: sp(),
+                },
+            ],
+        };
+        let _ = enum_def(&mut ctx, &decl, sp());
+        let errs = ctx.take_errors();
+        assert!(
+            errs.iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0003),
+            "expected E0003 for the duplicate enum variant, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_interface_def_non_interface_extends_emits_e0001() {
+        use axle_ast::declaration::InterfaceDecl;
+        let mut ctx = LowerCtx::new();
+        // `interface Foo extends i32` — a scalar parent is illegal.
+        let decl = InterfaceDecl {
+            name: "Foo".into(),
+            methods: vec![],
+            extends: vec![AxleType::I32],
+            generic_params: vec![],
+        };
+        let def = interface_def(&mut ctx, &decl, sp());
+        let HirTypeDef::Interface { extends, .. } = def else {
+            panic!();
+        };
+        // The illegal parent is dropped, not retained.
+        assert!(extends.is_empty());
+        let errs = ctx.take_errors();
+        assert!(
+            errs.iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0001),
+            "expected E0001 for the non-interface extends, got {errs:?}"
+        );
+    }
 }
