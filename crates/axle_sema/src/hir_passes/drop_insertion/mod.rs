@@ -46,17 +46,24 @@
 //! keeps ownership.
 //!
 //! Aliasing: this is a conservative cleanup, not a full alias analysis.
-//! For single-owner backings (`T[]` and heap array buffers) a
-//! `let a = b` alias would otherwise free the same buffer twice.
-//! `OriginMap` does not track array-buffer inits (`MallocArray` /
-//! `ArrayRepeat` are not alloc nodes it recognises), so array aliasing
-//! rides one notion only — `peel_to_local` resolving the init to its
-//! backing local, claimed once in `owned_array_locals`. A later alias
-//! (declaration `let a = b` or reassignment `a = c`) of an
-//! already-owned buffer reuses the existing cleanup, so exactly one
-//! free fires per backing. `Shared<T>` is the opposite — each alias is
-//! a distinct refcount slot, so every alias keeps its own scope-exit
-//! dec.
+//! The single-owner backings — a `T[]` / heap array buffer, an owning
+//! (`string`-payload) enum value, and a `Weak<T>` slot — would each be
+//! released twice if a `let a = b` / `a = c` alias kept its own cleanup.
+//! `OriginMap` does not track these (an array-buffer init `MallocArray` /
+//! `ArrayRepeat`, an inline enum value, and a weak slot are not alloc
+//! nodes it recognises), so their aliasing rides one notion only —
+//! `peel_to_local` resolving the init to its backing local, claimed once
+//! in `owned_array_locals` / `owned_enum_locals` / `owned_weak_locals`. A
+//! later alias (declaration `let a = b` or reassignment `a = c`, the
+//! latter defused for every nested `Assign`, not just the statement root)
+//! of an already-owned backing reuses the existing cleanup, so exactly
+//! one release fires per backing. `Weak<T>` is collapsed this way because
+//! its `WeakDec` has no `WeakInc` counterpart in the HIR, so
+//! `refcount_balance` cannot raise the weak count at an alias the way it
+//! does for a strong `Shared`. `HeapShared<T>` / `Nullable<HeapShared<T>>`
+//! are the opposite — each alias is a distinct strong-refcount slot,
+//! balanced one-for-one by `refcount_balance`'s `RefcountInc`, so every
+//! alias keeps its own scope-exit dec.
 //!
 //! ## Submodules
 //!
@@ -204,6 +211,7 @@ fn rewrite_function(
         fn_span: f.span,
         loop_scope_depth: Vec::new(),
         owned_array_locals: HashSet::new(),
+        owned_weak_locals: HashSet::new(),
         destructors: tables.destructors,
         owning_enums: tables.owning_enums,
         owned_enum_locals: HashSet::new(),
@@ -273,6 +281,15 @@ pub(super) struct Walker<'a> {
     /// declaration alias (`let a = b`) and the reassignment defuse
     /// (`a = c`) consult, so a shared buffer is freed exactly once.
     pub(super) owned_array_locals: HashSet<LocalId>,
+    /// `Weak<T>` (`HeapWeak`) buffer locals registered for a scope-exit
+    /// `WeakDec`. A weak reference has a `WeakDec` but no `WeakInc`
+    /// counterpart in the HIR, so `refcount_balance` cannot balance an
+    /// alias the way it balances a strong `Shared`. The weak slot is
+    /// therefore collapsed exactly like an array buffer: `let w2 = w1`
+    /// shares the same weak slot and is freed once. Keyed on the backing
+    /// local via `peel_to_local`, the single notion both the declaration
+    /// alias and the reassignment defuse consult.
+    pub(super) owned_weak_locals: HashSet<LocalId>,
     /// Class `TypeId`s that own a user destructor. Read at array
     /// cleanup classification time to decide between
     /// `RefcountDec` (for `Shared<U>` elements) and
@@ -707,6 +724,170 @@ mod tests {
             count_free_arrays(&prog.functions[0].body),
             2,
             "two distinct T[] buffers must each be freed once"
+        );
+    }
+
+    fn weak_ty() -> HirType {
+        HirType::HeapWeak(Box::new(HirType::I32))
+    }
+
+    fn weak_decl(local_id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local_id),
+                name: format!("w{local_id}"),
+                ty: weak_ty(),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn weak_local_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            weak_ty(),
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn weak_hir_local(id: u32) -> HirLocal {
+        HirLocal {
+            id: LocalId::new(id),
+            name: format!("w{id}"),
+            ty: weak_ty(),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn count_weak_decs(block: &HirBlock) -> usize {
+        block
+            .stmts
+            .iter()
+            .filter(|s| match &s.kind {
+                HirStmtKind::Expression(e) => matches!(e.kind, HirExprKind::WeakDec(_)),
+                _ => false,
+            })
+            .count()
+    }
+
+    /// `let w2 = w1;` between two `Weak<T>` locals must emit exactly one
+    /// `WeakDec` — a weak reference has no `WeakInc` to balance an alias,
+    /// so a per-alias dec would decrement the weak count `downgrade`
+    /// raised only once, underflowing it (release: wrap-to-`u32::MAX`
+    /// leak; debug: runtime tripwire abort). The weak slot is collapsed
+    /// like an array buffer. Guards the S1 weak-alias double-decrement.
+    #[test]
+    fn test_weak_declaration_alias_decremented_once() {
+        // `w0` init is a bare local read of a non-owned local (id 9) so
+        // `w0` is registered; `w1` aliases `w0`.
+        let w0_decl = weak_decl(0, weak_local_expr(9));
+        let w1_decl = weak_decl(1, weak_local_expr(0));
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![w0_decl, w1_decl], sp()),
+            locals: vec![weak_hir_local(0), weak_hir_local(1), weak_hir_local(9)],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_weak_decs(&prog.functions[0].body),
+            1,
+            "a declaration-aliased Weak slot must be decremented exactly once"
+        );
+    }
+
+    /// Two distinct `Weak<T>` slots each get their own `WeakDec` (the weak
+    /// collapse must not over-merge unrelated slots).
+    #[test]
+    fn test_weak_distinct_slots_each_decremented() {
+        let w0_decl = weak_decl(0, weak_local_expr(8));
+        let w1_decl = weak_decl(1, weak_local_expr(9));
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![w0_decl, w1_decl], sp()),
+            locals: vec![
+                weak_hir_local(0),
+                weak_hir_local(1),
+                weak_hir_local(8),
+                weak_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_weak_decs(&prog.functions[0].body),
+            2,
+            "two distinct Weak slots must each be decremented once"
+        );
+    }
+
+    /// A reassignment `w0 = w1` nested inside a larger expression
+    /// statement (here a comma-free `Block` value position is unavailable
+    /// at the statement level, so an argument-position assign is used) is
+    /// still defused: the nested-`Assign` walk drops `w0`'s `WeakDec` so
+    /// the shared slot is decremented once. Locks DROP_INSERTION F5.
+    #[test]
+    fn test_weak_nested_reassignment_defused() {
+        use axle_hir::{HirAssignExpr, HirLValue};
+        // `let w0 = <local 8>; let w1 = <local 9>; -(w0 = w1);`
+        let w0_decl = weak_decl(0, weak_local_expr(8));
+        let w1_decl = weak_decl(1, weak_local_expr(9));
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            weak_ty(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(weak_local_expr(1)),
+            }),
+        );
+        // Wrap the assign in a unary so it is NOT a top-level `Assign`
+        // expression statement — only the nested-walk defuse can reach it.
+        let nested = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                op: axle_hir::UnaryOp::Neg,
+                operand: Box::new(assign),
+            }),
+        );
+        let nested_stmt = HirStmt::new(HirStmtKind::Expression(nested), sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![w0_decl, w1_decl, nested_stmt], sp()),
+            locals: vec![
+                weak_hir_local(0),
+                weak_hir_local(1),
+                weak_hir_local(8),
+                weak_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_weak_decs(&prog.functions[0].body),
+            1,
+            "a nested reassignment between two Weak slots must collapse to one WeakDec"
         );
     }
 }
