@@ -4,7 +4,8 @@
 > **Périmètre** : `crates/axle_sema`, `crates/axle_codegen`, `crates/axle_hir` — audit **par sous-dossier**, un rapport par thématique.
 > **Objectif** : consolidation de l'existant. **Aucune feature.** Toutes les corrections proposées sont **iso-sémantiques** : les tests unitaires, les programmes `.axle` valides (`compile_pass`) et les programmes volontairement défectueux attendus `result.is_failed` (`compile_fail`) doivent rester respectivement verts et rouges au même code d'erreur.
 > **Mode** : audit statique (lecture intégrale + `grep`, sans `cargo build`/`test`). Chaque finding est sourcé `fichier:ligne`.
-> **Volume** : **74 rapports**, **~439 findings**, dont **9 rapports à sévérité dominante S1** (sûreté mémoire / crash compilateur).
+> **Volume initial** : **74 rapports**, **~439 findings**, dont **9 rapports à sévérité dominante S1** (sûreté mémoire / crash compilateur).
+> **État après traitement (branche `dev-hard`)** : **9 rapports pleinement corrigés et retirés** (tous leurs findings clos, gardes + diagnostics + samples de régression landés) ; **65 rapports restants** conservés comme backlog vivant (au moins un finding ouvert, majoritairement dette S3/S4 de tests / SSOT, plus quelques S2 résiduels). Rapports clos et retirés : `SEMA_HIR_BUILDER_EXPR_ACCESS_GRP_POINTER_OPS`, `SEMA_HIR_PASSES_ESCAPE_PROMOTION`, `SEMA_HIR_PASSES_SLOT_UNINIT`, `HIR_TY_MODEL_UNSIGNED_INVARIANT`, `SEMA_HIR_BUILDER_BOUNDS`, `SEMA_HIR_BUILDER_INT_EVAL_OVERFLOW`, `SEMA_HIR_BUILDER_EXPR_LEAVES`, `SEMA_HIR_BUILDER_UTIL`, `CODEGEN_OPTIMIZATION_INTRINSICS`. Sur les 9 S1, **3 sont clos** (`ACCESS_GRP_POINTER_OPS`, `ESCAPE_PROMOTION`, `SLOT_UNINIT`) ; **6 restent** (avec findings non-S1 ouverts ou un résidu S2).
 
 ---
 
@@ -23,17 +24,19 @@ Chaque rapport est **autonome**, nommé `AXLE_<CRATE>_<SOUS-DOSSIER>_<THÉMATIQU
 
 ## 🔴 Priorité absolue — les 9 findings S1 (« aucune merde mémoire »)
 
-| Rapport | Finding S1 | Nature |
-|---|---|---|
-| `AXLE_SEMA_HIR_BUILDER_EXPR_ACCESS_GRP_POINTER_OPS` | `deref_lvalue` n'émet pas `deref_non_pointer` : `*<non-pointeur> = void_fn()` franchit sema et **panique** sur `into_pointer_value()` en codegen | crash compilateur (entrée non gardée) |
-| `AXLE_SEMA_HIR_CHECKS_OWNERSHIP_BORROW_ESCAPE` | `borrow_escape` ne traite que `Return(Some)` ; le retour implicite par **tail-expression** (`block.result`) laisse un param `borrowed` s'échapper sans E0513 | **use-after-free** silencieux |
-| `AXLE_SEMA_HIR_PASSES_CORE_REFCOUNT_BALANCE` | `refcount_balance` n'incrémente que `HeapShared` strict, alors que `drop_insertion` décrémente aussi `HeapWeak` et `Nullable<HeapShared>` → dec sans inc apparié | **double-free** (`Nullable<Shared>`) |
-| `AXLE_SEMA_HIR_PASSES_ESCAPE_PROMOTION` | Deux asymétries d'échappement : arg tas `borrow` vers une `async fn` (déplacé dans le frame coroutine persistant) ; payload objet d'`EnumCtor` promu en arène (aucun bras `EnumCtor` dans le `FrameWalker`) | **use-after-free** (×2) |
-| `AXLE_SEMA_HIR_PASSES_AUTO_VECTORIZE` | Le store vectoriel `Elided` supprime la garde de bornes runtime du store scalaire `Checked` sur un `malloc<T>(N)` parcouru par une borne non prouvée `≤ N` | **débordement de tas** silencieux (au lieu d'un `axle_panic_oob`) |
-| `AXLE_SEMA_HIR_PASSES_SLOT_UNINIT` | `uninit_alloc` fait passer un tableau zéro-fill (512 o–32 Kio) du tier stack au tier heap **après** que `drop_insertion` a renoncé au free | **fuite mémoire déterministe** |
-| `AXLE_CODEGEN_ASSIGNMENT` | `apply_bit_op` **panique** (`into_int_value`) sur un compound bit flottant (sema ne garde pas le compound comme l'opérateur bit autonome) ; sur `bool[]`, store `i1` dans slot `i8` = miscompile | crash + miscompile |
-| `AXLE_CODEGEN_LOOPS` | `for`-of sur un range **flottant** fait paniquer le compilateur (`into_int_value` sur phi `f64`) car sema n'exige pas un élément entier | crash sans diagnostic |
-| `AXLE_XCUT_SEMA_CODEGEN_EXCEPTION_MODEL` | `new Foo()` ne taint pas la fonction allouante dans `may_throw` (alloc-expr ignorée par le scanner) → le caller skippe son poll post-appel | **exception du constructeur silencieusement avalée** (même angle mort sur E0005) |
+> Statut : ✅ = clos et rapport retiré ; ⏳ = au moins un finding encore ouvert (rapport conservé).
+
+| Rapport | Finding S1 | Nature | Statut |
+|---|---|---|---|
+| `AXLE_SEMA_HIR_BUILDER_EXPR_ACCESS_GRP_POINTER_OPS` | `deref_lvalue` n'émet pas `deref_non_pointer` : `*<non-pointeur> = void_fn()` franchit sema et **panique** sur `into_pointer_value()` en codegen | crash compilateur (entrée non gardée) | ✅ |
+| `AXLE_SEMA_HIR_CHECKS_OWNERSHIP_BORROW_ESCAPE` | `borrow_escape` ne traite que `Return(Some)` ; le retour implicite par **tail-expression** (`block.result`) laisse un param `borrowed` s'échapper sans E0513 | **use-after-free** silencieux | ⏳ S1 clos, dette S3 ouverte |
+| `AXLE_SEMA_HIR_PASSES_CORE_REFCOUNT_BALANCE` | `refcount_balance` n'incrémente que `HeapShared` strict, alors que `drop_insertion` décrémente aussi `HeapWeak` et `Nullable<HeapShared>` → dec sans inc apparié | **double-free** (`Nullable<Shared>`) | ⏳ moitié `Nullable<Shared>` close, moitié `HeapWeak` ouverte |
+| `AXLE_SEMA_HIR_PASSES_ESCAPE_PROMOTION` | Deux asymétries d'échappement : arg tas `borrow` vers une `async fn` (déplacé dans le frame coroutine persistant) ; payload objet d'`EnumCtor` promu en arène (aucun bras `EnumCtor` dans le `FrameWalker`) | **use-after-free** (×2) | ✅ |
+| `AXLE_SEMA_HIR_PASSES_AUTO_VECTORIZE` | Le store vectoriel `Elided` supprime la garde de bornes runtime du store scalaire `Checked` sur un `malloc<T>(N)` parcouru par une borne non prouvée `≤ N` | **débordement de tas** silencieux (au lieu d'un `axle_panic_oob`) | ⏳ S1 clos, dette doc/test ouverte |
+| `AXLE_SEMA_HIR_PASSES_SLOT_UNINIT` | `uninit_alloc` fait passer un tableau zéro-fill (512 o–32 Kio) du tier stack au tier heap **après** que `drop_insertion` a renoncé au free | **fuite mémoire déterministe** | ✅ |
+| `AXLE_CODEGEN_ASSIGNMENT` | `apply_bit_op` **panique** (`into_int_value`) sur un compound bit flottant (sema ne garde pas le compound comme l'opérateur bit autonome) ; sur `bool[]`, store `i1` dans slot `i8` = miscompile | crash + miscompile | ⏳ S1 clos, dette S3 ouverte |
+| `AXLE_CODEGEN_LOOPS` | `for`-of sur un range **flottant** fait paniquer le compilateur (`into_int_value` sur phi `f64`) car sema n'exige pas un élément entier | crash sans diagnostic | ⏳ S1 clos, S2 drift arène ouvert |
+| `AXLE_XCUT_SEMA_CODEGEN_EXCEPTION_MODEL` | `new Foo()` ne taint pas la fonction allouante dans `may_throw` (alloc-expr ignorée par le scanner) → le caller skippe son poll post-appel | **exception du constructeur silencieusement avalée** (même angle mort sur E0005) | ⏳ S1 clos, S2 fuite locals-await ouvert |
 
 > Trait commun de la majorité : un **fait de sûreté que sema doit stamper/refuser n'est pas produit**, et codegen exécute l'invariant supposé sans filet (`into_pointer_value`/`into_int_value` non gardés). Le fix générique est double : (a) **rendre l'entrée illégale rejetée en sema** (diagnostic `is_failed` à ajouter au corpus `compile_fail`), (b) **transformer le `into_*_value()` nu de codegen en erreur typée** (`internal_err`) plutôt qu'un panic — un crash compilateur n'est jamais acceptable pour un projet public.
 
@@ -41,7 +44,7 @@ Chaque rapport est **autonome**, nommé `AXLE_<CRATE>_<SOUS-DOSSIER>_<THÉMATIQU
 
 ## Rapports par zone
 
-### A. `axle_sema/hir_builder` — construction AST→HIR (21 rapports)
+### A. `axle_sema/hir_builder` — construction AST→HIR (16 rapports restants)
 
 | Fichier | Sév. | Finding dominant |
 |---|---|---|
@@ -50,22 +53,17 @@ Chaque rapport est **autonome**, nommé `AXLE_<CRATE>_<SOUS-DOSSIER>_<THÉMATIQU
 | `AXLE_SEMA_HIR_BUILDER_CTX_LOWERCTX_UNSAFE` | S3 | `begin_function` ne réinitialise que 3/11 champs per-fn (pas `unsafe_depth`) → drift sûreté-mémoire latent ; fix : `FunctionCtx::fresh()` |
 | `AXLE_SEMA_HIR_BUILDER_EXPR_DISPATCH_CALLS` | S2 | Substitution générique clé sur la classe définissante au lieu du receiver concret → fausse dès qu'une méthode générique est héritée |
 | `AXLE_SEMA_HIR_BUILDER_EXPR_VECTOR_BUILTINS` | S2 | `v.shuffle` accepte des indices hors borne (validation différée) → `shufflevector` IR indéfini en aval |
-| `AXLE_SEMA_HIR_BUILDER_EXPR_ACCESS_GRP_POINTER_OPS` | **S1** | `*<non-pointeur> = …` non rejeté → panic codegen (voir liste S1) |
 | `AXLE_SEMA_HIR_BUILDER_EXPR_BINARY` | S2 | `bit::check` stampe `lhs.ty` alors que codegen produit la largeur la plus large (And/Or/Xor) — drift CONV-001 masqué par re-coercion |
 | `AXLE_SEMA_HIR_BUILDER_EXPR_COERCE_CAST` | S3 | Casts sains ; état mort représentable : `HirTypeCheck.negated` toujours `false` threadé sema→codegen |
 | `AXLE_SEMA_HIR_BUILDER_EXPR_CTRL_MATCH_VALUEBLOCK` | S3 | `HirExprKind::If` est un variant d'expression **vestigial** jamais produit (ternary émet toujours `Ternary`) |
-| `AXLE_SEMA_HIR_BUILDER_EXPR_LEAVES` | S3 | Scan linéaire `types.iter().find(id==ns_id)` doublé alors que l'invariant `id==index` permet un `get(id.0)` O(1) |
 | `AXLE_SEMA_HIR_BUILDER_EXPR_MEM` | S2 | `new Foo<T>()` sur générique inconnu n'émet **aucun** diagnostic (`try_instantiate=None` silencieux) vs E0014 sur le chemin non-générique |
 | `AXLE_SEMA_HIR_BUILDER_EXPR_ROOT` | S2 | `compound()` renvoie un `HirExpr::Error` **muet** (sans diagnostic) sur opérateur compound non classé — masquage d'erreur |
-| `AXLE_SEMA_HIR_BUILDER_BOUNDS` | S2 | `IntRange` autorise une range inversée `lo>hi` → faux E0293 / élision sur range vide ; garde `lo>=hi→unknown()` |
-| `AXLE_SEMA_HIR_BUILDER_INT_EVAL_OVERFLOW` | S2 | `signed_range_of` clôt son match par `_ => return None` → futur type entier silencieusement non contraint, overflow checks tombent |
 | `AXLE_SEMA_HIR_BUILDER_STMT` | S3 | Triplet `push/propagate×3/pop` de narrowing dupliqué 4× et désynchronisé de `with_scope` → helper iso-sémantique |
 | `AXLE_SEMA_HIR_BUILDER_TYPE_DEF` | S2 | Garde E0001 anti-`extends Exception` contournable par forward-référence (lit `ctx.program` rempli en ordre de passe 3) |
 | `AXLE_SEMA_HIR_BUILDER_TYPES` | S2 | `BodySubstituter::visit_call_target` ne retargette pas `Constructor(template_id)` (lu par codegen pour le layout) + `if let` non exhaustif |
 | `AXLE_SEMA_HIR_BUILDER_STDLIB_CLASS_INSTANTIATE` | S2 | Mismatch SSOT classe→i32 (doc) vs i64 (code) ; effacement par dimension ABI → `ArrayList<File>`/`ArrayList<Socket>` partagent l'instance |
 | `AXLE_SEMA_HIR_BUILDER_FUNCTION` | S3 | CONV-026 OK ; `HirParameter::self_param` ment sur le type du self (User valeur vs HeapOwned réel) — override oublié dans `preregister_signatures` |
 | `AXLE_SEMA_HIR_BUILDER_PASSES` | S2 | `on_variable` appelle `insert_global` sans contrôle de collision → `let foo=0; let foo=1;` compile sans E0003 (global orphelin) |
-| `AXLE_SEMA_HIR_BUILDER_UTIL` | S2 | `root_binding_of_expr` avale `TupleAccess` dans `_ => None` → E0281 peut manquer la mutation d'un param `mut` ; fix via `PlaceRef`/`as_place` exhaustif |
 
 ### B. `axle_sema/hir_analyses` + `hir_checks` — analyses & vérifications (6 rapports)
 
@@ -78,12 +76,11 @@ Chaque rapport est **autonome**, nommé `AXLE_<CRATE>_<SOUS-DOSSIER>_<THÉMATIQU
 | `AXLE_SEMA_HIR_CHECKS_FLOW` | S2 | **Aucune** analyse init-avant-usage : `let x:i32; return x;` → ICE codegen au lieu d'un diagnostic sema |
 | `AXLE_SEMA_HIR_CHECKS_OWNERSHIP_BORROW_ESCAPE` | **S1** | Borrow s'échappe par tail-expression sans E0513 (voir liste S1) |
 
-### C. `axle_sema/hir_passes` — optimisations & gestion mémoire HIR (10 rapports)
+### C. `axle_sema/hir_passes` — optimisations & gestion mémoire HIR (8 rapports restants)
 
 | Fichier | Sév. | Finding dominant |
 |---|---|---|
 | `AXLE_SEMA_HIR_PASSES_CORE_REFCOUNT_BALANCE` | **S1** | Weak/`Nullable<Shared>` : dec sans inc apparié → double-free (voir liste S1) |
-| `AXLE_SEMA_HIR_PASSES_ESCAPE_PROMOTION` | **S1** | 2 UAF (async borrow arg, EnumCtor arène) (voir liste S1) |
 | `AXLE_SEMA_HIR_PASSES_DROP_INSERTION` | S2 | Chemin `FreeArray` sans collapse d'alias de déclaration ni skip `moved_out`/`explicit_freed` (asymétrie vs `DropArray`) → double-free latent |
 | `AXLE_SEMA_HIR_PASSES_ASYNC_LOWERING` | S2 | `add_pend_slot` renvoie un index de champ même quand le push échoue silencieusement → GEP hors-borne latent |
 | `AXLE_SEMA_HIR_PASSES_AUTO_VECTORIZE` | **S1** | Store vectoriel élide la garde de bornes (voir liste S1) |
@@ -91,7 +88,6 @@ Chaque rapport est **autonome**, nommé `AXLE_<CRATE>_<SOUS-DOSSIER>_<THÉMATIQU
 | `AXLE_SEMA_HIR_PASSES_INLINE_TRIVIAL` | S2 | `substitute_params` ne vérifie pas que l'arité couvre les `Param` référencés → `Param` orphelin hissable (IR fausse latente) |
 | `AXLE_SEMA_HIR_PASSES_LICM` | S3 | Cœur de légalité sain ; dette de test (for-of/Destructure/gate scalaire) |
 | `AXLE_SEMA_HIR_PASSES_LOOP_MISC` | S2 | `monotonic_break` : affectation dynamique du flag (`flag = expr`) non interdite → break prématuré, miscompile de la sémantique d'arrêt |
-| `AXLE_SEMA_HIR_PASSES_SLOT_UNINIT` | **S1** | Tableau zéro-fill promu heap après renoncement au free → fuite déterministe (voir liste S1) |
 
 ### D. `axle_sema` — divers (4 rapports)
 
@@ -102,7 +98,7 @@ Chaque rapport est **autonome**, nommé `AXLE_<CRATE>_<SOUS-DOSSIER>_<THÉMATIQU
 | `AXLE_SEMA_PRETTY_HIR_DUMP` | S3 | `HirCallTarget::Lambda(LocalId)` rendu `lambda#…` (collision de namespace avec `LambdaId`) ; expr/stmt/ops sans tests |
 | `AXLE_SEMA_TESTS_COVERAGE` | S2 | Le harnais `samples.rs` n'assert que `is_err()` et ignore les en-têtes `// EXPECT_ERROR:` → vérification par code exact (E0504/E0505/E0513) absente du test sema rapide |
 
-### E. `axle_codegen` — HIR→LLVM IR (22 rapports)
+### E. `axle_codegen` — HIR→LLVM IR (21 rapports restants)
 
 | Fichier | Sév. | Finding dominant |
 |---|---|---|
@@ -125,17 +121,15 @@ Chaque rapport est **autonome**, nommé `AXLE_<CRATE>_<SOUS-DOSSIER>_<THÉMATIQU
 | `AXLE_CODEGEN_CTX_EMITSTATE_CLEANUP` | S2 | Piles LIFO correctement gardées ; asymétrie de nullage des slots owned-ffi-string (intra-boucle vs sortie fn) → drift double-free latent |
 | `AXLE_CODEGEN_RUNTIME_ABI` | S2 | `declare_runtime_fn` renvoie la fn cachée par nom sans vérifier `fn_ty` → drift de signature codegen↔runtime = IR corrompu |
 | `AXLE_CODEGEN_OPTIMIZATION_ATTRS_NOALIAS` | S3 | `noalias` prouvé-ou-omis (sain) ; couverture de test IR affirmée mais inexistante (module `aliasing` mort) |
-| `AXLE_CODEGEN_OPTIMIZATION_INTRINSICS` | S3 | Paramétrage correct ; dead code `apply_to_basic`, literal `""` au lieu de `LL_NOOP`, tests manquants |
 | `AXLE_CODEGEN_OPTIMIZATION_METADATA` | S2 | Garde slot-0 absente avant le FFI brut `LLVMReplaceMDNodeOperandWith` dans `distinct_md` (S2 latent) |
 | `AXLE_CODEGEN_VECTOR_BUILTINS` | S3 | Dispatch `cpuid→AtomicPtr` thread-safe ; SSOT de la liste des shapes triplée codegen/runtime + trou de tests |
 
-### F. `axle_hir` — modèle de données partagé (7 rapports)
+### F. `axle_hir` — modèle de données partagé (6 rapports restants)
 
 | Fichier | Sév. | Finding dominant |
 |---|---|---|
 | `AXLE_HIR_EXPR_MODEL` | S2 | `expr_can_break` ignore `NullCoalesce` que `for_each_branch` traite comme branche → deux classifieurs control-flow divergent |
 | `AXLE_HIR_STMT_MODEL` | S3 | `HirSuperCall.base_class` champ mort → état illégal `base_ctor=Some/base_class=None` représentable |
-| `AXLE_HIR_TY_MODEL_UNSIGNED_INVARIANT` | S2 | `is_freeable` inclut `HeapWeak` via `is_pointer_like` → `free(weak)` traverse le gate sema (double-free latent) |
 | `AXLE_HIR_PROGRAM_IDTABLE_FREEZE` | S3 | Table `globals` sans helper invariant (`push_global`) → calcul de `GlobalId` inline ; write-once garanti seulement par assert debug-only |
 | `AXLE_HIR_VISITOR_EXHAUSTIVENESS` | S2 | `walk_stmt_rewrite`/`handle_stmt` ne descendent pas dans `ForLoop.init` → binding for-init `Shared`/`own` jamais nettoyé (fuite déterministe) |
 | `AXLE_HIR_STDLIB_METADATA_SERDE` | S2 | `schema_version` stampé mais **jamais vérifié** au décodage → blob périmé explose en cascade au lieu d'échouer net |
