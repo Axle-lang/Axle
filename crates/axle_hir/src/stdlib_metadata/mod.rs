@@ -19,10 +19,13 @@
 //!   shallow subset that user programs actually observe at link
 //!   time.
 //! - `schema_version` is a monotonic integer. Bumping it invalidates
-//!   every previously built `stdlib_meta.bin`. The loader compares
-//!   against [`CURRENT_SCHEMA_VERSION`] and refuses mismatches
-//!   loudly: a `axle.exe` with stale metadata is broken by
-//!   construction.
+//!   every previously built `stdlib_meta.bin`. [`StdlibMetadata::decode_checked`]
+//!   compares it against [`CURRENT_SCHEMA_VERSION`] and refuses a
+//!   mismatch loudly with [`MetaDecodeError::SchemaMismatch`]: a
+//!   `axle.exe` with stale metadata is broken by construction. The
+//!   loaders ([`axle_cli`], [`axle_lsp`]) go through `decode_checked`;
+//!   plain [`StdlibMetadata::decode`] accepts any schema for tooling
+//!   that inspects an older blob deliberately.
 //!
 //! Internal split:
 //! - this file: lookups + `empty()` constructor + tests.
@@ -36,6 +39,38 @@ pub use types::*;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
+
+/// Failure modes of [`StdlibMetadata::decode_checked`].
+///
+/// Separates a raw bincode error (truncated / corrupt bytes) from a
+/// schema-version mismatch (a structurally-valid blob built by a
+/// different compiler version) so a loader can word the two cases
+/// differently — both reduce to "binary corrupt — reinstall", but the
+/// schema case is the one the build-vs-embed asymmetry produces.
+#[derive(Debug)]
+pub enum MetaDecodeError {
+    /// The bytes did not decode as a `StdlibMetadata` record.
+    Bincode(bincode::error::DecodeError),
+    /// The blob decoded but carries a schema the running compiler does
+    /// not understand. `found` is the blob's version, `expected` is
+    /// [`CURRENT_SCHEMA_VERSION`].
+    SchemaMismatch { found: u32, expected: u32 },
+}
+
+impl std::fmt::Display for MetaDecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bincode(e) => write!(f, "stdlib metadata failed to decode: {e}"),
+            Self::SchemaMismatch { found, expected } => write!(
+                f,
+                "stdlib metadata schema version {found} does not match the \
+                 compiler's expected version {expected}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MetaDecodeError {}
 
 /// Short user-facing aliases for nested stdlib module paths. The
 /// on-disk layout keeps thematic folders (`std/numeric/math`); the
@@ -89,10 +124,43 @@ impl StdlibMetadata {
         bincode::serde::encode_to_vec(self, bincode::config::standard())
     }
 
-    /// Deserialize a blob produced by [`Self::encode`]. Returns the
-    /// reconstructed value, discarding the trailing byte count.
+    /// Deserialize a blob produced by [`Self::encode`].
+    ///
+    /// Rejects any input not fully consumed: `encode` always produces a
+    /// buffer with no residue, so trailing bytes after a complete
+    /// record signal a corrupt / concatenated blob rather than a valid
+    /// payload. Accepts any `schema_version` — a loader that requires
+    /// the current schema uses [`Self::decode_checked`].
     pub fn decode(bytes: &[u8]) -> Result<Self, bincode::error::DecodeError> {
-        bincode::serde::decode_from_slice(bytes, bincode::config::standard()).map(|(v, _)| v)
+        let (value, consumed) =
+            bincode::serde::decode_from_slice(bytes, bincode::config::standard())?;
+        if consumed != bytes.len() {
+            return Err(bincode::error::DecodeError::Other(
+                "stdlib metadata blob has trailing bytes after a complete record",
+            ));
+        }
+        Ok(value)
+    }
+
+    /// Decode and reject a stale schema. Returns
+    /// [`MetaDecodeError::SchemaMismatch`] — the loud, typed failure a
+    /// loader turns into "binary corrupt — reinstall" — when the blob's
+    /// `schema_version` does not match [`CURRENT_SCHEMA_VERSION`].
+    ///
+    /// # Errors
+    ///
+    /// - [`MetaDecodeError::Bincode`] if the bytes do not decode.
+    /// - [`MetaDecodeError::SchemaMismatch`] if the schema version
+    ///   differs from the compiler's.
+    pub fn decode_checked(bytes: &[u8]) -> Result<Self, MetaDecodeError> {
+        let meta = Self::decode(bytes).map_err(MetaDecodeError::Bincode)?;
+        if meta.schema_version != CURRENT_SCHEMA_VERSION {
+            return Err(MetaDecodeError::SchemaMismatch {
+                found: meta.schema_version,
+                expected: CURRENT_SCHEMA_VERSION,
+            });
+        }
+        Ok(meta)
     }
 
     /// Locate a function by its fully-qualified name. Returns
@@ -171,8 +239,8 @@ impl StdlibMetadata {
             let mut map =
                 HashMap::with_capacity(self.modules.iter().map(|m| m.hir.classes.len()).sum());
             // Walk in module order so the *first* class with a
-            // given name wins — same shadowing behaviour the
-            // legacy linear scan had.
+            // given name wins (shadowing: earlier modules take
+            // precedence).
             for (mi, m) in self.modules.iter().enumerate() {
                 for (ci, c) in m.hir.classes.iter().enumerate() {
                     map.entry(c.name.clone()).or_insert((mi, ci));
@@ -252,9 +320,87 @@ mod tests {
         assert_eq!(restored.modules.len(), 1);
         assert_eq!(restored.modules[0].path, "std/io");
         assert_eq!(
-            restored.prelude.free_functions.get("println").unwrap().name,
+            restored
+                .prelude
+                .free_functions
+                .get("println")
+                .expect("println survives roundtrip")
+                .name,
             "println"
         );
+    }
+
+    #[test]
+    fn decode_checked_accepts_current_schema() {
+        let bytes = fixture().encode().expect("serialize");
+        let restored =
+            StdlibMetadata::decode_checked(&bytes).expect("current-schema blob decodes checked");
+        assert_eq!(restored.schema_version, CURRENT_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn decode_checked_rejects_stale_schema() {
+        let mut m = fixture();
+        m.schema_version = CURRENT_SCHEMA_VERSION + 1;
+        let bytes = m.encode().expect("serialize");
+        match StdlibMetadata::decode_checked(&bytes) {
+            Err(MetaDecodeError::SchemaMismatch { found, expected }) => {
+                assert_eq!(found, CURRENT_SCHEMA_VERSION + 1);
+                assert_eq!(expected, CURRENT_SCHEMA_VERSION);
+            }
+            other => panic!("expected SchemaMismatch, got {other:?}"),
+        }
+        // The unchecked path still accepts it (deliberate inspection).
+        assert!(StdlibMetadata::decode(&bytes).is_ok());
+    }
+
+    #[test]
+    fn decode_rejects_trailing_bytes() {
+        let mut bytes = fixture().encode().expect("serialize");
+        // A complete record followed by junk must not decode as Ok.
+        bytes.extend_from_slice(&[0xff, 0xff, 0xff]);
+        assert!(
+            StdlibMetadata::decode(&bytes).is_err(),
+            "a blob with trailing bytes after a complete record is rejected"
+        );
+    }
+
+    /// Compile a blob from a metadata value built *without* the
+    /// `#[serde(default)]` fields ever being set (the empty-vec / None
+    /// defaults), then prove `decode` reconstructs those defaults. This
+    /// exercises the backward-compat contract the `serde(default)`
+    /// attributes provide.
+    #[test]
+    fn decode_legacy_blob_reconstructs_serde_defaults() {
+        let mut m = StdlibMetadata::empty();
+        m.modules.push(StdlibModule {
+            path: "std/io".into(),
+            hir: HirModuleExport {
+                types: vec![],
+                functions: vec![HirFunctionExport {
+                    name: "f".into(),
+                    params: vec![],
+                    return_type: HirTypeRef::Void,
+                    throws: vec![],
+                    is_native: false,
+                    is_static: false,
+                    ffi_symbol: None,
+                    link_name: None,
+                    visibility: Visibility::Public,
+                    doc: None,
+                }],
+                classes: vec![],
+                interfaces: vec![],
+            },
+        });
+        let bytes = m.encode().expect("serialize");
+        let restored = StdlibMetadata::decode(&bytes).expect("deserialize");
+        let f = restored
+            .lookup_function("std/io", "f")
+            .expect("function survives roundtrip");
+        assert!(!f.is_static, "is_static defaults to false");
+        assert!(f.link_name.is_none(), "link_name defaults to None");
+        assert!(f.doc.is_none(), "doc defaults to None");
     }
 
     #[test]
