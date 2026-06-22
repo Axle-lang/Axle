@@ -187,14 +187,11 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         }
         HirExprKind::TypeCheck(t) => {
             write_expr(out, program, &t.expr);
-            let _ = write!(
-                out,
-                "{}is {}",
-                if t.negated { " !" } else { " " },
-                pretty_type_id(&program.types, t.against),
-            );
+            // `!is` is dumped as the wrapping `LogicalNot`, so the
+            // check node itself is always the positive form.
+            let _ = write!(out, " is {}", pretty_type_id(&program.types, t.against),);
         }
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => write_conditional(out, program, c),
+        HirExprKind::Ternary(c) => write_conditional(out, program, c),
         HirExprKind::Block(b) => {
             // Compact inline dump — `write_expr` has no indent state, so
             // the block prints as `{ N stmts }` with a tail-expr hint if

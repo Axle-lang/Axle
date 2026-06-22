@@ -332,3 +332,98 @@ fn uses_simd_flag_unset_for_non_simd_program() {
         "non-SIMD program must leave HirProgram::uses_simd false"
     );
 }
+
+// ============ Shuffle index range validation (E0716) ============
+
+#[test]
+fn simd_shuffle_in_range_indices_accepted() {
+    let src = "fn main() : void { \
+                   let v : i32x4 = i32x4.splat(0); \
+                   let idx : i32[4] = [0, 1, 4, 7]; \
+                   let r : i32x4 = v.shuffle(idx); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "shuffle indices in [0, 8) for i32x4 should be accepted"
+    );
+}
+
+#[test]
+fn simd_shuffle_index_out_of_range_is_e0716() {
+    let src = "fn main() : void { \
+                   let v : i32x4 = i32x4.splat(0); \
+                   let r : i32x4 = v.shuffle([0, 99, 0, 0]); \
+               }";
+    let errs = analyze_code(src).err().unwrap_or_default();
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0716"),
+        "shuffle index 99 out of range for i32x4 (valid: [0,8)) must be rejected (E0716), got {errs:?}"
+    );
+}
+
+#[test]
+fn simd_shuffle_negative_index_is_e0716() {
+    let src = "fn main() : void { \
+                   let v : i32x4 = i32x4.splat(0); \
+                   let r : i32x4 = v.shuffle([0, -1, 0, 0]); \
+               }";
+    let errs = analyze_code(src).err().unwrap_or_default();
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0716"),
+        "negative shuffle index must be rejected (E0716), got {errs:?}"
+    );
+}
+
+// ============ Lane / withLane diagnostic accuracy ============
+
+#[test]
+fn simd_withlane_non_integer_index_names_withlane_in_diagnostic() {
+    // This exercises the F-2 fix: validate_lane_index now receives
+    // VectorOp::Insert so the diagnostic says `withLane`, not `lane`.
+    // We can only assert the program is rejected (the message text is
+    // not visible here), but the test locks the code path.
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(0.0); \
+                   let r : f64x4 = v.withLane(0.5, 1.0); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "withLane with float index must be rejected (E0716)"
+    );
+}
+
+#[test]
+fn simd_lane_non_integer_index_is_e0716() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(0.0); \
+                   let x : f64 = v.lane(0.5); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "v.lane(float) must be rejected (E0716)"
+    );
+}
+
+#[test]
+fn simd_withlane_happy_path_typechecks() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(1.0); \
+                   let r : f64x4 = v.withLane(2, 99.0); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "v.withLane(const_int, scalar) should typecheck"
+    );
+}
+
+#[test]
+fn simd_lane_happy_path_typechecks() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(7.0); \
+                   let x : f64 = v.lane(1); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "v.lane(const_int) should typecheck"
+    );
+}

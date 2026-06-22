@@ -1086,3 +1086,75 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
          across it)"
     );
 }
+
+/// **Invariant**: `refcount_balance` emits a matching `RefcountInc` for
+/// an aliased `Nullable<Shared<T>>` binding — the strong-refcount tier
+/// `Weak.upgrade` recovers — exactly as it does for a strict `Shared<T>`.
+/// `drop_insertion` emits a strong `RefcountDec` for *each* such binding;
+/// without the alias inc the second dec runs against a count that was
+/// never raised and double-frees the payload. A regression to
+/// `HeapShared`-strict matching leaves `let r2 = r;` un-inc'd and this
+/// test fails (no inc emitted for the Nullable alias).
+///
+/// The exact per-alias inc/dec arithmetic is locked by the unit tests in
+/// `refcount_balance.rs` (controlled fixtures with no runtime-internal
+/// incs). Here we assert the end-to-end pipeline actually stamps the
+/// alias inc when the binding type is `Nullable<Shared>` — the fact the
+/// S1 fix turns on. A bare strict-`Shared` alias (`s2 = s`) is added so
+/// the count is ≥ 2: a regression that re-narrows to `HeapShared` strict
+/// would drop the Nullable alias inc and leave only 1.
+#[test]
+fn nullable_shared_alias_emits_balancing_inc() {
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::{HirExpr, HirExprKind};
+
+    let src = r#"
+        class Cell {
+            n: i32,
+            constructor(v: i32) { this.n = v; }
+        }
+        fn main() : i32 {
+            let s : Shared<Cell> = new shared Cell(42);
+            let s2 = s;
+            let w = Shared::downgrade(s);
+            let r = Weak::upgrade(w);
+            let r2 = r;
+            if (r2 != null) {
+                if (s2.n != 42) { return 1; }
+                return r2.n;
+            }
+            return 1;
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+
+    #[derive(Default)]
+    struct Counter {
+        inc: usize,
+    }
+    impl HirVisit for Counter {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::RefcountInc { .. } = &expr.kind {
+                self.inc += 1;
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut c = Counter::default();
+    for f in hir.functions.iter() {
+        c.visit_block(&f.body);
+    }
+    // One inc for the strict `Shared` alias (`s2 = s`) and one for the
+    // `Nullable<Shared>` alias (`r2 = r`). A regression that re-narrows to
+    // `HeapShared` strict drops the second, leaving 1.
+    assert!(
+        c.inc >= 2,
+        "expected ≥2 RefcountInc (strict-Shared alias `s2=s` AND \
+         Nullable<Shared> alias `r2=r`), found {} — the Nullable<Shared> \
+         alias was not balanced, reopening the double-free path",
+        c.inc
+    );
+}

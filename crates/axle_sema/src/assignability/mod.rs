@@ -387,6 +387,50 @@ mod tests {
         assert!(is_assignable(&I32, &F64, AssignContext::TernaryBranch));
     }
 
+    /// A lossy `float → int` flow is rejected in EVERY context — the
+    /// implicit-coercion path mirrors the surface `as` cast, which also
+    /// forbids it.
+    #[test]
+    fn float_to_int_rejected_in_every_context() {
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::CallArgument,
+            AssignContext::Return,
+            AssignContext::TernaryBranch,
+            AssignContext::MatchArm,
+        ] {
+            assert!(
+                !is_assignable(&F64, &I32, ctx),
+                "f64 → i32 must be rejected in {:?}",
+                ctx
+            );
+            assert!(
+                !is_assignable(&F32, &I64, ctx),
+                "f32 → i64 must be rejected in {:?}",
+                ctx
+            );
+        }
+    }
+
+    /// The lossless reverse direction (`int → float`) stays accepted in
+    /// the loose contexts that allow numeric coercion (`VariableInit`
+    /// keeps its strict same-kind rule and is intentionally excluded).
+    #[test]
+    fn int_to_float_accepted_in_loose_contexts() {
+        for ctx in [
+            AssignContext::CallArgument,
+            AssignContext::Return,
+            AssignContext::TernaryBranch,
+            AssignContext::MatchArm,
+        ] {
+            assert!(
+                is_assignable(&I32, &F64, ctx),
+                "i32 → f64 must stay accepted in {:?}",
+                ctx
+            );
+        }
+    }
+
     // ── Return: Unit-target rejected ──────────────────────────────────
 
     #[test]
