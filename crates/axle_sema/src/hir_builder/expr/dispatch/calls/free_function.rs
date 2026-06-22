@@ -270,30 +270,34 @@ fn try_enum_ctor_path(
         ExpressionKind::Identifier(n) => ctx.naming.ids.lookup_type(n)?,
         _ => return None,
     };
-    let (enum_name, idx, disc, field_tys) = ctx
-        .program
-        .types
-        .iter()
-        .find(|(id, _)| *id == ns_id)
-        .and_then(|(_, d)| match d {
-        axle_hir::HirTypeDef::Enum {
-            name: enum_name,
-            variants,
-            ..
-        } => variants
-            .iter()
-            .enumerate()
-            .find(|(_, v)| v.name == *name)
-            .map(|(i, v)| {
-                (
-                    enum_name.clone(),
-                    i as u32,
-                    v.discriminant,
-                    v.fields.clone(),
-                )
-            }),
-        _ => None,
-    })?;
+    // `TypeId.0` is the index into `types` (the program's `id == index`
+    // invariant), so address the slot directly — the same O(1) access the
+    // rest of the crate uses (`type_def`, `return_ty.rs`, `method.rs`)
+    // instead of an O(types) linear scan. `.get` keeps it panic-safe: a
+    // stale id degrades to `None`, exactly like the old `find` miss.
+    let (enum_name, idx, disc, field_tys) =
+        ctx.program
+            .types
+            .get(ns_id.0 as usize)
+            .and_then(|(_, d)| match d {
+                axle_hir::HirTypeDef::Enum {
+                    name: enum_name,
+                    variants,
+                    ..
+                } => variants
+                    .iter()
+                    .enumerate()
+                    .find(|(_, v)| v.name == *name)
+                    .map(|(i, v)| {
+                        (
+                            enum_name.clone(),
+                            i as u32,
+                            v.discriminant,
+                            v.fields.clone(),
+                        )
+                    }),
+                _ => None,
+            })?;
     Some(lower_enum_ctor(
         ctx, ns_id, &enum_name, name, idx, disc, &field_tys, args, span,
     ))

@@ -79,10 +79,13 @@ pub(crate) fn method_call(
             return call;
         }
         // Hitting this path means the method isn't in the primitive
-        // table; emit the regular method-not-found diagnostic.
+        // table; emit the regular method-not-found diagnostic. The args
+        // were already converted into `extra` above (which visited each
+        // for nested errors and minted their NodeIds) — re-walking them
+        // here would double every nested-arg diagnostic and inflate the
+        // NodeId counter, so `extra` is simply dropped, not re-converted.
         let recv_ty_str = ctx.pretty_type(&recv_ty);
         ctx.err(SemanticError::method_not_found(&recv_ty_str, method, span));
-        ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     }
     // Interface-typed receiver: `r.read()` where `r : Reader`. The
@@ -256,6 +259,13 @@ pub(crate) fn static_identifier_call(
         if let Some(id) = axle_hir::builtins::id_for_method(method) {
             ctx.note_builtin_usage(id);
             let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+            // Same arity/type guard the free-function path applies to a
+            // `HirCallTarget::Builtin` — a builtin reached via a builtin
+            // class (`Console::println(…)`) must not escape the check the
+            // bare-call form runs. A no-op for the variadic `__print` /
+            // `__println` entries; uniform for any future non-variadic
+            // builtin made addressable this way.
+            super::signature::check_builtin_signature(ctx, id, &hir_args, span);
             // Type the call by the builtin's real return shape — a flat
             // `Unit` corrupts typechecks on value-returning builtins.
             let ret_ty = axle_hir::builtins::return_type_for(id).unwrap_or(HirType::Unit);

@@ -25,6 +25,11 @@
 //! - [`shape`]  — shared type-shape helpers + the `make_vec_call`
 //!   factory and `check_*_arg` validators reused across op modules
 //!
+//! Ops with no sub-module are validated inline in
+//! [`dispatch_vec_instance`]: the reductions `Sum` / `Max` / `Min`, the
+//! lane-wise comparison `Eq` (`a.eq(b)`, via `check_vec_operands`), and
+//! `Movemask` (shape check delegated to [`mask`]).
+//!
 //! # Diagnostics
 //!
 //! Per-op factories enforce arity + arg type. Any breach emits one
@@ -346,10 +351,13 @@ pub(crate) fn dispatch_vec_instance(
         | VectorOp::Splat
         | VectorOp::Load
         | VectorOp::LiteralConstruct => {
-            // Handled above (lane ops returned early; producers + Select
-            // rejected). Surface a recoverable diagnostic rather than
-            // panicking (CONV-023).
-            unreachable_internal(ctx, span);
+            // Exhaustiveness anchor (CONV-003): every op here is already
+            // handled earlier (lane ops returned in the match above;
+            // producers + `Select` rejected by the guard near the top), so
+            // a new `VectorOp` breaks the build until routed. If routing
+            // regresses to here, name the real op in an internal-dispatch
+            // diagnostic, not a misleading `method unknown`, and recover.
+            internal_dispatch_invariant(ctx, shape, op, span);
             return ctx.make_error(span, HirType::Unit);
         }
     };
@@ -408,22 +416,35 @@ fn rec_err(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span: Span) -> 
     )
 }
 
+/// Move the single trailing arg out of `v`.
+///
+/// PRECONDITION: `v.len() == 1` (the `Extract` caller's `expect_arity(…,
+/// 1, …)`). `remove(0)` panics on an empty `v`, so the guard must stay
+/// upstream of this call.
 fn extra_into_1(mut v: Vec<HirExpr>) -> HirExpr {
     v.remove(0)
 }
 
+/// Move the two trailing args `(a, b)` out of `v` in source order.
+///
+/// PRECONDITION: `v.len() == 2` (the `Insert` caller's `expect_arity(…,
+/// 2, …)`). `remove(1)` precedes `remove(0)` so removing index 0 doesn't
+/// shift the old index 1 down; both panic without the upstream guard.
 fn extra_into_2(mut v: Vec<HirExpr>) -> (HirExpr, HirExpr) {
     let b = v.remove(1);
     let a = v.remove(0);
     (a, b)
 }
 
-/// Defensive diagnostic for the unreachable producer/lane arms — keeps
-/// `dispatch_vec_instance` panic-free (CONV-023).
-fn unreachable_internal(ctx: &mut LowerCtx, span: Span) {
+/// Defensive diagnostic for the structurally-unreachable exhaustiveness
+/// arm of `dispatch_vec_instance`. The op's real shape + method name
+/// (never a fabricated `"vector"` / `"<internal>"`) keep the message
+/// honest if a routing regression surfaces it; recovery is panic-free
+/// (CONV-023).
+fn internal_dispatch_invariant(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span: Span) {
     ctx.err(SemanticError::vector_method_unknown(
-        "vector",
-        "<internal>",
+        &shape.name(),
+        op.method_name(),
         span,
     ));
 }

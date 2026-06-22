@@ -454,6 +454,114 @@ fn method_call_static_method_injects_no_receiver() {
     );
 }
 
+/// `Shared::wrap(own_t)` lowers to a `ShareOwned` node typed
+/// `Shared<T>` (`HeapShared`). The single-arg arity is the contract.
+#[test]
+fn shared_wrap_returns_heapshared() {
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
+    use axle_hir::{HirType, LocalId};
+
+    let mut ctx = LowerCtx::new();
+    // `x : own i32` (HeapOwned) — the payload `Shared::wrap` consumes.
+    ctx.fn_ctx.scope.declare(
+        "x".into(),
+        Symbol {
+            kind: SymbolKind::Local(LocalId::new(0)),
+            ty: HirType::HeapOwned(Box::new(HirType::I32)),
+            mutability: axle_ast::Mutability::Mutable,
+        },
+    );
+    let arg = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
+    let call = super::shared_call::shared_transition_call(&mut ctx, "wrap", &[arg], sp())
+        .expect("Shared::wrap must lower to an intrinsic");
+    assert!(matches!(call.kind, HirExprKind::ShareOwned(_)));
+    assert_eq!(call.ty, HirType::HeapShared(Box::new(HirType::I32)));
+}
+
+/// `Shared::wrap()` with the wrong argument count is an arity error —
+/// the intrinsic still returns a recovery node so lowering continues.
+#[test]
+fn shared_wrap_arity_error() {
+    let mut ctx = LowerCtx::new();
+    let call = super::shared_call::shared_transition_call(&mut ctx, "wrap", &[], sp())
+        .expect("Shared::wrap must lower (to a recovery node) even on arity error");
+    assert!(matches!(call.kind, HirExprKind::Error));
+    assert!(
+        !ctx.errors.is_empty(),
+        "Shared::wrap() with 0 args must emit an arity diagnostic"
+    );
+}
+
+/// `Weak::upgrade(weak_t)` lowers to `UpgradeWeak` typed
+/// `Nullable<Shared<T>>` — the payload may have been reclaimed.
+#[test]
+fn weak_upgrade_returns_nullable_shared() {
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
+    use axle_hir::{HirType, LocalId};
+
+    let mut ctx = LowerCtx::new();
+    // `w : Weak<i32>` (HeapWeak).
+    ctx.fn_ctx.scope.declare(
+        "w".into(),
+        Symbol {
+            kind: SymbolKind::Local(LocalId::new(0)),
+            ty: HirType::HeapWeak(Box::new(HirType::I32)),
+            mutability: axle_ast::Mutability::Mutable,
+        },
+    );
+    let arg = Expression::new(ExpressionKind::Identifier("w".into()), sp(), NodeId::new(0));
+    let call = super::weak_call::weak_transition_call(&mut ctx, "upgrade", &[arg], sp())
+        .expect("Weak::upgrade must lower to an intrinsic");
+    assert!(matches!(call.kind, HirExprKind::UpgradeWeak(_)));
+    assert_eq!(
+        call.ty,
+        HirType::Nullable(Box::new(HirType::HeapShared(Box::new(HirType::I32))))
+    );
+}
+
+/// Cross-world: `.join()` on a `Future<T>` (the async world's handle)
+/// is rejected with the E0719 cross-world hint — a future is awaited,
+/// not joined.
+#[test]
+fn concurrency_join_on_future_emits_e0719() {
+    use axle_hir::{HirExpr, HirNodeId, HirType};
+
+    let mut ctx = LowerCtx::new();
+    let receiver = HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        HirType::Future(Box::new(HirType::I32)),
+        HirExprKind::Error,
+    );
+    let e = super::task_methods::concurrency_method_call(&mut ctx, receiver, "join", &[], sp());
+    assert!(matches!(e.kind, HirExprKind::Error));
+    let codes: Vec<_> = ctx.errors.iter().map(|d| d.code).collect();
+    assert!(
+        codes.contains(&crate::error::ErrorCode::E0719),
+        "join on a Future must emit the cross-world E0719 hint, got {:?}",
+        codes
+    );
+}
+
+/// Happy path: `.join()` on a `Task<T>` (the thread world's handle)
+/// lowers to an `Await` node typed by the task's result type.
+#[test]
+fn concurrency_join_on_task_returns_result_type() {
+    use axle_hir::{HirExpr, HirNodeId, HirType};
+
+    let mut ctx = LowerCtx::new();
+    let receiver = HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        HirType::Task(Box::new(HirType::I32)),
+        HirExprKind::Error,
+    );
+    let e = super::task_methods::concurrency_method_call(&mut ctx, receiver, "join", &[], sp());
+    assert!(matches!(e.kind, HirExprKind::Await(_)));
+    assert_eq!(e.ty, HirType::I32, "Task<i32>.join() must yield i32");
+    assert!(ctx.errors.is_empty(), "a clean join emits no diagnostic");
+}
+
 #[test]
 fn method_call_resolves_class_and_method_from_tables() {
     use crate::hir_builder::ctx::MethodEntry;
