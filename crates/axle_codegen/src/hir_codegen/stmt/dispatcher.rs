@@ -15,7 +15,7 @@ use super::{
     break_continue, cleanup, drop_enum, exceptions, free_stmt, if_stmt, loops, return_stmt,
     super_call, synchronized, var_decl,
 };
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
@@ -53,7 +53,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             Ok(())
         }
         HirStmtKind::VariableDecl(v) => {
-            var_decl::lower_variable_decl(cg, v.local.0, &v.name, &v.ty, v.init.as_ref())
+            var_decl::lower_variable_decl(cg, v.local, &v.name, &v.ty, v.init.as_ref())
         }
 
         HirStmtKind::If(i) => if_stmt::lower_if(
@@ -74,35 +74,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirStmtKind::ForLoop(fl) => loops::lower_for_loop(cg, fl),
 
-        // `for x of (lo..hi)` requires a `Range` iterable today.
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
-            pattern,
-            iterable,
-            body,
-            vectorize_hint: _,
-            has_outer_continue,
-            arena_per_iteration: _,
-            unroll_directive,
-        }) => match &iterable.ty {
-            axle_hir::HirType::Range(elem_ty) => {
-                // Sema has already combined the source-level
-                // `@vectorize` hint with the heuristic detectors
-                // (small-trip + nested → disable, non-affine indexed
-                // read → boost) into one decision attached to the
-                // loop payload. Codegen just reads it.
-                let effective_hint = loops::vectorize_hint_from_directive(*unroll_directive);
-                loops::for_of_range(
-                    cg,
-                    pattern,
-                    iterable,
-                    elem_ty,
-                    body,
-                    effective_hint,
-                    *has_outer_continue,
-                )
-            }
-            _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
-        },
+        // `for x of <iterable>`. The iterable-type dispatch (only
+        // `Range` is lowered today) lives in `loops::lower_for_of`,
+        // which matches `HirType` exhaustively so a future iterable
+        // variant breaks the build rather than being silently rejected.
+        HirStmtKind::ForOf(fo) => loops::lower_for_of(cg, fo),
 
         HirStmtKind::Throw(t) => exceptions::lower_throw(cg, t),
         HirStmtKind::Free(e) => free_stmt::lower_free(cg, e),
@@ -124,7 +100,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             free_size,
         } => free_stmt::lower_drop_array(cg, ptr, *has_header, *free_size),
         HirStmtKind::DropEnumPayload { local, enum_ty } => {
-            drop_enum::lower_drop_enum_payload(cg, local.0, *enum_ty)
+            drop_enum::lower_drop_enum_payload(cg, *local, *enum_ty)
         }
 
         // Statements whose runtime implementation is pending fail

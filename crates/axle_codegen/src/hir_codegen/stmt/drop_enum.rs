@@ -22,9 +22,9 @@ use inkwell::AddressSpace;
 /// fields that own a resource to free.
 type OwningVariant<'ctx> = (i64, Vec<BasicTypeEnum<'ctx>>, Vec<u32>);
 
-pub(in crate::hir_codegen) fn lower_drop_enum_payload<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local_idx: u32,
+pub(in crate::hir_codegen) fn lower_drop_enum_payload(
+    cg: &mut ProgramCodegen,
+    local: LocalId,
     enum_ty: TypeId,
 ) -> Result<(), CodegenError> {
     // Variants carrying ≥1 owning field; nothing to do when every variant
@@ -35,9 +35,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload<'ctx, 'hir>(
         return Ok(());
     }
 
-    let slot_ptr = cg
-        .resolve_local(LocalId(local_idx), ctx_hint::LOAD)?
-        .as_alloca()?;
+    let slot_ptr = cg.resolve_local(local, ctx_hint::LOAD)?.as_alloca()?;
     let enum_st = cg
         .mcg
         .type_mapper
@@ -104,6 +102,17 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload<'ctx, 'hir>(
             .build(labels::LL_FFI_STR_FREE_CALL)?;
         }
         cg.mcg.builder.build_unconditional_branch(cont_bb)?;
+        // Invariant: the discriminant is non-negative and fits the tag
+        // width (sema assigns enum discriminants in `[0, 2^width)` — the
+        // same convention the construction side, `aggregates::enum_ctor`,
+        // and the match side, `expr::match_enum`, write/read the tag
+        // with). `sign_extend = false` therefore reproduces the exact
+        // tag value the active variant stored; a switch case keyed on it
+        // matches the stored tag and the variant's owning fields are
+        // freed. A negative or over-wide discriminant would desync the
+        // case from the stored tag and leak the variant's `string`
+        // fields — but that is an upstream invariant breach, not a
+        // representable enum here.
         cases.push((tag_ty.const_int(*disc as u64, false), case_bb));
     }
 

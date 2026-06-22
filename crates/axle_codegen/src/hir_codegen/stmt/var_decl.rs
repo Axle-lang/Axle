@@ -12,11 +12,15 @@ use crate::error::{internal_err, msg, CodegenError};
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local_id: u32,
+    local: axle_hir::LocalId,
     name: &str,
     ty: &axle_hir::HirType,
     init: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
+    // The newtype is carried across the dispatcher → lowerer boundary;
+    // `.0` is unwrapped only at the codegen-internal storage layers
+    // (the `u32`-keyed local/cache maps), never before.
+    let local_id = local.0;
     // Sema's `slot_class::run` downgrades locals that are never
     // mutated and never address-taken to `SlotClass::Direct`. With
     // no `Assign(Local(_), _)` and no `&local` anywhere in the
@@ -30,7 +34,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     // current function. Bindings absent from the table (match-arm
     // binders never go through var_decl) default to `Alloca` and
     // non-owning.
-    let hir_local = cg.current_local(axle_hir::LocalId::new(local_id));
+    let hir_local = cg.current_local(local);
     let slot_class = hir_local
         .map(|l| l.slot_class)
         .unwrap_or(axle_hir::SlotClass::Alloca);
