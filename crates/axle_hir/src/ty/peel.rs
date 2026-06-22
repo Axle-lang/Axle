@@ -44,6 +44,42 @@ impl HirType {
         }
     }
 
+    /// The result type carried by a concurrency handle: `Some(&T)` for
+    /// `Task<T>` (thread world) and `Future<T>` (async world), `None`
+    /// for any other type. Single accessor for the "unwrap a handle's
+    /// inner" model operation the spawn / await / segmenter paths share,
+    /// so a third concurrency world would extend one match, not several.
+    pub fn handle_inner(&self) -> Option<&HirType> {
+        match self {
+            HirType::Task(inner) | HirType::Future(inner) => Some(inner),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => None,
+        }
+    }
+
     /// Rebuild this type with its underlying class id replaced by `id`,
     /// preserving the pointer / nullable / arena wrapper shape. The dual
     /// of [`Self::peel_class_id`]: where that reads the class id out,

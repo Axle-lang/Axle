@@ -119,11 +119,13 @@ impl HirType {
             HirType::I64 => Some("i64"),
             HirType::F32 | HirType::F64 => Some("f64"),
             HirType::String => Some("string"),
-            // Class types need program context — they collapse to
-            // `"i32"` (stdlib handle classes) or `"i64"` (heap-
-            // allocated user classes carried as 8-byte pointers).
-            // Without context we can't distinguish; defer to the
-            // sema helper.
+            // Class types collapse to `"i64"` — both `i64`-handle
+            // stdlib classes and heap-allocated user classes are
+            // 64-bit values at the ABI level. This primitive-only
+            // method has no program context to confirm a name *is* a
+            // class, so it returns `None` and defers the collapse to
+            // the sema helper `mono_dimension_in`, which is the sole
+            // decider of the class → `"i64"` rule.
             HirType::HeapOwned(_)
             | HirType::HeapShared(_)
             | HirType::HeapWeak(_)
