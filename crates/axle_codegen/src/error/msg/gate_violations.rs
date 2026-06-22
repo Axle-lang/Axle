@@ -38,6 +38,9 @@ pub const INTERFACE_DISPATCH_NO_IMPLEMENTORS: &str =
 pub const INTERFACE_DISPATCH_NO_RECEIVER: &str =
     "interface dispatch call has no receiver argument — sema must prepend the \
      interface-typed receiver as the first HIR argument";
+pub const INTERFACE_DISPATCH_RECEIVER_NOT_PTR: &str =
+    "interface dispatch receiver lowered to a non-pointer value — the interface-typed \
+     receiver must be an object pointer; sema and codegen drifted";
 
 // ── `super(...)` lowering — see `hir_codegen::super_call`.
 
@@ -65,3 +68,6 @@ pub const SPAWN_NATIVE_FN_LEAKED_PAST_SEMA: &str =
 pub const SPAWN_CTOR_CLASS_LOOKUP_MISS: &str =
     "spawn ctor thunk: class id resolves to no HirTypeDef::Class — codegen \
      cannot stamp the __type_id slot without a class layout";
+pub const SPAWN_FN_ID_OUT_OF_RANGE: &str =
+    "internal: spawn target FunctionId out of range — the function table is \
+     frozen by sema before codegen, so a missing entry is an upstream invariant break";

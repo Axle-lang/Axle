@@ -26,6 +26,20 @@ pub fn index_receiver_not_indexable(other: impl std::fmt::Debug) -> String {
     format!("Index receiver is not a pointer or array: {:?}", other)
 }
 
+/// A `static_buf_count` overflowed inkwell's `u32` array-type bound when
+/// synthesising the `[N x elem]` GEP source type. Counts above `u32::MAX`
+/// are rejected upstream by sema / limits, so this is an internal
+/// invariant break: a typed error keeps the truncating `as u32` cast (it
+/// would synthesise `[0 x elem]` and corrupt `inbounds`) out of the emitter.
+pub fn array_count_exceeds_llvm_limit(n: u64) -> String {
+    format!(
+        "array element count {} exceeds LLVM's u32 array-type bound — \
+         a static buffer count this large should have been rejected by \
+         sema / limits before codegen",
+        n
+    )
+}
+
 /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
 pub fn stdlib_handle_not_class(id: axle_hir::TypeId) -> String {
     format!("stdlib handle TypeId({}) is not a class", id.0)
@@ -93,6 +107,10 @@ pub const HIR_STMT_ERROR_REACHED_CODEGEN: &str =
     "HirStmtKind::Error reached codegen — sema should have stopped compilation";
 pub const HIR_TYPE_ERROR_REACHED_CODEGEN: &str =
     "HirType::Error reached codegen — sema should have stopped compilation";
+pub const EMIT_BODY_FN_INDEX_OUT_OF_RANGE: &str =
+    "internal: function index out of range while emitting a body — the LLVM \
+     function table is declared (and frozen) before body emission, so a missing \
+     entry is an upstream invariant break";
 pub const NO_ENCLOSING_FUNCTION: &str = "no enclosing function (builder has no insertion block)";
 pub const SELF_PARAM_MISSING: &str =
     "super(...) called outside a method/ctor — current_this missing";

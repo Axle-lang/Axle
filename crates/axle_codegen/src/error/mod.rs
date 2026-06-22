@@ -125,3 +125,66 @@ impl From<inkwell::builder::BuilderError> for CodegenError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::{MethodId, TypeId};
+
+    /// Each constructor maps to its enum variant and the `thiserror`
+    /// `Display` carries the documented stable prefix — the wording
+    /// the CLI / LSP print verbatim.
+    #[test]
+    fn test_constructors_carry_their_stable_display_prefix() {
+        assert!(matches!(llvm_err("x"), CodegenError::LlvmError { .. }));
+        assert_eq!(llvm_err("x").to_string(), "LLVM error: x");
+
+        assert!(matches!(emit_err("x"), CodegenError::EmitError { .. }));
+        assert_eq!(emit_err("x").to_string(), "Emit error: x");
+
+        assert!(matches!(internal_err("x"), CodegenError::Internal { .. }));
+        assert_eq!(internal_err("x").to_string(), "Internal codegen error: x");
+
+        assert!(matches!(unsupported("x"), CodegenError::Unsupported { .. }));
+        assert_eq!(unsupported("x").to_string(), "Unsupported feature: x");
+    }
+
+    /// The driver-boundary wrapper yields exactly one error carrying
+    /// the same message as the scalar constructor.
+    #[test]
+    fn test_llvm_err_vec_wraps_single_message() {
+        let v = llvm_err_vec("boom");
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].to_string(), "LLVM error: boom");
+    }
+
+    /// An id-parametrised factory weaves the newtype's `.0` into the
+    /// message — locking the rendering against silent drift.
+    #[test]
+    fn test_struct_layout_missing_renders_typeid() {
+        let m = msg::struct_layout_missing(TypeId::new(7));
+        assert!(m.contains("TypeId(7)"), "got: {m}");
+    }
+
+    /// `method_out_of_range(method, class)` must keep the two ids in
+    /// the documented order — an argument inversion would swap them
+    /// in the text without a type error (anti-inversion guard).
+    #[test]
+    fn test_method_out_of_range_keeps_id_order() {
+        let m = msg::method_out_of_range(MethodId::new(2), TypeId::new(5));
+        let method_pos = m.find("MethodId(2)").expect("method id present");
+        let class_pos = m.find("TypeId(5)").expect("class id present");
+        assert!(
+            method_pos < class_pos,
+            "MethodId must precede TypeId in the message; got: {m}"
+        );
+    }
+
+    /// The error case: a `BuilderError` converts into the `LlvmError`
+    /// variant (CONV-033 — at least one error path covered).
+    #[test]
+    fn test_from_builder_error_produces_llvm_error_variant() {
+        let e: CodegenError = inkwell::builder::BuilderError::UnsetPosition.into();
+        assert!(matches!(e, CodegenError::LlvmError { .. }));
+    }
+}

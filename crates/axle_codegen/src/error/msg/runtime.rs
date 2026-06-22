@@ -67,10 +67,10 @@ pub fn runtime_signature_conflict(
 
 /// `super(...)` invoked in a class whose base class has no
 /// constructor.
-pub fn super_base_no_ctor(base_type_id: impl std::fmt::Display) -> String {
+pub fn super_base_no_ctor(base_type_id: axle_hir::TypeId) -> String {
     format!(
         "super(...): base class TypeId({}) has no constructor",
-        base_type_id
+        base_type_id.0
     )
 }
 
@@ -78,4 +78,19 @@ pub fn super_base_no_ctor(base_type_id: impl std::fmt::Display) -> String {
 /// usually means the host LLVM build is broken).
 pub fn llvm_native_target_init(err: impl std::fmt::Display) -> String {
     format!("LLVM native target init failed: {}", err)
+}
+
+/// The per-function cleanup stack lost the frame a lowering had just
+/// pushed — a structural invariant breach (the body emission popped a
+/// frame it does not own). `context` names the lowering whose frame
+/// went missing (`"synchronized"`, …). Surfaced as a typed
+/// `internal_err` instead of being silently absorbed, which would
+/// leave the resource (e.g. a held mutex) released by nobody — a
+/// latent deadlock with no diagnostic.
+pub fn cleanup_stack_unbalanced(context: &str) -> String {
+    format!(
+        "cleanup stack unbalanced in `{}` lowering: the pushed cleanup \
+         frame was popped by the body emission — internal codegen invariant breach",
+        context
+    )
 }

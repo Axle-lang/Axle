@@ -80,6 +80,25 @@ pub fn enum_backing_not_int(id: TypeId) -> String {
     )
 }
 
+/// A sema-stamped `variant_index` fell outside the enum's variant
+/// list — the enum *is* an enum (unlike `scoped_path_not_enum`), but
+/// the index is out of range, a sema↔codegen drift.
+pub fn enum_variant_index_oor(id: TypeId, idx: u32) -> String {
+    format!(
+        "variant index {} out of range for enum TypeId({})",
+        idx, id.0
+    )
+}
+
+/// A variant's payload field index fell outside the variant's declared
+/// field list — sema↔codegen drift on the destructure side.
+pub fn enum_payload_field_index_oor(id: TypeId, idx: u32) -> String {
+    format!(
+        "payload field index {} out of range for enum TypeId({})",
+        idx, id.0
+    )
+}
+
 /// The two branches of a ternary/if-expr produced different
 /// LLVM types — symptom of a permissive sema path.
 pub fn diamond_type_mismatch(
