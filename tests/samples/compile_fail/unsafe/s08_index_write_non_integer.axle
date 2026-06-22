@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0001
+// E0001: the write path `arr[<non-integer>] = …` must stamp the same
+// "a GEP index is an integer" invariant the read path already enforces.
+// `arr[true] = …` is rejected at sema (index not integer) instead of
+// reaching codegen with a non-integer index for `compute_index_gep`.
+// Mirror of the rvalue integer-index guard on the write path.
+fn main() : i32 {
+    let arr : i32[3] = [1, 2, 3];
+    arr[true] = 9;
+    return 0;
+}

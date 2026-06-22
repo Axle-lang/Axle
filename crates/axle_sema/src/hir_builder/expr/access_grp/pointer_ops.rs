@@ -9,6 +9,13 @@
 //!   ArenaRef / Borrow by escape analysis).
 //! - `*p` → the pointee type peeled one level.
 //! - refcount ops preserve the operand type.
+//!
+//! `address_of` accepts a by-value temporary operand (`&42`,
+//! `&(a + b)`): codegen's `assignment::addr_of` deliberately spills
+//! such a non-place operand into a fresh entry-block alloca and returns
+//! its address (the `&literal` path), so no `has_addressable_root`
+//! guard is needed here — taking the address of a temporary is a
+//! supported construct, not a defect to reject at lowering.
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -109,6 +116,26 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let e = address_of(&mut ctx, &int(1), sp());
         assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::I32)));
+    }
+
+    // CONV-033 error case: an `&<undefined>` operand errors upstream
+    // (E0xxx for the unresolved name) and `address_of` still wraps it
+    // into an `AddrOf` of the operand's `Error` type without panicking
+    // — the diagnostic is the operand's, not a second one here.
+    #[test]
+    fn test_address_of_errored_operand_wraps_without_panic() {
+        let mut ctx = LowerCtx::new();
+        let ghost = Expression::new(
+            ExpressionKind::Identifier("ghost".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = address_of(&mut ctx, &ghost, sp());
+        assert!(matches!(e.kind, HirExprKind::AddrOf(_)));
+        assert!(
+            !ctx.errors.is_empty(),
+            "the undefined operand must have produced a diagnostic"
+        );
     }
 
     #[test]

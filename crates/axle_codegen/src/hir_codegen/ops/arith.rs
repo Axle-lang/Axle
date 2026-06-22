@@ -118,7 +118,7 @@ fn build_int_op<'ctx, T: IntMathValue<'ctx>>(
 /// The per-block integer-arith CSE cache is intentionally skipped: its
 /// key shape is `IntValue<'ctx>`, vectors come in as `VectorValue`. The
 /// miss is rare (vector arith rarely sits in scalar idiom hot spots).
-fn arith_vector<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: BasicValueEnum<'ctx>,

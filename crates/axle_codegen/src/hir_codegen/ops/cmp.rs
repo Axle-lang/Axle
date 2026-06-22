@@ -180,7 +180,7 @@ fn cmp_strings<'ctx, 'hir>(
         ],
         false,
     );
-    let func = cg.declare_runtime_fn(&symbol, fn_ty);
+    let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
     let site = cg
         .mcg
         .builder

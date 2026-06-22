@@ -6,7 +6,7 @@
 use crate::hir_codegen::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
+    ArithOp, BitOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
     HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
 };
 use inkwell::context::Context;
@@ -129,6 +129,70 @@ fn compound_add_assign_compiles() {
     assert!(
         ir.contains("store i32 1"),
         "init store must survive a compound read — IR was:\n{}",
+        ir
+    );
+}
+
+#[test]
+fn compound_bit_or_assign_compiles() {
+    // fn f() : i32 { let x : i32 = 12; x |= 3; return x; }
+    //
+    // Exercises the `CompoundOp::Bit` path through `apply_bit_op` —
+    // the only codegen coverage of the compound-bit lowering. Both
+    // operands are integers (sema's bitwise gate guarantees this), so
+    // `expect_int` extracts them without surfacing the internal error,
+    // and `m.verify()` confirms the emitted `or i32` IR is well-formed.
+    let local = LocalId::new(0);
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local,
+                name: "x".into(),
+                ty: HirType::I32,
+                init: Some(int(12)),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                    op: CompoundOp::Bit(BitOp::Or),
+                    target: HirLValue::Local(local),
+                    value: Box::new(int(3)),
+                }),
+            )),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Local(local),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("or i32"),
+        "compound `|=` must lower to an `or i32` — IR was:\n{}",
         ir
     );
 }

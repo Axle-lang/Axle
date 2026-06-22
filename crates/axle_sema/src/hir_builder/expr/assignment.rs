@@ -143,6 +143,18 @@ pub(crate) fn compound(
         // (e.g. `arr[f()] |= 1` would call `f()` twice — once for the
         // read, once for the write).
         let ty = lvalue_type(ctx, &lv);
+        // Mirror the stand-alone bitwise operator's integrity gate
+        // (`binary::bit::check`): both the target and the RHS must be
+        // integer. A float / bool compound bit (`f &= g`, `b ^= c`) is
+        // rejected here with the same E0001 so codegen's `apply_bit_op`
+        // (which assumes `into_int_value()`) is never reached on a
+        // non-integer operand. Already-errored subtrees (`Unit` /
+        // `Error`) pass through without a duplicate diagnostic.
+        if !is_integer_or_deferred(&ty) || !is_integer_or_deferred(&rhs.ty) {
+            let lv_p = ctx.pretty_type(&ty);
+            let rhs_p = ctx.pretty_type(&rhs.ty);
+            ctx.err(SemanticError::bitwise_non_integer(&lv_p, &rhs_p, span));
+        }
         if !ctx.is_assignable_in(&rhs.ty, &ty, AssignContext::VariableInit) {
             let rhs_p = ctx.pretty_type(&rhs.ty);
             let lv_p = ctx.pretty_type(&ty);
@@ -163,8 +175,12 @@ pub(crate) fn compound(
         return logical_compound(ctx, lv, logical, target, value, span);
     }
 
-    // Any operator that isn't arith, bit or logical is not a legal
-    // compound form; emit an error expression.
+    // An operator the three `classify_*` tables don't recognise is a
+    // parser↔sema drift: `compound_to_binary_op` only ever produces
+    // operators those tables cover. Diagnose the desync rather than
+    // returning a mute `HirExpr::Error` that would swallow the fault
+    // and surface as an unexplained downstream cascade.
+    ctx.err(SemanticError::invalid_compound_operator(span));
     ctx.make_error(span, HirType::Unit)
 }
 
@@ -304,6 +320,14 @@ fn classify_arith(op: &AstBinaryOp) -> Option<ArithOp> {
     })
 }
 
+/// `true` when `ty` is a legal operand for a bitwise compound, or an
+/// already-errored placeholder (`Unit` / `Error`) that a prior pass
+/// diagnosed — matching `binary::bit::is_integer_or_deferred` so the
+/// compound and stand-alone bit paths reject the same operand set.
+fn is_integer_or_deferred(ty: &HirType) -> bool {
+    ty.is_integer() || matches!(ty, HirType::Unit | HirType::Error)
+}
+
 fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
     Some(match op {
         AstBinaryOp::BitAnd => BitOp::And,
@@ -421,6 +445,46 @@ mod tests {
     }
 
     #[test]
+    fn float_compound_bit_emits_e0001() {
+        // `f &= g` on `f : f64` must be rejected with the same E0001
+        // the stand-alone `f & g` raises — the compound path no longer
+        // short-circuits the integrity gate, so codegen's `apply_bit_op`
+        // (which assumes integer operands) is never reached.
+        let mut ctx = LowerCtx::new();
+        declare(&mut ctx, "f", 1, HirType::F64);
+        declare(&mut ctx, "g", 2, HirType::F64);
+        let _ = compound(
+            &mut ctx,
+            &ident("f"),
+            &AstBinaryOp::BitAnd,
+            &ident("g"),
+            sp(),
+        );
+        let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
+        assert!(
+            codes.contains(&crate::error::ErrorCode::E0001),
+            "expected E0001 for `f64 &= f64`, got {:?}",
+            codes
+        );
+    }
+
+    #[test]
+    fn int_compound_bit_is_accepted() {
+        // The integrity gate must not reject a legal integer compound
+        // bit — `n |= 1` on `n : i32` stays a clean `Compound { Bit }`.
+        let mut ctx = LowerCtx::new();
+        declare(&mut ctx, "n", 1, HirType::I32);
+        let e = compound(&mut ctx, &ident("n"), &AstBinaryOp::BitOr, &int(1), sp());
+        assert!(matches!(e.kind, HirExprKind::Compound(_)));
+        let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
+        assert!(
+            !codes.contains(&crate::error::ErrorCode::E0001),
+            "a legal integer compound bit must not emit E0001, got {:?}",
+            codes
+        );
+    }
+
+    #[test]
     fn assign_to_undefined_variable_emits_single_diagnostic() {
         // Assigning to an undefined target yields `HirLValue::Error`,
         // whose lvalue-type maps to `Unit`. Without the short-circuit
@@ -452,6 +516,25 @@ mod tests {
             ctx.errors.len(),
             1,
             "undefined-target compound must not stack a second diagnostic"
+        );
+    }
+
+    #[test]
+    fn compound_with_unclassified_operator_emits_diagnostic_not_mute_error() {
+        // `compound` only ever receives arith / bit / logical operators
+        // from the parser. Feeding it a comparison op (`Eq`) — which none
+        // of the three `classify_*` tables recognise — simulates a
+        // parser↔sema desync. The fallback must surface a diagnostic, not
+        // return a silent `HirExpr::Error` that masks the fault.
+        let mut ctx = LowerCtx::new();
+        declare(&mut ctx, "x", 1, HirType::I32);
+        let e = compound(&mut ctx, &ident("x"), &AstBinaryOp::Eq, &int(1), sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        let codes: Vec<_> = ctx.errors.iter().map(|err| err.code).collect();
+        assert!(
+            codes.contains(&crate::error::ErrorCode::E0001),
+            "an unclassified compound operator must emit a diagnostic, got {:?}",
+            codes
         );
     }
 

@@ -58,12 +58,11 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         idx_raw
     } else {
         // Pick `zext` when the index is provably non-negative
-        // (typically a for-of induction tracked in
-        // `BindingState::nonneg_locals`, or a literal `>= 0`),
-        // `sext` otherwise. Both produce the same 64-bit value
-        // for non-negative i32, but `zext` carries the
-        // non-negativity onward so SCEV / IndVarSimplify see
-        // the canonical unsigned shape.
+        // (`idx_signedness == KnownNonNeg`, stamped by
+        // `hir_analyses::index_signedness`), `sext` otherwise. Both
+        // produce the same 64-bit value for a non-negative i32, but
+        // `zext` carries the non-negativity onward so SCEV /
+        // IndVarSimplify see the canonical unsigned shape.
         //
         // Per-block CSE on the cast itself keyed on the chosen
         // opcode + source SSA id (`arr[i] + brr[i]` reuses the

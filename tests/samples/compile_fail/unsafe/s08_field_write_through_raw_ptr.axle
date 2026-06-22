@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0707
+// E0707: a field write through a raw `ptr<T>` is unchecked pointer
+// arithmetic — only legal inside `unsafe { … }`. Outside unsafe, sema
+// rejects with the raw-pointer-op diagnostic instead of the misleading
+// "non-object type" field-not-found it used to emit. Mirror of the
+// deref and cast gates over the `ptr<T>` surface.
+class Point {
+    pub x : i32;
+    pub y : i32;
+}
+
+fn writeX(p : ptr<Point>) : void {
+    p.x = 1;
+}
+
+fn main() : i32 {
+    return 0;
+}

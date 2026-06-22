@@ -15,7 +15,7 @@ use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::scope::SymbolKind;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType, TypeId};
 
 pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
@@ -67,6 +67,18 @@ fn field_access_lvalue(
     span: Span,
 ) -> HirLValue {
     let receiver = convert_expression(ctx, object);
+    // A field write through a raw `ptr<T>` is unchecked pointer
+    // arithmetic of the same class as a deref store — only legal
+    // inside `unsafe` (mirror of `deref_lvalue` and the cast gate).
+    // Diagnosing here also replaces the misleading "non-object type"
+    // message the `peel_class_id` miss below would otherwise produce.
+    if matches!(receiver.ty, HirType::Ptr(_)) && !ctx.in_unsafe() {
+        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
+            "accessing a field through a `ptr<T>`",
+            span,
+        ));
+        return HirLValue::Error;
+    }
     // Reject `<temporary>.field = …` where the receiver is a by-value
     // expression with no backing storage (struct literal, call
     // result, …). Codegen would spill the value into a fresh alloca
@@ -110,7 +122,21 @@ fn index_access_lvalue(
     span: Span,
 ) -> HirLValue {
     let receiver = convert_expression(ctx, object);
+    // Indexing through a raw `ptr<T>` is unchecked pointer arithmetic —
+    // only legal inside `unsafe` (mirror of `deref_lvalue` and
+    // `field_access_lvalue`).
+    if matches!(receiver.ty, HirType::Ptr(_)) && !ctx.in_unsafe() {
+        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
+            "indexing a `ptr<T>`",
+            span,
+        ));
+        return HirLValue::Error;
+    }
     let idx = convert_expression(ctx, index);
+    // Mirror the rvalue integer-index guard on the write path so
+    // `arr[i] = …` stamps the same "a GEP index is an integer"
+    // invariant codegen relies on.
+    access::require_integer_index(ctx, &idx, span);
     // Mirror the rvalue bounds check on the write path so `arr[i] = …`
     // is rejected for the same provable cases and carries the same
     // bounds-guard policy for codegen.
@@ -135,11 +161,23 @@ fn deref_lvalue(ctx: &mut LowerCtx, inner: &AstExpression, span: Span) -> HirLVa
     // Writing through a raw `ptr<T>` is an unchecked store — only legal
     // inside `unsafe` (mirror of the read gate in
     // `pointer_ops::dereference`).
-    if matches!(inner_hir.ty, axle_hir::HirType::Ptr(_)) && !ctx.in_unsafe() {
+    if matches!(inner_hir.ty, HirType::Ptr(_)) && !ctx.in_unsafe() {
         ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
             "writing through a `ptr<T>`",
             span,
         ));
+    }
+    // Symmetry with `pointer_ops::dereference`: a non-dereferenceable
+    // operand must diagnose, never produce a `Deref` that codegen
+    // would hand to `into_pointer_value()` (an inkwell panic, not a
+    // typed error). `Unit` / `Error` are post-error sentinels and skip
+    // the cascade — the operand already failed upstream.
+    if inner_hir.ty.peel_pointer().is_none()
+        && !matches!(inner_hir.ty, HirType::Unit | HirType::Error)
+    {
+        let p = ctx.pretty_type(&inner_hir.ty);
+        ctx.err(SemanticError::deref_non_pointer(&p, span));
+        return HirLValue::Error;
     }
     check_const_root(ctx, &inner_hir, span);
     HirLValue::Deref(Box::new(inner_hir))
@@ -350,6 +388,114 @@ mod tests {
                 .iter()
                 .any(|d| d.code == crate::error::ErrorCode::E0004),
             "expected E0004 (immutable assignment) on arr[0] = … through const root, got {:?}",
+            ctx.errors
+        );
+    }
+
+    /// S1 regression: `*<non-pointer> = …` must diagnose and return
+    /// `HirLValue::Error`, never a `Deref` that codegen would hand to
+    /// `into_pointer_value()` (an inkwell panic). Mirror of the rvalue
+    /// `deref_non_pointer` gate.
+    #[test]
+    fn test_deref_lvalue_non_pointer_emits_error_and_error_lvalue() {
+        let mut ctx = LowerCtx::new();
+        // `*42 = …` — the operand `42` is an `i32`, not a pointer.
+        let e = Expression::new(
+            ExpressionKind::Dereference(Box::new(Expression::new(
+                ExpressionKind::IntLiteral(42),
+                sp(),
+                NodeId::new(0),
+            ))),
+            sp(),
+            NodeId::new(0),
+        );
+        let lv = convert(&mut ctx, &e);
+        assert!(matches!(lv, HirLValue::Error));
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0001),
+            "expected E0001 (deref non-pointer) on *42 = …, got {:?}",
+            ctx.errors
+        );
+    }
+
+    /// S2 regression: the write path `arr[<non-integer>] = …` must
+    /// stamp the same integer-index invariant as the read path.
+    #[test]
+    fn test_index_lvalue_non_integer_index_emits_error() {
+        let mut ctx = LowerCtx::new();
+        ctx.fn_ctx.scope.declare(
+            "arr".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(1)),
+                ty: HirType::Array {
+                    elem: Box::new(HirType::I32),
+                    size: axle_hir::ArraySize::Static(3),
+                },
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        // `arr[true] = …`
+        let e = Expression::new(
+            ExpressionKind::IndexAccess {
+                object: Box::new(Expression::new(
+                    ExpressionKind::Identifier("arr".into()),
+                    sp(),
+                    NodeId::new(0),
+                )),
+                index: Box::new(Expression::new(
+                    ExpressionKind::BoolLiteral(true),
+                    sp(),
+                    NodeId::new(0),
+                )),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let _ = convert(&mut ctx, &e);
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0001),
+            "expected E0001 (index not integer) on arr[true] = …, got {:?}",
+            ctx.errors
+        );
+    }
+
+    /// S3 regression: a field write through a raw `ptr<T>` outside
+    /// `unsafe` is E0707 (and `HirLValue::Error`), not a misleading
+    /// "non-object type" field-not-found.
+    #[test]
+    fn test_field_lvalue_through_raw_ptr_outside_unsafe_is_e0707() {
+        let mut ctx = LowerCtx::new();
+        ctx.fn_ctx.scope.declare(
+            "p".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(2)),
+                ty: HirType::Ptr(Some(Box::new(HirType::I32))),
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        let e = Expression::new(
+            ExpressionKind::FieldAccess {
+                object: Box::new(Expression::new(
+                    ExpressionKind::Identifier("p".into()),
+                    sp(),
+                    NodeId::new(0),
+                )),
+                field: "x".into(),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let lv = convert(&mut ctx, &e);
+        assert!(matches!(lv, HirLValue::Error));
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0707),
+            "expected E0707 on p.x = … through raw ptr, got {:?}",
             ctx.errors
         );
     }

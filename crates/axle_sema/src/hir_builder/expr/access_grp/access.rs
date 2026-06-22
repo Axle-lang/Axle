@@ -279,6 +279,26 @@ pub(in crate::hir_builder::expr) fn self_field_ref(
     })
 }
 
+/// Emit `array_index_not_integer` (E0001) when `idx` is not an integer
+/// type. Shared by `expr::mem::collections::index_access` (rvalue reads)
+/// and `lvalue::index_access_lvalue` (writes) so both surfaces stamp the
+/// same "a GEP index is an integer" invariant codegen relies on. `Unit`
+/// / `Error` are post-error sentinels and skipped so the diagnostic
+/// isn't doubled on an already-failing sub-expression.
+pub(in crate::hir_builder::expr) fn require_integer_index(
+    ctx: &mut LowerCtx,
+    idx: &HirExpr,
+    span: Span,
+) {
+    if !matches!(
+        idx.ty,
+        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Unit | HirType::Error
+    ) {
+        let idx_p = ctx.pretty_type(&idx.ty);
+        ctx.err(SemanticError::array_index_not_integer(&idx_p, span));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,7 +330,7 @@ mod tests {
     fn field_access_with_layout_resolves_index_and_type() {
         use crate::hir_builder::ctx::FieldLayoutEntry;
         let mut ctx = LowerCtx::new();
-        let point_id = axle_hir::TypeId::new(3);
+        let point_id = TypeId::new(3);
         ctx.naming.sigs.field_layouts.insert(
             point_id,
             vec![
