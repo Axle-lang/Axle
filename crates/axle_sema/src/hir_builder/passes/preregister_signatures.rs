@@ -140,13 +140,19 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                 ClassMember::Method(meth) => {
                     let ty = types::resolve_type_silent(ctx, &meth.return_type, span);
                     let key = naming::qualify(&c.name, &meth.name);
+                    // A `static fn` carries no implicit `self` (mirrors
+                    // `convert_method`), so the provisional signature must
+                    // not prepend one — otherwise its recorded arity is
+                    // `1 + n` against the real `n`, which a forward call
+                    // arity check would read as a spurious `E0006`.
+                    let member_self = if meth.is_static { None } else { self_class };
                     Self::record_with_self(
                         ctx,
                         &key,
                         ty,
                         &meth.params,
                         span,
-                        self_class,
+                        member_self,
                         meth.is_async,
                     );
                 }
