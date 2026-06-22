@@ -17,7 +17,7 @@
 //! [`FpMode`]: axle_hir::FpMode
 
 use axle_hir::FpMode;
-use inkwell::values::{BasicValueEnum, FloatValue, InstructionValue};
+use inkwell::values::{FloatValue, InstructionValue};
 
 // LLVM `FastMathFlags` bit positions (`include/llvm/IR/FMF.h`):
 //   Bit 0  AllowReassoc
@@ -71,16 +71,6 @@ pub(in crate::hir_codegen) fn apply_to_float(value: FloatValue<'_>, mode: FpMode
             let _ =
                 inst.set_fast_math_flags(inkwell::values::FastMathFlags::from_bits_truncate(flags));
         }
-    }
-}
-
-/// Same as [`apply_to_float`] but accepts a [`BasicValueEnum`] —
-/// callers that pass a generic value (post-coerce float ops) can
-/// use this without the explicit float-type narrowing.
-#[allow(dead_code)]
-pub(in crate::hir_codegen) fn apply_to_basic(value: BasicValueEnum<'_>, mode: FpMode) {
-    if let BasicValueEnum::FloatValue(fv) = value {
-        apply_to_float(fv, mode);
     }
 }
 

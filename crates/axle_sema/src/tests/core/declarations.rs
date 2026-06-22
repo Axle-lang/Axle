@@ -72,6 +72,44 @@ fn test_interface_declaration() {
     assert!(analyze_code("interface Drawable { draw() : void; }").is_ok());
 }
 
+/// An interface-typed receiver resolves a contract method against the
+/// interface's `methods` list (RTTI-backed dispatch), so `r.read()` on
+/// `r : Reader` typechecks even though no class method table is consulted.
+#[test]
+fn test_interface_typed_receiver_resolves_contract_method() {
+    let src = "interface Reader { read() : i32; } \
+               class Mem implements Reader { \
+                   v : i32, \
+                   constructor(v : i32) { this.v = v; } \
+                   fn read() : i32 { return this.v; } \
+               } \
+               fn use_reader(r : Reader) : i32 { return r.read(); } \
+               fn main() : void { let m : Mem = new Mem(1); let _ = use_reader(m); }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "a contract method on an interface-typed receiver must resolve"
+    );
+}
+
+/// A method absent from the interface contract is rejected — the
+/// interface path does not fall back to `method_not_found` on a class
+/// table it never had (E0030).
+#[test]
+fn test_interface_typed_receiver_unknown_method_rejected() {
+    let src = "interface Reader { read() : i32; } \
+               class Mem implements Reader { \
+                   v : i32, \
+                   constructor(v : i32) { this.v = v; } \
+                   fn read() : i32 { return this.v; } \
+               } \
+               fn use_reader(r : Reader) : i32 { return r.write(); } \
+               fn main() : void { let m : Mem = new Mem(1); let _ = use_reader(m); }";
+    assert!(
+        analyze_code(src).is_err(),
+        "a method not in the interface contract must be rejected"
+    );
+}
+
 // ============ FUNCTION DECLARATION TESTS ============
 
 #[test]

@@ -263,6 +263,39 @@ fn scoped_path_routes_to_scoped_path_variant() {
 }
 
 #[test]
+fn null_coalesce_peels_nullable() {
+    // `Nullable<i32> ?? i32` must peel one wrapper and produce a
+    // `NullCoalesce` node typed `i32`.
+    let mut ctx = LowerCtx::new();
+    let lhs = ctx.make_expr(
+        sp(),
+        HirType::Nullable(Box::new(HirType::I32)),
+        HirExprKind::NullLiteral,
+    );
+    let rhs = ctx.make_expr(sp(), HirType::I32, HirExprKind::IntLiteral(0));
+    let hir = check_null_coalesce(&mut ctx, lhs, rhs, sp());
+    assert_eq!(hir.ty, HirType::I32);
+    assert!(matches!(hir.kind, HirExprKind::NullCoalesce(_)));
+    assert!(ctx.take_errors().is_empty());
+}
+
+#[test]
+fn null_coalesce_on_non_nullable_lhs_emits_diagnostic() {
+    // A plain non-pointer-like `lhs` (`i32`) cannot be null-coalesced —
+    // surfacing a typed diagnostic and an `Error` placeholder.
+    let mut ctx = LowerCtx::new();
+    let lhs = ctx.make_expr(sp(), HirType::I32, HirExprKind::IntLiteral(1));
+    let rhs = ctx.make_expr(sp(), HirType::I32, HirExprKind::IntLiteral(0));
+    let hir = check_null_coalesce(&mut ctx, lhs, rhs, sp());
+    assert!(matches!(hir.kind, HirExprKind::Error));
+    assert_eq!(
+        ctx.take_errors().len(),
+        1,
+        "a non-nullable lhs must emit exactly one diagnostic"
+    );
+}
+
+#[test]
 fn interpolation_lowers_to_string_concat() {
     use axle_ast::expression::StringPart;
     let mut ctx = LowerCtx::new();

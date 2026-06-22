@@ -102,10 +102,12 @@ fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<Ty
 /// `None` when `ns_id` is not an enum (genuine associated-constant
 /// namespace) or `name` is a real variant.
 fn enum_name_if_missing_variant(ctx: &LowerCtx, ns_id: TypeId, name: &str) -> Option<String> {
+    // `TypeId.0` is the index into `types` (program `id == index`
+    // invariant) — O(1) bounded access, `.get` degrades to `None`
+    // on an out-of-range id exactly like the previous `.find` miss.
     ctx.program
         .types
-        .iter()
-        .find(|(id, _)| *id == ns_id)
+        .get(ns_id.0 as usize)
         .and_then(|(_, def)| match def {
             HirTypeDef::Enum {
                 name: enum_name,
@@ -125,10 +127,11 @@ fn payload_enum_variant(
     ns_id: TypeId,
     name: &str,
 ) -> Option<(u32, i64, usize, String)> {
+    // O(1) bounded access via the `id == index` invariant — see
+    // `enum_name_if_missing_variant`.
     ctx.program
         .types
-        .iter()
-        .find(|(id, _)| *id == ns_id)
+        .get(ns_id.0 as usize)
         .and_then(|(_, def)| match def {
             HirTypeDef::Enum {
                 name: enum_name,
@@ -246,5 +249,139 @@ mod tests {
             1,
             "bad enum variant must emit exactly one diagnostic"
         );
+    }
+
+    /// Register a payload-bearing `enum Shape { Dot, Box(i32) }` — the
+    /// presence of a payload variant forces even the nullary `Dot` to
+    /// lower via `EnumCtor` (its value is the `{ tag, storage }` union).
+    fn declare_shape_enum(ctx: &mut LowerCtx) -> axle_hir::TypeId {
+        use axle_hir::{HirEnumVariant, HirTypeDef};
+        let id = ctx.program.push_type(HirTypeDef::Enum {
+            name: "Shape".into(),
+            backing: HirType::I32,
+            variants: vec![
+                HirEnumVariant {
+                    name: "Dot".into(),
+                    fields: vec![],
+                    discriminant: 0,
+                    span: sp(),
+                },
+                HirEnumVariant {
+                    name: "Box".into(),
+                    fields: vec![HirType::I32],
+                    discriminant: 1,
+                    span: sp(),
+                },
+            ],
+            span: sp(),
+        });
+        ctx.naming.ids.insert_type("Shape".into(), id);
+        id
+    }
+
+    /// A nullary variant of a payload-bearing enum lowers to an
+    /// `EnumCtor` with an empty payload — codegen still builds the
+    /// `{ tag, storage }` struct.
+    #[test]
+    fn test_scoped_path_nullary_variant_of_payload_enum_is_enum_ctor() {
+        let mut ctx = LowerCtx::new();
+        let id = declare_shape_enum(&mut ctx);
+        let ns = Expression::new(
+            ExpressionKind::Identifier("Shape".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = check(&mut ctx, &ns, "Dot", sp());
+        let HirExprKind::EnumCtor {
+            enum_ty, payload, ..
+        } = e.kind
+        else {
+            panic!("expected EnumCtor for a payload-bearing enum's nullary variant");
+        };
+        assert_eq!(enum_ty, id);
+        assert!(payload.is_empty());
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// A payload-bearing variant referenced as a bare value (no
+    /// arguments) needs its payload — emit `enum_ctor_arity` exactly
+    /// once and recover with an error node.
+    #[test]
+    fn test_scoped_path_payload_variant_without_args_emits_arity_error() {
+        let mut ctx = LowerCtx::new();
+        declare_shape_enum(&mut ctx);
+        let ns = Expression::new(
+            ExpressionKind::Identifier("Shape".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = check(&mut ctx, &ns, "Box", sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(
+            ctx.errors.len(),
+            1,
+            "payload variant referenced without args must emit exactly one diagnostic"
+        );
+    }
+
+    /// Pins the `id == index` lookup contract directly: for a `ns_id`
+    /// that is an enum in the type table, the O(1) `.get(ns_id.0)` in
+    /// both helpers must observe the same definition a linear
+    /// `.find(|(id, _)| *id == ns_id)` scan would — `Red` resolves as a
+    /// known variant (no diagnostic), `Magenta` is rejected. Equivalent
+    /// to the pre-fix scan because the table satisfies `id == index`.
+    #[test]
+    fn test_scoped_path_indexed_lookup_matches_scan_for_known_and_missing_variant() {
+        let mut ctx = LowerCtx::new();
+        let id = declare_color_enum(&mut ctx);
+        // Sanity: the table honours `id == index`, so `.get(id.0)`
+        // resolves the very entry a `.find(id == ns_id)` scan would.
+        assert_eq!(ctx.program.types[id.0 as usize].0, id);
+
+        let ns = || {
+            Expression::new(
+                ExpressionKind::Identifier("Color".into()),
+                sp(),
+                NodeId::new(0),
+            )
+        };
+
+        let known = check(&mut ctx, &ns(), "Red", sp());
+        assert!(matches!(known.kind, HirExprKind::ScopedPath { .. }));
+        assert!(ctx.errors.is_empty(), "known variant must not diagnose");
+
+        let missing = check(&mut ctx, &ns(), "Magenta", sp());
+        assert!(matches!(missing.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1, "missing variant must diagnose once");
+    }
+
+    /// Pins the not-found path of the `.get` swap: a `ns_id` past the
+    /// end of `types` (an out-of-range id) must degrade to `None` in
+    /// both helpers — exactly as the previous `.find` miss did — so
+    /// neither `payload_enum_variant` nor `enum_name_if_missing_variant`
+    /// fires, and the access falls through to a bare `ScopedPath`
+    /// (associated-constant namespace). Guards against `.get` ever being
+    /// replaced by a panicking direct index.
+    #[test]
+    fn test_scoped_path_out_of_range_namespace_id_degrades_to_scoped_path() {
+        let mut ctx = LowerCtx::new();
+        // `types` is empty, so any positive id is out of range. The
+        // naming table still resolves the namespace to that id.
+        let dangling = axle_hir::TypeId::new(9);
+        assert!(ctx.program.types.get(dangling.0 as usize).is_none());
+        ctx.naming.ids.insert_type("Color".into(), dangling);
+
+        let ns = Expression::new(
+            ExpressionKind::Identifier("Color".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = check(&mut ctx, &ns, "Red", sp());
+        let HirExprKind::ScopedPath { namespace, name } = e.kind else {
+            panic!("out-of-range namespace id must fall through to ScopedPath, not panic");
+        };
+        assert_eq!(namespace, dangling);
+        assert_eq!(name, "Red");
+        assert!(ctx.errors.is_empty());
     }
 }

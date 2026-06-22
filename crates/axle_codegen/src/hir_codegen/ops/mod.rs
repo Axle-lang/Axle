@@ -17,7 +17,7 @@ mod arith;
 mod cmp;
 mod vector_div_guard;
 
-pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int};
+pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int, arith_vector};
 pub(in crate::hir_codegen) use cmp::cmp;
 
 use super::ProgramCodegen;

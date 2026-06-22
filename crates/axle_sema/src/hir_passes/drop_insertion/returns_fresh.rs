@@ -90,3 +90,110 @@ impl HirVisit for FreshReturnVisitor<'_> {
         walk_hir_stmt(self, stmt);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirNodeId,
+        HirStmt, HirStmtKind, ParamId, TypeId,
+    };
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn box_ty() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
+    }
+
+    /// `new Box()` as a `HeapAlloc` expression — a fresh owned object.
+    fn heap_alloc() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_ty(),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: Default::default(),
+            }),
+        )
+    }
+
+    /// `this` / a parameter read — an alias, never fresh.
+    fn param_read() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_ty(),
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    fn owned_fn(stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(0),
+            name: "make".into(),
+            kind: HirFunctionKind::Free,
+            return_type: box_ty(),
+            body: HirBlock::new(stmts, sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// `return new Box();` — the sole return yields a fresh allocation, so
+    /// the function is "returns only fresh owned".
+    #[test]
+    fn test_returns_fresh_return_new_is_fresh() {
+        let f = owned_fn(vec![HirStmt::new(
+            HirStmtKind::Return(Some(heap_alloc())),
+            sp(),
+        )]);
+        assert!(returns_only_fresh_owned(&f));
+    }
+
+    /// `return p;` — returning an aliased parameter is NOT fresh; freeing
+    /// the binding at scope exit would double-free.
+    #[test]
+    fn test_returns_fresh_return_alias_is_not_fresh() {
+        let f = owned_fn(vec![HirStmt::new(
+            HirStmtKind::Return(Some(param_read())),
+            sp(),
+        )]);
+        assert!(!returns_only_fresh_owned(&f));
+    }
+
+    /// A mixed function — one path returns a fresh `new`, another returns
+    /// an alias — is NOT uniformly fresh: a single non-fresh return path
+    /// poisons the verdict.
+    #[test]
+    fn test_returns_fresh_mixed_return_is_not_fresh() {
+        let f = owned_fn(vec![
+            HirStmt::new(HirStmtKind::Return(Some(heap_alloc())), sp()),
+            HirStmt::new(HirStmtKind::Return(Some(param_read())), sp()),
+        ]);
+        assert!(!returns_only_fresh_owned(&f));
+    }
+
+    /// A function with no return at all (a `native`-style body) is NOT
+    /// fresh — there is nothing proven freshly allocated.
+    #[test]
+    fn test_returns_fresh_no_return_is_not_fresh() {
+        let f = owned_fn(vec![]);
+        assert!(!returns_only_fresh_owned(&f));
+    }
+
+    /// A non-owned return type is never "fresh owned" regardless of body.
+    #[test]
+    fn test_returns_fresh_non_owned_return_type_is_not_fresh() {
+        let mut f = owned_fn(vec![HirStmt::new(
+            HirStmtKind::Return(Some(heap_alloc())),
+            sp(),
+        )]);
+        f.return_type = HirType::I32;
+        assert!(!returns_only_fresh_owned(&f));
+    }
+}

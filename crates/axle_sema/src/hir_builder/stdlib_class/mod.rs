@@ -45,7 +45,7 @@ mod synthesize;
 mod synthesize_interface;
 mod type_ref;
 
-pub(in crate::hir_builder) use instantiate::try_instantiate;
+pub(in crate::hir_builder) use instantiate::{instantiated_type_id, try_instantiate};
 pub(super) use instantiate::{method_substitution, substitute};
 pub(in crate::hir_builder) use synthesize::synthesize;
 pub(in crate::hir_builder) use synthesize_interface::{

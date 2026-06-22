@@ -280,6 +280,31 @@ mod tests {
     }
 
     #[test]
+    fn test_propagate_contradictory_constraints_yields_empty_range() {
+        // `i >= 10 && i < 5` narrows `lo` up to 10 and `hi` down to 5,
+        // producing an empty range (`lo >= hi`). The body it guards is
+        // dead code; `check_index_access` collapses such a range to
+        // unknown rather than proving or disproving an access.
+        let mut s = BoundsScope::new();
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::LogicBinary(HirLogicBinary {
+                op: LogicOp::And,
+                lhs: Box::new(cmp(CmpOp::GreaterEq, local(0), lit(10))),
+                rhs: Box::new(cmp(CmpOp::Less, local(0), lit(5))),
+            }),
+        );
+        propagate_from_condition(&cond, &mut s);
+        let r = s.range_of(LocalId::new(0)).unwrap();
+        assert_eq!(r.lo, Some(10));
+        assert_eq!(r.hi, Some(5));
+        // The defining property of the dead-code range: `lo >= hi`.
+        assert!(r.lo.unwrap() >= r.hi.unwrap());
+    }
+
+    #[test]
     fn and_propagates_both_sides() {
         let mut s = BoundsScope::new();
         let cond = HirExpr::new(

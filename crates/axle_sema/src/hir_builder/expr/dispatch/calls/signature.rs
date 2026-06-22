@@ -106,9 +106,7 @@ pub(super) fn check_call_signature_subst(
     };
     for (arg, pty) in args.iter_mut().zip(params.iter()) {
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            let exp = ctx.pretty_type(pty);
-            let got = ctx.pretty_type(&arg.ty);
-            ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
+            ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
         // Sema accepts implicit numeric widening at call sites

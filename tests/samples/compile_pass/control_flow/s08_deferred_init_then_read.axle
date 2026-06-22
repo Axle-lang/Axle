@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// Deferred initialisation: a local declared without an initialiser
+// (`let x : i32;`) is valid as long as it is assigned before it is
+// read. The definite-assignment rule must accept all three shapes
+// below — straight-line, both-branches, and diverging-branch — so it
+// never reddens a program that initialises before use. Conditions are
+// parameters so no pass can constant-fold a branch away.
+//
+// checks:
+//   straight            -> 5
+//   both_branches(false) -> 2  (else arm assigns 2)
+//   diverging_else(true) -> 9  (then arm assigns; else returns)
+//
+// exit codes 101..103 map one-to-one to the three checks.
+
+fn straight() : i32 {
+    let x : i32;
+    x = 5;
+    return x;
+}
+
+fn both_branches(flag : bool) : i32 {
+    let x : i32;
+    if (flag) {
+        x = 1;
+    } else {
+        x = 2;
+    }
+    return x;
+}
+
+fn diverging_else(flag : bool) : i32 {
+    let x : i32;
+    if (flag) {
+        x = 9;
+    } else {
+        return 0;
+    }
+    return x;
+}
+
+fn main() : i32 {
+    if (straight() != 5)            { exit(101); }
+    if (both_branches(false) != 2)  { exit(102); }
+    if (diverging_else(true) != 9)  { exit(103); }
+    return 0;
+}

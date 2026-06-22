@@ -171,8 +171,11 @@ impl LowerCtx {
     }
 
     /// Run `f` with `params` pushed onto the type-param scope, then
-    /// pop. Balanced push/pop so `f` can short-circuit without
-    /// leaking the scope. Outer entries stay visible from inside.
+    /// pop. Balanced for the normal (non-panicking) return path: `f`
+    /// returns by value, and production code never panics (CONV-023),
+    /// so the `truncate` always runs. This is not a `Drop` guard — a
+    /// panic inside `f` would skip the truncate. Outer entries stay
+    /// visible from inside.
     pub(crate) fn with_type_param_scope<R>(
         &mut self,
         params: &[String],
@@ -216,9 +219,10 @@ impl LowerCtx {
     /// the way in, the inverse on the way out) that was scattered
     /// across the lowering helpers (block, if_stmt, while/do_while,
     /// for_loop, for_of/for_in, try_resources, lambda, match arms,
-    /// catch). Both frames pop in the right order even if `f`
-    /// short-circuits; `f` returns by value here so panics are the
-    /// only abrupt path.
+    /// catch). All four frames pop in the right order on the normal
+    /// return path: `f` returns by value and production code never
+    /// panics (CONV-023), so the pops always run. This is not a `Drop`
+    /// guard — a panic inside `f` would skip the pops.
     pub(crate) fn with_scope<R>(&mut self, f: impl FnOnce(&mut LowerCtx) -> R) -> R {
         self.fn_ctx.scope.push();
         self.fn_ctx.bounds_scope.push();
@@ -229,6 +233,52 @@ impl LowerCtx {
         self.fn_ctx.null_scope.pop();
         self.fn_ctx.bounds_scope.pop();
         self.fn_ctx.scope.pop();
+        r
+    }
+
+    /// Run `f` with `cond` narrowed into fresh bounds / null / type
+    /// frames, then restore them. `negated = true` propagates the
+    /// negation of the condition (the `else` side / a `!cond` guard).
+    ///
+    /// Unlike [`Self::with_scope`], this pushes only the three
+    /// *narrowing* frames (`bounds_scope`, `null_scope`,
+    /// `type_scope`) and intentionally leaves the lexical `scope`
+    /// frame to the inner block: every caller wraps a `block::convert`
+    /// (which opens its own `scope` via `with_scope`), so opening a
+    /// second `scope` frame here would be redundant. The three
+    /// propagations and the push/pop order are guaranteed identical
+    /// across every guarded site by construction — a new narrowing
+    /// frame is added here once, beside `with_scope`, rather than at
+    /// each `if` / `while` / `for` site.
+    ///
+    /// Balanced for the normal return path: `f` returns by value and
+    /// production code never panics (CONV-023), so the pops always
+    /// run. This is not a `Drop` guard — a panic inside `f` would skip
+    /// the pops.
+    pub(crate) fn with_narrowed_guard<R>(
+        &mut self,
+        cond: &HirExpr,
+        negated: bool,
+        f: impl FnOnce(&mut LowerCtx) -> R,
+    ) -> R {
+        use crate::hir_builder::bounds::propagate;
+        use crate::hir_builder::{null_propagate, type_propagate};
+        self.fn_ctx.bounds_scope.push();
+        self.fn_ctx.null_scope.push();
+        self.fn_ctx.type_scope.push();
+        if negated {
+            propagate::propagate_from_negated_condition(cond, &mut self.fn_ctx.bounds_scope);
+            null_propagate::propagate_from_negated_condition(cond, &mut self.fn_ctx.null_scope);
+            type_propagate::propagate_from_negated_condition(cond, &mut self.fn_ctx.type_scope);
+        } else {
+            propagate::propagate_from_condition(cond, &mut self.fn_ctx.bounds_scope);
+            null_propagate::propagate_from_condition(cond, &mut self.fn_ctx.null_scope);
+            type_propagate::propagate_from_condition(cond, &mut self.fn_ctx.type_scope);
+        }
+        let r = f(self);
+        self.fn_ctx.type_scope.pop();
+        self.fn_ctx.null_scope.pop();
+        self.fn_ctx.bounds_scope.pop();
         r
     }
 
@@ -246,8 +296,11 @@ impl LowerCtx {
     }
 
     /// Run `f` with the `unsafe` nesting depth bumped by one, then
-    /// restore it. Balanced so the depth is correct even if `f`
-    /// short-circuits (it returns by value here).
+    /// restore it. Balanced for the normal return path: `f` returns by
+    /// value and production code never panics (CONV-023), so the
+    /// decrement always runs. This is not a `Drop` guard — a panic
+    /// inside `f` would leave the depth bumped; `begin_function` resets
+    /// it to 0 for the next function regardless (see `FunctionCtx`).
     pub(crate) fn with_unsafe<R>(&mut self, f: impl FnOnce(&mut LowerCtx) -> R) -> R {
         self.fn_ctx.unsafe_depth += 1;
         let r = f(self);
@@ -339,8 +392,10 @@ impl LowerCtx {
         std::mem::take(&mut self.fn_ctx.current_locals)
     }
 
-    /// Walk a class's `base` chain and decide whether `sub` is the
-    /// same as, or a (transitive) subclass of, `sup`. Wraps
+    /// The *subtype* relation: `true` when `sub` is `sup`, a
+    /// (transitive) subclass of a class `sup`, OR a class implementing
+    /// an interface `sup`. Does **not** recognise interface →
+    /// super-interface beyond identity (see `remaining.md` §5.10). Wraps
     /// [`crate::assignability::is_subclass_of`] so the late-pass
     /// `ReturnTypeChecker` can share the same implementation.
     pub(crate) fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
@@ -354,13 +409,36 @@ impl LowerCtx {
     /// [`Self::is_subclass_or_same`].
     pub(crate) fn is_assignable_in(
         &self,
-        from: &axle_hir::HirType,
-        to: &axle_hir::HirType,
+        from: &HirType,
+        to: &HirType,
         ctx: crate::assignability::AssignContext,
     ) -> bool {
         crate::assignability::is_assignable_checked(from, to, ctx, |sub, sup| {
             self.is_subclass_or_same(sub, sup)
         })
+    }
+
+    /// Emit the diagnostic for a call argument whose type isn't
+    /// assignable to its parameter slot. A lossy `float → int` flow
+    /// gets the dedicated [`SemanticError::implicit_float_to_int_forbidden`]
+    /// — the same verdict the surface `as` cast produces — so the two
+    /// coercion paths stay consistent; every other mismatch falls back
+    /// to the generic [`SemanticError::argument_type_mismatch`].
+    pub(crate) fn err_argument_mismatch(
+        &mut self,
+        from: &axle_hir::HirType,
+        to: &axle_hir::HirType,
+        span: axle_diagnostics::Span,
+    ) {
+        let from_p = self.pretty_type(from);
+        let to_p = self.pretty_type(to);
+        if from.is_float() && to.is_integer() {
+            self.err(SemanticError::implicit_float_to_int_forbidden(
+                &from_p, &to_p, span,
+            ));
+        } else {
+            self.err(SemanticError::argument_type_mismatch(&from_p, &to_p, span));
+        }
     }
 }
 
@@ -408,6 +486,84 @@ mod tests {
         assert_eq!(a, b);
     }
 
+    /// `begin_function` must clear `unsafe_depth` so an unbalanced
+    /// `unsafe` region in one function can never leak the raw-pointer
+    /// gate into the next. With `begin_function` resetting via
+    /// `FunctionCtx::fresh`, the depth is 0 even after a deliberately
+    /// unbalanced bump.
+    #[test]
+    fn test_begin_function_clears_unsafe_depth_between_functions() {
+        let mut ctx = LowerCtx::new();
+        // Simulate an unbalanced `unsafe` bump in "function N".
+        ctx.fn_ctx.unsafe_depth = 3;
+        assert!(ctx.in_unsafe());
+        // Entering "function N+1" must wipe it.
+        ctx.begin_function();
+        assert!(
+            !ctx.in_unsafe(),
+            "unsafe_depth must not leak from one function into the next"
+        );
+    }
+
+    /// `begin_function` resets every per-function narrowing scope to a
+    /// single root frame, so pushed-but-not-popped frames from one
+    /// function don't bleed into the next.
+    #[test]
+    fn test_begin_function_resets_per_fn_scopes_to_root() {
+        let mut ctx = LowerCtx::new();
+        // Push frames without popping (simulating an aborted lowering).
+        ctx.fn_ctx.bounds_scope.push();
+        ctx.fn_ctx.null_scope.push();
+        ctx.fn_ctx.type_scope.push();
+        assert!(ctx.fn_ctx.bounds_scope.frame_count() > 1);
+
+        ctx.begin_function();
+        assert_eq!(
+            ctx.fn_ctx.bounds_scope.frame_count(),
+            1,
+            "bounds_scope must reset to one root frame"
+        );
+        assert_eq!(ctx.fn_ctx.null_scope.frame_count(), 1);
+        assert_eq!(ctx.fn_ctx.type_scope.frame_count(), 1);
+    }
+
+    /// `lookup_type_or_err` on an unregistered name emits E0014 and
+    /// returns `None` — it must never mint a `TypeId(0)` sentinel
+    /// (CONV-025).
+    #[test]
+    fn test_lookup_type_or_err_unknown_emits_e0014_and_returns_none() {
+        use crate::error::ErrorCode;
+        let mut ctx = LowerCtx::new();
+        let got = ctx.lookup_type_or_err("Inconnu", axle_diagnostics::Span::dummy());
+        assert!(got.is_none(), "unknown type must resolve to None");
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0014),
+            "an unknown type must surface E0014; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// `walk_args_for_errors` type-checks each argument for its side
+    /// effects (diagnostic accumulation) even though the produced
+    /// `HirExpr`s are discarded — an undefined identifier argument must
+    /// land an error in the sink.
+    #[test]
+    fn test_walk_args_for_errors_accumulates_diagnostics() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let bad = Expression::new(
+            ExpressionKind::Identifier("ghost".to_string()),
+            axle_diagnostics::Span::dummy(),
+            NodeId::new(0),
+        );
+        assert!(ctx.errors.is_empty());
+        ctx.walk_args_for_errors(std::slice::from_ref(&bad));
+        assert!(
+            !ctx.errors.is_empty(),
+            "an undefined-identifier argument must accumulate a diagnostic"
+        );
+    }
+
     // `LowerCtx::new()` starts with `StdlibMetadata::empty()`;
     // no hardcoded prelude fallback — callers inject the real blob
     // via `with_stdlib_metadata`.
@@ -429,5 +585,108 @@ mod tests {
 
         let ctx = LowerCtx::with_stdlib_metadata(meta);
         assert!(ctx.prelude_has("println"));
+    }
+
+    // --- with_narrowed_guard ---------------------------------------
+    //
+    // These pin the iso-semantic contract the helper extracted from the
+    // four manual `if` / `while` / `for` sites: it opens fresh
+    // bounds/null/type frames, propagates the (optionally negated)
+    // condition into them, runs the closure, then pops all three —
+    // leaving the lexical `scope` frame untouched.
+
+    /// Build `local <op> literal` as a comparison `HirExpr`, using the
+    /// carrier's own node-id allocator so the node is well-formed.
+    fn cmp(ctx: &mut LowerCtx, id: axle_hir::LocalId, op: axle_hir::CmpOp, n: i64) -> HirExpr {
+        let lhs = ctx.make_expr(
+            axle_diagnostics::Span::dummy(),
+            HirType::I64,
+            HirExprKind::Local(id),
+        );
+        let rhs = ctx.make_expr(
+            axle_diagnostics::Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(n),
+        );
+        ctx.make_expr(
+            axle_diagnostics::Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I64,
+            }),
+        )
+    }
+
+    /// `i < 10` narrows the bounds frame to `hi == 10` *inside* the
+    /// closure, and the narrowing is gone after the guard pops.
+    #[test]
+    fn with_narrowed_guard_narrows_then_restores_bounds() {
+        let mut ctx = LowerCtx::new();
+        let id = axle_hir::LocalId::new(0);
+        let cond = cmp(&mut ctx, id, axle_hir::CmpOp::Less, 10);
+
+        assert!(ctx.fn_ctx.bounds_scope.range_of(id).is_none());
+        ctx.with_narrowed_guard(&cond, false, |ctx| {
+            let r = ctx
+                .fn_ctx
+                .bounds_scope
+                .range_of(id)
+                .expect("guard propagated a range for the local");
+            assert_eq!(r.hi, Some(10), "`i < 10` tightens the upper bound");
+        });
+        assert!(
+            ctx.fn_ctx.bounds_scope.range_of(id).is_none(),
+            "narrowing must not leak into the parent frame"
+        );
+    }
+
+    /// The negated path mirrors the manual else-branch: `!(i < 10)`
+    /// propagates `i >= 10`, i.e. a *lower* bound of 10.
+    #[test]
+    fn with_narrowed_guard_negated_propagates_negation() {
+        let mut ctx = LowerCtx::new();
+        let id = axle_hir::LocalId::new(0);
+        let cond = cmp(&mut ctx, id, axle_hir::CmpOp::Less, 10);
+
+        ctx.with_narrowed_guard(&cond, true, |ctx| {
+            let r = ctx
+                .fn_ctx
+                .bounds_scope
+                .range_of(id)
+                .expect("negated guard propagated a range for the local");
+            assert_eq!(r.lo, Some(10), "`!(i < 10)` tightens the lower bound");
+        });
+    }
+
+    /// All three narrowing frames are pushed inside the guard and
+    /// balanced on exit. The helper deliberately does not touch the
+    /// lexical `scope` frame (left to the inner block), so only the
+    /// three narrowing scopes are asserted here.
+    #[test]
+    fn with_narrowed_guard_balances_all_three_frames() {
+        let mut ctx = LowerCtx::new();
+        let id = axle_hir::LocalId::new(0);
+        let cond = cmp(&mut ctx, id, axle_hir::CmpOp::Less, 10);
+
+        let bounds_before = ctx.fn_ctx.bounds_scope.frame_count();
+        let null_before = ctx.fn_ctx.null_scope.frame_count();
+        let type_before = ctx.fn_ctx.type_scope.frame_count();
+
+        ctx.with_narrowed_guard(&cond, false, |ctx| {
+            assert_eq!(
+                ctx.fn_ctx.bounds_scope.frame_count(),
+                bounds_before + 1,
+                "a fresh bounds frame is pushed inside the guard"
+            );
+            assert_eq!(ctx.fn_ctx.null_scope.frame_count(), null_before + 1);
+            assert_eq!(ctx.fn_ctx.type_scope.frame_count(), type_before + 1);
+        });
+
+        assert_eq!(ctx.fn_ctx.bounds_scope.frame_count(), bounds_before);
+        assert_eq!(ctx.fn_ctx.null_scope.frame_count(), null_before);
+        assert_eq!(ctx.fn_ctx.type_scope.frame_count(), type_before);
     }
 }

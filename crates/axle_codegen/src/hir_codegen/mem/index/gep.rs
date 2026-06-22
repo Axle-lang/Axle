@@ -58,12 +58,11 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         idx_raw
     } else {
         // Pick `zext` when the index is provably non-negative
-        // (typically a for-of induction tracked in
-        // `BindingState::nonneg_locals`, or a literal `>= 0`),
-        // `sext` otherwise. Both produce the same 64-bit value
-        // for non-negative i32, but `zext` carries the
-        // non-negativity onward so SCEV / IndVarSimplify see
-        // the canonical unsigned shape.
+        // (`idx_signedness == KnownNonNeg`, stamped by
+        // `hir_analyses::index_signedness`), `sext` otherwise. Both
+        // produce the same 64-bit value for a non-negative i32, but
+        // `zext` carries the non-negativity onward so SCEV /
+        // IndVarSimplify see the canonical unsigned shape.
         //
         // Per-block CSE on the cast itself keyed on the chosen
         // opcode + source SSA id (`arr[i] + brr[i]` reuses the
@@ -153,6 +152,17 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     //   * Runtime-length dynamic array `T[]` → the `length` field of
     //     the `[ capacity | length ]` header at `ptr - 8` (a
     //     `malloc<T>(n)` buffer, which always carries the header).
+    //   * Any other pointer receiver with no known count (a scalar
+    //     `HeapOwned<T>` indexed as a raw pointer) is **deliberately
+    //     left unguarded** — its length is unknown to codegen, and sema
+    //     stamps `Checked` only as a conservative default
+    //     (`check_index_access`). A full dynamic guard for that shape is
+    //     out of scope here; the silence is intentional, not an omission.
+    //
+    // The guard is emitted before the GEP-CSE lookup below, never after:
+    // an `Elided` access could otherwise populate the GEP cache and a
+    // later `Checked` access to the same GEP would return early and skip
+    // its trap. Trap-then-lookup keeps the guard dominating every reuse.
     if matches!(check, axle_hir::BoundsCheckPolicy::Checked) {
         let const_len = direct_array
             .and_then(axle_hir::HirType::static_array_len)
@@ -177,7 +187,15 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
             .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
         let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
         use inkwell::types::BasicType;
-        elem_storage.array_type(n as u32).as_basic_type_enum()
+        // `array_type` takes a `u32`; a truncating `as u32` on a count
+        // above `u32::MAX` would synthesise a `[0 x elem]` (e.g. `2^32`
+        // wraps to `0`) and mark every index > 0 as `inbounds` UB. Such a
+        // count is impossible in practice (sema / limits reject it long
+        // before), so refuse it as a typed internal error instead of
+        // silently under-sizing the GEP source type.
+        let n_u32 =
+            u32::try_from(n).map_err(|_| internal_err(msg::array_count_exceeds_llvm_limit(n)))?;
+        elem_storage.array_type(n_u32).as_basic_type_enum()
     } else {
         let elem_hir = receiver
             .ty

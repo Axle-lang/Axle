@@ -20,9 +20,10 @@ section covers it.
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `class` / `interface` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
 | `enum` (named integer tags + optional scalar/`string` payloads, `Color::Red`) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
-| `public` / `private` / `protected` / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
+| `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
+| `::` (static / module access — `Math::sqrt`, `Color::Red`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `if` / `else if` / `while` / `do-while` / `for` / `match` | [Language tour → Control flow](./tour.md#control-flow) |
 | Operators + compound assigns (`+=` … `??=` `&&=` `\|\|=`) | [Language tour → Operators](./tour.md#operators) |

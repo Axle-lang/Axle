@@ -47,7 +47,7 @@
 mod escape;
 mod promote;
 
-use super::{CalleeOwnershipMap, MethodFidMap};
+use super::{CalleeAsyncMap, CalleeOwnershipMap, MethodFidMap};
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{HirFunctionKind, HirProgram, TypeId};
 use std::collections::HashSet;
@@ -63,6 +63,7 @@ pub(super) fn promote_arena_allocations(
     program: &mut HirProgram,
     callee_ownership: &CalleeOwnershipMap,
     method_fids: &MethodFidMap,
+    callee_async: &CalleeAsyncMap,
 ) {
     let classes_with_dtor = collect_destructor_classes(program);
     let HirProgram {
@@ -79,14 +80,14 @@ pub(super) fn promote_arena_allocations(
         if f.is_async || f.is_native {
             continue;
         }
-        let frame = collect_frame_escape(&f.body, callee_ownership, method_fids);
+        let frame = collect_frame_escape(&f.body, callee_ownership, method_fids, callee_async);
         ArenaPromoter::new(frame, &classes_with_dtor, stdlib_handle_classes)
             .visit_block(&mut f.body);
     }
     // Lambdas are intentionally skipped: they execute in a captured-
     // environment frame, and arena promotion inside their bodies is
-    // gated on the closure / capture analysis (see roadmap). Touching
-    // `lambdas` here would be a no-op — the loop is omitted entirely.
+    // gated on the closure / capture analysis. Touching `lambdas` here
+    // would be a no-op — the loop is omitted entirely.
     let _ = lambdas;
 }
 
@@ -162,6 +163,10 @@ mod tests {
             .collect()
     }
 
+    fn async_table(prog: &HirProgram) -> CalleeAsyncMap {
+        prog.functions.iter().map(|f| f.is_async).collect()
+    }
+
     /// Returned alloc must remain `HeapAlloc` — it crosses the
     /// function boundary so the arena reset would dangle the caller.
     #[test]
@@ -177,7 +182,8 @@ mod tests {
         let mut prog = make_program(body);
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf);
+        let at = async_table(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -204,7 +210,8 @@ mod tests {
         let mut prog = make_program(body);
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf);
+        let at = async_table(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -251,7 +258,8 @@ mod tests {
         });
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf);
+        let at = async_table(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -259,6 +267,110 @@ mod tests {
             matches!(e.kind, HirExprKind::HeapAlloc(_)),
             "alloc of class with dtor must stay HeapAlloc; got {:?}",
             e.kind
+        );
+    }
+
+    /// F2 — an `EnumCtor` whose payload is a heap object, returned from
+    /// the function, must keep its payload `HeapAlloc`. The enum stores
+    /// the payload by pointer and is freed by its synthesised teardown
+    /// (never by an arena reset); an arena-promoted payload would dangle
+    /// in the caller after the per-frame arena resets at function exit.
+    #[test]
+    fn returned_enum_ctor_object_payload_stays_heap() {
+        let ty = TypeId::new(0);
+        let payload = heap_node(1, ty);
+        let enum_ctor = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::User(ty),
+            HirExprKind::EnumCtor {
+                enum_ty: ty,
+                variant_index: 0,
+                discriminant: 0,
+                payload: vec![payload],
+            },
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(enum_ctor)), sp())],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        let co = callee_ownership(&prog);
+        let mf = method_fids(&prog);
+        let at = async_table(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at);
+        let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("test fixture inserted a Return(Some(_)) above");
+        };
+        let HirExprKind::EnumCtor { payload, .. } = &e.kind else {
+            unreachable!("test fixture inserted an EnumCtor above");
+        };
+        assert!(
+            matches!(payload[0].kind, HirExprKind::HeapAlloc(_)),
+            "returned enum payload must stay HeapAlloc; got {:?}",
+            payload[0].kind
+        );
+    }
+
+    /// F1 (arena side) — a heap object passed to an `async` callee whose
+    /// parameter is `Borrowed` must NOT be arena-promoted: the argument
+    /// is moved into the persistent coroutine frame, so an arena pointer
+    /// would dangle once the caller frame's arena resets.
+    #[test]
+    fn arg_to_async_borrowed_param_stays_heap() {
+        use axle_hir::expr::{HirCallExpr, HirCallTarget};
+        use axle_hir::{HirParameter, ParamId};
+        // OwnershipKind is already imported at the test-module top.
+        let ty = TypeId::new(0);
+        // Callee fid 1 is async with one Borrowed object parameter.
+        let arg = heap_node(1, ty);
+        let call = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![arg],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        prog.push_function(HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(1),
+            name: "fetch".into(),
+            is_async: true,
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "p".into(),
+                ty: HirType::HeapOwned(Box::new(HirType::User(ty))),
+                ownership: OwnershipKind::Borrowed,
+                span: sp(),
+                ..Default::default()
+            }],
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        let co = callee_ownership(&prog);
+        let mf = method_fids(&prog);
+        let at = async_table(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("test fixture inserted an Expression statement above");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("test fixture inserted a Call above");
+        };
+        assert!(
+            matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
+            "arg to async borrowed param must stay HeapAlloc; got {:?}",
+            c.args[0].kind
         );
     }
 }

@@ -487,4 +487,558 @@ fn main() : i32 {
         assert_eq!(s.coro_creates, 1);
         assert!(s.locals > 0, "sync body keeps its locals");
     }
+
+    /// `add_pend_slot` must push the field into the frame struct for each
+    /// await site. After lowering an async fn with one suspension the frame
+    /// has exactly the expected number of fields: __state + param + local +
+    /// one pend slot = 4.
+    ///
+    /// The invariant being tested: `next_index` increments only AFTER the
+    /// field is successfully pushed. A prior `if let` that silently no-oped
+    /// on a missing Struct would have returned an index for a non-existent
+    /// field, causing a `struct_gep` OOB in codegen.
+    #[test]
+    fn test_async_lowering_add_pend_slot_pushes_field() {
+        // `two_fn_program` produces `async fn f(x: i32): i32 { let r = await g(); ... }`.
+        // After lowering, the frame must contain exactly 4 fields:
+        //   [0] __state (i64)
+        //   [1] x      (param, i32)
+        //   [2] r      (local, i32)
+        //   [3] __pend_0 (Future<i32> — the single pend slot)
+        let mut p = two_fn_program();
+        run(&mut p);
+        let tid = p.functions[0]
+            .async_frame
+            .expect("async frame must be stamped");
+        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+            panic!("frame must be a Struct")
+        };
+        // __state + param + local + one pend slot = 4.
+        assert_eq!(
+            fields.len(),
+            4,
+            "frame must have exactly 4 fields after one suspension: {:?}",
+            fields
+        );
+        // Field 3 is the pend slot (the handle type of g()'s Future<i32>).
+        assert!(
+            fields[3].name.starts_with("__pend"),
+            "field 3 must be a __pend slot, got {:?}",
+            fields[3]
+        );
+        assert_eq!(
+            fields[3].ty,
+            HirType::Future(Box::new(HirType::I32)),
+            "pend slot must carry the awaited Future<i32> type"
+        );
+    }
+
+    /// Two suspension sites must produce two contiguous pend fields in
+    /// the frame. Verifies the sequential invariant that `next_index`
+    /// increments strictly after each successful push.
+    #[test]
+    fn test_async_lowering_add_pend_slot_contiguous_indices() {
+        use axle_hir::{HirCallExpr, HirCallTarget, HirStmtKind, HirVariableDecl};
+        // Build a program with TWO awaits in sequence.
+        let mut p = two_fn_program();
+        // Replace f's body with: let r0 = await g(); let r1 = await g(); return r0 + r1;
+        let make_await = |id_offset: u32| {
+            let g_call = HirExpr::new(
+                axle_hir::HirNodeId::new(id_offset),
+                sp(),
+                HirType::Future(Box::new(HirType::I32)),
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(FunctionId::new(1)),
+                    args: vec![],
+                    callee_span: sp(),
+                    effect: Default::default(),
+                }),
+            );
+            HirExpr::new(
+                axle_hir::HirNodeId::new(id_offset + 1),
+                sp(),
+                HirType::I32,
+                HirExprKind::Await(axle_hir::HirAwait {
+                    future: Box::new(g_call),
+                    runtime: axle_hir::AwaitRuntime::Coro,
+                }),
+            )
+        };
+        let decl0 = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "r0".to_string(),
+                ty: HirType::I32,
+                init: Some(make_await(10)),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let decl1 = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(1),
+                name: "r1".to_string(),
+                ty: HirType::I32,
+                init: Some(make_await(20)),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                axle_hir::HirNodeId::new(30),
+                sp(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            ))),
+            sp(),
+        );
+        // Add a second local to the function.
+        p.functions[0].locals.push(axle_hir::HirLocal {
+            id: LocalId::new(1),
+            name: "r1".to_string(),
+            ty: HirType::I32,
+            span: sp(),
+            ..axle_hir::HirLocal::default()
+        });
+        p.functions[0].body = HirBlock::new(vec![decl0, decl1, ret], sp());
+        run(&mut p);
+        let tid = p.functions[0]
+            .async_frame
+            .expect("async frame must be stamped");
+        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+            panic!("frame must be a Struct")
+        };
+        // __state + x (param) + r0 + r1 (locals) + __pend_0 + __pend_1 = 6.
+        let pend_fields: Vec<_> = fields
+            .iter()
+            .filter(|f| f.name.starts_with("__pend"))
+            .collect();
+        assert_eq!(
+            pend_fields.len(),
+            2,
+            "two suspensions must produce two contiguous pend slots; all fields: {:?}",
+            fields
+        );
+        // The pend field names must be __pend_N and __pend_N+1 (contiguous).
+        let idx0 = pend_fields[0]
+            .name
+            .trim_start_matches("__pend_")
+            .parse::<u32>()
+            .unwrap();
+        let idx1 = pend_fields[1]
+            .name
+            .trim_start_matches("__pend_")
+            .parse::<u32>()
+            .unwrap();
+        assert_eq!(idx1, idx0 + 1, "pend slots must be contiguous");
+    }
+
+    /// `emit_suspension` must stamp `AwaitRuntime::Thread` on the re-entry
+    /// `Await` node when the pend slot holds a `Task<T>` handle. This locks
+    /// the sema→codegen contract that the runtime is read off the HIR
+    /// field, not re-derived.
+    #[test]
+    fn test_async_lowering_task_pend_slot_gets_thread_runtime() {
+        use axle_hir::{AwaitRuntime, HirAwait, HirStmtKind};
+        // Build a program where f awaits a Task<i32> (e.g. a spawn result
+        // that itself produces a Future<i32> — modelled directly as a
+        // Future→Task mix: f is async and holds a `Task<i32>` pend slot).
+        let mut p = two_fn_program();
+        let g_call = HirExpr::new(
+            node(),
+            sp(),
+            // Task<i32> — a joined spawn handle, not a coro future.
+            HirType::Task(Box::new(HirType::I32)),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let awaited = HirExpr::new(
+            node(),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(g_call),
+                runtime: AwaitRuntime::Thread, // stamped by sema for Task<T>
+            }),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: LocalId::new(0),
+                name: "r".to_string(),
+                ty: HirType::I32,
+                init: Some(awaited),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                node(),
+                sp(),
+                HirType::I32,
+                HirExprKind::Local(LocalId::new(0)),
+            ))),
+            sp(),
+        );
+        p.functions[0].body = HirBlock::new(vec![decl, ret], sp());
+        run(&mut p);
+
+        // After lowering, the machine must contain exactly one Await node.
+        // Its AwaitRuntime must be Thread (not Coro) — verifying that
+        // emit_suspension reads Task<T> and stamps Thread, not the
+        // masked `_ => Coro` fallback.
+        struct AwaitRuntimeCollector(Vec<AwaitRuntime>);
+        impl HirVisit for AwaitRuntimeCollector {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Await(aw) = &e.kind {
+                    self.0.push(aw.runtime);
+                }
+                axle_hir::visitor::walk_hir_expr(self, e);
+            }
+        }
+        let mut collector = AwaitRuntimeCollector(Vec::new());
+        walk_hir_block(&mut collector, &p.functions[0].body);
+        assert_eq!(collector.0.len(), 1, "exactly one Await in the machine");
+        assert_eq!(
+            collector.0[0],
+            AwaitRuntime::Thread,
+            "Task<T> pend slot must produce AwaitRuntime::Thread, not Coro"
+        );
+    }
+
+    /// An `await` in a value position — here a ternary branch — is NOT
+    /// hoisted by `normalize` (it would break short-circuit / evaluation
+    /// order). It stays inline, reaches `lower_compound::other =>`, and is
+    /// kept verbatim. It therefore creates NO `__pend` slot: only
+    /// segmented (statement-position) awaits do.
+    #[test]
+    fn test_async_lowering_await_in_ternary_stays_inline() {
+        // `cond ? (await fetch(3)) : 0` is the only await in `pick` — it is
+        // in value position, so it must remain an inline `Await` with no
+        // pend slot allocated for it.
+        let src = r#"
+async fn fetch(k : i32) : i32 {
+    await Async::sleep(0);
+    return k * 2;
+}
+
+async fn pick(flag : bool) : i32 {
+    let r : i32 = flag ? (await fetch(3)) : 0;
+    return r;
+}
+
+fn main() : i32 {
+    return await pick(true);
+}
+"#;
+        let p = crate::tests::analyze_code(src).expect("must analyze");
+        let dump = crate::pretty::pretty_hir(&p);
+        // The inline await survives in `pick`.
+        assert!(dump.contains("await"), "inline await lost:\n{}", dump);
+        // No async frame in the program carries a __pend slot — the only
+        // awaits are `pick`'s inline ternary await and `fetch`'s segmented
+        // `Async::sleep`. `fetch` segments its sleep (one pend), but
+        // `pick`'s ternary await must NOT add one of its own.
+        let pick = p
+            .functions
+            .iter()
+            .find(|f| f.name == "pick")
+            .expect("pick fn");
+        let tid = pick.async_frame.expect("pick is async");
+        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+            panic!("frame must be a Struct");
+        };
+        let pend_in_pick = fields
+            .iter()
+            .filter(|f| f.name.starts_with("__pend"))
+            .count();
+        assert_eq!(
+            pend_in_pick, 0,
+            "ternary inline await must NOT allocate a pend slot in pick: {:?}",
+            fields
+        );
+    }
+
+    /// `await f(await g())` — the nested inner await is hoisted *before*
+    /// the outer one (`normalize::hoist_in_expr` recurses into the future
+    /// expression first), so the inner `__aw` temp gets the lower id and
+    /// its declaration lands ahead of the outer's. This locks the
+    /// documented innermost-first evaluation order (Audit Finding 5.2).
+    #[test]
+    fn test_async_lowering_nested_await_hoist_order() {
+        let mut ids = NodeIdAllocator::new(0);
+        // `f`'s body is `return await wrap(await g());` — a nested await in
+        // the future expression of an outer await:
+        //   Return( Await( Call(wrap, [ Await(Call(g)) ]) ) )
+        use axle_hir::{HirAwait, HirCallExpr, HirFunction, HirStmt, HirStmtKind};
+
+        let inner_g = HirExpr::new(
+            node(),
+            sp(),
+            HirType::Future(Box::new(HirType::I32)),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let inner_await = HirExpr::new(
+            node(),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(inner_g),
+                runtime: axle_hir::AwaitRuntime::Coro,
+            }),
+        );
+        // wrap(inner_await) — wrap is async fn id 2, returns Future<i32>.
+        let wrap_call = HirExpr::new(
+            node(),
+            sp(),
+            HirType::Future(Box::new(HirType::I32)),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(2)),
+                args: vec![inner_await],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let outer_await = HirExpr::new(
+            node(),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(wrap_call),
+                runtime: axle_hir::AwaitRuntime::Coro,
+            }),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(Some(outer_await)), sp());
+
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "f".to_string(),
+            is_async: true,
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![ret], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "g".to_string(),
+            is_async: true,
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        p.push_function(HirFunction {
+            id: FunctionId::new(2),
+            name: "wrap".to_string(),
+            is_async: true,
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "x".to_string(),
+                ty: HirType::I32,
+                ..HirParameter::default()
+            }],
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        // Drive only the normalize step on f so we can read the hoisted
+        // `__aw` declaration order directly off the body.
+        normalize::run(&mut p.functions[0], &mut ids);
+
+        // Collect the `__aw` temp declarations in body order.
+        let mut aw_ids: Vec<u32> = Vec::new();
+        for stmt in &p.functions[0].body.stmts {
+            if let HirStmtKind::VariableDecl(d) = &stmt.kind {
+                if d.name.starts_with("__aw") {
+                    aw_ids.push(d.local.0);
+                }
+            }
+        }
+        assert_eq!(
+            aw_ids.len(),
+            2,
+            "two awaits must each hoist into their own __aw decl: {:?}",
+            p.functions[0].body.stmts
+        );
+        // Innermost (g) hoists first → lower id, declared before the outer.
+        assert!(
+            aw_ids[0] < aw_ids[1],
+            "inner await must hoist before outer (innermost-first): {:?}",
+            aw_ids
+        );
+    }
+
+    /// A local sema flagged `owns_ffi_string` in an async fn must be
+    /// recorded in `async_owned_string_fields` at its frame-field index
+    /// (Audit Finding 5.3). That list is the *sole* contract codegen reads
+    /// to free the libc buffer on cancel / teardown: a missed entry leaks,
+    /// a drifted index frees a non-pointer field (corruption).
+    ///
+    /// The orchestrator runs `run_ffi_string_ownership` (which sets
+    /// `HirLocal::owns_ffi_string`) before `lower_async`, so by frame
+    /// synthesis the flag is already on the local. This unit test models
+    /// that ordering by stamping the flag on the local directly, then
+    /// drives `async_lowering::run` and checks the frame records the field.
+    #[test]
+    fn test_async_lowering_owned_string_field_recorded() {
+        use axle_hir::{HirAwait, HirCallExpr, HirFunction, HirStmt, HirStmtKind, LocalId};
+
+        let mut p = HirProgram::new();
+
+        // Async fn `f` with a String local `s` that owns its FFI buffer and
+        // lives across an `await g()`:
+        //   let s : string = <owned>;   (owns_ffi_string = true)
+        //   let r : i32 = await g();
+        //   return r;
+        let owned_init = HirExpr::new(
+            node(),
+            sp(),
+            HirType::String,
+            // A native String-returning call — the shape ffi_string_ownership
+            // would have flagged; here the flag is set on the local directly.
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(2)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let decl_s = HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: LocalId::new(0),
+                name: "s".to_string(),
+                ty: HirType::String,
+                init: Some(owned_init),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let g_call = HirExpr::new(
+            node(),
+            sp(),
+            HirType::Future(Box::new(HirType::I32)),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let awaited = HirExpr::new(
+            node(),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(g_call),
+                runtime: axle_hir::AwaitRuntime::Coro,
+            }),
+        );
+        let decl_r = HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: LocalId::new(1),
+                name: "r".to_string(),
+                ty: HirType::I32,
+                init: Some(awaited),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                node(),
+                sp(),
+                HirType::I32,
+                HirExprKind::Local(LocalId::new(1)),
+            ))),
+            sp(),
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "f".to_string(),
+            is_async: true,
+            return_type: HirType::I32,
+            locals: vec![
+                axle_hir::HirLocal {
+                    id: LocalId::new(0),
+                    name: "s".to_string(),
+                    ty: HirType::String,
+                    span: sp(),
+                    // The fact `run_ffi_string_ownership` stamps before
+                    // `lower_async` reads it (orchestrate.rs order).
+                    owns_ffi_string: true,
+                    ..axle_hir::HirLocal::default()
+                },
+                axle_hir::HirLocal {
+                    id: LocalId::new(1),
+                    name: "r".to_string(),
+                    ty: HirType::I32,
+                    span: sp(),
+                    ..axle_hir::HirLocal::default()
+                },
+            ],
+            body: HirBlock::new(vec![decl_s, decl_r, ret], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        // Async callee `g`.
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "g".to_string(),
+            is_async: true,
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        // Native String source `cwd` (id 2) — never lowered (native).
+        p.push_function(HirFunction {
+            id: FunctionId::new(2),
+            name: "cwd".to_string(),
+            is_native: true,
+            return_type: HirType::String,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+
+        run(&mut p);
+
+        let f = &p.functions[0];
+        // The frame records exactly the `s` local's field index.
+        assert_eq!(
+            f.async_owned_string_fields.len(),
+            1,
+            "the one owned-string local must be recorded: {:?}",
+            f.async_owned_string_fields
+        );
+        let tid = f.async_frame.expect("f is async");
+        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+            panic!("frame must be a Struct");
+        };
+        let idx = f.async_owned_string_fields[0];
+        let field = fields
+            .get(idx as usize)
+            .expect("recorded owned-string field index must be in range");
+        // Frame layout: [0]=__state, [1]=s (String, the owned local).
+        assert_eq!(
+            field.ty,
+            HirType::String,
+            "recorded field {idx} must be the String local: {:?}",
+            field
+        );
+        assert_eq!(field.name, "s", "recorded field must be the `s` local");
+    }
 }

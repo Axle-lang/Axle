@@ -90,7 +90,7 @@ pub enum HirLValue {
         receiver: Box<HirExpr>,
         idx: Box<HirExpr>,
         /// Mirrors [`super::HirIndexExpr::idx_signedness`]. Stamped
-        /// by `axle_sema::hir_builder::analysis::index_signedness`
+        /// by `axle_sema::hir_analyses::index_signedness`
         /// so codegen reads the field instead of re-classifying the
         /// idx expression at the write site.
         idx_signedness: signedness::IndexSignedness,

@@ -29,7 +29,7 @@ pub struct HirAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_builder::analysis::alloc_routing`. Codegen
+    /// `axle_sema::hir_analyses::alloc_routing`. Codegen
     /// dispatches on the variant; the default
     /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
     /// every reachable allocation site.
@@ -156,8 +156,9 @@ pub struct HirNullCoalesce {
     pub rhs: Box<HirExpr>,
 }
 
-/// Payload shared by `If` and `Ternary` expressions — a condition plus
-/// two equal-typed branches.
+/// Payload of a `Ternary` expression — a condition plus two equal-typed
+/// branches. An `if` in value position lowers to `Ternary`, so this is
+/// the single carrier of every conditional value.
 #[derive(Debug, Clone)]
 pub struct HirConditional {
     pub cond: Box<HirExpr>,
@@ -252,7 +253,7 @@ pub struct HirMallocArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_builder::analysis::alloc_routing::decide_malloc_array`.
+    /// `axle_sema::hir_analyses::alloc_routing::decide_malloc_array`.
     pub strategy: HirAllocStrategy,
     /// Whether codegen must emit a runtime guard on `count`. Sema
     /// downgrades to [`MallocRuntimeCheck::None`] when `count` is
@@ -268,12 +269,15 @@ pub struct HirCastExpr {
     pub kind: CastKind,
 }
 
-/// `expr is T` / `expr !is T` — runtime type check payload.
+/// `expr is T` — runtime type check payload.
+///
+/// Only the positive form is a node: the parser desugars `expr !is T`
+/// to `Unary(LogicalNot, TypeCheck(expr, T))`, so a negation is the
+/// logical-not of a positive check, never a distinct shape here.
 #[derive(Debug, Clone)]
 pub struct HirTypeCheck {
     pub expr: Box<HirExpr>,
     pub against: TypeId,
-    pub negated: bool,
 }
 
 /// `CoroCreate` payload — the async call site after the

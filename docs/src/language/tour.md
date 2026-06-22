@@ -215,6 +215,13 @@ Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values;
 binary / octal forms with `_` separators: `0xFF`, `0b1010_0011`,
 `0o17`, `1_000_000`.
 
+Static and namespace access uses **`::`**, never `.`. A `static fn`,
+a stdlib utility method, an `enum` variant, and a module-qualified
+name are all reached through `::` — `Math::sqrt(2.0)`,
+`Account::open("alice")`, `Color::Red`, `math::sqrt(x)`. The `.`
+operator is for **instance** members only (`account.deposit(5)`);
+spelling a static member with `.` is rejected (E0027).
+
 Two guard rails on the numeric operators:
 
 - A float→int conversion via `as` is **rejected at compile time** —
@@ -250,15 +257,17 @@ want identity, methods, constructors and inheritance.
 
 ## Visibility and field modifiers
 
-Class members take an optional visibility modifier — `public`
-(cross-file), `private` (file-private), `protected`
-(subclass-visible) — plus `static` for class-level members and
-`readonly` for write-once fields:
+A member is exported with the single visibility marker `pub`
+(visible to other files / modules); a member with no marker is
+private to its own module. There is no Java-style
+`public` / `private` / `protected` ladder — just `pub` or
+nothing. Two more modifiers attach to members: `static` for
+class-level members and `readonly` for write-once fields:
 
 ```axle
 class Account {
-    pub owner    : string,
-    balance      : i64,          // no marker = private (crate-visible)
+    pub owner    : string,       // exported
+    balance      : i64,          // no marker = module-private
     readonly id  : i64,          // assignable only in the constructor
 
     constructor(owner : string, id : i64) {
@@ -280,7 +289,9 @@ class Account {
 A write to a `readonly` field outside the owning class's constructor
 is rejected at compile time (E0004 — the same error as a write
 through a `const` binding). `static fn` members are called on the
-class itself: `Account.open("alice")`.
+class itself through `::`: `Account::open("alice")`. Reaching a
+static member with a `.` (`Account.open(…)`) is an error (E0027) —
+use `::`.
 
 ## Ownership keywords on parameters
 

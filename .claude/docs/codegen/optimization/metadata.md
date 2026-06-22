@@ -2,6 +2,30 @@
 
 `hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,noundef_md,branch_weights,align_md,distinct_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
+## SSOT — metadata-kind names + the load probe
+
+The metadata-kind names handed to `context.get_kind_id(…)` and the TBAA
+node spellings live **once** in `axle_common::abi::llvm_md` — never as
+inline literals at the attach site. The constants:
+
+- kind ids — `KIND_TBAA` (`"tbaa"`), `KIND_RANGE` (`"range"`),
+  `KIND_NONNULL` (`"nonnull"`), `KIND_NOUNDEF` (`"noundef"`),
+  `KIND_INVARIANT_LOAD` (`"invariant.load"`), `KIND_ALIGN` (`"align"`),
+  `KIND_PROF` (`"prof"`), and the branch-weights tag `BRANCH_WEIGHTS`
+  (`"branch_weights"`);
+- TBAA node names — `TBAA_ROOT` (`"axle_root"`) and the per-scalar leaves
+  `TBAA_LEAF_{I8,I16,I32,I64,F32,F64,BOOL,CHAR,PTR,UNKNOWN}`.
+
+Every module under `optimization/metadata/` reads the kind id off this
+table (`context.get_kind_id(llvm_md::KIND_TBAA)`, …) before
+`inst.set_metadata(node, kind)`. The shared
+`metadata/mod.rs::underlying_load(value) -> Option<InstructionValue>`
+helper unwraps a loaded `BasicValueEnum` to its backing `load`
+instruction (matching every value variant, returning `None` for a
+non-load), so the `!tbaa` / `!range` / `!nonnull` / `!noundef` / `!align`
+attachers share one load-probe instead of re-pattern-matching the value
+shape each.
+
 ## `!tbaa` (Type-Based Alias Analysis)
 
 `optimization/metadata/tbaa.rs` — on every typed `load`/`store`. Lets LLVM prove two loads can't alias (different types).

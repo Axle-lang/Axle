@@ -22,17 +22,28 @@ mod rules;
 
 use axle_hir::{HirType, HirTypeDef, TypeId};
 
+/// Re-export the canonical slice-based interface-implements walker from
+/// `axle_hir` so `assignability` and `HirProgram` share one
+/// implementation (and one depth cap) instead of two drifting copies.
+pub use axle_hir::program::class_implements;
+
 /// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so call
 /// sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
 /// resolve. New code should reach for the canonical home.
 pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
-/// Is `sub` the same type as `sup`, a (transitive) subclass of it, or
-/// — when `sup` names an interface — a class that implements it? Walks
-/// the `base` chain on `types[sub]`; on a `sup` interface it also
+/// The *subtype* relation, despite the name: returns `true` for
+/// identity (`sub == sup`), a (transitive) subclass of a class `sup`,
+/// OR — when `sup` names an interface — a class that implements it.
+/// Walks the `base` chain on `types[sub]`; on a `sup` interface it
 /// consults the implements/extends graph via [`class_implements`].
 /// Non-class user types accept only the identity case otherwise. Bails
 /// after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
+///
+/// **Scope of the interface case: class → interface only.** A
+/// sub-interface flowing into a super-interface it `extends`
+/// (interface → super-interface) is NOT recognised here beyond the
+/// identity case.
 ///
 /// Free-function form so both
 /// [`LowerCtx::is_subclass_or_same`](crate::hir_builder::ctx::LowerCtx::is_subclass_or_same)
@@ -70,57 +81,6 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
                 cur = *base;
             }
             _ => return false,
-        }
-    }
-    false
-}
-
-/// `true` iff `class_id` (or any of its base classes) implements the
-/// interface `iface`, walking transitively through `interface … extends
-/// …` chains. Mirrors [`axle_hir::HirProgram::class_implements`] but
-/// over the bare `&[(TypeId, HirTypeDef)]` table the late checkers hold.
-/// A non-class `class_id` or a non-interface `iface` yields `false`.
-pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface: TypeId) -> bool {
-    let def = |id: TypeId| types.get(id.0 as usize).map(|(_, d)| d);
-    // Walk the class base chain; at each class, check its `interfaces`
-    // list against `iface` through the interface `extends` graph.
-    let mut cur = Some(class_id);
-    for _ in 0..MAX_INHERITANCE_DEPTH {
-        let Some(class) = cur else { return false };
-        let Some(HirTypeDef::Class {
-            interfaces, base, ..
-        }) = def(class)
-        else {
-            return false;
-        };
-        if interfaces
-            .iter()
-            .any(|&i| interface_chain_reaches(types, i, iface))
-        {
-            return true;
-        }
-        cur = *base;
-    }
-    false
-}
-
-/// `true` iff walking `extends` from interface `start` reaches
-/// `target` (reflexive). Depth-capped against a malformed cyclic
-/// interface graph.
-fn interface_chain_reaches(types: &[(TypeId, HirTypeDef)], start: TypeId, target: TypeId) -> bool {
-    let mut stack = vec![start];
-    let mut depth = 0;
-    while let Some(i) = stack.pop() {
-        if i == target {
-            return true;
-        }
-        if depth > MAX_INHERITANCE_DEPTH {
-            return false;
-        }
-        depth += 1;
-        if let Some(HirTypeDef::Interface { extends, .. }) = types.get(i.0 as usize).map(|(_, d)| d)
-        {
-            stack.extend_from_slice(extends);
         }
     }
     false
@@ -379,12 +339,93 @@ mod tests {
         assert!(!is_assignable(&i8buf, &i32arr, AssignContext::CallArgument));
     }
 
+    // ── Array → Array flow (element identity, no widening) ────────────
+
+    /// A `T[]` flows into a `T[]` slot on init; `Static`↔`Dynamic`
+    /// sizes are interchangeable because only the element governs the
+    /// GEP stride.
+    #[test]
+    fn array_to_array_same_elem_flows() {
+        use axle_hir::ArraySize;
+        let from = Array {
+            elem: Box::new(I32),
+            size: ArraySize::Static(4),
+        };
+        let to = Array {
+            elem: Box::new(I32),
+            size: ArraySize::Dynamic,
+        };
+        assert!(is_assignable(&from, &to, AssignContext::VariableInit));
+    }
+
+    /// Memory-safety regression: an element-widening array flow
+    /// (`i8[] → i64[]`) must be rejected. The wider element has a
+    /// different stride, so indexing the `i64[]` slot over an `i8[]`
+    /// backing store would read out of bounds.
+    #[test]
+    fn array_to_array_widening_elem_rejected() {
+        use axle_hir::ArraySize;
+        let from = Array {
+            elem: Box::new(I8),
+            size: ArraySize::Dynamic,
+        };
+        let to = Array {
+            elem: Box::new(I64),
+            size: ArraySize::Dynamic,
+        };
+        assert!(!is_assignable(&from, &to, AssignContext::VariableInit));
+    }
+
     // ── Ternary / MatchArm: loose numeric ─────────────────────────────
 
     #[test]
     fn ternary_accepts_loose_numeric_either_direction() {
         assert!(is_assignable(&I64, &I32, AssignContext::TernaryBranch));
         assert!(is_assignable(&I32, &F64, AssignContext::TernaryBranch));
+    }
+
+    /// A lossy `float → int` flow is rejected in EVERY context — the
+    /// implicit-coercion path mirrors the surface `as` cast, which also
+    /// forbids it.
+    #[test]
+    fn float_to_int_rejected_in_every_context() {
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::CallArgument,
+            AssignContext::Return,
+            AssignContext::TernaryBranch,
+            AssignContext::MatchArm,
+        ] {
+            assert!(
+                !is_assignable(&F64, &I32, ctx),
+                "f64 → i32 must be rejected in {:?}",
+                ctx
+            );
+            assert!(
+                !is_assignable(&F32, &I64, ctx),
+                "f32 → i64 must be rejected in {:?}",
+                ctx
+            );
+        }
+    }
+
+    /// The lossless reverse direction (`int → float`) stays accepted in
+    /// the loose contexts that allow numeric coercion (`VariableInit`
+    /// keeps its strict same-kind rule and is intentionally excluded).
+    #[test]
+    fn int_to_float_accepted_in_loose_contexts() {
+        for ctx in [
+            AssignContext::CallArgument,
+            AssignContext::Return,
+            AssignContext::TernaryBranch,
+            AssignContext::MatchArm,
+        ] {
+            assert!(
+                is_assignable(&I32, &F64, ctx),
+                "i32 → f64 must stay accepted in {:?}",
+                ctx
+            );
+        }
     }
 
     // ── Return: Unit-target rejected ──────────────────────────────────

@@ -212,6 +212,16 @@ impl Compiler {
     }
 }
 
+/// Run `module.verify()` and map a failure to a typed
+/// [`CodegenError`]. Used by `compile_hir_to_bitcode`: the bitcode that
+/// is folded into other modules must be structurally valid, so it is
+/// verified before it leaves codegen.
+pub(super) fn verify_module(module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
+    module.verify().map_err(|errors| {
+        codegen_err_vec(crate::error::msg::module_verify_failed(errors.to_string()))
+    })
+}
+
 /// Host CPU + feature attribute pair, cached for the process lifetime.
 /// Consulted by `host_tuned_cpu_attrs` for both the per-fn attrs
 /// (`compile_module`) and the machine ctor (`pass_target_machine`); the

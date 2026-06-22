@@ -57,6 +57,58 @@ where
                     .and_then(|b| find_in_hir_block(b, pred))
             })
             .or_else(|| i.else_if.as_ref().and_then(|s| find_in_hir_stmt(s, pred))),
+        // Loops, try/catch, throw, defer, synchronized — the control-flow
+        // statements whose nested expressions were previously dropped by
+        // the `_` arm, so an invariant could never reach an expression
+        // buried inside a loop body / catch arm / `throw`.
+        HirStmtKind::While(w) => {
+            find_in_hir_expr(&w.condition, pred).or_else(|| find_in_hir_block(&w.body, pred))
+        }
+        HirStmtKind::DoWhile(dw) => {
+            find_in_hir_block(&dw.body, pred).or_else(|| find_in_hir_expr(&dw.condition, pred))
+        }
+        HirStmtKind::ForLoop(fl) => fl
+            .init
+            .as_ref()
+            .and_then(|s| find_in_hir_stmt(s, pred))
+            .or_else(|| {
+                fl.condition
+                    .as_ref()
+                    .and_then(|c| find_in_hir_expr(c, pred))
+            })
+            .or_else(|| fl.update.as_ref().and_then(|u| find_in_hir_expr(u, pred)))
+            .or_else(|| find_in_hir_block(&fl.body, pred)),
+        HirStmtKind::ForOf(fo) => {
+            find_in_hir_expr(&fo.iterable, pred).or_else(|| find_in_hir_block(&fo.body, pred))
+        }
+        HirStmtKind::Throw(t) => find_in_hir_expr(&t.value, pred),
+        HirStmtKind::TryCatch(tc) => find_in_hir_block(&tc.try_block, pred)
+            .or_else(|| {
+                tc.catches
+                    .iter()
+                    .find_map(|c| find_in_hir_block(&c.body, pred))
+            })
+            .or_else(|| {
+                tc.finally_block
+                    .as_ref()
+                    .and_then(|b| find_in_hir_block(b, pred))
+            }),
+        HirStmtKind::TryResources(tr) => find_in_hir_block(&tr.body, pred),
+        HirStmtKind::Synchronized(s) => s
+            .lock
+            .as_ref()
+            .and_then(|l| find_in_hir_expr(l, pred))
+            .or_else(|| find_in_hir_block(&s.body, pred)),
+        HirStmtKind::Defer(inner) => find_in_hir_stmt(inner, pred),
+        HirStmtKind::Free(e) => find_in_hir_expr(e, pred),
+        HirStmtKind::Return(None) => None,
+        // The remaining statement kinds carry no source-level nested
+        // expression a resolved-type invariant needs to reach: bare
+        // `break` / `continue`, the compiler-synthesised cleanup forms
+        // (drop / free-array / dtor / array fill-copy), `super(...)`,
+        // nested items, and the `Error` placeholder. Listed under a
+        // single `_` deliberately — these are the leaves of the search,
+        // not a blind spot in the control-flow descent above.
         _ => None,
     }
 }
@@ -90,6 +142,30 @@ where
         HirExprKind::Index(i) => {
             find_in_hir_expr(&i.receiver, pred).or_else(|| find_in_hir_expr(&i.idx, pred))
         }
+        // Calls, casts, and the value-position control-flow shapes whose
+        // nested expressions the previous `_` arm dropped — a resolved-type
+        // invariant on a call argument / cast operand / ternary branch /
+        // match arm could never be reached before this descent.
+        HirExprKind::Call(c) => c.args.iter().find_map(|a| find_in_hir_expr(a, pred)),
+        HirExprKind::Cast(c) => find_in_hir_expr(&c.expr, pred),
+        HirExprKind::Ternary(t) => find_in_hir_expr(&t.cond, pred)
+            .or_else(|| find_in_hir_expr(&t.then_expr, pred))
+            .or_else(|| find_in_hir_expr(&t.else_expr, pred)),
+        HirExprKind::Match(m) => find_in_hir_expr(&m.scrutinee, pred).or_else(|| {
+            m.arms.iter().find_map(|arm| {
+                arm.guard
+                    .as_ref()
+                    .and_then(|g| find_in_hir_expr(g, pred))
+                    .or_else(|| find_in_hir_expr(&arm.body, pred))
+            })
+        }),
+        HirExprKind::Await(a) => find_in_hir_expr(&a.future, pred),
+        HirExprKind::Block(b) => find_in_hir_block(b, pred),
+        // The remaining expression kinds are leaves (literals, `Local` /
+        // `Param` / `This`, scoped paths) or carry only non-searchable
+        // payloads for these resolved-type invariants. Grouped under a
+        // single `_` deliberately — the call / cast / control-flow descent
+        // above closes the blind spots; this is the leaf set.
         _ => None,
     }
 }

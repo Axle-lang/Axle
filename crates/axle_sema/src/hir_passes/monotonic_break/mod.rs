@@ -275,4 +275,114 @@ mod tests {
         let f = ForbiddenLocals::for_tests(&[], &[]);
         assert_eq!(detect_monotonic_flag_pattern(&body, &f), None);
     }
+
+    /// A flag assigned a *dynamic* boolean (`flag = (x > y)`) anywhere is
+    /// non-monotonic — the value can fall back to `false`, so the rewrite
+    /// would break prematurely. `ForbiddenLocals::scan` must add it to the
+    /// forbidden set (only `flag = true` is monotone). Guards LOOP_MISC F1.
+    #[test]
+    fn detect_monotonic_rejects_flag_assigned_dynamic_value() {
+        // `then` block: `flag = true; flag = <local 5 : bool>;`
+        let then_block = HirBlock::new(
+            vec![
+                assign(0, bool_lit(true)),
+                assign(0, local_expr(5, HirType::Bool)),
+            ],
+            sp(),
+        );
+        let if_stmt = HirIfStmt {
+            condition: not_local(0),
+            then_block,
+            else_block: None,
+            else_if: None,
+        };
+        let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
+        // The real scan (not `for_tests`) must classify the dynamic
+        // assignment as forbidden.
+        let scanned = ForbiddenLocals::scan(&body);
+        assert_eq!(
+            detect_monotonic_flag_pattern(&body, &scanned),
+            None,
+            "a flag receiving a dynamic boolean must be rejected (non-monotonic)"
+        );
+    }
+
+    /// A `then_block` carrying a tail `result` expression is off-shape (an
+    /// `if` statement yields Unit). The detection refuses the body's own
+    /// result already; it must symmetrically refuse a then-block result it
+    /// would otherwise hoist. Guards LOOP_MISC F3.
+    #[test]
+    fn detect_monotonic_rejects_then_block_with_result() {
+        let then_block = HirBlock::with_result(
+            vec![assign(0, bool_lit(true))],
+            local_expr(0, HirType::Bool),
+            sp(),
+        );
+        let if_stmt = HirIfStmt {
+            condition: not_local(0),
+            then_block,
+            else_block: None,
+            else_if: None,
+        };
+        let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
+        let f = ForbiddenLocals::for_tests(&[], &[]);
+        assert_eq!(
+            detect_monotonic_flag_pattern(&body, &f),
+            None,
+            "a then-block with a tail result must be rejected"
+        );
+    }
+
+    /// `rewrite_body_with_break` turns `[If(!flag, [flag=true], …)]` into
+    /// `[If(flag, [Break]), flag=true]` — the break check first, then the
+    /// hoisted then-statements. Exercises the mutation (not just detection).
+    /// Guards LOOP_MISC F6.
+    #[test]
+    fn rewrite_monotonic_produces_break_then_hoisted_stmts() {
+        use super::rewrite::rewrite_body_with_break;
+        use super::Rewriter;
+        use axle_hir::NodeIdAllocator;
+
+        let inner_assign = assign(0, bool_lit(true));
+        let then_block = HirBlock::new(vec![inner_assign], sp());
+        let if_stmt = HirIfStmt {
+            condition: not_local(0),
+            then_block,
+            else_block: None,
+            else_if: None,
+        };
+        let mut body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
+
+        let forbidden = ForbiddenLocals::for_tests(&[], &[]);
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = Rewriter {
+            forbidden: &forbidden,
+            ids: &mut ids,
+        };
+        rewrite_body_with_break(&mut body, LocalId::new(0), &mut rw);
+
+        assert_eq!(body.stmts.len(), 2, "break-check + one hoisted assign");
+        // First statement: `if (flag) { break; }` — a plain Local cond,
+        // a single Break in its then-block, no else.
+        let HirStmtKind::If(check) = &body.stmts[0].kind else {
+            panic!("first rewritten stmt must be the break-check `if`");
+        };
+        assert!(
+            matches!(check.condition.kind, HirExprKind::Local(LocalId(_))),
+            "break-check condition must be the bare flag local (not negated)"
+        );
+        assert!(check.else_block.is_none() && check.else_if.is_none());
+        assert!(matches!(
+            check.then_block.stmts.as_slice(),
+            [HirStmt {
+                kind: HirStmtKind::Break,
+                ..
+            }]
+        ));
+        // Second statement: the hoisted `flag = true`.
+        assert!(matches!(
+            &body.stmts[1].kind,
+            HirStmtKind::Expression(e) if matches!(e.kind, HirExprKind::Assign(_))
+        ));
+    }
 }

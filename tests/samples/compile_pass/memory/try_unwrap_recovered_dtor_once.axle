@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// The `own Cell` that `Shared::try_unwrap` recovers on the *uncontended*
+// branch (last reference held → `Some`) must run its destructor exactly
+// once when it leaves scope. The transition deliberately does NOT run the
+// dtor at the unwrap site — the resources move into the recovered owned
+// copy, which is `dtor`-then-`free`'d at scope exit. This sample proves
+// that move-out is honoured: a doubled dtor (one at unwrap, one at scope
+// exit) leaves the counter at 2; a missing dtor leaves it at 0.
+//
+// `Guard` increments a heap cell from `drop()`; after the recovered owner
+// leaves scope the cell must read exactly 1.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64,
+    constructor(c : i64) { this.cell = c; }
+
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    {
+        let owned = new Guard(cell);                       // own Guard
+        let s : Shared<Guard> = Shared::wrap(owned);        // owned consumed
+        let recovered = Shared::try_unwrap(s);              // last ref → Some
+        if (recovered == null) {
+            return 1;   // we held the only reference; must recover it
+        }
+        // `recovered` is an `own Guard`; it leaves scope at the `}` below
+        // and its dtor must fire exactly once.
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe { libc_free(cell as ptr); }
+
+    if (seen == 0) { return 2; }   // dtor never ran
+    if (seen != 1) { return 3; }   // dtor ran more than once
+    return 0;
+}

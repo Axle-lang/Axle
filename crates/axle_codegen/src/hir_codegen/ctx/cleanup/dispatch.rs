@@ -3,9 +3,9 @@
 //! Lives next to the rest of the cleanup-chain machinery
 //! (`cleanup_chain` for the stack flush, `unwind_chain` for the
 //! unwind sequence) so every "drain a Cleanup" path sits under one
-//! roof — a second `Cleanup` variant (`DeferredFree`, `ArenaUnpin`,
-//! …) is dispatched here rather than inside the mutex-specific
-//! `synchronized` lowering.
+//! roof. The `match` here is exhaustive (CONV-003): every `Cleanup`
+//! variant routes through this single dispatcher rather than through
+//! construct-specific lowering, so the unlock emission has one home.
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::emit_state::Cleanup;

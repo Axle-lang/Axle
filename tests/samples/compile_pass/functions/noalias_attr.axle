@@ -5,7 +5,7 @@
 // optimiser), so we just confirm the program compiles + runs and
 // returns the expected sum. IR-level verification (the attribute
 // landed on the right param slot) is asserted in the codegen unit
-// tests.
+// tests in `optimization::attrs::param_attrs::annotated`.
 
 class Pair {
     a: i32,

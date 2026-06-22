@@ -95,6 +95,140 @@ source in the repository's contributor-side documentation. It is
 the source of truth and always matches what the running compiler
 emits.
 
+## Diagnostics you'll commonly meet
+
+A handful of errors come up often as you learn the language. Each
+one below is small, with the shape that triggers it and the fix.
+
+### E0010 — used before it's initialised
+
+A local read before it has been assigned on **every** path that
+reaches the read:
+
+```axle
+fn pick(flag : bool) : i32 {
+    let x : i32;        // declared, not yet assigned
+    if (flag) {
+        x = 7;          // only the `flag == true` path assigns it
+    }
+    return x;           // ✗ E0010 — the fall-through path never set `x`
+}
+```
+
+**Fix:** assign on every path — give `x` an initialiser at the
+`let`, or add an `else` (or a default) so each branch sets it
+before the read.
+
+### E0003 — a name already used
+
+A declaration reuses a name already taken in the same scope — this
+includes a global that clashes with a function, or two globals of
+the same name:
+
+```axle
+let total : i32 = 0;
+let total : i32 = 1;   // ✗ E0003 — `total` is already declared
+```
+
+**Fix:** rename one of them. Each top-level name (global, function,
+type) must be unique across the file's namespaces.
+
+### E0001 — a `class` may not extend `Exception`
+
+A throwable type is declared with the `exception` keyword, not by
+extending `Exception` from a plain `class`:
+
+```axle
+class MyError extends Exception { }   // ✗ E0001
+```
+
+**Fix:** declare it as an exception type instead — it implicitly
+extends `Exception` and inherits `message`:
+
+```axle
+exception MyError {
+    constructor(message : string) { super(message); }
+}
+```
+
+### E0032 — an inheritance cycle
+
+A class's `extends` chain loops back to itself:
+
+```axle
+class A extends B { }
+class B extends A { }   // ✗ E0032 — A → B → A is a cycle
+```
+
+**Fix:** break the loop — a class hierarchy must be a tree. One of
+the two classes should extend a real base (or nothing).
+
+### E0027 — `.` used for a static member
+
+Static members — `static fn`, stdlib utility methods, enum
+variants, module names — are reached with `::`, not `.`:
+
+```axle
+Console.println("hi");   // ✗ E0027
+```
+
+**Fix:** use `::` for the static access:
+
+```axle
+Console::println("hi");  // ✓
+```
+
+The `.` operator is reserved for **instance** members
+(`account.deposit(5)`).
+
+### E0518 — a `for … of` range must be over integers
+
+The `for … of` loop steps its induction variable by 1 in an
+integer register, so the range bounds must be integers:
+
+```axle
+for (x of 0.0..2.0) { … }   // ✗ E0518 — floating-point range
+```
+
+**Fix:** iterate an integer range and convert inside the body if
+you need a float (`let f : f64 = i as f64;`).
+
+### E0031 — `new shared` of a stdlib handle class
+
+Stdlib handle classes (locks, channels, atomics, …) are integer
+registry handles, not heap structs, so they can't be wrapped in a
+refcounted `Shared<…>`:
+
+```axle
+let a = new shared AtomicI32(0);   // ✗ E0031
+```
+
+**Fix:** allocate it plainly and share it by passing the handle
+directly — handle methods are already thread-safe:
+
+```axle
+let a = new AtomicI32(0);
+spawn worker(a);                   // pass the handle across threads
+```
+
+(`Shared<UserClass>` of your own class is fine — the restriction is
+specific to stdlib handle classes.)
+
+### E0729 — you can only `await` / `spawn` a portable result
+
+`spawn` and `await` carry a result across a thread or coroutine
+boundary, so the result type must fit the uniform task/future
+transport — integers, floats, strings, heap pointers, stdlib
+handles, and boxable composites all round-trip; a raw `ptr`, a SIMD
+vector, a function value, or a nested `Task` / `Future` does not:
+
+```axle
+let t = spawn computeVector();     // ✗ E0729 if it returns a SIMD vector
+```
+
+**Fix:** box the value behind a heap pointer (or a small class) and
+spawn / await that.
+
 ## When the message isn't enough
 
 If a message points at the wrong span, or the hint isn't

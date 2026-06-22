@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// Regression (owned-FFI-string nulling symmetry): a loop that binds an
+// owned `AxleString` (an inline concat lowers to a malloc-backed native
+// result) and then `break`s exercises TWO frees of the same registered
+// slot — the break sweep (`emit_owned_ffi_string_frees_above_depth`) frees
+// it on the way out of the loop, then the function-exit sweep
+// (`emit_owned_ffi_string_frees`) runs over the same still-registered slot.
+// Both paths must null the slot after freeing, or the second sweep frees the
+// same buffer twice → double-free abort (exit None / SIGSEGV). A run-clean
+// exit 0 proves the slot is consistently nulled on both paths.
+fn main() : i32 {
+    let acc : i32 = 0;
+    for (i of 0..10) {
+        let s : string = "aaaaa" + "bbbbb" + "ccccc";
+        acc = acc + (s.byteAt(0) as i32);     // 'a' = 97
+        if (i == 3) {
+            break;
+        }
+    }
+    if (acc != 388) { return 1; }             // 4 iterations × 97
+    return 0;
+}

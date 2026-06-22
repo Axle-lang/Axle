@@ -1,0 +1,47 @@
+// Project-Euler #21 generalised — sum of amicable numbers below N.
+//
+// For every n in [2, N) compute d(n) = sum of proper divisors of n by
+// trial division up to sqrt(n). A pair (n, m) is amicable if d(n) = m,
+// d(m) = n and n != m. Every n that belongs to an amicable pair is added
+// into an i64 sum, which is printed. The trial-division divisor-sum
+// kernel is the hot loop: integer division / modulo throughput over N
+// candidates, each one paired by a second divisor-sum call.
+//
+// Equivalent to euler21_amicable_sum.{c,cpp,rs} — same N, same
+// trial-division method (NO sieve), same i64 sum, same printed line.
+
+fn proper_divisor_sum(n : i64) : i64 {
+    let sum : i64 = 1;
+    let d : i64 = 2;
+    while (d * d <= n) {
+        if (n % d == 0) {
+            sum = sum + d;
+            let e : i64 = n / d;
+            if (e != d) {
+                sum = sum + e;
+            }
+        }
+        d = d + 1;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let N : i64 = 150000;
+
+    let total : i64 = 0;
+    let n : i64 = 2;
+    while (n < N) {
+        let m : i64 = proper_divisor_sum(n);
+        if (m != n) {
+            let back : i64 = proper_divisor_sum(m);
+            if (back == n) {
+                total = total + n;
+            }
+        }
+        n = n + 1;
+    }
+
+    Console::println(total);
+    return 0;
+}

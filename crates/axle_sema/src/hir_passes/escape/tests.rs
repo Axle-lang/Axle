@@ -178,6 +178,70 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
     );
 }
 
+/// F1 regression: a `HeapAlloc` passed to an `async` callee whose
+/// param is `Borrowed` must stay `HeapAlloc`. Escape promotion runs
+/// before async lowering, so the call is still a plain `Call`; the
+/// argument is later moved into the persistent coroutine frame, so the
+/// borrow convention does not bound its lifetime and stack/arena
+/// promotion would dangle. The async-aware `callee_retains_arg_async`
+/// guard keeps it on the heap.
+#[test]
+fn call_arg_to_async_borrowed_param_stays_heap_alloc() {
+    use axle_common::OwnershipKind;
+    use axle_hir::expr::HirCallTarget;
+    use axle_hir::{HirParameter, ParamId};
+    let ty = TypeId::new(0);
+    let alloc = heap_node(7, ty);
+    let call = HirExpr::new(
+        HirNodeId::new(101),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Call(axle_hir::HirCallExpr {
+            // Callee fid=1 is async with a Borrowed object param.
+            target: HirCallTarget::Function(FunctionId::new(1)),
+            args: vec![alloc],
+            callee_span: sp(),
+            effect: Default::default(),
+        }),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    prog.push_function(HirFunction {
+        kind: axle_hir::HirFunctionKind::Free,
+        id: FunctionId::new(1),
+        name: "fetch".into(),
+        is_async: true,
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "p".into(),
+            ty: HirType::User(ty),
+            ownership: OwnershipKind::Borrowed,
+            span: sp(),
+            ..Default::default()
+        }],
+        body: HirBlock::new(vec![], sp()),
+        span: sp(),
+        ..Default::default()
+    });
+
+    promote_stack_allocations(&mut prog);
+    let stmt = &prog.functions[0].body.stmts[0];
+    let HirStmtKind::Expression(e) = &stmt.kind else {
+        panic!("expected Expression stmt");
+    };
+    let HirExprKind::Call(c) = &e.kind else {
+        panic!("expected Call");
+    };
+    assert!(
+        matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
+        "arg to async Borrowed param must remain HeapAlloc; got {:?}",
+        c.args[0].kind
+    );
+}
+
 /// Regression guard: an `own` param keeps the conservative
 /// behaviour — the callee can transfer ownership into a
 /// long-lived container, so the caller can't reuse the slot.

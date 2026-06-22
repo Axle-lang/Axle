@@ -54,6 +54,11 @@ pub(crate) fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
     }
     let inner = convert_expression(ctx, operand);
     check_spawn_borrow_capture(ctx, &inner);
+    // The non-portable-result gate (E0729) and the spawn-of-async-fn gate
+    // (E0724) live in `hir_checks::async_check`, which runs after lowering
+    // with the resolved program types — so a result type that cannot ride
+    // the uniform `i64` task handle is rejected there with the source span,
+    // never as a codegen `internal_err`.
     let ty = HirType::Task(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
 }
@@ -107,11 +112,11 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let f = spawn(&mut ctx, &int(0), sp());
         assert_eq!(f.ty, HirType::Task(Box::new(HirType::I32)));
-        let ty = match &f.ty {
-            HirType::Task(inner) | HirType::Future(inner) => (**inner).clone(),
-            _ => HirType::Unit,
-        };
-        assert_eq!(ty, HirType::I32);
+        // The shared `handle_inner` accessor unwraps either world's
+        // handle to its result type — the SSOT for the "peel a handle"
+        // operation the spawn / await / segmenter paths share.
+        assert_eq!(f.ty.handle_inner(), Some(&HirType::I32));
+        assert_eq!(HirType::I32.handle_inner(), None);
     }
 
     /// Regression: `spawn 42` must diagnose.

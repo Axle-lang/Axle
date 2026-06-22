@@ -10,7 +10,7 @@
 use super::call_builder::{RuntimeCall, RuntimeReturn};
 use super::dispatch_stmt;
 use super::{Cleanup, ProgramCodegen};
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::emit_cleanup;
 use crate::labels;
 use axle_common::abi::symbol;
@@ -38,7 +38,15 @@ pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     // user code (`emit_cleanup` needs `&mut cg`) so we restore the
     // stack manually.
     let body_result = dispatch_stmt::lower_block(cg, body);
-    let frame = cg.state.scopes.cleanup_stack.pop().unwrap_or_default();
+    // We pushed exactly one frame above, so the pop is `Some` on every
+    // nominal path. A `None` here means the body emission popped a
+    // frame it does not own — a structural invariant breach. Surface
+    // it as a typed internal error rather than swallowing it: an empty
+    // `unwrap_or_default()` would skip the unlock loop below and leak
+    // the mutex permanently (a silent deadlock).
+    let Some(frame) = cg.state.scopes.cleanup_stack.pop() else {
+        return Err(internal_err(msg::cleanup_stack_unbalanced("synchronized")));
+    };
     body_result?;
     // If the body terminated (return / throw / unconditional break),
     // `emit_pending_cleanups` already released this lock as part of

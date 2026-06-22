@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// The compile_pass counterpart of the E0005 `new`-site coverage check:
+// `make` allocates a class whose constructor declares `! IOException`
+// and re-declares `! IOException` itself, so the checked exception is
+// covered and no E0005 fires. `main` catches it. Confirms the new
+// alloc-site coverage check does not over-report when the checked set
+// IS declared / caught.
+//
+// exit codes: 0 — the constructor's checked exception was caught.
+
+class Widget {
+    id : i32,
+
+    constructor(id : i32) ! IOException {
+        if (id < 0) {
+            throw IOException("bad id");
+        }
+        this.id = id;
+    }
+}
+
+fn make(id : i32) : Widget ! IOException {
+    return new Widget(id);
+}
+
+fn main() : i32 {
+    try {
+        let w : Widget = make(-1);
+        return 7;                 // not reached — the ctor throws here
+    } catch e : IOException {
+        return 0;
+    }
+}

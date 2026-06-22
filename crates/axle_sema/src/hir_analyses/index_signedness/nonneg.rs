@@ -2,7 +2,9 @@
 //! `index_signedness` analysis.
 
 use super::literal_nonneg;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirStmt, HirStmtKind, LocalId,
+};
 use std::collections::HashSet;
 
 /// Collect every local id that is provably ≥ 0 in `body`.
@@ -127,24 +129,47 @@ impl NonNegCollector {
         }
     }
 
+    /// Descend into the sub-expressions a write *target* carries
+    /// (`arr[i = -1] = …`, `arr[i++] = …`, `*(p[j--]) = …`). The
+    /// bare-local case is already recorded as `written` by the caller;
+    /// here we only mirror the canonical lvalue descent so an `Assign`
+    /// / `Compound` / `IncDec` nested inside the target poisons the
+    /// `nonneg` proof of the locals it writes. Without this, a hidden
+    /// write to an index local stays invisible and codegen could `zext`
+    /// a genuinely negative index into an out-of-bounds GEP.
+    fn collect_lvalue(&mut self, lv: &HirLValue) {
+        match lv {
+            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
+            HirLValue::Field { receiver, .. } => self.collect_expr(receiver),
+            HirLValue::Index { receiver, idx, .. } => {
+                self.collect_expr(receiver);
+                self.collect_expr(idx);
+            }
+            HirLValue::Deref(inner) => self.collect_expr(inner),
+        }
+    }
+
     fn collect_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Assign(a) => {
                 if let Some(id) = a.target.as_local() {
                     self.written.insert(id);
                 }
+                self.collect_lvalue(&a.target);
                 self.collect_expr(&a.value);
             }
             HirExprKind::Compound(c) => {
                 if let Some(id) = c.target.as_local() {
                     self.written.insert(id);
                 }
+                self.collect_lvalue(&c.target);
                 self.collect_expr(&c.value);
             }
             HirExprKind::IncDec(d) => {
                 if let Some(id) = d.target.as_local() {
                     self.written.insert(id);
                 }
+                self.collect_lvalue(&d.target);
             }
             HirExprKind::AddrOf(inner) => {
                 // `&local` escapes; conservatively assume the
@@ -191,7 +216,7 @@ impl NonNegCollector {
                 self.collect_expr(&n.lhs);
                 self.collect_expr(&n.rhs);
             }
-            HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+            HirExprKind::Ternary(c) => {
                 self.collect_expr(&c.cond);
                 self.collect_expr(&c.then_expr);
                 self.collect_expr(&c.else_expr);
@@ -281,5 +306,156 @@ impl NonNegCollector {
             | HirExprKind::Lambda(_)
             | HirExprKind::Error => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        BoundsCheckPolicy, HirAssignExpr, HirIncDecExpr, HirNodeId, HirType, HirVariableDecl,
+        IncDecOp, IndexSignedness,
+    };
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn int_lit(n: i64) -> HirExpr {
+        expr(HirExprKind::IntLiteral(n))
+    }
+
+    fn local_read(id: u32) -> HirExpr {
+        expr(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    fn decl(local: u32, init: Option<HirExpr>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local),
+                name: format!("v{local}"),
+                ty: HirType::I64,
+                init,
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn block(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn expr_stmt(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
+    }
+
+    fn index_lvalue(receiver: HirExpr, idx: HirExpr) -> HirLValue {
+        HirLValue::Index {
+            receiver: Box::new(receiver),
+            idx: Box::new(idx),
+            idx_signedness: IndexSignedness::Signed,
+            check: BoundsCheckPolicy::Checked,
+        }
+    }
+
+    #[test]
+    fn test_compute_nonneg_literal_init_seeds_local() {
+        // `let i = 0;` with no later write → i is provably nonneg.
+        let body = block(vec![decl(0, Some(int_lit(0)))]);
+        let set = compute_nonneg_locals(&body);
+        assert!(set.contains(&LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_compute_nonneg_negative_init_does_not_seed_local() {
+        // `let i = -1;` → i is not nonneg.
+        let body = block(vec![decl(0, Some(int_lit(-1)))]);
+        let set = compute_nonneg_locals(&body);
+        assert!(!set.contains(&LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_compute_nonneg_later_assign_demotes_local() {
+        // `let i = 0; i = -1;` → any write demotes, even to a literal.
+        let assign = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(int_lit(-1)),
+        }));
+        let body = block(vec![decl(0, Some(int_lit(0))), expr_stmt(assign)]);
+        let set = compute_nonneg_locals(&body);
+        assert!(!set.contains(&LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_compute_nonneg_addrof_demotes_local() {
+        // `let i = 0; &i;` → address taken → conservatively demoted.
+        let addr = expr(HirExprKind::AddrOf(Box::new(local_read(0))));
+        let body = block(vec![decl(0, Some(int_lit(0))), expr_stmt(addr)]);
+        let set = compute_nonneg_locals(&body);
+        assert!(!set.contains(&LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_compute_nonneg_forof_literal_lo_seeds_induction() {
+        // `for i of 0..n { }` → induction seeded nonneg from `lo = 0`.
+        use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary, RangeSignedness};
+        let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(int_lit(0)),
+            hi: Box::new(local_read(9)),
+            signedness: RangeSignedness::MixedSigned,
+        }));
+        let for_of = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable: range,
+                body: block(vec![]),
+                vectorize_hint: None,
+                has_outer_continue: false,
+                arena_per_iteration: false,
+                unroll_directive: Default::default(),
+            }),
+            Span::dummy(),
+        );
+        let set = compute_nonneg_locals(&block(vec![for_of]));
+        assert!(set.contains(&LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_compute_nonneg_assign_in_lvalue_index_demotes() {
+        // `let i = 0; arr[i = -1] = 5;` — the write to `i` is nested in
+        // the target lvalue's index, not the bare-local target. Without
+        // descending into the target it would stay nonneg → codegen
+        // would `zext` a negative index. Locks the lvalue-descent fix.
+        let nested_assign = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(int_lit(-1)),
+        }));
+        let outer = expr(HirExprKind::Assign(HirAssignExpr {
+            target: index_lvalue(local_read(1), nested_assign),
+            value: Box::new(int_lit(5)),
+        }));
+        let body = block(vec![decl(0, Some(int_lit(0))), expr_stmt(outer)]);
+        let set = compute_nonneg_locals(&body);
+        assert!(!set.contains(&LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_compute_nonneg_incdec_in_lvalue_index_demotes() {
+        // `let i = 0; arr[i++] = 5;` — inc-dec nested in the target.
+        let bump = expr(HirExprKind::IncDec(HirIncDecExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            op: IncDecOp::PostInc,
+        }));
+        let outer = expr(HirExprKind::Assign(HirAssignExpr {
+            target: index_lvalue(local_read(1), bump),
+            value: Box::new(int_lit(5)),
+        }));
+        let body = block(vec![decl(0, Some(int_lit(0))), expr_stmt(outer)]);
+        let set = compute_nonneg_locals(&body);
+        assert!(!set.contains(&LocalId::new(0)));
     }
 }

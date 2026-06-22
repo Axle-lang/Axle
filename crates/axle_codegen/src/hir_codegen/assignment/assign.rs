@@ -6,12 +6,12 @@
 //! single-step special case.
 
 use super::lvalue::lvalue_ptr;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
 use crate::labels;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use inkwell::values::{BasicValueEnum, FloatValue, IntValue, PointerValue};
 
 /// Lower `target = value`: resolve the lvalue pointer, coerce the RHS
 /// to the slot width (and `Bool`→`i8` array-storage shape), store, then
@@ -57,8 +57,20 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // Single `lvalue_ptr` call: any side effects in the target's
     // index / field path (e.g. `arr[f()] |= 1`) are evaluated once.
     let ptr = lvalue_ptr(cg, target)?;
-    let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    let current = cg.typed_load(llvm_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
+    let is_array_elem = crate::hir_codegen::array_storage::is_array_element_target(target);
+    // Load through the array's *storage* shape (`Bool` → i8) and narrow
+    // back to the HIR shape (i1) so the read width matches what the slot
+    // actually holds — read↔write must stay in lock-step on the storage
+    // form (the invariant `assign` and `mem::index::read` already honour).
+    // For every type whose storage == map (all but `Bool`),
+    // `array_elem_storage_type` / `narrow_to_hir` are no-ops.
+    let storage_ty = if is_array_elem {
+        cg.mcg.type_mapper.array_elem_storage_type(result_ty)?
+    } else {
+        cg.mcg.type_mapper.map(result_ty)?
+    };
+    let loaded = cg.typed_load(storage_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
+    let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store, so it can no
     // longer be treated as a dead pending store. Without this the
     // upcoming compound store records a new pending store and erases
@@ -73,10 +85,19 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty)?,
         CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, result_ty)?,
     };
-    let store_inst = cg.typed_store(ptr, combined, result_ty)?;
+    // Widen the result back to the storage shape (i1 → i8 for `bool[]`)
+    // before the store so the byte-wide slot is fully written; the
+    // forwarding cache is seeded with the same storage-shaped value the
+    // read seeder expects to `narrow_to_hir`.
+    let stored = if is_array_elem {
+        crate::hir_codegen::array_storage::widen_to_storage(cg, combined, result_ty)?
+    } else {
+        combined
+    };
+    let store_inst = cg.typed_store(ptr, stored, result_ty)?;
     refresh_local_cache_after_store(cg, target, combined);
     track_pending_store_for_dse(cg, target, store_inst);
-    record_gep_store_forwarding(cg, target, ptr, combined);
+    record_gep_store_forwarding(cg, target, ptr, stored);
     Ok(combined)
 }
 
@@ -93,9 +114,15 @@ fn apply_bit_op<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
+    // Defence in depth for the "sema decides, codegen reads" contract:
+    // sema's compound bitwise gate rejects non-integer operands (E0001),
+    // so by the time we get here both sides are integers. Extract through
+    // a typed guard rather than `into_int_value()` — the latter panics
+    // inside inkwell on a `FloatValue`, which would crash the compiler
+    // (CONV-021/023) if the gate ever regressed.
+    let l = expect_int(lhs)?;
+    let r = expect_int(rhs)?;
     let b = &cg.mcg.builder;
-    let l = lhs.into_int_value();
-    let r = rhs.into_int_value();
     let out: IntValue<'ctx> = match op {
         BitOp::And => b.build_and(l, r, labels::LL_AND)?,
         BitOp::Or => b.build_or(l, r, labels::LL_OR)?,
@@ -104,6 +131,19 @@ fn apply_bit_op<'ctx, 'hir>(
         BitOp::Shr => b.build_right_shift(l, r, true, labels::LL_ASHR)?,
     };
     Ok(out.into())
+}
+
+/// Extract an [`IntValue`] from a coerced operand, returning a typed
+/// `internal_err` instead of panicking when the value is not an integer.
+/// Replaces a raw `into_int_value()` on the compound-bit path so a
+/// regression of sema's bitwise gate surfaces as a propagated diagnostic
+/// (the unwind of an inkwell panic could otherwise cross the FFI
+/// boundary).
+fn expect_int<'ctx>(v: BasicValueEnum<'ctx>) -> Result<IntValue<'ctx>, CodegenError> {
+    match v {
+        BasicValueEnum::IntValue(iv) => Ok(iv),
+        _ => Err(internal_err(msg::COMPOUND_BIT_NON_INTEGER)),
+    }
 }
 
 /// Feed the GEP store-forwarding cache after a write through
@@ -232,23 +272,102 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     rhs: BasicValueEnum<'ctx>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // SIMD compound (`v += w`, `v /= w`): route through the shared
+    // vector path so the lane-wise division guard and the stamped
+    // `signed` lane semantics apply exactly as for a stand-alone
+    // `v + w`. `coerce_numeric` is a no-op on `Vec` and the scalar
+    // `into_int_value()` / `into_float_value()` extractions below would
+    // panic inside inkwell on a `VectorValue`, so this branch must come
+    // first.
+    if let HirType::Vec { signed, .. } = result_ty {
+        return crate::hir_codegen::ops::arith_vector(cg, op, lhs, rhs, *signed);
+    }
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
     if result_ty.is_float() {
         // Delegate to the standalone float path so the divisor-zero
         // guard (and FpMode stamping) fires on compound `x /= y` too;
         // the shared helper owns the canonical per-op label.
-        let l = lhs.into_float_value();
-        let r = rhs.into_float_value();
+        let l = expect_float(lhs)?;
+        let r = expect_float(rhs)?;
         let out = crate::hir_codegen::ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
         // Delegate to the standalone arith path so the signed-div /
         // signed-rem guard fires on compound `x /= y` too; the shared
         // helper owns the canonical per-op label.
-        let l = lhs.into_int_value();
-        let r = rhs.into_int_value();
+        let l = expect_arith_int(lhs)?;
+        let r = expect_arith_int(rhs)?;
         let out = crate::hir_codegen::ops::arith_int(cg, op, l, r)?;
         Ok(out.into())
+    }
+}
+
+/// Extract an [`IntValue`] on the integer arith path, returning a typed
+/// `internal_err` instead of panicking when the coerced operand is not
+/// an integer. The `Vec` result type is routed to `arith_vector`
+/// upstream, so this only catches an unexpected LLVM shape rather than a
+/// regressed sema gate.
+fn expect_arith_int<'ctx>(v: BasicValueEnum<'ctx>) -> Result<IntValue<'ctx>, CodegenError> {
+    match v {
+        BasicValueEnum::IntValue(iv) => Ok(iv),
+        _ => Err(internal_err(msg::COMPOUND_ARITH_NON_INTEGER)),
+    }
+}
+
+/// Extract a [`FloatValue`] on the float arith path, returning a typed
+/// `internal_err` instead of panicking when the coerced operand is not a
+/// float. Mirrors [`expect_arith_int`] so neither scalar path can crash
+/// inkwell on an unexpected LLVM shape.
+fn expect_float<'ctx>(v: BasicValueEnum<'ctx>) -> Result<FloatValue<'ctx>, CodegenError> {
+    match v {
+        BasicValueEnum::FloatValue(fv) => Ok(fv),
+        _ => Err(internal_err(msg::COMPOUND_ARITH_NON_FLOAT)),
+    }
+}
+
+#[cfg(test)]
+mod typed_guard_tests {
+    use super::{expect_arith_int, expect_float};
+    use inkwell::context::Context;
+    use inkwell::values::BasicValueEnum;
+
+    /// The integer arith guard accepts a scalar `IntValue`.
+    #[test]
+    fn test_expect_arith_int_accepts_int_value() {
+        let ctx = Context::create();
+        let v: BasicValueEnum = ctx.i32_type().const_int(7, false).into();
+        assert!(expect_arith_int(v).is_ok());
+    }
+
+    /// A `VectorValue` on the integer arith path is rejected as a typed
+    /// internal error rather than panicking inside inkwell — the regression
+    /// guard for the `v += w` compound-vector crash.
+    #[test]
+    fn test_expect_arith_int_rejects_vector_value() {
+        let ctx = Context::create();
+        let vec_ty = ctx.i32_type().vec_type(4);
+        let v: BasicValueEnum = vec_ty.const_zero().into();
+        assert!(
+            expect_arith_int(v).is_err(),
+            "a vector operand on the scalar int path must surface a typed error, not panic"
+        );
+    }
+
+    /// The float arith guard accepts a scalar `FloatValue`.
+    #[test]
+    fn test_expect_float_accepts_float_value() {
+        let ctx = Context::create();
+        let v: BasicValueEnum = ctx.f64_type().const_float(1.5).into();
+        assert!(expect_float(v).is_ok());
+    }
+
+    /// A non-float operand on the float arith path is a typed error, never
+    /// an inkwell panic.
+    #[test]
+    fn test_expect_float_rejects_int_value() {
+        let ctx = Context::create();
+        let v: BasicValueEnum = ctx.i32_type().const_int(3, false).into();
+        assert!(expect_float(v).is_err());
     }
 }

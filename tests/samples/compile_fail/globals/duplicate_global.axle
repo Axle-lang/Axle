@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0003
+// E0003: Duplicate declaration — a global may not redeclare a name
+// already taken in any namespace (here another global of the same name).
+// Without the cross-namespace guard the second `let` would silently
+// shadow the first, leaving an orphaned global on the program.
+let foo : i32 = 0;
+let foo : i32 = 1;
+
+fn main() : i32 {
+    return foo;
+}

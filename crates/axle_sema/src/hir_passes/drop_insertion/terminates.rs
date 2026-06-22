@@ -25,3 +25,56 @@ pub(super) fn stmt_exits(stmt: &HirStmt) -> bool {
     matches!(stmt.kind, HirStmtKind::Break | HirStmtKind::Continue)
         || axle_hir::control_flow::stmt_terminates(stmt, false)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn int_lit() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    /// A `break` exits the current block (its loop-scoped decs are
+    /// emitted separately), so no scope-exit dec is appended after it.
+    #[test]
+    fn test_stmt_exits_break_is_true() {
+        assert!(stmt_exits(&HirStmt::new(HirStmtKind::Break, sp())));
+    }
+
+    /// A `continue` likewise leaves the current block.
+    #[test]
+    fn test_stmt_exits_continue_is_true() {
+        assert!(stmt_exits(&HirStmt::new(HirStmtKind::Continue, sp())));
+    }
+
+    /// A `return` terminates the function, so control cannot fall through
+    /// to the scope-exit dec append point.
+    #[test]
+    fn test_stmt_exits_return_is_true() {
+        assert!(stmt_exits(&HirStmt::new(
+            HirStmtKind::Return(Some(int_lit())),
+            sp()
+        )));
+    }
+
+    /// A plain expression statement does not exit — control falls through,
+    /// so the scope-exit decs must be appended after it.
+    #[test]
+    fn test_stmt_exits_expression_is_false() {
+        assert!(!stmt_exits(&HirStmt::new(
+            HirStmtKind::Expression(int_lit()),
+            sp()
+        )));
+    }
+}

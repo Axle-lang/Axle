@@ -123,7 +123,9 @@ fn define_tls_global<'ctx>(
 
 /// Declare-or-fetch the `axle_arena_alloc_slow` external function.
 /// Signature: `ptr (i64 size, ptr cursor, ptr base, ptr end)`.
-fn slow_path_fn<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> FunctionValue<'ctx> {
+fn slow_path_fn<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<FunctionValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
     let fn_ty = ptr_ty.fn_type(
@@ -200,7 +202,7 @@ pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
     size_const: IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let globals = arena_globals(cg);
-    let slow_fn = slow_path_fn(cg);
+    let slow_fn = slow_path_fn(cg)?;
     let sites = emit_bump_check(cg, &globals, size_const)?;
     let fast_end = emit_fast_path(cg, &globals, &sites)?;
     let slow_end = emit_slow_path(cg, &globals, slow_fn, size_const, &sites)?;

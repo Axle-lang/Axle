@@ -5,8 +5,8 @@
 //! stay heap-resident vs. get rewritten to `StackAlloc`.
 
 use super::{
-    callee_retains_arg, resolve_call_fid, CalleeOwnershipMap, MethodFidMap, OriginMap,
-    OriginVariants,
+    callee_retains_arg_async, resolve_call_fid, CalleeAsyncMap, CalleeOwnershipMap, MethodFidMap,
+    OriginMap, OriginVariants,
 };
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
@@ -18,6 +18,7 @@ pub(super) fn collect_escaped_block(
     block: &HirBlock,
     callee_ownership: &CalleeOwnershipMap,
     method_fids: &MethodFidMap,
+    callee_async: &CalleeAsyncMap,
 ) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
     let mut collector = EscapeCollector {
@@ -26,6 +27,7 @@ pub(super) fn collect_escaped_block(
         reassigns: Vec::new(),
         callee_ownership,
         method_fids,
+        callee_async,
         local_origins: &local_origins,
     };
     collector.visit_block(block);
@@ -53,6 +55,7 @@ struct EscapeCollector<'a> {
     reassigns: Vec<(u32, ReassignSource)>,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
+    callee_async: &'a CalleeAsyncMap,
     local_origins: &'a OriginMap,
 }
 
@@ -196,13 +199,16 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // `HeapAlloc` passed there is free to live on the caller's
                 // stack. An unknown target (Constructor / Builtin / Vector
                 // / Lambda / Import — no `HirParameter` list) conservatively
-                // keeps every arg. (Lambda bodies are not walked here;
-                // arena promotion is already disabled inside them, so the
-                // worst case is a heap alloc that could have been arena —
-                // never a use-after-free.)
+                // keeps every arg. An `async` callee keeps every arg too:
+                // the argument is moved into a heap coroutine frame that
+                // outlives the call site, so its borrow/mut convention does
+                // not bound its lifetime here. (Lambda bodies are not walked
+                // here; arena promotion is already disabled inside them, so
+                // the worst case is a heap alloc that could have been
+                // arena — never a use-after-free.)
                 let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, arg) in c.args.iter().enumerate() {
-                    if callee_retains_arg(fid, i, self.callee_ownership) {
+                    if callee_retains_arg_async(fid, i, self.callee_ownership, self.callee_async) {
                         self.mark_if_heap(arg);
                     }
                 }

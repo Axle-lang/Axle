@@ -42,6 +42,7 @@ pub mod returns_owned_string;
 pub mod subclass_closure;
 pub mod tail_call;
 pub mod tail_expr;
+pub mod template_body;
 pub mod termination;
 pub mod zero_init;
 
@@ -123,8 +124,9 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     analysis!("loop_unroll", loop_unroll::run(program));
     program.analyses_run.loop_unroll = true;
     // Per-expression signedness stamps on `HirIndexExpr` /
-    // `HirRangeBinary` plus per-local `known_nonneg`. Codegen reads
-    // these to pick `zext` vs `sext` and `ULT`/`SLT`.
+    // `HirRangeBinary`. Codegen reads these to pick `zext` vs `sext`
+    // and `ULT`/`SLT`. The per-local nonneg set computed here is the
+    // internal seed for those stamps, not a field codegen consumes.
     analysis!("index_signedness", index_signedness::run(program));
     program.analyses_run.index_signedness = true;
     // Per-fn effective return type — codegen reads
@@ -161,4 +163,11 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // table being finalised; conformance has already been checked.
     analysis!("interface_vtables", interface_vtables::run(program));
     program.analyses_run.interface_vtables = true;
+    // Per-fn "is a generic-template body" stamp — codegen's pass 3 reads
+    // `HirFunction::is_template_body` to skip emitting un-instantiated
+    // template methods (those carry `TypeParam(i)` with no LLVM mapping).
+    // Depends only on the type table being finalised (instantiation ran
+    // during HIR building).
+    analysis!("template_body", template_body::run(program));
+    program.analyses_run.template_body = true;
 }

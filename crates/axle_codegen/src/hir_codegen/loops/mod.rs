@@ -298,8 +298,73 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
     b.build(&fl.body)
 }
 
+/// Lower a `for x of <iterable>` statement.
+///
+/// `Range` is the only iterable shape Axle lowers today (the iterator
+/// protocol has not landed). Every other `HirType` is matched
+/// **explicitly** rather than via a `_` arm so that adding a future
+/// iterable type (`Array`, an `Iterator` user type, …) breaks this
+/// build until its lowering arm is written, instead of being silently
+/// classified as "unsupported" at runtime (CONV-003's exhaustiveness
+/// principle applied to the iterable type). The non-range arms emit a
+/// `CodegenError::Unsupported`: `for x of <non-range>` is a genuine
+/// user-facing limitation, surfaced loudly rather than hidden until
+/// lld.
+pub(super) fn lower_for_of<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    fo: &axle_hir::HirForOfStmt,
+) -> Result<(), CodegenError> {
+    use axle_hir::HirType;
+    match &fo.iterable.ty {
+        HirType::Range(elem_ty) => {
+            // Sema has already combined the source-level `@vectorize`
+            // hint with the heuristic detectors (small-trip + nested →
+            // disable, non-affine indexed read → boost) into one
+            // decision attached to the loop payload. Codegen just reads
+            // it.
+            let effective_hint = vectorize_hint_from_directive(fo.unroll_directive);
+            range::for_of_range(
+                cg,
+                &fo.pattern,
+                &fo.iterable,
+                elem_ty,
+                &fo.body,
+                effective_hint,
+                fo.has_outer_continue,
+            )
+        }
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::ArenaRef(_, _)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TypeParam(_)
+        | HirType::Error => Err(crate::error::unsupported(
+            msg::UNSUPPORTED_FOR_OVER_NON_RANGE,
+        )),
+    }
+}
+
 mod idiom;
 mod metadata;
 mod range;
 pub(super) use idiom::{lower_array_copy, lower_array_fill};
-pub(super) use range::for_of_range;

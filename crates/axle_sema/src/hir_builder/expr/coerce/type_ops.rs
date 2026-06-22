@@ -8,10 +8,11 @@
 //! shape, pointer ↔ pointer) get `Reinterpret`; everything else
 //! yields `None` and the caller emits a diagnostic.
 //!
-//! `TypeCheck` (positive) is the only AST variant — `!is` is
-//! parsed as `Unary(LogicalNot, TypeCheck(..))` by the infix
-//! handler. The `negated` param in the helper is kept for future
-//! extensions but only receives `false` from the current parser.
+//! `TypeCheck` is positive-only — `!is` is parsed as
+//! `Unary(LogicalNot, TypeCheck(..))` by the infix handler, so a
+//! negation is the logical-not of a positive check rather than a
+//! distinct node shape, and the lowered `HirTypeCheck` carries no
+//! negation flag.
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -29,6 +30,15 @@ pub(crate) fn cast(
 ) -> HirExpr {
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
+    // Source already diagnosed upstream — don't cascade a spurious
+    // `invalid cast: <error> as T`. The error sentinel is the Error
+    // *kind* (an unresolved identifier is an `Error` node carrying a
+    // `Unit` recovery type, not an `Error` type), so key on the kind as
+    // well as the type. Carry the target type forward so downstream
+    // still sees the intended shape.
+    if matches!(source.kind, HirExprKind::Error) || matches!(source.ty, HirType::Error) {
+        return ctx.make_error(span, to);
+    }
     // `enum as <int>` — unwrap the discriminant to the backing-width
     // integer. Lets a pure-Axle facade hand the raw tag to a `native fn`
     // taking the backing int (an enum can't cross the FFI boundary as a
@@ -90,6 +100,16 @@ pub(crate) fn cast(
     // Stdlib code keeps the cast — those very conversions route through
     // the sanctioned saturating `fptosi.sat` lowering, so the only
     // float→int site is the library, never user source.
+    //
+    // This gate is the *explicit* `x as i32` half; the *implicit*
+    // coercion path (call argument / return slot / match arm) refuses
+    // the same `(float, int)` pair in `assignability::numeric_assignable`,
+    // so `g(3.9)` against `fn g(x: i32)` is rejected exactly like
+    // `3.9 as i32`. The two halves agree — there is no silent-truncation
+    // back door. Pinned by
+    // `tests/samples/compile_fail/types/s08_float_arg_to_int_param.axle`
+    // (rejected) and `compile_pass/types/s08_implicit_numeric_widening_ok.axle`
+    // (lossless widenings still accepted).
     if matches!(kind, CastKind::FloatToInt) && !ctx.is_stdlib_module {
         let from_p = ctx.pretty_type(&source.ty);
         let to_p = ctx.pretty_type(&to);
@@ -122,13 +142,16 @@ pub(crate) fn cast(
 }
 
 /// `true` when `id` names an `enum` type def.
+///
+/// `TypeId.0` is the index into `types` (the program upholds the
+/// `id == index` invariant), so this is an O(1) bounded lookup; a
+/// `.get` keeps it panic-safe — an out-of-range id degrades to
+/// `false`, exactly like a miss.
 fn is_enum_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
-    ctx.program
-        .types
-        .iter()
-        .find(|(tid, _)| *tid == id)
-        .map(|(_, def)| matches!(def, axle_hir::HirTypeDef::Enum { .. }))
-        .unwrap_or(false)
+    matches!(
+        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
+        Some(axle_hir::HirTypeDef::Enum { .. })
+    )
 }
 
 enum UserCastVerdict {
@@ -179,10 +202,16 @@ pub(crate) fn type_check(
     ctx: &mut LowerCtx,
     inner: &AstExpression,
     against: &AxleType,
-    negated: bool,
     span: Span,
 ) -> HirExpr {
     let source = convert_expression(ctx, inner);
+    // Source already diagnosed upstream — don't cascade. The error
+    // sentinel is the Error *kind* (an unresolved identifier carries a
+    // `Unit` recovery type). `is` always yields a `Bool`, so the
+    // recovery node keeps that type.
+    if matches!(source.kind, HirExprKind::Error) || matches!(source.ty, HirType::Error) {
+        return ctx.make_error(span, HirType::Bool);
+    }
     // `TypeCheck.against` requires a `TypeId`; only user types carry
     // one. Primitive / structural targets (`x is i32`, `x is (int,int)`)
     // are rejected here rather than falling back to a sentinel id
@@ -209,7 +238,6 @@ pub(crate) fn type_check(
         HirExprKind::TypeCheck(HirTypeCheck {
             expr: Box::new(source),
             against: against_id,
-            negated,
         }),
     )
 }
@@ -459,36 +487,274 @@ mod tests {
             name: "Animal".into(),
             generic_args: vec![],
         };
-        let e = type_check(&mut ctx, &int(1), &ty, false, sp());
+        let e = type_check(&mut ctx, &int(1), &ty, sp());
         assert_eq!(e.ty, HirType::Bool);
-        let HirExprKind::TypeCheck(t) = e.kind else {
-            panic!();
-        };
-        assert!(!t.negated);
-    }
-
-    #[test]
-    fn type_check_not_has_negated_flag() {
-        let mut ctx = LowerCtx::new();
-        ctx.naming
-            .ids
-            .insert_type("Animal".into(), axle_hir::TypeId::new(0));
-        let ty = AxleType::Named {
-            name: "Animal".into(),
-            generic_args: vec![],
-        };
-        let e = type_check(&mut ctx, &int(1), &ty, true, sp());
-        let HirExprKind::TypeCheck(t) = e.kind else {
-            panic!();
-        };
-        assert!(t.negated);
+        assert!(matches!(e.kind, HirExprKind::TypeCheck(_)));
     }
 
     #[test]
     fn type_check_against_primitive_emits_error() {
         let mut ctx = LowerCtx::new();
-        let e = type_check(&mut ctx, &int(1), &AxleType::I32, false, sp());
+        let e = type_check(&mut ctx, &int(1), &AxleType::I32, sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1);
+    }
+
+    /// An `enum` type def is recognised by `is_enum_type`; a non-enum
+    /// slot (or out-of-range id) is not.
+    #[test]
+    fn test_is_enum_type_recognises_enum_def() {
+        let mut ctx = LowerCtx::new();
+        let id = ctx.program.push_type(axle_hir::HirTypeDef::Enum {
+            name: "Color".into(),
+            backing: HirType::I32,
+            variants: vec![],
+            span: sp(),
+        });
+        assert!(is_enum_type(&ctx, id));
+        // An id past the end degrades to `false`, never panics.
+        assert!(!is_enum_type(&ctx, axle_hir::TypeId::new(9999)));
+    }
+
+    /// Casting an already-errored source must NOT cascade a second
+    /// `invalid cast` diagnostic — the caller already reported the
+    /// real fault that produced the `HirType::Error` source.
+    #[test]
+    fn test_cast_errored_source_does_not_cascade() {
+        let mut ctx = LowerCtx::new();
+        // `undefinedVar as i32` — the identifier miss is the one and
+        // only diagnostic.
+        let bad = Expression::new(
+            ExpressionKind::Identifier("undefinedVar".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = cast(&mut ctx, &bad, &AxleType::I32, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(
+            ctx.errors.len(),
+            1,
+            "errored cast source must not stack a second diagnostic, got {:?}",
+            ctx.errors
+        );
+    }
+
+    /// Register a class named `name` with an optional base, returning its
+    /// `TypeId`. Used to build hierarchy fixtures for the cast classifier.
+    fn push_class(
+        ctx: &mut LowerCtx,
+        name: &str,
+        base: Option<axle_hir::TypeId>,
+    ) -> axle_hir::TypeId {
+        ctx.program.push_type(axle_hir::HirTypeDef::Class {
+            name: name.into(),
+            is_abstract: false,
+            base,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        })
+    }
+
+    /// `enumVal as i32` is the FFI passerelle: an enum unwraps to its
+    /// backing integer width via `CastKind::EnumToInt`. Drives the full
+    /// `cast()` path off an enum-typed identifier so the dedicated
+    /// `EnumToInt` arm (not the structural classifier) is exercised.
+    #[test]
+    fn cast_enum_to_int_is_enum_to_int() {
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+        use axle_hir::LocalId;
+
+        let mut ctx = LowerCtx::new();
+        let enum_id = ctx.program.push_type(axle_hir::HirTypeDef::Enum {
+            name: "Color".into(),
+            backing: HirType::I32,
+            variants: vec![],
+            span: sp(),
+        });
+        // Bind `c : Color` so the cast source lowers to `User(enum_id)`.
+        ctx.fn_ctx.scope.declare(
+            "c".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(0)),
+                ty: HirType::User(enum_id),
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        let src = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
+        let e = cast(&mut ctx, &src, &AxleType::I32, sp());
+        let HirExprKind::Cast(c) = e.kind else {
+            panic!("expected a Cast node, got errors {:?}", ctx.errors);
+        };
+        assert_eq!(c.kind, CastKind::EnumToInt);
+        assert_eq!(c.to, HirType::I32);
+    }
+
+    /// `child as Parent` (upcast) is a safe `Reinterpret`.
+    #[test]
+    fn classify_user_cast_upcast_is_reinterpret() {
+        let mut ctx = LowerCtx::new();
+        let parent = push_class(&mut ctx, "Animal", None);
+        let child = push_class(&mut ctx, "Dog", Some(parent));
+        let verdict = classify_user_cast(&ctx, &HirType::User(child), &HirType::User(parent));
+        assert!(
+            matches!(
+                verdict,
+                Some(UserCastVerdict::Accept(CastKind::Reinterpret))
+            ),
+            "child as Parent must be an accepted Reinterpret"
+        );
+    }
+
+    /// `Parent as Child` (downcast) is rejected — sound only after an `is`
+    /// narrowing, which would make it an identity Reinterpret, so a
+    /// downcast reaching the classifier is by definition unproven.
+    #[test]
+    fn classify_user_cast_downcast_is_rejected() {
+        let mut ctx = LowerCtx::new();
+        let parent = push_class(&mut ctx, "Animal", None);
+        let child = push_class(&mut ctx, "Dog", Some(parent));
+        let verdict = classify_user_cast(&ctx, &HirType::User(parent), &HirType::User(child));
+        assert!(
+            matches!(
+                verdict,
+                Some(UserCastVerdict::Reject(UserCastReject::Downcast))
+            ),
+            "Parent as Child must be rejected as an unproven downcast"
+        );
+    }
+
+    /// Two classes with no ancestor relationship — the cast can never
+    /// succeed at runtime, so it is rejected statically as `Unrelated`.
+    #[test]
+    fn classify_user_cast_unrelated_is_rejected() {
+        let mut ctx = LowerCtx::new();
+        let a = push_class(&mut ctx, "Cat", None);
+        let b = push_class(&mut ctx, "Car", None);
+        let verdict = classify_user_cast(&ctx, &HirType::User(a), &HirType::User(b));
+        assert!(
+            matches!(
+                verdict,
+                Some(UserCastVerdict::Reject(UserCastReject::Unrelated))
+            ),
+            "two unrelated classes must be rejected as Unrelated"
+        );
+    }
+
+    /// Bind `p : i64` so a `p as ptr<i32>` source classifies as the
+    /// `i64 → ptr` reinterpret (only `i64` is the accepted int side).
+    fn declare_i64(ctx: &mut LowerCtx, name: &str) -> Expression {
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+        use axle_hir::LocalId;
+        ctx.fn_ctx.scope.declare(
+            name.into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(0)),
+                ty: HirType::I64,
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        Expression::new(
+            ExpressionKind::Identifier(name.into()),
+            sp(),
+            NodeId::new(0),
+        )
+    }
+
+    /// A `ptr` cast outside `unsafe` is rejected — fabricating or
+    /// reinterpreting an address defeats provenance / bounds tracking and
+    /// is only legal in an `unsafe` block.
+    #[test]
+    fn ptr_cast_outside_unsafe_is_rejected() {
+        let mut ctx = LowerCtx::new(); // in_unsafe() == false
+                                       // `p as ptr<i32>` with `p : i64` — a classifiable `i64 → ptr`
+                                       // reinterpret whose raw-`ptr` target trips the unsafe gate.
+        let src = declare_i64(&mut ctx, "p");
+        let to_ty = AxleType::Pointer(Some(Box::new(AxleType::I32)));
+        let e = cast(&mut ctx, &src, &to_ty, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert!(
+            ctx.errors.iter().any(|d| d.message.contains("unsafe")),
+            "a ptr cast outside unsafe must emit the raw-ptr-op diagnostic, got {:?}",
+            ctx.errors
+        );
+    }
+
+    /// The dual: the same `i64 → ptr` cast inside `unsafe` is accepted as
+    /// a `Reinterpret`.
+    #[test]
+    fn ptr_cast_inside_unsafe_is_reinterpret() {
+        let mut ctx = LowerCtx::new();
+        let src = declare_i64(&mut ctx, "p");
+        let to_ty = AxleType::Pointer(Some(Box::new(AxleType::I32)));
+        let e = ctx.with_unsafe(|ctx| cast(ctx, &src, &to_ty, sp()));
+        let HirExprKind::Cast(c) = e.kind else {
+            panic!("expected a Cast node inside unsafe");
+        };
+        assert_eq!(c.kind, CastKind::Reinterpret);
+    }
+
+    /// `p as i64` (pointer → integer) classifies as `Reinterpret`, and the
+    /// round-trip `i64 → ptr` does too — the explicit pointer-arithmetic
+    /// seam. `i32 as ptr` must NOT classify (would truncate an address on
+    /// a 64-bit host).
+    #[test]
+    fn ptr_to_i64_roundtrip_is_reinterpret() {
+        let mut ctx = LowerCtx::new();
+        use crate::hir_builder::types::resolve_type;
+        let ptr = resolve_type(
+            &mut ctx,
+            &AxleType::Pointer(Some(Box::new(AxleType::I32))),
+            sp(),
+        );
+        // ptr → i64
+        assert_eq!(
+            super::classify_cast(&ptr, &HirType::I64),
+            Some(CastKind::Reinterpret),
+            "ptr as i64 must be a Reinterpret"
+        );
+        // i64 → ptr
+        assert_eq!(
+            super::classify_cast(&HirType::I64, &ptr),
+            Some(CastKind::Reinterpret),
+            "i64 as ptr must be a Reinterpret"
+        );
+        // i32 → ptr must NOT classify — only i64 is the accepted int side.
+        assert_eq!(
+            super::classify_cast(&HirType::I32, &ptr),
+            None,
+            "i32 as ptr must be rejected (would truncate an address)"
+        );
+    }
+
+    /// `undefinedVar is Animal` must not cascade either — the source
+    /// miss is the only diagnostic and the node stays `Bool`-typed.
+    #[test]
+    fn test_type_check_errored_source_does_not_cascade() {
+        let mut ctx = LowerCtx::new();
+        ctx.naming
+            .ids
+            .insert_type("Animal".into(), axle_hir::TypeId::new(0));
+        let bad = Expression::new(
+            ExpressionKind::Identifier("undefinedVar".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let ty = AxleType::Named {
+            name: "Animal".into(),
+            generic_args: vec![],
+        };
+        let e = type_check(&mut ctx, &bad, &ty, sp());
+        assert_eq!(e.ty, HirType::Bool);
+        assert_eq!(
+            ctx.errors.len(),
+            1,
+            "errored type-check source must not cascade, got {:?}",
+            ctx.errors
+        );
     }
 }

@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// Generic class whose method calls another of its own methods
+// (`this.step()` from `stepTwice()`, chained again from `stepThrice()`).
+// Each intra-body call lowers to `HirCallTarget::Method { class:
+// template_id }`; through the body clone it must retarget to the instance
+// id, or codegen resolves to the unsubstituted template fid and the link
+// fails (undefined symbol on the template's mangled name). The arithmetic
+// stays on a concrete `i32` counter so no operand carries `TypeParam`,
+// while the value field keeps the generic type `T` (its `Field.origin`
+// is remapped on the same body clone). Exercised at two distinct
+// instantiations so each mono keeps its own retargeted self-calls. The
+// companion finding hardens the same `visit_call_target` walk for the
+// `Constructor` target codegen reads for the alloc layout.
+
+class Counter<T> {
+    value : T,
+    count : i32,
+    constructor(v : T) { this.value = v; this.count = 0; }
+    fn get() : T { return this.value; }
+    fn step() : void { this.count = this.count + 1; }
+    // Self-method call: `this.step()` inside the same generic body.
+    fn stepTwice() : void { this.step(); this.step(); }
+    // Two-level self-call chain: stepThrice -> stepTwice + step.
+    fn stepThrice() : void { this.stepTwice(); this.step(); }
+    fn countOf() : i32 { return this.count; }
+}
+
+fn main() : i32 {
+    let ci : Counter<i32> = new Counter<i32>(5);
+    ci.stepTwice();
+    if (ci.countOf() != 2) { exit(101); }
+    ci.stepThrice();
+    if (ci.countOf() != 5) { exit(102); }
+    if (ci.get() != 5) { exit(103); }
+
+    let cl : Counter<i64> = new Counter<i64>(7);
+    cl.stepThrice();
+    if (cl.countOf() != 3) { exit(104); }
+    if (cl.get() != 7) { exit(105); }
+
+    // The two monos keep independent counts.
+    if (ci.countOf() == cl.countOf()) { exit(106); }
+
+    return 0;
+}

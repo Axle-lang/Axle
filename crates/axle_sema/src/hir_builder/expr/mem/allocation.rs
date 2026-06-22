@@ -64,18 +64,28 @@ fn lower_named_alloc(
         ctx.lookup_type_or_err(class_name, span)
     } else {
         match stdlib_class::try_instantiate(ctx, class_name, generic_args, span) {
-            Some(HirType::User(id)) => Some(id),
-            // `try_instantiate` wraps user-class instantiations in
-            // `HeapOwned` so `let x : Box<i32> = …` typechecks against
-            // the same reference shape a non-generic `let x : Bag` gets;
-            // for the allocation site we still need the bare TypeId.
-            Some(HirType::HeapOwned(inner)) => match *inner {
-                HirType::User(id) => Some(id),
-                _ => None,
-            },
-            // Both `Error` (diagnostic already emitted) and `None`
-            // (template not found) fail the allocation site silently.
-            _ => None,
+            // The `HirType → TypeId` reduction lives once in
+            // `instantiated_type_id` (it owns the knowledge that
+            // user-class instantiations are wrapped in `HeapOwned`),
+            // so the allocation site can build its own outer wrapper.
+            Some(ref t @ (HirType::User(_) | HirType::HeapOwned(_) | HirType::HeapShared(_))) => {
+                stdlib_class::instantiated_type_id(t)
+            }
+            // A reported instantiation failure already carries its own
+            // diagnostic — stay silent to avoid a duplicate.
+            Some(HirType::Error) => None,
+            // `None` means the name names no known generic template:
+            // `new Ghost<i32>()` is the generic mirror of the
+            // non-generic `lookup_type_or_err` E0014 path, which would
+            // otherwise pass under the radar.
+            None => {
+                ctx.err(SemanticError::undefined_type(class_name, span));
+                None
+            }
+            // Any other instantiated shape is an internal inconsistency
+            // (not a user-facing miss) — fail the site without a
+            // second diagnostic.
+            Some(_) => None,
         }
     };
     let Some(ty_id) = resolved else {
@@ -282,9 +292,7 @@ fn check_arity(ctx: &mut LowerCtx, expected: usize, found: usize, span: Span) ->
 fn check_arg_types(ctx: &mut LowerCtx, args: &mut [HirExpr], param_types: &[HirType]) {
     for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            let exp = ctx.pretty_type(pty);
-            let got = ctx.pretty_type(&arg.ty);
-            ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
+            ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
         calls::wrap_implicit_widening(arg, pty);
@@ -322,6 +330,16 @@ pub(crate) fn malloc(
             &found,
             count_hir.span,
         ));
+    }
+    // `malloc<T>` needs an element with a storage representation. A
+    // `Unit` element (e.g. via a malformed alias) has no slot to size,
+    // so codegen would reject it with an internal error — surface a
+    // front-end diagnostic here instead, the way `malloc_count_not_integer`
+    // does for a bad count. `Error` is a post-error sentinel: skip it so
+    // we don't double-diagnose an already-failing element.
+    if matches!(elem, HirType::Unit) {
+        ctx.err(SemanticError::malloc_unsized_element(span));
+        return ctx.make_error(span, HirType::Unit);
     }
     // Refcounted and destructor-bearing element types are safe :
     // `transforms::drop_insertion` classifies the element shape

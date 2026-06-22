@@ -62,3 +62,137 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
         .build_int_z_extend(packed, i32_ty, labels::LL_VEC_MOVEMASK)?;
     Ok(widened.into())
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, VectorElem, VectorOp, VectorShape,
+    };
+    use inkwell::context::Context;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn splat(shape: VectorShape, scalar: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shape.vec(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape,
+                    op: VectorOp::Splat,
+                },
+                args: vec![scalar],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// `i8x16.movemask(splat(-1))` — pack each lane's MSB into the low
+    /// 16 bits of an `i32`. The lowering is `icmp slt 0` → `bitcast
+    /// <16 x i1> to i16` → `zext to i32`; the test verifies the IR
+    /// (a float lane or a wrong bitcast width would fail
+    /// `module.verify()`).
+    #[test]
+    fn test_lower_movemask_i8x16_packs_msbs_verifies() {
+        let i8x16 = VectorShape::new(VectorElem::I8, 16);
+        let scalar = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I8,
+            HirExprKind::IntLiteral(-1),
+        );
+        let movemask = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape: i8x16,
+                    op: VectorOp::Movemask,
+                },
+                args: vec![splat(i8x16, scalar)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(movemask)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("movemask must compile");
+        module.verify().expect("movemask IR must verify");
+        let ir = module.print_to_string().to_string();
+        // The sign test of a constant splat folds to a constant `<N x i1>`
+        // mask, so the `icmp slt` may be elided; the load-bearing pack —
+        // `bitcast <N x i1>` to an integer then `zext` to i32 — always
+        // survives and is what this checks.
+        assert!(
+            ir.contains("bitcast") && ir.contains("zext"),
+            "movemask packs the sign-bit mask via bitcast + zext — IR:\n{ir}"
+        );
+    }
+
+    /// A float-lane movemask is a codegen invariant breach (sema only
+    /// routes integer lanes here) and must surface a typed error, never
+    /// a panic.
+    #[test]
+    fn test_lower_movemask_float_lane_errors() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let scalar = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::F32,
+            HirExprKind::FloatLiteral(1.0),
+        );
+        let movemask = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape: f32x4,
+                    op: VectorOp::Movemask,
+                },
+                args: vec![splat(f32x4, scalar)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(movemask)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let errs = compile_hir_to_module(&hir, &ctx, "t")
+            .expect_err("a float-lane movemask must be rejected in codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "float-lane movemask must surface a typed Internal error — got {errs:?}"
+        );
+    }
+}

@@ -42,13 +42,13 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
                 slot::LocalSlot::Alloca(alloca) => {
                     cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Local(id.0))
                 }
-                slot::LocalSlot::Direct(v) => Ok(v.into_pointer_value()),
+                slot::LocalSlot::Direct(v) => direct_slot_ptr(v, receiver),
             }
         }
         HirExprKind::Param(id) => {
             let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
             let alloca = match s {
-                slot::ParamSlot::Direct(v) => return Ok(v.into_pointer_value()),
+                slot::ParamSlot::Direct(v) => return direct_slot_ptr(v, receiver),
                 slot::ParamSlot::Alloca(alloca) => alloca,
             };
             let key = HeapPtrSlot::Param(id.0);
@@ -191,6 +191,29 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
         return Ok(slot_ptr);
     }
     load_cached_heap_pointer(cg, slot_ptr, cache_key)
+}
+
+/// Read a `Direct` slot as a buffer pointer for the index path.
+///
+/// A `Local` / `Param` indexed in a `Direct` (in-register) slot is
+/// expected to hold the backing-storage pointer (sema guarantees an
+/// index receiver is pointer-like; an inline `T[N]` arrives as an
+/// `ArrayValue` through the generic arm of [`receiver_base_ptr`]). A
+/// raw `into_pointer_value()` would *panic* should a future pass place
+/// a by-value aggregate in an indexable `Direct` slot; we instead
+/// return the same typed error the generic non-indexable arm raises, so
+/// the invariant break surfaces as a `CodegenError`, never a crash that
+/// could unwind across the FFI boundary (CONV-021/023).
+fn direct_slot_ptr<'ctx>(
+    v: BasicValueEnum<'ctx>,
+    receiver: &HirExpr,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    match v {
+        BasicValueEnum::PointerValue(p) => Ok(p),
+        _ => Err(internal_err(msg::index_receiver_not_indexable(
+            &receiver.ty,
+        ))),
+    }
 }
 
 /// `true` when `ty` is a statically-sized inline array (`T[N]`).

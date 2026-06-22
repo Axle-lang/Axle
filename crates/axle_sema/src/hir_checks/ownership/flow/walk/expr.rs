@@ -137,7 +137,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::Unary(u) => walk_expr(t, &u.operand, state),
         HirExprKind::Cast(c) => walk_expr(t, &c.expr, state),
         HirExprKind::TypeCheck(c) => walk_expr(t, &c.expr, state),
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+        HirExprKind::Ternary(c) => {
             walk_expr(t, &c.cond, state);
             // Branch-clone — same shape as the if-stmt above.
             let mut then_s = state.clone();
@@ -289,7 +289,6 @@ mod tests {
             slot_class: axle_hir::SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
-            known_nonneg: false,
             load_nonnull: false,
         }]
     }

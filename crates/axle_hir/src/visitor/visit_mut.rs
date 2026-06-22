@@ -13,6 +13,10 @@ use crate::stmt::{
 /// In-place HIR visitor. Mirrors [`super::visit::HirVisit`] but
 /// receives `&mut` references.
 pub trait HirVisitMut {
+    /// Walk `functions` and `lambdas`. The program's globals, type
+    /// definitions and metadata are **not** visited by this walker — a
+    /// pass that needs the initializer of a global or a field-default
+    /// expression iterates those tables explicitly.
     fn visit_program(&mut self, program: &mut HirProgram) {
         walk_hir_program_mut(self, program);
     }
@@ -285,7 +289,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             v.visit_expr(count);
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+        HirExprKind::Ternary(c) => {
             v.visit_expr(&mut c.cond);
             v.visit_expr(&mut c.then_expr);
             v.visit_expr(&mut c.else_expr);

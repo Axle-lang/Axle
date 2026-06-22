@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0513
+// A `borrowed` reference laundered through a value-position conditional
+// still escapes: each branch of the ternary is a return position, so a
+// borrow returned via `cond ? a : b` dangles exactly as a bare
+// `return a` would. The check destructures the conditional and flags
+// each branch.
+class Box {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn pick(a : Box, b : Box) : Box {
+    return a.n > b.n ? a : b;   // E0513: both branches are borrows
+}
+
+fn main() : i32 {
+    let x = new Box(5);
+    let y = new Box(9);
+    return pick(x, y).n;
+}

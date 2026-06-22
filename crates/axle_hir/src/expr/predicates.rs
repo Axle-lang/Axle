@@ -10,12 +10,11 @@ impl HirExpr {
     /// Canonical accessor so passes that test or extract an integer
     /// literal (const-fold, strength-reduce, alloc routing, …) don't
     /// each re-match `HirExprKind::IntLiteral`.
+    ///
+    /// A shortcut for `self.as_literal().and_then(LiteralRef::as_int)`,
+    /// keeping the single `IntLiteral` match in [`super::project`].
     pub fn as_int_literal(&self) -> Option<i64> {
-        if let HirExprKind::IntLiteral(v) = &self.kind {
-            Some(*v)
-        } else {
-            None
-        }
+        self.as_literal().and_then(super::LiteralRef::as_int)
     }
 
     /// The lvalue written by `self` when it is an assignment-shaped
@@ -46,8 +45,15 @@ impl HirExpr {
     }
 
     /// `true` when `self` and `other` denote the same pure-leaf value:
-    /// the same `Local` / `Param` / `This`, or the same `IntLiteral` /
-    /// `BoolLiteral`. Structurally-identical arith subtrees are
+    /// the same `Local` / `Param` / `This`, or an equal `IntLiteral` /
+    /// `BoolLiteral` / `CharLiteral` / `StringLiteral` — every leaf
+    /// whose payload is `Eq`.
+    ///
+    /// `FloatLiteral` is deliberately **excluded**: `f64` is not `Eq`
+    /// (`NaN != NaN`), so treating two float literals as the same value
+    /// is unsound. `NullLiteral` is excluded too — equality of two
+    /// `null`s carries no value identity worth the conservative
+    /// recognition here. Structurally-identical arith subtrees are
     /// intentionally **not** equal — detecting `(a+b) - (a+b) → 0`
     /// needs a structural-eq walker and is GVN territory.
     pub fn same_pure_leaf(&self, other: &HirExpr) -> bool {
@@ -57,6 +63,8 @@ impl HirExpr {
             (HirExprKind::This, HirExprKind::This) => true,
             (HirExprKind::IntLiteral(a), HirExprKind::IntLiteral(b)) => a == b,
             (HirExprKind::BoolLiteral(a), HirExprKind::BoolLiteral(b)) => a == b,
+            (HirExprKind::CharLiteral(a), HirExprKind::CharLiteral(b)) => a == b,
+            (HirExprKind::StringLiteral(a), HirExprKind::StringLiteral(b)) => a == b,
             _ => false,
         }
     }
@@ -139,7 +147,6 @@ impl HirExpr {
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::Block(_)
-            | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
             | HirExprKind::Assign(_)
@@ -224,7 +231,6 @@ impl HirExpr {
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
-            | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
             | HirExprKind::Assign(_)
@@ -295,7 +301,6 @@ impl HirExpr {
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
-            | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
             | HirExprKind::Assign(_)

@@ -1,6 +1,7 @@
-//! Pass 1: register the LLVM function for each `HirFunction`.
-//! Signature only — bodies are emitted in pass 2 via
-//! [`super::emit_body`].
+//! Pass 2: register the LLVM function signature for each
+//! `HirFunction`. Signature only — bodies are emitted in pass 3 via
+//! [`super::emit_body`]. (Pass 1 declares the user struct types — see
+//! [`crate::hir_codegen::decl_types`].)
 
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;

@@ -19,7 +19,7 @@
 //! needs "leaves the current block" (drop-insertion's per-block dec gate)
 //! ORs a bare-`break`/`continue` check on top of [`stmt_terminates`].
 
-use crate::expr::{HirExpr, HirExprKind};
+use crate::expr::{ControlFlowRef, HirExpr, HirExprKind};
 use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 /// `true` when every path through `block` leaves the function via
@@ -172,24 +172,350 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
     }
 }
 
-/// `true` when `expr` carries a control-flow shape (`Block` / `if` /
-/// `match` / ternary) whose nested statements contain a `break` reachable
-/// at the enclosing loop's nesting level.
+/// `true` when `expr` carries a control-flow shape whose nested
+/// statements contain a `break` reachable at the enclosing loop's nesting
+/// level.
+///
+/// Variant selection is routed through [`HirExpr::as_control_flow`] — the
+/// single closed classifier of "control flow in value position" — and the
+/// resulting [`ControlFlowRef`] is matched exhaustively (no wildcard). A
+/// non-control-flow expression yields `None` and categorically cannot hold
+/// a statement-level `break`, so it is `false`. This shares the classifier
+/// with [`ControlFlowRef::for_each_branch`] (the escape/arena value-out
+/// walk): adding a new control-flow variant breaks *both* matches at
+/// compile time, so neither can silently regrow a blind spot (the gap
+/// that previously dropped `NullCoalesce` from this walk).
+///
+/// The break-reachable positions are wider than the escape value-out set:
+/// a `Block` descends into its statements (its tail is *not* a value-out
+/// branch for escape, but a `break` can sit anywhere in its body), and a
+/// `Match` arm's `guard` is searched as well as its `body`. These extra
+/// positions are why this walk matches `ControlFlowRef` directly rather
+/// than reusing `for_each_branch`.
 fn expr_can_break(expr: &HirExpr) -> bool {
-    // Only the four control-flow-carrying expression kinds can hold a
-    // statement-level `break`; every other `HirExprKind` (arithmetic,
-    // call, literal, …) categorically cannot, so the wildcard is sound
-    // here (a predicate, not a codegen dispatcher).
-    #[allow(clippy::wildcard_enum_match_arm)]
-    match &expr.kind {
-        HirExprKind::Block(b) => body_can_break(b),
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
-            expr_can_break(&c.then_expr) || expr_can_break(&c.else_expr)
-        }
-        HirExprKind::Match(m) => m
+    let Some(cf) = expr.as_control_flow() else {
+        return false;
+    };
+    match cf {
+        ControlFlowRef::Block(b) => body_can_break(b),
+        ControlFlowRef::Ternary(c) => expr_can_break(&c.then_expr) || expr_can_break(&c.else_expr),
+        ControlFlowRef::Match(m) => m
             .arms
             .iter()
             .any(|a| expr_can_break(&a.body) || a.guard.as_ref().is_some_and(expr_can_break)),
-        _ => false,
+        ControlFlowRef::NullCoalesce(nc) => expr_can_break(&nc.lhs) || expr_can_break(&nc.rhs),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::expr::{
+        HirConditional, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce,
+    };
+    use crate::ids::HirNodeId;
+    use crate::pattern::HirPattern;
+    use crate::ty::HirType;
+    use axle_diagnostics::Span;
+
+    fn lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn wrap(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
+    }
+
+    fn break_stmt() -> HirStmt {
+        HirStmt::new(HirStmtKind::Break, Span::dummy())
+    }
+
+    fn return_stmt() -> HirStmt {
+        HirStmt::new(HirStmtKind::Return(Some(lit(0))), Span::dummy())
+    }
+
+    fn block_of(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn catch_clause(body: HirBlock) -> crate::stmt::HirCatchClause {
+        crate::stmt::HirCatchClause {
+            exception_types: vec![HirType::User(crate::ids::TypeId::new(1))],
+            variable: crate::ids::LocalId::new(0),
+            variable_name: "e".into(),
+            body,
+            span: Span::dummy(),
+        }
+    }
+
+    fn try_catch(
+        try_block: HirBlock,
+        catches: Vec<crate::stmt::HirCatchClause>,
+        finally_block: Option<HirBlock>,
+    ) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::TryCatch(crate::stmt::HirTryCatchStmt {
+                try_block,
+                catches,
+                finally_block,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    /// A bare `return;` statement terminates.
+    #[test]
+    fn test_stmt_terminates_return_is_true() {
+        assert!(stmt_terminates(&return_stmt(), false));
+    }
+
+    /// A plain expression statement does not terminate.
+    #[test]
+    fn test_stmt_terminates_expression_is_false() {
+        let e = HirStmt::new(HirStmtKind::Expression(lit(0)), Span::dummy());
+        assert!(!stmt_terminates(&e, false));
+    }
+
+    /// `try { return } catch { return }` with no finally: terminates iff
+    /// the try AND every catch terminate — here both do.
+    #[test]
+    fn test_stmt_terminates_try_and_all_catches_return_is_true() {
+        let tc = try_catch(
+            block_of(vec![return_stmt()]),
+            vec![catch_clause(block_of(vec![return_stmt()]))],
+            None,
+        );
+        assert!(stmt_terminates(&tc, false));
+    }
+
+    /// `try { return } catch { /* falls through */ }` with no finally:
+    /// the catch does not terminate, so the try-catch does not.
+    #[test]
+    fn test_stmt_terminates_try_returns_one_catch_falls_through_is_false() {
+        let tc = try_catch(
+            block_of(vec![return_stmt()]),
+            vec![catch_clause(block_of(vec![]))],
+            None,
+        );
+        assert!(!stmt_terminates(&tc, false));
+    }
+
+    /// A `finally` that itself terminates makes the whole try-catch
+    /// terminate regardless of the try / catch outcome — the finally runs
+    /// last on every path.
+    #[test]
+    fn test_stmt_terminates_finally_returns_is_true() {
+        let tc = try_catch(
+            block_of(vec![]),
+            vec![catch_clause(block_of(vec![]))],
+            Some(block_of(vec![return_stmt()])),
+        );
+        assert!(stmt_terminates(&tc, false));
+    }
+
+    /// A try-catch where neither the try, the catch, nor a (missing)
+    /// finally terminates does not terminate.
+    #[test]
+    fn test_stmt_terminates_try_catch_none_terminate_is_false() {
+        let tc = try_catch(block_of(vec![]), vec![catch_clause(block_of(vec![]))], None);
+        assert!(!stmt_terminates(&tc, false));
+    }
+
+    /// `while (true) { }` with no reachable `break` diverges — counts as
+    /// termination (control never falls through).
+    #[test]
+    fn test_stmt_terminates_infinite_while_no_break_is_true() {
+        let w = HirStmt::new(
+            HirStmtKind::While(crate::stmt::HirWhileStmt {
+                condition: wrap(HirExprKind::BoolLiteral(true)),
+                body: block_of(vec![]),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: crate::stmt::LoopUnrollDirective::Inherit,
+            }),
+            Span::dummy(),
+        );
+        assert!(stmt_terminates(&w, false));
+    }
+
+    /// `while (true) { break; }` can fall through via the break, so it
+    /// does NOT terminate.
+    #[test]
+    fn test_stmt_terminates_infinite_while_with_break_is_false() {
+        let w = HirStmt::new(
+            HirStmtKind::While(crate::stmt::HirWhileStmt {
+                condition: wrap(HirExprKind::BoolLiteral(true)),
+                body: block_of(vec![break_stmt()]),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: crate::stmt::LoopUnrollDirective::Inherit,
+            }),
+            Span::dummy(),
+        );
+        assert!(!stmt_terminates(&w, false));
+    }
+
+    /// `block_terminates` with `tail_is_exit = true` counts a tail
+    /// expression as the implicit return; with `false` it does not.
+    #[test]
+    fn test_block_terminates_tail_expr_depends_on_tail_is_exit() {
+        let block = HirBlock::with_result(vec![], lit(0), Span::dummy());
+        assert!(block_terminates(&block, true));
+        assert!(!block_terminates(&block, false));
+    }
+
+    /// A block-expression whose body contains a `break` at top level.
+    fn block_with_break() -> HirExpr {
+        let block = HirBlock::new(vec![break_stmt()], Span::dummy());
+        wrap(HirExprKind::Block(Box::new(block)))
+    }
+
+    fn conditional(then_e: HirExpr, else_e: HirExpr) -> HirConditional {
+        HirConditional {
+            cond: Box::new(lit(1)),
+            then_expr: Box::new(then_e),
+            else_expr: Box::new(else_e),
+        }
+    }
+
+    #[test]
+    fn test_expr_can_break_plain_literal_is_false() {
+        assert!(!expr_can_break(&lit(0)));
+    }
+
+    #[test]
+    fn test_expr_can_break_block_with_break_is_true() {
+        assert!(expr_can_break(&block_with_break()));
+    }
+
+    #[test]
+    fn test_expr_can_break_block_without_break_is_false() {
+        let block = HirBlock::new(vec![], Span::dummy());
+        assert!(!expr_can_break(&wrap(HirExprKind::Block(Box::new(block)))));
+    }
+
+    #[test]
+    fn test_expr_can_break_ternary_then_branch_is_true() {
+        let t = conditional(block_with_break(), lit(0));
+        assert!(expr_can_break(&wrap(HirExprKind::Ternary(t))));
+    }
+
+    #[test]
+    fn test_expr_can_break_ternary_else_branch_is_true() {
+        let c = conditional(lit(0), block_with_break());
+        assert!(expr_can_break(&wrap(HirExprKind::Ternary(c))));
+    }
+
+    #[test]
+    fn test_expr_can_break_conditional_cond_only_is_false() {
+        // The `cond` is evaluated unconditionally and is never reported as
+        // a break-bearing branch — only `then` / `else` are searched.
+        let c = HirConditional {
+            cond: Box::new(block_with_break()),
+            then_expr: Box::new(lit(0)),
+            else_expr: Box::new(lit(0)),
+        };
+        assert!(!expr_can_break(&wrap(HirExprKind::Ternary(c))));
+    }
+
+    #[test]
+    fn test_expr_can_break_match_arm_body_is_true() {
+        let m = HirMatch {
+            scrutinee: Box::new(lit(0)),
+            arms: vec![HirMatchArm {
+                pattern: HirPattern::Wildcard,
+                guard: None,
+                body: block_with_break(),
+                span: Span::dummy(),
+            }],
+        };
+        assert!(expr_can_break(&wrap(HirExprKind::Match(m))));
+    }
+
+    #[test]
+    fn test_expr_can_break_match_arm_guard_is_true() {
+        let m = HirMatch {
+            scrutinee: Box::new(lit(0)),
+            arms: vec![HirMatchArm {
+                pattern: HirPattern::Wildcard,
+                guard: Some(block_with_break()),
+                body: lit(0),
+                span: Span::dummy(),
+            }],
+        };
+        assert!(expr_can_break(&wrap(HirExprKind::Match(m))));
+    }
+
+    // A `break` inside either `??` operand must be seen: `NullCoalesce`
+    // routes through the shared control-flow classifier, so neither
+    // operand is skipped.
+    #[test]
+    fn test_expr_can_break_null_coalesce_lhs_is_true() {
+        let nc = HirNullCoalesce {
+            lhs: Box::new(block_with_break()),
+            rhs: Box::new(lit(0)),
+        };
+        assert!(expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
+    }
+
+    #[test]
+    fn test_expr_can_break_null_coalesce_rhs_is_true() {
+        let nc = HirNullCoalesce {
+            lhs: Box::new(lit(0)),
+            rhs: Box::new(block_with_break()),
+        };
+        assert!(expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
+    }
+
+    #[test]
+    fn test_expr_can_break_null_coalesce_no_break_is_false() {
+        let nc = HirNullCoalesce {
+            lhs: Box::new(lit(1)),
+            rhs: Box::new(lit(2)),
+        };
+        assert!(!expr_can_break(&wrap(HirExprKind::NullCoalesce(nc))));
+    }
+
+    // Integration through `body_can_break` — the bridge a `while (true)`
+    // divergence check uses: a statement-position `??` carrying a `break`
+    // in one operand must surface up the statement walk — the
+    // statement-level counterpart of the `expr_can_break` check above.
+    #[test]
+    fn test_body_can_break_through_null_coalesce_expression_stmt_is_true() {
+        let nc = HirNullCoalesce {
+            lhs: Box::new(block_with_break()),
+            rhs: Box::new(lit(0)),
+        };
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(wrap(HirExprKind::NullCoalesce(nc))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        assert!(body_can_break(&body));
+    }
+
+    // Counterpart negative case: a statement-position `??` with no break in
+    // either operand does not surface a break.
+    #[test]
+    fn test_body_can_break_through_null_coalesce_no_break_is_false() {
+        let nc = HirNullCoalesce {
+            lhs: Box::new(lit(1)),
+            rhs: Box::new(lit(2)),
+        };
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(wrap(HirExprKind::NullCoalesce(nc))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        assert!(!body_can_break(&body));
     }
 }

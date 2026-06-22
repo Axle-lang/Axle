@@ -55,6 +55,18 @@ impl SemanticError {
     );
 
     def_error!(
+        handle_type_not_portable(verb: &str, found: &str) = E0729,
+        "`{verb}` of a `{found}` — its result type can't ride the uniform \
+         `i64` task/future handle ABI",
+        hint = "The spawn thunk widens the result to an `i64` and `await` \
+                narrows it back; only integer / float scalars, heap or \
+                borrowed pointers, strings, stdlib handles, and \
+                struct / tuple / fixed-array values round-trip. Box the \
+                value behind a heap pointer (`new`) and \
+                spawn / await that instead."
+    );
+
+    def_error!(
         join_on_future(found: &str) = E0719,
         "`.join()` on a `{found}` — a Future is an async state machine \
          and is awaited, not joined",

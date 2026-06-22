@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0001
+// E0001: writing through `*<non-pointer>` is rejected at sema.
+// `*x = …` where `x : i32` is not a pointer must diagnose (deref of a
+// non-pointer) and return an `Error` lvalue — never reach codegen as a
+// `Deref` that `into_pointer_value()` would panic on. Mirror of the
+// rvalue `deref_non_pointer` gate on the write path.
+fn main() : i32 {
+    let x : i32 = 42;
+    *x = 7;
+    return 0;
+}

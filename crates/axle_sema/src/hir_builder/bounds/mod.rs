@@ -36,15 +36,17 @@ use std::collections::HashMap;
 /// out-of-range, for-of range overflow, provably-negative index).
 /// Unprovable indices are accepted silently — a strict-mode bounds
 /// check would reject realistic loops that mutate the index, so the
-/// "needs an `if` guard" diagnostic is deferred (slot E0295 retired).
+/// "needs an `if` guard" diagnostic is intentionally not emitted: an
+/// unprovable index is accepted and left to the runtime guard
+/// (`BoundsCheckPolicy::Checked`).
 ///
 /// Also returns the [`BoundsCheckPolicy`] codegen reads to decide
 /// whether to emit the runtime guard: `Elided` when `0 ≤ idx < N` is
 /// provable against a statically-known length, else `Checked` (the
 /// conservative default — codegen guards a static-length receiver and
-/// leaves a dynamic receiver unchecked until Phase 2b). This is the
-/// only point the `BoundsScope` range info is live, so the policy is
-/// finalised here at lowering rather than in a later analysis pass.
+/// emits a bare GEP for a dynamic receiver). This is the only point the
+/// `BoundsScope` range info is live, so the policy is finalised here at
+/// lowering rather than in a later analysis pass.
 pub(crate) fn check_index_access(
     receiver_ty: &HirType,
     idx: &HirExpr,
@@ -74,6 +76,16 @@ pub(crate) fn check_index_access(
     // `IntRange` is `[lo, hi)` (exclusive on `hi`), so the in-bounds
     // proof is `lo >= 0 && hi <= n`.
     let r = infer::infer_range(idx, scope);
+    // An empty range (`lo >= hi`) comes from dead code: an inverted
+    // `for i in 5..2`, or contradictory narrowing (`i >= 10 && i < 5`).
+    // The body never runs, so prove nothing and disprove nothing —
+    // collapse to "unknown" so neither a spurious E0293 fires nor an
+    // elision is decided on a range that violates its own `[lo, hi[`
+    // invariant. This single guard covers every empty-range provenance.
+    let r = match (r.lo, r.hi) {
+        (Some(lo), Some(hi)) if lo >= hi => IntRange::unknown(),
+        _ => r,
+    };
     match (r.lo, r.hi, static_len) {
         (Some(lo), _, _) if lo < 0 => {
             errors.push(SemanticError::index_negative(span));
@@ -83,10 +95,14 @@ pub(crate) fn check_index_access(
             errors.push(SemanticError::index_out_of_bounds(lo, hi, n, span));
             BoundsCheckPolicy::Checked
         }
-        (Some(lo), Some(hi), Some(n)) if lo >= 0 && hi <= n as i64 => BoundsCheckPolicy::Elided,
+        // `lo` / `hi` are already known `>= 0` here (negative `lo` is
+        // caught above; an empty range is collapsed to unknown), so the
+        // upper-bound test is done in the unsigned domain against the
+        // `u64` static length — no ambiguous `n as i64` that could go
+        // negative for a (theoretical) length past `i64::MAX`.
+        (Some(lo), Some(hi), Some(n)) if lo >= 0 && (hi as u64) <= n => BoundsCheckPolicy::Elided,
         // Static array with an unprovable index → codegen guards it.
-        // Dynamic array → `Checked` is the forward-compat marker for
-        // Phase 2b; codegen still emits the bare GEP today.
+        // Dynamic array → codegen emits the bare GEP today.
         _ => BoundsCheckPolicy::Checked,
     }
 }
@@ -335,8 +351,8 @@ mod tests {
 
     #[test]
     fn dynamic_array_unknown_index_is_checked_without_error() {
-        // No static length → forward-compat `Checked` marker for 2b;
-        // codegen leaves it unguarded today. No diagnostic.
+        // No static length → `Checked`; codegen emits the bare GEP for
+        // a dynamic receiver. No diagnostic.
         let dyn_arr = HirType::Array {
             elem: Box::new(HirType::I32),
             size: ArraySize::Dynamic,
@@ -349,6 +365,39 @@ mod tests {
     #[test]
     fn non_array_receiver_is_checked_without_error() {
         let (p, n) = run(&HirType::I32, &local(0), &BoundsScope::new());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn test_check_index_access_empty_range_is_checked_without_error() {
+        // An inverted/empty pinned range (`lo >= hi`, from `for i in
+        // 5..2` or contradictory narrowing) is dead code: no spurious
+        // E0293, no elision, just the conservative `Checked`.
+        let mut s = BoundsScope::new();
+        s.bind_local(LocalId::new(0), IntRange::from_range(5, 2));
+        let (p, n) = run(&static_arr(6), &local(0), &s);
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn test_check_index_access_empty_range_small_array_no_false_oob() {
+        // Same inverted range against a smaller array must NOT raise the
+        // out-of-bounds error (the bug the empty-range guard closes).
+        let mut s = BoundsScope::new();
+        s.bind_local(LocalId::new(0), IntRange::from_range(5, 2));
+        let (p, n) = run(&static_arr(4), &local(0), &s);
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn test_check_index_access_degenerate_equal_range_is_checked() {
+        // `lo == hi` is the canonical empty range (zero-width): unknown.
+        let mut s = BoundsScope::new();
+        s.bind_local(LocalId::new(0), IntRange::from_range(3, 3));
+        let (p, n) = run(&static_arr(8), &local(0), &s);
         assert_eq!(p, BoundsCheckPolicy::Checked);
         assert_eq!(n, 0);
     }

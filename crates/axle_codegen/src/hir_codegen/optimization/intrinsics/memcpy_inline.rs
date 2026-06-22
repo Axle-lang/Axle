@@ -80,7 +80,91 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::HirProgram;
     use inkwell::context::Context;
+
+    /// Build a bare `ProgramCodegen` with the builder positioned in a
+    /// fresh `void()` function entry block, plus two alloca'd
+    /// pointers usable as memcpy dst / src.
+    fn cg_with_two_ptrs<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> (
+        ProgramCodegen<'ctx, 'hir>,
+        PointerValue<'ctx>,
+        PointerValue<'ctx>,
+    ) {
+        let cg = ProgramCodegen::new_with_opts(
+            context,
+            "memcpy_inline_emit_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed");
+        let void_ty = context.void_type();
+        let f = cg
+            .mcg
+            .module
+            .add_function("probe", void_ty.fn_type(&[], false), None);
+        let entry = context.append_basic_block(f, "entry");
+        cg.mcg.builder.position_at_end(entry);
+        let i64_ty = context.i64_type();
+        let dst = cg
+            .mcg
+            .builder
+            .build_alloca(i64_ty, "dst")
+            .expect("alloca dst");
+        let src = cg
+            .mcg
+            .builder
+            .build_alloca(i64_ty, "src")
+            .expect("alloca src");
+        (cg, dst, src)
+    }
+
+    /// `align = 8` stamps `align 8` on both pointer args; the module
+    /// must still verify.
+    #[test]
+    fn align_above_one_is_attached_on_both_params() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
+        emit_memcpy_inline(&mut cg, dst, src, 8, 8).expect("emit must succeed");
+        cg.mcg.builder.build_return(None).expect("terminate probe");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        let align_hits = ir.matches("align 8").count();
+        assert!(
+            align_hits >= 2,
+            "align 8 must be stamped on both memcpy params; got:\n{ir}"
+        );
+        cg.mcg.module.verify().expect("module must verify");
+    }
+
+    /// `align = 1` is below the threshold: no `align` attribute is
+    /// attached (the default ABI alignment already applies).
+    #[test]
+    fn align_of_one_attaches_no_attribute() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
+        emit_memcpy_inline(&mut cg, dst, src, 4, 1).expect("emit must succeed");
+        cg.mcg.builder.build_return(None).expect("terminate probe");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        // The memcpy.inline call must be present but carry no `align`
+        // param attribute.
+        assert!(
+            ir.contains("llvm.memcpy.inline"),
+            "the intrinsic call must be emitted; got:\n{ir}"
+        );
+        assert!(
+            !ir.contains("align 1"),
+            "align <= 1 must not stamp an align attribute; got:\n{ir}"
+        );
+        cg.mcg.module.verify().expect("module must verify");
+    }
 
     #[test]
     fn declaration_is_idempotent() {

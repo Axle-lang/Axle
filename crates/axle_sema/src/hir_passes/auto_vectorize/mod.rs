@@ -18,9 +18,22 @@
 //! aliases a source (`d[i] = d[i] + s[i]` is fine). The one shape that
 //! would be unsafe, two buffers overlapping at a *non-zero* offset, is
 //! not expressible from Axle source (no pointer slicing), so same-index
-//! element-wise is unconditionally safe. The vector loads never read
-//! past the scalar loop's own range (`[lo, n_vec) ⊆ [lo, hi)`), so a
-//! buffer large enough for the scalar loop is large enough here.
+//! element-wise is unconditionally safe.
+//!
+//! ## Bounds-guard preservation (the critical precondition)
+//!
+//! The vector `Store` builtin is always emitted with
+//! `BoundsCheckPolicy::Elided` — the explicit store builtin is
+//! intentionally unchecked (the caller is responsible for keeping `iv`
+//! within the buffer). The pass is therefore **only** legal when the
+//! corresponding scalar store would *also* have been `Elided`, meaning
+//! `hi ≤ static_buf_count(dst)` is provable at compile time. If the
+//! destination has a `static_buf_count` (a `malloc<T>(N)` local with
+//! constant `N`) and `hi` is not a literal proven ≤ `N`, the scalar
+//! store would guard at runtime via `axle_panic_oob`; vectorising it
+//! would silently replace that trap with a heap overflow. The
+//! [`dst_bounds_proven_safe`] predicate enforces this: the pass leaves
+//! any loop scalar whose runtime store guard would be dropped.
 //!
 //! The `n_vec` computation evaluates `hi - lo` in the induction type.
 //! This assumes the bounds fit that type without the subtraction
@@ -28,6 +41,27 @@
 //! already relies on (a span wider than the induction type can hold is
 //! an already-degenerate loop). For the common non-negative array-index
 //! bounds this never overflows.
+//!
+//! ## Degenerate runtime span (`hi < lo`) stays iso-semantic
+//!
+//! A scalar `for i of lo..hi` with `hi < lo` runs zero times; the
+//! rewrite must preserve that. For a runtime span (`lo`/`hi` not both
+//! literals) [`is_profitable_trip`] cannot rule out `hi < lo`, so the
+//! emitted machine must neutralise both halves on its own:
+//!
+//! - The vector main loop's guard is `iv < n_vec` with
+//!   `n_vec = lo + ((hi - lo [+1]) / width) * width`. When `hi < lo`,
+//!   `hi - lo` is negative, the signed `/ width` truncates toward zero,
+//!   and `n_vec ≤ lo`. The guard `iv < n_vec` is false on the first
+//!   iteration (`iv` starts at `lo`), so the vector loop runs zero times.
+//! - The scalar tail iterates `n_vec..hi`. Since `n_vec ≤ lo` and
+//!   `hi < lo`, this range is `low..lower` ⇒ empty.
+//!
+//! Both halves therefore run zero times, matching the scalar loop. This
+//! neutralisation rests on the signed-division truncation in
+//! `emit`'s `build_n_vec`; a future change that recomputed the span as
+//! unsigned would break the degenerate case and must keep this invariant
+//! (locked by the `vectorize_degenerate_runtime_range` sample).
 //!
 //! ## Scope
 //!
@@ -205,6 +239,14 @@ impl Vectorizer<'_> {
         if !is_profitable_trip(&range.lo, &range.hi, range.inclusive, lanes) {
             return None;
         }
+        // Safety precondition: the vector store is `Elided`; only
+        // vectorise when the scalar store would also have been `Elided`
+        // (i.e. `hi ≤ static_buf_count(dst)` is proven). Otherwise the
+        // vectorisation would silently drop a runtime `axle_panic_oob`
+        // guard (see module-level `## Bounds-guard preservation` note).
+        if !dst_bounds_proven_safe(dst, &range.hi, range.inclusive, self.locals) {
+            return None;
+        }
         Some(VectorPlan {
             induction,
             iv_ty,
@@ -272,6 +314,60 @@ fn as_int_literal(expr: &HirExpr) -> Option<i64> {
     }
 }
 
+/// `true` when vectorising the store to `dst` across `[lo, hi)` / `[lo,
+/// hi]` cannot drop a runtime bounds guard that the scalar store would
+/// have emitted.
+///
+/// The vector `Store` builtin is `BoundsCheckPolicy::Elided` by
+/// contract. The scalar store on a `HeapOwned` buffer from
+/// `malloc<T>(N)` is `Checked` when the index is not provably `< N`.
+/// Vectorising such a store silently removes the `axle_panic_oob` trap.
+///
+/// The safe condition: either `dst` has no `static_buf_count` (its
+/// scalar store was also unchecked — dynamic-size heap array, or a
+/// borrow/arena ref) or `hi ≤ static_buf_count` is proven via constant
+/// literals (the scalar store would have been `Elided` anyway).
+/// Any other case is left scalar.
+fn dst_bounds_proven_safe(
+    dst: &HirExpr,
+    hi: &HirExpr,
+    inclusive: bool,
+    locals: &[HirLocal],
+) -> bool {
+    // Only `Local(id)` receivers have a `static_buf_count` we can read.
+    let local_id = match &dst.kind {
+        HirExprKind::Local(id) => *id,
+        // Param / borrow / arena-ref: no static size tracked in this
+        // pass — treat as safe (the scalar store itself was unchecked or
+        // guarded elsewhere by a type-level contract).
+        _ => return true,
+    };
+    let buf_count = match locals.iter().find(|l| l.id == local_id) {
+        Some(l) => match l.static_buf_count {
+            Some(n) => n,
+            // No static count → the scalar store was not guard-elided
+            // via `static_buf_count`; treat as safe.
+            None => return true,
+        },
+        None => return true,
+    };
+    // The scalar store is `Elided` iff `hi` (exclusive upper bound of the
+    // iteration) is a literal ≤ buf_count. For inclusive (`lo..=hi`),
+    // the exclusive equivalent is `hi + 1`, so the condition is
+    // `hi + 1 <= buf_count`, i.e. `hi < buf_count`.
+    match as_int_literal(hi) {
+        Some(h) if h >= 0 => {
+            if inclusive {
+                (h as u64) < buf_count
+            } else {
+                (h as u64) <= buf_count
+            }
+        }
+        // `hi` is runtime or negative → cannot prove safety.
+        _ => false,
+    }
+}
+
 /// The single `d[i] = value` assignment of a one-statement loop body, or
 /// `None` for any other body shape. Mirrors `array_idioms`.
 fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
@@ -290,7 +386,113 @@ fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_hir::{HirAssignExpr, HirLValue, HirNodeId, ParamId};
+    use axle_hir::{ArraySize, HirAssignExpr, HirLValue, HirNodeId, ParamId};
+
+    // ── dst_bounds_proven_safe ───────────────────────────────────────
+
+    fn make_local_with_buf(id: u32, count: Option<u64>) -> HirLocal {
+        HirLocal {
+            id: LocalId::new(id),
+            static_buf_count: count,
+            ..HirLocal::default()
+        }
+    }
+
+    fn local_expr_dyn(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    #[test]
+    fn test_dst_bounds_proven_safe_no_buf_count_is_safe() {
+        // A local without static_buf_count: scalar store was not guarded
+        // via static size → vectorisation does not drop any guard.
+        let locals = vec![make_local_with_buf(0, None)];
+        let dst = local_expr_dyn(0);
+        assert!(
+            dst_bounds_proven_safe(&dst, &lit(16), false, &locals),
+            "no static_buf_count → always safe to vectorise"
+        );
+    }
+
+    #[test]
+    fn test_dst_bounds_proven_safe_hi_proven_within_buf_is_safe() {
+        // buf size = 8, hi = 8 (exclusive), so scalar store was Elided → safe.
+        let locals = vec![make_local_with_buf(0, Some(8))];
+        let dst = local_expr_dyn(0);
+        assert!(
+            dst_bounds_proven_safe(&dst, &lit(8), false, &locals),
+            "hi == buf_count (exclusive) → scalar store was Elided → safe"
+        );
+    }
+
+    #[test]
+    fn test_dst_bounds_proven_safe_hi_exceeds_buf_is_unsafe() {
+        // buf size = 8, hi = 10 → scalar store was Checked → must not vectorise.
+        let locals = vec![make_local_with_buf(0, Some(8))];
+        let dst = local_expr_dyn(0);
+        assert!(
+            !dst_bounds_proven_safe(&dst, &lit(10), false, &locals),
+            "hi > buf_count → scalar store was Checked → unsafe to vectorise"
+        );
+    }
+
+    #[test]
+    fn test_dst_bounds_proven_safe_runtime_hi_is_unsafe() {
+        // Runtime hi cannot be proven ≤ buf_count → must leave scalar.
+        let locals = vec![make_local_with_buf(0, Some(8))];
+        let dst = local_expr_dyn(0);
+        let runtime_hi = local_expr(1); // not a literal
+        assert!(
+            !dst_bounds_proven_safe(&dst, &runtime_hi, false, &locals),
+            "runtime hi with static_buf_count → cannot prove safety → must leave scalar"
+        );
+    }
+
+    #[test]
+    fn test_dst_bounds_proven_safe_inclusive_hi_at_buf_minus_one_is_safe() {
+        // Inclusive `0..=7` with buf_count = 8: last index is 7 < 8 → safe.
+        let locals = vec![make_local_with_buf(0, Some(8))];
+        let dst = local_expr_dyn(0);
+        assert!(
+            dst_bounds_proven_safe(&dst, &lit(7), true, &locals),
+            "inclusive hi=7 < buf_count=8 → safe"
+        );
+    }
+
+    #[test]
+    fn test_dst_bounds_proven_safe_inclusive_hi_at_buf_count_is_unsafe() {
+        // Inclusive `0..=8` with buf_count = 8: last index is 8, out of bounds.
+        let locals = vec![make_local_with_buf(0, Some(8))];
+        let dst = local_expr_dyn(0);
+        assert!(
+            !dst_bounds_proven_safe(&dst, &lit(8), true, &locals),
+            "inclusive hi == buf_count → out-of-bounds → unsafe"
+        );
+    }
+
+    #[test]
+    fn test_dst_bounds_proven_safe_non_local_dst_is_safe() {
+        // A Param dst has no static_buf_count tracked here → treated as safe.
+        let locals = vec![];
+        let param_dst = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        assert!(
+            dst_bounds_proven_safe(&param_dst, &lit(100), false, &locals),
+            "non-Local dst → treated as safe (no static_buf_count)"
+        );
+    }
 
     fn lit(n: i64) -> HirExpr {
         HirExpr::new(

@@ -1,11 +1,11 @@
 //! Single source of truth for every LLVM attribute attached by the
 //! codegen. See the parent module for rationale.
-
-// `add_call_enum`, `add_param_dereferenceable`, and `add_fn_string`
-// stay deliberately unused — they're forward-compat surface for
-// future LLVM-attribute work. The `allow` scope is local to this
-// module so unrelated dead code elsewhere still surfaces.
-#![allow(dead_code)]
+//!
+//! `add_call_enum`, `add_call_return_enum`, and
+//! `add_param_dereferenceable` are deliberately unused today —
+//! forward-compat surface for future LLVM-attribute work. Each carries
+//! its *own* `#[allow(dead_code)]` rather than a module-wide allow, so
+//! any *other* item that falls out of use still surfaces as a warning.
 
 use super::names;
 use inkwell::attributes::{Attribute, AttributeLoc};
@@ -146,6 +146,7 @@ pub(in crate::hir_codegen) fn add_param_enum<'ctx>(
 /// Attach `dereferenceable(N)` to parameter `index`. Distinct from
 /// the plain enum API because it carries an integer payload (the
 /// pointee size in bytes) rather than the implicit `0`.
+#[allow(dead_code)] // attribute-API surface with no current call site
 pub(in crate::hir_codegen) fn add_param_dereferenceable<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
@@ -184,6 +185,7 @@ pub(in crate::hir_codegen) fn add_return_enum<'ctx>(
 /// Attach an enum-kind attribute on a single call site (e.g. `cold`
 /// on a panic-path call). Distinct from the function-level variant
 /// because it's per-call rather than per-callee.
+#[allow(dead_code)] // attribute-API surface with no current call site
 pub(in crate::hir_codegen) fn add_call_enum<'ctx>(
     context: &'ctx Context,
     call_site: CallSiteValue<'ctx>,
@@ -202,6 +204,7 @@ pub(in crate::hir_codegen) fn add_call_enum<'ctx>(
 /// (e.g. `noalias` on an indirect-allocator call like
 /// `axle_arena_alloc_slow` whose declaration we don't own). The
 /// per-decl analogue is `add_return_enum`.
+#[allow(dead_code)] // attribute-API surface with no current call site
 pub(in crate::hir_codegen) fn add_call_return_enum<'ctx>(
     context: &'ctx Context,
     call_site: CallSiteValue<'ctx>,
@@ -255,5 +258,28 @@ mod tests {
         let module = context.create_module("t");
         let f = make_void_fn(&module, "f");
         add_fn_enum(&context, f, "definitely-not-a-real-llvm-attr");
+    }
+
+    /// `add_param_dereferenceable(N)` must stamp the *payload* (the
+    /// byte count), not a bare enum — `dereferenceable(8)` appears on
+    /// the pointer slot. Locks the whole `(kind, value)` pair, distinct
+    /// from the payload-less `add_param_enum`.
+    #[test]
+    fn add_param_dereferenceable_carries_the_byte_payload() {
+        use inkwell::AddressSpace;
+        let context = Context::create();
+        let module = context.create_module("deref_payload");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("one_ptr", fn_ty, None);
+
+        add_param_dereferenceable(&context, f, 0, 8);
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("dereferenceable(8)"),
+            "the byte payload must land as dereferenceable(8); got:\n{ir}"
+        );
+        module.verify().expect("module must verify");
     }
 }

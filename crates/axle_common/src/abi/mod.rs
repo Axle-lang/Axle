@@ -34,6 +34,7 @@
 pub mod crate_symbol;
 pub mod fn_name;
 pub mod libraries;
+pub mod llvm_md;
 pub mod loop_hints;
 pub mod mod_path;
 pub mod printf_spec;
@@ -77,6 +78,15 @@ pub const EXCEPTION_MESSAGE_FIELD_INDEX: u32 = 0;
 /// codegen's throw lowering (`__axle_throw`'s `class_id` operand) and the
 /// runtime exception slot's empty state.
 pub const NO_CLASS_ID: u32 = u32::MAX;
+
+/// ABI alignment, in bytes, of every Axle pointer kind on the
+/// supported 64-bit targets. All heap / shared / arena / borrow /
+/// nullable / string values lower to LLVM `ptr`, which is 8-byte
+/// aligned on every 64-bit triple Axle targets. The single source so a
+/// future 32-bit port (or an `AddressSpace` change) propagates the
+/// `!align` stamp mechanically instead of chasing hand-typed `8`s
+/// across codegen.
+pub const PTR_ALIGN_BYTES: u32 = 8;
 
 /// Coroutine frame word-0 protocol: a fresh frame starts in state
 /// `ASYNC_STATE_START`; the resume function stores

@@ -3,6 +3,11 @@
 //! dedicated sub-modules below ; the block / ternary /
 //! async-block triple stays inline because all three share the
 //! `HirConditional` / block-expression machinery.
+//!
+//! Both `c ? a : b` and a value-position `if` lower here to
+//! `HirExprKind::Ternary`; there is no expression-level `If` variant.
+//! Every conditional value is a `Ternary`, so each downstream walker
+//! handles one shape, not two.
 
 pub mod catch_expr;
 pub mod lambda;
@@ -151,5 +156,35 @@ mod tests {
         let e = ternary(&mut ctx, &bool_ast(true), &int(1), &int(2), sp());
         assert_eq!(e.ty, HirType::I32);
         assert!(matches!(e.kind, HirExprKind::Ternary(_)));
+    }
+
+    /// A value-position conditional always lowers to `Ternary`; the HIR
+    /// carries no expression-level `If` variant, so this is the sole
+    /// shape every downstream walker has to handle.
+    #[test]
+    fn test_ternary_lowers_to_ternary_variant_not_if() {
+        let mut ctx = LowerCtx::new();
+        let e = ternary(&mut ctx, &bool_ast(false), &int(1), &int(2), sp());
+        assert!(matches!(e.kind, HirExprKind::Ternary(_)));
+    }
+
+    /// The condition must be `bool`; a non-bool condition is reported and
+    /// the lowering still produces a `Ternary` node (no cascade).
+    #[test]
+    fn test_ternary_non_bool_condition_errors() {
+        let mut ctx = LowerCtx::new();
+        let e = ternary(&mut ctx, &int(1), &int(1), &int(2), sp());
+        assert!(matches!(e.kind, HirExprKind::Ternary(_)));
+        assert_eq!(ctx.take_errors().len(), 1);
+    }
+
+    /// Both branches must be assignment-compatible; mismatched branch
+    /// types are reported once.
+    #[test]
+    fn test_ternary_branch_type_mismatch_errors() {
+        let mut ctx = LowerCtx::new();
+        let e = ternary(&mut ctx, &bool_ast(true), &int(1), &bool_ast(true), sp());
+        assert!(matches!(e.kind, HirExprKind::Ternary(_)));
+        assert_eq!(ctx.take_errors().len(), 1);
     }
 }

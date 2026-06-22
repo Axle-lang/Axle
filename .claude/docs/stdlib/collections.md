@@ -1,8 +1,10 @@
 # `std/collections`
 
-Generic collections monomorphised per `(class, mono-dim)` tuple. Sema instantiates `ArrayList<i32>` etc. into a fresh `HirTypeDef::Class`.
+Generic collections monomorphised per `(class, mono-dim)` tuple. Sema instantiates `ArrayList<i32>` etc. into a fresh `HirTypeDef::Class`, cached on `LowerCtx::generic_instances` keyed by `(template_id, mono_dims)`.
 
 Mono dims: `i32` / `i64` / `f64` / `string`.
+
+**Dimension erasure.** A type-arg's mono dimension is its ABI width, not its source type (`mono_dimension_in`). Every class type-arg — a stdlib handle class (`i64` raw pointer) *or* an 8-byte heap pointer (`File`, `Socket`, a user class) — collapses to the **`i64`** dimension. The cache key keys on the dimension, so `ArrayList<File>` and `ArrayList<Socket>` share **one** instance (the `_i64` shim, identical GEP layout / sizeof). The instance freezes its `type_args` from the first site, so if `ArrayList<File>` is instantiated first, `socketList.get(0)` is *statically typed* as `File`. This is sound at the binary level (both are `i64`) — the cost is a source-level type-surface limitation, never a miscompile. A non-class wrapper around a primitive (`ArrayList<shared i32>`) has no flat ABI and is rejected.
 
 Backing — all three classes are **pure Axle**, monomorphised into stdlib bitcode (no native shim):
 - `ArrayList<T>` — a growing array (`data : T[]` over `libc_malloc`, ×2 growth) in `axle/collections/arraylist.axle`.

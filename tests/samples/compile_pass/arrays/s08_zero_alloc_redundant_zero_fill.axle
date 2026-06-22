@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// S08 (ARRAY_IDIOMS finding 2): a zero-allocated buffer (`i32[N]`,
+// calloc-zeroed, `uninit_ok == false`) followed by an explicit
+// `for i { a[i] = 0 }` (which `array_idioms` rewrites to `ArrayFill 0`).
+// The dead-zero-fill peephole removes the redundant second zeroing —
+// the buffer is already zero. The peephole keys on `uninit_ok == false`
+// so it is correct regardless of pass order. Reading every element back
+// must observe zero — exit 0 proves the elimination preserved the zeroed
+// contents.
+fn main() : i32 {
+    let a : i32[64] = i32[64];
+    for (i of 0..64) { a[i] = 0; }
+    for (i of 0..64) {
+        if (a[i] != 0) { return 1; }
+    }
+    return 0;
+}

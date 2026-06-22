@@ -18,7 +18,7 @@ pub(super) fn alloc_raw_struct<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty);
+    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty)?;
     let site = cg.mcg.builder.build_call(alloc_fn, &[size.into()], label)?;
     Ok(cg
         .call_basic_value(site, "axle_spawn_args_alloc must return a pointer")?

@@ -1,0 +1,41 @@
+// Project-Euler #3 generalised — largest prime factor by trial division.
+//
+// For every integer n in [2, N) compute its largest prime factor and
+// accumulate the running sum into an i64. The trial-division kernel
+// (while d*d <= m { while m%d==0 { f=d; m/=d } d+=1 }) is the hot loop:
+// integer division / modulo throughput over a few million candidates.
+//
+// Equivalent to euler3_largest_prime_factor.{c,cpp,rs} — same N, same
+// i64 accumulation (wraparound is fine; the value is the checksum), same
+// printed line.
+
+fn largest_prime_factor(n : i64) : i64 {
+    let m : i64 = n;
+    let f : i64 = 1;
+    let d : i64 = 2;
+    while (d * d <= m) {
+        while (m % d == 0) {
+            f = d;
+            m = m / d;
+        }
+        d = d + 1;
+    }
+    if (m > 1) {
+        f = m;
+    }
+    return f;
+}
+
+fn main() : i32 {
+    let N : i64 = 500000;
+
+    let sum : i64 = 0;
+    let n : i64 = 2;
+    while (n < N) {
+        sum = sum + largest_prime_factor(n);
+        n = n + 1;
+    }
+
+    Console::println(sum);
+    return 0;
+}

@@ -149,9 +149,9 @@ fn loadOrDefault() : Config {
     try {
         return load();
     } catch e : ParseException {
-        return Config.defaults();
+        return Config::defaults();
     } catch e : IOException {
-        return Config.defaults();
+        return Config::defaults();
     }
 }
 ```

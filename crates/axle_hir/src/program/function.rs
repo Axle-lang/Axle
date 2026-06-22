@@ -173,7 +173,7 @@ pub struct HirFunction {
     /// exception to its caller — direct `throw`, a non-empty `! E`
     /// error set, or a transitive call to another may-throwing
     /// function. Populated by
-    /// [`axle_sema::hir_builder::analysis::may_throw::compute`]
+    /// [`axle_sema::hir_analyses::may_throw::compute`]
     /// alongside the program-wide [`super::HirProgram::may_throw`]
     /// HashSet (the two are kept in lockstep so a reader can use
     /// either representation without re-running the analysis).
@@ -205,7 +205,7 @@ pub struct HirFunction {
     pub returns_owned_string: bool,
     /// `true` when this function's body contains a reachable
     /// `HirExprKind::ArenaAlloc`. Computed by
-    /// [`axle_sema::hir_builder::analysis::arena_usage::compute`]
+    /// [`axle_sema::hir_analyses::arena_usage::compute`]
     /// once `lower_declarations` and the post-check transforms have
     /// settled the HIR shape. Codegen consults the field at every
     /// return / throw / unwind to decide whether to emit the
@@ -222,7 +222,7 @@ pub struct HirFunction {
     /// initialised at the top level of this constructor body. Only
     /// meaningful for `HirFunctionKind::Constructor`; left `false`
     /// for other kinds. Computed by
-    /// [`axle_sema::hir_builder::analysis::ctor_init::run`].
+    /// [`axle_sema::hir_analyses::ctor_init::run`].
     ///
     /// Codegen reads the flag at every `new T(args)` site to decide
     /// whether the pre-ctor `memset(self, 0)` can be skipped — saves
@@ -240,7 +240,7 @@ pub struct HirFunction {
     /// single sema field than to thread through codegen call sites.
     ///
     /// Computed by
-    /// [`axle_sema::hir_builder::analysis::main_signature::run`]
+    /// [`axle_sema::hir_analyses::main_signature::run`]
     /// once the function table is settled. Defaults to a clone of
     /// `return_type` (no promotion) — the analysis overrides the
     /// `main` slot when it runs.
@@ -289,6 +289,22 @@ pub struct HirFunction {
     /// since the frame shell is freed without destructing its fields. Empty
     /// for sync functions and async fns with no owned strings.
     pub async_owned_string_fields: Vec<u32>,
+    /// `true` when this function is a method (instance / static / ctor /
+    /// dtor) of an **un-instantiated generic class template** — its owning
+    /// class still carries `type_params` and no `type_args`. Such a body
+    /// holds unsubstituted `TypeParam(i)` annotations that have no LLVM
+    /// mapping; sema's instantiation has already cloned a fully-substituted
+    /// instance per `Class<T1,…>` site, and only the instance is reachable.
+    ///
+    /// Codegen reads this flag at pass 3 to skip body emission, instead of
+    /// re-deriving the "is this a generic template?" fact from the class's
+    /// `type_params` / `type_args` shape — keeping the shape decision in
+    /// sema (CONV-001).
+    ///
+    /// Computed by [`axle_sema::hir_analyses::template_body::run`]. Defaults
+    /// to `false` — a fresh `HirFunction` (free fn, or a fully-instantiated
+    /// clone) is emitted normally.
+    pub is_template_body: bool,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
@@ -320,7 +336,7 @@ impl HirFunction {
     /// the C-runtime `void main() → i32 main()` promotion rule.
     ///
     /// Sema's pipeline runs this once on every function via
-    /// `axle_sema::hir_builder::analysis::main_signature::run`;
+    /// `axle_sema::hir_analyses::main_signature::run`;
     /// the helper is also exposed here on the HIR type so test
     /// fixtures that build `HirFunction` directly can apply the
     /// same rule without depending on sema — "codegen reads,

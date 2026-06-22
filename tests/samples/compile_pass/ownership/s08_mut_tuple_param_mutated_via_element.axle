@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A `mut` parameter whose only mutation flows through a pointer-like
+// tuple element (`(t.0).value = v`) must NOT trip E0281. The write
+// target lowers to `Field { receiver: TupleAccess { base: Param } }`;
+// the E0281 walker traces the root binding through the `TupleAccess`
+// down to the param, so the `mut` promise is seen as kept. Before the
+// place projection covered `TupleAccess`, this binding bottomed out at
+// `None` and the param was flagged as never-mutated — a false E0281.
+class Counter {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+fn bump(mut t : (Counter, i32)) : i32 {
+    // `t.0` is pointer-like (a class), so the field write is legal and
+    // attributes the mutation to `t`'s slot.
+    (t.0).value = (t.0).value + 1;
+    return (t.0).value;
+}
+
+fn main() : i32 {
+    let c = new Counter(41);
+    let pair : (Counter, i32) = (c, 7);
+    let r : i32 = bump(pair);
+    if (r != 42) { return 1; }
+    return 0;
+}

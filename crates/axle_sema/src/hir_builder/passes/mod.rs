@@ -24,12 +24,14 @@
 use super::tables;
 
 mod field_layouts;
+mod inheritance_check;
 mod lower_decls;
 mod preregister_ids;
 mod preregister_signatures;
 mod xcrate;
 
 pub(super) use field_layouts::preregister_field_layouts;
+pub(super) use inheritance_check::check_inheritance;
 
 use super::ctx::{IdTable, LowerCtx};
 use super::declaration_visitor;
@@ -45,17 +47,13 @@ use axle_hir::{FunctionId, TypeId};
 /// pushing a placeholder `HirFunction` for each so nested-fn walks
 /// during pass 3 don't collide with an outer's reserved slot.
 pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
-    // Seed the counters from the current program size so that
-    // user-declared functions / types take ids **after** any
-    // synthesised by `synthesize_imports`. Without this, every
-    // user function would reserve an id already occupied by a
-    // stdlib-synthesised native fn and `functions_by_name` would
-    // point the user's callers at the wrong target.
-    let mut v = preregister_ids::RegisterVisitor::new(
-        u32::try_from(ctx.program.functions.len())
-            .expect("function count exceeds u32 on this target"),
-        u32::try_from(ctx.program.types.len()).expect("type count exceeds u32 on this target"),
-    );
+    // User ids land **after** anything `synthesize_imports` already
+    // pushed: each `take_*` reserves the slot at the current table
+    // length, so user functions / types never reuse a slot a
+    // stdlib-synthesised native fn occupies (which would point the
+    // user's callers at the wrong target). No counter to seed — the id
+    // is the table length at push time.
+    let mut v = preregister_ids::RegisterVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
 
@@ -78,8 +76,10 @@ pub(super) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
 
 // ── Private helpers shared across passes ──────────────────────────────────
 
-/// Insert a fresh `(name → FunctionId)` mapping. Records `E0003` if
-/// the name was already registered.
+/// Insert a fresh `(name → FunctionId)` mapping. Records `E0003` if the
+/// name was already registered — both a function-vs-function duplicate
+/// and a cross-namespace clash with an existing global / type / import,
+/// which the function map alone cannot see.
 pub(super) fn reg_fn(
     ids: &mut IdTable,
     errors: &mut Vec<SemanticError>,
@@ -87,6 +87,17 @@ pub(super) fn reg_fn(
     id: FunctionId,
     span: Span,
 ) {
+    if matches!(
+        ids.is_name_taken(&key),
+        Some(
+            tables::ConflictKind::Global
+                | tables::ConflictKind::Type
+                | tables::ConflictKind::Import
+        )
+    ) {
+        errors.push(SemanticError::duplicate_declaration(&key, span));
+        return;
+    }
     if ids.try_insert_function(key.clone(), id) {
         errors.push(SemanticError::duplicate_declaration(&key, span));
     }
@@ -246,3 +257,103 @@ fn classify_leaf(
 
 // ── `synthesize_imports` stays in `mod.rs` — it's not visitor-based
 //    and the logic is tight enough to live beside `build_with_ctx`.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::declaration::{PathSegment, UseTree};
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::{HirModuleExport, StdlibMetadata, StdlibModule};
+
+    /// One path segment with a dummy span.
+    fn seg(name: &str) -> PathSegment {
+        PathSegment {
+            name: name.to_string(),
+            span: Span::dummy(),
+        }
+    }
+
+    /// A `[seg, seg, …]` prefix path from `::`-style components.
+    fn path(parts: &[&str]) -> Vec<PathSegment> {
+        parts.iter().map(|p| seg(p)).collect()
+    }
+
+    /// A single-leaf `use` tail (`name`, no `as` alias).
+    fn leaf(name: &str) -> UseTree {
+        UseTree::Leaf {
+            name: name.to_string(),
+            alias: None,
+            span: Span::dummy(),
+        }
+    }
+
+    /// Metadata exposing the modules `std/io` and `std/io/path` (neither
+    /// is a `MODULE_PATH_ALIASES` source, so the joined spelling matches
+    /// the stored path verbatim). A leaf whose joined path matches one
+    /// exactly — or is a strict prefix of one — classifies as a module.
+    fn meta_with_modules() -> StdlibMetadata {
+        let mut meta = StdlibMetadata::empty();
+        for p in ["std/io", "std/io/path"] {
+            meta.modules.push(StdlibModule {
+                path: p.to_string(),
+                hir: HirModuleExport::default(),
+            });
+        }
+        meta
+    }
+
+    /// `use std::io::println;` — the final leaf names a symbol (its joined
+    /// path is not a module and not a module prefix), so it lands in the
+    /// symbol bucket keyed by its original name.
+    #[test]
+    fn test_classify_use_bindings_symbol_leaf_is_symbol() {
+        let meta = meta_with_modules();
+        let (symbols, modules) =
+            classify_use_bindings(&path(&["std", "io"]), &leaf("println"), &meta);
+        assert_eq!(
+            symbols,
+            vec![("println".to_string(), "println".to_string())]
+        );
+        assert!(
+            modules.is_empty(),
+            "a symbol leaf must not classify as a module"
+        );
+    }
+
+    /// `use std::io;` — the joined path `std/io` matches a module exactly,
+    /// so it is a module alias (target = the slash-joined path).
+    #[test]
+    fn test_classify_use_bindings_exact_module_is_module() {
+        let meta = meta_with_modules();
+        let (symbols, modules) = classify_use_bindings(&path(&["std"]), &leaf("io"), &meta);
+        assert!(
+            symbols.is_empty(),
+            "an exact module path must not be a symbol"
+        );
+        assert_eq!(modules, vec![("io".to_string(), "std/io".to_string())]);
+    }
+
+    /// `use std;` — `std` is a strict prefix of `std/io`, so it
+    /// classifies as a (namespace) module rather than a symbol.
+    #[test]
+    fn test_classify_use_bindings_prefix_of_module_is_module() {
+        let meta = meta_with_modules();
+        let (symbols, modules) = classify_use_bindings(&[], &leaf("std"), &meta);
+        assert!(
+            symbols.is_empty(),
+            "a module-prefix leaf must not be a symbol"
+        );
+        assert_eq!(modules, vec![("std".to_string(), "std".to_string())]);
+    }
+
+    /// With no modules known, every leaf falls through to the symbol
+    /// bucket — the error-case calibration (an unknown name is a symbol,
+    /// not silently dropped).
+    #[test]
+    fn test_classify_use_bindings_unknown_name_is_symbol() {
+        let meta = StdlibMetadata::empty();
+        let (symbols, modules) = classify_use_bindings(&path(&["dep"]), &leaf("Widget"), &meta);
+        assert_eq!(symbols, vec![("Widget".to_string(), "Widget".to_string())]);
+        assert!(modules.is_empty());
+    }
+}

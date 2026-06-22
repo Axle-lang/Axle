@@ -27,8 +27,9 @@ use crate::labels::LL_ARENA_RESET_CALL;
 ///
 /// The reset is atomic at the FFI boundary: codegen passes the
 /// addresses of the three thread-local globals
-/// (`@axle_arena_cursor` / `@axle_arena_chunk_base` /
-/// `@axle_arena_chunk_end`) so the runtime recycles chunks AND
+/// (`@axle_arena_cursor : i64` / `@axle_arena_chunk_base : ptr` /
+/// `@axle_arena_chunk_end : i64`, matching `ArenaGlobals`) so the
+/// runtime recycles chunks AND
 /// zeroes the cursor/base/end in one call. Folding the reset and
 /// the cursor/base/end zeroing into one runtime call leaves no
 /// window where a caller of `axle_arena_reset` could observe a

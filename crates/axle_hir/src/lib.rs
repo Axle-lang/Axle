@@ -24,10 +24,27 @@
 //! - [`stmt`] — `HirStmt`, `HirStmtKind`, `HirBlock`, plus ancillary
 //!   `HirCatchClause` / `HirResourceDecl` /
 //!   `HirForPattern` / `NestedItemRef`.
+//! - [`pattern`] — `HirPattern`, the match-arm pattern model.
 //! - [`program`] — `HirProgram` top-level container plus
 //!   `HirFunction`, `HirParameter`, `HirLocal`, `HirLambda`,
 //!   `HirField`, `HirTypeDef`, `HirInterfaceMethod`,
 //!   `HirEnumVariant`.
+//! - [`analysis`] — result shapes for the sema analyses
+//!   (`PurityInfo`, `TerminationInfo`, `LoopShapeInfo`, `MemoryEffect`)
+//!   that `HirProgram` carries on typed fields.
+//! - [`naming`] — HIR-internal name conventions (ctor/dtor keys,
+//!   async-frame and temp labels) shared across the sema/codegen
+//!   boundary.
+//! - [`control_flow`] — control-flow predicates over `HirStmt`
+//!   (`expr_can_break`, …) consumed by the sema walkers.
+//! - [`array_fill`] — the shared memset-shape predicate, the
+//!   anti-drift home read by both sema and codegen.
+//! - [`builtins`] — the `BuiltinId` → name table for builtin calls.
+//! - [`indices`] — `TypeIndices`, read-only derived indices over the
+//!   program's types.
+//! - [`span_index`] — span-keyed lookup acceleration for the LSP.
+//! - [`stdlib_metadata`] — the serialised stdlib-export blob
+//!   (`stdlib_meta.bin`) codec and lookup table.
 //! - [`visitor`] — `HirVisit` / `HirVisitMut` traits with exhaustive
 //!   `walk_hir_*` defaults.
 //!
@@ -41,6 +58,7 @@ pub mod ids;
 pub mod indices;
 pub mod naming;
 pub mod ops;
+pub mod pattern;
 pub mod program;
 pub mod span_index;
 pub mod stdlib_metadata;
@@ -50,21 +68,20 @@ pub mod visitor;
 
 // === Re-exports: new HIR ===
 pub use expr::{
-    AwaitRuntime, CallEffect, CompoundOp, ControlFlowRef, ExprFamily, HirAllocation,
-    HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary,
-    HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
-    HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
-    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LiteralRef, LoadAbiAttrs,
-    MutationRef, OperatorRef, PlaceRef, TailPosition, VectorElem, VectorOp, VectorShape,
+    AwaitRuntime, BoundsCheckPolicy, CallEffect, CompoundOp, ControlFlowRef, ExprFamily,
+    HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirAwaitTimeout,
+    HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr,
+    HirConditional, HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr,
+    HirIndexExpr, HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
+    HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
+    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, OperatorRef, PlaceRef, RangeSignedness,
+    TailPosition, VectorElem, VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
     MethodId, ParamId, StringId, TypeId,
 };
 pub use indices::TypeIndices;
-pub mod pattern;
-pub use expr::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{

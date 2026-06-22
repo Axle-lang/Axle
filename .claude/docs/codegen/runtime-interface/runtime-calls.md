@@ -96,6 +96,18 @@ Bypasses `ModuleCg::declare_function` (and its freeze assert) by
 design — runtime externs are addressed by symbol name, never by
 `FunctionId`.
 
+The cache-hit path is **type-checked**: it compares the cached
+function's type against the requested `fn_ty` and returns
+`Err(internal_err(msg::runtime_signature_conflict(…)))` when they
+diverge. Dedup is by *name*, so without this guard a second site
+requesting a different C-ABI signature (arg count / arg types /
+return type) would silently receive the first declaration's
+`FunctionValue` and build its call against the wrong signature — a
+codegen↔runtime drift that corrupts the IR with no diagnostic. The
+signature is therefore the SSOT for the runtime symbol's *shape*,
+mirroring `axle_common::abi::*` for its *name*. Every caller
+propagates the `Result` via `?`.
+
 ## Centralisation invariant
 
 No site calls `cg.mcg.module.add_function("axle_…", …)` directly.

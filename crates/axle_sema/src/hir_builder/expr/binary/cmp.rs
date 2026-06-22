@@ -60,10 +60,15 @@ fn build(
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::equality_incompatible(&l, &r, span));
     }
-    // Common operand type — `promote_numeric` for the numeric case,
-    // `lhs.ty` otherwise (equality on classes / nullable / Bool …).
-    // Codegen reads this stamped field instead of promoting operands
-    // itself.
+    // Common operand type — `promote_numeric` for the numeric case
+    // (the wider type, so `i32 == f64` unifies to `F64` and both
+    // sides compare as `f64`). For a non-numeric pair the
+    // `lhs.ty` fallback is deliberately arbitrary and INERT: codegen
+    // reads `unified_ty` only for the `String` and `User(enum)`
+    // branches; every other non-numeric pair routes through
+    // `cmp_pointers`, which ignores this field. A future reader must
+    // not treat the fallback as a symmetric truth over the whole
+    // non-numeric domain.
     let unified_ty =
         crate::assignability::promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
     ctx.make_expr(
@@ -91,6 +96,10 @@ mod tests {
         Span::new(0, 1)
     }
 
+    fn typed(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(axle_hir::HirNodeId::new(0), sp(), ty, kind)
+    }
+
     #[test]
     fn lt_returns_bool() {
         let mut ctx = LowerCtx::new();
@@ -105,5 +114,47 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// `i32 == f64` — the unified operand type is the wider `F64`,
+    /// so codegen compares both sides as floats.
+    #[test]
+    fn test_cmp_equality_int_float_unifies_to_f64() {
+        let mut ctx = LowerCtx::new();
+        let lhs = literals::int_literal(&mut ctx, 1, sp());
+        let rhs = literals::float_literal(&mut ctx, 1.5, sp());
+        let e = equality(&mut ctx, CmpOp::Eq, lhs, rhs, sp());
+        let HirExprKind::CmpBinary(c) = e.kind else {
+            panic!("expected CmpBinary");
+        };
+        assert_eq!(c.unified_ty, HirType::F64);
+    }
+
+    /// `String < String` is not an ordered comparison — surface
+    /// `comparison_unordered`.
+    #[test]
+    fn test_cmp_ordering_string_operands_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = literals::string_literal(&mut ctx, "a", sp());
+        let rhs = literals::string_literal(&mut ctx, "b", sp());
+        let _ = ordering(&mut ctx, CmpOp::Less, lhs, rhs, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "String < String must emit comparison_unordered"
+        );
+    }
+
+    /// `Bool == i32` — incompatible equality pair surfaces
+    /// `equality_incompatible`.
+    #[test]
+    fn test_cmp_equality_bool_int_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed(HirType::Bool, HirExprKind::BoolLiteral(true));
+        let rhs = literals::int_literal(&mut ctx, 1, sp());
+        let _ = equality(&mut ctx, CmpOp::Eq, lhs, rhs, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "Bool == i32 must emit equality_incompatible"
+        );
     }
 }

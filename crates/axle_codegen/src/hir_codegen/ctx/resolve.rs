@@ -134,7 +134,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .locals
             .get(&id.0)
             .copied()
-            .ok_or_else(|| internal_err(msg::local_not_bound(ctx, id.0)))
+            .ok_or_else(|| internal_err(msg::local_not_bound(ctx, id)))
     }
 
     /// Look up a param binding's [`ParamSlot`] by [`ParamId`].
@@ -149,6 +149,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .params
             .get(&id.0)
             .copied()
-            .ok_or_else(|| internal_err(msg::param_not_bound(ctx, id.0)))
+            .ok_or_else(|| internal_err(msg::param_not_bound(ctx, id)))
     }
 }

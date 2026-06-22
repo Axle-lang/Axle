@@ -7,7 +7,7 @@ use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
-use axle_hir::{CmpOp, HirExpr, HirType, HirTypeDef};
+use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
@@ -51,7 +51,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     // consumes the tag, so when sema stamped the operands as an enum
     // (`unified_ty` — read, not re-derived), unwrap any struct-shaped
     // operand to its tag before the integer compare.
-    let (l_raw, r_raw) = if is_user_enum(cg, unified_ty) {
+    let (l_raw, r_raw) = if crate::hir_codegen::aggregates::is_user_enum(cg, unified_ty) {
         (
             crate::hir_codegen::aggregates::unwrap_enum_tag(cg, l_raw)?,
             crate::hir_codegen::aggregates::unwrap_enum_tag(cg, r_raw)?,
@@ -107,14 +107,6 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     }
 }
 
-/// `true` when the sema-stamped operand type is a user `enum`.
-fn is_user_enum(cg: &ProgramCodegen<'_, '_>, ty: &HirType) -> bool {
-    match ty {
-        HirType::User(id) => matches!(cg.hir.type_def(*id), HirTypeDef::Enum { .. }),
-        _ => false,
-    }
-}
-
 /// Pointer comparison helper. `q == null`, `null != q`, and
 /// `ptr_a == ptr_b` all route through here. We `ptrtoint i64` both
 /// sides (well-defined under LLVM's pointer↔int rules for opaque
@@ -163,7 +155,19 @@ fn cmp_pointers<'ctx, 'hir>(
 
 /// Content equality for `string == string` / `string != string`.
 /// Calls the pure-Axle `__stringEquals(a, b) : bool` and negates the
-/// `i1` result for `!=`. Both operands are AxleString pointers.
+/// `i1` result for `!=`.
+///
+/// Load-bearing invariant: both operands are **non-null** `AxleString`
+/// pointers. `__stringEquals` dereferences each operand immediately
+/// (`strByteLen(a)` in `text.axle`), so a null operand would crash the
+/// runtime. Safety here rests entirely on sema's assignability
+/// discipline: `cmp` routes to this path only when `unified_ty` is bare
+/// `String`, and sema stamps `unified_ty = String` only for non-nullable
+/// `string` operands (a `Nullable<String>` is not assignable to `String`
+/// without an explicit unwrap, and a bare `String` is never null by
+/// construction). Any future assignability rule that relaxed this — e.g.
+/// a monomorphised `HashMap<string, V>` key compare that let a nullable
+/// key through — would have to add a null guard before reaching here.
 fn cmp_strings<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
@@ -180,7 +184,7 @@ fn cmp_strings<'ctx, 'hir>(
         ],
         false,
     );
-    let func = cg.declare_runtime_fn(&symbol, fn_ty);
+    let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
     let site = cg
         .mcg
         .builder

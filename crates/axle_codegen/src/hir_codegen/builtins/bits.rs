@@ -151,7 +151,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     } else {
         int_ty.fn_type(&[int_ty.as_basic_type_enum().into()], false)
     };
-    let func = cg.declare_runtime_fn(intrinsic, fn_ty);
+    let func = cg.declare_runtime_fn(intrinsic, fn_ty)?;
     let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> = if needs_is_zero_poison {
         vec![arg.into(), cg.context.bool_type().const_zero().into()]
     } else {

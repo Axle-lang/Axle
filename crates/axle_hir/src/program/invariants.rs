@@ -135,6 +135,7 @@ impl HirProgram {
             r.interface_vtables,
             "analysis::interface_vtables did not run"
         );
+        assert!(r.template_body, "analysis::template_body did not run");
     }
 
     /// Verify that every `FunctionId` referenced inside type definitions

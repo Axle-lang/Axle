@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// S08 (AGGREGATES_ARRAY finding 1): a repeated array whose payload clears
+// the huge-page threshold (2 MiB) is stamped on a huge tier by sema —
+// `HugeAlloc` for a non-zero fill, `HugeCalloc` for a zero fill. Sema
+// pairs that tier with `__axle_runtime_huge_free` (munmap) at scope exit.
+// Codegen MUST allocate on the stamped tier; if it re-derived the tier
+// from a locally recomputed size and picked libc, the buffer would be
+// malloc'd but freed by munmap — a deallocator mismatch, i.e. silent heap
+// corruption. Each kernel allocates 2.4 MB (i32[600000]) and frees it at
+// return; looping 50× turns a mismatch into a crash and a leak into
+// pressure. Exit 0 proves exactly one matching free per allocation.
+
+// Non-zero fill (7 is not byte-replicable) → stamped HugeAlloc.
+fn fill_kernel() : i32 {
+    let a : i32[600000] = i32[600000](7);
+    return a[599999];
+}
+
+// Zero fill above the huge threshold → stamped HugeCalloc.
+fn zero_kernel() : i32 {
+    let a : i32[600000] = i32[600000](0);
+    return a[0];
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    let acc : i32 = 0;
+    while (i < 50) {
+        acc = acc + fill_kernel();
+        acc = acc + zero_kernel();
+        i = i + 1;
+    }
+    // 50 iterations: fill_kernel returns 7, zero_kernel returns 0.
+    if (acc != 350) { return 1; }
+    return 0;
+}

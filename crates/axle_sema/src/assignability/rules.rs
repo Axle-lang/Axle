@@ -162,7 +162,13 @@ fn array_compatible_for_init(
     }
     match (from, to) {
         (HirType::Array { elem: a, .. }, HirType::Array { elem: b, .. }) => {
-            Some(is_assignable_dyn(a, b, ctx, class_base))
+            // The element must be identical. An array is shared by
+            // pointer, so no element widening is representable: a wider
+            // element has a different GEP stride and indexing the slot
+            // would read out of bounds (the same hazard the byte-buffer
+            // rule guards against). Static↔Dynamic stay interchangeable
+            // because only the element governs the stride.
+            Some(a == b)
         }
         (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) => {
             Some(is_assignable_dyn(elem_from, elem_to, ctx, class_base))
@@ -254,6 +260,18 @@ fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool
 }
 
 fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
+    // A float flowing into an integer slot is a lossy conversion in
+    // EVERY context: the explicit surface `as` rejects it (the user
+    // must name the rounding with `Math::round` / `truncToInt` / …),
+    // so the implicit coercion path must refuse it too — otherwise
+    // `g(3.9)` / `return 3.9;` into an `i32` would silently truncate
+    // where `3.9 as i32` is an error. `VariableInit` already excluded
+    // the pair (its arm only widens int→int and f32→f64); this guard
+    // closes the loose `CallArgument` / `Return` / `MatchArm` /
+    // `TernaryBranch` arm against the same data loss.
+    if from.is_float() && to.is_integer() {
+        return false;
+    }
     match ctx {
         AssignContext::VariableInit => {
             if from.is_integer() && to.is_integer() {

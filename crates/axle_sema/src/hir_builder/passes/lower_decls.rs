@@ -152,53 +152,53 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
 
 /// Lower each member of a class body into its reserved function slot.
 ///
-/// Methods resolve their `FunctionId` positionally against the
-/// declaration-order table populated by `preregister_ids`, since the
-/// IdTable's `lookup_function(class::name)` only sees the last-inserted
-/// overload — relying on it would write every overload's body to the
-/// same slot. Constructors / destructors have a single name, so they
-/// resolve through the IdTable directly. Fields carry no body.
+/// Methods pair with their reserved `FunctionId` through the shared
+/// [`SignatureTable::class_methods_with_fids`] iterator — the single
+/// source of truth for the positional `(method, fid)` matching, also
+/// consumed by `type_def::class::lower_class_members`. Relying on the
+/// IdTable's `lookup_function(class::name)` instead would write every
+/// overload's body to the same (last-inserted) slot. Constructors /
+/// destructors have a single name, so they resolve through the IdTable
+/// directly. Each member lowers into a disjoint reserved slot, so methods
+/// and ctor/dtor can be walked in two passes without observable effect.
 fn lower_class_members(
     ctx: &mut LowerCtx,
     c: &axle_ast::declaration::ClassDecl,
     id: axle_hir::TypeId,
     span: Span,
 ) {
-    let method_fids: Vec<axle_hir::FunctionId> = ctx
-        .naming
-        .sigs
-        .class_method_decl_fids
-        .get(&id)
-        .cloned()
-        .unwrap_or_default();
-    let mut method_pos: usize = 0;
+    // Snapshot the `(method, fid)` pairing up front so the iterator's
+    // shared borrow of `ctx.naming.sigs` is released before the mutable
+    // `convert_method` / `set_function` calls below.
+    let pairs: Vec<(
+        &axle_ast::declaration::FunctionDecl,
+        Option<axle_hir::FunctionId>,
+    )> = ctx.naming.sigs.class_methods_with_fids(id, c).collect();
+    for (fd, reserved) in pairs {
+        lower_method(ctx, c, id, fd, reserved, span);
+    }
     for m in &c.members {
         match m {
-            ClassMember::Method(fd) => {
-                lower_method(ctx, c, id, &method_fids, &mut method_pos, fd, span);
-            }
             ClassMember::Constructor(ctor) => lower_constructor(ctx, &c.name, ctor, span),
             ClassMember::Destructor(body) => lower_destructor(ctx, &c.name, body, span),
-            ClassMember::Field(_) => {}
+            ClassMember::Method(_) | ClassMember::Field(_) => {}
         }
     }
 }
 
 /// Lower one class method into the `FunctionId` reserved for its
-/// declaration position. `method_pos` advances on every method member
-/// (including the unresolved case) so it stays in lock-step with the
-/// declaration-order `method_fids` table.
+/// declaration position (`reserved`, supplied by
+/// [`SignatureTable::class_methods_with_fids`]). A `None` `reserved`
+/// means the pre-pass reserved fewer slots than there are method members
+/// — a compiler bug, surfaced as `pre_pass_missing` rather than a panic.
 fn lower_method(
     ctx: &mut LowerCtx,
     c: &axle_ast::declaration::ClassDecl,
     id: axle_hir::TypeId,
-    method_fids: &[axle_hir::FunctionId],
-    method_pos: &mut usize,
     fd: &axle_ast::declaration::FunctionDecl,
+    reserved: Option<axle_hir::FunctionId>,
     span: Span,
 ) {
-    let reserved = method_fids.get(*method_pos).copied();
-    *method_pos += 1;
     let Some(reserved) = reserved else {
         let key = naming::qualify(&c.name, &fd.name);
         ctx.err(SemanticError::pre_pass_missing(

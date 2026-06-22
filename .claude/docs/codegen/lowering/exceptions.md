@@ -91,25 +91,30 @@ the dispatch chain, never re-walked in the backend.
 ### Unwind-edge cleanups
 
 The unwind branch of the post-call check
-(`exceptions/post_call_check.rs`) has two shapes:
+(`exceptions/post_call_check.rs`) takes the exception into SSA *first*
+on **both** shapes (`take_exception_into_ssa` — read `class_id`
+non-clearing, then `take_exception`, which clears both runtime slots)
+so a call inside a `finally` body can't re-observe the pending
+exception via its own poll and spuriously unwind. The two shapes then
+diverge:
 
-- **Enclosing try-scope on the stack.** Take the exception into SSA
-  *first* — read `class_id` (non-clearing) then `take_exception`
-  (clears both runtime slots) — so a call inside a `finally` body
-  can't re-observe the pending exception via its own poll. Then run
-  the `finally` blocks of any construct abandoned between the call and
-  the target try (`emit_finallies_above_depth(scope.finally_depth)`),
-  run the cleanups registered *inside* the try body
+- **Enclosing try-scope on the stack.** Run the `finally` blocks of
+  any construct abandoned between the call and the target try
+  (`emit_finallies_above_depth(scope.finally_depth)`), run the cleanups
+  registered *inside* the try body
   (`emit_cleanups_above_depth(scope.cleanup_depth)` — a `synchronized`
   lock pushed inside the try must not leak), and route into the
-  dispatch chain via `TryScope::store_and_branch`.
+  dispatch chain via `TryScope::store_and_branch` with the SSA
+  `(ptr, class)`.
 - **No enclosing try.** Run every active `finally`
-  (`emit_finallies_above_depth(0)`), then re-emit the owned-local
-  cleanups sema stamped for this site
+  (`emit_finallies_above_depth(0)`) — now with the thread-local
+  cleared, so a call inside one of those `finally` bodies polls clean —
+  then re-emit the owned-local cleanups sema stamped for this site
   (`emit_call_site_unwind_cleanups` reads
   `HirProgram::call_site_unwind_cleanups[call_id]` and re-lowers the
-  statements in LIFO drop order), then `emit_unwind_propagation`
-  (return-undef chain, or `axle_unhandled_exception` in `main`). The
+  statements in LIFO drop order), then `emit_unwind_propagation`, which
+  re-stashes the SSA `(ptr, class)` via `__axle_throw` and runs the
+  return-undef chain (or `axle_unhandled_exception` in `main`). The
   re-emission is sound against double-free: this edge propagates out
   of the frame, so the normal-path decs for those locals are never
   also reached.

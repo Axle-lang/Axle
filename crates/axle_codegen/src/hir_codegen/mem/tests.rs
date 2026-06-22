@@ -704,3 +704,271 @@ fn heap_ptr_load_is_cached_within_block() {
         ir,
     );
 }
+
+/// A `Checked` index on a **dynamic** array `T[]` must read the runtime
+/// `length` from the `[ capacity | length ]` header (a flat `[i]` GEP on
+/// the loaded heap pointer) and compare against it, not a compile-time
+/// constant. This is the most delicate safety path (the header load +
+/// flat GEP on a loaded pointer) and was previously untested.
+#[test]
+fn checked_dynamic_index_reads_header_length() {
+    use axle_hir::{ArraySize, HirIndexExpr, HirParameter, ParamId};
+    // fn g(arr : i32[], i : i32) : i32 { return arr[i]; }
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Dynamic,
+    };
+    let recv = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let idx = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(1)),
+    );
+    let ix = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(recv),
+            idx: Box::new(idx),
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::Checked,
+        }),
+    );
+    let f = HirFunction {
+        name: "g".into(),
+        params: vec![
+            HirParameter {
+                id: ParamId::new(0),
+                name: "arr".into(),
+                ty: arr_ty,
+                ..Default::default()
+            },
+            HirParameter {
+                id: ParamId::new(1),
+                name: "i".into(),
+                ty: HirType::I32,
+                ..Default::default()
+            },
+        ],
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(ix)), Span::dummy())],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    // The header length load feeds the guard compare; the GEP through the
+    // element type is flat (`getelementptr inbounds i32`), never `[N x …]`.
+    assert!(
+        ir.contains("idx.len.gep") && ir.contains("icmp uge"),
+        "dynamic Checked index must load the header length and compare — IR:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("@axle_panic_oob"),
+        "dynamic Checked index must trap through axle_panic_oob — IR:\n{}",
+        ir,
+    );
+}
+
+/// A `static_buf_count`-carrying heap-pointer local (a `malloc<T>(N)`
+/// with const `N`, stamped by sema on `HirLocal`) must GEP through a
+/// synthesised typed `[N x elem]` source (`[0, i]`), not the flat
+/// scalar `[i]` shape — that's what preserves the static size info for
+/// SCEV. Exercises the `gep.rs` `static_buf_count` branch.
+#[test]
+fn static_buf_count_local_uses_typed_two_index_gep() {
+    use axle_hir::{HirIndexExpr, HirLocal, LocalId};
+    let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
+    let arr_local = LocalId::new(0);
+    let alloc = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            elem: HirType::I32,
+            count: Box::new(int(8)),
+            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            runtime_check: axle_hir::MallocRuntimeCheck::None,
+        }),
+    );
+    let read = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                arr_ty.clone(),
+                HirExprKind::Local(arr_local),
+            )),
+            idx: Box::new(int(3)),
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::Elided,
+        }),
+    );
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: arr_local,
+                name: "arr".into(),
+                ty: arr_ty.clone(),
+                init: Some(alloc),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(HirStmtKind::Return(Some(read)), Span::dummy()),
+    ];
+    let f = HirFunction {
+        name: "g".into(),
+        return_type: HirType::I32,
+        // Mirror what sema's `var_decl::lower` stamps: a const-count
+        // `malloc<i32>(8)` carries `static_buf_count: Some(8)`.
+        locals: vec![HirLocal {
+            id: arr_local,
+            name: "arr".into(),
+            ty: arr_ty,
+            static_buf_count: Some(8),
+            ..Default::default()
+        }],
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("getelementptr inbounds [8 x i32]"),
+        "a static_buf_count local must GEP through the typed [N x elem] source — IR:\n{}",
+        ir,
+    );
+}
+
+/// `IndexSignedness::KnownNonNeg` (sema-stamped on a provably
+/// non-negative index) must widen the index with `zext`, not `sext`, so
+/// SCEV / IndVarSimplify see the canonical unsigned induction shape. All
+/// other index tests use the default `Signed`, so this is the only
+/// coverage of the stamped `KnownNonNeg` field on the codegen side.
+#[test]
+fn known_nonneg_index_widens_with_zext() {
+    use axle_hir::{ArraySize, HirIndexExpr, HirParameter, ParamId};
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(4),
+    };
+    let arr_init = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::ArrayInit(vec![int(10), int(20), int(30), int(40)]),
+    );
+    // Opaque `i32` param so the extension survives the constant folder.
+    let idx = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let ix = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(arr_init),
+            idx: Box::new(idx),
+            idx_signedness: axle_hir::IndexSignedness::KnownNonNeg,
+            check: axle_hir::BoundsCheckPolicy::Elided,
+        }),
+    );
+    let f = HirFunction {
+        name: "g".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "i".into(),
+            ty: HirType::I32,
+            ..Default::default()
+        }],
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(ix)), Span::dummy())],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("zext i32"),
+        "KnownNonNeg index must widen with zext — IR:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("sext i32"),
+        "KnownNonNeg index must NOT use sext — IR:\n{}",
+        ir,
+    );
+}
+
+/// Error case (CONV-033): indexing a receiver that peels to no element
+/// type (here a bare `i32`) must surface the
+/// `index_receiver_not_indexable` internal error rather than panicking.
+/// The receiver isn't a `Local` / `Param`, so it reaches the generic arm
+/// of `receiver_base_ptr`, and `peel_indexable` returns `None`.
+#[test]
+fn index_non_indexable_receiver_is_internal_error() {
+    use axle_hir::HirIndexExpr;
+    let ix = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Index(HirIndexExpr {
+            // A bare `i32` value is not a pointer / array.
+            receiver: Box::new(int(99)),
+            idx: Box::new(int(0)),
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::Elided,
+        }),
+    );
+    let f = HirFunction {
+        name: "g".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(ix)), Span::dummy())],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    assert!(
+        compile_hir_to_module(&hir, &ctx, "t").is_err(),
+        "indexing a non-indexable receiver must surface an internal error, not panic",
+    );
+}

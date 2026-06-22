@@ -140,7 +140,7 @@ must list it in the enclosing `!` set — or catch it — otherwise E0005.
 ## Propagating
 
 Once an error is in your `!` set, a call that fails with it propagates
-**implicitly** — the same behaviour the old `throws` clause gave:
+**implicitly** — no per-site marker is needed:
 
 ```axle
 fn safeDivide(a : i32, b : i32) : i32 ! ArithmeticException {
@@ -221,13 +221,13 @@ fn loadAndParse(path : string) : Config {
         let text : string = readFile(path);
         return parseConfig(text);
     } catch e : FileNotFoundException {
-        return Config.defaults();
+        return Config::defaults();
     } catch e : IOException {                    // catches every IOException not yet caught
         logWarning("io error: " + e.message);
-        return Config.defaults();
+        return Config::defaults();
     } catch e : ParseException {
         logWarning("parse error: " + e.message);
-        return Config.defaults();
+        return Config::defaults();
     }
 }
 ```
@@ -244,7 +244,7 @@ clause:
 try {
     risky();
 } catch e : FileNotFoundException | ParseException {
-    return Config.defaults();          // one body, two caught types
+    return Config::defaults();          // one body, two caught types
 }
 ```
 
@@ -535,7 +535,7 @@ position (see [Handling inline](#handling-inline--catch-as-an-expression)):
 ```axle
 fn parsedConfig(path : string) : Config {
     return parseConfig(readFile(path)) catch _ {
-        Config.defaults();
+        Config::defaults();
     };
 }
 ```
@@ -545,7 +545,7 @@ mutable binding seeded with a default and a block `try`:
 
 ```axle
 fn parsedConfig(path : string) : Config {
-    let result : Config = Config.defaults();
+    let result : Config = Config::defaults();
     try {
         result = parseConfig(readFile(path));
     } catch e : IOException {

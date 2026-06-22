@@ -1,6 +1,9 @@
 //! Object-orientation diagnostics — the `abstract` contract family
-//! (`E0022`..`E0025`), the static-access form (`E0027`), and the
-//! interface-conformance family (`E0026`, `E0029`, `E0030`). Abstract
+//! (`E0022`..`E0025`), the static-access form (`E0027`), the
+//! interface-conformance family (`E0026`, `E0029`, `E0030`), the
+//! handle-class `new shared` rejection (`E0031`), and the inheritance
+//! graph guards (`E0032` cycle, plus the `E0001`
+//! `interface_extends_non_interface` parent-shape check). Abstract
 //! classes, abstract methods,
 //! and interface contracts are compile-time obligations: Axle
 //! resolves method calls statically, so an abstract base method can
@@ -82,5 +85,21 @@ impl SemanticError {
          `Shared<...>` header",
         hint = "Drop `shared` (`new {name}(...)`), or wrap a user-defined class \
                 in `Shared<...>` instead."
+    );
+
+    def_error!(
+        inheritance_cycle(name: &str) = E0032,
+        "class `{name}` is part of an inheritance cycle — following its `extends` \
+         chain reaches `{name}` again",
+        hint = "A class may not extend itself, directly or transitively. Break the \
+                cycle so every `extends` chain ends at a root class."
+    );
+
+    def_error!(
+        interface_extends_non_interface(name: &str) = E0001,
+        "interface parent `{name}` is not an interface — an `interface` may only \
+         extend other interfaces",
+        hint = "Replace `{name}` with an interface, or model the relationship with \
+                a class (`class … implements {name}`) instead."
     );
 }

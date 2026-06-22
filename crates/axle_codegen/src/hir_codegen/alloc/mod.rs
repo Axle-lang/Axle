@@ -13,6 +13,9 @@ pub mod refcount;
 pub mod stack;
 pub mod transitions;
 
+#[cfg(test)]
+mod tests;
+
 // Compat re-exports — see `expr/mod.rs` for rationale.
 #[allow(unused_imports)]
 pub(crate) use super::compile_hir_to_module;

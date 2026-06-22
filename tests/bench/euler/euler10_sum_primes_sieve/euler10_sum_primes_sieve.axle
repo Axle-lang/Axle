@@ -1,0 +1,55 @@
+// Project-Euler #10 generalised — sum of all primes below N via the
+// Sieve of Eratosthenes.
+//
+// A flat byte array of N entries (0 = prime candidate, 1 = composite) is
+// swept: for each i with i*i < N that is still a candidate, every
+// multiple i*i, i*i+i, … < N is marked composite. A final linear sweep
+// sums every index still flagged prime into an i64. This stresses
+// sequential write bandwidth over a 60 MB array plus the cache-unfriendly
+// strided marking pattern.
+//
+// Index variables are i32 (every value — including the largest stride
+// start i*i and the largest index N-1 — stays below 2^31); only the prime
+// sum is i64 (it reaches ~1.6e14). Same shape in the {c,cpp,rs} siblings.
+//
+// Equivalent to euler10_sum_primes_sieve.{c,cpp,rs} — same N, same sieve
+// bounds (i*i < N), same i64 sum, same printed value.
+
+fn main() : i32 {
+    let N : i32 = 27000000;
+
+    // sieve[k] == 0 means "k is still a prime candidate"; 1 means
+    // "composite". Calloc-zeroed, so every entry starts as a candidate.
+    let sieve : i32[27000000] = i32[27000000];
+
+    // Mark composites. 0 and 1 are not primes — flag them so the final
+    // sweep skips them.
+    sieve[0] = 1;
+    sieve[1] = 1;
+
+    let i : i32 = 2;
+    while (i * i < N) {
+        if (sieve[i] == 0) {
+            let j : i32 = i * i;
+            while (j < N) {
+                sieve[j] = 1;
+                j = j + i;
+            }
+        }
+        i = i + 1;
+    }
+
+    // Sum every index still flagged as prime. The accumulator is i64
+    // because the total overflows i32.
+    let sum : i64 = 0;
+    let k : i32 = 2;
+    while (k < N) {
+        if (sieve[k] == 0) {
+            sum = sum + (k as i64);
+        }
+        k = k + 1;
+    }
+
+    Console::println(sum);
+    return 0;
+}

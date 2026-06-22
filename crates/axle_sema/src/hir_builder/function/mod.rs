@@ -26,6 +26,7 @@ pub(super) mod lower_param;
 
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
+use crate::error::SemanticError;
 use axle_ast::declaration::{
     Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl,
 };
@@ -35,31 +36,42 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
 use builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
 
+/// Outcome of scanning a declaration's attributes for a
+/// `@link_name(...)` annotation.
+pub(crate) enum LinkName {
+    /// No `@link_name` annotation present — use the standard mangling.
+    Absent,
+    /// A well-formed `@link_name("symbol")` with a non-empty literal.
+    Resolved(String),
+    /// A `@link_name` annotation that is present but malformed (no
+    /// argument, a named-argument form, a non-string argument, or an
+    /// empty string). The caller emits a diagnostic rather than
+    /// silently falling back to mangling.
+    Malformed,
+}
+
 /// Look up a `@link_name("symbol")` annotation on a declaration's
-/// attribute list and return the literal symbol. Returns `None` when
-/// the annotation is absent, malformed (no args, non-string arg, or
-/// named-arg form), or when the symbol string is empty.
+/// attribute list. Distinguishes *absent* from *present-but-malformed*
+/// so the caller can reject the latter instead of silently mangling.
 ///
 /// Used by `convert` to thread the override into `HirFunctionBuilder`
 /// so a `native fn` carrying `@link_name("malloc")` emits a direct
 /// `declare ptr @malloc(i64)` instead of the standard
 /// `__axle_stdlib_*` mangling.
-pub(crate) fn extract_link_name(annotations: &[Annotation]) -> Option<String> {
+pub(crate) fn extract_link_name(annotations: &[Annotation]) -> LinkName {
     for a in annotations {
         if a.name != "link_name" {
             continue;
         }
         let Some(AnnotationArg::Positional(expr)) = a.args.first() else {
-            return None;
+            return LinkName::Malformed;
         };
-        if let ExpressionKind::StringLiteral(s) = &expr.kind {
-            if !s.is_empty() {
-                return Some(s.clone());
-            }
-        }
-        return None;
+        return match &expr.kind {
+            ExpressionKind::StringLiteral(s) if !s.is_empty() => LinkName::Resolved(s.clone()),
+            _ => LinkName::Malformed,
+        };
     }
-    None
+    LinkName::Absent
 }
 
 /// Bundles the class-specific inputs to `convert_method` so the
@@ -80,7 +92,18 @@ pub(crate) fn convert(
 ) -> HirFunction {
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let link_name = extract_link_name(annotations);
+    // A present-but-malformed `@link_name` is rejected rather than
+    // silently mangled — the user asked for a specific symbol, so an
+    // undefined-symbol link error (or a wrong binding) must not pass
+    // unreported.
+    let link_name = match extract_link_name(annotations) {
+        LinkName::Resolved(s) => Some(s),
+        LinkName::Absent => None,
+        LinkName::Malformed => {
+            ctx.err(SemanticError::malformed_link_name(span));
+            None
+        }
+    };
     HirFunctionBuilder::new(ctx, decl.name.clone(), span)
         .with_params(&decl.params)
         .with_return_type(return_type)
@@ -343,5 +366,157 @@ mod tests {
         // After the second function, `p` from the first no longer
         // leaks.
         assert!(ctx.fn_ctx.scope.lookup("p").is_none());
+    }
+
+    use axle_ast::declaration::{Annotation, AnnotationArg, ConstructorDecl};
+    use axle_hir::{HirFunctionKind, TypeId};
+
+    /// Register a class name so `lookup_type_or_err` resolves it.
+    fn register_class(ctx: &mut LowerCtx, name: &str, id: u32) -> TypeId {
+        let tid = TypeId::new(id);
+        let _ = ctx.naming.ids.try_insert_type(name.into(), tid);
+        tid
+    }
+
+    fn link_name_ann(arg: Option<AnnotationArg>) -> Annotation {
+        Annotation {
+            name: "link_name".into(),
+            args: arg.into_iter().collect(),
+            span: sp(),
+        }
+    }
+
+    fn str_lit(s: &str) -> Expression {
+        Expression::new(
+            ExpressionKind::StringLiteral(s.into()),
+            sp(),
+            NodeId::new(0),
+        )
+    }
+
+    #[test]
+    fn test_extract_link_name_absent_returns_absent() {
+        assert!(matches!(extract_link_name(&[]), LinkName::Absent));
+    }
+
+    #[test]
+    fn test_extract_link_name_valid_returns_symbol() {
+        let ann = [link_name_ann(Some(AnnotationArg::Positional(str_lit(
+            "malloc",
+        ))))];
+        match extract_link_name(&ann) {
+            LinkName::Resolved(s) => assert_eq!(s, "malloc"),
+            _ => panic!("expected Resolved"),
+        }
+    }
+
+    #[test]
+    fn test_extract_link_name_no_arg_is_malformed() {
+        let ann = [link_name_ann(None)];
+        assert!(matches!(extract_link_name(&ann), LinkName::Malformed));
+    }
+
+    #[test]
+    fn test_extract_link_name_named_arg_is_malformed() {
+        let ann = [link_name_ann(Some(AnnotationArg::Named {
+            name: "sym".into(),
+            value: str_lit("malloc"),
+        }))];
+        assert!(matches!(extract_link_name(&ann), LinkName::Malformed));
+    }
+
+    #[test]
+    fn test_extract_link_name_non_string_is_malformed() {
+        let ann = [link_name_ann(Some(AnnotationArg::Positional(
+            Expression::new(ExpressionKind::IntLiteral(7), sp(), NodeId::new(0)),
+        )))];
+        assert!(matches!(extract_link_name(&ann), LinkName::Malformed));
+    }
+
+    #[test]
+    fn test_extract_link_name_empty_string_is_malformed() {
+        let ann = [link_name_ann(Some(AnnotationArg::Positional(str_lit(""))))];
+        assert!(matches!(extract_link_name(&ann), LinkName::Malformed));
+    }
+
+    #[test]
+    fn test_convert_malformed_link_name_emits_e0001() {
+        let mut ctx = LowerCtx::new();
+        let f = decl("ffi", vec![], AxleType::Void, Block::empty(sp()));
+        let ann = [link_name_ann(None)];
+        let _ = convert(&mut ctx, &f, &ann, sp());
+        let errs = ctx.take_errors();
+        assert!(
+            errs.iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0001),
+            "expected E0001 for the malformed @link_name, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_convert_method_instance_injects_self_param() {
+        let mut ctx = LowerCtx::new();
+        let cid = register_class(&mut ctx, "C", 1);
+        let mc = MethodCtx {
+            class_name: "C",
+            class_type_id: cid,
+        };
+        let m = decl("greet", vec![], AxleType::Void, Block::empty(sp()));
+        let hf = convert_method(&mut ctx, &mc, &m, sp());
+        assert!(matches!(hf.kind, HirFunctionKind::Method { .. }));
+        // The implicit `self` is param 0, carried as the pointer form.
+        assert_eq!(hf.params[0].name, naming::SELF_PARAM_NAME);
+        assert_eq!(
+            hf.params[0].ty,
+            HirType::HeapOwned(Box::new(HirType::User(cid)))
+        );
+    }
+
+    #[test]
+    fn test_convert_method_static_has_no_self_param() {
+        let mut ctx = LowerCtx::new();
+        let cid = register_class(&mut ctx, "M", 1);
+        let mc = MethodCtx {
+            class_name: "M",
+            class_type_id: cid,
+        };
+        let mut m = decl("sqrt", vec![], AxleType::F64, Block::empty(sp()));
+        m.is_static = true;
+        let hf = convert_method(&mut ctx, &mc, &m, sp());
+        assert!(matches!(hf.kind, HirFunctionKind::StaticMethod { .. }));
+        // No synthetic `self` — params stay exactly the user args (none).
+        assert!(hf.params.iter().all(|p| p.name != naming::SELF_PARAM_NAME));
+    }
+
+    #[test]
+    fn test_convert_destructor_self_is_heap_owned() {
+        let mut ctx = LowerCtx::new();
+        let cid = register_class(&mut ctx, "R", 1);
+        let hf = convert_destructor(&mut ctx, "R", &Block::empty(sp()), sp());
+        assert!(matches!(hf.kind, HirFunctionKind::Destructor { .. }));
+        assert_eq!(
+            hf.params[0].ty,
+            HirType::HeapOwned(Box::new(HirType::User(cid)))
+        );
+    }
+
+    #[test]
+    fn test_convert_constructor_unresolved_class_emits_error_and_free_stub() {
+        let mut ctx = LowerCtx::new();
+        // No class registered — `lookup_type_or_err` pushes E0014 and the
+        // ctor falls back to a `Free` stub with no params.
+        let ctor = ConstructorDecl {
+            params: vec![],
+            throws: vec![],
+            body: Block::empty(sp()),
+        };
+        let hf = convert_constructor(&mut ctx, "Missing", &ctor, sp());
+        assert!(matches!(hf.kind, HirFunctionKind::Free));
+        let errs = ctx.take_errors();
+        assert!(
+            errs.iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0014),
+            "expected E0014 for the unresolved ctor class, got {errs:?}"
+        );
     }
 }

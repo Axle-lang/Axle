@@ -22,10 +22,13 @@
 //!                    object-emit / temp-dir.
 //! * [`invariants`] — sema↔codegen invariant violations + the
 //!                    `Unsupported`-feature constants.
+//! * [`gate_violations`] — HIR shapes a sema gate should have rejected
+//!                    + `super` / `spawn` lowering preconditions.
 
 mod builtin;
 mod cast;
 mod exception;
+mod gate_violations;
 mod invariants;
 mod layout;
 mod linker;
@@ -34,6 +37,7 @@ mod runtime;
 pub use builtin::*;
 pub use cast::*;
 pub use exception::*;
+pub use gate_violations::*;
 pub use invariants::*;
 pub use layout::*;
 pub use linker::*;

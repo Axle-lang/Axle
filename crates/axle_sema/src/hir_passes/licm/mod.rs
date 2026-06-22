@@ -21,9 +21,24 @@
 //!
 //! Hoisting a pure non-trapping value ahead of a possibly-zero-trip loop
 //! is observationally free: the worst case is one wasted computation whose
-//! result `dce` then removes. Nested loops hoist into their own
-//! pre-header first (the rewrite descends bottom-up via the central
-//! walker), so a chain settles over repeated passes.
+//! result `dce` then removes. The same non-trappability is what makes a
+//! top-level `let x = a*b` legal to hoist even when a leading conditional
+//! `break` / `continue` / `return` / `throw` means the body may never
+//! actually reach it — evaluating a pure, side-effect-free, non-trapping
+//! value unconditionally before the loop cannot be observed.
+//!
+//! Nested loops hoist into their own pre-header first: the rewrite
+//! descends bottom-up via the central walker, so an invariant lifted out
+//! of an inner loop becomes a top-level statement of the enclosing body
+//! *before* that body's `pull_invariants` runs, and is re-hoisted by the
+//! outer loop within the same pass — no fixpoint iteration is needed.
+//!
+//! The C-style `for` (`HirStmtKind::ForLoop`) is deliberately excluded:
+//! its `init` / increment operands live outside `body.stmts` and are not
+//! seen by [`invariance::collect`], so hoisting there would be unsound
+//! without folding those slots into the dep set. `do-while` is likewise
+//! left untouched (a future extension — its body runs at least once, so a
+//! hoist would be even safer, but it is not yet covered).
 
 mod invariance;
 
@@ -85,7 +100,7 @@ impl Licm {
 fn pull_invariants(body: &mut HirBlock, pattern: Option<&HirForPattern>) -> Vec<HirStmt> {
     let mut deps = invariance::collect(body);
     if let Some(p) = pattern {
-        invariance::add_induction(p, &mut deps.mutated_locals);
+        invariance::add_induction(p, &mut deps);
     }
     let mut hoisted = Vec::new();
     let mut kept = Vec::with_capacity(body.stmts.len());
@@ -187,6 +202,53 @@ mod tests {
         )
     }
 
+    fn for_of_loop(pattern: HirForPattern, body: Vec<HirStmt>) -> HirStmt {
+        use axle_hir::{HirForOfStmt, HirRangeBinary, RangeSignedness};
+        let range = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::RangeBinary(HirRangeBinary {
+                inclusive: false,
+                lo: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::new(0, 1),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(0),
+                )),
+                hi: Box::new(local(50)),
+                signedness: RangeSignedness::default(),
+            }),
+        );
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern,
+                iterable: range,
+                body: HirBlock::new(body, Span::new(0, 1)),
+                vectorize_hint: None,
+                has_outer_continue: false,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::default(),
+            }),
+            Span::new(0, 1),
+        )
+    }
+
+    /// A `let v<id> : ty = init;` with a caller-chosen type — lets a test
+    /// declare a non-scalar local whose init is otherwise hoistable.
+    fn let_stmt_typed(id: u32, ty: HirType, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("v{id}"),
+                ty,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            Span::new(0, 1),
+        )
+    }
+
     fn run_block(stmts: Vec<HirStmt>) -> Vec<HirStmt> {
         let mut licm = Licm;
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
@@ -231,5 +293,99 @@ mod tests {
             assign_stmt(5, local(0)),
         ])]);
         assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn test_forof_invariant_hoisted_induction_blocks_variant() {
+        // for i of 0..n {            let base = a*b;   (hoisted)
+        //   let base = a*b;     →    for i of 0..n { let step = i*2; }
+        //   let step = i*2;          (step reads induction i → stays)
+        // }
+        let out = run_block(vec![for_of_loop(
+            HirForPattern::Identifier(LocalId::new(7)),
+            vec![
+                let_stmt(5, mul(local(0), local(1))),
+                let_stmt(6, mul(local(7), local(2))),
+            ],
+        )]);
+        // `base` lifts out; the for-of keeps only `step`.
+        assert_eq!(out.len(), 2, "hoisted base + for-of, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+        let HirStmtKind::ForOf(fo) = &out[1].kind else {
+            panic!("expected for-of");
+        };
+        assert_eq!(fo.body.stmts.len(), 1, "step (reads induction) stays");
+    }
+
+    #[test]
+    fn test_forof_destructure_induction_blocks_hoist() {
+        // for (a, b) of .. { let x = a*c; }  — x reads the destructured
+        // induction `a`, so it must NOT be hoisted.
+        let out = run_block(vec![for_of_loop(
+            HirForPattern::Destructure(vec![LocalId::new(0), LocalId::new(1)]),
+            vec![let_stmt(5, mul(local(0), local(2)))],
+        )]);
+        assert_eq!(out.len(), 1, "nothing hoisted: only the for-of");
+        let HirStmtKind::ForOf(fo) = &out[0].kind else {
+            panic!("expected for-of");
+        };
+        assert_eq!(fo.body.stmts.len(), 1, "init reading induction stays");
+    }
+
+    #[test]
+    fn test_non_scalar_let_not_hoisted() {
+        // A non-scalar `let p : i32[] = a*b;` (array type) must stay in the
+        // body even with an otherwise-invariant init — hoisting it would
+        // disturb drop / refcount timing the scalar gate protects against.
+        let array_ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: axle_hir::ArraySize::Dynamic,
+        };
+        let out = run_block(vec![while_loop(vec![let_stmt_typed(
+            5,
+            array_ty,
+            mul(local(0), local(1)),
+        )])]);
+        assert_eq!(out.len(), 1, "non-scalar let must not hoist");
+        let HirStmtKind::While(w) = &out[0].kind else {
+            panic!("expected while");
+        };
+        assert_eq!(w.body.stmts.len(), 1, "non-scalar let stays in body");
+    }
+
+    #[test]
+    fn test_pure_invariant_hoisted_past_leading_break() {
+        // while (..) { if (..) break; let x = a*b; use(x) }
+        // `let x = a*b` is a top-level body statement only *conditionally*
+        // reached (a leading break may skip it). Hoisting it ahead of the
+        // loop is legal precisely because `a*b` is pure and non-trapping —
+        // computing it unconditionally is unobservable. The break and the
+        // use of x must remain in the body.
+        let break_in_if = HirStmt::new(
+            HirStmtKind::If(axle_hir::HirIfStmt {
+                condition: local(98),
+                then_block: HirBlock::new(
+                    vec![HirStmt::new(HirStmtKind::Break, Span::new(0, 1))],
+                    Span::new(0, 1),
+                ),
+                else_block: None,
+                else_if: None,
+            }),
+            Span::new(0, 1),
+        );
+        let use_x = HirStmt::new(HirStmtKind::Expression(local(5)), Span::new(0, 1));
+        let out = run_block(vec![while_loop(vec![
+            break_in_if,
+            let_stmt(5, mul(local(0), local(1))),
+            use_x,
+        ])]);
+        assert_eq!(out.len(), 2, "hoisted let + while, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+        let HirStmtKind::While(w) = &out[1].kind else {
+            panic!("expected while");
+        };
+        // The break (inside the if) and the use of x remain in the body.
+        assert_eq!(w.body.stmts.len(), 2, "break + use(x) stay in body");
+        assert!(matches!(w.body.stmts[0].kind, HirStmtKind::If(_)));
     }
 }

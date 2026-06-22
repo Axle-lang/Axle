@@ -30,6 +30,19 @@
 //! (turning the `return` into `continue` would skip finalisation). Those
 //! sites, and every non-tail self-call, are left as ordinary recursive
 //! calls — correct, just not loop-optimised.
+//!
+//! ## Non-terminating input
+//!
+//! A recursion with no base case (`fn loop(n) { return loop(n+1); }`)
+//! still satisfies `block_terminates` (every leaf is a `return`) and is
+//! eligible. Both the original and the rewrite are non-terminating, so
+//! the "does it stop" semantics is preserved — but the *manifestation*
+//! changes: the original overflows the stack (`SIGSEGV` / abort, an
+//! observable abnormal exit), while the `while(true)` rewrite no leaf can
+//! leave spins forever (a hang). This is the intended effect of TRE
+//! (the whole point is to stop overflowing the stack); a reader seeing a
+//! hang on an already-broken program should not mistake it for a
+//! regression this pass introduced.
 
 mod rewrite;
 
@@ -388,6 +401,155 @@ mod tests {
         assert!(matches!(
             p.functions[0].body.stmts.last().map(|s| &s.kind),
             Some(HirStmtKind::Return(_))
+        ));
+    }
+
+    fn self_call(arity_args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: arity_args,
+                callee_span: Span::new(0, 1),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// A self-tail-return nested inside a `while` loop must NOT be
+    /// rewritten: its `continue` would target the inner loop, not the
+    /// synthesised TRE loop, changing control flow. `count_rewritable`
+    /// only descends into top-level / `if` sites, so the function has zero
+    /// rewritable returns and is left untouched. Guards LOOP_MISC F6 (the
+    /// central safety gate of the pass).
+    #[test]
+    fn test_tre_does_not_rewrite_self_call_inside_while() {
+        use axle_hir::{HirWhileStmt, LoopUnrollDirective};
+        // `fn fact(n, acc) { while (n<=1) { return fact(n-1, acc); } return acc; }`
+        let inner_return = HirStmt::new(
+            HirStmtKind::Return(Some(self_call(vec![
+                arith(ArithOp::Sub, param_ref(0), int(1)),
+                param_ref(1),
+            ]))),
+            Span::new(0, 1),
+        );
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::new(0, 1),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                ),
+                body: HirBlock::new(vec![inner_return], Span::new(0, 1)),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::default(),
+            }),
+            Span::new(0, 1),
+        );
+        let base = HirStmt::new(HirStmtKind::Return(Some(param_ref(1))), Span::new(0, 1));
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "fact".into(),
+            params: vec![param(0, "n"), param(1, "acc")],
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![while_stmt, base], Span::new(0, 1)),
+            ..Default::default()
+        };
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+        // No rewritable site (the only self-call is under `while`) → the
+        // body keeps its original shape: a `While` then a `Return`, with
+        // no TRE seed decls prepended.
+        let stmts = &p.functions[0].body.stmts;
+        assert_eq!(stmts.len(), 2, "body must be unchanged, got {stmts:#?}");
+        assert!(matches!(stmts[0].kind, HirStmtKind::While(_)));
+        assert!(matches!(stmts[1].kind, HirStmtKind::Return(_)));
+    }
+
+    /// `fn swap(a, b) { if (a==b) return a; return swap(b, a); }` — the
+    /// simultaneous update must read the *old* shadow values: the rewrite
+    /// evaluates each new argument into a temp before any commit, so
+    /// `a' = b; b' = a` does not clobber `a` before `b'` reads it. The loop
+    /// body must contain two `VariableDecl` temps before the two shadow
+    /// assigns. Guards LOOP_MISC F6 (the reason `emit_continue_seq` exists).
+    #[test]
+    fn test_tre_simultaneous_update_swap() {
+        use axle_hir::CmpOp;
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::Eq,
+                lhs: Box::new(param_ref(0)),
+                rhs: Box::new(param_ref(1)),
+                unified_ty: HirType::I32,
+            }),
+        );
+        let base = HirStmt::new(HirStmtKind::Return(Some(param_ref(0))), Span::new(0, 1));
+        let guard = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond,
+                then_block: HirBlock::new(vec![base], Span::new(0, 1)),
+                else_block: None,
+                else_if: None,
+            }),
+            Span::new(0, 1),
+        );
+        // `return swap(b, a);` — arguments swapped.
+        let tail = HirStmt::new(
+            HirStmtKind::Return(Some(self_call(vec![param_ref(1), param_ref(0)]))),
+            Span::new(0, 1),
+        );
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "swap".into(),
+            params: vec![param(0, "a"), param(1, "b")],
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![guard, tail], Span::new(0, 1)),
+            ..Default::default()
+        };
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+        let HirStmtKind::While(w) = &p.functions[0].body.stmts[2].kind else {
+            panic!("expected while after seeds");
+        };
+        // The tail expanded to: let t0=b; let t1=a; s0=t0; s1=t1; continue.
+        // Two temp decls must precede the two shadow assigns so both reads
+        // happen before any write (simultaneity).
+        let decls = w
+            .body
+            .stmts
+            .iter()
+            .filter(|s| matches!(s.kind, HirStmtKind::VariableDecl(_)))
+            .count();
+        assert_eq!(
+            decls, 2,
+            "both new arguments must be staged into temps before committing"
+        );
+        let first_assign = w
+            .body
+            .stmts
+            .iter()
+            .position(|s| matches!(&s.kind, HirStmtKind::Expression(e) if matches!(e.kind, HirExprKind::Assign(_))));
+        let last_decl = w
+            .body
+            .stmts
+            .iter()
+            .rposition(|s| matches!(s.kind, HirStmtKind::VariableDecl(_)));
+        assert!(
+            matches!((last_decl, first_assign), (Some(d), Some(a)) if d < a),
+            "every temp decl must precede the first shadow commit"
+        );
+        assert!(matches!(
+            w.body.stmts.last().map(|s| &s.kind),
+            Some(HirStmtKind::Continue)
         ));
     }
 }

@@ -8,7 +8,7 @@
 //! reserved keyword in Rust 2018+ and can't be used as an
 //! unescaped module path.
 
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     };
     let i64_ty = cg.context.i64_type();
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(sym, await_fn_ty);
+    let await_fn = cg.declare_runtime_fn(sym, await_fn_ty)?;
 
     let site = cg
         .mcg
@@ -75,7 +75,7 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     let bool_ty = cg.context.bool_type();
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
-    let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty);
+    let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty)?;
     let site = cg
         .mcg
         .builder
@@ -93,7 +93,7 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     let bool_ty = cg.context.bool_type();
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
-    let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty);
+    let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty)?;
     let site =
         cg.mcg
             .builder
@@ -103,10 +103,12 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
 
 /// `fut.timeout(ms)` — drive the event loop until the future resolves
 /// (consume + narrow the value) or the deadline hits, in which case the
-/// future is cancelled and `TimeoutException` is raised. Both the
-/// consume path's coroutine throw and the expiry path's raised timeout
-/// surface through the single post-merge poll, so an enclosing
-/// `try`/`catch` catches either with no second control channel.
+/// future is cancelled and `TimeoutException` is raised. The consume
+/// path is polled for a coroutine throw *before* narrowing — a composite
+/// result must not dereference the thunk's null-on-throw box — while the
+/// expiry path's raised timeout surfaces through the post-merge poll, so
+/// an enclosing `try`/`catch` catches either with no second control
+/// channel.
 pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
@@ -125,7 +127,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
             .build_int_s_extend(ms_raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
     };
     let wait_ty = bool_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
-    let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty);
+    let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty)?;
     let site = cg.mcg.builder.build_call(
         wait_fn,
         &[handle.into(), ms.into()],
@@ -151,7 +153,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 
     cg.mcg.builder.position_at_end(consume_bb);
     let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty);
+    let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
     let v_site =
         cg.mcg
             .builder
@@ -159,6 +161,12 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let raw = cg
         .call_basic_value(v_site, "the await runtime entry must return an i64")?
         .into_int_value();
+    // Poll BEFORE narrowing: a coroutine that finished exceptionally
+    // re-stashes its exception and the thunk hands back `i64 0`, so a
+    // composite `narrow` would `inttoptr(0)` and load from null. The poll
+    // diverts the throwing consume path to the unwind landing pad before
+    // any box is dereferenced (mirror of `await_expr`).
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let consume_end = cg
         .mcg
@@ -169,7 +177,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 
     cg.mcg.builder.position_at_end(timeout_bb);
     let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
-    let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty);
+    let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty)?;
     cg.mcg
         .builder
         .build_call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
@@ -178,7 +186,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // or propagates it. The phi value on this edge is `undef` — never
     // read, since the poll always diverts (the slot is non-empty).
     let raise_ty = cg.context.void_type().fn_type(&[], false);
-    let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty);
+    let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty)?;
     cg.mcg
         .builder
         .build_call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
@@ -196,8 +204,9 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         .builder
         .build_phi(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
     phi.add_incoming(&[(&resolved, consume_end), (&fb, timeout_end)]);
-    // The consume path can re-stash a captured exception — poll, as
-    // in `await_expr`.
+    // Routes the expiry edge's raised `TimeoutException` to an enclosing
+    // catch or propagates it. The consume edge was already polled before
+    // its narrow, so it only reaches here exception-free.
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
     Ok(phi.as_basic_value())
 }
@@ -227,6 +236,13 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             .build_int_truncate(raw, cg.context.i16_type(), labels::LL_AWAIT_TRUNC_I16)?
             .into()),
         HirType::I32 => Ok(cg
+            .mcg
+            .builder
+            .build_int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
+            .into()),
+        // `char` is a 32-bit Unicode codepoint — truncate back to i32
+        // (the widen side zero-extended it). Mirror of `widen_value_to_i64`.
+        HirType::Char => Ok(cg
             .mcg
             .builder
             .build_int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
@@ -276,7 +292,12 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. } => {
             unbox_composite_result(cg, raw, target_ty)
         }
-        other => Err(unsupported(msg::await_cannot_produce(other))),
+        // Symmetric with `thunk::widen_value_to_i64`'s catch-all: sema's
+        // async return-type gate (E0727) rejects any handle type the i64
+        // round-trip can't carry, so reaching here is a sema↔codegen
+        // drift, not a user-facing feature gap — surface it as an
+        // internal error, the same class the widen side uses.
+        other => Err(internal_err(msg::await_cannot_produce(other))),
     }
 }
 
@@ -307,7 +328,7 @@ fn unbox_composite_result<'ctx, 'hir>(
         .context
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty);
+    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
     cg.mcg.builder.build_call(
         free_fn,
         &[box_ptr.into(), size_const.into()],

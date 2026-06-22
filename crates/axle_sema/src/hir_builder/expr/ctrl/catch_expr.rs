@@ -15,6 +15,15 @@
 //! binds the exception and assigns the handler's value (or exits). The
 //! block's trailing expression is the temp, so the whole construct is a
 //! value of the guarded type `T`.
+//!
+//! Memory-safety invariant: `__catch_tmp` is declared `init: None` and
+//! is populated by *both* arms before the trailing read. On the path
+//! where `<body>` throws before its assignment runs, the temp stays
+//! unassigned; the safety of an owned / refcounted `T` (zero-init slot,
+//! no scope-exit drop of a never-assigned slot) rests entirely on the
+//! reused var-decl + try/catch machinery — this desugaring adds no
+//! memory management of its own. Any change that drops the separate
+//! `let` (e.g. a direct init) must preserve that guarantee.
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -30,6 +39,12 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirLocal, HirStmt,
     HirStmtKind, HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
 };
+
+/// Synthetic slot holding the guarded expression's value across both
+/// arms — written once per arm, read as the block's trailing value.
+const CATCH_TMP_NAME: &str = "__catch_tmp";
+/// Default exception binding when the source omits one (`expr catch { … }`).
+const CATCH_EXC_NAME: &str = "__catch_exc";
 
 /// Lower `body catch <binding> { handler }`. The result type `T` is the
 /// type of `body`; the handler must yield a `T` or exit.
@@ -50,11 +65,11 @@ pub(crate) fn catch_expr(
 
     // 2. Result temp `__catch_tmp : T`, written on both arms.
     let tmp = ctx.alloc_local_id();
-    push_local(ctx, tmp, "__catch_tmp", result_ty.clone(), span);
+    push_local(ctx, tmp, CATCH_TMP_NAME, result_ty.clone(), span);
     let tmp_decl = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local: tmp,
-            name: "__catch_tmp".to_string(),
+            name: CATCH_TMP_NAME.to_string(),
             ty: result_ty.clone(),
             init: None,
             mutability: Mutability::Mutable,
@@ -69,13 +84,15 @@ pub(crate) fn catch_expr(
     let exc_ty = resolve_type(
         ctx,
         &AxleType::Named {
-            name: "Exception".to_string(),
+            name: axle_common::lang::exception_name::BASE.to_string(),
             generic_args: vec![],
         },
         span,
     );
     let exc_local = ctx.alloc_local_id();
-    let exc_name = binding.clone().unwrap_or_else(|| "__catch_exc".to_string());
+    let exc_name = binding
+        .clone()
+        .unwrap_or_else(|| CATCH_EXC_NAME.to_string());
     push_local(ctx, exc_local, &exc_name, exc_ty.clone(), span);
     let handler_block = ctx.with_scope(|ctx| {
         ctx.fn_ctx.scope.declare(
@@ -188,4 +205,104 @@ fn block_terminates(hb: &HirBlock) -> bool {
         hb.stmts.last().map(|s| &s.kind),
         Some(HirStmtKind::Return(_)) | Some(HirStmtKind::Throw(_))
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::statement::{Statement, StatementKind};
+    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_hir::TypeId;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int(v: i64) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    fn str_lit(s: &str) -> Expression {
+        Expression::new(
+            ExpressionKind::StringLiteral(s.into()),
+            sp(),
+            NodeId::new(0),
+        )
+    }
+
+    fn expr_stmt(e: Expression) -> Statement {
+        Statement::new(StatementKind::Expression(e), sp(), NodeId::new(0))
+    }
+
+    /// Build a `LowerCtx` with the base `Exception` class pre-registered
+    /// so `resolve_type` resolves the catch binding cleanly.
+    fn ctx_with_exception() -> LowerCtx {
+        let mut ctx = LowerCtx::new();
+        ctx.naming.ids.insert_type(
+            axle_common::lang::exception_name::BASE.into(),
+            TypeId::new(0),
+        );
+        ctx
+    }
+
+    #[test]
+    fn catch_expr_desugars_to_block_of_decl_and_trycatch() {
+        // `<int> catch e { <int> }` lowers to a block whose statements
+        // are the temp decl + the try/catch, with the temp read as the
+        // trailing value.
+        let mut ctx = ctx_with_exception();
+        let handler = AstBlock::new(vec![expr_stmt(int(7))], sp());
+        let e = catch_expr(&mut ctx, &int(1), &Some("e".into()), &handler, sp());
+        let HirExprKind::Block(block) = e.kind else {
+            panic!("expected Block, got {:?}", e.kind);
+        };
+        assert_eq!(block.stmts.len(), 2);
+        assert!(matches!(block.stmts[0].kind, HirStmtKind::VariableDecl(_)));
+        assert!(matches!(block.stmts[1].kind, HirStmtKind::TryCatch(_)));
+        assert!(matches!(
+            block.result.as_ref().map(|r| &r.kind),
+            Some(HirExprKind::Local(_))
+        ));
+        assert!(ctx.errors.is_empty(), "a well-typed catch must not error");
+    }
+
+    #[test]
+    fn catch_expr_handler_type_mismatch_errors() {
+        // body is `i32`, handler yields a `String` → mismatch.
+        let mut ctx = ctx_with_exception();
+        let handler = AstBlock::new(vec![expr_stmt(str_lit("oops"))], sp());
+        let _ = catch_expr(&mut ctx, &int(1), &None, &handler, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "a handler whose value mismatches the body type must diagnose"
+        );
+    }
+
+    #[test]
+    fn catch_expr_handler_no_value_errors() {
+        // An empty (non-terminating) handler provides no value for the
+        // temp → `catch_expr_no_value`.
+        let mut ctx = ctx_with_exception();
+        let handler = AstBlock::empty(sp());
+        let _ = catch_expr(&mut ctx, &int(1), &None, &handler, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "a valueless, non-terminating handler must diagnose"
+        );
+    }
+
+    #[test]
+    fn catch_expr_terminating_handler_needs_no_assign() {
+        // A handler that exits via `return` needn't assign the temp —
+        // no `catch_expr_no_value`.
+        let mut ctx = ctx_with_exception();
+        let ret = Statement::new(StatementKind::Return(Some(int(0))), sp(), NodeId::new(0));
+        let handler = AstBlock::new(vec![ret], sp());
+        let _ = catch_expr(&mut ctx, &int(1), &None, &handler, sp());
+        assert!(
+            ctx.errors.is_empty(),
+            "a terminating handler must not require a value, got {:?}",
+            ctx.errors
+        );
+    }
 }

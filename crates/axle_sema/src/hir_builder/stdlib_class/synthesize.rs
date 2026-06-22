@@ -148,15 +148,16 @@ pub(in crate::hir_builder) fn synthesize(
             .iter()
             .any(|e| EXCEPTION_CLASS_ROOTS.contains(&e.as_str()))
         || parent_is_exception;
-    // A *regular* (body-bearing) stdlib class — fields plus at least one
-    // non-native method whose body is compiled into `stdlib.bc` — is
-    // lowered as a heap struct (real ctor + compiled methods), NOT a
-    // native `i64` handle. Native handle classes expose only `native fn`
-    // methods (`is_native`), so the presence of a body method is the
-    // discriminator. Keeps `new C()` on the standard struct-alloc path
-    // (`lower_alloc` + `invoke_ctor`) rather than the native `_new` shim.
-    let is_regular_heap = !class_export.fields.is_empty()
-        && !is_exception_heap
+    // A *regular* (body-bearing) stdlib class — at least one non-native
+    // method whose body is compiled into `stdlib.bc` — is lowered as a
+    // heap struct (real ctor + compiled methods), NOT a native `i64`
+    // handle. Native handle classes expose only `native fn` methods
+    // (`is_native`), so the presence of a body method is the sole
+    // discriminator — *independent* of whether the class carries fields
+    // (a field-less utility class with a body still belongs on the
+    // struct-alloc path, not the native `_new` shim). Keeps `new C()` on
+    // the standard struct-alloc path (`lower_alloc` + `invoke_ctor`).
+    let is_regular_heap = !is_exception_heap
         && class_export.methods.iter().any(|m| {
             ctx.stdlib_meta
                 .lookup_function(&module_path, &format!("{}.{}", class_name, m))

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// An inverted for-of range (`5..2`) is a zero-iteration loop: the body
+// is dead code. The bounds checker must not infer anything from the
+// inverted induction range — neither a spurious out-of-bounds error nor
+// an elision on a range that violates its own `[lo, hi[` invariant.
+//
+// The body indexes the array with the induction variable, so the only
+// reason this compiles is that `check_index_access` collapses the empty
+// range (`lo >= hi`) to "unknown" and falls back to the conservative
+// `Checked` policy. Tested against a small array (where the inverted
+// range would otherwise trip a false E0293).
+
+fn main() : i32 {
+    let arr : i32[4] = i32[4];
+
+    // Inverted range: never iterates. Must compile cleanly.
+    for (i of 5..2) { arr[i] = i; }
+
+    // A second inverted range against the same array, exclusive on a
+    // larger gap, to lock the empty-range handling regardless of width.
+    for (j of 9..0) { arr[j] = j; }
+
+    return 0;
+}

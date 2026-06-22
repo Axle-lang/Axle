@@ -308,17 +308,33 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// so they don't go through and don't perturb the
     /// `mcg.functions` index protected by `mcg.frozen`. See
     /// [`ModuleCg::functions`] for the freeze-scope contract.
+    ///
+    /// # Errors
+    /// Returns an `internal_err` when `symbol` is already bound with a
+    /// function type that differs from `fn_ty`. Dedup is by *name*, so
+    /// without this guard a second site requesting a different C-ABI
+    /// signature (arg count / arg types / return type) would silently
+    /// receive the first site's `FunctionValue` and build its call
+    /// against the wrong signature — a codegen↔runtime drift that
+    /// corrupts the IR with no diagnostic. The signature is the SSOT
+    /// for the runtime symbol's shape, mirroring CONV-005 for its name.
     pub(in crate::hir_codegen) fn declare_runtime_fn(
         &mut self,
         symbol: &str,
         fn_ty: inkwell::types::FunctionType<'ctx>,
-    ) -> inkwell::values::FunctionValue<'ctx> {
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
         if let Some(f) = self.mcg.module.get_function(symbol) {
-            return f;
+            let existing = f.get_type();
+            if existing != fn_ty {
+                return Err(internal_err(msg::runtime_signature_conflict(
+                    symbol, existing, fn_ty,
+                )));
+            }
+            return Ok(f);
         }
         let fn_val = self.mcg.module.add_function(symbol, fn_ty, None);
         apply_runtime_purity_attrs(self.context, symbol, fn_val);
-        fn_val
+        Ok(fn_val)
     }
 
     /// Three-pass compilation:
@@ -377,22 +393,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // panics on any subsequent push.
         self.mcg.freeze();
 
-        // Pass 3 — emit bodies.
+        // Pass 3 — emit bodies, skipping the declarations that carry
+        // no emittable body (see `should_skip_body_emission`).
         for (i, f) in hir.functions.iter().enumerate() {
-            // `native fn` bodies are extern declarations — the
-            // real implementation ships as a Rust `#[axle_native]`
-            // symbol, matched at link time through the mangled
-            // name. Emitting a placeholder body here would either
-            // duplicate the symbol or shadow the FFI impl.
-            if f.is_native {
-                continue;
-            }
-            // Skip generic-class template methods — they carry
-            // unsubstituted `TypeParam(i)` types in their body and
-            // are never called directly. Sema's `try_instantiate`
-            // has already cloned a fully-substituted instance per
-            // `Class<T1,…>` site; only the instance is reachable.
-            if is_generic_template_method(hir, f) {
+            if should_skip_body_emission(f) {
                 continue;
             }
             if let Err(e) = functions::emit_body(self, i, f) {
@@ -407,24 +411,310 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 }
 
-/// `true` when `f` is a method (instance/static/ctor/dtor) of a
-/// generic class template — i.e. the class still carries
-/// `type_params` and no `type_args` (the latter being populated
-/// only on the cloned instantiation). Template bodies hold
-/// `TypeParam(i)` annotations that codegen has no LLVM mapping for.
-fn is_generic_template_method(hir: &axle_hir::HirProgram, f: &axle_hir::HirFunction) -> bool {
-    let Some(class) = f.kind.class() else {
-        return false;
-    };
-    let Some((_, def)) = hir.types.get(class.0 as usize) else {
-        return false;
-    };
-    matches!(
-        def,
-        axle_hir::HirTypeDef::Class {
-            type_params,
-            type_args,
-            ..
-        } if !type_params.is_empty() && type_args.is_empty(),
-    )
+/// Whether pass 3 emits no body for `f`.
+///
+/// Two declaration shapes carry no emittable body:
+///
+/// * `native fn` — an extern declaration whose real implementation
+///   ships as a Rust `#[axle_native]` symbol, matched at link time
+///   through the mangled name. Emitting a placeholder body here would
+///   either duplicate the symbol or shadow the FFI impl.
+/// * a generic-class template method — it carries unsubstituted
+///   `TypeParam(i)` types in its body and is never called directly.
+///   Sema's `try_instantiate` already cloned a fully-substituted
+///   instance per `Class<T1,…>` site; only the instance is reachable.
+///   The "is this a template body?" fact is stamped on the
+///   `HirFunction` by `hir_analyses::template_body`; codegen reads the
+///   field rather than re-deriving it from the class's `type_params` /
+///   `type_args` shape (CONV-001).
+fn should_skip_body_emission(f: &axle_hir::HirFunction) -> bool {
+    f.is_native || f.is_template_body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build a bare `ProgramCodegen` over an empty `HirProgram` —
+    /// enough to exercise the module-level `declare_runtime_fn`
+    /// idempotency / drift guard without a full compilation unit.
+    fn fresh<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        ProgramCodegen::new_with_opts(
+            context,
+            "drift_guard_test",
+            StdlibMetadata::empty(),
+            hir,
+            crate::hir_codegen::CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program")
+    }
+
+    /// The function table is write-once between pass 2 and pass 3:
+    /// `freeze()` locks it, and any subsequent `declare_function` must
+    /// panic by construction (CONV-027). A late push would shift
+    /// `FunctionId.0` indices already observed by lowered callers,
+    /// silently corrupting the IR — so the guard is a hard `assert!`,
+    /// not a recoverable error.
+    #[test]
+    #[should_panic(expected = "write-once")]
+    fn test_freeze_then_declare_function_panics() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = cg.mcg.module.add_function("post_freeze", fn_ty, None);
+        cg.mcg.freeze();
+        // Must panic: declaring into the frozen table is forbidden.
+        cg.mcg.declare_function(f);
+    }
+
+    #[test]
+    fn test_declare_runtime_fn_first_declaration_succeeds() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let fn_ty = context
+            .void_type()
+            .fn_type(&[context.i64_type().into()], false);
+        let declared = cg.declare_runtime_fn("axle_drift_probe", fn_ty);
+
+        assert!(declared.is_ok(), "first declaration must succeed");
+    }
+
+    #[test]
+    fn test_declare_runtime_fn_same_signature_reuses_value() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let fn_ty = context
+            .void_type()
+            .fn_type(&[context.i64_type().into()], false);
+        let first = cg
+            .declare_runtime_fn("axle_drift_probe", fn_ty)
+            .expect("first declaration must succeed");
+        // Re-declaring with an identical signature is the nominal
+        // idempotent path: same `FunctionValue`, no error.
+        let second = cg
+            .declare_runtime_fn("axle_drift_probe", fn_ty)
+            .expect("re-declaration with the same signature must succeed");
+
+        assert_eq!(
+            first, second,
+            "idempotent re-declaration must return the cached FunctionValue"
+        );
+    }
+
+    /// A `native fn` declaration sitting before a regular function must
+    /// not have a body emitted (it is an extern resolved at link time),
+    /// while the regular function that follows it IS emitted with its
+    /// body — and keeps its slot, so the skip never shifts the LLVM
+    /// function table relative to `hir.functions` (CONV-027).
+    #[test]
+    fn test_compile_skips_native_body_preserves_following_index() {
+        use axle_diagnostics::Span;
+        use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind, HirType};
+
+        let native = HirFunction {
+            name: "ext".into(),
+            return_type: HirType::Unit,
+            is_native: true,
+            body: HirBlock::new(vec![], Span::dummy()),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let regular = HirFunction {
+            name: "user".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(None), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(native);
+        hir.push_function(regular);
+
+        let context = Context::create();
+        let module = crate::hir_codegen::compile_hir_to_module(&hir, &context, "t")
+            .expect("native + regular program must compile");
+        module.verify().expect("emitted module must verify");
+
+        let ext = module
+            .get_function("ext")
+            .expect("native fn must be declared");
+        assert_eq!(
+            ext.count_basic_blocks(),
+            0,
+            "a native fn must stay a bodyless extern declaration"
+        );
+        let user = module
+            .get_function("user")
+            .expect("regular fn must be declared");
+        assert!(
+            user.count_basic_blocks() > 0,
+            "the regular fn following a native fn must have its body emitted"
+        );
+    }
+
+    /// A method flagged `is_template_body` (an un-instantiated generic
+    /// class template) is skipped at pass 3 — sema stamps the flag and
+    /// codegen reads it (CONV-001), so the template body carrying
+    /// unsubstituted `TypeParam` is never lowered.
+    #[test]
+    fn test_compile_skips_template_body() {
+        use axle_diagnostics::Span;
+        use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind, HirType};
+
+        let template = HirFunction {
+            name: "template_method".into(),
+            return_type: HirType::Unit,
+            is_template_body: true,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(None), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(template);
+
+        let context = Context::create();
+        let module = crate::hir_codegen::compile_hir_to_module(&hir, &context, "t")
+            .expect("template-only program must compile");
+        module.verify().expect("emitted module must verify");
+
+        let f = module
+            .get_function("template_method")
+            .expect("template method is still declared (signature only)");
+        assert_eq!(
+            f.count_basic_blocks(),
+            0,
+            "a template body must be skipped at pass 3 — declaration only, no body"
+        );
+    }
+
+    #[test]
+    fn test_declare_runtime_fn_divergent_signature_is_rejected() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        // First site: `void (i64)`.
+        let first_ty = context
+            .void_type()
+            .fn_type(&[context.i64_type().into()], false);
+        cg.declare_runtime_fn("axle_drift_probe", first_ty)
+            .expect("first declaration must succeed");
+
+        // Second site: same symbol, divergent return type + arg width.
+        // Without the drift guard this would silently hand back the
+        // first declaration's `void (i64)` value, corrupting the IR.
+        let second_ty = context
+            .i32_type()
+            .fn_type(&[context.i32_type().into()], false);
+        let conflict = cg.declare_runtime_fn("axle_drift_probe", second_ty);
+
+        assert!(
+            matches!(conflict, Err(CodegenError::Internal { .. })),
+            "a divergent re-declaration of the same runtime symbol must \
+             return an internal error, got {conflict:?}"
+        );
+    }
+
+    /// `current_cleanup_depth` / `current_defer_depth` /
+    /// `current_finally_depth` sum the pending frames. Built by hand on
+    /// `cg.state.scopes` so the depth arithmetic the unwind routing
+    /// relies on is locked without a full LLVM body.
+    #[test]
+    fn test_current_depths_sum_pending_frames() {
+        use axle_diagnostics::Span;
+        use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        assert_eq!(cg.current_cleanup_depth(), 0);
+        assert_eq!(cg.current_defer_depth(), 0);
+        assert_eq!(cg.current_finally_depth(), 0);
+
+        // Two defer frames carrying one + two statements → depth 3.
+        let stmt = || HirStmt::new(HirStmtKind::Break, Span::dummy());
+        cg.state.scopes.defer_stack.push(vec![stmt()]);
+        cg.state.scopes.defer_stack.push(vec![stmt(), stmt()]);
+        assert_eq!(
+            cg.current_defer_depth(),
+            3,
+            "defer depth sums the statements across frames"
+        );
+
+        // Two finally frames → finally depth 2.
+        cg.state
+            .scopes
+            .finally_stack
+            .push(HirBlock::new(vec![], Span::dummy()));
+        cg.state
+            .scopes
+            .finally_stack
+            .push(HirBlock::new(vec![], Span::dummy()));
+        assert_eq!(cg.current_finally_depth(), 2);
+
+        // An empty cleanup frame contributes 0 entries.
+        cg.state.scopes.cleanup_stack.push(vec![]);
+        assert_eq!(cg.current_cleanup_depth(), 0);
+    }
+
+    /// `reset_per_function_state` clears the function-scoped stacks that
+    /// `assert_clean` deliberately exempts (`owned_ffi_strings`,
+    /// `lifetime_slots`) so no state leaks from function N into N+1.
+    /// Their only safety net is the `EmitState::default()` swap — this
+    /// pins it.
+    #[test]
+    fn test_reset_clears_function_scoped_stacks() {
+        use axle_diagnostics::Span;
+        use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        // Populate the exempt function-scoped stacks plus a couple of
+        // asserted ones so the reset covers both categories.
+        cg.state
+            .scopes
+            .finally_stack
+            .push(HirBlock::new(vec![], Span::dummy()));
+        cg.state
+            .scopes
+            .defer_stack
+            .push(vec![HirStmt::new(HirStmtKind::Continue, Span::dummy())]);
+
+        cg.reset_per_function_state();
+
+        assert!(
+            cg.state.scopes.owned_ffi_strings.is_empty(),
+            "reset must clear owned_ffi_strings"
+        );
+        assert!(
+            cg.state.scopes.lifetime_slots.is_empty(),
+            "reset must clear lifetime_slots"
+        );
+        assert!(
+            cg.state.scopes.finally_stack.is_empty(),
+            "reset must clear finally_stack"
+        );
+        assert!(
+            cg.state.scopes.defer_stack.is_empty(),
+            "reset must clear defer_stack"
+        );
+    }
 }

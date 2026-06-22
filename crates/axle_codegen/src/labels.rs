@@ -600,8 +600,26 @@ pub const LL_STDLIB_HANDLE_NEW: &str = "stdlib_handle_new";
 pub const LL_VEC_GEP: &str = "vec.gep";
 pub const LL_VEC_LOAD: &str = "vec.load";
 pub const LL_VEC_FMA: &str = "vec.fma";
+/// Role-named SSA labels for the runtime-FMA trampoline's spill slots
+/// (`a`/`b`/`c` operand allocas + `out` result alloca) so an
+/// `--emit=llvm` on an FMA kernel reads each slot by its role rather
+/// than four identically-named `vec.fma` allocas.
+pub const LL_VEC_FMA_A: &str = "vec.fma.a";
+pub const LL_VEC_FMA_B: &str = "vec.fma.b";
+pub const LL_VEC_FMA_C: &str = "vec.fma.c";
+pub const LL_VEC_FMA_OUT: &str = "vec.fma.out";
 pub const LL_VEC_SPLAT: &str = "vec.splat";
 pub const LL_VEC_REDUCE_FADD: &str = "vec.reduce.fadd";
+/// Integer horizontal-add reduction result. Distinct from
+/// `LL_VEC_REDUCE_FADD` so an `i32x4.sum()` reads as
+/// `%vec.reduce.iadd = call @llvm.vector.reduce.add.*` instead of
+/// mislabelling the integer reduce as `fadd`.
+pub const LL_VEC_REDUCE_IADD: &str = "vec.reduce.iadd";
+/// Role-named SSA labels for the runtime-reduce trampoline's input
+/// vector spill and its scalar result slot. `LL_VEC_REDUCE_OUT` names
+/// the scalar slot honestly (it is not a `fadd` accumulator).
+pub const LL_VEC_REDUCE_IN: &str = "vec.reduce.in";
+pub const LL_VEC_REDUCE_OUT: &str = "vec.reduce.out";
 pub const LL_VEC_REDUCE_FMAX: &str = "vec.reduce.fmax";
 pub const LL_VEC_REDUCE_FMIN: &str = "vec.reduce.fmin";
 pub const LL_VEC_SELECT: &str = "vec.select";
@@ -661,6 +679,18 @@ pub const LL_AWAIT_TO_PTR: &str = "await_to_ptr";
 pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
 pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";
 pub const LL_AWAIT_BOX_FREE: &str = "await_box_free";
+/// Exception check inside a composite-returning spawn thunk — the
+/// poll that guards whether the result box should be allocated.
+pub const LL_THUNK_HAS_EXC: &str = "thunk_has_exc";
+/// Basic-block label for the box-and-return path (no exception).
+pub const LL_THUNK_COMPOSITE_BOX_BB: &str = "thunk.composite.box";
+/// Basic-block label for the throw-fast-path (exception in flight —
+/// return i64 0 without allocating the result box).
+pub const LL_THUNK_COMPOSITE_THROW_BB: &str = "thunk.composite.throw";
+/// Result of the exception-conditional merge inside the thunk.
+pub const LL_THUNK_COMPOSITE_MERGE_BB: &str = "thunk.composite.merge";
+/// Phi node merging the boxed pointer or 0 after the exception check.
+pub const LL_THUNK_COMPOSITE_PHI: &str = "thunk_composite_ret";
 
 // ── RTTI ─────────────────────────────────────────────────────────────────────
 pub const LL_RTTI_TAG_PTR: &str = "rtti_tag_ptr";

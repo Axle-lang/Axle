@@ -13,6 +13,26 @@ impl SemanticError {
         Self::new(crate::error::ErrorCode::E0001, message, span)
     }
 
+    /// E0001 — class base reference is not a named type (interface /
+    /// class). Raised by `type_def::class::resolve_inherited_type`.
+    pub fn class_base_not_named(span: Span) -> Self {
+        Self::new(
+            crate::error::ErrorCode::E0001,
+            "class base must be a named type (interfaces or classes)",
+            span,
+        )
+    }
+
+    /// E0001 — a SIMD vector lane type is not a numeric primitive.
+    /// Raised by `types::resolve_type` on the `Vec<elem, lanes>` form.
+    pub fn simd_lane_not_numeric(span: Span) -> Self {
+        Self::new(
+            crate::error::ErrorCode::E0001,
+            "SIMD vector lane must be a numeric primitive (i8..i64 / f32 / f64)",
+            span,
+        )
+    }
+
     def_error!(undefined_type(type_name: &str) = E0014, "Undefined type: {type_name}");
     def_error!(deref_non_pointer(found: &str) = E0001, "Cannot dereference non-pointer type {found}");
     def_error!(
@@ -52,6 +72,12 @@ impl SemanticError {
         "Match arms must share a type: first is {first}, this arm is {this}"
     );
     def_error!(malloc_count_not_integer(found: &str) = E0001, "malloc count must be an integer, got {found}");
+    def_error!(
+        malloc_unsized_element() = E0001,
+        "malloc element type has no storage representation",
+        hint = "allocate an array of a sized type: a primitive \
+                (i32/i64/f64/bool) or a class type."
+    );
     def_error!(array_index_not_integer(found: &str) = E0001, "Array index must be an integer, got {found}");
     def_error!(
         array_heterogeneous(first: &str, found: &str) = E0001,
@@ -74,6 +100,16 @@ impl SemanticError {
         hint = "Use an explicit conversion: `Math::round(x)` (nearest), \
                 `Math::truncToInt(x)` (toward zero), `Math::floorToInt(x)`, \
                 or `Math::ceilToInt(x)`."
+    );
+
+    def_error!(
+        implicit_float_to_int_forbidden(from: &str, to: &str) = E0001,
+        "cannot pass `{from}` where `{to}` is expected: an implicit \
+         float-to-int conversion is lossy and its rounding / out-of-range \
+         behaviour must be named, just as the surface `as` cast requires",
+        hint = "Use an explicit conversion at the call / return site: \
+                `Math::round(x)` (nearest), `Math::truncToInt(x)` (toward \
+                zero), `Math::floorToInt(x)`, or `Math::ceilToInt(x)`."
     );
 
     def_error!(
@@ -175,5 +211,16 @@ impl SemanticError {
             span,
             "Use a wider integer type or pick a value within range.",
         )
+    }
+}
+
+/// Secondary-label text builders for the type-mismatch family — keep
+/// the user-facing fragment out of the call site so it stays a single
+/// indexable home (mirrors `error::msg::internal::pre_pass_label`).
+pub mod decl_label {
+    /// "declared as `<ty>`" — the label rendered on the declared-type
+    /// span of a `let x : T = init;` type mismatch.
+    pub fn declared_as(ty_pretty: &str) -> String {
+        format!("declared as {ty_pretty}")
     }
 }

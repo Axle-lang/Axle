@@ -177,7 +177,6 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
-            | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
             | HirExprKind::NullCoalesce(_)
@@ -226,19 +225,127 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
     }
 
     fn visit_call_target(&mut self, target: &mut HirCallTarget) {
-        // `Method { class, method }` keeps the receiver's TypeId
-        // intact through the body clone. Without this rewrite,
-        // `this.helper(...)` inside the template body keeps
-        // pointing at `template_id`'s method_tables — codegen
-        // resolves to the unsubstituted template fid, which is
-        // skipped at body-emit time (carries `TypeParam(i)`),
-        // producing a linker undefined-symbol on the template's
-        // mangled name. `Function(fid)` and `Builtin(_)` carry
-        // no class id and stay untouched.
-        if let HirCallTarget::Method { class, .. } = target {
-            if *class == self.template_id {
+        // Every target that embeds a `TypeId` naming the template must
+        // retarget to the instance through the body clone:
+        //
+        //   - `Method { class }` — `this.helper(...)`: an unsubstituted
+        //     `class` resolves codegen to the template fid, which is
+        //     skipped at body-emit time (it still carries `TypeParam`),
+        //     producing a linker undefined-symbol on the template's
+        //     mangled name.
+        //   - `Constructor(class)` — `Foo(args)` building the class
+        //     inside its own generic body: codegen reads this `TypeId`
+        //     to drive the heap allocation / layout
+        //     (`allocation::heap_alloc`). Left on the template, the alloc
+        //     uses the template layout (TypeParam fields) and GEPs go
+        //     through the wrong offsets at run time.
+        //   - `InterfaceMethod { interface }` — same retargeting when the
+        //     interface id names the template.
+        //
+        // Exhaustive on purpose (no `_`): a new `HirCallTarget` carrying
+        // a `TypeId` must break compilation here so its retargeting is
+        // considered (CONV-003/028), mirroring `visit_expr`.
+        match target {
+            HirCallTarget::Method { class, .. } if *class == self.template_id => {
                 *class = self.instance_id;
             }
+            HirCallTarget::Constructor(class) if *class == self.template_id => {
+                *class = self.instance_id;
+            }
+            HirCallTarget::InterfaceMethod { interface, .. } if *interface == self.template_id => {
+                *interface = self.instance_id;
+            }
+            // Targets whose embedded `TypeId` (if any) does not name the
+            // template, and the id-free targets — all inert, enumerated
+            // so a future `TypeId`-bearing variant fails the build here.
+            HirCallTarget::Method { .. }
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::InterfaceMethod { .. }
+            | HirCallTarget::Function(_)
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Import(_) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::MethodId;
+
+    const TEMPLATE: u32 = 1;
+    const INSTANCE: u32 = 9;
+    const OTHER: u32 = 2;
+
+    /// Drive `visit_call_target` in isolation: a `BodySubstituter`
+    /// pointed at `TEMPLATE → INSTANCE` rewrites `target` in place.
+    fn retarget(target: &mut HirCallTarget) {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut sub = BodySubstituter {
+            args: &[],
+            template_id: TypeId::new(TEMPLATE),
+            instance_id: TypeId::new(INSTANCE),
+            ids: &mut ids,
+        };
+        sub.visit_call_target(target);
+    }
+
+    #[test]
+    fn test_visit_call_target_retargets_constructor_naming_template() {
+        // `Foo(args)` inside `Foo<T>`'s own body: codegen reads this
+        // `TypeId` for the alloc layout, so it must follow the instance.
+        let mut t = HirCallTarget::Constructor(TypeId::new(TEMPLATE));
+        retarget(&mut t);
+        assert_eq!(t, HirCallTarget::Constructor(TypeId::new(INSTANCE)));
+    }
+
+    #[test]
+    fn test_visit_call_target_retargets_method_naming_template() {
+        let mut t = HirCallTarget::Method {
+            class: TypeId::new(TEMPLATE),
+            method: MethodId::new(0),
+        };
+        retarget(&mut t);
+        assert_eq!(
+            t,
+            HirCallTarget::Method {
+                class: TypeId::new(INSTANCE),
+                method: MethodId::new(0),
+            }
+        );
+    }
+
+    #[test]
+    fn test_visit_call_target_retargets_interface_method_naming_template() {
+        let mut t = HirCallTarget::InterfaceMethod {
+            interface: TypeId::new(TEMPLATE),
+            method_index: 3,
+        };
+        retarget(&mut t);
+        assert_eq!(
+            t,
+            HirCallTarget::InterfaceMethod {
+                interface: TypeId::new(INSTANCE),
+                method_index: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn test_visit_call_target_leaves_constructor_of_other_class() {
+        // A `Constructor` naming a *different* class must stay put — only
+        // the template's own id is rewritten.
+        let mut t = HirCallTarget::Constructor(TypeId::new(OTHER));
+        retarget(&mut t);
+        assert_eq!(t, HirCallTarget::Constructor(TypeId::new(OTHER)));
+    }
+
+    #[test]
+    fn test_visit_call_target_leaves_id_free_target() {
+        let mut t = HirCallTarget::Function(axle_hir::FunctionId::new(7));
+        retarget(&mut t);
+        assert_eq!(t, HirCallTarget::Function(axle_hir::FunctionId::new(7)));
     }
 }

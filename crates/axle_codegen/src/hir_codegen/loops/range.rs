@@ -17,13 +17,23 @@ use axle_hir::{HirBlock, HirExpr};
 use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Emit `i = i + 1` on the for-of-range induction with both `nsw`
-/// and `nuw` flags. Sema guarantees the induction stays in
-/// `[lo, hi)` with `hi` typed and finite, so neither signed nor
-/// unsigned overflow can occur. inkwell exposes `nsw_add` and
-/// `nuw_add` separately; we run `nsw_add` first then patch on
-/// `nuw` via `LLVMSetNUW` so the resulting instruction carries
-/// both flags. Without `nuw`, IndVarSimplify can't pick the
-/// canonical i64 widening — clang/rust emit `add nuw nsw` here too.
+/// and `nuw` flags.
+///
+/// Range semantics: the effective interval is `[lo, hi)` for an
+/// exclusive `lo..hi` and `[lo, hi]` for an inclusive `lo..=hi`.
+/// **Precondition for the overflow flags**: `hi < TYPE_MAX` of the
+/// element type. The post-increment runs once past the last in-range
+/// value (`hi` exclusive, or `hi + 1` after the inclusive `hi`); with
+/// `hi == TYPE_MAX` on an inclusive range that final `+ 1` would
+/// overflow and `nsw nuw` makes the result poison. Sema's
+/// `range_check` is the layer that would reject a literal inclusive
+/// range reaching the type's max; for non-literal bounds the case is
+/// statically undecidable and the precondition is the caller's
+/// contract. inkwell exposes `nsw_add` and `nuw_add` separately; we
+/// run `nsw_add` first then patch on `nuw` via `LLVMSetNUW` so the
+/// resulting instruction carries both flags. Without `nuw`,
+/// IndVarSimplify can't pick the canonical i64 widening — clang/rust
+/// emit `add nuw nsw` here too.
 fn build_induction_inc<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     i_int: IntValue<'ctx>,
@@ -33,11 +43,10 @@ fn build_induction_inc<'ctx, 'hir>(
         .mcg
         .builder
         .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
-    // SAFETY: `next` is a fresh add instruction we own; setting
-    // additional flags is a pure annotation that doesn't change
-    // result types or ABI. `LLVMSetNUW` on a non-add silently
-    // no-ops — but inkwell's `build_int_nsw_add` always returns an
-    // add instruction.
+    // SAFETY: `next` is a fresh add instruction we own — inkwell's
+    // `build_int_nsw_add` always returns an add — and setting an
+    // additional flag is a pure annotation that doesn't change the
+    // result type or ABI.
     unsafe {
         use inkwell::llvm_sys::core::LLVMSetNUW;
         use inkwell::values::AsValueRef;
@@ -86,10 +95,21 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     body_has_outer_continue: bool,
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
+    // The induction phi steps by 1 and is compared / incremented as an
+    // integer (`into_int_value` below). A non-integer element type (a
+    // floating-point range) has no valid lowering here; sema's
+    // `hir_checks::range_check` rejects it with E0518, so reaching this
+    // point with a non-integer element is an internal invariant breach —
+    // surface it as `internal_err` rather than letting `into_int_value`
+    // panic.
+    if !elem_ty.is_integer() {
+        return Err(internal_err(msg::FOR_OF_RANGE_ELEM_NOT_INTEGER));
+    }
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
-    // The sema-stamped `RangeSignedness` encodes the
-    // `lo_is_nonneg && hi_is_nonneg` decision; the induction's nonneg
-    // flag is on `HirLocal::known_nonneg`. Codegen reads both.
+    // The witness read here is `range.signedness`: sema's
+    // `index_signedness` analysis stamps `RangeSignedness::BothNonNeg`
+    // only when both `lo` and `hi` are provably ≥ 0, which is exactly
+    // when the unsigned loop predicate (`ULT`/`ULE`) is sound.
     let both_bounds_nonneg = matches!(range.signedness, axle_hir::RangeSignedness::BothNonNeg);
 
     // Sema marks the for-of induction variable `Const` (mutate
@@ -141,9 +161,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .bindings
         .locals
         .insert(local_id.0, LocalSlot::Direct(i_value));
-    // The induction's nonneg-ness is stamped on
-    // `HirLocal.known_nonneg` by sema's `index_signedness` analysis;
-    // codegen reads that field and keeps no ephemeral state.
+    // The loop predicate's signedness rides `both_bounds_nonneg`,
+    // derived from the sema-stamped `range.signedness`; codegen keeps
+    // no ephemeral state and re-derives nothing.
     emit_range_compare(
         cg,
         i_value,
@@ -277,10 +297,13 @@ fn emit_range_body<'ctx, 'hir>(
         ffi_string_depth,
         finally_depth,
         // Range-driven for-of / for-in lower outside `HirLoopBuilder`
-        // and carry no per-iteration arena mark: the `arena_per_iteration`
-        // flag on `HirForOfStmt` / `HirForInStmt` has no effect here.
-        // Per-iteration reset would mirror `HirLoopBuilder::build`
-        // (emit_arena_mark before the body, reset on every exit edge).
+        // and carry no per-iteration arena mark. Sema's
+        // `loop_arena_scope` keeps `arena_per_iteration = false` on
+        // `ForOf` precisely because this lowering can't honour it, so
+        // `None` here matches the stamped flag rather than dropping a
+        // promised reset. Per-iteration reset would mirror
+        // `HirLoopBuilder::build` (emit_arena_mark before the body,
+        // reset on every exit edge).
         arena_mark: None,
     });
     lower_block(cg, body)?;

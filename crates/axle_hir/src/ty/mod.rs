@@ -17,12 +17,16 @@
 //!
 //! Internal split:
 //! - this file: enum + struct definitions + tests.
-//! - [`classify`]: type predicates (`is_integer`, `is_float`, …) and
-//!   ABI mono-dimension classification.
+//! - [`classify`]: boolean type predicates (`is_integer`, `is_float`,
+//!   `is_pointer_like`, `is_freeable`, …).
+//! - [`dimension`]: ABI mono-dimension, storage size and layout
+//!   classification (`mono_dimension`, `storage_size_bytes`,
+//!   `int_bit_width`, `array_element`, `peel_hash_key`).
 //! - [`peel`]: wrapper-peeling helpers (`peel_pointer`, `peel_array`,
 //!   `peel_indexable`, `peel_to_addressable_root`).
 
 mod classify;
+mod dimension;
 mod peel;
 mod tier;
 
@@ -99,9 +103,11 @@ pub enum HirType {
     /// Raw pointer: opaque (`None`) or element-typed (`Some(T)`).
     /// Lowers to LLVM opaque `ptr` regardless of `T` — the element
     /// type is an Axle-side typing constraint only. Carries no
-    /// ownership / lifetime semantics; reading or writing through
-    /// it requires an `unsafe { }` block. Introduced for direct
-    /// libc / libm bindings (`malloc`, `read`, …) — see
+    /// ownership / lifetime semantics; reading or writing through it
+    /// requires an `unsafe { }` block — a constraint enforced sema-side
+    /// by the raw-deref check (E0707), not by this type alone (the type
+    /// only records that the value *is* a raw pointer). Introduced for
+    /// direct libc / libm bindings (`malloc`, `read`, …) — see
     /// `axle/ffi/libc.axle`.
     Ptr(Option<Box<HirType>>),
 

@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 7
+// Counter-example to the borrow-escape rule: reading a *value* out of a
+// borrow and returning it copies the field and is always legal — only
+// the borrow *binding* escaping is flagged, never a value derived from
+// it.
+class Box {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn readN(b : Box) : i32 {
+    return b.n;   // copies the i32 out of the borrow — legal
+}
+
+fn main() : i32 {
+    let x = new Box(7);
+    return readN(x);
+}

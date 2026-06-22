@@ -65,3 +65,81 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
         .build_call(assume_fn, &[cond.into()], labels::LL_NOOP)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::HirProgram;
+    use inkwell::context::Context;
+
+    /// Build a bare `ProgramCodegen` with the builder positioned in a
+    /// fresh `void()` function entry block, ready to emit an assume.
+    fn cg_with_entry<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        let cg = ProgramCodegen::new_with_opts(
+            context,
+            "assume_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed");
+        let void_ty = context.void_type();
+        let f = cg
+            .mcg
+            .module
+            .add_function("probe", void_ty.fn_type(&[], false), None);
+        let entry = context.append_basic_block(f, "entry");
+        cg.mcg.builder.position_at_end(entry);
+        cg
+    }
+
+    /// `assume(i1 1)` (a literal true) is a useless instruction;
+    /// `emit_assume` must skip it so the IR carries no `@llvm.assume`.
+    #[test]
+    fn assume_true_constant_is_noop() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_entry(&context, &hir);
+        let one = context.bool_type().const_int(1, false);
+        emit_assume(&mut cg, one).expect("emit_assume must succeed");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("@llvm.assume"),
+            "assume(true) must be skipped; got:\n{ir}"
+        );
+    }
+
+    /// A non-constant condition must emit a real `@llvm.assume` call.
+    #[test]
+    fn assume_dynamic_condition_emits_call() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_entry(&context, &hir);
+        // A runtime fact: `icmp ne i64 %x, 0` built from an alloca load
+        // so it isn't constant-folded.
+        let i64_ty = context.i64_type();
+        let slot = cg.mcg.builder.build_alloca(i64_ty, "x").expect("alloca");
+        let loaded = cg
+            .mcg
+            .builder
+            .build_load(i64_ty, slot, "v")
+            .expect("load")
+            .into_int_value();
+        let cond = cg
+            .mcg
+            .builder
+            .build_int_compare(inkwell::IntPredicate::NE, loaded, i64_ty.const_zero(), "ne")
+            .expect("icmp");
+        emit_assume(&mut cg, cond).expect("emit_assume must succeed");
+        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(
+            ir.contains("@llvm.assume"),
+            "a dynamic condition must emit @llvm.assume; got:\n{ir}"
+        );
+    }
+}

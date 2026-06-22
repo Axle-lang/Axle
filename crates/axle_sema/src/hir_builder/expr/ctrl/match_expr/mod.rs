@@ -132,10 +132,20 @@ fn check_arm_reachability(ctx: &mut LowerCtx, arms: &[HirMatchArm]) {
         if hit_irrefutable {
             ctx.err(SemanticError::unreachable_match_arm(arm.span));
         }
-        if arm.guard.is_none() && arm.pattern.matches_any() {
+        if arm.guard.is_none() && pattern_is_irrefutable(&arm.pattern) {
             hit_irrefutable = true;
         }
     }
+}
+
+/// `true` when a pattern matches every value: a root wildcard / binding
+/// (via [`HirPattern::matches_any`]), or an or-pattern with at least one
+/// irrefutable branch — so `1 | _` is recognised as total. Kept separate
+/// from `matches_any` (a root-only primitive whose contract is correct)
+/// so the descent into `Or` lives only in the exhaustiveness logic.
+fn pattern_is_irrefutable(pat: &HirPattern) -> bool {
+    pat.matches_any()
+        || matches!(pat, HirPattern::Or(branches) if branches.iter().any(pattern_is_irrefutable))
 }
 
 /// `true` when sema can prove the arm list covers every value of
@@ -153,7 +163,8 @@ fn check_arm_reachability(ctx: &mut LowerCtx, arms: &[HirMatchArm]) {
 /// prove integer / class exhaustiveness — those would need
 /// range-coverage / closed-set analysis well beyond the MVP.
 fn is_match_exhaustive(arms: &[HirMatchArm], scrutinee_ty: &HirType) -> bool {
-    let irrefutable = |arm: &HirMatchArm| arm.guard.is_none() && arm.pattern.matches_any();
+    let irrefutable =
+        |arm: &HirMatchArm| arm.guard.is_none() && pattern_is_irrefutable(&arm.pattern);
     if arms.iter().any(irrefutable) {
         return true;
     }
@@ -355,6 +366,32 @@ mod tests {
             }
             other => panic!("expected Or, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn or_pattern_with_wildcard_branch_is_irrefutable() {
+        // `1 | _` must be recognised as total: the descent into the
+        // `Or` finds the wildcard branch, so the helper returns true
+        // even though `matches_any` (root-only) does not.
+        let total = HirPattern::Or(vec![HirPattern::IntLiteral(1), HirPattern::Wildcard]);
+        assert!(pattern_is_irrefutable(&total));
+        // A guarded total arm still covers everything, so `match x { 1 | _ => … }`
+        // is exhaustive (no `match_not_exhaustive` over-report).
+        let arm = HirMatchArm {
+            pattern: total,
+            guard: None,
+            body: HirExpr::new(
+                axle_hir::HirNodeId::new(0),
+                sp(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            ),
+            span: sp(),
+        };
+        assert!(is_match_exhaustive(&[arm], &HirType::I32));
+        // A plain literal-only or-pattern stays refutable.
+        let refutable = HirPattern::Or(vec![HirPattern::IntLiteral(1), HirPattern::IntLiteral(2)]);
+        assert!(!pattern_is_irrefutable(&refutable));
     }
 
     #[test]

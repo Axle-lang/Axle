@@ -247,6 +247,41 @@ impl HirVisit for MovedOutCollector<'_> {
     }
 }
 
+/// Peel `Cast` / `Local` wrappers to the bound local, when the
+/// expression is ultimately a bare local read (`a = c`, `a = c as T`).
+/// Anything else (an allocation, a call, a field read) returns `None`.
+pub(super) fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
+    match &expr.kind {
+        HirExprKind::Local(id) => Some(*id),
+        HirExprKind::Cast(c) => peel_to_local(&c.expr),
+        _ => None,
+    }
+}
+
+/// Collects every `target = src` reassignment between two bare locals
+/// reachable in an expression — the top-level `a = c` *and* one nested in
+/// a compound expression, an argument, or a value-position block arm — so
+/// the single-owner alias defuse is not blind to a reassignment buried
+/// below the statement root. A non-local target or a non-peelable RHS is
+/// skipped (it cannot collapse a single-owner backing).
+#[derive(Default)]
+pub(super) struct AssignPairs {
+    pub(super) pairs: Vec<(LocalId, LocalId)>,
+}
+
+impl HirVisit for AssignPairs {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Assign(assign) = &expr.kind {
+            if let (Some(target), Some(src)) =
+                (assign.target.as_local(), peel_to_local(&assign.value))
+            {
+                self.pairs.push((target, src));
+            }
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
 #[cfg(test)]
 mod exit_escape_tests {
     use super::*;

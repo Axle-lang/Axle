@@ -38,6 +38,71 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
 
+### 0.1. Sprint-08 drop/refcount samples — deferred end-to-end proof
+
+The sprint-08 `hir_passes` audits (refcount_balance / drop_insertion /
+loop_misc / inline_trivial) are implemented at the pass level with unit
+tests locking each fix:
+
+- **Weak alias double-decrement (S1)** — `HeapWeak` is now collapsed like
+  an array buffer (`owned_weak_locals`, `peel_to_local`): one `WeakDec`
+  per weak slot, declaration alias and (nested) reassignment defused.
+  Unit-tested in `drop_insertion/mod.rs`.
+- **`FreeArray` declaration alias / `moved_out` / `explicit_freed`,
+  `try_unwrap` `explicit_freed` skip** — landed; unit-tested.
+- **Nested reassignment defuse** — `defuse_realiased_assigns` walks every
+  `Assign` in an expression statement, not only the statement root.
+- **`monotonic_break` dynamic-flag miscompile (S2)** — only `flag = true`
+  is monotone; any other value (incl. a dynamic boolean) disqualifies.
+- **`inline_trivial` arity guard (S2)** — an under-supplied call is no
+  longer inlined (would orphan a `Param`).
+
+Outstanding (deferred, behavioural / unverifiable without a build here):
+add `tests/samples/compile_pass` proofs for the `FreeArray` path
+(`fn make():T[]` + `let b = make(); let a = b;` single-free) and a weak
+alias (`let w2 = w1;` single weak-dec), once the surface syntax for a
+`T[]`-returning function and weak aliasing is confirmed expressible.
+These prove the unit-tested fixes end-to-end against the double-free
+tripwires (`cargo test -p axle_cli --test integration`). Owner: `@tests`.
+
+### 0.2. Sprint-08 hir_builder audits (type_def / types / stdlib_class / function) — landed
+
+The four sprint-08 `hir_builder` consolidation audits are implemented:
+
+- **Order-independent inheritance validation** — new pre-pass
+  `passes::check_inheritance` (runs after `preregister_field_layouts`)
+  rejects a user `class` transitively extending `Exception` (E0001) and
+  any inheritance cycle (new **E0032**) on the complete base chain,
+  regardless of source order. The order-dependent guard in
+  `type_def/class.rs` is removed. Unit-tested.
+- **`interface … extends <non-interface>`** now names the illegal form
+  (E0001 `interface_extends_non_interface`) instead of dropping it via a
+  bare `_ => None`; unknown names still defer to `resolve_type`'s E0014
+  to avoid double-reporting. Stdlib modules exempt.
+- **`HirParameter::self_param` is the SSOT** — it now emits the canonical
+  `HeapOwned<User(class)>` pointer form; the redundant `ty` overrides at
+  `builder.rs` / `ctor_init.rs` / `synth_dtor.rs` are dropped.
+  `register.rs::ctor_self_param` keeps its override (handle classes
+  genuinely need by-value `User`). `preregister_signatures` now skips the
+  synthetic `self` for `static fn` (arity matches `convert_method`).
+- **Malformed `@link_name`** is diagnosed (E0001 `malformed_link_name`)
+  instead of silently falling back to mangling.
+- **SSOT docs corrected** — `MONO_DIMS` (`abi/stdlib_symbol.rs`) and
+  `HirType::mono_dimension` (`ty/dimension.rs`) now say every Axle class
+  collapses to `i64` (was the false "i32 handle classes"); the sole
+  decider is documented as `mono_dimension_in`.
+- **Dimension-erasure contract documented** — `instantiate/mod.rs` head +
+  `method_substitution` describe the `(template, mono_dims)` cache
+  collapse (`ArrayList<File>` and `ArrayList<Socket>` share one instance;
+  the method return is typed on the first-seen class — sound at the
+  binary level, a source-surface limitation). The real fix (index
+  `method_substitution` on call-site args) stays `@architect`-scoped.
+- The forwarding branch in `try_instantiate` now routes through
+  `wrap_class_or_handle` for representation consistency. `synthesize.rs`
+  `is_regular_heap` is decoupled from `!fields.is_empty()`.
+- Unit tests added across `inheritance_check`, `instantiate/mod`,
+  `types/names`, `type_def/mod`, `function/mod` (incl. error cases).
+
 ### 0. ACTIVE WORKLIST — UAF / leak teardown blockers
 
 What survives of the L-2…L-5 teardown chantier (B1/B2/B3 = L-4/L-5
@@ -84,6 +149,20 @@ reproduced with a minimal program through `axle build` + run):
   metadata/stdlib-archive version stamp checked at CLI startup (or a
   build.rs dependency tightening) would turn the silent degradation
   into a loud error.
+- **`await` on the unwind edge leaks live owned-locals (no try-scope).**
+  The post-`await` poll calls `emit_post_call_unwind_check(cg, None)`
+  (`concurrency/await_op.rs`). On the no-try-scope propagation branch,
+  `emit_call_site_unwind_cleanups` is a no-op when `call_id` is `None`,
+  so a `Shared<T>` / `T[]` / owned object live at the `await` point is
+  not dec'd / freed when the awaited computation surfaces an exception
+  out of the frame — a leak (and a skewed `Shared<T>` refcount), not a
+  UAF. A throwing *call* receives its `call_id` and purges correctly;
+  `await` is the asymmetric path. The fix is to extend
+  `drop_insertion`'s `CallIdCollector` to stamp `Await` / `AwaitTimeout`
+  nodes with the live owned-local list and pass `Some(await_expr.id)` —
+  deferred from the sprint-08 exception consolidation because it widens
+  a sema collector (a behavioural expansion) rather than an
+  iso-semantic fix. The nominal (non-throwing) await path is unaffected.
 - **Enum owning payloads.** C-style enums (backing type, discriminants,
   variant match patterns, exhaustiveness) and **scalar payload variants**
   (`Circle(i32)`, `Rect(i32, i32)` — construction + destructuring via an
@@ -513,6 +592,25 @@ Open follow-ups:
   (`coro/consume.rs` teardown). Non-string heap held across a cancellable await
   leaks.
 
+#### 5.10 Interface → super-interface subtyping (false negative) 🟡
+
+`assignability::is_subclass_of` recognises *class → interface* (a
+class implementing an interface flows into the interface-typed slot)
+but **not** *interface → super-interface*: a value statically typed as
+a sub-interface `Reader` (where `interface Reader extends Closeable`)
+is rejected when passed where a `Closeable` is expected — a sound
+program refused with E0001. `is_subclass_of` (`assignability/mod.rs`)
+delegates the interface-target case to `class_implements`, which bails
+the moment `sub` is itself an interface; the existing
+`interface_chain_reaches` walk does exactly the missing work but isn't
+branched onto the `sub`-interface path. Documented as a limitation in
+the `is_subclass_of` / `LowerCtx::is_subclass_or_same` doc comments
+(sprint-08 consolidation kept it iso-semantic). Fix in a dedicated
+*feature* sprint: branch the `sub`-interface case onto
+`interface_chain_reaches`, and add a `compile_pass` sample exercising
+`interface Reader extends Closeable` passed into a `Closeable`
+parameter.
+
 ---
 
 #### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
@@ -558,6 +656,18 @@ Open follow-ups:
 - **`auto_vectorize` coverage growth** — the pass is gated to affine
   same-index element-wise loops; its not-covered list lives in
   [`simd/auto-vectorize.md`](../docs/simd/auto-vectorize.md).
+- **`array_idioms` × `uninit_alloc` redundant calloc** — `array_idioms`
+  (`run_pre_check`) canonicalises a non-zero exhaustive fill loop into an
+  `ArrayFill` before `uninit_alloc` (`run_post_check`) can flip the
+  preceding zero-`ArrayRepeat`'s `uninit_ok`. The follow-up is then an
+  `ArrayFill`, not a `ForOf`, so `uninit_alloc` no longer matches it and
+  the buffer keeps its calloc — a full `memset(0)` followed by the
+  `ArrayFill`'s `memset` over the same memory (one redundant traversal,
+  never a correctness fault). Recover it by folding `uninit_ok = true`
+  on the decl in the same step that emits an exhaustive `ArrayFill`
+  (a `flip_uninit_before_full_fill` peephole). Documented in the
+  `array_idioms` module `//!`; correctness locked by
+  `compile_pass/arrays/s08_zero_alloc_then_full_fill.axle`.
 
 ---
 

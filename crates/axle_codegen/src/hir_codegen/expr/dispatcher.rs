@@ -55,9 +55,6 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::Ternary(c) => {
             control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
         }
-        HirExprKind::If(c) => {
-            control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
-        }
         HirExprKind::Block(b) => control::block_expr(cg, b),
 
         HirExprKind::Cast(c) => casts::lower(cg, &c.expr, &c.to, c.kind),
@@ -76,10 +73,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         HirExprKind::EnumCtor {
             enum_ty,
+            variant_index,
             discriminant,
             payload,
-            ..
-        } => aggregates::enum_ctor(cg, *enum_ty, *discriminant, payload),
+        } => aggregates::enum_ctor(cg, *enum_ty, *variant_index, *discriminant, payload),
 
         HirExprKind::Field(f) => {
             mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
@@ -107,7 +104,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::RefcountDec { class_id, inner } => {
             refcount::refcount_dec(cg, *class_id, inner)
         }
-        HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
+        HirExprKind::ShareOwned(inner) => {
+            transitions::emit_share_owned(cg, inner, &expr.ty, expr.id)
+        }
         HirExprKind::TryUnwrapShared(inner) => transitions::emit_try_unwrap(cg, inner, &expr.ty),
         HirExprKind::Downgrade(inner) => transitions::emit_downgrade(cg, inner),
         HirExprKind::UpgradeWeak(inner) => transitions::emit_upgrade(cg, inner),
@@ -135,7 +134,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         HirExprKind::CoroCreate(cc) => concurrency::coro_create(cg, cc),
 
-        HirExprKind::TypeCheck(t) => rtti::type_check(cg, &t.expr, t.against, t.negated),
+        HirExprKind::TypeCheck(t) => rtti::type_check(cg, &t.expr, t.against),
 
         HirExprKind::Match(m) => match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
 
@@ -144,5 +143,90 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, &nc.lhs, &nc.rhs, &expr.ty),
 
         HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType, LambdaId,
+    };
+    use inkwell::context::Context;
+
+    /// Compile a single-function program whose body returns `expr`, and
+    /// return the codegen result. The function returns `i32` so a leaf
+    /// expression of that type type-checks at the LLVM level.
+    fn compile_returning(expr: HirExpr) -> Result<(), Vec<CodegenError>> {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(expr)), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t").map(|_| ())
+    }
+
+    /// `HirExprKind::Error` reaching codegen is the dispatcher's central
+    /// guard: a valid program never carries an `Error` node, so it must
+    /// surface a typed `internal_err`, never a panic or a silent success.
+    #[test]
+    fn test_dispatch_error_node_returns_internal_err() {
+        let err_expr = HirExpr::error(HirNodeId::new(0), Span::dummy(), HirType::I32);
+        let result = compile_returning(err_expr);
+        let errs = result.expect_err("an Error node must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "Error node must produce a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// `Lambda` is rejected by sema (E0700); the codegen stub fires only
+    /// if that check is bypassed. Lock its `internal_err` contract.
+    #[test]
+    fn test_dispatch_lambda_node_returns_internal_err() {
+        let lambda = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Lambda(LambdaId::new(0)),
+        );
+        let result = compile_returning(lambda);
+        let errs = result.expect_err("a Lambda node must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "Lambda node must produce a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// `AsyncBlock` is rejected by sema (E0701); the codegen stub fires
+    /// only if that check is bypassed. Lock its `internal_err` contract.
+    #[test]
+    fn test_dispatch_async_block_node_returns_internal_err() {
+        let async_block = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::AsyncBlock(Box::new(HirBlock::new(vec![], Span::dummy()))),
+        );
+        let result = compile_returning(async_block);
+        let errs = result.expect_err("an AsyncBlock node must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "AsyncBlock node must produce a typed internal error, got {errs:?}"
+        );
     }
 }

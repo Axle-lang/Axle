@@ -1,4 +1,4 @@
-//! Pass 2: lower a `HirFunction`'s body into LLVM IR.
+//! Pass 3: lower a `HirFunction`'s body into LLVM IR.
 //!
 //! Builds the entry block, drives the `EmitFnCtx` lifetime guard,
 //! delegates statement lowering to [`crate::hir_codegen::dispatch_stmt`], and
@@ -24,7 +24,17 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     index: usize,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
-    let llvm_fn = cg.mcg.functions[index];
+    // Pass 2 declares every `hir.functions` entry into `mcg.functions`
+    // in order, and pass 3 re-walks the same collection via
+    // `enumerate()`, so `index` is always in range. Propagate a typed
+    // internal error on a future drift rather than a raw index panic —
+    // symmetric with the `.get().ok_or_else(internal_err)` guards on the
+    // neighbouring table accesses (`bind_params`, `local_index`).
+    let llvm_fn = *cg
+        .mcg
+        .functions
+        .get(index)
+        .ok_or_else(|| internal_err(msg::EMIT_BODY_FN_INDEX_OUT_OF_RANGE))?;
     let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
     cg.mcg.builder.position_at_end(entry);
 

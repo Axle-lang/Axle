@@ -313,3 +313,107 @@ fn convert_range_pattern(
         inclusive,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_hir::{HirEnumVariant, HirTypeDef};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn lit(k: ExpressionKind) -> Expression {
+        Expression::new(k, sp(), NodeId::new(0))
+    }
+
+    /// Register a single-variant enum `Opt { Some(i32) }` and return its id.
+    fn seed_enum(ctx: &mut LowerCtx) -> TypeId {
+        ctx.program.push_type(HirTypeDef::Enum {
+            name: "Opt".into(),
+            backing: HirType::I32,
+            variants: vec![HirEnumVariant {
+                name: "Some".into(),
+                fields: vec![HirType::I32],
+                discriminant: 0,
+                span: sp(),
+            }],
+            span: sp(),
+        })
+    }
+
+    #[test]
+    fn variant_pattern_arity_mismatch_errors() {
+        let mut ctx = LowerCtx::new();
+        let id = seed_enum(&mut ctx);
+        // `Some(a, b)` binds two payloads on a one-field variant.
+        let p = AstPattern::Variant {
+            name: "Some".into(),
+            bindings: vec!["a".into(), "b".into()],
+        };
+        let hir = convert_pattern(&mut ctx, &p, &HirType::User(id), sp());
+        assert!(matches!(hir, HirPattern::Unsupported(_)));
+        assert!(!ctx.errors.is_empty(), "arity mismatch must diagnose");
+    }
+
+    #[test]
+    fn variant_pattern_unknown_variant_errors() {
+        let mut ctx = LowerCtx::new();
+        let id = seed_enum(&mut ctx);
+        let p = AstPattern::Variant {
+            name: "None".into(),
+            bindings: vec![],
+        };
+        let hir = convert_pattern(&mut ctx, &p, &HirType::User(id), sp());
+        assert!(matches!(hir, HirPattern::Unsupported(_)));
+        assert!(!ctx.errors.is_empty(), "unknown variant must diagnose");
+    }
+
+    #[test]
+    fn null_pattern_on_non_nullable_errors() {
+        let mut ctx = LowerCtx::new();
+        // `match n { null => … }` on a non-nullable `i32` scrutinee.
+        let p = AstPattern::Literal(lit(ExpressionKind::NullLiteral));
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(matches!(hir, HirPattern::Unsupported(_)));
+        assert_eq!(
+            ctx.errors.len(),
+            1,
+            "null on a non-nullable scrutinee must emit exactly one diagnostic"
+        );
+    }
+
+    #[test]
+    fn range_pattern_non_numeric_bound_unsupported() {
+        let mut ctx = LowerCtx::new();
+        // `"a".."z"` — string bounds are non-numeric.
+        let p = AstPattern::Range {
+            start: lit(ExpressionKind::StringLiteral("a".into())),
+            end: lit(ExpressionKind::StringLiteral("z".into())),
+            inclusive: false,
+        };
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(
+            matches!(hir, HirPattern::Unsupported(_)),
+            "a non-numeric range bound must lower to Unsupported, got {:?}",
+            hir
+        );
+    }
+
+    #[test]
+    fn null_pattern_on_nullable_is_accepted() {
+        // Happy path: `null` against a `Nullable<i32>` scrutinee lowers
+        // cleanly with no diagnostic.
+        let mut ctx = LowerCtx::new();
+        let p = AstPattern::Literal(lit(ExpressionKind::NullLiteral));
+        let hir = convert_pattern(
+            &mut ctx,
+            &p,
+            &HirType::Nullable(Box::new(HirType::I32)),
+            sp(),
+        );
+        assert!(matches!(hir, HirPattern::NullLiteral));
+        assert!(ctx.errors.is_empty());
+    }
+}

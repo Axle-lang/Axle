@@ -13,6 +13,14 @@ pub fn pass_manager_target_machine_failed() -> &'static str {
     "PassManager: failed to create TargetMachine"
 }
 
+/// `Failed to create target machine` — `Target::create_target_machine`
+/// returned `None` on the object-emit path (`binary::object`). Kept as
+/// a factory so the wording is not an inline literal at the diagnostic
+/// site (CONV-008).
+pub fn target_machine_create_failed() -> &'static str {
+    "Failed to create target machine"
+}
+
 pub fn pass_manager_pipeline_failed(detail: impl std::fmt::Display) -> String {
     format!("LLVM pass pipeline failed: {}", detail)
 }
@@ -39,12 +47,13 @@ pub fn failed_to_parse_stdlib_bitcode(err: impl std::fmt::Display) -> String {
     format!("failed to parse stdlib bitcode: {}", err)
 }
 
-/// `bitcode failed LLVM verification: <errors>` — a freshly-emitted
+/// `module failed LLVM verification: <errors>` — a freshly-emitted
 /// module is malformed (e.g. a return type that disagrees with its
-/// `ret` operand). Caught at its source module instead of as a
-/// downstream `merge_bitcodes` `Invalid record`.
-pub fn bitcode_verify_failed(errors: impl std::fmt::Display) -> String {
-    format!("bitcode failed LLVM verification:\n{}", errors)
+/// `ret` operand). Caught at its source module instead of as an opaque
+/// downstream failure at object emit / lld, on every user-facing emit
+/// path (binary / ir / object / asm / bitcode).
+pub fn module_verify_failed(errors: impl std::fmt::Display) -> String {
+    format!("module failed LLVM verification:\n{}", errors)
 }
 
 /// `failed to parse <name>: <err>` — invalid bitcode buffer
@@ -73,10 +82,17 @@ pub fn linker_spawn_failed(err: impl std::fmt::Display) -> String {
     format!("Failed to run LLVM linker: {}", err)
 }
 
-/// `Linker failed: <stderr>` — non-zero exit from the lld
-/// subprocess.
-pub fn linker_exit_failed(stderr: impl std::fmt::Display) -> String {
-    format!("Linker failed: {}", stderr)
+/// `Linker failed (exit <code>): <stderr>` — non-zero exit from the
+/// lld subprocess. The numeric exit code (or "terminated by signal"
+/// when the process was killed without a code) is surfaced so a linker
+/// that dies without writing to stderr still yields an actionable
+/// diagnostic rather than a bare `Linker failed: `. The stable
+/// `Linker failed` prefix is preserved.
+pub fn linker_exit_failed(stderr: impl std::fmt::Display, code: Option<i32>) -> String {
+    match code {
+        Some(c) => format!("Linker failed (exit {}): {}", c, stderr),
+        None => format!("Linker failed (terminated by signal): {}", stderr),
+    }
 }
 
 /// `Failed to alias <link> → <target>: <err>` — symlink/copy of

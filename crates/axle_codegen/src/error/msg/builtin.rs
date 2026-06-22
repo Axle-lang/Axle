@@ -93,6 +93,13 @@ pub const VECTOR_BUILTIN_UNSUPPORTED_OP: &str =
 pub const VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA: &str =
     "vector_builtins: arity mismatch leaked past sema E0715 check";
 
+/// `shuffle`'s index argument must lower to a constant `<lanes x i32>`
+/// vector for LLVM's `shufflevector`. A non-vector value here means the
+/// constant-mask materialisation a `shuffle` lowering depends on did not
+/// run, so codegen refuses rather than dereference a wrong value.
+pub const VECTOR_SHUFFLE_MASK_NOT_VECTOR: &str =
+    "vector_builtins: shuffle index mask did not lower to a constant vector";
+
 /// Vector load / store `set_alignment(1)` was rejected by inkwell —
 /// would only happen if the underlying inkwell shape changed. The
 /// override is required because the user-level `f32x8.load(buf, i)`

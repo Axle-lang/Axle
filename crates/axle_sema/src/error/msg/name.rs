@@ -117,6 +117,20 @@ impl SemanticError {
         })
     }
 
+    /// E0001 — a `@link_name(...)` annotation is present but malformed
+    /// (no argument, a named argument, a non-string argument, or an
+    /// empty string). Silently falling back to the standard mangling
+    /// would either leave an undefined symbol at link time or bind the
+    /// wrong one, so the rejected annotation is named.
+    pub fn malformed_link_name(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "malformed `@link_name` annotation",
+            span,
+            "Pass a single non-empty string literal: `@link_name(\"symbol\")`.",
+        )
+    }
+
     /// LHS of `=` isn't one of the five allowed lvalue shapes.
     pub fn invalid_assignment_target(span: Span) -> Self {
         Self::new(ErrorCode::E0001, "invalid assignment target", span)

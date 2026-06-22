@@ -127,10 +127,7 @@ mod tests {
                 class,
                 self_param: ParamId::new(0),
             },
-            params: vec![HirParameter {
-                ty: HirType::HeapOwned(Box::new(HirType::User(class))),
-                ..HirParameter::self_param(class, sp())
-            }],
+            params: vec![HirParameter::self_param(class, sp())],
             body,
             span: sp(),
             ..Default::default()

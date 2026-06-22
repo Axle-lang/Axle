@@ -10,11 +10,14 @@
 //!   single `i64` value, short-circuiting on division by zero,
 //!   overflow during the fold itself, or any non-constant subtree.
 //! - [`limits::signed_range_of`] reports the inclusive bounds of
-//!   each signed integer HIR type so the caller can validate.
+//!   each signed integer HIR type, and [`limits::fits`] — the helper
+//!   the overflow sites actually call (`var_decl`, `const_fold`,
+//!   `enum_`) — wraps it to answer "does this value fit this type?".
 //!
-//! The two are kept separate (one walks expressions, the other is
-//! a pure type→range table) so each can be tested in isolation and
-//! reused independently when a future pass needs either piece.
+//! The pieces are kept separate (one walks expressions, the others are
+//! a pure type→range table and its value-in-range wrapper) so each can
+//! be tested in isolation and reused independently when a future pass
+//! needs any of them.
 
 pub mod limits;
 
@@ -42,6 +45,11 @@ pub(crate) fn try_eval(expr: &HirExpr) -> Option<i64> {
             let rhs = try_eval(&bb.rhs)?;
             apply_bit(bb.op, lhs, rhs)
         }
+        // Every variant not listed is non-const-evaluable by
+        // construction (it reads a binding, calls a function, builds an
+        // aggregate, …) and must fold to `None`. A new const-foldable
+        // variant (e.g. a future `ConstRef` to a known global) is added
+        // by giving it an explicit arm here, not by widening this one.
         _ => None,
     }
 }
@@ -56,9 +64,13 @@ fn apply_arith(op: ArithOp, lhs: i64, rhs: i64) -> Option<i64> {
         ArithOp::Add => lhs.checked_add(rhs),
         ArithOp::Sub => lhs.checked_sub(rhs),
         ArithOp::Mul => lhs.checked_mul(rhs),
-        ArithOp::Div if rhs != 0 => lhs.checked_div(rhs),
-        ArithOp::Mod if rhs != 0 => lhs.checked_rem(rhs),
-        _ => None,
+        // `rhs == 0` → None (sema's E0019 path diagnoses literal-zero
+        // divisors at the right span); `checked_*` also guards the
+        // `i64::MIN / -1` poison pair. Exhaustive (no `_`) so a new
+        // `ArithOp` breaks compilation rather than silently folding to
+        // `None`.
+        ArithOp::Div => (rhs != 0).then(|| lhs.checked_div(rhs)).flatten(),
+        ArithOp::Mod => (rhs != 0).then(|| lhs.checked_rem(rhs)).flatten(),
     }
 }
 
@@ -141,5 +153,52 @@ mod tests {
     #[test]
     fn division_by_zero_returns_none() {
         assert_eq!(try_eval(&arith(ArithOp::Div, lit(7), lit(0))), None);
+    }
+
+    #[test]
+    fn test_try_eval_non_const_subtree_returns_none() {
+        let local = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(axle_hir::LocalId::new(0)),
+        );
+        assert_eq!(try_eval(&local), None);
+    }
+
+    #[test]
+    fn test_try_eval_neg_of_i64_min_overflows_to_none() {
+        let neg = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(lit(i64::MIN)),
+            }),
+        );
+        assert_eq!(try_eval(&neg), None);
+    }
+
+    #[test]
+    fn test_apply_bit_shift_amount_out_of_range_returns_none() {
+        assert_eq!(apply_bit(BitOp::Shl, 1, 64), None);
+        assert_eq!(apply_bit(BitOp::Shl, 1, -1), None);
+        assert_eq!(apply_bit(BitOp::Shr, 1, 64), None);
+        assert_eq!(apply_bit(BitOp::Shr, 256, 1), Some(128));
+    }
+
+    #[test]
+    fn test_apply_bit_logical_ops_fold() {
+        assert_eq!(apply_bit(BitOp::And, 0b1100, 0b1010), Some(0b1000));
+        assert_eq!(apply_bit(BitOp::Or, 0b1100, 0b1010), Some(0b1110));
+        assert_eq!(apply_bit(BitOp::Xor, 0b1100, 0b1010), Some(0b0110));
+        assert_eq!(apply_bit(BitOp::Shl, 1, 4), Some(16));
+    }
+
+    #[test]
+    fn test_apply_arith_mod_by_zero_returns_none() {
+        assert_eq!(apply_arith(ArithOp::Mod, 7, 0), None);
+        assert_eq!(apply_arith(ArithOp::Mod, 7, 3), Some(1));
     }
 }

@@ -146,7 +146,7 @@ fn lower_abs<'ctx, 'hir>(
     let intrinsic_name = crate::labels::ll_abs_intrinsic(bits);
     let bool_ty = cg.context.bool_type();
     let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
-    let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty);
+    let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty)?;
     let is_int_min_poison = bool_ty.const_zero();
     let site = cg.mcg.builder.build_call(
         func,
@@ -283,6 +283,285 @@ mod tests {
         assert!(
             module.get_function(fn_name::PRINTF_D).is_none(),
             "no typed printers for zero args",
+        );
+    }
+
+    /// Resolve a builtin's `BuiltinId` by name so the tests survive a
+    /// reorder of `BUILTIN_NAMES` (the numeric ids are append-only but
+    /// not pinned here).
+    fn builtin_id(name: &str) -> u32 {
+        axle_hir::builtins::id_for(name)
+            .expect("builtin name must resolve to an id")
+            .0
+    }
+
+    /// Wrap a single `print(arg)` call in `fn f() : void { … }` and
+    /// compile it, returning the resulting LLVM IR text. `print` (not
+    /// `println`) is used so no trailing-newline fold perturbs the
+    /// declared printf wrapper under test.
+    fn compile_print_arg(arg: HirExpr) -> Result<String, Vec<crate::error::CodegenError>> {
+        let call = call_builtin(builtin_id(fn_name::PRINT), vec![arg], HirType::Unit);
+        let stmts = vec![HirStmt::new(HirStmtKind::Expression(call), sp())];
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t")?;
+        module.verify().expect("emitted IR must verify");
+        Ok(module.print_to_string().to_string())
+    }
+
+    /// Per-print-arg-type coverage: a `Bool` arg zero-extends to i32
+    /// and routes through `axle_printf_d` with a `%d` spec (so `true`
+    /// prints `1`, never `-1`).
+    #[test]
+    fn test_coerce_print_arg_bool_emits_printf_d() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let ir = compile_print_arg(arg).expect("bool print must compile");
+        // A constant `true` folds the i1→i32 zero-extension into a
+        // constant, so the routing through the unsigned `%d` wrapper
+        // (never the sign-extending `%ld` path) is the observable check.
+        assert!(
+            ir.contains(fn_name::PRINTF_D),
+            "bool routes through %d wrapper"
+        );
+    }
+
+    /// An `I64` arg keeps its width and routes through the `%ld`
+    /// wrapper `axle_printf_ld`.
+    #[test]
+    fn test_coerce_print_arg_i64_emits_printf_ld() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(7),
+        );
+        let ir = compile_print_arg(arg).expect("i64 print must compile");
+        assert!(
+            ir.contains(fn_name::PRINTF_LD),
+            "i64 routes through %ld wrapper"
+        );
+    }
+
+    /// An `F32` arg float-extends to f64 and routes through the `%f`
+    /// wrapper `axle_printf_f`.
+    #[test]
+    fn test_coerce_print_arg_f32_emits_printf_f_with_fpext() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::F32,
+            HirExprKind::FloatLiteral(1.5),
+        );
+        let ir = compile_print_arg(arg).expect("f32 print must compile");
+        // A constant `1.5` folds the f32→f64 extension into a constant,
+        // so routing through the `%f` wrapper is the observable check.
+        assert!(
+            ir.contains(fn_name::PRINTF_F),
+            "f32 routes through %f wrapper"
+        );
+    }
+
+    /// A `Char` arg keeps its i32 width and uses the `%c` spec — which
+    /// reuses the `axle_printf_d` wrapper.
+    #[test]
+    fn test_coerce_print_arg_char_uses_percent_c_spec() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Char,
+            HirExprKind::CharLiteral('Z'),
+        );
+        let ir = compile_print_arg(arg).expect("char print must compile");
+        assert!(ir.contains("%c"), "char must use the %c format spec");
+        assert!(
+            ir.contains(fn_name::PRINTF_D),
+            "char reuses the axle_printf_d wrapper"
+        );
+    }
+
+    /// Error path: an arg whose HIR type is not a printable variant
+    /// (here a `Tuple`) must surface a typed `Internal` error, never a
+    /// panic or a miscompile. A mismatched `IntLiteral`/`Tuple` is caught
+    /// by the literal-lowering guard before `coerce_print_arg`'s
+    /// exhaustive arm; either way the failure is a typed `Internal`
+    /// error, which is the contract this test pins (no panic family,
+    /// CONV-023).
+    #[test]
+    fn test_coerce_print_arg_unsupported_type_errors() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Tuple(vec![]),
+            HirExprKind::IntLiteral(0),
+        );
+        let errs = compile_print_arg(arg).expect_err("printing a tuple must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "expected a typed Internal CodegenError (no panic) — got {:?}",
+            errs,
+        );
+    }
+
+    /// Compile `fn f() : ret { return <builtin call>; }` and return its
+    /// IR text, or the codegen errors. Used by the arity / type-reject
+    /// regressions below — the builtin result must be `return`ed so the
+    /// function body type-checks at the LLVM level.
+    fn compile_builtin_returning(
+        name: &str,
+        args: Vec<HirExpr>,
+        ret: HirType,
+    ) -> Result<String, Vec<crate::error::CodegenError>> {
+        let call = call_builtin(builtin_id(name), args, ret.clone());
+        let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_from_stmts("f", ret, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t")?;
+        module.verify().expect("emitted IR must verify");
+        Ok(module.print_to_string().to_string())
+    }
+
+    fn int_lit(ty: HirType, v: i64) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, HirExprKind::IntLiteral(v))
+    }
+
+    #[test]
+    fn test_lower_abs_i32_emits_llvm_abs() {
+        let ir =
+            compile_builtin_returning(fn_name::ABS, vec![int_lit(HirType::I32, -3)], HirType::I32)
+                .expect("abs(i32) must compile");
+        assert!(
+            ir.contains("llvm.abs.i32"),
+            "abs must lower to the @llvm.abs.i32 intrinsic — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_lower_abs_wrong_arity_errors() {
+        let errs = compile_builtin_returning(fn_name::ABS, vec![], HirType::I32)
+            .expect_err("abs() with zero args must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "abs arity mismatch must be a typed Internal error (no panic) — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_hash_key_i64_inlines_mix_and_returns_i64() {
+        let ir = compile_builtin_returning(
+            fn_name::HASH_KEY,
+            vec![int_lit(HirType::I64, 42)],
+            HirType::I64,
+        )
+        .expect("hash_key(i64) must compile");
+        // The inline double-keyed SplitMix64 multiplies by the named
+        // avalanche constant — its presence proves the inline path ran
+        // rather than an FFI hop.
+        assert!(
+            ir.contains("mul") && ir.contains("xor"),
+            "hash_key(i64) must inline the SplitMix64 mix — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_hash_key_wrong_arity_errors() {
+        let errs = compile_builtin_returning(fn_name::HASH_KEY, vec![], HirType::I64)
+            .expect_err("hash_key() with zero args must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "hash_key arity mismatch must be a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_hash_key_f64_rejected() {
+        let f = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(1.0),
+        );
+        let errs = compile_builtin_returning(fn_name::HASH_KEY, vec![f], HirType::I64)
+            .expect_err("hash_key(f64) must be rejected — NaN-equality footgun");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "hash_key(f64) must surface a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_cttz_i32_emits_intrinsic() {
+        let ir = compile_builtin_returning(
+            fn_name::CTTZ_I32,
+            vec![int_lit(HirType::I32, 16)],
+            HirType::I32,
+        )
+        .expect("cttz_i32 must compile");
+        assert!(
+            ir.contains("llvm.cttz.i32"),
+            "cttz_i32 must lower to @llvm.cttz.i32 — IR:\n{ir}"
+        );
+    }
+
+    #[test]
+    fn test_bit_intrinsic_wrong_arity_errors() {
+        let errs = compile_builtin_returning(fn_name::CTTZ_I32, vec![], HirType::I32)
+            .expect_err("cttz_i32() with zero args must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "bit-intrinsic arity mismatch must be a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_bit_intrinsic_width_mismatch_errors() {
+        // `cttz_i32` declared with an i64 operand: the width guard must
+        // reject rather than silently widen (which would inflate a
+        // leading/trailing-zero count).
+        let errs = compile_builtin_returning(
+            fn_name::CTTZ_I32,
+            vec![int_lit(HirType::I64, 16)],
+            HirType::I32,
+        )
+        .expect_err("cttz_i32 on an i64 operand must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "bit-intrinsic width mismatch must be a typed Internal error — got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_string_byte_at_wrong_arity_errors() {
+        let s = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::String,
+            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+        );
+        let mut hir = HirProgram::new();
+        hir.strings.push("ab".into());
+        let call = call_builtin(builtin_id(fn_name::STRING_BYTE_AT), vec![s], HirType::I32);
+        let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
+        hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+        let ctx = Context::create();
+        let errs = compile_hir_to_module(&hir, &ctx, "t")
+            .expect_err("string_byte_at with one arg must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "string_byte_at arity mismatch must be a typed Internal error — got {errs:?}"
         );
     }
 

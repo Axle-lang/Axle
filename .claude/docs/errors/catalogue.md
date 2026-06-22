@@ -16,6 +16,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0006 | Wrong number of arguments |
 | E0008 | `break` outside a loop |
 | E0009 | Missing return value (bare `return;` in a non-void function) |
+| E0010 | Read of a local uninitialised on every path reaching the read (definite assignment) |
 | E0013 | `continue` outside a loop |
 | E0014 | Undefined type |
 | E0015 | Method not found on type |
@@ -25,7 +26,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0019 | Division by zero (literal RHS) |
 | E0021 | Unreachable code after a terminator |
 
-**Retired in this range** : E0007, E0010, E0011, E0012 (constructor helpers that no pass ever called). E0020 was never minted (gap kept for symmetry with the pre-0021 unreachable diagnostic).
+**Retired in this range** : E0007, E0011, E0012 (constructor helpers that no pass ever called). E0010 was retired and is now reused for the definite-assignment rule (read of a possibly-uninitialised local). E0020 was never minted (gap kept for symmetry with the pre-0021 unreachable diagnostic).
 
 ## Abstract classes & methods (E0022-E0025)
 
@@ -62,6 +63,17 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 | Code | Trigger |
 |---|---|
 | E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
+
+## Inheritance graph (E0001 extends-Exception, E0032 cycle)
+
+Enforced by `hir_builder::passes::check_inheritance`, which runs once every
+class id is registered (after `preregister_field_layouts`) so it sees the
+**complete** base chain regardless of source declaration order.
+
+| Code | Trigger |
+|---|---|
+| E0001 | A user `class` extends `Exception` (or transitively reaches it) — declare an exception type with `exception X { … }` instead. Order-independent: `class A extends B` / `class B extends Exception` is rejected whichever is declared first. The `exception`-form (`is_exception`) and stdlib modules are exempt. |
+| E0032 | An inheritance cycle — a class's `extends` chain reaches itself (`class A extends B` / `class B extends A`, or `class A extends A`). Each class that is genuinely part of the cycle is reported; a class merely descending into a cycle is not, so the error count is the cycle size, not multiplied by its tails. |
 
 ## Enums (E0001 factories)
 
@@ -133,11 +145,12 @@ exhaustiveness (`expr::ctrl::match_expr`).
 | E0509 | `spawn fn(&local, …)` — argument captures a caller-local address; the spawned thread can outlive the caller's frame |
 | E0510 | Double `await` on the same `Future<T>` handle (each handle is a one-shot consumable) |
 
-## Iteration (E0517)
+## Iteration (E0517-E0518)
 
 | Code | Trigger |
 |---|---|
 | E0517 | `for … of <expr>` iterable is not a `Range<T>`; the iterator-protocol lowering for arbitrary iterables is not implemented |
+| E0518 | `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point range `0.0..2.0`); the induction steps by 1 in an integer register, so a non-integer range element has no valid lowering |
 
 ## Aliasing (E0526, reserved)
 
@@ -194,17 +207,18 @@ Sema-time rejections at the surface call site for vector builtins. See [`../simd
 |---|---|
 | E0714 | Unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance op (`f32x8.sum(v)` — call it on the value, `v.sum()`) |
 | E0715 | Wrong number of arguments for a SIMD vector builtin (`a.fma(b)` — `fma` takes two operands) |
-| E0716 | Argument type doesn't match the SIMD builtin's expected signature (`a.fma(b, 7)`), or a lane index (`v[k]` / `v.lane(k)` / `v.withLane(k, x)`) is outside `[0, lanes)` or non-const |
+| E0716 | Argument type doesn't match the SIMD builtin's expected signature (`a.fma(b, 7)`), or a lane index (`v[k]` / `v.lane(k)` / `v.withLane(k, x)`) is outside `[0, lanes)` or non-const, or a shuffle index array entry (`v.shuffle([...])`) is outside `[0, 2·lanes)` |
 | E0717 | Literal-list constructor lane count mismatch (`f32x8(1.0, 2.0)`) |
 | E0718 | Lane-kind op on the wrong lane family — a float-only op (`fma`) on integer lanes, or an integer-only op (`movemask`) on float lanes; promotes the codegen-side lane-type invariant to a sema-time diagnostic |
 | E0727 | `v.movemask()` on a shape with more than 32 lanes (`i8x64`) — one bit per lane cannot pack into the result `i32` |
 
-## Concurrency verbs (E0719, E0728)
+## Concurrency verbs (E0719, E0728, E0729)
 
 | Code | Trigger |
 |---|---|
 | E0719 | Wrong consumption verb across the two concurrency worlds: `await` on a `Task<T>` (a thread is **joined** — hint points at `.join()`) or `.join()` on a `Future<T>` (an async machine is **awaited**). |
 | E0728 | `await` on a non-`Future` operand — `await` peels `Future<T>` only, so awaiting an already-resolved value (e.g. the result of `fut.timeout(ms)`) or any non-awaitable would resume a coroutine over a value with no future handle. Both E0719 and E0728 are minted by `error::msg::concurrency`. |
+| E0729 | `spawn` / `await` of a value whose result type cannot ride the uniform `i64` task/future handle ABI. The spawn thunk widens the result to an `i64` and `await` narrows it back, so only integer / float scalars, heap / borrow / arena pointers, strings, stdlib handles, and boxable composites (tuple / user struct / fixed-size array) round-trip; a raw `ptr`, SIMD vector, function value, range, nullable, or nested `Task` / `Future` has no defined transport. Gated in `hir_checks::async_check` so codegen's `thunk::widen_value_to_i64` / `await_op::narrow_i64_to_hir_type` never reject the type with an internal error (CONV-001). Hint: box the value behind a heap pointer and spawn / await that. |
 
 ## Top-level constants (E0720)
 

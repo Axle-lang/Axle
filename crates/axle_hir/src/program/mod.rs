@@ -22,14 +22,12 @@ mod type_def;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use binding::{HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
 pub use function::{FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint};
-pub use queries::NodeIdAllocator;
+pub use queries::{class_implements, interface_chain_reaches, NodeIdAllocator};
 pub use type_def::{
     HirConstValue, HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef,
 };
 
-use crate::analysis::{
-    AliasingMap, LoopShapeInfo, ParamEscapeMask, ParamMutationMask, PurityInfo, TerminationInfo,
-};
+use crate::analysis::{LoopShapeInfo, PurityInfo, TerminationInfo};
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
 
 /// Top-level HIR container. Every item is addressed by id;
@@ -65,8 +63,9 @@ pub struct HirProgram {
     pub strings: Vec<String>,
     /// Reverse index `string bytes → StringId`, kept in lockstep
     /// with `strings` by `intern_string`. O(1) deduplication.
-    /// Never serialised — "re-derive from `strings` after
-    /// deserialization" is trivial.
+    /// Not part of any persisted form: `HirProgram` is never
+    /// serialised; this index is purely an in-process dedup
+    /// accelerator over `strings`.
     string_index: std::collections::HashMap<String, StringId>,
     /// TypeIds whose LLVM representation is a 32-bit handle (not
     /// a heap struct). Populated by `axle_sema::stdlib_class` when
@@ -125,27 +124,16 @@ pub struct HirProgram {
     /// miss only costs a layout hint, never correctness.
     pub cold_functions: std::collections::HashSet<FunctionId>,
 
-    // Placeholders populated by the analyses. Today every map is
-    // empty and codegen ignores them. Defined ahead of time so call
-    // sites don't churn when the analyses light up.
-    /// Per-function memory-effect / purity summary.
-    /// Drives `memory(...)`, `nofree`, `nosync` LLVM attributes.
+    /// Per-function memory-effect / purity summary, populated by
+    /// `axle_sema::hir_analyses::purity`. Drives `memory(...)`,
+    /// `nofree`, `nosync` LLVM attributes; an absent key means the
+    /// conservative default.
     pub purity: std::collections::HashMap<FunctionId, PurityInfo>,
 
-    /// Per-function termination summary. Drives `willreturn` /
+    /// Per-function termination summary, populated by
+    /// `axle_sema::hir_analyses::termination`. Drives `willreturn` /
     /// `mustprogress`.
     pub termination: std::collections::HashMap<FunctionId, TerminationInfo>,
-
-    /// Pointer-equivalence classes for scoped `!noalias`.
-    pub aliasing: AliasingMap,
-
-    /// Per-function bitmask of "this parameter doesn't escape".
-    /// Drives `nocapture`.
-    pub escape_params: std::collections::HashMap<FunctionId, ParamEscapeMask>,
-
-    /// Per-function read/write bitmask per parameter. Drives
-    /// `readonly` / `writeonly` per-param attributes.
-    pub param_mutation: std::collections::HashMap<FunctionId, ParamMutationMask>,
 
     /// Loop shape hints per loop site. Drives unroll / vectorize /
     /// `!llvm.loop.parallel_accesses`.
@@ -282,6 +270,7 @@ pub struct AnalysesRun {
     pub inline_decision: bool,
     pub subclass_closure: bool,
     pub interface_vtables: bool,
+    pub template_body: bool,
 }
 
 impl HirProgram {
@@ -319,7 +308,10 @@ impl HirProgram {
     /// programming error.
     pub fn set_function(&mut self, id: FunctionId, mut hf: HirFunction) {
         hf.id = id;
-        self.functions[id.0 as usize] = hf;
+        *self
+            .functions
+            .get_mut(id.0 as usize)
+            .expect("set_function id must address a slot pre-reserved by push_function") = hf;
     }
 
     /// Add a type definition and return its [`TypeId`].
@@ -334,7 +326,10 @@ impl HirProgram {
     /// placeholder slot `RegisterVisitor` reserves so a type synthesised
     /// mid-lowering can't take a not-yet-committed id. Panics out of range.
     pub fn set_type(&mut self, id: TypeId, def: HirTypeDef) {
-        self.types[id.0 as usize] = (id, def);
+        *self
+            .types
+            .get_mut(id.0 as usize)
+            .expect("set_type id must address a slot pre-reserved by push_type") = (id, def);
     }
 
     /// Add a type definition and return its [`TypeId`]. Alias for
@@ -398,6 +393,19 @@ impl HirProgram {
         let id = LambdaId::new(self.lambdas.len() as u32);
         l.id = id;
         self.lambdas.push(l);
+        id
+    }
+
+    /// Add a top-level global and return its [`GlobalId`]. The id is
+    /// the index into `globals`, kept in lockstep here so no caller
+    /// open-codes the `GlobalId::new(globals.len())` computation — the
+    /// failure mode of a direct `globals.push` that forgets to
+    /// recompute the id, shifting the id↔slot mapping
+    /// `HirExprKind::Global` reads. The incoming `g.id` is overwritten.
+    pub fn push_global(&mut self, mut g: HirGlobal) -> crate::ids::GlobalId {
+        let id = crate::ids::GlobalId::new(self.globals.len() as u32);
+        g.id = id;
+        self.globals.push(g);
         id
     }
 

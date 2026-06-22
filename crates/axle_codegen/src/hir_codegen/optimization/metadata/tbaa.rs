@@ -31,13 +31,11 @@
 //! Scoped `!noalias` is an extension layered on top of this once an
 //! aliasing analysis stamps the required facts.
 
+use axle_common::abi::llvm_md;
 use axle_hir::HirType;
 use inkwell::context::Context;
 use inkwell::values::{BasicValueEnum, MetadataValue};
 use std::collections::HashMap;
-
-const KIND_TBAA: &str = "tbaa";
-const TBAA_ROOT_NAME: &str = "axle_root";
 
 /// Discriminant key over `HirType` reduced to its alias class —
 /// every numeric width is its own class, every pointer-shaped HIR
@@ -64,16 +62,16 @@ enum TbaaLeafKey {
 impl TbaaLeafKey {
     fn label(self) -> &'static str {
         match self {
-            Self::I8 => "axle_i8",
-            Self::I16 => "axle_i16",
-            Self::I32 => "axle_i32",
-            Self::I64 => "axle_i64",
-            Self::F32 => "axle_f32",
-            Self::F64 => "axle_f64",
-            Self::Bool => "axle_bool",
-            Self::Char => "axle_char",
-            Self::Ptr => "axle_ptr",
-            Self::Unknown => "axle_unknown",
+            Self::I8 => llvm_md::TBAA_LEAF_I8,
+            Self::I16 => llvm_md::TBAA_LEAF_I16,
+            Self::I32 => llvm_md::TBAA_LEAF_I32,
+            Self::I64 => llvm_md::TBAA_LEAF_I64,
+            Self::F32 => llvm_md::TBAA_LEAF_F32,
+            Self::F64 => llvm_md::TBAA_LEAF_F64,
+            Self::Bool => llvm_md::TBAA_LEAF_BOOL,
+            Self::Char => llvm_md::TBAA_LEAF_CHAR,
+            Self::Ptr => llvm_md::TBAA_LEAF_PTR,
+            Self::Unknown => llvm_md::TBAA_LEAF_UNKNOWN,
         }
     }
 
@@ -111,7 +109,7 @@ pub(crate) struct TbaaTree<'ctx> {
 
 impl<'ctx> TbaaTree<'ctx> {
     pub(in crate::hir_codegen) fn new(context: &'ctx Context) -> Self {
-        let root_name = context.metadata_string(TBAA_ROOT_NAME);
+        let root_name = context.metadata_string(llvm_md::TBAA_ROOT);
         let root = context.metadata_node(&[root_name.into()]);
         Self {
             root,
@@ -155,21 +153,11 @@ impl<'ctx> TbaaTree<'ctx> {
         if matches!(key, TbaaLeafKey::Unknown) {
             return;
         }
-        let inst = match value {
-            BasicValueEnum::IntValue(v) => v.as_instruction(),
-            BasicValueEnum::FloatValue(v) => v.as_instruction(),
-            BasicValueEnum::PointerValue(v) => v.as_instruction(),
-            BasicValueEnum::StructValue(v) => v.as_instruction(),
-            BasicValueEnum::ArrayValue(v) => v.as_instruction(),
-            BasicValueEnum::VectorValue(v) => v.as_instruction(),
-            BasicValueEnum::ScalableVectorValue(v) => v.as_instruction(),
-        };
-        let Some(inst) = inst else { return };
-        if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
+        let Some(inst) = super::underlying_load(value) else {
             return;
-        }
+        };
         let tag = self.tag(context, key);
-        let kind = context.get_kind_id(KIND_TBAA);
+        let kind = context.get_kind_id(llvm_md::KIND_TBAA);
         inst.set_metadata(tag, kind).ok();
     }
 
@@ -188,7 +176,7 @@ impl<'ctx> TbaaTree<'ctx> {
             return;
         }
         let tag = self.tag(context, key);
-        let kind = context.get_kind_id(KIND_TBAA);
+        let kind = context.get_kind_id(llvm_md::KIND_TBAA);
         store_inst.set_metadata(tag, kind).ok();
     }
 }

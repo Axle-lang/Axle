@@ -1,0 +1,34 @@
+// The lossy float→int implicit coercion is rejected (see
+// compile_fail/types/s08_float_arg_to_int_param.axle), but every
+// LOSSLESS implicit numeric widening at a call / return boundary stays
+// accepted — the gate is narrow. Exercised here:
+//   * int widening into a wider int param  (i32 -> i64)
+//   * int into a float param               (i32 -> f64)
+//   * f32 into an f64 param                 (f32 -> f64)
+//   * int widening on the return path       (i32 tail -> i64 slot)
+fn wantI64(x : i64) : i64 {
+    return x;
+}
+
+fn wantF64(x : f64) : f64 {
+    return x;
+}
+
+// Tail value is an `i32` expression; the declared return is `i64`, so
+// sema inserts the widening cast on the return path.
+fn widenReturn(a : i32) : i64 {
+    return a;
+}
+
+fn main() : i32 {
+    let small : i32 = 7;
+    let big : i64 = wantI64(small);     // i32 -> i64 arg widening
+    let asFloat : f64 = wantF64(small); // i32 -> f64 arg widening
+    let half : f32 = 0.5;
+    let wide : f64 = wantF64(half);     // f32 -> f64 arg widening
+    let r : i64 = widenReturn(3);       // i32 -> i64 return widening
+    if (big > 0 && r > 0 && wide > 0.0 && asFloat > 0.0) {
+        return 0;
+    }
+    return 0;
+}

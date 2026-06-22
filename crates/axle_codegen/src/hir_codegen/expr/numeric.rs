@@ -28,7 +28,13 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
     }
     match target {
         HirType::F32 | HirType::F64 => coerce_to_float(cg, v, target_ll.into_float_type()),
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => {
+        // `Char` lowers to `i32`, so it reconciles widths through the
+        // integer path exactly like the `I*` scalars. Without this arm a
+        // mixed-width `char`/`int` op (e.g. an i32 literal not yet widened)
+        // would feed `build_int_*` two different widths — valid IR text
+        // but a bitcode-reader reject (same failure the bitwise note in
+        // `ops::bit` documents).
+        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Char => {
             coerce_to_int(cg, v, target_ll.into_int_type())
         }
         // Non-numeric target — leave untouched; the later `into_*_value`
@@ -62,10 +68,15 @@ fn coerce_to_float<'ctx, 'hir>(
     }
 }
 
-/// Coerce a numeric value to integer `i_target`: `sext` / `trunc` to
-/// match width. A non-integer source (e.g. a `null` pointer flowing
-/// into a numeric slot on a tolerant sema path) passes through so the
-/// later `into_*_value` dispatch surfaces the mismatch.
+/// Coerce a numeric value to integer `i_target`, matching width via
+/// the single [`ProgramCodegen::match_int_width`] reconciliation point
+/// (`zext` for `i1`, `sext` wider, `trunc` narrower, identity equal).
+/// The same rule lowers the `IntWidening` / `IntTruncation` / `EnumToInt`
+/// casts, so the "i1 zext, else sext" decision has one home and cannot
+/// drift between the arithmetic-operand and cast paths. A non-integer
+/// source (e.g. a `null` pointer flowing into a numeric slot on a
+/// tolerant sema path) passes through so the later `into_*_value`
+/// dispatch surfaces the mismatch.
 fn coerce_to_int<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
@@ -74,21 +85,7 @@ fn coerce_to_int<'ctx, 'hir>(
     let BasicValueEnum::IntValue(i) = v else {
         return Ok(v);
     };
-    let b = &cg.mcg.builder;
-    let src_w = i.get_type().get_bit_width();
-    let dst_w = i_target.get_bit_width();
-    if src_w == dst_w {
-        Ok(i.into())
-    } else if src_w > dst_w {
-        Ok(b.build_int_truncate(i, i_target, labels::LL_TRUNC)?.into())
-    } else if src_w == 1 {
-        // i1 (bool) zero-extends: `true` is bit pattern `1`, so `sext`
-        // would yield `-1` for the wider type. Every other Axle integer
-        // is signed and widens with `sext`.
-        Ok(b.build_int_z_extend(i, i_target, labels::LL_ZEXT)?.into())
-    } else {
-        Ok(b.build_int_s_extend(i, i_target, labels::LL_SEXT)?.into())
-    }
+    cg.match_int_width(i, i_target).map(Into::into)
 }
 
 /// Bit-width of a float type. inkwell lacks a direct getter, so
@@ -112,9 +109,16 @@ pub(in crate::hir_codegen) fn float_bits(
     }
 }
 
-// Numeric promotion is decided in sema: the promoted type is stamped
-// on `HirArithBinary::unified_ty` / `HirCmpBinary::unified_ty` at
-// lowering time, and codegen reads that field directly.
+// Numeric promotion splits across the two phases: the *unified type*
+// is decided in sema — stamped on `HirArithBinary::unified_ty` /
+// `HirCmpBinary::unified_ty` at lowering time and read here directly.
+// The *per-operand width instruction* (`sext` / `zext` / `trunc` /
+// `sitofp`) is still chosen here from the runtime LLVM width, since
+// sema does not wrap binary operands in `Cast` nodes. That choice is
+// total only because Axle has solely signed scalars plus `i1` (the one
+// `zext` case): a new unsigned scalar would have to be carried as a
+// stamped per-operand witness (as the index/range model already does)
+// rather than re-derived from width here.
 
 #[cfg(test)]
 mod tests {

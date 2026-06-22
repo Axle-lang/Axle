@@ -68,38 +68,52 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(())
     }
 
+    /// Free a single owned-`AxleString` slot: load the libc buffer from
+    /// `alloca`, hand it to the runtime free, then null the slot. The
+    /// null-store is the load-bearing half — once a slot is freed it must
+    /// never be freed again, and a single `owned_ffi_strings` entry is
+    /// visible to several exit paths (the function-exit sweep, an
+    /// enclosing loop's break/continue sweep). Nulling after every free
+    /// makes a second sweep of the same slot a no-op (the runtime free
+    /// reads null) regardless of how many paths reach it, so the
+    /// double-free guarantee holds without relying on the runtime free
+    /// being idempotent. A loop re-entry re-initialises the slot via the
+    /// decl's zero-init before the next assignment.
+    fn free_owned_ffi_slot(
+        &mut self,
+        alloca: inkwell::values::PointerValue<'ctx>,
+    ) -> Result<(), CodegenError> {
+        use super::llvm_helpers::BasicValueExt;
+        let opaque_ptr_ty = self.opaque_ptr_type();
+        let buf =
+            self.mcg
+                .builder
+                .build_load(opaque_ptr_ty, alloca, crate::labels::LL_FFI_STR_PTR)?;
+        let buf_ptr = buf.expect_pointer("ffi_string_free")?;
+        RuntimeCall::new(
+            self,
+            axle_common::abi::symbol::STRING_FREE,
+            RuntimeReturn::Void,
+        )
+        .arg_ptr(buf_ptr)
+        .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+        self.mcg
+            .builder
+            .build_store(alloca, opaque_ptr_ty.const_null())?;
+        Ok(())
+    }
+
     /// Emit one `axle_string_free` per owned-`AxleString` local
-    /// registered by `lower_variable_decl`. Each entry is loaded
-    /// fresh from its alloca and handed to the runtime free; the
-    /// runtime tolerates a null pointer so no init-check is needed.
+    /// registered by `lower_variable_decl`, innermost-first. Each slot
+    /// is freed and nulled by [`Self::free_owned_ffi_slot`], so a later
+    /// sweep of the same slot (another exit path, an enclosing loop)
+    /// re-reads null and no-ops.
     /// Does not drain — the vec is read on every exit path; it's
     /// emptied by [`crate::hir_codegen::EmitFnCtx`]'s reset between fns.
     pub(in crate::hir_codegen) fn emit_owned_ffi_string_frees(
         &mut self,
     ) -> Result<(), CodegenError> {
-        use super::llvm_helpers::BasicValueExt;
-        if self.state.scopes.owned_ffi_strings.is_empty() {
-            return Ok(());
-        }
-        let opaque_ptr_ty = self.opaque_ptr_type();
-        let len = self.state.scopes.owned_ffi_strings.len();
-        for i in (0..len).rev() {
-            let alloca = self.state.scopes.owned_ffi_strings[i];
-            let buf = self.mcg.builder.build_load(
-                opaque_ptr_ty,
-                alloca,
-                crate::labels::LL_FFI_STR_PTR,
-            )?;
-            let buf_ptr = buf.expect_pointer("ffi_string_free")?;
-            RuntimeCall::new(
-                self,
-                axle_common::abi::symbol::STRING_FREE,
-                RuntimeReturn::Void,
-            )
-            .arg_ptr(buf_ptr)
-            .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
-        }
-        Ok(())
+        self.emit_owned_ffi_string_frees_above_depth(0)
     }
 
     /// Emit any deferred statements registered in the current function
@@ -108,6 +122,17 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// early on the first error so partial emission stays consistent.
     pub(in crate::hir_codegen) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
         loop {
+            // A deferred body that terminates the block (`defer return;`,
+            // `defer { …; return; }`, `defer break;` inside a loop)
+            // supersedes the source-earlier defers: nothing more may be
+            // emitted into a sealed block. Symmetric with the
+            // terminate-guard in `emit_finallies_above_depth` and the
+            // documented "an abrupt finally supersedes the in-flight
+            // transfer" semantics. Without it the next iteration would
+            // emit instructions after a terminator → malformed IR.
+            if self.current_block_is_terminated() {
+                return Ok(());
+            }
             let Some(stmt) = self
                 .state
                 .scopes
@@ -146,6 +171,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         floor: usize,
     ) -> Result<(), CodegenError> {
         loop {
+            // A deferred body that terminates the block supersedes the
+            // remaining defers — see `flush_pending_defers` for the full
+            // rationale. Guard before popping so a `defer return;` does
+            // not push instructions past the terminator it just emitted.
+            if self.current_block_is_terminated() {
+                return Ok(());
+            }
             if self.current_defer_depth() <= floor {
                 return Ok(());
             }
@@ -167,43 +199,26 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
     }
 
-    /// Emit `axle_string_free` for every owned `AxleString`
-    /// registered strictly above `floor`. Mirrors the function-exit
-    /// path's [`Self::emit_owned_ffi_string_frees`] but bounded to
-    /// the entries pushed inside the enclosing loop body.
+    /// Emit `axle_string_free` for every owned `AxleString` registered
+    /// strictly above `floor`, innermost-first. Bounds the function-exit
+    /// sweep to the entries pushed inside an enclosing loop body (the
+    /// `break` / `continue` caller passes the loop's entry snapshot as
+    /// `floor`); the function-exit path passes `0`. Each freed slot is
+    /// nulled by [`Self::free_owned_ffi_slot`], so the entry stays in
+    /// `owned_ffi_strings` but a later sweep that re-reaches it (the
+    /// function-exit sweep after a loop body break, an outer loop's
+    /// break/continue) re-reads null and no-ops.
     pub(in crate::hir_codegen) fn emit_owned_ffi_string_frees_above_depth(
         &mut self,
         floor: usize,
     ) -> Result<(), CodegenError> {
-        use super::llvm_helpers::BasicValueExt;
         let len = self.state.scopes.owned_ffi_strings.len();
         if len <= floor {
             return Ok(());
         }
-        let opaque_ptr_ty = self.opaque_ptr_type();
         for i in (floor..len).rev() {
             let alloca = self.state.scopes.owned_ffi_strings[i];
-            let buf = self.mcg.builder.build_load(
-                opaque_ptr_ty,
-                alloca,
-                crate::labels::LL_FFI_STR_PTR,
-            )?;
-            let buf_ptr = buf.expect_pointer("ffi_string_free")?;
-            RuntimeCall::new(
-                self,
-                axle_common::abi::symbol::STRING_FREE,
-                RuntimeReturn::Void,
-            )
-            .arg_ptr(buf_ptr)
-            .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
-            // Null the slot after freeing: this entry stays registered in
-            // `owned_ffi_strings`, so the function-exit sweep (and any outer
-            // loop's break/continue) would otherwise free the same buffer
-            // again. The runtime tolerates null, so a re-free now no-ops; a
-            // loop re-entry re-initialises the slot via the decl's zero-init.
-            self.mcg
-                .builder
-                .build_store(alloca, opaque_ptr_ty.const_null())?;
+            self.free_owned_ffi_slot(alloca)?;
         }
         Ok(())
     }
@@ -252,5 +267,110 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
         self.state.scopes.finally_stack.extend(detached);
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType,
+        HirVariableDecl, LocalId,
+    };
+    use inkwell::context::Context;
+
+    /// Build `fn f() { let s : String; }` where `s` is flagged
+    /// `owns_ffi_string`, compile it, and return the emitted IR. The
+    /// single local with no other control flow exercises the
+    /// function-exit owned-FFI-string sweep exactly once.
+    fn owned_ffi_string_exit_ir() -> String {
+        let local = LocalId::new(0);
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local,
+                name: "s".into(),
+                ty: HirType::String,
+                init: None,
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(None), Span::dummy());
+        let owned_local = HirLocal {
+            id: local,
+            name: "s".into(),
+            ty: HirType::String,
+            owns_ffi_string: true,
+            ..Default::default()
+        };
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![decl, ret], Span::dummy()),
+            locals: vec![owned_local],
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let m =
+            compile_hir_to_module(&hir, &ctx, "t").expect("owned-ffi-string function must compile");
+        m.verify().expect("emitted module must verify");
+        m.print_to_string().to_string()
+    }
+
+    /// Regression for the nulling asymmetry between the function-exit
+    /// sweep and the intra-loop sweep: the exit path must null the slot
+    /// after freeing it, exactly as the break/continue path does. With
+    /// both paths nulling, no slot reachable from two sweeps is ever
+    /// freed twice — the double-free guarantee no longer rests on the
+    /// runtime free happening to be null-idempotent.
+    #[test]
+    fn test_emit_owned_ffi_string_frees_exit_path_nulls_slot_after_free() {
+        let ir = owned_ffi_string_exit_ir();
+        assert!(
+            ir.contains("axle_string_free"),
+            "exit sweep must free the owned AxleString — IR was:\n{ir}"
+        );
+        // Two `store ptr null` are expected: the entry-block zero-init of
+        // the slot (so an early exit frees a valid-or-null pointer) AND the
+        // exit-sweep null after the free. Before the asymmetry fix the exit
+        // sweep did NOT null, leaving exactly one (the zero-init). Counting
+        // distinguishes the fix from the pre-existing zero-init store.
+        let null_stores = ir.matches("store ptr null").count();
+        assert!(
+            null_stores >= 2,
+            "exit sweep must null the slot after freeing it (symmetry with \
+             the intra-loop sweep): expected the entry zero-init plus the \
+             exit-sweep null, found {null_stores} `store ptr null` — IR was:\n{ir}"
+        );
+    }
+
+    /// The unbounded sweep delegates to `_above_depth(0)`: an empty
+    /// `owned_ffi_strings` emits no free and no null store. Guards the
+    /// `len <= floor` early-return that subsumes the former
+    /// `is_empty()` check.
+    #[test]
+    fn test_emit_owned_ffi_string_frees_empty_emits_nothing() {
+        let ret = HirStmt::new(HirStmtKind::Return(None), Span::dummy());
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![ret], Span::dummy()),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let m = compile_hir_to_module(&hir, &ctx, "t").expect("empty function must compile");
+        m.verify().expect("emitted module must verify");
+        let ir = m.print_to_string().to_string();
+        assert!(
+            !ir.contains("axle_string_free"),
+            "a function with no owned AxleStrings must emit no free — IR was:\n{ir}"
+        );
     }
 }

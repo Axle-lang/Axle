@@ -51,3 +51,95 @@ fn apply_noalias_if_pointer<'ctx>(
     }
     attr::api::add_param_enum(context, llvm_fn, index, attr::names::PARAM_NOALIAS);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::ParamAbiAttrs;
+    use inkwell::context::Context;
+    use inkwell::AddressSpace;
+
+    /// One [`HirParameter`] with the requested `noalias` flag; the
+    /// other fields are irrelevant to `annotated::apply` (it reads
+    /// only `abi_attrs.noalias` and the LLVM slot type).
+    fn param(noalias: bool) -> HirParameter {
+        HirParameter {
+            abi_attrs: ParamAbiAttrs {
+                noalias,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    /// A pointer parameter sema stamped with `noalias` lands the LLVM
+    /// `noalias` attribute on exactly that slot; a sibling pointer
+    /// param without the flag stays bare.
+    #[test]
+    fn noalias_lands_on_the_stamped_pointer_slot_only() {
+        let context = Context::create();
+        // Module name must avoid the substring "noalias" — it would
+        // inflate the `matches("noalias")` count below.
+        let module = context.create_module("na_lands");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = context
+            .void_type()
+            .fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
+        let f = module.add_function("two_ptrs", fn_ty, None);
+
+        // Slot 0 stamped, slot 1 not.
+        apply(&context, f, &[param(true), param(false)]);
+
+        let ir = module.print_to_string().to_string();
+        assert_eq!(
+            ir.matches("noalias").count(),
+            1,
+            "exactly one slot must carry noalias; got:\n{ir}"
+        );
+        // The attribute must sit on the first param: the signature
+        // prints `(ptr noalias, ptr)` — slot 0 carries it, slot 1 is bare.
+        assert!(
+            ir.contains("(ptr noalias, ptr)"),
+            "noalias must land on slot 0 only; got:\n{ir}"
+        );
+        module.verify().expect("module must verify");
+    }
+
+    /// The flag stamped on a non-pointer slot (e.g. an `i64` lowered
+    /// from a handle) silently no-ops — `noalias` is meaningless on a
+    /// non-pointer LLVM slot.
+    #[test]
+    fn noalias_on_non_pointer_slot_is_noop() {
+        let context = Context::create();
+        let module = context.create_module("na_nonptr");
+        let i64_ty = context.i64_type();
+        let fn_ty = context.void_type().fn_type(&[i64_ty.into()], false);
+        let f = module.add_function("int_param", fn_ty, None);
+
+        apply(&context, f, &[param(true)]);
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("noalias"),
+            "noalias must not attach to a non-pointer slot; got:\n{ir}"
+        );
+    }
+
+    /// No parameter carries the flag → no attribute emitted at all.
+    #[test]
+    fn no_flag_emits_no_attribute() {
+        let context = Context::create();
+        let module = context.create_module("na_none");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("one_ptr", fn_ty, None);
+
+        apply(&context, f, &[param(false)]);
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("noalias"),
+            "no stamped param means no noalias; got:\n{ir}"
+        );
+    }
+}

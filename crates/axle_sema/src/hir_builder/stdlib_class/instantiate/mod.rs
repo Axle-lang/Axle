@@ -18,6 +18,26 @@
 //! no flat ABI representation) and `None` when the name isn't a
 //! generic class (caller falls back to the standard resolver).
 //!
+//! ## Dimension erasure — a deliberate type-surface limitation
+//!
+//! The cache key is `(template_id, mono_dims)`, so two instantiations
+//! whose type-args share an ABI dimension share **one** instance:
+//! `ArrayList<File>` and `ArrayList<Socket>` both collapse to
+//! `["i64"]` (every class is a 64-bit value), so the second reuses the
+//! first's `TypeId`. The cached instance froze `type_args` from the
+//! *first* site, and [`method_substitution`] returns that frozen
+//! `type_args` to type generic-method returns. Consequence: if
+//! `ArrayList<File>` is instantiated first, `socketList.get(0)` is
+//! typed statically as `File`, not `Socket`.
+//!
+//! This is sound at the **binary** level — `File` and `Socket` are both
+//! `i64`, identical GEP layout and sizeof — and intentional: the four
+//! FFI shims (`_i32`/`_i64`/`_f64`/`_string`) are the whole point of
+//! dimension collapse. The cost is a source-level type-surface
+//! limitation, not a miscompile. Closing it without breaking the shim
+//! ABI (indexing `method_substitution` on the call-site's real args
+//! rather than the frozen ones) is an `@architect`-scoped change.
+//!
 //! Split into per-concern submodules:
 //! * [`subst`]        — `substitute`, `remap_user_id`,
 //!                      `contains_type_param`.
@@ -26,8 +46,11 @@
 
 mod body_subst;
 mod method_clone;
+mod queries;
 mod subst;
 
+pub(crate) use queries::method_substitution;
+use queries::wrap_class_or_handle;
 pub(crate) use subst::substitute;
 
 use super::synthesize;
@@ -61,6 +84,14 @@ const MAX_INSTANTIATE_DEPTH: u32 = 64;
 ///   `Borrow<User(id)>` / `ArenaRef<User(id)>` → `Some("i64")`.
 /// - Anything else falls through to [`HirType::mono_dimension`].
 ///
+/// Only a wrapper around a **class** (`Wrapper<User>`) is flattened.
+/// A wrapper around a primitive — `HeapShared<i32>`, `Borrow<i64>` —
+/// is *not* a class id, so it falls through to `mono_dimension`, which
+/// returns `None` for every wrapper. That is deliberate: a primitive is
+/// never passed by reference across the generic FFI boundary (the
+/// surface is `ArrayList<i32>`, never `ArrayList<shared i32>`), so such
+/// a type-arg is correctly rejected as "no flat ABI".
+///
 /// Handle classes MUST collapse to `"i64"`, never `"i32"`: a
 /// 64-bit raw pointer routed through the `_i32` mono dimension
 /// would silently truncate every `ArrayList<File>` / `HashMap<…,
@@ -84,6 +115,29 @@ pub(crate) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
     ty.mono_dimension()
 }
 
+/// Reduce the `HirType` returned by [`try_instantiate`] to the bare
+/// instantiation `TypeId`, so an allocation site can build its own
+/// outer wrapper (`HeapOwned` / `HeapShared` / `ArenaRef`) over the
+/// class id.
+///
+/// `try_instantiate` wraps user-class instantiations in `HeapOwned`
+/// (matching the reference shape a non-generic `let x : Bag` gets);
+/// the bare `User(id)` form is also produced for handle classes.
+/// Centralising the unpack here keeps the allocation site from
+/// re-implementing the same `HirType → TypeId` reduction — the only
+/// place that must change should the wrap shape evolve (e.g. a future
+/// `new shared Box<T>()` returning `HeapShared`).
+pub(in crate::hir_builder) fn instantiated_type_id(t: &HirType) -> Option<TypeId> {
+    match t {
+        HirType::User(id) => Some(*id),
+        HirType::HeapOwned(inner) | HirType::HeapShared(inner) => match inner.as_ref() {
+            HirType::User(id) => Some(*id),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Try to instantiate a generic class. Returns:
 ///
 /// - `Some(HirType::User(instantiation_id))` on success — the
@@ -99,20 +153,47 @@ pub(in crate::hir_builder) fn try_instantiate(
     generic_args: &[AxleType],
     span: Span,
 ) -> Option<HirType> {
-    ctx.instantiate_depth += 1;
-    if ctx.instantiate_depth > MAX_INSTANTIATE_DEPTH {
-        ctx.errors
+    // RAII bump of `instantiate_depth`: the decrement runs on every exit
+    // path — an early `return`, a `?` short-circuit inside
+    // `try_instantiate_inner`, or a panic — so a leak can never persist
+    // for the rest of the compilation. The counter lives on `LowerCtx`
+    // (per-program, never otherwise reset), so a missed decrement would
+    // hit the cap prematurely and reject legitimate later instantiations
+    // with a spurious "generic too deep".
+    let depth = DepthGuard::enter(ctx);
+    if depth.ctx.instantiate_depth > MAX_INSTANTIATE_DEPTH {
+        depth
+            .ctx
+            .errors
             .push(SemanticError::generic_instantiation_too_deep(
                 name,
                 MAX_INSTANTIATE_DEPTH,
                 span,
             ));
-        ctx.instantiate_depth -= 1;
         return Some(HirType::Error);
     }
-    let result = try_instantiate_inner(ctx, name, generic_args, span);
-    ctx.instantiate_depth -= 1;
-    result
+    try_instantiate_inner(depth.ctx, name, generic_args, span)
+}
+
+/// RAII guard that bumps [`LowerCtx::instantiate_depth`] on construction
+/// and decrements it on `Drop`, so the recursion-depth counter stays
+/// balanced on every exit path of [`try_instantiate`] instead of relying
+/// on a hand-matched decrement before each `return`.
+struct DepthGuard<'a> {
+    ctx: &'a mut LowerCtx,
+}
+
+impl<'a> DepthGuard<'a> {
+    fn enter(ctx: &'a mut LowerCtx) -> Self {
+        ctx.instantiate_depth += 1;
+        Self { ctx }
+    }
+}
+
+impl Drop for DepthGuard<'_> {
+    fn drop(&mut self) {
+        self.ctx.instantiate_depth -= 1;
+    }
 }
 
 fn try_instantiate_inner(
@@ -195,9 +276,21 @@ fn try_instantiate_inner(
 
     // Forwarded generic (`class ArrayList<T> implements List<T>`):
     // don't materialise — the real instantiation happens at user
-    // sites with concrete args. Return the template id unchanged.
+    // sites with concrete args. The template itself is never allocated
+    // through this value (it only names an interface type *inside* the
+    // template body), but route it through `wrap_class_or_handle` so its
+    // representation matches every other success path: a class template
+    // surfaces as `HeapOwned<User>`, a handle template stays bare.
     if resolved_args.iter().any(contains_type_param) {
-        return Some(HirType::User(template_id));
+        return Some(wrap_class_or_handle(ctx, template_id));
+    }
+
+    // An arg that failed to resolve (`ArrayList<Unknown>`) already
+    // pushed its E0014 in `resolve_type`. Bail before the mono-dim scan
+    // so we don't stack a second, redundant `generic_arg_no_flat_abi`
+    // diagnostic on the same span for the one underlying cause.
+    if resolved_args.iter().any(|a| matches!(a, HirType::Error)) {
+        return Some(HirType::Error);
     }
 
     // Refuse args with no flat ABI shape (Array, Tuple, …).
@@ -350,36 +443,84 @@ fn rebuild_method_table(
     ctx.naming.sigs.method_tables.insert(instance_id, table);
 }
 
-/// Mirror [`crate::hir_builder::tables::resolve_user_type_in`]: when the
-/// resolved id is a class type (recorded in
-/// `sigs.class_type_ids` — both user-declared classes and stdlib
-/// non-handle classes go there), wrap the bare `User(id)` in
-/// `HeapOwned` so callers downstream (variable-decl typing, method
-/// dispatch, escape analysis) treat the generic instance the same
-/// way a non-generic class would. Stdlib handle classes
-/// (`stdlib_handle_classes`) stay bare — they lower to an `i64`
-/// value at the ABI layer and aren't reference types.
-fn wrap_class_or_handle(ctx: &LowerCtx, id: TypeId) -> HirType {
-    if ctx.naming.sigs.class_type_ids.contains(&id) {
-        HirType::HeapOwned(Box::new(HirType::User(id)))
-    } else {
-        HirType::User(id)
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Look up a method's substituted signature given the receiver's
-/// instantiation TypeId. Used by call-site typecheck.
-///
-/// Returns `None` if the type isn't a generic instantiation —
-/// caller should use the method's raw signature.
-pub(crate) fn method_substitution(ctx: &LowerCtx, receiver: TypeId) -> Option<Vec<HirType>> {
-    let def = ctx
-        .program
-        .types
-        .get(receiver.0 as usize)
-        .map(|(_, def)| def)?;
-    match def {
-        HirTypeDef::Class { type_args, .. } if !type_args.is_empty() => Some(type_args.clone()),
-        _ => None,
+    fn tid(n: u32) -> TypeId {
+        TypeId::new(n)
+    }
+
+    #[test]
+    fn test_mono_dimension_in_user_class_collapses_to_i64() {
+        assert_eq!(mono_dimension_in(&HirType::User(tid(5))), Some("i64"));
+    }
+
+    #[test]
+    fn test_mono_dimension_in_class_wrappers_collapse_to_i64() {
+        let user = || Box::new(HirType::User(tid(5)));
+        assert_eq!(mono_dimension_in(&HirType::HeapOwned(user())), Some("i64"));
+        assert_eq!(mono_dimension_in(&HirType::HeapShared(user())), Some("i64"));
+        assert_eq!(mono_dimension_in(&HirType::Borrow(user())), Some("i64"));
+        assert_eq!(
+            mono_dimension_in(&HirType::ArenaRef(user(), axle_hir::ArenaId::new(0))),
+            Some("i64")
+        );
+    }
+
+    #[test]
+    fn test_mono_dimension_in_primitive_defers_to_hir() {
+        // Narrow ints / bool / char fold to `i32`; `f32` to `f64`.
+        assert_eq!(mono_dimension_in(&HirType::I8), Some("i32"));
+        assert_eq!(mono_dimension_in(&HirType::Bool), Some("i32"));
+        assert_eq!(mono_dimension_in(&HirType::F32), Some("f64"));
+        assert_eq!(mono_dimension_in(&HirType::I64), Some("i64"));
+    }
+
+    #[test]
+    fn test_mono_dimension_in_wrapped_primitive_has_no_flat_abi() {
+        // `Wrapper<primitive>` is not a class id — it correctly fails.
+        assert_eq!(
+            mono_dimension_in(&HirType::HeapShared(Box::new(HirType::I32))),
+            None
+        );
+    }
+
+    #[test]
+    fn test_mono_dimension_in_composite_returns_none() {
+        assert_eq!(
+            mono_dimension_in(&HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: axle_hir::ArraySize::Static(4),
+            }),
+            None
+        );
+        assert_eq!(
+            mono_dimension_in(&HirType::Tuple(vec![HirType::I32, HirType::I32])),
+            None
+        );
+        assert_eq!(
+            mono_dimension_in(&HirType::Nullable(Box::new(HirType::I32))),
+            None
+        );
+    }
+
+    #[test]
+    fn test_wrap_class_or_handle_heap_class_wraps_heapowned() {
+        let mut ctx = LowerCtx::new();
+        let id = tid(7);
+        // A registered (non-handle) class wraps in `HeapOwned`.
+        ctx.naming.sigs.class_type_ids.insert(id);
+        assert_eq!(
+            wrap_class_or_handle(&ctx, id),
+            HirType::HeapOwned(Box::new(HirType::User(id)))
+        );
+    }
+
+    #[test]
+    fn test_wrap_class_or_handle_handle_class_stays_bare() {
+        let ctx = LowerCtx::new();
+        // An id absent from `class_type_ids` (a handle class) stays bare.
+        assert_eq!(wrap_class_or_handle(&ctx, tid(8)), HirType::User(tid(8)));
     }
 }

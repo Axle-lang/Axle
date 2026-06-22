@@ -296,3 +296,330 @@ fn unary_neg_compiles() {
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
 }
+
+/// Build `fn f(a : i32, b : i32) : i32 { return a <op> b; }` over two
+/// opaque params (so the divisor isn't a folded constant) and return the
+/// emitted IR. Used by the division-guard tests.
+#[cfg(test)]
+fn binop_over_two_params_ir(op: ArithOp) -> String {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let mk_param = |i: u32| {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(i)),
+        )
+    };
+    let arith = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op,
+            lhs: Box::new(mk_param(0)),
+            rhs: Box::new(mk_param(1)),
+            unified_ty: HirType::I32,
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(arith)), Span::dummy());
+    let mut f = fn_with("f", HirType::I32, vec![ret]);
+    for (i, name) in ["a", "b"].iter().enumerate() {
+        f.params.push(HirParameter {
+            id: ParamId::new(i as u32),
+            name: (*name).into(),
+            ty: HirType::I32,
+            ..Default::default()
+        });
+    }
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    m.print_to_string().to_string()
+}
+
+/// A non-constant `a / b` must emit the signed-div UB guard: both the
+/// `r == 0` and the `INT_MIN / -1` overflow checks, branching to the
+/// abort block. A missing guard would let LLVM see the poison shape.
+#[test]
+fn arith_div_emits_signed_guard() {
+    let ir = binop_over_two_params_ir(ArithOp::Div);
+    assert!(
+        ir.contains("sdiv.guard.rzero") && ir.contains("sdiv.guard.bad"),
+        "non-const signed div must emit the zero + overflow guard — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("sdiv.guard.panic"),
+        "the signed-div guard must branch to its abort block — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `a / 7` (a constant non-zero, non-`-1` divisor) must elide the guard:
+/// neither UB shape can fire, so `is_const_signed_div_safe` skips it.
+#[test]
+fn arith_div_const_divisor_elides_guard() {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let lhs = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let div = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op: ArithOp::Div,
+            lhs: Box::new(lhs),
+            rhs: Box::new(int_lit(7)),
+            unified_ty: HirType::I32,
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(div)), Span::dummy());
+    let mut f = fn_with("f", HirType::I32, vec![ret]);
+    f.params.push(HirParameter {
+        id: ParamId::new(0),
+        name: "a".into(),
+        ty: HirType::I32,
+        ..Default::default()
+    });
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        !ir.contains("sdiv.guard"),
+        "a constant non-zero divisor must elide the signed-div guard — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("sdiv "),
+        "the bare sdiv must still be emitted — IR was:\n{}",
+        ir,
+    );
+}
+
+/// A `<4 x i32>` **unsigned** vector `Div` must guard a zero divisor lane
+/// only — never the signed `INT_MIN / -1` overflow lane, which would
+/// wrongly abort valid unsigned operands like `255 / 255`.
+#[test]
+fn arith_vector_unsigned_div_guards_zero_only() {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let vec_ty = HirType::Vec {
+        elem: Box::new(HirType::I32),
+        lanes: 4,
+        signed: false,
+    };
+    let mk_param = |i: u32| {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            vec_ty.clone(),
+            HirExprKind::Param(ParamId::new(i)),
+        )
+    };
+    let div = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        vec_ty.clone(),
+        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op: ArithOp::Div,
+            lhs: Box::new(mk_param(0)),
+            rhs: Box::new(mk_param(1)),
+            unified_ty: vec_ty.clone(),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(div)), Span::dummy());
+    let mut f = fn_with("f", vec_ty.clone(), vec![ret]);
+    for i in 0..2 {
+        f.params.push(HirParameter {
+            id: ParamId::new(i),
+            name: format!("v{i}"),
+            ty: vec_ty.clone(),
+            ..Default::default()
+        });
+    }
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("vdiv.guard.rzero"),
+        "unsigned vector div must guard the zero divisor lane — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("vdiv.guard.lmin") && !ir.contains("vdiv.guard.ovf"),
+        "unsigned vector div must NOT emit the signed overflow lane — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("udiv"),
+        "unsigned vector div must lower to udiv — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `q == null` must compare pointers directly with `icmp` (the
+/// `cmp_pointers` fast path), not detour through the numeric coercion.
+#[test]
+fn cmp_pointer_eq_uses_icmp() {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let ptr_ty = HirType::HeapOwned(Box::new(HirType::I32));
+    let lhs = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ptr_ty.clone(),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let null = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Nullable(Box::new(HirType::I32)),
+        HirExprKind::NullLiteral,
+    );
+    let cmp = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Bool,
+        HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            op: CmpOp::Eq,
+            lhs: Box::new(lhs),
+            rhs: Box::new(null),
+            unified_ty: ptr_ty.clone(),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(cmp)), Span::dummy());
+    let mut f = fn_with("f", HirType::Bool, vec![ret]);
+    f.params.push(HirParameter {
+        id: ParamId::new(0),
+        name: "q".into(),
+        ty: ptr_ty,
+        ..Default::default()
+    });
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("icmp eq ptr"),
+        "pointer == null must lower to `icmp eq ptr` — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `string == string` must route to the stdlib `__stringEquals`
+/// content-equality call, not a pointer `icmp`.
+#[test]
+fn cmp_string_eq_calls_string_equals() {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let mk_param = |i: u32| {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::Param(ParamId::new(i)),
+        )
+    };
+    let cmp = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Bool,
+        HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            op: CmpOp::Eq,
+            lhs: Box::new(mk_param(0)),
+            rhs: Box::new(mk_param(1)),
+            unified_ty: HirType::String,
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(cmp)), Span::dummy());
+    let mut f = fn_with("f", HirType::Bool, vec![ret]);
+    for (i, n) in ["s", "t"].iter().enumerate() {
+        f.params.push(HirParameter {
+            id: ParamId::new(i as u32),
+            name: (*n).into(),
+            ty: HirType::String,
+            ..Default::default()
+        });
+    }
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("stringEquals"),
+        "string == string must call __stringEquals — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("icmp eq ptr"),
+        "string == must NOT lower to a pointer icmp — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `char + char` must reconcile widths through `coerce_numeric`'s new
+/// `Char` arm (Char → i32), producing a well-typed `add i32`. The
+/// regression this guards: a mixed-width char/int operand pair feeding
+/// `build_int_add` two different widths (a bitcode-reader reject).
+#[test]
+fn arith_char_add_compiles_as_i32() {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let lhs = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Char,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    // An i32 literal LHS reconciled against a Char result exercises the
+    // width-matching path the new arm provides.
+    let rhs = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::IntLiteral(1),
+    );
+    let add = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Char,
+        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op: ArithOp::Add,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            unified_ty: HirType::Char,
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
+    let mut f = fn_with("f", HirType::Char, vec![ret]);
+    f.params.push(HirParameter {
+        id: ParamId::new(0),
+        name: "c".into(),
+        ty: HirType::Char,
+        ..Default::default()
+    });
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("add i32"),
+        "char arith must reconcile to a well-typed `add i32` — IR was:\n{}",
+        ir,
+    );
+}

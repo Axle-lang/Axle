@@ -16,3 +16,50 @@ pub(crate) fn run(program: &mut HirProgram) {
         f.promote_main_signature();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{FunctionId, HirBlock, HirFunction, HirFunctionKind, HirType};
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn func(name: &str, ret: HirType, id: u32) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(id),
+            name: name.into(),
+            kind: HirFunctionKind::Free,
+            return_type: ret,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// The pass stamps every function: a `void main` promotes to `i32`
+    /// (the C entry-point ABI) while a plain function keeps its declared
+    /// return type. Verifies `run` drives the promotion across the whole
+    /// program, not just one function.
+    #[test]
+    fn test_main_signature_run_stamps_every_function() {
+        let mut p = HirProgram::new();
+        p.push_function(func(axle_common::abi::fn_name::MAIN, HirType::Unit, 0));
+        p.push_function(func("helper", HirType::F64, 1));
+        run(&mut p);
+        assert_eq!(p.functions[0].effective_return_type, HirType::I32);
+        assert_eq!(p.functions[1].effective_return_type, HirType::F64);
+    }
+
+    /// A non-void `main` keeps its declared return type — only `void`
+    /// `main` is promoted, so a `fn main() : i32` is left untouched.
+    #[test]
+    fn test_main_signature_run_non_void_main_untouched() {
+        let mut p = HirProgram::new();
+        p.push_function(func(axle_common::abi::fn_name::MAIN, HirType::I32, 0));
+        run(&mut p);
+        assert_eq!(p.functions[0].effective_return_type, HirType::I32);
+    }
+}

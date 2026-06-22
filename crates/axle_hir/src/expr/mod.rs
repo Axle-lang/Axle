@@ -194,7 +194,7 @@ pub enum HirExprKind {
         count: Box<HirExpr>,
         uninit_ok: bool,
         /// Routing strategy finalised by
-        /// `axle_sema::hir_builder::analysis::alloc_routing::decide_array_repeat`.
+        /// `axle_sema::hir_analyses::alloc_routing::decide_array_repeat`.
         /// Codegen dispatches the alloc + fill emission on this variant.
         strategy: crate::HirAllocStrategy,
     },
@@ -210,7 +210,11 @@ pub enum HirExprKind {
 
     // === Control flow as expression ===
     Block(Box<crate::stmt::HirBlock>),
-    If(HirConditional),
+    /// `c ? a : b` — the only conditional in value position. An `if` in
+    /// value position is lowered to this same variant by the front-end;
+    /// the statement form lives in `HirStmtKind::If`. There is no
+    /// expression-level `If` variant: every conditional value is a
+    /// `Ternary`, so a walker handles one shape, not two.
     Ternary(HirConditional),
     Match(HirMatch),
     /// `lhs ?? rhs` — null coalesce. Evaluates `lhs` once; when it

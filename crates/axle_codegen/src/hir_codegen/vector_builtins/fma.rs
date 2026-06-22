@@ -104,10 +104,10 @@ fn emit_runtime_fma<'ctx, 'hir>(
     // Emitting the alloca at the current insert point re-allocates a
     // fresh stack slot per loop iteration, overflowing the stack on
     // any hot SIMD kernel.
-    let a_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA)?;
-    let b_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA)?;
-    let c_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA)?;
-    let out_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA)?;
+    let a_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_A)?;
+    let b_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_B)?;
+    let c_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_C)?;
+    let out_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_OUT)?;
     let builder = &cg.mcg.builder;
     builder.build_store(a_ptr, inputs.a)?;
     builder.build_store(b_ptr, inputs.b)?;
@@ -120,7 +120,7 @@ fn emit_runtime_fma<'ctx, 'hir>(
         false,
     );
     let sym = symbol::simd_fma_symbol(inputs.shape.elem.bit_tag(), inputs.shape.lanes);
-    let f = cg.declare_runtime_fn(&sym, fn_ty);
+    let f = cg.declare_runtime_fn(&sym, fn_ty)?;
     let _ = cg.mcg.builder.build_call(
         f,
         &[a_ptr.into(), b_ptr.into(), c_ptr.into(), out_ptr.into()],
@@ -129,6 +129,6 @@ fn emit_runtime_fma<'ctx, 'hir>(
     let loaded = cg
         .mcg
         .builder
-        .build_load(vec_ty, out_ptr, labels::LL_VEC_FMA)?;
+        .build_load(vec_ty, out_ptr, labels::LL_VEC_FMA_OUT)?;
     Ok(loaded)
 }

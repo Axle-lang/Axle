@@ -1,15 +1,19 @@
 //! Result types for the informational analyses in
-//! [`axle_sema::hir_builder::analysis`].
+//! [`axle_sema::hir_analyses`].
 //!
-//! Introduces the **shape** of every analysis output so [`HirProgram`]
-//! can carry them without churning later. Today every map starts
-//! empty; the analyses themselves land in later phases and consume /
-//! populate these tables.
+//! Defines the **shape** of every analysis output so [`HirProgram`]
+//! can carry it on a typed field. Each result is produced by the
+//! matching sema analysis (`purity`, `termination`, `loop_shape`, …)
+//! and read by codegen to stamp the corresponding LLVM attribute.
 //!
 //! [`HirProgram`]: crate::HirProgram
 
 /// Memory effect summary for a function — drives `memory(...)` LLVM
-/// attributes. The variants mirror LLVM's `MemoryEffects::Location`.
+/// attributes. Each variant names a location × access combination that
+/// codegen packs as LLVM's `MemoryEffects::toIntValue`
+/// (`attr/api.rs::pack_memory_effect`); the variants are not a 1:1
+/// mirror of `MemoryEffects::Location` (which carries only the location
+/// axis — `ArgMem` / `InaccessibleMem` / `Other` — not the access axis).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum MemoryEffect {
     /// `memory(none)` — pure function, no reads / writes.
@@ -53,32 +57,6 @@ pub struct TerminationInfo {
     /// progress is observable from the caller). Subset of
     /// `will_return`.
     pub must_progress: bool,
-}
-
-/// Pointer-equivalence classes per function — drives scoped
-/// `!noalias`. Currently a placeholder; the real representation
-/// lands alongside the analysis.
-#[derive(Debug, Default, Clone)]
-pub struct AliasingMap;
-
-/// Bitmask of "this parameter does not escape the call" per fn
-/// (`nocapture`). One bit per `ParamId`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct ParamEscapeMask(pub u64);
-
-/// Bitmask of read/write per parameter (`readonly`/`writeonly`).
-/// Two bits per `ParamId` packed into a
-/// `u64`: `bit(2*i)` = reads, `bit(2*i + 1)` = writes.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct ParamMutationMask(pub u64);
-
-impl ParamMutationMask {
-    pub fn reads(self, idx: usize) -> bool {
-        idx < 32 && (self.0 >> (2 * idx)) & 1 == 1
-    }
-    pub fn writes(self, idx: usize) -> bool {
-        idx < 32 && (self.0 >> (2 * idx + 1)) & 1 == 1
-    }
 }
 
 /// Loop shape hints for the unroller / vectoriser.

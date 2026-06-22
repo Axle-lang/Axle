@@ -419,6 +419,34 @@ drive the event loop inline.
 | E0726 | `async fn` with no suspension point | Add an `await`, or drop `async` |
 | E0719 | `await` on a `Task<T>` | Use `.join()` |
 | E0510 | Double `.join()` or double `await` | A handle is one-shot |
+| E0729 | `spawn` / `await` of a function whose result can't cross the handle | Return a *portable* result (scalar, string, struct/tuple/fixed-array, class instance / `Shared<T>`, stdlib handle); box anything else behind `new` |
+
+A result handed back from a `spawn`ed `Task` or an `async fn`'s
+`Future` travels across the thread/coroutine boundary through a uniform
+handle, so it must be a **portable** value. Integer and float scalars,
+`bool` / `char`, strings, struct / tuple / fixed-array values, class
+instances and `Shared<T>` references, and stdlib handles all round-trip
+cleanly. A few shapes can't ride the handle — a raw `ptr<T>`, a SIMD
+vector, a `Range`, a nullable wrapper, or another `Task` / `Future`. If
+a return type is one of those, the compiler reports **E0729** at the
+`spawn` / `await` site; wrap the value in a small class and return
+that (a `new`-allocated instance is portable) instead:
+
+```axle
+class Report { rows : i32, bytes : i64,
+    constructor(r : i32, b : i64) { this.rows = r; this.bytes = b; } }
+
+// Return a heap pointer (portable) rather than a non-portable result.
+fn analyse(path : string) : Shared<Report> {
+    return new Report(countRows(path), fileSize(path));
+}
+
+fn main() : i32 {
+    let job : Task<Shared<Report>> = spawn analyse("/var/log/app.log");
+    let r   : Shared<Report> = job.join();
+    return r.rows;
+}
+```
 
 ---
 

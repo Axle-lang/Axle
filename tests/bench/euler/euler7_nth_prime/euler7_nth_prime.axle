@@ -1,0 +1,47 @@
+// Project-Euler #7 generalised — the K-th prime by trial division.
+//
+// Counts primes from 2 upward, testing each candidate by dividing it by
+// every d with d*d <= cand. No sieve, no precomputed table: the work is
+// the same modulo-bound primality test repeated until the K-th prime is
+// reached. The hot loop is integer modulo + the d*d bound check.
+//
+// Equivalent to euler7_nth_prime.{c,cpp,rs} — same K, same algorithm,
+// same printed prime.
+
+fn is_prime(n : i64) : i32 {
+    if (n < 2) {
+        return 0;
+    }
+    if (n % 2 == 0) {
+        if (n == 2) {
+            return 1;
+        }
+        return 0;
+    }
+    let d : i64 = 3;
+    while (d * d <= n) {
+        if (n % d == 0) {
+            return 0;
+        }
+        d = d + 2;
+    }
+    return 1;
+}
+
+fn main() : i32 {
+    let K : i64 = 100000;
+
+    let count : i64 = 0;
+    let cand : i64 = 1;
+    let prime : i64 = 2;
+    while (count < K) {
+        cand = cand + 1;
+        if (is_prime(cand) == 1) {
+            count = count + 1;
+            prime = cand;
+        }
+    }
+
+    Console::println(prime);
+    return 0;
+}

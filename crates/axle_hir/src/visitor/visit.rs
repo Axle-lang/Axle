@@ -16,6 +16,10 @@ use crate::stmt::{
 /// matching `walk_hir_*` free function. Override only the hooks you
 /// care about.
 pub trait HirVisit {
+    /// Walk `functions` and `lambdas`. The program's globals, type
+    /// definitions and metadata are **not** visited by this walker — a
+    /// pass that needs the initializer of a global or a field-default
+    /// expression iterates those tables explicitly.
     fn visit_program(&mut self, program: &HirProgram) {
         walk_hir_program(self, program);
     }
@@ -302,7 +306,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             v.visit_expr(count);
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+        HirExprKind::Ternary(c) => {
             v.visit_expr(&c.cond);
             v.visit_expr(&c.then_expr);
             v.visit_expr(&c.else_expr);

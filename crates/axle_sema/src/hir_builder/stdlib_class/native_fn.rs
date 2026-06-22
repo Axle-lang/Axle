@@ -82,55 +82,47 @@ pub(super) fn synthesise_native_fn(
     let ffi_symbol =
         axle_common::abi::symbol_dispatch::mangle_method(module_path, class_name, method_name);
 
-    // Save the caller's id counters. `synthesise_native_fn` can run
-    // mid-lowering of a real function (e.g. `new HashMap()` /
-    // `m.put(...)` inside `main`), and `make_native_params` below
-    // calls `alloc_param_id`. Without save/restore, the trailing
-    // counter reset would zero the caller's `next_local_id`, so the
-    // next `let` in the caller collides on `LocalId(0)` with an
-    // earlier local — see the mirrored guard in
-    // `free_function::synthesize`.
-    let saved_local = ctx.fn_ctx.next_local_id;
-    let saved_param = ctx.fn_ctx.next_param_id;
-    // Param ids on the synthesised fn restart at 0 — it is a
-    // standalone function, not nested in the caller.
-    ctx.fn_ctx.next_param_id = 0;
+    // `synthesise_native_fn` can run mid-lowering of a real function
+    // (e.g. `new HashMap()` / `m.put(...)` inside `main`), and
+    // `make_native_params` below calls `alloc_param_id`. The shared
+    // counter guard saves/restores the caller's `next_local_id` /
+    // `next_param_id` (and restarts params at 0) so the synthesised fn
+    // cannot zero the caller's counters and collide a later `let` on
+    // `LocalId(0)` — one invariant, one helper.
+    super::free_function::with_saved_fn_counters(ctx, |ctx| {
+        let params = make_native_params(ctx, class_id, export, span);
+        let return_type = lower_type_ref(ctx, &export.return_type, span);
+        // Carry the declared `throws` contract into the synthesised HIR
+        // so `may_throw::compute` classifies the method correctly —
+        // without it `HashMap.get`'s post-call exception poll is dropped.
+        let throws = resolve_throws_names(ctx, &export.throws, span);
 
-    let params = make_native_params(ctx, class_id, export, span);
-    let return_type = lower_type_ref(ctx, &export.return_type, span);
-    // Carry the declared `throws` contract into the synthesised HIR
-    // so `may_throw::compute` classifies the method correctly —
-    // without it `HashMap.get`'s post-call exception poll is dropped.
-    let throws = resolve_throws_names(ctx, &export.throws, span);
-
-    let body = HirBlock::empty(span);
-    // Static stdlib methods get the `StaticMethod` kind so the
-    // call-site dispatch knows to skip receiver synthesis. Instance
-    // methods stay `Free`: their `self` slot is already materialised
-    // as `params[0]` by `make_native_params`, so the kind here only
-    // carries class-grouping metadata and never drives call-site
-    // behaviour.
-    let kind = if export.is_static {
-        axle_hir::HirFunctionKind::StaticMethod { class: class_id }
-    } else {
-        axle_hir::HirFunctionKind::Free
-    };
-    let hf = HirFunction {
-        kind,
-        id: FunctionId::new(0),
-        name: ffi_symbol.clone(),
-        params,
-        return_type,
-        body,
-        throws,
-        is_native: true,
-        span,
-        ..Default::default()
-    };
-    let fid = ctx.program.push_function(hf);
-    ctx.naming.ids.insert_function(ffi_symbol, fid);
-    // Restore the caller's counters — see the save block above.
-    ctx.fn_ctx.next_local_id = saved_local;
-    ctx.fn_ctx.next_param_id = saved_param;
-    fid
+        let body = HirBlock::empty(span);
+        // Static stdlib methods get the `StaticMethod` kind so the
+        // call-site dispatch knows to skip receiver synthesis. Instance
+        // methods stay `Free`: their `self` slot is already materialised
+        // as `params[0]` by `make_native_params`, so the kind here only
+        // carries class-grouping metadata and never drives call-site
+        // behaviour.
+        let kind = if export.is_static {
+            axle_hir::HirFunctionKind::StaticMethod { class: class_id }
+        } else {
+            axle_hir::HirFunctionKind::Free
+        };
+        let hf = HirFunction {
+            kind,
+            id: FunctionId::new(0),
+            name: ffi_symbol.clone(),
+            params,
+            return_type,
+            body,
+            throws,
+            is_native: true,
+            span,
+            ..Default::default()
+        };
+        let fid = ctx.program.push_function(hf);
+        ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
+        fid
+    })
 }

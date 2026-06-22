@@ -1,9 +1,13 @@
 //! `HirStmt` / `HirBlock` — statement-level HIR.
 //!
-//! Mirrors the AST's `StatementKind` variants but with fields
-//! re-typed for the HIR (locals by `LocalId`, types by `HirType`,
-//! children as `HirExpr` / `HirStmt`). Decoration like `span` stays
-//! on every node for diagnostics.
+//! Most variants mirror the AST's `StatementKind` (locals re-typed by
+//! `LocalId`, types by `HirType`, children as `HirExpr` / `HirStmt`).
+//! Beyond those source-mirror variants, `HirStmtKind` carries a family
+//! of *compiler-inserted* scope-exit releases — `Free`, `FreeArray`,
+//! `DropArray`, `StringFree`, `MutexDestroy`, `StackDtor`,
+//! `DropOwnedObject`, `DropEnumPayload` — synthesised by the
+//! drop-insertion passes; these have no source equivalent. Decoration
+//! like `span` stays on every node for diagnostics.
 //!
 //! Payload structs and the small enums (`HirForPattern`,
 //! `HirCatchClause`, `HirResourceDecl`, `NestedItemRef`) live in
@@ -34,7 +38,7 @@ use axle_diagnostics::Span;
 /// scope exit based on the element type. Codegen consumes the
 /// discriminator in `alloc::array_free::lower_free_array` to emit
 /// the matching per-slot LLVM IR.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArrayElementCleanup {
     /// POD element type — slot release is a no-op, only the array
     /// buffer is freed.
@@ -104,6 +108,8 @@ pub struct HirBlock {
 }
 
 impl HirBlock {
+    /// An empty statement-position block (no statements, no tail
+    /// expression) carrying `span`.
     pub fn empty(span: Span) -> Self {
         Self {
             stmts: Vec::new(),
@@ -112,6 +118,8 @@ impl HirBlock {
         }
     }
 
+    /// A statement-position block holding `stmts` with no tail
+    /// expression (its value is `Unit`).
     pub fn new(stmts: Vec<HirStmt>, span: Span) -> Self {
         Self {
             stmts,
@@ -138,6 +146,7 @@ pub struct HirStmt {
 }
 
 impl HirStmt {
+    /// Wrap a statement `kind` with its source `span`.
     pub fn new(kind: HirStmtKind, span: Span) -> Self {
         Self { span, kind }
     }
@@ -205,6 +214,14 @@ pub enum HirStmtKind {
     /// `for-i in 0..len` loop **before** `libc::free(ptr)` so the
     /// refcount header or destructor of every non-null slot runs
     /// before the buffer is freed.
+    ///
+    /// Boundary vs [`Self::DropArray`]: the distinction is the presence
+    /// of a per-element cleanup. `FreeArray` is for arrays of elements
+    /// that need a slot walk (`Shared<U>` / class-with-dtor), always
+    /// header-prefixed; `DropArray` is for POD / value buffers with no
+    /// element cleanup and a variable header / free tier. Routing a POD
+    /// array here (or a class array there) is the latent miscompile to
+    /// avoid.
     FreeArray {
         ptr: HirExpr,
         element_cleanup: ArrayElementCleanup,
@@ -336,5 +353,53 @@ mod tests {
     fn for_pattern_variants() {
         let _ = HirForPattern::Identifier(LocalId::new(0));
         let _ = HirForPattern::Destructure(vec![LocalId::new(1), LocalId::new(2)]);
+    }
+
+    // ── ArrayElementCleanup::classify ───────────────────────────────
+    //
+    // The classifier picks the per-slot cleanup of a `T[]` at scope
+    // exit. A wrong variant is a double-free (Shared + dtor fired
+    // twice) or a leak (dtor never fired), so each branch is locked.
+
+    #[test]
+    fn test_classify_shared_with_dtor_carries_class_for_refcount() {
+        let class = TypeId::new(7);
+        let elem = HirType::HeapShared(Box::new(HirType::User(class)));
+        // The inner class has a destructor → its id rides on the
+        // refcount path so codegen fires the dtor before shared_free.
+        let got = ArrayElementCleanup::classify(&elem, |c| c == class);
+        assert_eq!(got, ArrayElementCleanup::RefcountDec(Some(class)));
+    }
+
+    #[test]
+    fn test_classify_shared_pod_payload_refcount_without_class() {
+        let class = TypeId::new(7);
+        let elem = HirType::HeapShared(Box::new(HirType::User(class)));
+        // No destructor on the inner class → refcount path with no id.
+        let got = ArrayElementCleanup::classify(&elem, |_| false);
+        assert_eq!(got, ArrayElementCleanup::RefcountDec(None));
+    }
+
+    #[test]
+    fn test_classify_bare_class_with_dtor_uses_dtor_then_free() {
+        let class = TypeId::new(3);
+        let elem = HirType::User(class);
+        let got = ArrayElementCleanup::classify(&elem, |c| c == class);
+        assert_eq!(got, ArrayElementCleanup::DtorThenFree(class));
+    }
+
+    #[test]
+    fn test_classify_pod_element_is_none() {
+        let got = ArrayElementCleanup::classify(&HirType::I32, |_| true);
+        assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    #[test]
+    fn test_classify_bare_class_without_dtor_is_none() {
+        let class = TypeId::new(3);
+        let elem = HirType::User(class);
+        // A plain class with no destructor needs no slot cleanup.
+        let got = ArrayElementCleanup::classify(&elem, |_| false);
+        assert_eq!(got, ArrayElementCleanup::None);
     }
 }

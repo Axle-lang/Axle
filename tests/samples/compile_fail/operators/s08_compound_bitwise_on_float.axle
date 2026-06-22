@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+// Compound bitwise assignment must reject non-integer operands exactly
+// like the stand-alone bitwise operator (`a & b`). Before the gate was
+// mirrored onto the compound path, `f &= g` slipped past sema and made
+// codegen's `apply_bit_op` panic on `into_int_value()` over a float.
+// Now `f &= g` raises the same E0001 as `f & g`, so codegen never sees
+// a float operand on the compound-bit lowering.
+fn main() : void {
+    let f : f64 = 6.0;
+    let g : f64 = 3.0;
+    f &= g;
+}

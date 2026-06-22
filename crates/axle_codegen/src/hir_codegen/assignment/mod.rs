@@ -21,7 +21,7 @@ pub(super) use assign::{assign, compound};
 pub(super) use inc_dec::inc_dec;
 
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 use axle_hir::{HirExpr, HirType};
@@ -68,7 +68,14 @@ pub(super) fn deref<'ctx, 'hir>(
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr = cg.lower_expr(operand)?.into_pointer_value();
+    let v = cg.lower_expr(operand)?;
+    // sema's `pointer_ops::dereference` gate guarantees a `*p` operand is
+    // a pointer; a non-pointer value here is sema↔codegen drift, surfaced
+    // as a typed error rather than inkwell's `into_pointer_value()` panic.
+    if !v.is_pointer_value() {
+        return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
+    }
+    let ptr = v.into_pointer_value();
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     cg.mcg
         .builder

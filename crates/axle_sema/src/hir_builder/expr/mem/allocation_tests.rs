@@ -38,6 +38,27 @@ fn new_emits_error_for_unknown_type() {
     assert_eq!(ctx.errors.len(), 1);
 }
 
+// An unknown GENERIC type must diagnose, mirroring the non-generic
+// `new Ghost(...)` E0014 path; the generic branch must not swallow the
+// miss silently.
+#[test]
+fn test_new_generic_unknown_type_emits_undefined_type() {
+    let mut ctx = LowerCtx::new();
+    let e = new_expr(&mut ctx, "Ghost", &[int(1)], &[AxleType::I32], false, sp());
+    assert!(matches!(e.kind, HirExprKind::Error));
+    assert_eq!(
+        ctx.errors.len(),
+        1,
+        "new Ghost<i32>() must emit exactly one diagnostic, got {:?}",
+        ctx.errors
+    );
+    assert!(
+        ctx.errors[0].code == crate::error::ErrorCode::E0014,
+        "expected E0014 (undefined type), got {:?}",
+        ctx.errors
+    );
+}
+
 #[test]
 fn malloc_wraps_elem_type_in_heap_owned() {
     let mut ctx = LowerCtx::new();
@@ -47,6 +68,20 @@ fn malloc_wraps_elem_type_in_heap_owned() {
         panic!();
     };
     assert_eq!(m.elem, HirType::I32);
+}
+
+// A non-storable (`Unit`) element must be rejected with a front-end
+// diagnostic, not deferred to a codegen internal error.
+// `malloc<void>(n)` resolves the element to `Unit`.
+#[test]
+fn test_malloc_unit_element_emits_error() {
+    let mut ctx = LowerCtx::new();
+    let e = malloc(&mut ctx, &AxleType::Void, &int(4), sp());
+    assert!(matches!(e.kind, HirExprKind::Error));
+    assert!(
+        !ctx.errors.is_empty(),
+        "malloc<void>(n) must emit a sema diagnostic for the unsized element"
+    );
 }
 
 fn seed_point_layout(ctx: &mut LowerCtx) -> TypeId {

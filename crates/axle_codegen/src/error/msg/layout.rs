@@ -7,7 +7,7 @@
 //! diagnostic always points at a stable HIR identifier the
 //! reader can `grep` for.
 
-use axle_hir::{FunctionId, MethodId, TypeId};
+use axle_hir::{FunctionId, LocalId, MethodId, ParamId, TypeId};
 
 /// `struct layout for TypeId(N) missing` — emitted wherever the
 /// codegen needs a user type's struct layout but
@@ -36,14 +36,14 @@ pub fn opaque_struct_missing(kind: &str, id: TypeId) -> String {
 /// `ProgramCodegen::locals` missed. `ctx` names the path that tried
 /// the lookup (`"lvalue"`, `"addr_of"`, `"load"`) so diagnostics
 /// stay distinguishable in the IR dump.
-pub fn local_not_bound(ctx: &str, id: u32) -> String {
-    format!("{}: Local({}) not bound", ctx, id)
+pub fn local_not_bound(ctx: &str, id: LocalId) -> String {
+    format!("{}: Local({}) not bound", ctx, id.0)
 }
 
 /// `{ctx}: Param(N) not bound` — same shape as
 /// [`local_not_bound`] but for `ProgramCodegen::params`.
-pub fn param_not_bound(ctx: &str, id: u32) -> String {
-    format!("{}: Param({}) not bound", ctx, id)
+pub fn param_not_bound(ctx: &str, id: ParamId) -> String {
+    format!("{}: Param({}) not bound", ctx, id.0)
 }
 
 /// `FunctionId(N) not registered` — `ProgramCodegen::functions`

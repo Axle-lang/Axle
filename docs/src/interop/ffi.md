@@ -128,13 +128,14 @@ class StringUtil {
     }
 }
 
-let ok : bool = StringUtil.isAscii("hello");
+let ok : bool = StringUtil::isAscii("hello");
 ```
 
 Useful for free helpers that conceptually belong to a class. The
-call form is `ClassName.method(args)` — same dot syntax as for
-instance methods, but no receiver is synthesised. The compiler
-emits it as a free function in the class's namespace.
+call form is `ClassName::method(args)` — statics are reached through
+the `::` path, not the `.` operator (which is reserved for instance
+members). The compiler emits a static method as a free function in
+the class's namespace.
 
 Static methods are the recommended home for FFI wrappers that
 want to live next to a domain class — declare the `native fn` at
@@ -149,6 +150,9 @@ class Posix {
         return libc_getpid();
     }
 }
+
+// Reach the static through `::`:
+let p : i32 = Posix::pid();
 ```
 
 ## What's already in the stdlib

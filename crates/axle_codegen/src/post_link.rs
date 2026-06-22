@@ -70,3 +70,52 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
         unsafe { f.delete() };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::prune_dead_externals;
+    use inkwell::context::Context;
+
+    /// `prune_dead_externals` deletes exactly the bodyless declares with
+    /// no remaining uses: a *used* declare is kept (an operand dangle
+    /// would be UB), a defined function is kept, and an *unused* declare
+    /// is dropped. Locks the invariant the `unsafe f.delete()` SAFETY
+    /// note assumes — prune never touches a live symbol.
+    #[test]
+    fn test_prune_dead_externals_drops_only_unused_declares() {
+        let ctx = Context::create();
+        let module = ctx.create_module("prune_probe");
+        let void_ty = ctx.void_type();
+        let fn_ty = void_ty.fn_type(&[], false);
+
+        // (a) a declare that IS used by a defined caller.
+        let used_decl = module.add_function("used_decl", fn_ty, None);
+        // (b) a declare with no uses anywhere.
+        let _unused_decl = module.add_function("unused_decl", fn_ty, None);
+        // (c) a defined function that calls (a).
+        let caller = module.add_function("caller", fn_ty, None);
+        let builder = ctx.create_builder();
+        let entry = ctx.append_basic_block(caller, "entry");
+        builder.position_at_end(entry);
+        builder
+            .build_call(used_decl, &[], "c")
+            .expect("call must build");
+        builder.build_return(None).expect("ret must build");
+
+        prune_dead_externals(&module);
+
+        assert!(
+            module.get_function("used_decl").is_some(),
+            "a used declare must survive prune"
+        );
+        assert!(
+            module.get_function("caller").is_some(),
+            "a defined function must survive prune"
+        );
+        assert!(
+            module.get_function("unused_decl").is_none(),
+            "an unused declare must be deleted by prune"
+        );
+        module.verify().expect("module must verify after prune");
+    }
+}

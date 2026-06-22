@@ -18,19 +18,17 @@ static LOAD_FAILED: AtomicBool = AtomicBool::new(false);
 /// the stdlib surface) instead of taking the whole process down.
 pub fn stdlib() -> &'static StdlibMetadata {
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
-    CELL.get_or_init(
-        || match StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA) {
-            Ok(meta) => meta,
-            Err(e) => {
-                tracing::error!(
-                    error = %e,
-                    "embedded stdlib metadata failed to decode; stdlib type info degraded"
-                );
-                LOAD_FAILED.store(true, Ordering::Relaxed);
-                StdlibMetadata::empty()
-            }
-        },
-    )
+    CELL.get_or_init(|| {
+        StdlibMetadata::decode_checked(axle_stdlib::STDLIB_METADATA).unwrap_or_else(|e| {
+            tracing::error!(
+                error = %e,
+                "embedded stdlib metadata failed to decode or has a stale schema; \
+                 stdlib type info degraded"
+            );
+            LOAD_FAILED.store(true, Ordering::Relaxed);
+            StdlibMetadata::empty()
+        })
+    })
 }
 
 /// Whether the embedded stdlib metadata failed to decode. The server

@@ -90,7 +90,6 @@ impl HirExpr {
     pub fn as_control_flow(&self) -> Option<ControlFlowRef<'_>> {
         match &self.kind {
             HirExprKind::Block(b) => Some(ControlFlowRef::Block(b)),
-            HirExprKind::If(c) => Some(ControlFlowRef::If(c)),
             HirExprKind::Ternary(c) => Some(ControlFlowRef::Ternary(c)),
             HirExprKind::Match(m) => Some(ControlFlowRef::Match(m)),
             HirExprKind::NullCoalesce(n) => Some(ControlFlowRef::NullCoalesce(n)),
@@ -135,6 +134,24 @@ pub enum LiteralRef {
     Null,
 }
 
+impl LiteralRef {
+    /// The `i64` payload when this literal is an [`LiteralRef::Int`],
+    /// else `None`. The single match on the `Int` variant, so both the
+    /// literal-projection path ([`HirExpr::as_literal`]) and the
+    /// integer-shortcut ([`HirExpr::as_int_literal`]) extract an integer
+    /// literal through one place.
+    pub fn as_int(self) -> Option<i64> {
+        match self {
+            LiteralRef::Int(v) => Some(v),
+            LiteralRef::Float(_)
+            | LiteralRef::Bool(_)
+            | LiteralRef::Char(_)
+            | LiteralRef::Str(_)
+            | LiteralRef::Null => None,
+        }
+    }
+}
+
 /// Borrowed view of a control-flow-in-value-position expression — the
 /// family projected by [`HirExpr::as_control_flow`]. Matching it is
 /// exhaustive over the five control-flow variants (no wildcard).
@@ -142,9 +159,8 @@ pub enum LiteralRef {
 pub enum ControlFlowRef<'a> {
     /// `Block` — a block whose tail is its value.
     Block(&'a HirBlock),
-    /// `If` — an `if` expression.
-    If(&'a HirConditional),
-    /// `Ternary` — `c ? a : b`.
+    /// `Ternary` — `c ? a : b` (also the lowered form of a value-position
+    /// `if`).
     Ternary(&'a HirConditional),
     /// `Match` — a `match` expression.
     Match(&'a HirMatch),
@@ -154,16 +170,27 @@ pub enum ControlFlowRef<'a> {
 
 impl ControlFlowRef<'_> {
     /// Invoke `f` on every sub-expression that becomes the value through a
-    /// runtime branch choice — the `Match` arms, the `If` / `Ternary`
+    /// runtime branch choice — the `Match` arms, the `Ternary`
     /// branches, the `??` operands. These are the positions a value flows
     /// out of, so an escape / arena analysis must treat each as an escape
     /// point. A `Block`'s tail result is *not* reported here; it is handled
     /// at the block level by the walkers. The argument is already a
     /// `ControlFlowRef`, so there is nothing to project away — the caller
     /// projected once via [`HirExpr::as_control_flow`].
+    ///
+    /// A second consumer of this same classifier — `expr_can_break` in
+    /// [`crate::control_flow`] — also matches `ControlFlowRef`
+    /// exhaustively (the break-reachability walk). Both routing through the
+    /// closed `ControlFlowRef` enum is what keeps them synchronised: a new
+    /// control-flow variant breaks both matches at compile time. That walk
+    /// searches a wider position set (a `Block`'s statements and a `Match`
+    /// arm's `guard`), because a `break` can sit where a *value* never
+    /// flows out; an escape analysis must not treat those extra positions
+    /// as escape points, which is why `for_each_branch` keeps the
+    /// narrower value-out set.
     pub fn for_each_branch(self, mut f: impl FnMut(&HirExpr)) {
         match self {
-            ControlFlowRef::Ternary(c) | ControlFlowRef::If(c) => {
+            ControlFlowRef::Ternary(c) => {
                 f(&c.then_expr);
                 f(&c.else_expr);
             }
@@ -241,4 +268,100 @@ pub enum MutationRef<'a> {
     Compound(&'a HirCompoundExpr),
     /// `IncDec` — `x++` / `--x`.
     IncDec(&'a HirIncDecExpr),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::expr::HirMatchArm;
+    use crate::ids::HirNodeId;
+    use crate::pattern::HirPattern;
+    use crate::ty::HirType;
+    use axle_diagnostics::Span;
+
+    fn lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn wrap(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
+    }
+
+    fn count_branches(e: &HirExpr) -> usize {
+        let cf = e.as_control_flow().expect("expected control flow");
+        let mut n = 0;
+        cf.for_each_branch(|_| n += 1);
+        n
+    }
+
+    #[test]
+    fn test_for_each_branch_ternary_collects_two_branches() {
+        let c = HirConditional {
+            cond: Box::new(lit(1)),
+            then_expr: Box::new(lit(2)),
+            else_expr: Box::new(lit(3)),
+        };
+        // `cond` is excluded — only `then` / `else` are value-out branches.
+        assert_eq!(count_branches(&wrap(HirExprKind::Ternary(c))), 2);
+    }
+
+    #[test]
+    fn test_for_each_branch_match_collects_one_body_per_arm() {
+        let arm = |b| HirMatchArm {
+            pattern: HirPattern::Wildcard,
+            guard: None,
+            body: b,
+            span: Span::dummy(),
+        };
+        let m = HirMatch {
+            scrutinee: Box::new(lit(0)),
+            arms: vec![arm(lit(1)), arm(lit(2)), arm(lit(3))],
+        };
+        assert_eq!(count_branches(&wrap(HirExprKind::Match(m))), 3);
+    }
+
+    #[test]
+    fn test_for_each_branch_null_coalesce_collects_both_operands() {
+        let nc = HirNullCoalesce {
+            lhs: Box::new(lit(1)),
+            rhs: Box::new(lit(2)),
+        };
+        assert_eq!(count_branches(&wrap(HirExprKind::NullCoalesce(nc))), 2);
+    }
+
+    #[test]
+    fn test_for_each_branch_block_collects_nothing() {
+        // A block's tail is handled at the block level, not reported as a
+        // value-out branch here (the escape invariant).
+        let block = crate::stmt::HirBlock::with_result(vec![], lit(7), Span::dummy());
+        assert_eq!(
+            count_branches(&wrap(HirExprKind::Block(Box::new(block)))),
+            0
+        );
+    }
+
+    #[test]
+    fn test_as_control_flow_on_non_control_flow_is_none() {
+        assert!(lit(0).as_control_flow().is_none());
+    }
+
+    #[test]
+    fn test_as_place_on_operator_is_none() {
+        assert!(lit(0).as_place().is_none());
+    }
+
+    #[test]
+    fn test_as_literal_on_this_is_none() {
+        assert!(wrap(HirExprKind::This).as_literal().is_none());
+    }
+
+    #[test]
+    fn test_as_literal_on_int_is_some() {
+        assert_eq!(lit(5).as_literal(), Some(LiteralRef::Int(5)));
+    }
 }

@@ -1,0 +1,48 @@
+// Project-Euler #14 generalised — longest Collatz chain under N.
+//
+// For every starting number s in [1, N) the Collatz chain length is
+// computed WITHOUT memoization: n -> n/2 when even, 3n+1 when odd, until
+// n reaches 1. The running value is an i64 because the 3n+1 step
+// overflows i32 well before N. The starting number with the longest
+// chain is tracked with a strict `>` (so the smallest such starter wins
+// on ties — identical tie-break in all four languages).
+//
+// Two lines are printed: the best starting number, then its chain length.
+//
+// Equivalent to euler14_longest_collatz.{c,cpp,rs} — same N, same
+// no-memoization kernel, same i64 chain value, same tie-break, same two
+// printed lines.
+
+fn collatz_length(start : i64) : i64 {
+    let n : i64 = start;
+    let steps : i64 = 0;
+    while (n > 1) {
+        if (n % 2 == 0) {
+            n = n / 2;
+        } else {
+            n = 3 * n + 1;
+        }
+        steps = steps + 1;
+    }
+    return steps;
+}
+
+fn main() : i32 {
+    let N : i64 = 2000000;
+
+    let best_start : i64 = 1;
+    let best_len : i64 = 0;
+    let s : i64 = 1;
+    while (s < N) {
+        let len : i64 = collatz_length(s);
+        if (len > best_len) {
+            best_len = len;
+            best_start = s;
+        }
+        s = s + 1;
+    }
+
+    Console::println(best_start);
+    Console::println(best_len);
+    return 0;
+}

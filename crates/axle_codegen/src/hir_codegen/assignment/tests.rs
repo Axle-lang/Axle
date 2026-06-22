@@ -6,7 +6,7 @@
 use crate::hir_codegen::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
+    ArithOp, BitOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
     HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
 };
 use inkwell::context::Context;
@@ -129,6 +129,70 @@ fn compound_add_assign_compiles() {
     assert!(
         ir.contains("store i32 1"),
         "init store must survive a compound read — IR was:\n{}",
+        ir
+    );
+}
+
+#[test]
+fn compound_bit_or_assign_compiles() {
+    // fn f() : i32 { let x : i32 = 12; x |= 3; return x; }
+    //
+    // Exercises the `CompoundOp::Bit` path through `apply_bit_op` —
+    // the only codegen coverage of the compound-bit lowering. Both
+    // operands are integers (sema's bitwise gate guarantees this), so
+    // `expect_int` extracts them without surfacing the internal error,
+    // and `m.verify()` confirms the emitted `or i32` IR is well-formed.
+    let local = LocalId::new(0);
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local,
+                name: "x".into(),
+                ty: HirType::I32,
+                init: Some(int(12)),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                    op: CompoundOp::Bit(BitOp::Or),
+                    target: HirLValue::Local(local),
+                    value: Box::new(int(3)),
+                }),
+            )),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Local(local),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("or i32"),
+        "compound `|=` must lower to an `or i32` — IR was:\n{}",
         ir
     );
 }
@@ -573,5 +637,366 @@ fn consecutive_stores_to_same_local_collapse_to_one() {
         ir.contains("ret i32 3"),
         "return should reuse the last assigned SSA constant — IR was:\n{}",
         ir,
+    );
+}
+
+/// Helper: a `bool[N]` parameter and a `LocalId` for indexing it.
+#[cfg(test)]
+fn bool_array_param() -> (axle_hir::HirParameter, HirType) {
+    use axle_hir::{ArraySize, HirParameter, ParamId};
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::Bool),
+        size: ArraySize::Static(4),
+    };
+    (
+        HirParameter {
+            id: ParamId::new(0),
+            name: "arr".into(),
+            ty: arr_ty.clone(),
+            ..Default::default()
+        },
+        arr_ty,
+    )
+}
+
+/// Writing a `Bool` into a `bool[N]` element must widen the `i1` value
+/// to its `i8` storage shape before the store (`store i8`) — the slot is
+/// byte-wide. The `assign` path's `widen_to_storage` is the load-bearing
+/// step; a regression would store an `i1` into an `i8` slot (IR the
+/// verifier rejects) or under-write the storage byte.
+#[test]
+fn assign_bool_to_array_element_widens_to_i8() {
+    let (param, arr_ty) = bool_array_param();
+    let recv = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty,
+        HirExprKind::Param(axle_hir::ParamId::new(0)),
+    );
+    let target = HirLValue::Index {
+        receiver: Box::new(recv),
+        idx: Box::new(int(0)),
+        idx_signedness: axle_hir::IndexSignedness::default(),
+        check: axle_hir::BoundsCheckPolicy::Elided,
+    };
+    let body = vec![HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target,
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                )),
+            }),
+        )),
+        Span::dummy(),
+    )];
+    let f = HirFunction {
+        name: "f".into(),
+        params: vec![param],
+        return_type: HirType::Unit,
+        body: HirBlock::new(body, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("store i8"),
+        "writing bool into a bool[N] element must store i8 — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `arr[i] += v` on an `i32[]` element must lower the read-modify-write
+/// through the same `compute_index_gep` for both the load and the store
+/// (read↔write lock-step) and produce verifiable IR with an `add i32`.
+#[test]
+fn compound_add_assign_to_array_element_compiles() {
+    use axle_hir::{ArraySize, HirParameter, ParamId};
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(4),
+    };
+    let recv = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let target = HirLValue::Index {
+        receiver: Box::new(recv),
+        idx: Box::new(int(1)),
+        idx_signedness: axle_hir::IndexSignedness::default(),
+        check: axle_hir::BoundsCheckPolicy::Elided,
+    };
+    let body = vec![HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target,
+                value: Box::new(int(5)),
+            }),
+        )),
+        Span::dummy(),
+    )];
+    let f = HirFunction {
+        name: "f".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "arr".into(),
+            ty: arr_ty,
+            ..Default::default()
+        }],
+        return_type: HirType::Unit,
+        body: HirBlock::new(body, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("add i32"),
+        "compound += on an array element must emit add i32 — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `arr[i]++` on an `i32[]` element must verify — inc/dec on an indexed
+/// target now routes its load/store through `typed_load`/`typed_store`,
+/// carrying the same TBAA the compound path does.
+#[test]
+fn post_inc_array_element_compiles() {
+    use axle_hir::{ArraySize, HirParameter, ParamId};
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(4),
+    };
+    let recv = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let target = HirLValue::Index {
+        receiver: Box::new(recv),
+        idx: Box::new(int(2)),
+        idx_signedness: axle_hir::IndexSignedness::default(),
+        check: axle_hir::BoundsCheckPolicy::Elided,
+    };
+    let body = vec![HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                target,
+                op: IncDecOp::PostInc,
+            }),
+        )),
+        Span::dummy(),
+    )];
+    let f = HirFunction {
+        name: "f".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "arr".into(),
+            ty: arr_ty,
+            ..Default::default()
+        }],
+        return_type: HirType::Unit,
+        body: HirBlock::new(body, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("add i32"),
+        "arr[i]++ must emit add i32 — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `&local` over a mutable local must return the local's own alloca
+/// address (a stable identity), exercising the `addr_of` `Local` arm.
+#[test]
+fn addr_of_local_returns_alloca() {
+    let local = LocalId::new(0);
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local,
+                name: "x".into(),
+                ty: HirType::I32,
+                init: Some(int(7)),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::Ptr(Some(Box::new(HirType::I32))),
+                HirExprKind::AddrOf(Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Local(local),
+                ))),
+            )),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::Unit,
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+}
+
+/// `&<literal>` (a non-lvalue operand) hits the `addr_of` fallback: it
+/// evaluates into a fresh entry alloca and returns its address. Locks the
+/// fallback's current semantics (a throwaway temp) so a future change is
+/// a conscious decision, and proves the emitted IR verifies.
+#[test]
+fn addr_of_literal_uses_fallback_temp() {
+    let body = vec![HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Ptr(Some(Box::new(HirType::I32))),
+            HirExprKind::AddrOf(Box::new(int(99))),
+        )),
+        Span::dummy(),
+    )];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::Unit,
+        body: HirBlock::new(body, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("alloca"),
+        "the addr_of fallback must spill the literal into a temp alloca — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `*p = …`-style deref read of a pointer param compiles: the operand is
+/// a pointer, so `deref` loads through it. Guards the happy path of the
+/// `deref` lowering (previously untested in this module).
+#[test]
+fn deref_pointer_param_loads() {
+    use axle_hir::{HirParameter, ParamId};
+    let ptr_ty = HirType::Ptr(Some(Box::new(HirType::I32)));
+    let deref = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Deref(Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ptr_ty.clone(),
+            HirExprKind::Param(ParamId::new(0)),
+        ))),
+    );
+    let f = HirFunction {
+        name: "f".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "p".into(),
+            ty: ptr_ty,
+            ..Default::default()
+        }],
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(deref)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        ir.contains("load i32"),
+        "deref of a pointer param must load i32 — IR was:\n{}",
+        ir,
+    );
+}
+
+/// Error case (CONV-033): an `Assign` whose target is `HirLValue::Error`
+/// must surface a typed internal error (lvalue resolution fails loudly),
+/// never panic.
+#[test]
+fn assign_to_lvalue_error_is_internal_error() {
+    let body = vec![HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: HirLValue::Error,
+                value: Box::new(int(1)),
+            }),
+        )),
+        Span::dummy(),
+    )];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::Unit,
+        body: HirBlock::new(body, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    assert!(
+        compile_hir_to_module(&hir, &ctx, "t").is_err(),
+        "an Assign to HirLValue::Error must surface an internal error, not panic",
     );
 }

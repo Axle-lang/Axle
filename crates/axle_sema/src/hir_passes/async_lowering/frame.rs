@@ -41,17 +41,40 @@ impl FrameLayout {
         span: Span,
     ) -> u32 {
         let idx = self.next_index;
+        // Require the push to succeed before committing the index.
+        // `type_id` was `push_type`'d by `build_for` in this same pass, so
+        // the slot must exist and be a Struct. An `if let` that silently
+        // skips the push would return an index for a field that was never
+        // created — codegen would then emit a `struct_gep` past the frame
+        // bounds (silent heap corruption). Failing loudly here keeps the
+        // invariant non-representable as a silent state.
+        let fields = frame_fields_mut(program, self.type_id).expect(
+            "async frame TypeId must resolve to its freshly push_type'd Struct — \
+             build_for synthesises the frame in this same pass. Reaching here with \
+             a missing or non-Struct entry is an async_lowering compiler bug",
+        );
+        fields.push(HirField {
+            name: async_pend_field_name(idx),
+            ty: handle_ty,
+            span,
+        });
         self.next_index += 1;
-        if let Some((_, HirTypeDef::Struct { fields, .. })) =
-            program.types.get_mut(self.type_id.0 as usize)
-        {
-            fields.push(HirField {
-                name: async_pend_field_name(idx),
-                ty: handle_ty,
-                span,
-            });
-        }
         idx
+    }
+}
+
+/// Return a mutable reference to the `fields` vec of the frame struct
+/// identified by `tid`. Returns `None` when the `TypeId` is out of
+/// range or resolves to a non-`Struct` def — both of which violate the
+/// invariant that `build_for` always pushes a `Struct`. Callers use
+/// `.expect(invariant_message)` per CONV-022 so the violation panics
+/// with a meaningful message instead of a bare index fault.
+fn frame_fields_mut(program: &mut HirProgram, tid: TypeId) -> Option<&mut Vec<HirField>> {
+    let (_, def) = program.types.get_mut(tid.0 as usize)?;
+    if let HirTypeDef::Struct { fields, .. } = def {
+        Some(fields)
+    } else {
+        None
     }
 }
 

@@ -1,0 +1,134 @@
+// EXPECTED_EXIT: 0
+// HashMap<i64,i64> "Frankenstein" alloc/dealloc stress test.
+//
+// A deliberately convoluted call graph — orchestrator → brew → {stir,
+// probe} → lcg, plus orchestrator → forge → stir — drives many HashMap
+// lifecycles through nested loops so the teardown machinery is hammered:
+//
+//   * `brew` allocates a LOCAL map, fills it through a doubly-nested
+//     loop (≥1000 puts → forces the internal meta/keys/values buffers to
+//     rehash several times), probes it ≥30× via `getOrDefault`, then lets
+//     it fall out of scope — `drop_insertion` emits the `StackDtor` that
+//     frees the three buffers. Repeated `REPS` times = `REPS` full
+//     alloc→grow→free cycles.
+//   * `forge` allocates a map, fills it, and RETURNS it: the value
+//     ESCAPES its frame, so the caller reads from it after the callee's
+//     stack is gone — exercises that an owned collection survives the
+//     escape boundary intact.
+//
+// Everything is driven by a deterministic LCG threaded by value through
+// the call chain, so the two printed lines (accumulated checksum, total
+// distinct-key volume) are byte-identical to `hashmap_frankenstein.rs`.
+// The reference is STRICTLY algorithmically equal — same LCG, same loop
+// bounds, same put/getOrDefault/size order — so `axle bench --compare
+// rust` cross-validates the output.
+
+use std::collections::HashMap;
+
+// Park–Miller minimal-standard LCG (matches the other hashmap benches).
+fn lcg(s : i64) : i64 {
+    return (s * 48271) % 2147483647;
+}
+
+// Insert `rounds` entries into `m`, threading and returning the seed so
+// the caller keeps the deterministic stream going.
+fn stir(m : HashMap<i64, i64>, seed : i64, rounds : i64, keyspace : i64) : i64 {
+    let s : i64 = seed;
+    let i : i64 = 0;
+    while (i < rounds) {
+        s = lcg(s);
+        let key : i64 = s % keyspace;
+        let val : i64 = s % 100000;
+        m.put(key, val);
+        i = i + 1;
+    }
+    return s;
+}
+
+// `count` single-probe lookups; returns the checksum of the hits.
+fn probe(m : HashMap<i64, i64>, seed : i64, count : i64, keyspace : i64) : i64 {
+    let s : i64 = seed;
+    let sum : i64 = 0;
+    let i : i64 = 0;
+    while (i < count) {
+        s = lcg(s);
+        let k : i64 = s % keyspace;
+        sum = sum + m.getOrDefault(k, 0);
+        i = i + 1;
+    }
+    return sum;
+}
+
+// Allocate a local map, fill it through a nested loop (outer × inner ≥
+// 1000 puts), probe it ≥ 30×, then drop it at scope exit. Returns a
+// scalar checksum so the map itself never escapes this frame.
+fn brew(seed : i64, outer : i64, inner : i64, keyspace : i64) : i64 {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let s : i64 = seed;
+    let a : i64 = 0;
+    while (a < outer) {
+        s = stir(m, s, inner, keyspace);
+        a = a + 1;
+    }
+    let hits : i64 = probe(m, s, 30, keyspace);
+    let result : i64 = hits + m.size();
+    return result;
+}
+
+// Allocate a map, fill it with ≥ 1000 entries, and hand ownership back to
+// the caller — the map ESCAPES this frame.
+fn forge(seed : i64, rounds : i64, keyspace : i64) : HashMap<i64, i64> {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    stir(m, seed, rounds, keyspace);
+    return m;
+}
+
+// Orchestrate `reps` brews plus periodic escaping forges, threading the
+// LCG from `seed0` and accumulating a checksum + the total live-key
+// volume.
+fn concoct(reps : i64, keyspace : i64, seed0 : i64) : i64 {
+    let total : i64 = 0;
+    let volume : i64 = 0;
+    let seed : i64 = seed0;
+    let r : i64 = 0;
+    while (r < reps) {
+        seed = lcg(seed);
+        let outer : i64 = 2 + (seed % 3);
+        let inner : i64 = 600 + (seed % 400);
+        total = total + brew(seed, outer, inner, keyspace);
+
+        // Every third rep, forge an escaping map and probe it.
+        if ((r % 3) == 0) {
+            seed = lcg(seed);
+            let big : HashMap<i64, i64> = forge(seed, 1200, keyspace);
+            total = total + probe(big, seed, 30, keyspace);
+            volume = volume + big.size();
+        }
+        r = r + 1;
+    }
+    return total + volume;
+}
+
+fn main() : i32 {
+    let keyspace : i64 = 50000;
+    let reps : i64 = 150;
+    let outer_runs : i64 = 36;
+
+    // Thread one LCG across every run so each `concoct` sees a distinct
+    // seed — 5,400 brewed maps + 1,800 escaping forges, every one
+    // allocating, rehashing, and (for the locals) freeing its three
+    // internal buffers. Sized so the workload stays well under the
+    // per-run budget while remaining clear of timer noise.
+    let grand : i64 = 0;
+    let seed : i64 = 777767;
+    let run : i64 = 0;
+    while (run < outer_runs) {
+        seed = lcg(seed);
+        grand = grand + concoct(reps, keyspace, seed);
+        run = run + 1;
+    }
+
+    Console::println(grand);
+    Console::println(reps * outer_runs);
+    return 0;
+}

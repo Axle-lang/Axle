@@ -159,4 +159,52 @@ mod tests {
             "TypeId(99)"
         );
     }
+
+    #[test]
+    fn test_pretty_type_vec_unsigned_renders_u_prefix() {
+        // An unsigned-lane vector spells its element `u<bits>`, not the
+        // backing `i<bits>`.
+        let ty = HirType::Vec {
+            elem: Box::new(HirType::I8),
+            lanes: 16,
+            signed: false,
+        };
+        assert_eq!(pretty_type(&[], &ty), "u8x16");
+    }
+
+    #[test]
+    fn test_pretty_type_vec_signed_renders_i_prefix() {
+        let ty = HirType::Vec {
+            elem: Box::new(HirType::I32),
+            lanes: 4,
+            signed: true,
+        };
+        assert_eq!(pretty_type(&[], &ty), "i32x4");
+    }
+
+    #[test]
+    fn test_pretty_type_nullable_unit_renders_null_literal() {
+        // `Nullable(Unit)` is the `null` literal's type — render it as
+        // the surface `null`, not `void?`.
+        let ty = HirType::Nullable(Box::new(HirType::Unit));
+        assert_eq!(pretty_type(&[], &ty), "null");
+    }
+
+    #[test]
+    fn test_pretty_type_function_signature() {
+        let sig = axle_hir::FunctionSig {
+            params: vec![HirType::I32, HirType::Bool],
+            return_type: Box::new(HirType::I64),
+            is_async: false,
+            is_variadic: false,
+        };
+        let ty = HirType::Function(sig);
+        assert_eq!(pretty_type(&[], &ty), "fn(i32, bool) : i64");
+    }
+
+    #[test]
+    fn test_pretty_type_tuple() {
+        let ty = HirType::Tuple(vec![HirType::I32, HirType::Bool]);
+        assert_eq!(pretty_type(&[], &ty), "(i32, bool)");
+    }
 }

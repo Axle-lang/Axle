@@ -8,6 +8,24 @@
 //! codegen so codegen stays a strict transcriber — it never inspects
 //! loop body shape, it just lowers whichever variant sema produced.
 //!
+//! ## Interaction with `uninit_alloc` (a documented pessimum)
+//!
+//! This pass runs in `run_pre_check`; `uninit_alloc` runs later in
+//! `run_post_check`. `uninit_alloc` flips a zero-`ArrayRepeat` decl's
+//! `uninit_ok` (skipping the calloc zero-fill) only when it recognises an
+//! immediately-following `for (i of 0..N) { dst[i] = … }` that writes
+//! every element. Once this pass has canonicalised a *non-zero* exhaustive
+//! fill loop into an `ArrayFill`, that follow-up statement is no longer a
+//! `ForOf`, so `uninit_alloc` does not match it and the buffer keeps its
+//! calloc. The net effect for `let a = T[N]; for i { a[i] = nonzero }` is a
+//! full `memset(0)` (the calloc) followed by the `ArrayFill`'s `memset`
+//! over the same buffer — one redundant traversal. This is a missed
+//! optimisation, never a correctness fault (the buffer ends correctly
+//! filled); folding `uninit_ok` here in the same step that emits an
+//! exhaustive `ArrayFill` would recover it. The correctness of the
+//! doubled write is locked by
+//! `tests/samples/compile_pass/arrays/s08_zero_alloc_then_full_fill.axle`.
+//!
 //! Soundness gates (mirrored from the retired codegen-side matcher):
 //!
 //!   * The body is exactly one `Expression(Assign(...))` statement
@@ -118,18 +136,35 @@ fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
     if !is_zero_initialised_alloc(init) {
         return false;
     }
-    // Fill value must also be byte-zero.
-    is_zero_byte_literal(&fill.value, &fill.elem_ty)
+    // The fill must write zero bytes. `fill_byte` is the emitted truth
+    // (the byte codegen memsets — `loops/idiom.rs` reads only this field),
+    // so test it directly rather than re-decoding `fill.value`: a memset
+    // of `0x00` over a calloc-zeroed buffer is the redundant write.
+    fill.fill_byte == 0
 }
 
 /// `true` when `init` is a heap-array allocator that produces a
-/// fully zero-initialised buffer. Codegen lowers both shapes via
-/// `calloc(count, sizeof(elem))`, so the initial bytes are guaranteed
-/// zero — see `aggregates::array::try_calloc_buffer`.
+/// fully zero-initialised buffer. Codegen lowers a `T[N](0)` with
+/// `uninit_ok == false` via `calloc(count, sizeof(elem))`, so the
+/// initial bytes are guaranteed zero — see
+/// `aggregates::array::try_calloc_buffer`.
+///
+/// The `uninit_ok` guard makes the dead-fill peephole independent of
+/// pass order. Codegen's *only* path that leaves an `ArrayRepeat`
+/// buffer uninitialised is `if uninit_ok { malloc without fill }`
+/// (`aggregates::array::repeat`). Today `uninit_alloc` runs in
+/// `run_post_check`, after this pre-check pass, so `uninit_ok` is still
+/// `false` here and the behaviour is unchanged. Reading the flag
+/// anyway keeps the elimination correct should that ordering ever move:
+/// dropping an `ArrayFill { 0 }` in front of an `uninit_ok` buffer
+/// would expose raw heap memory to user code.
 fn is_zero_initialised_alloc(init: &HirExpr) -> bool {
     match &init.kind {
-        // `T[N]` (no value) → calloc by default.
-        HirExprKind::ArrayRepeat { value, .. } => is_zero_byte_literal_any(value),
+        // `T[N]` (no value) → calloc by default, unless the zero-fill was
+        // dropped (`uninit_ok`), in which case the buffer is raw malloc.
+        HirExprKind::ArrayRepeat {
+            value, uninit_ok, ..
+        } => !*uninit_ok && is_zero_byte_literal_any(value),
         // `malloc<T>(N)` is NOT zero-initialised; explicit `T[N](0)`
         // gets the calloc path via `ArrayRepeat`. The `MallocArray`
         // codegen does NOT zero by default, so don't peephole it.
@@ -147,16 +182,6 @@ fn is_zero_byte_literal_any(value: &HirExpr) -> bool {
             | HirExprKind::CharLiteral('\0')
             | HirExprKind::NullLiteral
     )
-}
-
-/// Same as [`is_zero_byte_literal_any`] but additionally requires
-/// the value to be byte-replicable for `elem_ty` (so `0.0_f32` is
-/// accepted as zero-bits but other floats aren't).
-fn is_zero_byte_literal(value: &HirExpr, elem_ty: &HirType) -> bool {
-    if is_zero_byte_literal_any(value) {
-        return true;
-    }
-    matches!(&value.kind, HirExprKind::FloatLiteral(f) if *f == 0.0 && elem_ty.is_float())
 }
 
 /// Returns `Some(stmt)` when `stmt` is a `for i of lo..hi { … }`
@@ -360,5 +385,215 @@ fn const_int(lit: LiteralRef) -> Option<i64> {
     match lit {
         LiteralRef::Int(n) => Some(n),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirAllocStrategy, HirNodeId, HirVariableDecl, IndexSignedness, RangeSignedness,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int_lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn local(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn arr_repeat(value: HirExpr, count: i64, uninit_ok: bool) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::ArrayRepeat {
+                value: Box::new(value),
+                count: Box::new(int_lit(count)),
+                uninit_ok,
+                strategy: HirAllocStrategy::default(),
+            },
+        )
+    }
+
+    fn decl_arr(local_id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local_id),
+                name: format!("a{local_id}"),
+                ty: HirType::HeapOwned(Box::new(HirType::I32)),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn zero_fill_stmt(dst_id: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ArrayFill(HirArrayFillStmt {
+                dst: local(dst_id, HirType::HeapOwned(Box::new(HirType::I32))),
+                elem_ty: HirType::I32,
+                range: HirRangeBinary {
+                    inclusive: false,
+                    lo: Box::new(int_lit(0)),
+                    hi: Box::new(int_lit(8)),
+                    signedness: RangeSignedness::default(),
+                },
+                value: int_lit(0),
+                fill_byte: 0,
+            }),
+            sp(),
+        )
+    }
+
+    /// `let a = i32[8]; <ArrayFill a, 0>` — the calloc already zeroed the
+    /// buffer, so the redundant zero-fill is removed.
+    #[test]
+    fn test_dead_zero_fill_after_calloc_is_removed() {
+        let mut block = HirBlock::new(
+            vec![
+                decl_arr(0, arr_repeat(int_lit(0), 8, false)),
+                zero_fill_stmt(0),
+            ],
+            sp(),
+        );
+        let mut p = ArrayIdioms {
+            aliases: AliasMap::build(&block),
+        };
+        p.visit_block(&mut block);
+        assert_eq!(
+            block.stmts.len(),
+            1,
+            "the redundant zero-fill after a zero ArrayRepeat must be dropped"
+        );
+    }
+
+    /// `let a = i32[8]` with `uninit_ok = true` is NOT calloc-zeroed —
+    /// codegen `malloc`s it raw. Dropping the following `ArrayFill { 0 }`
+    /// would expose uninitialised memory, so the peephole must NOT fire.
+    /// This pins the order-independence guard (the peephole reads
+    /// `uninit_ok`).
+    #[test]
+    fn test_zero_fill_after_uninit_alloc_is_kept() {
+        let mut block = HirBlock::new(
+            vec![
+                decl_arr(0, arr_repeat(int_lit(0), 8, true)),
+                zero_fill_stmt(0),
+            ],
+            sp(),
+        );
+        let mut p = ArrayIdioms {
+            aliases: AliasMap::build(&block),
+        };
+        p.visit_block(&mut block);
+        assert_eq!(
+            block.stmts.len(),
+            2,
+            "an uninit_ok buffer is raw malloc — its zero-fill must be retained"
+        );
+    }
+
+    fn store_index(dst_id: u32, idx_id: u32, value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Index {
+                        receiver: Box::new(local(
+                            dst_id,
+                            HirType::HeapOwned(Box::new(HirType::I32)),
+                        )),
+                        idx: Box::new(local(idx_id, HirType::I64)),
+                        idx_signedness: IndexSignedness::default(),
+                        check: axle_hir::BoundsCheckPolicy::default(),
+                    },
+                    value: Box::new(value),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    fn fill_loop(idx_id: u32, count: i64, body_stmt: HirStmt) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(idx_id)),
+                iterable: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::I64,
+                    HirExprKind::RangeBinary(HirRangeBinary {
+                        inclusive: false,
+                        lo: Box::new(int_lit(0)),
+                        hi: Box::new(int_lit(count)),
+                        signedness: RangeSignedness::default(),
+                    }),
+                ),
+                body: HirBlock::new(vec![body_stmt], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                has_outer_continue: false,
+            }),
+            sp(),
+        )
+    }
+
+    /// `for i { a[i] = 0x01010101 }` over a byte-replicable literal (all
+    /// four `i32` bytes equal) rewrites to an `ArrayFill` (memset happy
+    /// path). A non-replicable literal (e.g. `7` = `07 00 00 00`) would
+    /// NOT rewrite — `extract_fill_byte` returns `None`.
+    #[test]
+    fn test_literal_fill_loop_rewrites_to_array_fill() {
+        let body = store_index(0, 1, int_lit(0x0101_0101));
+        let stmt = fill_loop(1, 8, body);
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        let rewritten = try_rewrite_for_of(&stmt, &aliases).expect("literal fill must rewrite");
+        assert!(matches!(rewritten.kind, HirStmtKind::ArrayFill(_)));
+    }
+
+    /// `for i { a[i] = b[i] }` where `b` is the array `a` itself (same
+    /// local) is NOT provably distinct — the copy must stay an
+    /// element-wise loop (memcpy on overlapping operands is UB).
+    #[test]
+    fn test_self_copy_loop_is_not_rewritten() {
+        let rhs = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
+                idx: Box::new(local(1, HirType::I64)),
+                idx_signedness: IndexSignedness::default(),
+                check: axle_hir::BoundsCheckPolicy::default(),
+            }),
+        );
+        let body = store_index(0, 1, rhs);
+        let stmt = fill_loop(1, 8, body);
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        assert!(
+            try_rewrite_for_of(&stmt, &aliases).is_none(),
+            "a copy of a buffer onto itself must not become a memcpy"
+        );
     }
 }

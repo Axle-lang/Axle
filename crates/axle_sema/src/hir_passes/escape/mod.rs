@@ -13,9 +13,13 @@
 //!    outlive its declaring scope:
 //!    - Returned from the function / block tail expression
 //!    - Thrown (propagates out of the function)
-//!    - Passed as an argument to a call (conservative: callee may
-//!      store it)
+//!    - Passed as an argument to a call the callee retains (an `own`
+//!      param, an unknown target, or ANY argument of an `async`
+//!      callee — async args move into a persistent coroutine frame,
+//!      so the borrow/mut convention does not bound their lifetime)
 //!    - Stored in a struct field (via field assignment or `StructInit`)
+//!    - Moved into an enum payload (`EnumCtor` — owned by the enum,
+//!      freed by its teardown)
 //!    - Placed in a collection (`ArrayInit`, `TupleInit`)
 //!    - Passed to `spawn` (crosses task boundary)
 //!    - Bound to a `try-resources` declaration
@@ -61,6 +65,16 @@ pub(super) type CalleeOwnershipMap = Vec<Vec<OwnershipKind>>;
 /// the `Function` case.
 pub(super) type MethodFidMap = Vec<Vec<u32>>;
 
+/// Per-callee "is this function `async`?" flag indexed by
+/// `FunctionId.0`. An `async` callee materialises its parameters into a
+/// heap coroutine frame that the caller's `Future` owns and that
+/// survives the synchronous return of the call site; the declared
+/// `borrow` / `mut` calling convention does not bound the argument's
+/// lifetime there. The escape passes consult this to keep every
+/// argument of an async call heap-resident — see
+/// [`callee_retains_arg_async`].
+pub(super) type CalleeAsyncMap = Vec<bool>;
+
 /// Build the `(callee_ownership, method_fids)` lookup pair both
 /// the stack and arena promotion passes consume. Snapshotted once
 /// per top-level pass invocation so each per-function inner loop
@@ -83,6 +97,15 @@ pub(super) fn build_lookup_tables(program: &HirProgram) -> (CalleeOwnershipMap, 
         })
         .collect();
     (callee_ownership, method_fids)
+}
+
+/// Snapshot each function's `is_async` flag, indexed by `FunctionId.0`.
+/// Built once per escape-pass invocation so the per-function inner loop
+/// can answer "is callee f async?" in O(1). Only the escape passes need
+/// this — `drop_insertion` reasons about the synchronous move/free
+/// convention, which the async frame does not change.
+pub(super) fn build_async_table(program: &HirProgram) -> CalleeAsyncMap {
+    program.functions.iter().map(|f| f.is_async).collect()
 }
 
 /// Resolve a call target to its concrete `FunctionId.0`, or `None` for a
@@ -124,6 +147,30 @@ pub(super) fn callee_retains_arg(
     params.get(i).map(|k| k.retains_argument()).unwrap_or(true)
 }
 
+/// The escape-pass variant of [`callee_retains_arg`]: an `async` callee
+/// retains EVERY argument regardless of the declared ownership, because
+/// the argument is moved into a heap coroutine frame owned by the
+/// caller's `Future` and outliving the synchronous return of the call
+/// site (the borrow/mut convention does not bound its lifetime there).
+/// For a non-async callee this is exactly [`callee_retains_arg`].
+///
+/// Strictly more conservative than the ownership-only resolver — it can
+/// only widen the heap-resident set, never shrink it — so promoting an
+/// async call's argument can never be wrongly enabled.
+pub(super) fn callee_retains_arg_async(
+    fid: Option<u32>,
+    i: usize,
+    callee_ownership: &CalleeOwnershipMap,
+    callee_async: &CalleeAsyncMap,
+) -> bool {
+    if let Some(fid) = fid {
+        if callee_async.get(fid as usize).copied().unwrap_or(true) {
+            return true;
+        }
+    }
+    callee_retains_arg(fid, i, callee_ownership)
+}
+
 /// Rewrite all non-escaped `HeapAlloc` nodes in `program` to
 /// `StackAlloc`, then promote remaining scope-only-escaping allocs
 /// to `ArenaAlloc`.
@@ -133,6 +180,7 @@ pub(super) fn callee_retains_arg(
 /// while function / lambda bodies are iterated mutably.
 pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
     let (callee_ownership, method_fids) = build_lookup_tables(program);
+    let callee_async = build_async_table(program);
 
     {
         let HirProgram {
@@ -149,16 +197,22 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
             if function.is_async {
                 continue;
             }
-            let escaped = collect_escaped_block(&function.body, &callee_ownership, &method_fids);
+            let escaped = collect_escaped_block(
+                &function.body,
+                &callee_ownership,
+                &method_fids,
+                &callee_async,
+            );
             StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut function.body);
         }
         for lambda in lambdas.iter_mut() {
-            let escaped = collect_escaped_block(&lambda.body, &callee_ownership, &method_fids);
+            let escaped =
+                collect_escaped_block(&lambda.body, &callee_ownership, &method_fids, &callee_async);
             StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut lambda.body);
         }
     }
 
     // Second pass: surviving HeapAllocs whose only escape is
     // scope-local → ArenaAlloc. Reuses the same lookup tables.
-    promote_arena_allocations(program, &callee_ownership, &method_fids);
+    promote_arena_allocations(program, &callee_ownership, &method_fids, &callee_async);
 }

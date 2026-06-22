@@ -89,7 +89,15 @@ patterns are unsupported (open work tracked in
 
 ## `termination` / `exit`
 
-- `termination.rs` — emits `unreachable` / `ret void` / `ret value` per context (centralised helper)
+- `termination.rs` — emits `unreachable` / `ret void` / `ret value` per
+  context (centralised helper). It also owns
+  `current_block_is_terminated()` — `get_insert_block().get_terminator().is_some()`
+  — the guard every exit / cleanup site checks before emitting more IR.
+  A `defer return;` (or any abrupt transfer inside a `defer` / `finally`
+  body) leaves the current block already terminated; the guard makes the
+  post-call check, the defer flush, the finally emission, and the
+  function-exit chain bail rather than append an instruction past the
+  block's terminator.
 - `exit.rs` — emits the `__main` wrapper that calls `main` and returns the exit code to the OS
 
 ## See also

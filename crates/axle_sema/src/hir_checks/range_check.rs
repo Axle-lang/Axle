@@ -49,12 +49,28 @@ impl<'a> RangeChecker<'a> {
     /// `Range<T>`. Until iterator-protocol lowering ships, only
     /// `for x of (lo..hi)` and `for x of <range-typed binding>` are
     /// supported.
+    ///
+    /// When the iterable *is* a `Range<T>`, the element `T` must be an
+    /// integer: the induction steps by 1 and is carried in an integer
+    /// register, so a floating-point range (`0.0..2.0`) has no valid
+    /// lowering. Rejecting here turns what would be a codegen
+    /// `into_int_value` panic into a pointed `E0518` diagnostic.
     fn check_for_of_iterable(&mut self, iter: &HirExpr) {
-        if !matches!(&iter.ty, HirType::Range(_)) {
-            self.errors.push(SemanticError::for_of_non_range_iterable(
-                &pretty_type(self.types, &iter.ty),
-                iter.span,
-            ));
+        match &iter.ty {
+            HirType::Range(elem) if !elem.is_integer() => {
+                self.errors
+                    .push(SemanticError::for_of_range_must_be_integer(
+                        &pretty_type(self.types, elem),
+                        iter.span,
+                    ));
+            }
+            HirType::Range(_) => {}
+            _ => {
+                self.errors.push(SemanticError::for_of_non_range_iterable(
+                    &pretty_type(self.types, &iter.ty),
+                    iter.span,
+                ));
+            }
         }
     }
 }
@@ -117,6 +133,72 @@ mod tests {
         );
     }
 
+    /// A `for-of` whose inner body holds another `for-of` over a
+    /// non-`Range` iterable must still be reached by the walker — the
+    /// inner non-range iterable fires its diagnostic. Pins that the
+    /// `visit_block(&s.body)` descent in `visit_stmt` recurses into
+    /// nested loops.
+    #[test]
+    fn for_of_nested_inside_loop_is_checked() {
+        let inner_iter = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let inner = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(1)),
+                iterable: inner_iter,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                has_outer_continue: false,
+            }),
+            sp(),
+        );
+        let outer_iter = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Range(Box::new(HirType::I32)),
+            HirExprKind::IntLiteral(0),
+        );
+        let outer = HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            kind: HirFunctionKind::Free,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::ForOf(HirForOfStmt {
+                        pattern: HirForPattern::Identifier(LocalId::new(0)),
+                        iterable: outer_iter,
+                        body: HirBlock::new(vec![inner], sp()),
+                        vectorize_hint: None,
+                        arena_per_iteration: false,
+                        unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                        has_outer_continue: false,
+                    }),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut p = HirProgram::new();
+        p.push_function(outer);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("requires a `Range<T>` iterable")),
+            "nested for-of over a non-range iterable must be flagged, got {:?}",
+            errors
+        );
+    }
+
     /// A `for x of 0..10` iterable is `Range<I32>` — sema must stay
     /// silent.
     #[test]
@@ -127,6 +209,24 @@ mod tests {
         assert!(
             errors.is_empty(),
             "Range<I32> iterable must be accepted, got {:?}",
+            errors
+        );
+    }
+
+    /// `for x of 0.0..2.0` iterable is `Range<F64>` — the induction
+    /// cannot step in an integer register, so sema must reject it with
+    /// `for_of_range_must_be_integer` (E0518) carrying the iterable's
+    /// span, rather than letting codegen panic on `into_int_value`.
+    #[test]
+    fn for_of_float_range_element_is_flagged() {
+        let p = for_of_with_iterable_ty(HirType::Range(Box::new(HirType::F64)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("requires an integer element type")),
+            "expected for_of_range_must_be_integer diagnostic, got {:?}",
             errors
         );
     }

@@ -1,7 +1,7 @@
 {
   "mandelbrot": {
     "category": "Numerics",
-    "blurb": "Escape-time fractal over a 16M-pixel grid — a tight floating-point inner loop."
+    "blurb": "Escape-time fractal over a 13M-pixel grid — a tight floating-point inner loop."
   },
   "math_intensive": {
     "category": "Numerics",
@@ -58,5 +58,41 @@
   "int": {
     "category": "Strings",
     "blurb": "Integer-to-string formatting via StringBuilder."
+  },
+  "euler1_multiples_sum": {
+    "category": "Euler",
+    "blurb": "Sum of all multiples of 3 or 5 below 2.5e8 via an explicit modulo scan (no closed-form shortcut)."
+  },
+  "euler3_largest_prime_factor": {
+    "category": "Euler",
+    "blurb": "Largest prime factor by trial division, summed over millions of integers — integer div/mod throughput."
+  },
+  "euler7_nth_prime": {
+    "category": "Euler",
+    "blurb": "The 100000th prime by incremental trial division — branchy modulo-bound primality testing."
+  },
+  "euler9_pythagorean_triplets": {
+    "category": "Euler",
+    "blurb": "Brute-force O(N^2) Pythagorean-triplet search with a shared integer-sqrt verification."
+  },
+  "euler10_sum_primes_sieve": {
+    "category": "Euler",
+    "blurb": "Sieve of Eratosthenes below 27M — strided composite marking plus a linear prime-sum sweep."
+  },
+  "euler12_divisor_counts": {
+    "category": "Euler",
+    "blurb": "Divisor counts of the first 13000 triangular numbers by trial division — integer div/mod throughput."
+  },
+  "euler14_longest_collatz": {
+    "category": "Euler",
+    "blurb": "Longest Collatz chain under 2e6, computed without memoization (compute-bound)."
+  },
+  "euler21_amicable_sum": {
+    "category": "Euler",
+    "blurb": "Sum of amicable numbers below 150K via paired proper-divisor-sum trial division."
+  },
+  "euler27_quadratic_primes": {
+    "category": "Euler",
+    "blurb": "Longest consecutive-prime chain over n^2 + a*n + b coefficient pairs — primality by trial division."
   }
 }

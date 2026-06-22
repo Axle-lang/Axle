@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 7
+// S08 (ARRAY_IDIOMS findings 1 & 2): a zero-allocated buffer
+// (`i32[N]` → calloc / zero-fill) immediately followed by an exhaustive
+// constant-fill loop. `array_idioms` (pre-check) rewrites the loop to an
+// `ArrayFill` memset, which runs *after* the buffer is allocated. The
+// dead-zero-fill peephole only drops an `ArrayFill { 0 }` over a buffer
+// codegen guarantees zeroed (`uninit_ok == false`); a non-zero fill is
+// kept. The result must be the filled value, not raw heap and not a
+// stale zero — exit 7 proves every element was written to 7.
+fn main() : i32 {
+    let a : i32[64] = i32[64];
+    for (i of 0..64) { a[i] = 7; }
+    for (i of 0..64) {
+        if (a[i] != 7) { return 1; }
+    }
+    return a[0];
+}

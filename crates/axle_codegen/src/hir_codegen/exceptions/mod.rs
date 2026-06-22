@@ -52,6 +52,9 @@ pub(super) mod try_catch;
 pub(super) mod try_layout;
 pub(super) mod unwind;
 
+#[cfg(test)]
+mod tests;
+
 // Public surface used by `expr::lower` / `stmt::lower` / `calls::lower_call`.
 pub(in crate::hir_codegen) use post_call_check::emit_post_call_unwind_check;
 pub(in crate::hir_codegen) use throw::lower_throw;

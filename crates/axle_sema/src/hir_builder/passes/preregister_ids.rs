@@ -16,22 +16,15 @@ use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirTypeDef, TypeId};
 
-/// Bumps `next_type` / `next_fn` as it walks the AST and pushes a
-/// placeholder `HirFunction` for every reserved fn slot. Has to
-/// allocate the slot up-front (not just bump the counter) so a
-/// nested fn pushed during the same walk doesn't land at the
-/// outer's reserved index — see `take_fn` for the bug history.
+/// Pushes a placeholder `HirTypeDef` / `HirFunction` for every reserved
+/// slot as it walks the AST. The slot is allocated up-front (not a bumped
+/// counter) so a nested fn pushed during the same walk can't land at the
+/// outer's reserved index; the reserved id is always the table length at
+/// push time (`push_*` assigns it), so the visitor carries no id counter.
 #[derive(Default)]
-pub(super) struct RegisterVisitor {
-    next_type: u32,
-    next_fn: u32,
-}
+pub(super) struct RegisterVisitor;
 
 impl RegisterVisitor {
-    pub(super) fn new(next_fn: u32, next_type: u32) -> Self {
-        Self { next_type, next_fn }
-    }
-
     /// Reserve a `TypeId` by pushing a placeholder `HirTypeDef`, like
     /// `take_fn`. A real slot up-front (not a bare counter bump) stops a
     /// type synthesised lazily mid-lowering from `push_type`-ing onto this
@@ -45,8 +38,11 @@ impl RegisterVisitor {
             span,
         };
         let id = ctx.program.push_type(placeholder);
-        debug_assert_eq!(id.0, self.next_type, "type placeholder drift");
-        self.next_type += 1;
+        debug_assert_eq!(
+            id.0 as usize,
+            ctx.program.types.len() - 1,
+            "type placeholder drift: id must be the table length at push"
+        );
         id
     }
 
@@ -64,17 +60,21 @@ impl RegisterVisitor {
     /// `functions_by_name[another]` pointed at the outer's body
     /// rather than the real `another()`.
     fn take_fn(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> FunctionId {
+        // `id` is left at its `Default`; `push_function` assigns the real
+        // id (the vector length at push time), so a placeholder would mislead.
         let placeholder = axle_hir::HirFunction {
             kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: name.to_string(),
             body: axle_hir::HirBlock::empty(span),
             span,
             ..Default::default()
         };
         let id = ctx.program.push_function(placeholder);
-        debug_assert_eq!(id.0, self.next_fn, "placeholder drift");
-        self.next_fn += 1;
+        debug_assert_eq!(
+            id.0 as usize,
+            ctx.program.functions.len() - 1,
+            "placeholder drift: id must be the table length at push"
+        );
         id
     }
 }
@@ -289,13 +289,19 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         v: &axle_ast::declaration::VariableDecl,
         span: Span,
     ) {
+        // Reject a name already claimed in any namespace. `insert_global`
+        // is a raw last-write-wins `HashMap::insert`, so without this guard
+        // a redeclared global would compile, orphan a `HirGlobal`, and bias
+        // resolution to the last declaration — the E0003 `reg_fn` raise.
+        if ctx.naming.ids.is_name_taken(&v.name).is_some() {
+            ctx.err(SemanticError::duplicate_declaration(&v.name, span));
+            return;
+        }
         let (ty, init) = eval_global_const(ctx, v, span);
-        let id = axle_hir::GlobalId::new(
-            u32::try_from(ctx.program.globals.len())
-                .expect("global count exceeds u32 on this target"),
-        );
-        ctx.program.globals.push(axle_hir::HirGlobal {
-            id,
+        // `push_global` mints the id from `globals.len()` in its home,
+        // so the id↔slot mapping stays a single source of truth.
+        let id = ctx.program.push_global(axle_hir::HirGlobal {
+            id: axle_hir::GlobalId::default(),
             name: v.name.clone(),
             ty: ty.clone(),
             init,
@@ -331,9 +337,17 @@ fn eval_global_const(
     v: &axle_ast::declaration::VariableDecl,
     span: Span,
 ) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    // Pass 1 only reserves ids; resolve the declared type SILENTLY (no
+    // lazy stdlib synthesis, no E0014 push) so this pass stays free of
+    // order-dependent diagnostics — a global typed by a not-yet-reserved
+    // user class would otherwise fail here purely on source order. Globals
+    // are primitive-only (`eval_const_expr` only accepts literal
+    // initialisers), so the silent resolver returns the right type; a
+    // genuine type/initialiser disagreement surfaces as
+    // `global_type_mismatch` in `eval_const_expr`.
     let declared = match &v.var_type {
         Some(axle_ast::AxleType::Inferred) | None => None,
-        Some(t) => Some(types::resolve_type(ctx, t, span)),
+        Some(t) => Some(types::resolve_type_silent(ctx, t, span)),
     };
     match &v.initializer {
         Some(init) => eval_const_expr(ctx, &v.name, declared.as_ref(), init, span),
@@ -341,8 +355,11 @@ fn eval_global_const(
             ctx.err(SemanticError::global_requires_const_initializer(
                 &v.name, span,
             ));
+            // Already errored: fall back to `Error` (not `I32`) so later
+            // uses of this global short-circuit on `HirType::Error` rather
+            // than emit a second, misleading "expected i32" cascade.
             (
-                declared.unwrap_or(axle_hir::HirType::I32),
+                declared.unwrap_or(axle_hir::HirType::Error),
                 axle_hir::HirConstValue::Int(0),
             )
         }
@@ -402,8 +419,10 @@ fn eval_const_expr(
         }
         _ => {
             ctx.err(SemanticError::global_requires_const_initializer(name, span));
+            // Already errored: `Error` (not `I32`) so downstream uses
+            // short-circuit instead of cascading an "expected i32" diagnostic.
             (
-                declared.cloned().unwrap_or(T::I32),
+                declared.cloned().unwrap_or(T::Error),
                 axle_hir::HirConstValue::Int(0),
             )
         }
@@ -427,4 +446,93 @@ fn mismatch(
         span,
     ));
     (declared.clone(), val)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    use axle_ast::{Expression, ExpressionKind, NodeId, UnaryOp};
+    use axle_hir::{HirConstValue as CV, HirType as T};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int_lit(v: i64) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    fn float_lit(v: f64) -> Expression {
+        Expression::new(ExpressionKind::FloatLiteral(v), sp(), NodeId::new(0))
+    }
+
+    fn bool_lit(b: bool) -> Expression {
+        Expression::new(ExpressionKind::BoolLiteral(b), sp(), NodeId::new(0))
+    }
+
+    /// A bare integer literal with no declared type infers `i32`.
+    #[test]
+    fn test_eval_const_expr_int_no_decl_infers_i32() {
+        let mut ctx = LowerCtx::new();
+        let (ty, val) = eval_const_expr(&mut ctx, "g", None, &int_lit(7), sp());
+        assert_eq!(ty, T::I32);
+        assert!(matches!(val, CV::Int(7)));
+        assert!(ctx.errors.is_empty(), "well-typed literal must not error");
+    }
+
+    /// An integer literal declared `f64` coerces to a float constant.
+    #[test]
+    fn test_eval_const_expr_int_to_declared_float_coerces() {
+        let mut ctx = LowerCtx::new();
+        let (ty, val) = eval_const_expr(&mut ctx, "g", Some(&T::F64), &int_lit(3), sp());
+        assert_eq!(ty, T::F64);
+        assert!(matches!(val, CV::Float(f) if (f - 3.0).abs() < f64::EPSILON));
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// `-5` negates an integer literal in place.
+    #[test]
+    fn test_eval_const_expr_negation_negates_int() {
+        let mut ctx = LowerCtx::new();
+        let neg = Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(int_lit(5)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let (ty, val) = eval_const_expr(&mut ctx, "g", None, &neg, sp());
+        assert_eq!(ty, T::I32);
+        assert!(matches!(val, CV::Int(-5)));
+    }
+
+    /// A `bool` literal against a declared `i32` is a type mismatch
+    /// (E0001 `global_type_mismatch`): the error case.
+    #[test]
+    fn test_eval_const_expr_bool_vs_declared_int_mismatch() {
+        let mut ctx = LowerCtx::new();
+        let (ty, _val) = eval_const_expr(&mut ctx, "g", Some(&T::I32), &bool_lit(true), sp());
+        // The placeholder keeps the *declared* type so the global slot
+        // stays coherent, but a diagnostic must have fired.
+        assert_eq!(ty, T::I32);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "bool initialiser for an i32 global must surface a type-mismatch; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// A `float` literal against a declared `i32` is likewise a mismatch.
+    #[test]
+    fn test_eval_const_expr_float_vs_declared_int_mismatch() {
+        let mut ctx = LowerCtx::new();
+        let before = ctx.errors.len();
+        let _ = eval_const_expr(&mut ctx, "g", Some(&T::I32), &float_lit(1.5), sp());
+        assert!(
+            ctx.errors.len() > before,
+            "float initialiser for an i32 global must record a diagnostic"
+        );
+    }
 }

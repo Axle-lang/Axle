@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// S08 (SLOT_UNINIT findings 1 & 4): a zero-fill array whose payload is
+// above the stack window (`i32[20000]` = 80 KB > 32 KiB) routes to a
+// heap tier. Its every element is overwritten by the following loop, so
+// `uninit_alloc` legitimately drops the zero-fill (codegen `malloc`s it
+// raw). The safety invariant: a buffer the pass flips MUST be freed by
+// `drop_insertion` — the heap tier registers a scope-exit free, so the
+// malloc'd buffer is released. Looping the kernel 100× turns a leak into
+// pressure and a double-free into a crash; exit 0 proves exactly one
+// free per call and a correct fill.
+fn kernel() : i32 {
+    let a : i32[20000] = i32[20000];
+    for (idx of 0..20000) { a[idx] = idx; }
+    return a[19999];
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    let last : i32 = 0;
+    while (i < 100) {
+        last = kernel();
+        i = i + 1;
+    }
+    if (last != 19999) { return 1; }
+    return 0;
+}

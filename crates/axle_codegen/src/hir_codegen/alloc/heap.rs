@@ -12,8 +12,10 @@
 //!    proved every field is written by the ctor body.
 //! 3. **Invoke the user ctor and stamp the RTTI tag** — call
 //!    `T::__ctor(self, args…)` if registered, then write the
-//!    most-derived `TypeId.0` at the trailing `__type_id` slot so
-//!    the dispatch chain sees the concrete runtime class.
+//!    most-derived `TypeId.0` at the `__type_id` slot (leading for a
+//!    normal class, trailing for a throwable one — see
+//!    `rtti_tag`/`decl_types`) so the dispatch chain sees the concrete
+//!    runtime class.
 //!
 //! Stdlib *handle classes* bypass the whole pipeline: their LLVM
 //! value is the `i64` registry pointer returned by the native
@@ -118,6 +120,16 @@ fn lower_alloc<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
+    // `axle_shared_alloc` surfaces OOM as a catchable Axle exception and
+    // returns null; poll for it before zero-init / ctor dereference the
+    // slot, so the exception propagates (or is caught) instead of a
+    // null write. The other tiers either abort the process (libc malloc
+    // returns null but raises nothing here) or cannot fail (alloca /
+    // arena bump), so only the shared tier needs the poll. On the
+    // success path no exception is pending and the check folds away.
+    if matches!(kind, AllocKind::Shared) {
+        exceptions::emit_post_call_unwind_check(cg, Some(unwind_id))?;
+    }
     if needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
@@ -338,8 +350,9 @@ fn struct_size_i64<'ctx, 'hir>(
         .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
 }
 
-/// `true` iff `ty` is a class (and thus carries the trailing
-/// `__type_id` RTTI slot stamped by [`stamp_type_id`]). Structs,
+/// `true` iff `ty` is a class (and thus carries the `__type_id` RTTI
+/// slot stamped by [`stamp_type_id`] — leading for a normal class,
+/// trailing for a throwable one, see `rtti_tag`/`decl_types`). Structs,
 /// enums, interfaces, aliases do not.
 fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
     cg.class_def(ty).is_some()

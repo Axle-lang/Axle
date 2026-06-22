@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// Regression for the `may_throw` alloc-edge blind spot: `new Foo()`
+// lowers to an allocation expression, never a `HirCallTarget::Constructor`,
+// so the may_throw scanner used to ignore the ctor call edge. `make`
+// therefore stayed out of `program.may_throw`, its caller skipped the
+// post-call poll, and a constructor exception was silently swallowed —
+// the `catch` below never fired (the function returned `undef` and the
+// program took the wrong branch). With the alloc treated as a ctor call
+// edge, `make` is tainted, the caller polls, and the catch fires.
+//
+// exit codes: 0 — the constructor's exception was caught;
+//             7 — the exception was swallowed (the miscompile).
+
+exception Boom extends Exception {
+    constructor(message : string) { super(message); }
+}
+
+class Widget {
+    id : i32,
+
+    constructor(id : i32) ! Exception {
+        if (id < 0) {
+            throw Boom("negative id");
+        }
+        this.id = id;
+    }
+}
+
+fn make(id : i32) : Widget ! Exception {
+    return new Widget(id);   // ctor throws when id < 0
+}
+
+fn main() : i32 {
+    try {
+        let w : Widget = make(-1);
+        return 7;                 // not reached — the ctor always throws here
+    } catch e : Exception {
+        return 0;
+    }
+}

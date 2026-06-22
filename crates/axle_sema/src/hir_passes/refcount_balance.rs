@@ -32,6 +32,23 @@
 //! old object leaks (lost referent, no dec) and the new object is
 //! dec'd twice at scope exit (via both `q` and `p`).
 //!
+//! The set of binding types this pass increments is kept exactly equal
+//! to the set of strong-refcount bindings `drop_insertion` decrements:
+//! a strict `HeapShared<T>` and a `Nullable<HeapShared<T>>` (the value
+//! `Weak.upgrade` recovers). Both share one runtime path — the
+//! `RefcountInc` / `RefcountDec` nodes lower to the null-safe
+//! `axle_refcount_{increment,decrement}` calls, so the `Nullable` alias
+//! needs the same matching inc as the strict one or its scope-exit dec
+//! runs against a count that was never raised and frees the object
+//! out from under its other live alias (double-free). `HeapWeak<T>` is
+//! decremented (a `WeakDec`) but has no `WeakInc` in the HIR: its
+//! alias-balancing is owned by `drop_insertion` (alias collapse on the
+//! weak slot), not by this pass — this pass never increments it.
+//!
+//! `Destructor` functions are skipped on both sides (a dtor must not
+//! touch `this`'s count): the skip here stays paired with the identical
+//! skip in `drop_insertion`, so inc and dec see the same function set.
+//!
 //! Runs after `ownership::check` (the walker observes the
 //! user-visible binding shape) and before `cleanup` (the inserted
 //! incs are paired with the cleanup-emitted decs at scope exit).
@@ -45,6 +62,20 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirProgram,
     HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
 };
+
+/// The single classifier of "a binding whose strong refcount this pass
+/// balances with a `RefcountInc`". It must stay exactly equal to the
+/// strong-refcount subset of `drop_insertion`'s `is_shared_like`: a
+/// strict `HeapShared<T>` and a `Nullable<HeapShared<T>>`. `HeapWeak<T>`
+/// is deliberately excluded — it is released with a `WeakDec` that has
+/// no `WeakInc` counterpart, so its alias-balancing is `drop_insertion`'s
+/// (weak-slot collapse), never this pass's. Both inc and dec lower to
+/// the null-safe runtime calls, so the `Nullable` form is handled by the
+/// same `RefcountInc` node as the strict one.
+fn is_inc_balanced_shared(ty: &HirType) -> bool {
+    matches!(ty, HirType::HeapShared(_))
+        || matches!(ty, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapShared(_)))
+}
 
 /// Re-stamp a fresh `HirNodeId` on every node of a cloned aliased
 /// expression so the synthesised `RefcountInc` operand does not reuse
@@ -161,17 +192,20 @@ impl<'a> Walker<'a> {
         if !src.is_read_only_expr() {
             return None;
         }
-        // The leaf local must itself be a tracked `HeapShared`
-        // binding; a projection's own `.ty` is already the field /
-        // element type, checked below.
+        // The leaf local must itself be a strong-refcount binding this
+        // pass balances (`HeapShared` or `Nullable<HeapShared>`); a
+        // projection's own `.ty` is already the field / element type,
+        // checked below. The criterion is the shared `is_inc_balanced_shared`
+        // so the inc set never drifts from the dec set.
         match &src.kind {
-            HirExprKind::Local(id) => {
-                matches!(self.lookup_type(*id), Some(HirType::HeapShared(_))).then_some(src)
-            }
+            HirExprKind::Local(id) => self
+                .lookup_type(*id)
+                .is_some_and(is_inc_balanced_shared)
+                .then_some(src),
             // A `Field` / `Index` / `Deref` projection: its `.ty` is
-            // the projected value type — accept only when that value
-            // is itself a `HeapShared` (a shared field / element).
-            _ => matches!(src.ty, HirType::HeapShared(_)).then_some(src),
+            // the projected value type — accept only when that value is
+            // itself a balanced shared reference (a shared field / element).
+            _ => is_inc_balanced_shared(&src.ty).then_some(src),
         }
     }
 }
@@ -187,12 +221,13 @@ impl HirStmtRewrite for Walker<'_> {
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        // Prepend a `RefcountInc` before any `let q = p` that aliases
-        // an existing `HeapShared` binding. Everything else — nested
-        // control-flow descent, verbatim re-emit — is the exhaustive
-        // default walk.
+        // Prepend a `RefcountInc` before any `let q = p` that aliases an
+        // existing strong-refcount binding (`HeapShared` or
+        // `Nullable<HeapShared>`, per `is_inc_balanced_shared`). Everything
+        // else — nested control-flow descent, verbatim re-emit — is the
+        // exhaustive default walk.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if matches!(decl.ty, HirType::HeapShared(_)) {
+            if is_inc_balanced_shared(&decl.ty) {
                 if let Some(init) = &decl.init {
                     if let Some(src) = self.aliased_shared_source(init) {
                         let inc = self.mk_inc_stmt(src, stmt.span);
@@ -201,8 +236,9 @@ impl HirStmtRewrite for Walker<'_> {
                 }
             }
         } else if let HirStmtKind::Expression(e) = &stmt.kind {
-            // `q = p` rebinds a `HeapShared` local: the old referent of
-            // `q` loses a reference and the new one gains one. The
+            // `q = p` rebinds a strong-refcount local (`HeapShared` or
+            // `Nullable<HeapShared>`): the old referent of `q` loses a
+            // reference and the new one gains one. The
             // `let`-alias branch above only covers the binding site, so
             // the reassignment is balanced here. Emit the inc of the
             // NEW referent before the dec of the OLD so a self-assign
@@ -212,7 +248,7 @@ impl HirStmtRewrite for Walker<'_> {
             if let HirExprKind::Assign(a) = &e.kind {
                 if let HirLValue::Local(dst) = a.target {
                     if let Some(dst_ty) = self.lookup_type(dst).cloned() {
-                        if matches!(dst_ty, HirType::HeapShared(_)) {
+                        if is_inc_balanced_shared(&dst_ty) {
                             if let Some(src) = self.aliased_shared_source(&a.value) {
                                 let inc = self.mk_inc_stmt(src, stmt.span);
                                 out.push(inc);
@@ -259,7 +295,8 @@ mod tests {
     use super::*;
     use axle_common::Mutability;
     use axle_hir::{
-        HirAllocStrategy, HirAllocation, HirBlock, HirFieldExpr, HirLocal, HirVariableDecl, TypeId,
+        HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr, HirLocal,
+        HirVariableDecl, TypeId,
     };
 
     fn sp() -> Span {
@@ -268,6 +305,32 @@ mod tests {
 
     fn shared_ty() -> HirType {
         HirType::HeapShared(Box::new(HirType::I32))
+    }
+
+    fn nullable_shared_ty() -> HirType {
+        HirType::Nullable(Box::new(HirType::HeapShared(Box::new(HirType::I32))))
+    }
+
+    fn local_expr(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn assign_stmt(dst: u32, value: HirExpr) -> HirStmt {
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(dst)),
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), sp())
     }
 
     fn local(id: u32, ty: HirType) -> HirLocal {
@@ -315,6 +378,34 @@ mod tests {
                     if matches!(e.kind, HirExprKind::RefcountInc { .. }))
             })
             .count()
+    }
+
+    fn count_decs(block: &HirBlock) -> usize {
+        block
+            .stmts
+            .iter()
+            .filter(|s| {
+                matches!(&s.kind, HirStmtKind::Expression(e)
+                    if matches!(e.kind, HirExprKind::RefcountDec { .. }))
+            })
+            .count()
+    }
+
+    /// Index of the first `RefcountInc` / `RefcountDec` expression
+    /// statement, used to assert their relative order.
+    fn first_inc_then_dec(block: &HirBlock) -> (Option<usize>, Option<usize>) {
+        let mut inc = None;
+        let mut dec = None;
+        for (i, s) in block.stmts.iter().enumerate() {
+            if let HirStmtKind::Expression(e) = &s.kind {
+                match &e.kind {
+                    HirExprKind::RefcountInc { .. } if inc.is_none() => inc = Some(i),
+                    HirExprKind::RefcountDec { .. } if dec.is_none() => dec = Some(i),
+                    _ => {}
+                }
+            }
+        }
+        (inc, dec)
     }
 
     fn run_on(locals: Vec<HirLocal>, stmts: Vec<HirStmt>) -> HirProgram {
@@ -399,5 +490,110 @@ mod tests {
             vec![decl(0, shared_ty(), shared_alloc())],
         );
         assert_eq!(count_incs(&prog.functions[0].body), 0);
+    }
+
+    /// `let r2 = r;` where both are `Nullable<Shared<T>>` (the value
+    /// `Weak.upgrade` recovers) must emit a `RefcountInc` over the alias
+    /// — `drop_insertion` emits a strong `RefcountDec` for each such
+    /// binding, so without the matching inc the second dec runs against a
+    /// count never raised and double-frees the payload. Guards the S1
+    /// `Nullable<Shared>`-alias double-free.
+    #[test]
+    fn test_balance_nullable_shared_alias_emits_inc() {
+        let prog = run_on(
+            vec![
+                local(0, nullable_shared_ty()),
+                local(1, nullable_shared_ty()),
+            ],
+            vec![
+                decl(0, nullable_shared_ty(), shared_alloc()),
+                decl(1, nullable_shared_ty(), local_expr(0, nullable_shared_ty())),
+            ],
+        );
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            1,
+            "a Nullable<Shared> alias must be ref-incremented to balance \
+             its scope-exit RefcountDec — else a double-free"
+        );
+    }
+
+    /// `let r2 = r;` between two `HeapWeak` locals must NOT emit a
+    /// `RefcountInc`: a weak binding is released with a `WeakDec` that has
+    /// no strong-inc counterpart, so incrementing the strong count here
+    /// would corrupt it. Weak alias balancing is `drop_insertion`'s.
+    #[test]
+    fn test_balance_weak_alias_emits_no_strong_inc() {
+        let weak_ty = HirType::HeapWeak(Box::new(HirType::I32));
+        let prog = run_on(
+            vec![local(0, weak_ty.clone()), local(1, weak_ty.clone())],
+            vec![
+                decl(0, weak_ty.clone(), shared_alloc()),
+                decl(1, weak_ty.clone(), local_expr(0, weak_ty)),
+            ],
+        );
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            0,
+            "a Weak alias must not raise the strong count — it has no WeakInc"
+        );
+    }
+
+    /// `q = p;` between two live `Shared` locals: the new referent `p` is
+    /// inc'd and the old referent `q` held is dec'd, in that order, both
+    /// at the assignment site. Locks the reassignment balancing.
+    #[test]
+    fn test_reassign_shared_alias_emits_inc_then_dec() {
+        let prog = run_on(
+            vec![local(0, shared_ty()), local(1, shared_ty())],
+            vec![
+                decl(0, shared_ty(), shared_alloc()),
+                decl(1, shared_ty(), shared_alloc()),
+                assign_stmt(1, local_expr(0, shared_ty())),
+            ],
+        );
+        assert_eq!(count_incs(&prog.functions[0].body), 1);
+        assert_eq!(count_decs(&prog.functions[0].body), 1);
+        let (inc, dec) = first_inc_then_dec(&prog.functions[0].body);
+        assert!(
+            matches!((inc, dec), (Some(i), Some(d)) if i < d),
+            "reassignment must emit the inc (of the new referent) before \
+             the dec (of the old) so a self-assign never frees transiently"
+        );
+    }
+
+    /// `q = q;` (self-assign of a `Shared`) must emit the inc before the
+    /// dec so the count is never dropped to zero transiently (which would
+    /// dtor + free the object mid-statement).
+    #[test]
+    fn test_reassign_self_emits_inc_before_dec() {
+        let prog = run_on(
+            vec![local(0, shared_ty())],
+            vec![
+                decl(0, shared_ty(), shared_alloc()),
+                assign_stmt(0, local_expr(0, shared_ty())),
+            ],
+        );
+        let (inc, dec) = first_inc_then_dec(&prog.functions[0].body);
+        assert!(
+            matches!((inc, dec), (Some(i), Some(d)) if i < d),
+            "self-assign q = q must inc before dec to avoid a transient free"
+        );
+    }
+
+    /// `q = SharedAlloc;` (RHS is a fresh allocation, not a pure alias)
+    /// emits no balancing — the fresh count starts at 1 and the old
+    /// referent leaks by design (overwrite-without-drop, memory-safe).
+    #[test]
+    fn test_reassign_fresh_alloc_emits_no_balance() {
+        let prog = run_on(
+            vec![local(0, shared_ty())],
+            vec![
+                decl(0, shared_ty(), shared_alloc()),
+                assign_stmt(0, shared_alloc()),
+            ],
+        );
+        assert_eq!(count_incs(&prog.functions[0].body), 0);
+        assert_eq!(count_decs(&prog.functions[0].body), 0);
     }
 }

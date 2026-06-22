@@ -42,8 +42,9 @@ pub(crate) fn int_literal_with_target(
     ctx.make_expr(span, ty, HirExprKind::IntLiteral(value))
 }
 
-/// Backward-compatible wrapper that propagates no target context.
-/// Call sites that know the target should invoke
+/// Lower an integer literal with no target context — the value-based
+/// default applies (I64 above the i32 range, I32 otherwise). Call
+/// sites that know the declared slot type call
 /// [`int_literal_with_target`] directly.
 pub(crate) fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr {
     int_literal_with_target(ctx, value, None, span)
@@ -69,6 +70,9 @@ pub(crate) fn float_literal_with_target(
     ctx.make_expr(span, ty, HirExprKind::FloatLiteral(value))
 }
 
+/// Lower a float literal with no target context — defaults to `f64`.
+/// Call sites that know the declared slot type call
+/// [`float_literal_with_target`] directly.
 pub(crate) fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {
     float_literal_with_target(ctx, value, None, span)
 }
@@ -86,6 +90,13 @@ pub(crate) fn string_literal(ctx: &mut LowerCtx, value: &str, span: Span) -> Hir
     ctx.make_expr(span, HirType::String, HirExprKind::StringLiteral(id))
 }
 
+/// Lower a bare `null` literal.
+///
+/// Typed `Nullable<Unit>` — the floor of the nullable lattice. A bare
+/// `null` carries no target class, so assignability coerces this floor
+/// up to the target's `Nullable<T>` / nullable pointer at the use site
+/// (`let p : Foo? = null;`). The `Unit` payload is the "no concrete
+/// pointee yet" sentinel, never a real `Unit` value.
 pub(crate) fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
     ctx.make_expr(
         span,
@@ -177,6 +188,24 @@ mod tests {
             HirExprKind::FloatLiteral(v) => assert!((v - 3.14).abs() < 1e-10),
             other => panic!("unexpected: {:?}", other),
         }
+    }
+
+    /// An `f32` target re-types the literal to `f32` — the raison
+    /// d'être of `float_literal_with_target` (avoids a spurious
+    /// `f64 vs f32` mismatch at the declaration site).
+    #[test]
+    fn test_float_literal_follows_f32_target() {
+        let mut ctx = LowerCtx::new();
+        let e = float_literal_with_target(&mut ctx, 1.5, Some(&HirType::F32), sp());
+        assert_eq!(e.ty, HirType::F32);
+    }
+
+    /// Any non-`f32` target keeps the `f64` default.
+    #[test]
+    fn test_float_literal_defaults_f64_for_non_f32_target() {
+        let mut ctx = LowerCtx::new();
+        let e = float_literal_with_target(&mut ctx, 1.5, Some(&HirType::I32), sp());
+        assert_eq!(e.ty, HirType::F64);
     }
 
     #[test]

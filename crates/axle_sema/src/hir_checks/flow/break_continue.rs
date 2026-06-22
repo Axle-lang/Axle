@@ -37,13 +37,20 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
             // Bump depth inside loop bodies so nested break/continue
             // resolve against the innermost loop.
             HirStmtKind::While(w) => {
+                // The condition belongs to the loop being executed, so a
+                // `break` reachable in a block-expr it carries targets
+                // this loop — visit it at the inner depth. Skipping it
+                // (the prior behaviour) would let a stray break there pass
+                // unflagged.
                 self.loop_depth += 1;
+                self.visit_expr(&w.condition);
                 walk_hir_block(self, &w.body);
                 self.loop_depth -= 1;
                 return;
             }
             HirStmtKind::DoWhile(dw) => {
                 self.loop_depth += 1;
+                self.visit_expr(&dw.condition);
                 walk_hir_block(self, &dw.body);
                 self.loop_depth -= 1;
                 return;
@@ -70,6 +77,12 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 return;
             }
             HirStmtKind::ForOf(fo) => {
+                // The iterable is evaluated *around* the body (like a
+                // `for`'s init): a `break` reachable in it belongs to an
+                // enclosing loop, so visit it at the OUTER depth before
+                // the bump. Skipping it would let a stray break there pass
+                // unflagged.
+                self.visit_expr(&fo.iterable);
                 self.loop_depth += 1;
                 walk_hir_block(self, &fo.body);
                 self.loop_depth -= 1;
@@ -237,6 +250,66 @@ mod tests {
         let errs = check(HirBlock::new(vec![for_loop], sp()));
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0008);
+    }
+
+    /// A `break` embedded in a `for-of`'s iterable expression — a
+    /// block-expr that carries `break` — with NO enclosing loop runs at
+    /// depth 0, so it is stray and fires E0008. Pins that the iterable
+    /// position is visited at the OUTER depth (mirror of the `for`-init
+    /// case), not skipped.
+    #[test]
+    fn test_break_continue_for_of_iterable_break_without_outer_loop_reports_e0008() {
+        let break_block = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            axle_hir::HirType::Unit,
+            axle_hir::HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
+        );
+        let for_of = HirStmt::new(
+            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+                pattern: axle_hir::HirForPattern::Identifier(axle_hir::LocalId::new(0)),
+                iterable: break_block,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+                has_outer_continue: false,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![for_of], sp()));
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0008);
+    }
+
+    /// A `break` in a `while` condition (a block-expr carrying it) belongs
+    /// to that loop — it resolves to the loop being executed (inner
+    /// depth) and is silent. Pins that the condition is visited at the
+    /// inner depth, not skipped.
+    #[test]
+    fn test_break_continue_while_condition_break_resolves_to_loop() {
+        let break_block = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            axle_hir::HirType::Bool,
+            axle_hir::HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
+        );
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: break_block,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![while_stmt], sp()));
+        assert!(
+            errs.is_empty(),
+            "break in the while condition targets the loop, got {:?}",
+            errs
+        );
     }
 
     /// A `break` in the body of an inner loop nested in an outer loop

@@ -280,7 +280,6 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         TupleInit(_) => "tuple literal".into(),
         TupleAccess { index, .. } => format!("tuple element access (`.{index}`)"),
         Block(_) => "block expression".into(),
-        If(_) => "if expression".into(),
         Ternary(_) => "ternary expression".into(),
         Match(_) => "match expression".into(),
         Assign(_) => "assignment".into(),

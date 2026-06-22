@@ -30,6 +30,13 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
         HirLValue::Param(id) => cg.resolve_param(*id, ctx_hint::LVALUE)?.as_alloca(),
         HirLValue::Deref(expr) => {
             let v = cg.lower_expr(expr)?;
+            // sema's `deref_non_pointer` gate guarantees the operand of a
+            // `Deref` lvalue is a pointer; if a non-pointer value reaches
+            // here it is a sema↔codegen drift, surfaced as a typed error
+            // rather than inkwell's `into_pointer_value()` panic.
+            if !v.is_pointer_value() {
+                return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
+            }
             Ok(v.into_pointer_value())
         }
         HirLValue::Field {

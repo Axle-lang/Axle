@@ -156,3 +156,64 @@ macro_rules! def_error {
 }
 
 pub(crate) use def_error;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::Span;
+
+    #[test]
+    fn test_display_renders_code_message_then_hint() {
+        // `division_by_zero` (E0019) carries a hint → two lines.
+        let e = SemanticError::division_by_zero(Span::dummy());
+        let s = e.to_string();
+        assert_eq!(
+            s,
+            "error[E0019]: Division or modulo by zero\n\
+             help: Replace the literal `0` divisor, or guard the operation with an `if`."
+        );
+    }
+
+    #[test]
+    fn test_display_without_hint_has_no_help_line() {
+        // `break_outside_loop` (E0008) has no hint → single line.
+        let e = SemanticError::break_outside_loop(Span::dummy());
+        let s = e.to_string();
+        assert_eq!(s, "error[E0008]: break outside loop");
+        assert!(!s.contains("help:"));
+    }
+
+    #[test]
+    fn test_def_error_hint_form_sets_some_hint() {
+        // A `def_error!`-generated factory with a `hint =` clause sets
+        // `Some(hint)` and the right code.
+        let e = SemanticError::malloc_unsized_element(Span::dummy());
+        assert_eq!(e.code, ErrorCode::E0001);
+        assert!(e.hint.is_some());
+    }
+
+    #[test]
+    fn test_def_error_plain_form_sets_none_hint() {
+        // A factory with no `hint =` clause leaves `hint` as `None`.
+        let e = SemanticError::break_outside_loop(Span::dummy());
+        assert!(e.hint.is_none());
+    }
+
+    #[test]
+    fn test_with_label_appends_label() {
+        let e = SemanticError::break_outside_loop(Span::dummy()).with_label(Span::dummy(), "here");
+        assert_eq!(e.labels.len(), 1);
+        assert_eq!(e.labels[0].1, "here");
+    }
+
+    #[test]
+    fn test_with_data_replaces_data() {
+        let e = SemanticError::break_outside_loop(Span::dummy()).with_data(
+            SemanticErrorData::UndefinedName {
+                name: "foo".into(),
+                kind: NameKind::Variable,
+            },
+        );
+        assert!(matches!(e.data, SemanticErrorData::UndefinedName { .. }));
+    }
+}

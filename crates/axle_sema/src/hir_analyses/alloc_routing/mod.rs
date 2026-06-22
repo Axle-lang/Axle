@@ -15,7 +15,9 @@ mod strategy;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use strategy::{classify_array_buffer_init, ArrayBufferDrop};
+pub(crate) use strategy::{
+    array_repeat_freed_when_uninit, classify_array_buffer_init, ArrayBufferDrop,
+};
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirProgram};
@@ -64,7 +66,68 @@ impl HirVisitMut for AllocRouter {
             } => {
                 *strat = strategy::decide_array_repeat(value, count, *uninit_ok);
             }
-            _ => {}
+            // Every non-allocation variant is enumerated rather than
+            // folded into a `_` arm, mirroring the exhaustiveness the
+            // codegen dispatchers carry: a future `HirExprKind` that
+            // allocates would otherwise fall through here, keep its
+            // default `HirAllocStrategy::LibcMalloc`, and be freed by
+            // `libc::free` — a silent deallocator mismatch if it really
+            // allocated elsewhere (arena, mmap, FFI handle). Adding such
+            // a variant must instead break this match's compilation.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr_mut(self, expr);
     }

@@ -78,6 +78,11 @@ pub struct HirTypeExport {
 }
 
 /// Flavour of a declared type.
+///
+/// Variant order is part of the bincode wire format (tags are
+/// positional). Appending a variant or reordering is a breaking schema
+/// change — bump [`CURRENT_SCHEMA_VERSION`] so `decode_checked` rejects
+/// blobs built before the change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum HirTypeExportKind {
     /// Struct with named fields.
@@ -236,6 +241,11 @@ pub enum Visibility {
 /// alias target. Nested structure is preserved but the `User`
 /// variant is a plain name — resolution back to a
 /// `HirTypeExport` happens lazily via `StdlibMetadata::lookup_type`.
+///
+/// Variant order is part of the bincode wire format (tags are
+/// positional). Appending a variant or reordering is a breaking schema
+/// change — bump [`CURRENT_SCHEMA_VERSION`] so `decode_checked` rejects
+/// blobs built before the change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum HirTypeRef {
     Void,
@@ -328,6 +338,11 @@ impl QualifiedName {
 /// `StdlibMetadata::internal_functions[role]` to find the
 /// fully-qualified stdlib symbol backing a language construct
 /// (`a + b` on strings → `__string_concat`, …).
+///
+/// Variant order is part of the bincode wire format (tags are
+/// positional). Appending a variant or reordering is a breaking schema
+/// change — bump [`CURRENT_SCHEMA_VERSION`] so `decode_checked` rejects
+/// blobs built before the change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InternalRole {
     StringConcat,

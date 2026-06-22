@@ -77,16 +77,25 @@ fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
 }
 
 /// Collect `start` and every interface reachable from it through
-/// `extends` into `out` (dedup-preserving). Depth-capped against a
-/// malformed cyclic interface graph.
+/// `extends` into `out` (dedup-preserving). The `!out.contains(&i)`
+/// dedup already stops a cyclic `extends` graph; the only remaining
+/// guard needed is a hard ceiling against a malformed program, and the
+/// safe ceiling is the type count — a closure can never visit more
+/// distinct interfaces than there are types. Capping on the visited
+/// count (rather than a pop counter against `MAX_INHERITANCE_DEPTH`)
+/// avoids truncating a *wide* but shallow closure
+/// (`interface I extends A, B, C, …` with many direct parents), which a
+/// pop counter would abandon mid-way and silently drop contract methods
+/// from (a false-negative E0026).
 fn collect_interface_closure(program: &HirProgram, start: TypeId, out: &mut Vec<TypeId>) {
     let mut stack = vec![start];
-    let mut depth = 0;
     while let Some(i) = stack.pop() {
-        if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
+        // A well-formed closure visits each interface once; exceeding the
+        // total type count means a malformed graph defeated the dedup —
+        // bail rather than spin.
+        if out.len() > program.types.len() {
             return;
         }
-        depth += 1;
         if let HirTypeDef::Interface { extends, .. } = program.type_def(i) {
             if !out.contains(&i) {
                 out.push(i);
@@ -325,6 +334,44 @@ mod tests {
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// A wide interface closure (`Combined extends A, B, C, …` with many
+    /// direct parents) must be fully collected: a class implementing
+    /// `Combined` that omits a method declared on the *last* parent still
+    /// fires E0026. The earlier pop-counter cap could truncate such a wide
+    /// closure and silently miss the contract method.
+    #[test]
+    fn test_wide_interface_closure_is_fully_checked() {
+        let mut p = HirProgram::new();
+        // Build more direct parents than the old `MAX_INHERITANCE_DEPTH`
+        // pop budget would have tolerated, each declaring one method.
+        let count = axle_common::limits::MAX_INHERITANCE_DEPTH + 4;
+        let mut parents = Vec::new();
+        for i in 0..count {
+            let m = contract(&format!("m{i}"), vec![], HirType::I32);
+            parents.push(p.push_type(iface(&format!("I{i}"), vec![m])));
+        }
+        // `Combined` extends every parent directly (wide, depth 1).
+        let combined = p.push_type(HirTypeDef::Interface {
+            name: "Combined".into(),
+            methods: Vec::new(),
+            extends: parents,
+            span: sp(),
+        });
+        // The class implements only the FIRST parent's method, leaving the
+        // rest missing — one E0026 per uncovered parent contract.
+        let m0 = p.push_function(method_fn("Mem", "m0", vec![], HirType::I32));
+        p.push_type(class("Mem", false, vec![combined], vec![m0]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        // Every parent except the implemented `m0` must surface a miss —
+        // proving the closure reached the last (widest) parent.
+        let missing = codes(&errors)
+            .iter()
+            .filter(|c| **c == ErrorCode::E0026)
+            .count();
+        assert_eq!(missing, count - 1, "{:?}", errors);
     }
 
     #[test]

@@ -1,0 +1,50 @@
+// Project-Euler #9 generalised — Pythagorean triplets by brute force.
+//
+// Counts every triplet (a, b, c) with a < b < c, a*a + b*b == c*c and
+// a + b + c < N, accumulating the checksum sum-of-(a*b*c) into an i64.
+// The structure is a genuine O(N^2) double loop (a in [1, N), b in
+// [a+1, N)); `c` is recovered with an integer square root and verified
+// with c*c == a*a + b*b, so the kernel stays compute-bound (multiplies +
+// the isqrt refine loop) rather than memory-bound.
+//
+// `isqrt` is implemented identically across all four languages (no libm)
+// so the triplet set — and therefore the checksum — is byte-identical.
+//
+// Equivalent to euler9_pythagorean_triplets.{c,cpp,rs} — same N, same
+// nested-loop structure, same i64 accumulation, same printed line.
+
+// Floor of the square root of a non-negative i64, by Newton refinement.
+fn isqrt(n : i64) : i64 {
+    if (n < 2) {
+        return n;
+    }
+    let x : i64 = n;
+    let y : i64 = (x + 1) / 2;
+    while (y < x) {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    return x;
+}
+
+fn main() : i32 {
+    let N : i64 = 3200;
+
+    let checksum : i64 = 0;
+    let a : i64 = 1;
+    while (a < N) {
+        let b : i64 = a + 1;
+        while (b < N) {
+            let c2 : i64 = a * a + b * b;
+            let c : i64 = isqrt(c2);
+            if (c * c == c2 && b < c && a + b + c < N) {
+                checksum = checksum + a * b * c;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+
+    Console::println(checksum);
+    return 0;
+}

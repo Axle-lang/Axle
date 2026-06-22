@@ -19,6 +19,17 @@
 //! Both paths run [`Compiler::run_passes`] on the linked module
 //! so cross-module inlining / IPO fire on the unified output (a
 //! no-op at -O0).
+//!
+//! Both paths deliberately diverge from
+//! [`Compiler::prepare_user_module`] (the user-facing emit pipeline):
+//! they do **not** pin the data layout, prune dead externals, or
+//! `internalize_post_link`. That asymmetry is intentional, not an
+//! oversight — these are stdlib-build helpers, not a final user
+//! binary. The stdlib build must keep every body `External` (the
+//! whole point of shipping the blob is that user compiles later
+//! resolve those symbols) and must not pin a layout onto a relocatable
+//! intermediate. Each blob is verified by `compile_hir_to_bitcode`
+//! before it is folded, so the linked output starts from valid IR.
 
 use inkwell::context::Context;
 

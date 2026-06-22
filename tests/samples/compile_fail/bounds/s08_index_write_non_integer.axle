@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// E0001: an array index must be an integer — enforced on the WRITE
+// path (`arr[i] = …`), not only on reads. `arr[true] = …` is rejected
+// at sema so the "a GEP index is an integer" invariant is stamped on
+// both surfaces, never left for codegen to discover.
+fn main() : i32 {
+    let arr : i32[3] = [1, 2, 3];
+    arr[true] = 9;
+    return 0;
+}

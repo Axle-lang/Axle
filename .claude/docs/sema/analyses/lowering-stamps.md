@@ -38,18 +38,26 @@ codegen emits before every array GEP.
 | Stamps onto | Field |
 |---|---|
 | `HirIndexExpr` | `idx_signedness: IndexSignedness` (`KnownNonNeg` / `Signed`) |
+| `HirLValue::Index` | `idx_signedness: IndexSignedness` |
 | `HirRangeBinary` | `signedness: RangeSignedness` (`BothNonNeg` / `MixedSigned`) |
-| `HirLocal` | `known_nonneg: bool` |
 
 Codegen picks `zext` vs `sext` for the GEP index and `ULT` / `SLT` for
 the range comparison from the variant. Two-pass per function :
 `nonneg::compute_nonneg_locals` collects the known-nonneg local set
 (literal-≥-0 init, for-of induction over a non-negative range, for-in
 over `0..len`, no later mutating write), then `stamp::stamp_block`
-walks the body writing the field on each index / range / local.
+walks the body writing the variant on each index / range node. The
+stamp walk rides the canonical `HirVisitMut`, so it descends into
+write-path (lvalue) index targets as well — `arr[i] = …` gets the same
+stamp as a read `arr[i]`, and an index local later reassigned negative
+(including a reassignment performed through a lvalue index target) is
+demoted on both surfaces.
 
-The known-nonneg set lives on the HIR (`HirLocal::known_nonneg`),
-read off the field — codegen keeps no `EmitState` mirror map.
+The known-nonneg local set is a per-function `HashSet<LocalId>` private
+to the analysis (`compute_nonneg_locals` builds it, `stamp_block`
+consumes it in the same pass). It is never mirrored onto `HirLocal` or
+into codegen's `EmitState`; the only durable output is the per-node
+`idx_signedness` / `signedness` variant codegen reads.
 
 ## `loop_unroll`
 
@@ -203,6 +211,15 @@ returned from a `#[axle_native]` shim. Stamps
 `HirLocal::owns_ffi_string: bool`. Codegen emits the runtime
 `axle_string_free` of the underlying buffer at function exit for
 stamped locals.
+
+A candidate is disqualified (flag dropped) when it is reassigned,
+returned, parked in a longer-lived aggregate / non-local lvalue, or
+**moved into a callee `own` parameter**. The move case reads the same
+per-callee parameter ownership `drop_insertion` consults, so a string
+handed to an `own` parameter is never freed both by the callee and by
+this pass's scope-exit `axle_string_free`. An unresolved callee (no
+static parameter list) is treated as a move. Dropping the flag leaks
+(memory-safe); the conservative direction is always to drop.
 
 The ownership flag lives on the HIR (`HirLocal::owns_ffi_string`),
 read off the field — codegen keeps no `EmitState` mirror set.

@@ -74,6 +74,21 @@ impl SemanticError {
          dispatcher; it has no method form and should only be built by \
          `try_vector_construct`. This is a compiler bug — please report it"
     );
+
+    def_error!(
+        invalid_compound_operator() = E0001,
+        "internal: compound-assignment lowering received an operator that \
+         is neither arithmetic, bitwise, nor short-circuit; the parser's \
+         `compound_to_binary_op` table and sema's `classify_*` table fell \
+         out of sync. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        inferred_leaked_into_hir() = E0001,
+        "internal: an `Inferred` type reached HIR construction; sema should \
+         have resolved every `auto` / inferred annotation before lowering. \
+         This is a compiler bug — please report it"
+    );
 }
 
 /// Per-kind `pre_pass_missing` label formatters — keep the diagnostic

@@ -29,6 +29,14 @@ impl SemanticError {
     );
 
     def_error!(
+        use_of_uninitialized_local(name: &str) = E0010,
+        "`{name}` is read before it is assigned a value on every path",
+        hint = "Give it an initial value at the declaration \
+                (`let {name} = …;`) or assign it on all branches before \
+                this read."
+    );
+
+    def_error!(
         non_bool_condition(context: &str, found: &str) = E0001,
         "{context} condition must be bool, got {found}"
     );
@@ -81,16 +89,6 @@ impl SemanticError {
         hint = "Declare the scrutinee as `T | null` (the explicit \
                 `Nullable<T>` form) so a `null` arm is reachable, or \
                 drop the arm if the binding can never be null."
-    );
-
-    def_error!(
-        vectorize_width_unsupported(width: u32, max: u32) = E0292,
-        "`@vectorize(width: {width})` exceeds the target's maximum lane \
-         count (max {max})",
-        hint = "Drop the explicit width to let LLVM pick a supported \
-                lane count, lower the width to one the target executes, \
-                or pass `--target` for a triple whose feature set covers \
-                the requested width."
     );
 
     def_error!(
@@ -241,5 +239,14 @@ impl SemanticError {
         hint = "Iterator-protocol lowering over arbitrary iterables \
                 (collections, strings, …) is pending. Iterate a range \
                 instead: `for (x of 0..items.len()) {{ … }}`."
+    );
+
+    def_error!(
+        for_of_range_must_be_integer(found: &str) = E0518,
+        "`for … of` over a range requires an integer element type, got `{found}`",
+        hint = "Loop induction over a range steps by 1 and is carried in \
+                an integer register. Iterate an integer range \
+                (`for (i of 0..10) {{ … }}`) instead of a floating-point \
+                one."
     );
 }

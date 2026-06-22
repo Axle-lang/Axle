@@ -1,0 +1,277 @@
+//! ABI-dimension, storage-size and layout classification on
+//! [`HirType`] — the "how wide / how laid out" half of the type model.
+//!
+//! Entry invariant: the input is a fully-resolved `HirType` (no
+//! `Inferred`). Exit invariant: each method is a total function over the
+//! enum (every variant enumerated, no wildcard) so adding a variant
+//! breaks compilation here and forces an explicit dimension verdict —
+//! the same compile-time guard the boolean predicates in [`super::classify`]
+//! rely on. Sibling of [`super::classify`] (boolean type predicates).
+
+use super::HirType;
+
+impl HirType {
+    /// Element type of a bare `HirType::Array { elem, .. }` — returns
+    /// `None` for pointer-wrapped arrays and non-array types. Strict
+    /// match (no peeling) ; callers that want to look through
+    /// `HeapOwned<Array<T>>` / `Borrow<Array<T>>` / … should reach
+    /// for [`Self::peel_indexable`] instead. Single source of truth
+    /// for the array-init lowering path which receives a bare
+    /// `HirType::Array` from the synthesiser and needs the element
+    /// type for storage widening.
+    pub fn array_element(&self) -> Option<&HirType> {
+        match self {
+            HirType::Array { elem, .. } => Some(elem),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => None,
+        }
+    }
+
+    /// Peel `HeapOwned` / `HeapShared` / `Borrow` ownership wrappers
+    /// to reach the value at the bottom — the canonical "hash key"
+    /// shape (`hash(HeapOwned<User(_)>) == hash(User(_))`). Stops
+    /// at `Nullable` / `ArenaRef` / primitives ; both have distinct
+    /// hash semantics from the bare class (Nullable's `None` arm,
+    /// arena-scoped identity for ArenaRef). Single source of truth
+    /// for the `hash(key)` builtin's type dispatcher in codegen.
+    pub fn peel_hash_key(&self) -> &HirType {
+        match self {
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner) => inner.peel_hash_key(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => self,
+        }
+    }
+
+    /// ABI mono dimension for stdlib generic FFI mangling — the
+    /// **primitive-only** subset that needs no program context.
+    ///
+    /// Returns:
+    ///
+    /// - `"i32"` — `i8` / `i16` / `i32` / `Bool` / `Char`.
+    /// - `"i64"` — `i64`.
+    /// - `"f64"` — `f32` / `f64`.
+    /// - `"string"` — `String` (crosses as `AxleString`).
+    /// - `None` — everything else, **including class / pointer-wrapped
+    ///   types**. Every class instance is a 64-bit value at the ABI
+    ///   level (handle or heap pointer); the sema-side helper
+    ///   `mono_dimension_in(ty)` collapses them onto `Some("i64")`.
+    ///
+    /// Aggregates (`Array`, `Tuple`, `Range`, `Function`, `Task`,
+    /// SIMD `Vec`, `Nullable`) also return `None` — they have no
+    /// flat ABI representation as a single FFI slot. A `TypeParam`
+    /// returns `None` too: reaching this method with one is a sema
+    /// bug (substitution should have happened first), and `None`
+    /// surfaces a diagnostic rather than mangling a nonsense
+    /// symbol.
+    pub fn mono_dimension(&self) -> Option<&'static str> {
+        match self {
+            HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool | HirType::Char => {
+                Some("i32")
+            }
+            HirType::I64 => Some("i64"),
+            HirType::F32 | HirType::F64 => Some("f64"),
+            HirType::String => Some("string"),
+            // Class types collapse to `"i64"` — both `i64`-handle
+            // stdlib classes and heap-allocated user classes are
+            // 64-bit values at the ABI level. This primitive-only
+            // method has no program context to confirm a name *is* a
+            // class, so it returns `None` and defers the collapse to
+            // the sema helper `mono_dimension_in`, which is the sole
+            // decider of the class → `"i64"` rule.
+            HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(..)
+            | HirType::User(_) => None,
+            // Structural composites — no flat ABI representation.
+            HirType::Unit
+            | HirType::Error
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. } => None,
+            // Raw pointers have a concrete ABI slot (`i64` / `ptr`),
+            // but they are not part of the stdlib-generics mono
+            // dimension set today — collections / hashmaps do not
+            // instantiate over `ptr<T>`.
+            HirType::Ptr(_) => None,
+            HirType::TypeParam(_) => None,
+        }
+    }
+
+    /// Storage size in bytes of a primitive type, as codegen lays it
+    /// out: `Bool` widens to `i8` (1 B), `Char` is `i32` (4 B), and
+    /// every pointer is 8 B on the 64-bit target. `None` for composite
+    /// or user types whose size needs the LLVM data layout.
+    pub fn storage_size_bytes(&self) -> Option<u64> {
+        match self {
+            HirType::I8 | HirType::Bool => Some(1),
+            HirType::I16 => Some(2),
+            HirType::I32 | HirType::F32 | HirType::Char => Some(4),
+            HirType::I64 | HirType::F64 | HirType::Ptr(_) => Some(8),
+            // Composite / user / deferred types need the LLVM data
+            // layout — the constant-folded size paths skip them.
+            HirType::String
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(..)
+            | HirType::User(_)
+            | HirType::Unit
+            | HirType::Error
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
+    /// Storage size in bits — [`storage_size_bytes`](Self::storage_size_bytes) × 8.
+    pub fn storage_bit_width(&self) -> Option<u32> {
+        self.storage_size_bytes().map(|b| b as u32 * 8)
+    }
+
+    /// Bit width of a signed-integer primitive (`i8`..`i64`), or `None`
+    /// for any other type. Unlike [`storage_bit_width`](Self::storage_bit_width)
+    /// this rejects `Bool` / `Char` / pointers — callers that need a
+    /// genuine integer width (shift-count range, widening direction)
+    /// use this.
+    pub fn int_bit_width(&self) -> Option<u32> {
+        match self {
+            HirType::I8 => Some(8),
+            HirType::I16 => Some(16),
+            HirType::I32 => Some(32),
+            HirType::I64 => Some(64),
+            HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::String
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(..)
+            | HirType::User(_)
+            | HirType::Unit
+            | HirType::Error
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_size_follows_codegen_widening() {
+        assert_eq!(HirType::Bool.storage_size_bytes(), Some(1));
+        assert_eq!(HirType::Char.storage_size_bytes(), Some(4));
+        assert_eq!(HirType::I64.storage_size_bytes(), Some(8));
+        assert_eq!(HirType::Ptr(None).storage_size_bytes(), Some(8));
+        assert_eq!(HirType::String.storage_size_bytes(), None);
+    }
+
+    #[test]
+    fn storage_bit_width_is_bytes_times_eight() {
+        assert_eq!(HirType::Bool.storage_bit_width(), Some(8));
+        assert_eq!(HirType::Char.storage_bit_width(), Some(32));
+        assert_eq!(HirType::Ptr(None).storage_bit_width(), Some(64));
+        assert_eq!(HirType::Unit.storage_bit_width(), None);
+    }
+
+    #[test]
+    fn int_bit_width_rejects_non_integers() {
+        assert_eq!(HirType::I8.int_bit_width(), Some(8));
+        assert_eq!(HirType::I64.int_bit_width(), Some(64));
+        assert_eq!(HirType::Bool.int_bit_width(), None);
+        assert_eq!(HirType::Char.int_bit_width(), None);
+        assert_eq!(HirType::F64.int_bit_width(), None);
+        assert_eq!(HirType::Ptr(None).int_bit_width(), None);
+    }
+
+    /// `Char` is physically a 4-byte `i32` at the storage / ABI level
+    /// (`storage_size_bytes == 4`, `mono_dimension == "i32"`) yet is
+    /// **not** an arithmetic integer (`is_integer == false`,
+    /// `int_bit_width == None`). This split is the load-bearing
+    /// invariant `const_fold` and `assignability` widening rely on;
+    /// collapsing the two would let a `Char` be folded out of range or
+    /// widened as an integer with no diagnostic.
+    #[test]
+    fn char_is_storage_int_but_not_arithmetic_int() {
+        assert_eq!(HirType::Char.storage_size_bytes(), Some(4));
+        assert_eq!(HirType::Char.mono_dimension(), Some("i32"));
+        assert!(!HirType::Char.is_integer());
+        assert!(!HirType::Char.is_numeric());
+        assert_eq!(HirType::Char.int_bit_width(), None);
+    }
+}

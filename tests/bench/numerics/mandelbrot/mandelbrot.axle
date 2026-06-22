@@ -1,0 +1,94 @@
+// Mandelbrot set on a 3600 × 3600 grid, max 50 iterations.
+//
+// Stresses pure f64 compute (zx² - zy² and 2·zx·zy form the
+// canonical SIMD-friendly inner kernel), data-dependent branch
+// (escape test |z|² > 4), and a 64 MiB sequential write (iter
+// counts) followed by three reduction passes — the same memory-
+// access shape as the k-nucleotide bench but with arithmetic
+// instead of histogram updates as the per-iteration cost.
+//
+// Equivalent to mandelbrot.cpp / mandelbrot.rs (same dimensions,
+// same reduction outputs).
+
+fn main() : void {
+
+    let W : i32 = 3600;
+    let H : i32 = 3600;
+    let MAX_ITER : i32 = 50;
+
+    // Iteration count per pixel — written linearly, read three
+    // times by the reduction passes below.
+    let iters : i32[12960000] = i32[12960000];
+
+    // ── Render: per-pixel z² + c escape iteration. ──
+    // Coordinates picked so the visible square covers
+    // (-2, -2) .. (+2, +2) — the standard CLBG framing.
+    for (y of 0..3600) {
+        let cy : f64 = -2.0 + 4.0 * (y as f64) / 3600.0;
+        for (x of 0..3600) {
+            let cx : f64 = -2.0 + 4.0 * (x as f64) / 3600.0;
+            let zx : f64 = 0.0;
+            let zy : f64 = 0.0;
+            let n : i32 = 0;
+            let escaped : bool = false;
+            for (iter of 0..50) {
+                if (!escaped) {
+                    let zx2 : f64 = zx * zx;
+                    let zy2 : f64 = zy * zy;
+                    if (zx2 + zy2 > 4.0) {
+                        escaped = true;
+                    } else {
+                        let new_zx : f64 = zx2 - zy2 + cx;
+                        let new_zy : f64 = 2.0 * zx * zy + cy;
+                        zx = new_zx;
+                        zy = new_zy;
+                        n = n + 1;
+                    }
+                }
+            }
+            iters[y * 3600 + x] = n;
+        }
+    }
+
+    // ── Reduction 1: total iteration count across the image. ──
+    let totalSink : i32 = 0;
+    for (idx of 0..12960000) {
+        totalSink = totalSink + iters[idx];
+        if (totalSink > 1000000000) {
+            totalSink = totalSink - 1000000000;
+        }
+    }
+    Console::println(totalSink);
+
+    // ── Reduction 2: count of in-set pixels (n reached MAX_ITER). ──
+    let inSetCount : i32 = 0;
+    for (idx of 0..12960000) {
+        if (iters[idx] == 50) {
+            inSetCount = inSetCount + 1;
+        }
+    }
+    Console::println(inSetCount);
+
+    // ── Reduction 3: histogram of iteration counts (51 bins). ──
+    let hist : i32[51] = i32[51];
+    for (idx of 0..12960000) {
+        hist[iters[idx]] = hist[iters[idx]] + 1;
+    }
+    let histSink : i32 = 0;
+    for (i of 0..51) {
+        histSink = histSink + hist[i] * i;
+        if (histSink > 1000000000) {
+            histSink = histSink - 1000000000;
+        }
+    }
+    Console::println(histSink);
+
+    // Specific pixel iteration counts — deterministic cross-impl
+    // checks. Coordinates chosen to land on three structurally
+    // different points (interior, fringe, exterior).
+    Console::println(iters[0]);
+    Console::println(iters[2000 * 3600 + 1500]);
+    Console::println(iters[3500 * 3600 + 3500]);
+
+    Console::println("Done!");
+}

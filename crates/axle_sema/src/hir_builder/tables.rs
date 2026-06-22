@@ -367,6 +367,36 @@ pub(crate) struct SignatureTable {
 }
 
 impl SignatureTable {
+    /// Pair every `ClassMember::Method` of `decl`, in source order, with
+    /// the `FunctionId` `preregister_ids` reserved for it (the i-th method
+    /// member ↦ `class_method_decl_fids[id][i]`). Both the metadata and
+    /// body class walks consume this single iterator, so the positional
+    /// `(method, fid)` matching lives in one place; a `None` fid (more
+    /// method members than reserved slots) is a pre-pass bug the caller
+    /// turns into `pre_pass_missing`. Non-method members are filtered out.
+    pub(crate) fn class_methods_with_fids<'d>(
+        &self,
+        id: TypeId,
+        decl: &'d axle_ast::declaration::ClassDecl,
+    ) -> impl Iterator<Item = (&'d axle_ast::declaration::FunctionDecl, Option<FunctionId>)> {
+        // Snapshot the reserved fids into an owned `Vec` so the returned
+        // iterator borrows only `decl` (the method references), not `self`
+        // — letting the caller hold `&mut ctx` while consuming it.
+        let fids: Vec<FunctionId> = self
+            .class_method_decl_fids
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        decl.members
+            .iter()
+            .filter_map(|m| match m {
+                axle_ast::declaration::ClassMember::Method(fd) => Some(fd),
+                _ => None,
+            })
+            .enumerate()
+            .map(move |(i, fd)| (fd, fids.get(i).copied()))
+    }
+
     /// The overload list registered for `method` on `class`, or
     /// `None` when the class declares no method of that name. Callers
     /// walk the inheritance chain via [`axle_hir::HirProgram::base_chain`]

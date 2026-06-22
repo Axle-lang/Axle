@@ -127,15 +127,21 @@ impl<'a> SemaPipeline<'a> {
         let prof = self.prof;
         timed(prof, "register-names", 1, || self.lower_all_crates());
         timed(prof, "freeze", 1, || self.freeze());
-        if self.multi {
-            timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
-        }
         self.errors = self.ctx.take_errors();
 
         if self.errors.is_empty() {
+            // Destructor synthesis must precede `stamp_crate_symbols`: the
+            // mangling step below only rewrites functions present when it
+            // runs, so stamping first would leave every synthesised dtor
+            // unmangled (`Foo::__dtor`) and two dependency crates with a
+            // homonymous heap-field class would collide at link time — or
+            // silently fuse onto one dtor that frees the wrong layout.
             timed(prof, "synth-destructors", 1, || {
                 self.synthesize_destructors()
             });
+            if self.multi {
+                timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
+            }
             self.run_pre_check();
             // Mark which user functions transfer ownership of a built string
             // to their caller. Must precede both `materialize-temps` (which
@@ -242,6 +248,11 @@ impl<'a> SemaPipeline<'a> {
         // order so a subclass declared before its base still resolves
         // inherited field access during body lowering (pass 3).
         passes::preregister_field_layouts(&mut self.ctx, ast);
+        // Validate the inheritance graph once every class id is
+        // registered, so the extends-Exception guard (E0001) and the
+        // inheritance-cycle check (E0032) see the complete base chain
+        // regardless of source declaration order.
+        passes::check_inheritance(&mut self.ctx, ast);
     }
 
     /// Conversion pass: lower each declaration body to HIR (may
@@ -257,7 +268,7 @@ impl<'a> SemaPipeline<'a> {
     /// `register_names`, before `lower_bodies` and the view is cleared.
     fn record_exports(&mut self, ast: &Program, id: CrateId) {
         let mut exports = CrateExports::default();
-        for decl in &ast.declarations {
+        for decl in crate::hir_builder::declaration_visitor::non_synthetic_declarations(ast) {
             let public = decl.visibility == Visibility::Public;
             match &decl.kind {
                 DeclarationKind::Function(f) => {
@@ -295,8 +306,10 @@ impl<'a> SemaPipeline<'a> {
     /// symbols. Only dependency crates are mangled: the entry bin
     /// ([`Self::root_bin`], including `main`) keeps its symbols, and a
     /// function that is native or already carries an `@link_name` (every
-    /// stdlib binding) is left untouched. Runs after `freeze`, writing
-    /// only `program.functions`.
+    /// stdlib binding) is left untouched. Runs after `synthesize_destructors`
+    /// (so a synthesised dtor of a dependency-crate class — which carries
+    /// that crate's `crate_id` — gets mangled like every other dependency
+    /// symbol), writing only `program.functions`.
     fn stamp_crate_symbols(&mut self) {
         for f in &mut self.ctx.program.functions {
             if f.crate_id == self.root_bin || f.is_native || f.link_name.is_some() {
@@ -320,7 +333,9 @@ impl<'a> SemaPipeline<'a> {
     /// Synthesise a field-freeing destructor for every class that owns
     /// heap fields (`T[]` / `Shared<U>`) but declares none. Runs after
     /// `freeze` — the appended functions take fresh `FunctionId`s, so
-    /// no existing id shifts — and before `run_pre_check`, whose escape
+    /// no existing id shifts — before `stamp_crate_symbols` so each
+    /// synthesised dtor of a dependency-crate class is crate-mangled
+    /// like its sibling methods, and before `run_pre_check`, whose escape
     /// promotion and the later drop passes read the destructor registry.
     fn synthesize_destructors(&mut self) {
         synth_dtor::run(&mut self.ctx.program);
@@ -355,20 +370,25 @@ impl<'a> SemaPipeline<'a> {
     /// checks (they must see the natural bodies — drop insertion's
     /// cleanups then travel through the frame rewrite) and before the
     /// post-check transforms (`slot_class` must annotate the final
-    /// machine shape). Skipped when a blocking check errored, and on
-    /// the LSP path (hover wants source-shaped HIR; the LSP never
-    /// codegens).
+    /// machine shape). Skipped on the LSP path (`inline_trivial` off —
+    /// hover wants source-shaped HIR; the LSP never codegens). The
+    /// empty-errors precondition is the caller's inner `run` gate, so it
+    /// is not re-tested here: this only runs when `self.errors` is
+    /// already empty.
     fn lower_async(&mut self) {
-        if self.errors.is_empty() && self.ctx.inline_trivial {
+        if self.ctx.inline_trivial {
             transforms::async_lowering::run(&mut self.ctx.program);
         }
     }
 
     /// Stamp `HirLocal::owns_ffi_string` before async lowering, so the
     /// coroutine-frame rewrite can record which fields own a string and
-    /// free them on the runtime's frame-teardown paths. Runs unconditionally
-    /// (a read-only walk, like every `analysis::run_all` pass) so the
-    /// `assert_analyses_ran` invariant holds even on the error path.
+    /// free them on the runtime's frame-teardown paths. Runs before
+    /// `lower_async` (and thus unconditionally relative to the post-check
+    /// gate) because the matcher needs the natural `let x = <native call>`
+    /// body shape that coroutine lowering rewrites away — the flag must be
+    /// stamped on those natural bodies. The walk is read-only, so running
+    /// it on a HIR a blocking check has rejected is safe.
     fn run_ffi_string_ownership(&mut self) {
         crate::hir_analyses::ffi_string_ownership::compute(&mut self.ctx.program);
         self.ctx.program.analyses_run.ffi_string_ownership = true;

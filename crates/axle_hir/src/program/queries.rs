@@ -52,7 +52,9 @@ impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
     /// ids are always minted from the program itself.
     pub fn function(&self, id: FunctionId) -> &HirFunction {
-        &self.functions[id.0 as usize]
+        self.functions
+            .get(id.0 as usize)
+            .expect("FunctionId is always minted from this program's push_function")
     }
 
     /// `true` when the function `id` is in the analyzer's `may_throw`
@@ -87,19 +89,30 @@ impl HirProgram {
         }
     }
 
-    /// Look up a type definition by id.
+    /// Look up a type definition by id. Panics on out-of-range ids
+    /// because ids are always minted from the program itself.
     pub fn type_def(&self, id: TypeId) -> &HirTypeDef {
-        &self.types[id.0 as usize].1
+        &self
+            .types
+            .get(id.0 as usize)
+            .expect("TypeId is always minted from this program's push_type")
+            .1
     }
 
-    /// Look up a lambda body by id.
+    /// Look up a lambda body by id. Panics on out-of-range ids because
+    /// ids are always minted from the program itself.
     pub fn lambda(&self, id: LambdaId) -> &HirLambda {
-        &self.lambdas[id.0 as usize]
+        self.lambdas
+            .get(id.0 as usize)
+            .expect("LambdaId is always minted from this program's push_lambda")
     }
 
-    /// Look up an interned string by id.
+    /// Look up an interned string by id. Panics on out-of-range ids
+    /// because ids are always minted from the program itself.
     pub fn string(&self, id: StringId) -> &str {
-        &self.strings[id.0 as usize]
+        self.strings
+            .get(id.0 as usize)
+            .expect("StringId is always minted from this program's intern_string")
     }
 
     /// Mint a fresh [`HirNodeId`] using the program's high-water
@@ -233,42 +246,68 @@ impl HirProgram {
     /// chains. A `class Pattern implements Closeable { … }` returns
     /// `true` for `iface = Closeable`; a `class Foo extends Pattern`
     /// also returns `true` (inherits the implementation).
+    ///
+    /// Thin wrapper over the slice-based [`class_implements`] so the
+    /// late sema checkers (which hold only a `&[(TypeId, HirTypeDef)]`,
+    /// not a `&HirProgram`) and this method share one algorithm — a
+    /// single SSOT, a single depth cap.
     pub fn class_implements(&self, class_id: TypeId, iface: TypeId) -> bool {
-        for cls in self.base_chain(class_id) {
-            let HirTypeDef::Class { interfaces, .. } = self.type_def(cls) else {
-                continue;
-            };
-            if interfaces
-                .iter()
-                .any(|&i| self.interface_chain_reaches(i, iface))
-            {
-                return true;
-            }
-        }
-        false
+        class_implements(&self.types, class_id, iface)
     }
+}
 
-    /// `true` iff starting from interface `start` and walking `extends`
-    /// reaches `target`. Reflexive (`start == target` → `true`).
-    /// Depth-capped to keep a malformed cyclic interface graph from
-    /// spinning forever.
-    fn interface_chain_reaches(&self, start: TypeId, target: TypeId) -> bool {
-        let mut stack = vec![start];
-        let mut depth = 0;
-        while let Some(i) = stack.pop() {
-            if i == target {
-                return true;
-            }
-            if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
-                return false;
-            }
-            depth += 1;
-            if let HirTypeDef::Interface { extends, .. } = self.type_def(i) {
-                stack.extend_from_slice(extends);
-            }
+/// `true` iff `class_id` (or any base class) implements `iface`,
+/// walking transitively through `interface … extends …` chains.
+///
+/// Slice-based form — the single source of truth shared by
+/// [`HirProgram::class_implements`] and the late sema checkers that
+/// hold only the bare `&[(TypeId, HirTypeDef)]` type table. The class
+/// `base` chain and the interface `extends` graph are both depth-capped
+/// by `axle_common::limits::MAX_INHERITANCE_DEPTH` against a malformed
+/// cyclic HIR; the same idiom (`for _ in 0..MAX`) bounds both so no
+/// off-by-one creeps in between them.
+pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface: TypeId) -> bool {
+    let def = |id: TypeId| types.get(id.0 as usize).map(|(_, d)| d);
+    let mut cur = Some(class_id);
+    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
+        let Some(class) = cur else { return false };
+        let Some(HirTypeDef::Class {
+            interfaces, base, ..
+        }) = def(class)
+        else {
+            return false;
+        };
+        if interfaces
+            .iter()
+            .any(|&i| interface_chain_reaches(types, i, iface))
+        {
+            return true;
         }
-        false
+        cur = *base;
     }
+    false
+}
+
+/// `true` iff walking `extends` from interface `start` reaches
+/// `target` (reflexive). Slice-based companion to [`class_implements`],
+/// depth-capped against a malformed cyclic interface graph.
+pub fn interface_chain_reaches(
+    types: &[(TypeId, HirTypeDef)],
+    start: TypeId,
+    target: TypeId,
+) -> bool {
+    let mut stack = vec![start];
+    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
+        let Some(i) = stack.pop() else { return false };
+        if i == target {
+            return true;
+        }
+        if let Some(HirTypeDef::Interface { extends, .. }) = types.get(i.0 as usize).map(|(_, d)| d)
+        {
+            stack.extend_from_slice(extends);
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -448,5 +487,141 @@ mod tests {
             "a partial suffix must not match — the separator byte guards it"
         );
         assert_eq!(p.method_fn_id(alias, "area"), None, "non-class yields None");
+    }
+
+    // ── set_* mutators (pre-reserved-slot invariant) ────────────────
+
+    #[test]
+    fn test_set_function_preserves_id_on_prereserved_slot() {
+        let (mut p, main_fid, ..) = fixture();
+        p.set_function(
+            main_fid,
+            HirFunction {
+                id: FunctionId::new(999), // overwritten by set_function
+                name: "renamed_main".into(),
+                body: HirBlock::empty(Span::dummy()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(p.function(main_fid).name, "renamed_main");
+        assert_eq!(
+            p.function(main_fid).id,
+            main_fid,
+            "set_function overwrites the id with the slot's own id"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "pre-reserved by push_function")]
+    fn test_set_function_out_of_range_panics_with_invariant() {
+        let (mut p, ..) = fixture();
+        p.set_function(
+            FunctionId::new(999),
+            HirFunction {
+                name: "oob".into(),
+                body: HirBlock::empty(Span::dummy()),
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_set_type_overwrites_and_preserves_id() {
+        let (mut p, _, _, shape, _, _) = fixture();
+        p.set_type(
+            shape,
+            HirTypeDef::Alias {
+                name: "ShapeAlias".into(),
+                target: HirType::I32,
+                span: Span::dummy(),
+            },
+        );
+        assert!(matches!(p.type_def(shape), HirTypeDef::Alias { .. }));
+        assert_eq!(
+            p.types[shape.0 as usize].0, shape,
+            "the slot id is preserved"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "pre-reserved by push_type")]
+    fn test_set_type_out_of_range_panics_with_invariant() {
+        let (mut p, ..) = fixture();
+        p.set_type(
+            TypeId::new(999),
+            HirTypeDef::Alias {
+                name: "oob".into(),
+                target: HirType::I32,
+                span: Span::dummy(),
+            },
+        );
+    }
+
+    // ── inheritance queries ─────────────────────────────────────────
+
+    #[test]
+    fn test_class_is_throwable_walks_base_chain() {
+        let (mut p, _, _, shape, circle, _) = fixture();
+        // No throwable marker yet → neither is throwable.
+        assert!(!p.class_is_throwable(shape));
+        assert!(!p.class_is_throwable(circle));
+        // Mark the root throwable; the derived class inherits it.
+        p.add_stdlib_exception_class(shape);
+        assert!(p.class_is_throwable(shape));
+        assert!(
+            p.class_is_throwable(circle),
+            "Circle extends Shape, so it is throwable transitively"
+        );
+    }
+
+    #[test]
+    fn test_class_extends_is_strict() {
+        let (p, _, _, shape, circle, _) = fixture();
+        assert!(p.class_extends(circle, shape), "Circle extends Shape");
+        assert!(
+            !p.class_extends(shape, shape),
+            "class_extends is strict — a class does not extend itself"
+        );
+        assert!(!p.class_extends(shape, circle), "no upward edge");
+    }
+
+    #[test]
+    fn test_class_implements_transitive_through_base_chain() {
+        let mut p = HirProgram::new();
+        let iface = p.push_type(HirTypeDef::Interface {
+            name: "Closeable".into(),
+            extends: Vec::new(),
+            methods: Vec::new(),
+            span: Span::dummy(),
+        });
+        let base = p.push_type(HirTypeDef::Class {
+            name: "Resource".into(),
+            is_abstract: false,
+            base: None,
+            interfaces: vec![iface],
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        let derived = p.push_type(HirTypeDef::Class {
+            name: "FileResource".into(),
+            is_abstract: false,
+            base: Some(base),
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        assert!(p.class_implements(base, iface), "base implements directly");
+        assert!(
+            p.class_implements(derived, iface),
+            "derived inherits the implementation through its base chain"
+        );
     }
 }

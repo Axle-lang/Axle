@@ -2,10 +2,9 @@
 //! its await sites and assemble the `while(true) { if (__state == k)
 //! … else if … }` dispatch machine.
 //!
-//! After `normalize` + `RefRewriter`, every suspension has the
-//! uniform shape `frame.<slot> = await <fut>;` (an `Expression`
-//! statement whose root is an `Assign` with an `Await` value). Each
-//! one splits the stream:
+//! After `normalize` + `RefRewriter`, every suspension has the uniform
+//! shape `frame.<slot> = await <fut>;` (an `Expression` statement whose
+//! root is an `Assign` with an `Await` value). Each one splits the stream:
 //!
 //! ```text
 //! arm k   : …prefix…; frame.__pend_j = <fut>; __state = k+1; return;
@@ -13,12 +12,11 @@
 //! ```
 //!
 //! An `if` whose branches contain awaits ends its arm: each branch
-//! inlines up to its first suspension (or transitions straight to
-//! the join state when it has none), the branch continuations are
-//! their own arms ending in a join transition, and the post-`if`
-//! statements become the join arm. A transition is a bare
-//! `__state = j` store — the arm falls out of the else-if chain and
-//! the `while(true)` re-dispatches.
+//! inlines up to its first suspension (or transitions straight to the
+//! join state when it has none), branch continuations are their own arms
+//! ending in a join transition, and the post-`if` statements become the
+//! join arm. A transition is a bare `__state = j` store — the arm falls
+//! out of the else-if chain and the `while(true)` re-dispatches.
 
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
@@ -47,6 +45,7 @@ pub(super) fn build_machine(
         ids,
         arms: vec![Vec::new()],
         span,
+        targeted: std::collections::HashSet::new(),
     };
     let last = b.lower_stmts(stmts, 0, Exit::FunctionEnd);
     // A void body may fall off its end — stamp DONE so the pump
@@ -89,6 +88,11 @@ struct Segmenter<'a> {
     ids: &'a mut NodeIdAllocator,
     arms: Vec<Vec<HirStmt>>,
     span: Span,
+    /// Arm indices a `__state = k` store transitions *into* — the only
+    /// arms the dispatch must keep. Lets `into_dispatch` assert its
+    /// empty-arm skip never drops a real transition target; scratch arms
+    /// are never recorded here.
+    targeted: std::collections::HashSet<usize>,
 }
 
 impl Segmenter<'_> {
@@ -105,10 +109,9 @@ impl Segmenter<'_> {
         self.arms.len() - 1
     }
 
-    /// Lower `stmts` starting in arm `cur`; returns the arm that
-    /// holds the stream's end. `exit` is consumed only by branch
-    /// streams (the caller of the top-level stream appends its own
-    /// terminator).
+    /// Lower `stmts` starting in arm `cur`; returns the arm holding the
+    /// stream's end. `exit` is consumed only by branch streams (the
+    /// top-level caller appends its own terminator).
     fn lower_stmts(&mut self, stmts: Vec<HirStmt>, mut cur: usize, exit: Exit) -> usize {
         for stmt in stmts {
             match try_extract_suspension(stmt) {
@@ -125,6 +128,7 @@ impl Segmenter<'_> {
             let span = self.span;
             let store = self.rewriter().state_store(join as i64, span);
             self.arms[cur].push(store);
+            self.targeted.insert(join);
         }
         cur
     }
@@ -171,12 +175,13 @@ impl Segmenter<'_> {
         let state_store = self.rewriter().state_store(next as i64, span);
         self.arms[cur].push(state_store);
         self.arms[cur].push(HirStmt::new(HirStmtKind::Return(None), span));
+        // Record `next` as a real transition target so `into_dispatch`'s
+        // empty-arm skip asserts it is never dropped.
+        self.targeted.insert(next);
 
-        // Re-entry guard — the event loop's contract: a machine
-        // whose dependency is still pending must yield right back
-        // (bare return, state untouched) so the loop can advance the
-        // other machines. Only when the handle reads done does the
-        // consume await run — instantly, by construction.
+        // Re-entry guard: a machine whose dependency is still pending
+        // yields right back (bare return, state untouched) so the loop can
+        // advance other machines; the consume await runs only once done.
         let guard_read = self
             .rewriter()
             .field_read(pend_idx, handle_ty.clone(), span);
@@ -213,10 +218,24 @@ impl Segmenter<'_> {
         let pend_read = self
             .rewriter()
             .field_read(pend_idx, handle_ty.clone(), span);
+        // `handle_ty` is always `Future<T>` (Coro) or `Task<T>` (Thread),
+        // since only a sema-typed `Await` reaches here. The `other` arm is
+        // unreachable on valid HIR, kept explicit so a future variant trips
+        // a debug panic instead of a silent miscompile.
         let (result_ty, runtime) = match &handle_ty {
             HirType::Future(t) => ((**t).clone(), AwaitRuntime::Coro),
             HirType::Task(t) => ((**t).clone(), AwaitRuntime::Thread),
-            _ => (HirType::Unit, AwaitRuntime::Coro),
+            other => {
+                // Release falls back to a well-formed `(Unit, Coro)` that
+                // codegen rejects loudly rather than miscompiling.
+                debug_assert!(
+                    false,
+                    "emit_suspension: handle type is not Future/Task: {:?}. \
+                     Normaliser or type-checker drifted — compiler bug",
+                    other
+                );
+                (HirType::Unit, AwaitRuntime::Coro)
+            }
         };
         let awaited = HirExpr::new(
             self.ids.fresh(),
@@ -279,11 +298,11 @@ impl Segmenter<'_> {
             // no semantics (scope-exit cleanups are explicit
             // statements), so the statements flatten into the stream.
             HirStmtKind::Block(b) => self.lower_stmts(b.stmts, cur, Exit::FunctionEnd),
-            // async_check rejected awaits inside every other compound
-            // (loops, try, defer, synchronized) — reaching here is a
-            // gate/transform drift; keep the statement verbatim so the
-            // failure mode is a loud codegen internal error, not a
-            // silent drop.
+            // A compound that is neither If nor Block holds its await(s) in
+            // value position (ternary branch, match arm, short-circuit
+            // operand): `normalize` leaves those un-hoisted to preserve
+            // evaluation order, and codegen lowers them inline. Keep the
+            // statement verbatim — a valid inline suspension, not a drift.
             other => {
                 self.arms[cur].push(HirStmt::new(other, stmt.span));
                 cur
@@ -295,13 +314,11 @@ impl Segmenter<'_> {
     /// the branch's tail (after its last suspension) transitions to
     /// `join`.
     fn lower_branch(&mut self, stmts: Vec<HirStmt>, span: Span, join: usize) -> HirBlock {
-        // The branch inlines into a scratch arm, then the scratch
-        // arm's statements are moved into the if-branch block. Its
-        // continuation arms (created by suspensions inside) stay as
-        // real arms ending with the join transition.
+        // The branch inlines into a scratch arm whose statements move into
+        // the if-branch block; continuation arms from inner suspensions
+        // stay as real arms ending with the join transition.
         let scratch = self.new_arm();
-        let end = self.lower_stmts(stmts, scratch, Exit::Transition(join));
-        let _ = end;
+        let _ = self.lower_stmts(stmts, scratch, Exit::Transition(join));
         let inline = std::mem::take(&mut self.arms[scratch]);
         HirBlock::new(inline, synth(span))
     }
@@ -313,7 +330,16 @@ impl Segmenter<'_> {
         for k in (0..self.arms.len()).rev() {
             let body = std::mem::take(&mut self.arms[k]);
             if body.is_empty() && chain.is_some() {
-                // Scratch arms drained by `lower_branch` — skip.
+                // Only scratch arms (drained into an inline block) are
+                // legitimately empty; a transition target is always filled,
+                // so skipping a *targeted* empty arm would drop a reachable
+                // `__state == k` and livelock the machine — assert it.
+                debug_assert!(
+                    !self.targeted.contains(&k),
+                    "into_dispatch dropped an empty arm {k} that a state_store \
+                     transitions into — async machine would livelock; \
+                     segmenter invariant violated (compiler bug)"
+                );
                 continue;
             }
             let cond = self.state_eq(k as i64, span);
@@ -328,6 +354,9 @@ impl Segmenter<'_> {
             );
             chain = Some(if_stmt);
         }
+        // The last arm always carries the seeded DONE-store + `Return`, so
+        // the fallback is unreachable on a well-formed machine — a neutral
+        // `return;` guard-rail, not a panic, if a refactor empties every arm.
         chain.unwrap_or_else(|| HirStmt::new(HirStmtKind::Return(None), span))
     }
 
