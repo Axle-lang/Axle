@@ -134,6 +134,24 @@ pub enum LiteralRef {
     Null,
 }
 
+impl LiteralRef {
+    /// The `i64` payload when this literal is an [`LiteralRef::Int`],
+    /// else `None`. The single match on the `Int` variant, so both the
+    /// literal-projection path ([`HirExpr::as_literal`]) and the
+    /// integer-shortcut ([`HirExpr::as_int_literal`]) extract an integer
+    /// literal through one place.
+    pub fn as_int(self) -> Option<i64> {
+        match self {
+            LiteralRef::Int(v) => Some(v),
+            LiteralRef::Float(_)
+            | LiteralRef::Bool(_)
+            | LiteralRef::Char(_)
+            | LiteralRef::Str(_)
+            | LiteralRef::Null => None,
+        }
+    }
+}
+
 /// Borrowed view of a control-flow-in-value-position expression — the
 /// family projected by [`HirExpr::as_control_flow`]. Matching it is
 /// exhaustive over the five control-flow variants (no wildcard).

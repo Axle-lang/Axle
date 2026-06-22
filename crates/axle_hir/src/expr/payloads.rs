@@ -29,7 +29,7 @@ pub struct HirAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_builder::analysis::alloc_routing`. Codegen
+    /// `axle_sema::hir_analyses::alloc_routing`. Codegen
     /// dispatches on the variant; the default
     /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
     /// every reachable allocation site.
@@ -253,7 +253,7 @@ pub struct HirMallocArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_builder::analysis::alloc_routing::decide_malloc_array`.
+    /// `axle_sema::hir_analyses::alloc_routing::decide_malloc_array`.
     pub strategy: HirAllocStrategy,
     /// Whether codegen must emit a runtime guard on `count`. Sema
     /// downgrades to [`MallocRuntimeCheck::None`] when `count` is

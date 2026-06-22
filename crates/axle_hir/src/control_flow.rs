@@ -235,6 +235,140 @@ mod tests {
         HirStmt::new(HirStmtKind::Break, Span::dummy())
     }
 
+    fn return_stmt() -> HirStmt {
+        HirStmt::new(HirStmtKind::Return(Some(lit(0))), Span::dummy())
+    }
+
+    fn block_of(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn catch_clause(body: HirBlock) -> crate::stmt::HirCatchClause {
+        crate::stmt::HirCatchClause {
+            exception_types: vec![HirType::User(crate::ids::TypeId::new(1))],
+            variable: crate::ids::LocalId::new(0),
+            variable_name: "e".into(),
+            body,
+            span: Span::dummy(),
+        }
+    }
+
+    fn try_catch(
+        try_block: HirBlock,
+        catches: Vec<crate::stmt::HirCatchClause>,
+        finally_block: Option<HirBlock>,
+    ) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::TryCatch(crate::stmt::HirTryCatchStmt {
+                try_block,
+                catches,
+                finally_block,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    /// A bare `return;` statement terminates.
+    #[test]
+    fn test_stmt_terminates_return_is_true() {
+        assert!(stmt_terminates(&return_stmt(), false));
+    }
+
+    /// A plain expression statement does not terminate.
+    #[test]
+    fn test_stmt_terminates_expression_is_false() {
+        let e = HirStmt::new(HirStmtKind::Expression(lit(0)), Span::dummy());
+        assert!(!stmt_terminates(&e, false));
+    }
+
+    /// `try { return } catch { return }` with no finally: terminates iff
+    /// the try AND every catch terminate — here both do.
+    #[test]
+    fn test_stmt_terminates_try_and_all_catches_return_is_true() {
+        let tc = try_catch(
+            block_of(vec![return_stmt()]),
+            vec![catch_clause(block_of(vec![return_stmt()]))],
+            None,
+        );
+        assert!(stmt_terminates(&tc, false));
+    }
+
+    /// `try { return } catch { /* falls through */ }` with no finally:
+    /// the catch does not terminate, so the try-catch does not.
+    #[test]
+    fn test_stmt_terminates_try_returns_one_catch_falls_through_is_false() {
+        let tc = try_catch(
+            block_of(vec![return_stmt()]),
+            vec![catch_clause(block_of(vec![]))],
+            None,
+        );
+        assert!(!stmt_terminates(&tc, false));
+    }
+
+    /// A `finally` that itself terminates makes the whole try-catch
+    /// terminate regardless of the try / catch outcome — the finally runs
+    /// last on every path.
+    #[test]
+    fn test_stmt_terminates_finally_returns_is_true() {
+        let tc = try_catch(
+            block_of(vec![]),
+            vec![catch_clause(block_of(vec![]))],
+            Some(block_of(vec![return_stmt()])),
+        );
+        assert!(stmt_terminates(&tc, false));
+    }
+
+    /// A try-catch where neither the try, the catch, nor a (missing)
+    /// finally terminates does not terminate.
+    #[test]
+    fn test_stmt_terminates_try_catch_none_terminate_is_false() {
+        let tc = try_catch(block_of(vec![]), vec![catch_clause(block_of(vec![]))], None);
+        assert!(!stmt_terminates(&tc, false));
+    }
+
+    /// `while (true) { }` with no reachable `break` diverges — counts as
+    /// termination (control never falls through).
+    #[test]
+    fn test_stmt_terminates_infinite_while_no_break_is_true() {
+        let w = HirStmt::new(
+            HirStmtKind::While(crate::stmt::HirWhileStmt {
+                condition: wrap(HirExprKind::BoolLiteral(true)),
+                body: block_of(vec![]),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: crate::stmt::LoopUnrollDirective::Inherit,
+            }),
+            Span::dummy(),
+        );
+        assert!(stmt_terminates(&w, false));
+    }
+
+    /// `while (true) { break; }` can fall through via the break, so it
+    /// does NOT terminate.
+    #[test]
+    fn test_stmt_terminates_infinite_while_with_break_is_false() {
+        let w = HirStmt::new(
+            HirStmtKind::While(crate::stmt::HirWhileStmt {
+                condition: wrap(HirExprKind::BoolLiteral(true)),
+                body: block_of(vec![break_stmt()]),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: crate::stmt::LoopUnrollDirective::Inherit,
+            }),
+            Span::dummy(),
+        );
+        assert!(!stmt_terminates(&w, false));
+    }
+
+    /// `block_terminates` with `tail_is_exit = true` counts a tail
+    /// expression as the implicit return; with `false` it does not.
+    #[test]
+    fn test_block_terminates_tail_expr_depends_on_tail_is_exit() {
+        let block = HirBlock::with_result(vec![], lit(0), Span::dummy());
+        assert!(block_terminates(&block, true));
+        assert!(!block_terminates(&block, false));
+    }
+
     /// A block-expression whose body contains a `break` at top level.
     fn block_with_break() -> HirExpr {
         let block = HirBlock::new(vec![break_stmt()], Span::dummy());
@@ -317,9 +451,9 @@ mod tests {
         assert!(expr_can_break(&wrap(HirExprKind::Match(m))));
     }
 
-    // F-1 regression: a `break` inside either `??` operand must be seen.
-    // Before the classifier unification, `NullCoalesce` fell through the
-    // hand-rolled wildcard and this returned `false`.
+    // A `break` inside either `??` operand must be seen: `NullCoalesce`
+    // routes through the shared control-flow classifier, so neither
+    // operand is skipped.
     #[test]
     fn test_expr_can_break_null_coalesce_lhs_is_true() {
         let nc = HirNullCoalesce {
@@ -349,8 +483,8 @@ mod tests {
 
     // Integration through `body_can_break` — the bridge a `while (true)`
     // divergence check uses: a statement-position `??` carrying a `break`
-    // in one operand must surface up the statement walk. This is the
-    // observable consequence of F-1 one level above `expr_can_break`.
+    // in one operand must surface up the statement walk — the
+    // statement-level counterpart of the `expr_can_break` check above.
     #[test]
     fn test_body_can_break_through_null_coalesce_expression_stmt_is_true() {
         let nc = HirNullCoalesce {
