@@ -54,10 +54,10 @@ pub struct HirWhileStmt {
     /// confined to one iteration. Codegen wraps the body between
     /// `axle_arena_mark` and `axle_arena_reset_to_mark`, capping
     /// peak arena RSS at one iteration's footprint. Computed by
-    /// [`axle_sema::hir_builder::analysis::loop_arena_scope::compute`].
+    /// [`axle_sema::hir_analyses::loop_arena_scope::compute`].
     pub arena_per_iteration: bool,
     /// Final unroll / vectorise directive, decided by
-    /// `axle_sema::hir_builder::analysis::loop_unroll`. Codegen
+    /// `axle_sema::hir_analyses::loop_unroll`. Codegen
     /// attaches the matching `!llvm.loop` metadata without
     /// inspecting the body.
     pub unroll_directive: LoopUnrollDirective,
@@ -105,7 +105,7 @@ pub struct HirForOfStmt {
     /// - `false` → fold the increment into the body's tail, saving
     ///   a basic block + a latch branch.
     ///
-    /// Computed by [`axle_sema::hir_builder::analysis::loop_shape::run`].
+    /// Computed by [`axle_sema::hir_analyses::loop_shape::run`].
     /// Defaults to `false`; the field stays meaningful only after
     /// the analysis ran.
     pub has_outer_continue: bool,
@@ -142,21 +142,17 @@ pub struct HirSynchronizedStmt {
 
 /// `super(args);` payload — inside a derived-class constructor.
 ///
-/// Sema resolves `base_class` + `base_ctor` once at lowering time
-/// so codegen reads them directly instead of re-walking
-/// `class_bases` / `constructors` indices on every site. Both stay
-/// `Option` so a diagnostic-only path (e.g. `super(...)` outside a
-/// class — already E0001'd) can produce well-formed HIR with
-/// `None` placeholders.
+/// Sema resolves the base constructor once at lowering time so codegen
+/// reads it directly instead of re-walking the `constructors` index on
+/// every site. `base_ctor` stays `Option` so a diagnostic-only path
+/// (e.g. `super(...)` outside a derived class — already E0001'd) can
+/// produce well-formed HIR with a `None` placeholder.
 #[derive(Debug, Clone)]
 pub struct HirSuperCall {
     pub args: Vec<HirExpr>,
-    /// Resolved base class. `None` when the surrounding context
-    /// has no base or sema couldn't resolve it (diag already
-    /// raised).
-    pub base_class: Option<crate::ids::TypeId>,
-    /// Resolved base-class constructor. `None` when `base_class`
-    /// is `None` or the base has no `__ctor` registered.
+    /// Resolved base-class constructor. `None` when the surrounding
+    /// context has no base or the base has no `__ctor` registered;
+    /// codegen falls back to the `constructors` index on that path.
     pub base_ctor: Option<crate::ids::FunctionId>,
 }
 
