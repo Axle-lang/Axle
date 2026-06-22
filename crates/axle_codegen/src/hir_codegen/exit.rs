@@ -38,7 +38,7 @@ use crate::hir_codegen::functions;
 use crate::hir_codegen::optimization::lifetime;
 use crate::hir_codegen::ProgramCodegen;
 use axle_common::abi::{fn_name, symbol};
-use axle_hir::{HirType, HirTypeDef};
+use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
 
 /// Discriminator for the two clean-exit shapes
@@ -187,8 +187,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// current function returns an enum. The return path is the one
     /// site that doesn't already normalise — params wrap, loads / ctors
     /// produce the struct — so `return Enum::Variant;` would otherwise
-    /// emit a bare `i32` against the `{ i32 }` return slot. Idempotent:
-    /// a struct value passes through `wrap_enum_tag` unchanged.
+    /// emit a bare `i32` against the `{ i32 }` return slot. Delegates to
+    /// the shared `coerce_enum_boundary` (idempotent: a struct value
+    /// passes through unchanged, a non-enum return type is a no-op) so
+    /// the enum-boundary decision lives in one place.
     fn wrap_enum_return(
         &self,
         v: BasicValueEnum<'ctx>,
@@ -199,16 +201,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let Some(f) = self.hir.functions.get(fid.0 as usize) else {
             return Ok(v);
         };
-        let HirType::User(id) = f.return_type else {
-            return Ok(v);
-        };
-        if matches!(
-            self.hir.types.get(id.0 as usize),
-            Some((_, HirTypeDef::Enum { .. }))
-        ) {
-            return super::aggregates::wrap_enum_tag(self, id, v);
-        }
-        Ok(v)
+        super::aggregates::coerce_enum_boundary(self, &f.return_type, v)
     }
 
     /// `Some(return_type)` when the current function is an async
