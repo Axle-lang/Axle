@@ -233,9 +233,10 @@ impl<'a> HirFunctionBuilder<'a> {
                     },
                 );
                 let pinned = binding.pin_self_param.then_some(id);
-                // Use the named constructor + override the
-                // pre-allocated id (the call counter is owned by
-                // `ctx.fn_ctx`, not `ParamId::new(0)`).
+                // Override the pre-allocated `id` (the call counter is
+                // owned by `ctx.fn_ctx`, not `ParamId::new(0)`) and the
+                // pointer `ty` the body emits (`HeapOwned<User>`), which
+                // differs from `self_param`'s by-value default.
                 let p = HirParameter {
                     id,
                     ty,
