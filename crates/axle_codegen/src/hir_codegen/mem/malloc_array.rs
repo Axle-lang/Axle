@@ -8,19 +8,19 @@
 //! lowerings recover the libc allocation base via
 //! [`dynamic_array_alloc_base`] before releasing it.
 //!
-//! Sema rejects literal-non-positive counts. Dynamic counts pass
-//! through a runtime guard (`count > 0`) before the allocation;
-//! `malloc(0)` is platform-dependent and a negative `count`
-//! underflows to a huge size on the unsigned-mul path inside LLVM, so
-//! the guard turns "garbage allocation + eventual segfault on access"
-//! into a clean abort at the offending call site.
+//! Sema rejects a non-integer count up front; a literal zero or
+//! negative count is *not* a specialised literal in sema and reaches
+//! codegen under the runtime guard (`count > 0`) below. The guard runs
+//! before the allocation: `malloc(0)` is platform-dependent and a
+//! negative `count` underflows to a huge size on the unsigned-mul path
+//! inside LLVM, so the guard turns "garbage allocation + eventual
+//! segfault on access" into a clean abort at the offending call site.
 //!
-//! The guard is elided when sema's
-//! `axle_sema::hir_analyses::alloc_routing` stamps
-//! [`MallocRuntimeCheck::None`] on the call site — sema already
-//! rejects literal-zero/negative, so a literal positive `count`
-//! propagates a `None` runtime check and the guard is skipped.
-//! Dynamic counts carry [`MallocRuntimeCheck::RequireNonZero`] and
+//! The guard is elided only when sema's
+//! `axle_sema::hir_analyses::alloc_routing::decide_malloc_array` proves
+//! the count is a literal `> 0` and stamps [`MallocRuntimeCheck::None`].
+//! Every other count — a literal `0` / negative, or a dynamic
+//! expression — carries [`MallocRuntimeCheck::RequireNonZero`], and
 //! codegen emits the guard.
 
 use crate::error::{internal_err, msg, CodegenError};
