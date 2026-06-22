@@ -15,7 +15,9 @@
 //! co. Compile-time literal overflow IS rejected: `eval_const_arith`
 //! routes through `checked_*` and `int_literal_out_of_range`
 //! diagnoses any literal whose folded value escapes the promoted
-//! type's range. Float overflow follows IEEE 754 (saturates to
+//! type's range — including a fold that overflows `i64` itself
+//! (`i64::MAX * 2` typed `i64`), reported against the `i64` bounds.
+//! Float overflow follows IEEE 754 (saturates to
 //! `±Inf`, never traps).
 
 use crate::assignability::promote_numeric;
@@ -40,29 +42,15 @@ pub(crate) fn check(
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
     }
-    // SIMD vectors: shapes must match exactly. No broadcasting (use
-    // `.splat(...)` to lift a scalar) and no cross-shape arithmetic.
-    if let (
-        HirType::Vec {
-            elem: ea,
-            lanes: la,
-            signed: sa,
-        },
-        HirType::Vec {
-            elem: eb,
-            lanes: lb,
-            signed: sb,
-        },
-    ) = (&lhs.ty, &rhs.ty)
-    {
-        if la != lb || ea != eb || sa != sb {
-            let l = ctx.pretty_type(&lhs.ty);
-            let r = ctx.pretty_type(&rhs.ty);
-            ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
-        }
-    } else if matches!(&lhs.ty, HirType::Vec { .. }) || matches!(&rhs.ty, HirType::Vec { .. }) {
-        // Mixed scalar/vector is rejected; broadcasting requires an
-        // explicit `.splat(...)` per the SIMD spec.
+    // SIMD shape compatibility is owned by `promote_numeric`: it returns
+    // `Some` exactly when both sides are the same vector shape (lanes +
+    // element + signedness all equal) and `None` for a mismatch or a
+    // scalar↔vector mix. Derive the diagnostic from that single rule
+    // rather than re-testing the shape here, so the message and the
+    // result-type stamp can never disagree (the shape rule lives in
+    // exactly one place — CONV-005 spirit, intra-sema).
+    let any_vec = matches!(&lhs.ty, HirType::Vec { .. }) || matches!(&rhs.ty, HirType::Vec { .. });
+    if any_vec && promote_numeric(&lhs.ty, &rhs.ty).is_none() {
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
@@ -99,13 +87,30 @@ pub(crate) fn check(
                 }
             }
         }
-        if let Some(result) = eval_const_arith(op, *l, *r) {
-            if let Some(range) = limits::signed_range_of(&ty) {
-                if result < range.0 || result > range.1 {
+        // Fold the literal operation and check the result against the
+        // promoted target's range. Two failure shapes:
+        //  * a folded value that fits `i64` but escapes the (narrower)
+        //    target range → `int_literal_out_of_range` with that value;
+        //  * a fold that overflows `i64` itself (e.g. `i64::MAX * 2` typed
+        //    `i64`) → `const_int_overflow`, since the value can't be
+        //    represented in `i64` and the saturated bound stands in for it.
+        // Either way the module's promise (reject compile-time literal
+        // overflow) now holds even at the `i64` boundary instead of
+        // wrapping silently at runtime.
+        if let Some(range) = limits::signed_range_of(&ty) {
+            match eval_const_arith(op, *l, *r) {
+                ConstArith::Value(result) if result < range.0 || result > range.1 => {
                     ctx.err(SemanticError::int_literal_out_of_range(
                         result, &ty, range, span,
                     ));
                 }
+                ConstArith::Overflow(saturated) => {
+                    let ty_pretty = ctx.pretty_type(&ty);
+                    ctx.err(SemanticError::const_int_overflow(
+                        saturated, &ty_pretty, span,
+                    ));
+                }
+                ConstArith::Value(_) | ConstArith::NotFoldable => {}
             }
         }
     }
@@ -126,17 +131,47 @@ pub(crate) fn check(
     )
 }
 
-/// Evaluate `lhs op rhs` on `i64` with checked arithmetic. Returns
-/// `None` if the op is `Div`/`Mod` with a zero divisor (already
-/// diagnosed) or if the operation itself overflows `i64`.
-fn eval_const_arith(op: ArithOp, lhs: i64, rhs: i64) -> Option<i64> {
-    match op {
-        ArithOp::Add => lhs.checked_add(rhs),
-        ArithOp::Sub => lhs.checked_sub(rhs),
-        ArithOp::Mul => lhs.checked_mul(rhs),
-        ArithOp::Div if rhs != 0 => lhs.checked_div(rhs),
-        ArithOp::Mod if rhs != 0 => lhs.checked_rem(rhs),
-        _ => None,
+/// Outcome of constant-folding `lhs op rhs` on `i64`.
+enum ConstArith {
+    /// The fold produced a representable `i64` value.
+    Value(i64),
+    /// The operation overflowed `i64` itself (e.g. `i64::MAX * 2`). The
+    /// payload is the saturated bound (`i64::MAX` / `i64::MIN`) in the
+    /// overflow direction — a stand-in for a value the target can't hold.
+    Overflow(i64),
+    /// The fold isn't analysable here — a `Div`/`Mod` by zero (diagnosed
+    /// separately by the literal-zero guard) or a non-arithmetic op.
+    NotFoldable,
+}
+
+/// Evaluate `lhs op rhs` on `i64` with checked arithmetic, classifying
+/// the result so the caller can route a true `i64` overflow to a range
+/// diagnostic instead of conflating it with "not foldable".
+fn eval_const_arith(op: ArithOp, lhs: i64, rhs: i64) -> ConstArith {
+    let (checked, saturated) = match op {
+        ArithOp::Add => (lhs.checked_add(rhs), lhs.saturating_add(rhs)),
+        ArithOp::Sub => (lhs.checked_sub(rhs), lhs.saturating_sub(rhs)),
+        ArithOp::Mul => (lhs.checked_mul(rhs), lhs.saturating_mul(rhs)),
+        // `i64::MIN / -1` overflows; it is diagnosed by the dedicated
+        // `INT_MIN / -1` guard above, so treat it as not-foldable here to
+        // avoid a duplicate range diagnostic.
+        ArithOp::Div if rhs != 0 => return classify_checked(lhs.checked_div(rhs)),
+        ArithOp::Mod if rhs != 0 => return classify_checked(lhs.checked_rem(rhs)),
+        _ => return ConstArith::NotFoldable,
+    };
+    match checked {
+        Some(v) => ConstArith::Value(v),
+        None => ConstArith::Overflow(saturated),
+    }
+}
+
+/// Classify a `checked_div` / `checked_rem` result: `None` means the
+/// `INT_MIN / -1` overflow already covered by the dedicated guard, so it
+/// is treated as not-foldable rather than a second overflow report.
+fn classify_checked(result: Option<i64>) -> ConstArith {
+    match result {
+        Some(v) => ConstArith::Value(v),
+        None => ConstArith::NotFoldable,
     }
 }
 
@@ -277,6 +312,59 @@ mod tests {
         assert!(
             !ctx.errors.is_empty(),
             "i32::MIN / -1 must emit a division-overflow diagnostic"
+        );
+    }
+
+    /// `i64::MAX * 2` typed `i64` overflows `i64` during the fold itself —
+    /// `checked_mul` returns `None`. The module must still reject it
+    /// (E0001) rather than letting it wrap silently at runtime.
+    #[test]
+    fn test_arith_literal_overflow_past_i64_emits_e0001() {
+        let mut ctx = LowerCtx::new();
+        let lhs = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(i64::MAX),
+        );
+        let rhs = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(2),
+        );
+        let _ = check(&mut ctx, ArithOp::Mul, lhs, rhs, sp());
+        let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
+        assert!(
+            codes.contains(&crate::error::ErrorCode::E0001),
+            "i64::MAX * 2 (overflows i64) must emit E0001, got {:?}",
+            codes
+        );
+    }
+
+    /// A fold that stays within `i64` and within the target range must
+    /// NOT emit a range diagnostic — the overflow path is for genuine
+    /// overflow only, not every large literal.
+    #[test]
+    fn test_arith_literal_in_range_i64_is_clean() {
+        let mut ctx = LowerCtx::new();
+        let lhs = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(i64::MAX / 2),
+        );
+        let rhs = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(2),
+        );
+        let _ = check(&mut ctx, ArithOp::Mul, lhs, rhs, sp());
+        assert!(
+            ctx.errors.is_empty(),
+            "an in-range i64 fold must not emit a range diagnostic, got {:?}",
+            ctx.errors
         );
     }
 
