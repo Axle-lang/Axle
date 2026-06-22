@@ -600,8 +600,26 @@ pub const LL_STDLIB_HANDLE_NEW: &str = "stdlib_handle_new";
 pub const LL_VEC_GEP: &str = "vec.gep";
 pub const LL_VEC_LOAD: &str = "vec.load";
 pub const LL_VEC_FMA: &str = "vec.fma";
+/// Role-named SSA labels for the runtime-FMA trampoline's spill slots
+/// (`a`/`b`/`c` operand allocas + `out` result alloca) so an
+/// `--emit=llvm` on an FMA kernel reads each slot by its role rather
+/// than four identically-named `vec.fma` allocas.
+pub const LL_VEC_FMA_A: &str = "vec.fma.a";
+pub const LL_VEC_FMA_B: &str = "vec.fma.b";
+pub const LL_VEC_FMA_C: &str = "vec.fma.c";
+pub const LL_VEC_FMA_OUT: &str = "vec.fma.out";
 pub const LL_VEC_SPLAT: &str = "vec.splat";
 pub const LL_VEC_REDUCE_FADD: &str = "vec.reduce.fadd";
+/// Integer horizontal-add reduction result. Distinct from
+/// `LL_VEC_REDUCE_FADD` so an `i32x4.sum()` reads as
+/// `%vec.reduce.iadd = call @llvm.vector.reduce.add.*` instead of
+/// mislabelling the integer reduce as `fadd`.
+pub const LL_VEC_REDUCE_IADD: &str = "vec.reduce.iadd";
+/// Role-named SSA labels for the runtime-reduce trampoline's input
+/// vector spill and its scalar result slot. `LL_VEC_REDUCE_OUT` names
+/// the scalar slot honestly (it is not a `fadd` accumulator).
+pub const LL_VEC_REDUCE_IN: &str = "vec.reduce.in";
+pub const LL_VEC_REDUCE_OUT: &str = "vec.reduce.out";
 pub const LL_VEC_REDUCE_FMAX: &str = "vec.reduce.fmax";
 pub const LL_VEC_REDUCE_FMIN: &str = "vec.reduce.fmin";
 pub const LL_VEC_SELECT: &str = "vec.select";
