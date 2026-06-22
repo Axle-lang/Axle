@@ -66,7 +66,10 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
     let v_in = cg.lower_expr(&args[0])?.into_vector_value();
-    let mask = cg.lower_expr(&args[1])?.into_vector_value();
+    let mask = match cg.lower_expr(&args[1])? {
+        BasicValueEnum::VectorValue(m) => m,
+        _ => return Err(internal_err(msg::VECTOR_SHUFFLE_MASK_NOT_VECTOR)),
+    };
     let want = vec_llvm_ty(cg, shape)?;
     let undef = want.get_undef();
     let out = cg
@@ -80,4 +83,106 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
     Ok(out.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, VectorElem, VectorOp, VectorShape,
+    };
+    use inkwell::context::Context;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    fn splat(shape: VectorShape, scalar: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shape.vec(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape,
+                    op: VectorOp::Splat,
+                },
+                args: vec![scalar],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn f32_lit(v: f64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::F32,
+            HirExprKind::FloatLiteral(v),
+        )
+    }
+
+    fn i32_lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    /// `f32x4.select(mask, a, b)` — the mask is the integer-mask shape
+    /// (`i32x4`), collapsed to `<4 x i1>` via `icmp ne 0` then fed to
+    /// LLVM's `select`. The result must be the `f32x4` shape and the
+    /// module must verify (a mask lane-count drift would trip the
+    /// width guard).
+    #[test]
+    fn test_lower_select_mask_blend_verifies() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let mask_shape = f32x4.integer_mask();
+        let select = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            f32x4.vec(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape: f32x4,
+                    op: VectorOp::Select,
+                },
+                args: vec![
+                    splat(mask_shape, i32_lit(-1)),
+                    splat(f32x4, f32_lit(1.0)),
+                    splat(f32x4, f32_lit(2.0)),
+                ],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: f32x4.vec(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(select)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("select must compile");
+        module.verify().expect("select IR must verify");
+        let ir = module.print_to_string().to_string();
+        // A constant all-ones mask folds the `icmp ne` + `select` to the
+        // chosen operand, so the surviving guarantee is that the lowering
+        // verifies and yields the `<4 x float>` result type.
+        assert!(
+            ir.contains("<4 x float>"),
+            "select must compile to a verifiable f32x4 result — IR:\n{ir}"
+        );
+    }
 }

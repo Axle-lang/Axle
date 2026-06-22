@@ -71,7 +71,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
         let site = cg
             .mcg
             .builder
-            .build_call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
+            .build_call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
         llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
     }
@@ -183,8 +183,8 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     // here would re-allocate per loop iteration and stack-overflow
     // any non-trivial reduction inside a hot loop. See
     // `alloc/stack.rs::build_entry_alloca` for the canonical idiom.
-    let in_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_REDUCE_FADD)?;
-    let out_ptr = cg.build_entry_alloca(elem_ll, labels::LL_VEC_REDUCE_FADD)?;
+    let in_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
+    let out_ptr = cg.build_entry_alloca(elem_ll, labels::LL_VEC_REDUCE_OUT)?;
     cg.mcg.builder.build_store(in_ptr, inputs.v)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
@@ -194,11 +194,11 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     let _ = cg.mcg.builder.build_call(
         f,
         &[in_ptr.into(), out_ptr.into()],
-        labels::LL_VEC_REDUCE_FADD,
+        labels::LL_VEC_REDUCE_OUT,
     )?;
     let loaded = cg
         .mcg
         .builder
-        .build_load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_FADD)?;
+        .build_load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_OUT)?;
     Ok(loaded)
 }

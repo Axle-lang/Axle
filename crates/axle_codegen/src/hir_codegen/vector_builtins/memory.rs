@@ -6,6 +6,28 @@
 //! like a scalar `buf[i]` access. The forced `align 1` matches the
 //! user-level contract — `f32x8.load(buf, i)` accepts arbitrary `i`,
 //! so an aligned load would risk SIGSEGV on misaligned offsets.
+//!
+//! ## Unchecked-access contract (why `BoundsCheckPolicy::Elided`)
+//!
+//! Both ops pass `BoundsCheckPolicy::Elided` to `compute_index_gep`, so
+//! no `axle_panic_oob` guard is emitted: a vector `load`/`store` reads or
+//! writes `L` lanes from `i`, and a single-element bounds check against
+//! `i` would be the wrong shape (it would not cover lanes `i+1..i+L`).
+//! The absence of a guard is **not** a shape decision taken by codegen
+//! (which would breach CONV-001) — it is an invariant of the builtin's
+//! contract that the *emitting sema pass guarantees*:
+//!
+//! - A user-written `f32x8.load(buf, i)` is explicitly unchecked at the
+//!   language level — the programmer owns keeping `i` in range.
+//! - The `auto_vectorize` pass only rewrites a scalar store into this
+//!   builtin once its `dst_bounds_proven_safe` predicate has proven the
+//!   access in-bounds (`hi ≤ static_buf_count(dst)`), i.e. only where
+//!   the original scalar store would *also* have been `Elided`. The pass
+//!   leaves any loop whose runtime guard it cannot prove redundant
+//!   scalar, so vectorising never drops a live `axle_panic_oob` trap.
+//!
+//! Reading `BoundsCheckPolicy::Elided` here therefore transcribes the
+//! caller's verified precondition rather than deciding it.
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
