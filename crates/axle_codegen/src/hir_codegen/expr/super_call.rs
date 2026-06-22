@@ -35,7 +35,7 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
                 return Err(unsupported(msg::SUPER_BASE_MISSING));
             };
             let Some(&fid) = cg.indices.constructors.get(&base_id) else {
-                return Err(unsupported(msg::super_base_no_ctor(base_id.0)));
+                return Err(unsupported(msg::super_base_no_ctor(base_id)));
             };
             fid
         }

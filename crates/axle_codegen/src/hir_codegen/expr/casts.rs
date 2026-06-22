@@ -20,8 +20,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let v = cg.lower_expr(expr)?;
     let target_ty = cg.mcg.type_mapper.map(to)?;
     match kind {
-        CastKind::IntWidening => sext(cg, v, target_ty),
-        CastKind::IntTruncation => trunc(cg, v, target_ty),
+        CastKind::IntWidening => width_match(cg, v, target_ty),
+        CastKind::IntTruncation => width_match(cg, v, target_ty),
         CastKind::IntToFloat => sitofp(cg, v, target_ty),
         CastKind::FloatToInt => fptosi(cg, v, target_ty),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
@@ -46,9 +46,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
 }
 
-/// `i<small> → i<big>` — sign-extend, except `i1` (bool) which uses
-/// zero-extension so `true` widens to `1` instead of `-1`.
-fn sext<'ctx, 'hir>(
+/// Reconcile an int value's width against `target_ty` via the single
+/// [`ProgramCodegen::match_int_width`] helper. Both `IntWidening` and
+/// `IntTruncation` route here: the helper picks `zext` (i1) / `sext`
+/// (wider) / `trunc` (narrower) / identity (equal) from the runtime
+/// width pair, so a sema mis-classification (e.g. an `IntTruncation`
+/// stamped on an equal-width pair) degrades to a defensive identity
+/// rather than a raw `build_int_truncate` LLVM-verifier crash.
+fn width_match<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
@@ -58,13 +63,16 @@ fn sext<'ctx, 'hir>(
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// Coerce `iv` to `target` width via `sext` / `trunc` (or the
-    /// identity when already matched). `i1` widens with `zext` so
-    /// `true` lands as `1`, not `-1`. Used by every codegen site
-    /// that needs to reconcile a HIR-side int value against a slot
-    /// it does not control (return slot, call-arg slot, …) — sema
-    /// covers the regular call path via `wrap_implicit_widening`,
-    /// the fuzz harness uncovered every other dispatch flow.
+    /// Reconcile `iv`'s width with `target`: identity when equal,
+    /// `trunc` when wider, `zext` for `i1` (so `true` lands as `1`,
+    /// not `-1`), `sext` for every other narrower int. This is the
+    /// single int-width reconciliation point in codegen — the
+    /// `IntWidening` / `IntTruncation` cast lowering and the
+    /// `EnumToInt` tag reconciliation both route through it, so the
+    /// "i1 zext, else sext, wider trunc" rule has one home. Total on
+    /// Axle's type system because every scalar integer is signed and
+    /// only `i1` zero-extends; a new unsigned scalar would have to
+    /// touch this site.
     pub(in crate::hir_codegen) fn match_int_width(
         &self,
         iv: inkwell::values::IntValue<'ctx>,
@@ -86,23 +94,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             Ok(b.build_int_truncate(iv, target, labels::LL_TRUNC)?)
         }
     }
-}
-
-/// `i<big> → i<small>` — truncate.
-fn trunc<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg
-        .mcg
-        .builder
-        .build_int_truncate(
-            v.into_int_value(),
-            target_ty.into_int_type(),
-            labels::LL_TRUNC,
-        )?
-        .into())
 }
 
 /// Signed int → float.
@@ -364,6 +355,46 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::F32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
+    }
+
+    /// `IntTruncation` routes through `width_match` → `match_int_width`,
+    /// which on a wider→narrower pair emits `trunc`. Exercises the
+    /// defensive shared path (the previous `build_int_truncate`-raw
+    /// lowering had no identity / mis-classification guard).
+    #[test]
+    fn i64_to_i32_emits_trunc() {
+        let src = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(42),
+        );
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(src),
+                to: HirType::I32,
+                kind: CastKind::IntTruncation,
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),

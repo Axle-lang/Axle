@@ -46,10 +46,17 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // Lower the call args once (the receiver plus the user args); every
     // case calls the same argument values, only the callee differs.
     let lowered = args::lower_args(cg, args)?;
-    let recv_ptr = lowered
+    // The receiver is the most likely value to have been mis-shaped by
+    // an upstream arg wrap, so guard the pointer category explicitly
+    // (mirroring the guarded receiver matches in `match_expr`) instead
+    // of letting inkwell's `into_pointer_value` panic on a mismatch.
+    let recv_ptr = match lowered
         .first()
         .ok_or_else(|| internal_err(msg::INTERFACE_DISPATCH_NO_RECEIVER))?
-        .into_pointer_value();
+    {
+        inkwell::values::BasicMetadataValueEnum::PointerValue(p) => *p,
+        _ => return Err(internal_err(msg::INTERFACE_DISPATCH_RECEIVER_NOT_PTR)),
+    };
 
     // The receiver is a normal (header) class, so its `__type_id` is the
     // leading i32 at offset 0 — read it directly off the object pointer.

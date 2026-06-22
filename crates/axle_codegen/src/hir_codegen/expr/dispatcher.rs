@@ -145,3 +145,88 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType, LambdaId,
+    };
+    use inkwell::context::Context;
+
+    /// Compile a single-function program whose body returns `expr`, and
+    /// return the codegen result. The function returns `i32` so a leaf
+    /// expression of that type type-checks at the LLVM level.
+    fn compile_returning(expr: HirExpr) -> Result<(), Vec<CodegenError>> {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(expr)), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t").map(|_| ())
+    }
+
+    /// `HirExprKind::Error` reaching codegen is the dispatcher's central
+    /// guard: a valid program never carries an `Error` node, so it must
+    /// surface a typed `internal_err`, never a panic or a silent success.
+    #[test]
+    fn test_dispatch_error_node_returns_internal_err() {
+        let err_expr = HirExpr::error(HirNodeId::new(0), Span::dummy(), HirType::I32);
+        let result = compile_returning(err_expr);
+        let errs = result.expect_err("an Error node must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "Error node must produce a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// `Lambda` is rejected by sema (E0700); the codegen stub fires only
+    /// if that check is bypassed. Lock its `internal_err` contract.
+    #[test]
+    fn test_dispatch_lambda_node_returns_internal_err() {
+        let lambda = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Lambda(LambdaId::new(0)),
+        );
+        let result = compile_returning(lambda);
+        let errs = result.expect_err("a Lambda node must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "Lambda node must produce a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// `AsyncBlock` is rejected by sema (E0701); the codegen stub fires
+    /// only if that check is bypassed. Lock its `internal_err` contract.
+    #[test]
+    fn test_dispatch_async_block_node_returns_internal_err() {
+        let async_block = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::AsyncBlock(Box::new(HirBlock::new(vec![], Span::dummy()))),
+        );
+        let result = compile_returning(async_block);
+        let errs = result.expect_err("an AsyncBlock node must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "AsyncBlock node must produce a typed internal error, got {errs:?}"
+        );
+    }
+}

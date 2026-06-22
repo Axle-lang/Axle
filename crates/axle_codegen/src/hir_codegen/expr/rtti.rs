@@ -92,6 +92,13 @@ fn collect_descendants(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
             out.push(id);
         }
     }
+    // `class_bases` is a `HashMap`, so its key iteration order varies
+    // run-to-run. Sort by `TypeId.0` so the emitted `(tag == c1) || …`
+    // chain is deterministic and the build is bit-reproducible —
+    // mirroring `interface_dispatch::implementor_rows`, which sorts its
+    // switch order for the same reason. The boolean result is
+    // order-independent (`||` is commutative).
+    out.sort_unstable();
     out
 }
 

@@ -10,7 +10,7 @@ use crate::error::CodegenError;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirType, HirTypeDef};
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
 /// Lower a slice of HIR expression args into the
@@ -70,13 +70,10 @@ fn lower_arg<'ctx>(
     // the bare tag, so lift it to `%T.<Enum>` (a no-op when the value is
     // already the loaded struct). Without this the call's argument type
     // disagrees with the signature, which the stdlib bitcode merge
-    // rejects on re-parse.
-    if let HirType::User(id) = &arg.ty {
-        if matches!(cg.hir.type_def(*id), HirTypeDef::Enum { .. }) {
-            return crate::hir_codegen::aggregates::wrap_enum_tag(cg, *id, v);
-        }
-    }
-    Ok(v)
+    // rejects on re-parse. The "is this an enum boundary?" decision is
+    // the single `coerce_enum_boundary` helper, shared with the return
+    // slot, so the guard is not re-spelled per boundary.
+    crate::hir_codegen::aggregates::coerce_enum_boundary(cg, &arg.ty, v)
 }
 
 /// Resolve the backing-storage pointer of a statically-sized array
