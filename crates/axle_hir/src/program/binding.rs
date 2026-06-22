@@ -53,15 +53,15 @@ pub struct HirParameter {
 
 impl HirParameter {
     /// Build the implicit `self` parameter for an instance method
-    /// on `class`. Uses [`ParamId::new(0)`] (always the first
-    /// slot), the canonical `SELF_PARAM_NAME`, and
-    /// `OwnershipKind::Borrowed`. Mirrors the spelling sema's HIR
-    /// builder emits, so call sites that need the same shape (the
-    /// preregister-signatures pass, the stdlib synthesiser, ad-hoc
-    /// tests) reach for one constructor instead of redeclaring
-    /// every field. Every field is canonical at this call —
-    /// there's no per-site choice to make, so positional args
-    /// stay readable.
+    /// on `class`. Uses [`ParamId::new(0)`] (always the first slot),
+    /// the canonical `SELF_PARAM_NAME`, and `OwnershipKind::Borrowed`.
+    /// Mirrors the spelling sema's HIR builder emits, so call sites
+    /// that need the same shape (the preregister-signatures pass, the
+    /// stdlib synthesiser, ad-hoc tests) reach for one constructor
+    /// instead of redeclaring every field. The `ty` defaults to the
+    /// by-value `User(class)`; the emission sites that pass `self` as a
+    /// pointer (instance-method/destructor bodies) override it with
+    /// `HeapOwned<User(class)>`.
     pub fn self_param(class: crate::ids::TypeId, span: Span) -> Self {
         Self {
             id: ParamId::new(0),
@@ -131,12 +131,6 @@ pub struct HirLocal {
     /// Populated by `axle_sema::hir_builder::stmt::var_decl` at
     /// lowering time. `None` for dynamic / non-array initialisers.
     pub static_buf_count: Option<u64>,
-    /// `true` when sema has proved every value this local can carry
-    /// is ≥ 0 — typically the induction variable of a `for-of` over
-    /// a non-negative range. Codegen uses this to pick `zext` (vs
-    /// `sext`) when widening the local before a GEP index. Populated
-    /// by `analysis::index_signedness`.
-    pub known_nonneg: bool,
     /// `true` when a load of this local materialises a statically
     /// non-null pointer (`HeapOwned` / `HeapShared` / `Borrow` /
     /// `ArenaRef`, never `Nullable<T>`). Codegen reads this to stamp
@@ -158,7 +152,6 @@ impl Default for HirLocal {
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
-            known_nonneg: false,
             load_nonnull: false,
         }
     }

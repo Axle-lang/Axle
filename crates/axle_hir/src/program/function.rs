@@ -173,7 +173,7 @@ pub struct HirFunction {
     /// exception to its caller — direct `throw`, a non-empty `! E`
     /// error set, or a transitive call to another may-throwing
     /// function. Populated by
-    /// [`axle_sema::hir_builder::analysis::may_throw::compute`]
+    /// [`axle_sema::hir_analyses::may_throw::compute`]
     /// alongside the program-wide [`super::HirProgram::may_throw`]
     /// HashSet (the two are kept in lockstep so a reader can use
     /// either representation without re-running the analysis).
@@ -205,7 +205,7 @@ pub struct HirFunction {
     pub returns_owned_string: bool,
     /// `true` when this function's body contains a reachable
     /// `HirExprKind::ArenaAlloc`. Computed by
-    /// [`axle_sema::hir_builder::analysis::arena_usage::compute`]
+    /// [`axle_sema::hir_analyses::arena_usage::compute`]
     /// once `lower_declarations` and the post-check transforms have
     /// settled the HIR shape. Codegen consults the field at every
     /// return / throw / unwind to decide whether to emit the
@@ -222,7 +222,7 @@ pub struct HirFunction {
     /// initialised at the top level of this constructor body. Only
     /// meaningful for `HirFunctionKind::Constructor`; left `false`
     /// for other kinds. Computed by
-    /// [`axle_sema::hir_builder::analysis::ctor_init::run`].
+    /// [`axle_sema::hir_analyses::ctor_init::run`].
     ///
     /// Codegen reads the flag at every `new T(args)` site to decide
     /// whether the pre-ctor `memset(self, 0)` can be skipped — saves
@@ -240,7 +240,7 @@ pub struct HirFunction {
     /// single sema field than to thread through codegen call sites.
     ///
     /// Computed by
-    /// [`axle_sema::hir_builder::analysis::main_signature::run`]
+    /// [`axle_sema::hir_analyses::main_signature::run`]
     /// once the function table is settled. Defaults to a clone of
     /// `return_type` (no promotion) — the analysis overrides the
     /// `main` slot when it runs.
@@ -336,7 +336,7 @@ impl HirFunction {
     /// the C-runtime `void main() → i32 main()` promotion rule.
     ///
     /// Sema's pipeline runs this once on every function via
-    /// `axle_sema::hir_builder::analysis::main_signature::run`;
+    /// `axle_sema::hir_analyses::main_signature::run`;
     /// the helper is also exposed here on the HIR type so test
     /// fixtures that build `HirFunction` directly can apply the
     /// same rule without depending on sema — "codegen reads,
