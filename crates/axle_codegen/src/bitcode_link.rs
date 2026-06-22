@@ -28,9 +28,8 @@
 //! binary. The stdlib build must keep every body `External` (the
 //! whole point of shipping the blob is that user compiles later
 //! resolve those symbols) and must not pin a layout onto a relocatable
-//! intermediate. The verify gate added uniformly to `prepare_user_module`
-//! is therefore not applied here; the produced blobs are validated when
-//! a user module that links them is itself compiled.
+//! intermediate. Each blob is verified by `compile_hir_to_bitcode`
+//! before it is folded, so the linked output starts from valid IR.
 
 use inkwell::context::Context;
 
