@@ -1,7 +1,8 @@
-# Flow & reachability — E0001 + E0008 + E0009 + E0013
+# Flow & reachability — E0001 + E0008 + E0009 + E0010 + E0013
 
 `hir_checks/flow/` — checks reachability, missing return, missing
-return value, break/continue in the right context, non-bool condition.
+return value, definite assignment (init before use), break/continue in
+the right context, non-bool condition.
 
 ## Codes
 
@@ -10,13 +11,15 @@ return value, break/continue in the right context, non-bool condition.
 | E0001 | Missing return at end of non-void function, or non-bool condition in `if` / `while` / `do-while` / `for` |
 | E0008 | `break` outside a loop |
 | E0009 | Bare `return;` (no value) inside a non-void function |
+| E0010 | Read of a local uninitialised on every path reaching the read |
 | E0013 | `continue` outside a loop |
 
-The `flow/` check runs four rules per function: `bool_condition` (E0001),
+The `flow/` check runs five rules per function: `bool_condition` (E0001),
 `break_continue` (E0008 / E0013), `bare_return` (E0009, non-void
-functions only), and `reachable_return` (E0001, non-void functions only).
-Unreachable-code (E0021) is **not** part of this check — it is emitted
-earlier, during AST → HIR lowering (see "E0021 — unreachable" below).
+functions only), `reachable_return` (E0001, non-void functions only),
+and `definite_assignment` (E0010, every function). Unreachable-code
+(E0021) is **not** part of this check — it is emitted earlier, during
+AST → HIR lowering (see "E0021 — unreachable" below).
 
 ## `flow/reachable_return.rs` — E0001 (missing return)
 
@@ -49,6 +52,41 @@ non-Unit.
 Tracks `loop_depth` during the walk. A `break` at `loop_depth == 0`
 emits **E0008**; a `continue` at `loop_depth == 0` emits **E0013**.
 Both `break` and `continue` resolve only against the innermost loop.
+
+## `flow/definite_assignment.rs` — E0010 (init before use)
+
+A local declared without an initialiser (`let x : i32;`) read before it
+is assigned a value on **every** path reaching the read emits **E0010**.
+Before this rule the program parsed and lowered cleanly, then tripped an
+`internal_err` in codegen (a `Direct` local with no initialiser) — an
+ICE rather than a user diagnostic. The rule makes the illegal program a
+clean compile-fail and turns the codegen "must have an initialiser"
+message into a genuinely-unreachable invariant (`sema decides, codegen
+reads`).
+
+The analysis is a conservative forward definite-assignment dataflow:
+it fires only on a read uninitialised on every path, never on one *some*
+path initialised. At a branch join it keeps the **intersection** of the
+surviving arms; an arm that exits the scope (`return` / `throw`) drops
+out of the join. A `while` / `for` / `for-of` body may run zero times so
+its assignments do not survive past the loop; a `do-while` body runs at
+least once so they do. Only SSA-fitting scalar / pointer locals are
+tracked (the bindings `slot_class` can make `Direct`); aggregate buffers
+(`T[N]`) declared bare sit on the alloca path and never ICE, so they are
+left untracked. Address-taken locals (`&x`) are dropped from tracking.
+
+```axle
+fn f() : i32 {
+    let x : i32;
+    return x;                    // E0010: read before assignment
+}
+
+fn g() : i32 {
+    let x : i32;
+    if (cond) { x = 1; } else { x = 2; }
+    return x;                    // OK — assigned on every path
+}
+```
 
 ## `flow/bool_condition.rs` — E0001 (non-bool condition)
 

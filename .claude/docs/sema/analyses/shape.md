@@ -64,6 +64,24 @@ Checks / promotes the `main` signature:
 
 Needed because codegen emits an `__main` wrapper that calls `main` and returns an exit code to the OS.
 
+## `template_body.rs`
+
+Stamps `HirFunction::is_template_body` — `true` when a function is a
+method (instance / static / ctor / dtor) of an **un-instantiated generic
+class template**, i.e. its owning `HirTypeDef::Class` still carries
+`type_params` and no `type_args`. Such a body holds unsubstituted
+`TypeParam(i)` annotations with no LLVM mapping; `stdlib_class::instantiate`
+has already cloned a fully-substituted instance per `Class<T1,…>` site, and
+only the instance is reachable.
+
+Codegen's pass-3 body loop reads the flag and skips emission
+(`if f.is_template_body { continue; }`), instead of re-deriving the "is
+this a template?" fact from the class shape at emit time — keeping the
+shape decision in sema (CONV-001). A fully-instantiated clone has its
+class carrying `type_args`, so it is stamped `false` and emitted normally;
+a free function is never a template body. Runs after the type table is
+finalised (instantiation happens during HIR building).
+
 ## See also
 
 - [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md)

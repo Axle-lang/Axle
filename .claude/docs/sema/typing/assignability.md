@@ -18,11 +18,22 @@ assignability; `bool` and `char` are **not** numeric here, so `bool → i32`
 
 No implicit narrowing — `i64 → i32` requires explicit `as`.
 
+No implicit `float → int` — in **every** context (including the loose
+ones below). The conversion is lossy and its rounding / out-of-range
+behaviour must be named, exactly as the surface `as` cast requires
+(`type_ops::cast` emits `float_to_int_cast_forbidden`). The implicit
+path emits the sibling `implicit_float_to_int_forbidden` at the call /
+return / coercion boundary, so `g(3.9)` into an `i32` param and
+`return 3.9;` from an `i32` function are rejected just like
+`3.9 as i32`. `numeric_assignable` (`rules.rs`) refuses the
+`(float, int)` pair before any context-specific rule runs.
+
 In `VariableInit` context the rule is the strict width ordering above
 (`numeric_rank(from) <= numeric_rank(to)`, with `f32 → f64` the only
 cross-float widening). Every other context (`Return`, `CallArgument`,
-comparison, ternary, match-arm) accepts any numeric ↔ numeric pair and
-lets codegen reconcile the representation.
+comparison, ternary, match-arm) accepts any **lossless** numeric ↔
+numeric pair (int widening, `int → float`, `f32 → f64`; `float → int`
+excluded as above) and lets codegen reconcile the representation.
 
 ### Nullable
 - `T → T | null`: allowed (wraps in `Nullable<T>`)

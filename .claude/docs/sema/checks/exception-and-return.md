@@ -11,6 +11,13 @@ in its `HirFunction::throws` set (`HirCallTarget::Function`, `Method`, or
 Otherwise it reports **E0005**. `Builtin`, `Lambda`, and `Import` targets
 carry no error set, so they are not gated.
 
+A `new Foo(args)` is an allocation expression, not a
+`HirCallTarget::Constructor`, so the walk also resolves the constructor
+of every `HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc` site
+(via `TypeIndices::constructors`) and runs the same coverage check
+against the ctor's `!` set. Without this a constructor's checked
+exception would be silently bypassed at every `new` site.
+
 A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a
 `throw` (or a call to a throwing callee) inside it must be covered by an

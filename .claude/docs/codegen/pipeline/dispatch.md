@@ -119,7 +119,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | String concat | `StringConcat` | `strings::string_concat` |
 | Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `TaskIsAlive` `FutureIsDone` | `concurrency::*` |
 | Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
-| RTTI | `TypeCheck(t)` | `rtti::type_check` (`is` / `!is`) |
+| RTTI | `TypeCheck(t)` | `rtti::type_check` (positive `is`; `!is` is the `LogicalNot` of this node) |
 | Match | `Match(m)` | `match_expr::match_expr` |
 | Lambda | `Lambda(_)` | `stubs::lambda` (`internal_err`, E0700) |
 | Error | `Error` | `internal_err` |
@@ -130,7 +130,8 @@ Sibling files under `expr/`: `leaves/` (`literals.rs`, `locals.rs`,
 sites), `match_expr.rs` + `match_enum.rs` (match expressions; enum-arm
 specialisation), `calls.rs`, `casts.rs`, `logic.rs`, `numeric.rs`
 (numeric coercion + promote-pair helpers), `range_value.rs`, `rtti.rs`
-(`is` / `!is`; `CastKind::Downcast` is rejected as `Unsupported` in
+(positive `is` only — `!is` lowers as `LogicalNot(TypeCheck)`;
+`CastKind::Downcast` is rejected as `Unsupported` in
 `casts.rs`), `interface_dispatch.rs` (interface-method dispatch over the
 implementor closure), `strings.rs`, `super_call.rs`, `args.rs`
 (argument lowering — used by `calls.rs` and the allocators), `stubs.rs`.

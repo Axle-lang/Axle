@@ -84,6 +84,20 @@ reproduced with a minimal program through `axle build` + run):
   metadata/stdlib-archive version stamp checked at CLI startup (or a
   build.rs dependency tightening) would turn the silent degradation
   into a loud error.
+- **`await` on the unwind edge leaks live owned-locals (no try-scope).**
+  The post-`await` poll calls `emit_post_call_unwind_check(cg, None)`
+  (`concurrency/await_op.rs`). On the no-try-scope propagation branch,
+  `emit_call_site_unwind_cleanups` is a no-op when `call_id` is `None`,
+  so a `Shared<T>` / `T[]` / owned object live at the `await` point is
+  not dec'd / freed when the awaited computation surfaces an exception
+  out of the frame — a leak (and a skewed `Shared<T>` refcount), not a
+  UAF. A throwing *call* receives its `call_id` and purges correctly;
+  `await` is the asymmetric path. The fix is to extend
+  `drop_insertion`'s `CallIdCollector` to stamp `Await` / `AwaitTimeout`
+  nodes with the live owned-local list and pass `Some(await_expr.id)` —
+  deferred from the sprint-08 exception consolidation because it widens
+  a sema collector (a behavioural expansion) rather than an
+  iso-semantic fix. The nominal (non-throwing) await path is unaffected.
 - **Enum owning payloads.** C-style enums (backing type, discriminants,
   variant match patterns, exhaustiveness) and **scalar payload variants**
   (`Circle(i32)`, `Rect(i32, i32)` — construction + destructuring via an

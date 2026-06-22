@@ -13,6 +13,16 @@ The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
 mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
 lockstep so a consumer can read either representation.
 
+A `new Foo(args)` lowers to an allocation expression (`HeapAlloc` /
+`StackAlloc` / `SharedAlloc` / `ArenaAlloc`), never a
+`HirCallTarget::Constructor`, so the body scanner treats the allocation
+as a call edge to `Foo`'s constructor (resolved through `ctor_of`).
+Without that edge a function whose only throwing site is a constructor
+invocation would stay out of the set, the caller would skip its
+post-call poll, and the constructor's exception would be swallowed. A
+stdlib handle class' missing `ctor_of` (its synthesised `throws`-free
+`_new`) is not a taint; a genuine unresolved ctor stays conservative.
+
 Codegen uses it to:
 - Skip the `axle_has_exception()` post-call poll when `may_throw == false` (zero hot-path cost)
 - Attach `nounwind` on the LLVM declaration when `may_throw == false`

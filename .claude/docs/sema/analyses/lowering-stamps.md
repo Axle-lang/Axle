@@ -204,6 +204,15 @@ returned from a `#[axle_native]` shim. Stamps
 `axle_string_free` of the underlying buffer at function exit for
 stamped locals.
 
+A candidate is disqualified (flag dropped) when it is reassigned,
+returned, parked in a longer-lived aggregate / non-local lvalue, or
+**moved into a callee `own` parameter**. The move case reads the same
+per-callee parameter ownership `drop_insertion` consults, so a string
+handed to an `own` parameter is never freed both by the callee and by
+this pass's scope-exit `axle_string_free`. An unresolved callee (no
+static parameter list) is treated as a move. Dropping the flag leaks
+(memory-safe); the conservative direction is always to drop.
+
 The ownership flag lives on the HIR (`HirLocal::owns_ffi_string`),
 read off the field — codegen keeps no `EmitState` mirror set.
 

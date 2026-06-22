@@ -44,12 +44,13 @@ Both transitions therefore consume their operand. Drop-insertion (`hir_passes::d
 ```
 src_ptr = lower(inner_own)             ; a real heap allocation (escape-pinned)
 shared_ptr = axle_shared_alloc(sizeof T)
-memcpy(shared_ptr, src_ptr, sizeof T)  ; copies the trailing __type_id tag too
+if axle_has_exception() { unwind }     ; OOM is a catchable exception (null ptr)
+memcpy(shared_ptr, src_ptr, sizeof T)  ; copies the __type_id tag too
 libc::free(src_ptr)                    ; old heap buffer reclaimed
 return shared_ptr
 ```
 
-The whole struct is memcpy'd, so the RTTI tag rides along and no separate stamp is needed. The operand is `Consumed` and excluded from drop-insertion, so the `free` here is the sole release.
+The whole struct is memcpy'd, so the RTTI tag (leading for a normal class, trailing for a throwable one) rides along and no separate stamp is needed. The operand is `Consumed` and excluded from drop-insertion, so the `free` here is the sole release. `axle_shared_alloc` surfaces OOM as a catchable Axle exception and returns null, so the lowering polls `axle_has_exception()` right after the allocation — before the memcpy dereferences the slot — routing the exception into the enclosing try-scope (or frame propagation) instead of writing into null. On that unwind edge the consumed source buffer is not reclaimed; a one-buffer leak on the already-failing allocation path is the bounded cost of a catchable exception over a null dereference.
 
 ### `emit_try_unwrap`
 

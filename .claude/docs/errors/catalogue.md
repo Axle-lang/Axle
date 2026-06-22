@@ -16,6 +16,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0006 | Wrong number of arguments |
 | E0008 | `break` outside a loop |
 | E0009 | Missing return value (bare `return;` in a non-void function) |
+| E0010 | Read of a local uninitialised on every path reaching the read (definite assignment) |
 | E0013 | `continue` outside a loop |
 | E0014 | Undefined type |
 | E0015 | Method not found on type |
@@ -25,7 +26,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0019 | Division by zero (literal RHS) |
 | E0021 | Unreachable code after a terminator |
 
-**Retired in this range** : E0007, E0010, E0011, E0012 (constructor helpers that no pass ever called). E0020 was never minted (gap kept for symmetry with the pre-0021 unreachable diagnostic).
+**Retired in this range** : E0007, E0011, E0012 (constructor helpers that no pass ever called). E0010 was retired and is now reused for the definite-assignment rule (read of a possibly-uninitialised local). E0020 was never minted (gap kept for symmetry with the pre-0021 unreachable diagnostic).
 
 ## Abstract classes & methods (E0022-E0025)
 
@@ -133,11 +134,12 @@ exhaustiveness (`expr::ctrl::match_expr`).
 | E0509 | `spawn fn(&local, …)` — argument captures a caller-local address; the spawned thread can outlive the caller's frame |
 | E0510 | Double `await` on the same `Future<T>` handle (each handle is a one-shot consumable) |
 
-## Iteration (E0517)
+## Iteration (E0517-E0518)
 
 | Code | Trigger |
 |---|---|
 | E0517 | `for … of <expr>` iterable is not a `Range<T>`; the iterator-protocol lowering for arbitrary iterables is not implemented |
+| E0518 | `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point range `0.0..2.0`); the induction steps by 1 in an integer register, so a non-integer range element has no valid lowering |
 
 ## Aliasing (E0526, reserved)
 
