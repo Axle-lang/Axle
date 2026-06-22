@@ -212,7 +212,9 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push_str("spawn ");
             write_expr(out, program, inner);
         }
-        HirExprKind::AsyncBlock(_) => out.push_str("<async-block>"),
+        HirExprKind::AsyncBlock(b) => {
+            let _ = write!(out, "async {{ {} stmt(s) }}", b.stmts.len());
+        }
         HirExprKind::Await(a) => {
             out.push_str("await ");
             write_expr(out, program, &a.future);
@@ -240,7 +242,12 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             }
             out.push(')');
         }
-        HirExprKind::Lambda(_) => out.push_str("<lambda>"),
+        HirExprKind::Lambda(id) => {
+            // `HirExprKind::Lambda` carries a `LambdaId` — render it with
+            // the same `lambda#` spelling as the `LambdaId(...)` header in
+            // the lambdas list so a value links to its body.
+            let _ = write!(out, "lambda#{}", id.0);
+        }
         HirExprKind::Error => out.push_str("<error>"),
     }
 }
@@ -336,7 +343,10 @@ fn call_target_str(program: &HirProgram, t: &HirCallTarget) -> String {
             // user-visible surface `f32x8.splat` etc.
             format!("@vec.{}.{}", shape.name(), op.method_name())
         }
-        HirCallTarget::Lambda(id) => format!("lambda#{}", id.0),
+        // `HirCallTarget::Lambda` carries a `LocalId` (a closure captured
+        // in a local slot), not a `LambdaId` — spell it `local#{}()` so it
+        // does not collide with the `lambda#` rendering of a `LambdaId`.
+        HirCallTarget::Lambda(id) => format!("local#{}()", id.0),
         HirCallTarget::Import(id) => format!("import#{:?}", id),
     }
 }
@@ -458,4 +468,78 @@ fn write_conditional(out: &mut String, program: &HirProgram, c: &HirConditional)
     out.push_str(" } else { ");
     write_expr(out, program, &c.else_expr);
     out.push_str(" }");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{ArithOp, HirNodeId, HirType, LambdaId, LocalId};
+
+    fn prog() -> HirProgram {
+        HirProgram::new()
+    }
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn s(kind: HirExprKind) -> String {
+        expr_to_str(&prog(), &expr(kind))
+    }
+
+    #[test]
+    fn test_expr_to_str_local_renders_local_slot() {
+        assert_eq!(s(HirExprKind::Local(LocalId::new(3))), "local#3");
+    }
+
+    #[test]
+    fn test_expr_to_str_arith_binary_renders_infix() {
+        let e = HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Mul,
+            lhs: Box::new(expr(HirExprKind::IntLiteral(2))),
+            rhs: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
+            unified_ty: HirType::I64,
+        });
+        assert_eq!(s(e), "(2 * local#0)");
+    }
+
+    #[test]
+    fn test_expr_to_str_lambda_renders_lambda_id() {
+        assert_eq!(s(HirExprKind::Lambda(LambdaId::new(5))), "lambda#5");
+    }
+
+    #[test]
+    fn test_expr_to_str_async_block_renders_stmt_count() {
+        let block = axle_hir::HirBlock::new(vec![], Span::dummy());
+        assert_eq!(
+            s(HirExprKind::AsyncBlock(Box::new(block))),
+            "async { 0 stmt(s) }"
+        );
+    }
+
+    #[test]
+    fn test_expr_to_str_error_renders_error_marker() {
+        assert_eq!(s(HirExprKind::Error), "<error>");
+    }
+
+    #[test]
+    fn test_write_lvalue_error_renders_error_marker() {
+        let mut out = String::new();
+        write_lvalue(&mut out, &prog(), &HirLValue::Error);
+        assert_eq!(out, "<lvalue-error>");
+    }
+
+    #[test]
+    fn test_write_lvalue_index_renders_brackets() {
+        let mut out = String::new();
+        let lv = HirLValue::Index {
+            receiver: Box::new(expr(HirExprKind::Local(LocalId::new(1)))),
+            idx: Box::new(expr(HirExprKind::IntLiteral(2))),
+            idx_signedness: axle_hir::IndexSignedness::Signed,
+            check: axle_hir::BoundsCheckPolicy::Checked,
+        };
+        write_lvalue(&mut out, &prog(), &lv);
+        assert_eq!(out, "local#1[2]");
+    }
 }

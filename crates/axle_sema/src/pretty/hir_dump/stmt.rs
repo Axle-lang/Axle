@@ -52,9 +52,16 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             let _ = writeln!(out, "throw {};", expr_to_str(program, &throw.value));
         }
         HirStmtKind::TryCatch(t) => write_try_catch(out, program, t, indent),
-        HirStmtKind::TryResources(_) => {
+        HirStmtKind::TryResources(t) => {
             write_indent(out, indent);
-            out.push_str("try-with-resources { … }\n");
+            let _ = writeln!(
+                out,
+                "try-with-resources ({} resource(s)) {{",
+                t.resources.len()
+            );
+            write_block(out, program, &t.body, indent + 2);
+            write_indent(out, indent);
+            out.push_str("}\n");
         }
         HirStmtKind::Synchronized(s) => {
             write_indent(out, indent);
@@ -319,12 +326,115 @@ fn write_super_call(out: &mut String, program: &HirProgram, s: &HirSuperCall, in
 fn for_pattern_to_str(p: &HirForPattern) -> String {
     match p {
         HirForPattern::Identifier(id) => format!("local#{}", id.0),
-        HirForPattern::Destructure(_) => "(destructure)".into(),
+        HirForPattern::Destructure(locals) => {
+            let parts: Vec<String> = locals.iter().map(|id| format!("local#{}", id.0)).collect();
+            format!("[{}]", parts.join(", "))
+        }
     }
 }
 
 pub(super) fn write_indent(out: &mut String, indent: usize) {
     for _ in 0..indent {
         out.push(' ');
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirExpr, HirExprKind, HirNodeId, HirResourceDecl, HirTryResourcesStmt, HirType, LocalId,
+    };
+
+    fn prog() -> HirProgram {
+        HirProgram::new()
+    }
+
+    fn bool_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
+    }
+
+    fn empty_block() -> HirBlock {
+        HirBlock::new(vec![], Span::dummy())
+    }
+
+    fn render(stmt: HirStmt) -> String {
+        let mut out = String::new();
+        write_stmt(&mut out, &prog(), &stmt, 0);
+        out
+    }
+
+    #[test]
+    fn test_write_stmt_while_renders_header() {
+        let w = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: bool_expr(),
+                body: empty_block(),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            Span::dummy(),
+        );
+        assert!(render(w).starts_with("while (true) {"));
+    }
+
+    #[test]
+    fn test_write_stmt_if_renders_header() {
+        let s = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_expr(),
+                then_block: empty_block(),
+                else_block: Some(empty_block()),
+                else_if: None,
+            }),
+            Span::dummy(),
+        );
+        let out = render(s);
+        assert!(out.contains("if (true) {"));
+        assert!(out.contains("else {"));
+    }
+
+    #[test]
+    fn test_write_stmt_try_resources_renders_count() {
+        let res = HirResourceDecl {
+            local: LocalId::new(0),
+            name: "r".into(),
+            ty: HirType::I64,
+            init: bool_expr(),
+            span: Span::dummy(),
+        };
+        let s = HirStmt::new(
+            HirStmtKind::TryResources(HirTryResourcesStmt {
+                resources: vec![res],
+                body: empty_block(),
+            }),
+            Span::dummy(),
+        );
+        assert!(render(s).contains("try-with-resources (1 resource(s)) {"));
+    }
+
+    #[test]
+    fn test_write_stmt_error_renders_marker() {
+        let s = HirStmt::new(HirStmtKind::Error, Span::dummy());
+        assert_eq!(render(s), "<stmt-error>\n");
+    }
+
+    #[test]
+    fn test_for_pattern_destructure_renders_bracketed_locals() {
+        let p = HirForPattern::Destructure(vec![LocalId::new(0), LocalId::new(1)]);
+        assert_eq!(for_pattern_to_str(&p), "[local#0, local#1]");
+    }
+
+    #[test]
+    fn test_for_pattern_identifier_renders_local() {
+        let p = HirForPattern::Identifier(LocalId::new(4));
+        assert_eq!(for_pattern_to_str(&p), "local#4");
     }
 }
