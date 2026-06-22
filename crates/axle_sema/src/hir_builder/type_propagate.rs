@@ -39,10 +39,11 @@ pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut TypeScope) {
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
             propagate_from_negated_condition(&u.operand, scope);
         }
-        // `x !is T` lowers to `!(x is T)` with `negated = false`, so a
-        // raw `negated` TypeCheck never reaches here from the parser; we
-        // still gate on it to stay correct if that ever changes.
-        HirExprKind::TypeCheck(tc) if !tc.negated => apply_type_check(tc, scope),
+        // A `TypeCheck` node is always the positive `x is T` form —
+        // `x !is T` lowers to `!(x is T)` and is handled by the
+        // `LogicalNot` arm above, which recurses through the negated
+        // path and recovers no positive fact.
+        HirExprKind::TypeCheck(tc) => apply_type_check(tc, scope),
         _ => {}
     }
 }
@@ -107,7 +108,6 @@ mod tests {
             HirExprKind::TypeCheck(HirTypeCheck {
                 expr: Box::new(recv),
                 against: TypeId::new(against),
-                negated: false,
             }),
         )
     }

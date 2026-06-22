@@ -200,6 +200,14 @@ fn try_instantiate_inner(
         return Some(HirType::User(template_id));
     }
 
+    // An arg that failed to resolve (`ArrayList<Unknown>`) already
+    // pushed its E0014 in `resolve_type`. Bail before the mono-dim scan
+    // so we don't stack a second, redundant `generic_arg_no_flat_abi`
+    // diagnostic on the same span for the one underlying cause.
+    if resolved_args.iter().any(|a| matches!(a, HirType::Error)) {
+        return Some(HirType::Error);
+    }
+
     // Refuse args with no flat ABI shape (Array, Tuple, …).
     let mut mono_dims: Vec<&'static str> = Vec::with_capacity(resolved_args.len());
     for (idx, arg) in resolved_args.iter().enumerate() {

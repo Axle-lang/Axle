@@ -6,7 +6,7 @@ use axle_ast::declaration::StructDecl;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, HirTypeDef, TypeId};
 
-use super::{lower_field, record_field_layout_with_vis};
+use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
 
 pub(in crate::hir_builder) fn struct_def(
     ctx: &mut LowerCtx,
@@ -14,6 +14,9 @@ pub(in crate::hir_builder) fn struct_def(
     decl: &StructDecl,
     span: Span,
 ) -> HirTypeDef {
+    // Two fields with the same name leave a phantom slot and shift later
+    // offsets — diagnose before lowering (own scope only).
+    diagnose_duplicate_fields(ctx, decl.fields.iter().map(|f| (f.name.as_str(), f.span)));
     let fields: Vec<HirField> = decl
         .fields
         .iter()

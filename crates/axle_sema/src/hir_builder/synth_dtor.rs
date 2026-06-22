@@ -30,9 +30,9 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirFunction,
-    HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    NodeIdAllocator, ParamId, TypeId,
+    ArrayElementCleanup, ArraySize, CrateId, HirBlock, HirExpr, HirExprKind, HirFieldExpr,
+    HirFunction, HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirTypeDef, NodeIdAllocator, ParamId, TypeId,
 };
 
 /// `true` for a field whose value owns a heap allocation this pass
@@ -110,6 +110,26 @@ struct DtorPlan {
     class_name: String,
     span: axle_diagnostics::Span,
     owned: Vec<OwnedField>,
+    /// Crate the class belongs to, so the synthesised dtor is mangled
+    /// like every other symbol of a dependency crate. `HirTypeDef::Class`
+    /// carries no crate id, so it is read from any function bound to the
+    /// class (method / ctor / static); [`CrateId::ROOT`] when the class
+    /// exposes none (a heap-field class with no functions — degenerate,
+    /// and ROOT keeps the single-crate behaviour unchanged).
+    crate_id: CrateId,
+}
+
+/// The crate a class belongs to, inferred from any function whose kind
+/// is bound to that class (`Method` / `StaticMethod` / `Constructor` /
+/// `Destructor`). Returns [`CrateId::ROOT`] when no such function
+/// exists. Read once per class needing a synthesised destructor.
+fn class_crate_id(program: &HirProgram, class: TypeId) -> CrateId {
+    program
+        .functions
+        .iter()
+        .find(|f| f.kind.class() == Some(class))
+        .map(|f| f.crate_id)
+        .unwrap_or(CrateId::ROOT)
 }
 
 /// Append a synthesised destructor to every class that owns heap
@@ -149,7 +169,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     let plans: Vec<DtorPlan> = program
         .types
         .iter()
-        .filter_map(|(tid, def)| plan_for_class(*tid, def, &explicit, &all_dtors))
+        .filter_map(|(tid, def)| {
+            let mut plan = plan_for_class(*tid, def, &explicit, &all_dtors)?;
+            plan.crate_id = class_crate_id(program, *tid);
+            Some(plan)
+        })
         .collect();
 
     if plans.is_empty() {
@@ -179,6 +203,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             return_type: HirType::Unit,
             body,
             span: plan.span,
+            crate_id: plan.crate_id,
             ..Default::default()
         };
         program.push_function(f);
@@ -228,6 +253,9 @@ fn plan_for_class(
         class_name: name.clone(),
         span: *span,
         owned,
+        // Overwritten in `run` once `program` is in scope (`plan_for_class`
+        // holds no program handle); ROOT is the single-crate fallback.
+        crate_id: CrateId::ROOT,
     })
 }
 

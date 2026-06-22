@@ -16,9 +16,7 @@
 //! routes through `checked_*` and `int_literal_out_of_range`
 //! diagnoses any literal whose folded value escapes the promoted
 //! type's range. Float overflow follows IEEE 754 (saturates to
-//! `±Inf`, never traps). A future opt-in `-fno-wrap-int` flag would
-//! emit `nsw` instead and let LLVM treat overflow as UB to unlock
-//! more aggressive optimisations; not landed.
+//! `±Inf`, never traps).
 
 use crate::assignability::promote_numeric;
 use crate::error::SemanticError;
@@ -242,5 +240,56 @@ mod tests {
         );
         let e = check(&mut ctx, ArithOp::Add, lhs, rhs, sp());
         assert_eq!(e.ty, HirType::I64);
+    }
+
+    /// `x / 0` with a literal zero divisor must be rejected at sema —
+    /// the alternative is a SIGFPE at runtime.
+    #[test]
+    fn test_arith_division_by_literal_zero_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = literals::int_literal(&mut ctx, 10, sp());
+        let rhs = literals::int_literal(&mut ctx, 0, sp());
+        let _ = check(&mut ctx, ArithOp::Div, lhs, rhs, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "10 / 0 must emit a division-by-zero diagnostic"
+        );
+    }
+
+    /// `i32::MIN / -1` overflows (mathematical quotient is INT_MAX+1):
+    /// LLVM `sdiv` produces poison, so sema must reject it.
+    #[test]
+    fn test_arith_division_overflow_min_by_neg_one_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(i32::MIN as i64),
+        );
+        let rhs = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(-1),
+        );
+        let _ = check(&mut ctx, ArithOp::Div, lhs, rhs, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "i32::MIN / -1 must emit a division-overflow diagnostic"
+        );
+    }
+
+    /// `"s" * 2` — a non-numeric operand surfaces `arithmetic_non_numeric`.
+    #[test]
+    fn test_arith_non_numeric_operand_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = literals::string_literal(&mut ctx, "s", sp());
+        let rhs = literals::int_literal(&mut ctx, 2, sp());
+        let _ = check(&mut ctx, ArithOp::Mul, lhs, rhs, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "\"s\" * 2 must emit arithmetic_non_numeric"
+        );
     }
 }

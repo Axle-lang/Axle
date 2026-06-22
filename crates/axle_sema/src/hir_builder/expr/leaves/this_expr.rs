@@ -6,9 +6,11 @@
 //! `function::convert_method` and `function::convert_constructor`
 //! pin around the body walk.
 //!
-//! Used outside a class body: emit E0281 and produce an
-//! `HirType::Error` placeholder so downstream checks short-circuit
-//! instead of silently propagating an untyped value.
+//! Used outside a class body: emit E0281 and type the `This` node as
+//! `HirType::Error` (the `kind` stays `This` — this is not a
+//! `HirExprKind::Error` node). Downstream passes short-circuit on the
+//! **type** `Error`, not on the kind, so they treat the value as
+//! already-diagnosed instead of propagating an untyped receiver.
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

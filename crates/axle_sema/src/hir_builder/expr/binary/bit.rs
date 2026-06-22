@@ -6,6 +6,7 @@
 //! operand. Already-errored subtrees (`Unit` / `Error`) pass
 //! through without a duplicate diagnostic.
 
+use crate::assignability::promote_numeric;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
@@ -38,7 +39,20 @@ pub(crate) fn check(
             }
         }
     }
-    let ty = lhs.ty.clone();
+    // Result-type stamp must match what codegen produces. For
+    // `& | ^` codegen widens the narrow operand to the wider type
+    // (`reconcile_bitop_widths`), so the result type is the
+    // promoted (wider) of the two — `i8 & i64` is `i64`. Stamping
+    // `lhs.ty` here would make `expr.ty` lie about the runtime
+    // width (CONV-001 drift). Shifts (`<< >>`) do NOT promote on
+    // the count operand: `i32 << i64_count` stays `i32`, so the
+    // result keeps `lhs.ty`.
+    let ty = match op {
+        BitOp::And | BitOp::Or | BitOp::Xor => {
+            promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone())
+        }
+        BitOp::Shl | BitOp::Shr => lhs.ty.clone(),
+    };
     ctx.make_expr(
         span,
         ty,
@@ -64,6 +78,15 @@ mod tests {
         Span::new(0, 1)
     }
 
+    fn typed_int(ty: HirType, v: i64) -> HirExpr {
+        HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            ty,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
     #[test]
     fn and_preserves_i32() {
         let mut ctx = LowerCtx::new();
@@ -75,5 +98,76 @@ mod tests {
             e.kind,
             HirExprKind::BitBinary(HirBitBinary { op: BitOp::And, .. })
         ));
+    }
+
+    /// `i8 & i64` widens to `i64` — the stamped result type must
+    /// match the wider operand codegen extends both sides to,
+    /// otherwise `expr.ty` lies about the runtime width.
+    #[test]
+    fn test_bit_and_mixed_width_widens_to_wider() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed_int(HirType::I8, 1);
+        let rhs = typed_int(HirType::I64, 2);
+        let e = check(&mut ctx, BitOp::And, lhs, rhs, sp());
+        assert_eq!(e.ty, HirType::I64);
+    }
+
+    /// A shift keeps the LHS type even when the count is a wider
+    /// integer — `i32 << i64_count` is `i32`, not `i64`.
+    #[test]
+    fn test_bit_shl_keeps_lhs_type_on_wide_count() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed_int(HirType::I32, 1);
+        let rhs = typed_int(HirType::I64, 3);
+        let e = check(&mut ctx, BitOp::Shl, lhs, rhs, sp());
+        assert_eq!(e.ty, HirType::I32);
+    }
+
+    /// A float operand is not an integer — `f64 & 1` must emit
+    /// E0001 (bitwise_non_integer).
+    #[test]
+    fn test_bit_and_float_operand_emits_e0001() {
+        let mut ctx = LowerCtx::new();
+        let lhs = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(1.0),
+        );
+        let rhs = literals::int_literal(&mut ctx, 1, sp());
+        let _ = check(&mut ctx, BitOp::And, lhs, rhs, sp());
+        let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
+        assert!(
+            codes.contains(&crate::error::ErrorCode::E0001),
+            "expected E0001 for f64 & 1, got {:?}",
+            codes
+        );
+    }
+
+    /// A shift count `>=` the LHS width is poison in LLVM —
+    /// `1_i32 << 32` must be caught at sema (shift_count_too_wide).
+    #[test]
+    fn test_bit_shl_count_at_width_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed_int(HirType::I32, 1);
+        let rhs = literals::int_literal(&mut ctx, 32, sp());
+        let _ = check(&mut ctx, BitOp::Shl, lhs, rhs, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "1_i32 << 32 must emit a shift-count diagnostic"
+        );
+    }
+
+    /// A negative literal shift count is also rejected.
+    #[test]
+    fn test_bit_shr_negative_count_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed_int(HirType::I32, 1);
+        let rhs = literals::int_literal(&mut ctx, -1, sp());
+        let _ = check(&mut ctx, BitOp::Shr, lhs, rhs, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "1_i32 >> -1 must emit a shift-count diagnostic"
+        );
     }
 }

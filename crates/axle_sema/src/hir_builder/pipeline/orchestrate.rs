@@ -355,20 +355,25 @@ impl<'a> SemaPipeline<'a> {
     /// checks (they must see the natural bodies — drop insertion's
     /// cleanups then travel through the frame rewrite) and before the
     /// post-check transforms (`slot_class` must annotate the final
-    /// machine shape). Skipped when a blocking check errored, and on
-    /// the LSP path (hover wants source-shaped HIR; the LSP never
-    /// codegens).
+    /// machine shape). Skipped on the LSP path (`inline_trivial` off —
+    /// hover wants source-shaped HIR; the LSP never codegens). The
+    /// empty-errors precondition is the caller's inner `run` gate, so it
+    /// is not re-tested here: this only runs when `self.errors` is
+    /// already empty.
     fn lower_async(&mut self) {
-        if self.errors.is_empty() && self.ctx.inline_trivial {
+        if self.ctx.inline_trivial {
             transforms::async_lowering::run(&mut self.ctx.program);
         }
     }
 
     /// Stamp `HirLocal::owns_ffi_string` before async lowering, so the
     /// coroutine-frame rewrite can record which fields own a string and
-    /// free them on the runtime's frame-teardown paths. Runs unconditionally
-    /// (a read-only walk, like every `analysis::run_all` pass) so the
-    /// `assert_analyses_ran` invariant holds even on the error path.
+    /// free them on the runtime's frame-teardown paths. Runs before
+    /// `lower_async` (and thus unconditionally relative to the post-check
+    /// gate) because the matcher needs the natural `let x = <native call>`
+    /// body shape that coroutine lowering rewrites away — the flag must be
+    /// stamped on those natural bodies. The walk is read-only, so running
+    /// it on a HIR a blocking check has rejected is safe.
     fn run_ffi_string_ownership(&mut self) {
         crate::hir_analyses::ffi_string_ownership::compute(&mut self.ctx.program);
         self.ctx.program.analyses_run.ffi_string_ownership = true;

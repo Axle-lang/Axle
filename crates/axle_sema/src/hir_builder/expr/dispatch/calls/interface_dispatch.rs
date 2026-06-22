@@ -148,9 +148,7 @@ fn check_contract_args(
     let params: Vec<HirType> = contract.params.iter().map(|p| p.ty.clone()).collect();
     for (arg, pty) in user_args.iter_mut().zip(params.iter()) {
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            let exp = ctx.pretty_type(pty);
-            let got = ctx.pretty_type(&arg.ty);
-            ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
+            ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
         // Widen a narrower numeric literal/operand to the contract's

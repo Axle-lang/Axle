@@ -115,7 +115,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::TypeCheck {
             expr: inner,
             check_type,
-        } => type_ops::type_check(ctx, inner, check_type, false, expr.span),
+        } => type_ops::type_check(ctx, inner, check_type, expr.span),
 
         ExpressionKind::Assignment { target, value } => {
             assignment::assign(ctx, target, value, expr.span)

@@ -1,10 +1,15 @@
-//! Collection / compound literals: `[a, b, c]`, `(a, b)`, `a[i]`.
+//! Collection / compound literals and indexed access: `[a, b, c]`,
+//! `(a, b)`, `T[N](v)`, `a[i]`.
 //!
-//! None of these need scope or type resolution beyond what their
-//! children already provide. Element type propagation is
-//! best-effort: an `ArrayInit` takes the type of its first element
-//! (or `Unit` if empty), a `TupleInit` builds a `HirType::Tuple`
-//! from each child's type. A later pass can sharpen this.
+//! `array_init` / `tuple_init` propagate their children's types:
+//! an `ArrayInit` takes its first element's type (or `Unit` if empty,
+//! a best-effort the join of all elements could sharpen), a
+//! `TupleInit` builds a `HirType::Tuple` from each child's type.
+//! `array_repeat` routes upstream between stack promotion (literal,
+//! small, side-effect-free fill → `ArrayInit`) and the heap fallback
+//! (`ArrayRepeat`). `index_access` resolves SIMD lane extraction,
+//! requires an integer index (shared with the write path), and stamps
+//! the `BoundsCheckPolicy` codegen reads.
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -198,14 +203,9 @@ pub(crate) fn index_access(
     }
 
     let idx = convert_expression(ctx, index);
-    // The index must be an integer.
-    if !matches!(
-        idx.ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Unit | HirType::Error
-    ) {
-        let idx_p = ctx.pretty_type(&idx.ty);
-        ctx.err(SemanticError::array_index_not_integer(&idx_p, span));
-    }
+    // The index must be an integer — shared with the write path
+    // (`arr[i] = …`) so both stamp the same invariant for codegen.
+    crate::hir_builder::expr::access_grp::access::require_integer_index(ctx, &idx, span);
     // Compile-time bounds check. The actual rule lives in
     // `bounds::check_index_access` so the lvalue path (`arr[i] = …`)
     // uses the same logic. Its return value is the bounds-guard policy
@@ -418,6 +418,75 @@ mod tests {
             HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::I8),
             other => panic!("expected HeapOwned<i8>, got {:?}", other),
         }
+    }
+
+    /// Boundary: `count == STACK_ARRAY_MAX_COUNT (64)` with an 8-byte
+    /// element (`i64`) totals exactly `STACK_ARRAY_BYTES_THRESHOLD`
+    /// (512). The `<=` comparison must keep it on the stack
+    /// (`ArrayInit`) — a regression to `<` would silently demote it to
+    /// the heap.
+    #[test]
+    fn test_array_repeat_at_count_and_bytes_threshold_stays_stack() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        // An i64 literal fill (8 bytes) × 64 = 512 bytes = threshold.
+        let value = int_ast(0);
+        let count = Expression::new(ExpressionKind::IntLiteral(64), sp(), NodeId::new(0));
+        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I64), sp());
+        match &e.kind {
+            HirExprKind::ArrayInit(elems) => assert_eq!(elems.len(), 64),
+            other => panic!("count==64 of i64 (512B) must stay stack, got {:?}", other),
+        }
+    }
+
+    /// Boundary: `count == STACK_ARRAY_MAX_COUNT + 1 (65)` exceeds the
+    /// count cap and must fall back to the heap (`ArrayRepeat`),
+    /// regardless of the per-element byte total.
+    #[test]
+    fn test_array_repeat_above_count_threshold_is_heap() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let value = int_ast(0);
+        let count = Expression::new(ExpressionKind::IntLiteral(65), sp(), NodeId::new(0));
+        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I8), sp());
+        assert!(
+            matches!(e.kind, HirExprKind::ArrayRepeat { .. }),
+            "count==65 must spill to the heap, got {:?}",
+            e.kind
+        );
+    }
+
+    /// The third stack-promotion guard is purity: a non-literal fill
+    /// (here an identifier read) is not side-effect-free, so even a tiny
+    /// count must stay heap — cloning it N times at sema would change
+    /// the number of observed evaluations.
+    #[test]
+    fn test_array_repeat_with_impure_fill_stays_heap() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        // Bind `seed : i32` so the identifier fill resolves to a Local
+        // (non-literal → impure for promotion purposes).
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+        ctx.fn_ctx.scope.declare(
+            "seed".into(),
+            Symbol {
+                kind: SymbolKind::Local(axle_hir::LocalId::new(0)),
+                ty: HirType::I32,
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        let value = Expression::new(
+            ExpressionKind::Identifier("seed".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let count = Expression::new(ExpressionKind::IntLiteral(3), sp(), NodeId::new(0));
+        let e = array_repeat(&mut ctx, &value, &count, sp());
+        assert!(
+            matches!(e.kind, HirExprKind::ArrayRepeat { .. }),
+            "an impure fill must stay heap even at count==3, got {:?}",
+            e.kind
+        );
     }
 
     #[test]

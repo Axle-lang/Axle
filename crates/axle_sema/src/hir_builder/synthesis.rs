@@ -175,6 +175,12 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
         }
     };
 
+    // Exhaustive over `DeclarationKind`: every variant that can carry a
+    // named type reference routes it to `push_type` so the eager-synth
+    // window (cf. `synthesize_user_class_bases`) covers it. Variants that
+    // carry no type to materialise are explicit empty arms — adding a
+    // future type-bearing variant breaks this match instead of silently
+    // reopening the index-shift hole.
     for decl in &ast.declarations {
         match &decl.kind {
             DeclarationKind::Class(c) => {
@@ -189,18 +195,85 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                 }
             }
             DeclarationKind::Function(f) => {
-                for p in &f.params {
-                    push_type(&p.param_type, decl.span, &mut to_resolve);
+                collect_fn_signature_types(
+                    &f.params,
+                    &f.return_type,
+                    &f.throws,
+                    decl.span,
+                    &push_type,
+                    &mut to_resolve,
+                );
+            }
+            DeclarationKind::Struct(s) => {
+                for field in &s.fields {
+                    push_type(&field.field_type, decl.span, &mut to_resolve);
                 }
-                push_type(&f.return_type, decl.span, &mut to_resolve);
-                for t in &f.throws {
+                for m in &s.methods {
+                    collect_fn_signature_types(
+                        &m.params,
+                        &m.return_type,
+                        &m.throws,
+                        decl.span,
+                        &push_type,
+                        &mut to_resolve,
+                    );
+                }
+            }
+            DeclarationKind::Interface(i) => {
+                for parent in &i.extends {
+                    push_type(parent, decl.span, &mut to_resolve);
+                }
+                for m in &i.methods {
+                    collect_fn_signature_types(
+                        &m.params,
+                        &m.return_type,
+                        &m.throws,
+                        decl.span,
+                        &push_type,
+                        &mut to_resolve,
+                    );
+                }
+            }
+            DeclarationKind::Enum(e) => {
+                for v in &e.variants {
+                    for field in &v.fields {
+                        push_type(field, decl.span, &mut to_resolve);
+                    }
+                }
+            }
+            DeclarationKind::TypeAlias(a) => push_type(&a.target, decl.span, &mut to_resolve),
+            DeclarationKind::Variable(v) => {
+                if let Some(t) = &v.var_type {
                     push_type(t, decl.span, &mut to_resolve);
                 }
             }
-            _ => {}
+            // `use` directives carry no inline type reference to
+            // materialise — their stdlib imports are synthesised by
+            // `synthesize_imports`.
+            DeclarationKind::Use(_) => {}
         }
     }
     to_resolve
+}
+
+/// Push every named type a function-like signature references (params,
+/// return, `throws`) into `sink`. Shared by free functions, struct /
+/// interface methods so the positional walk stays in one place.
+fn collect_fn_signature_types(
+    params: &[axle_ast::declaration::Parameter],
+    return_type: &axle_ast::AxleType,
+    throws: &[axle_ast::AxleType],
+    span: axle_diagnostics::Span,
+    push_type: &impl Fn(&axle_ast::AxleType, axle_diagnostics::Span, &mut Vec<TypeRef>),
+    sink: &mut Vec<TypeRef>,
+) {
+    for p in params {
+        push_type(&p.param_type, span, sink);
+    }
+    push_type(return_type, span, sink);
+    for t in throws {
+        push_type(t, span, sink);
+    }
 }
 
 /// Push every type referenced by a single class member (field type,

@@ -229,11 +229,12 @@ impl<'a> AnalyzeOptions<'a> {
     }
 }
 
-/// Unified entry point — wired through `crate::analyze_with_opts`.
-pub fn build_hir_with_opts(
-    ast: &Program,
-    opts: AnalyzeOptions<'_>,
-) -> Result<HirProgram, Vec<SemanticError>> {
+/// Build a [`LowerCtx`] configured from `opts`. Single point where the
+/// six configuration fields are copied onto the context, so the
+/// single-crate and workspace entry points cannot drift (a missing
+/// field copy on one path was the historical failure mode — every
+/// `AnalyzeOptions` knob is wired here once).
+fn ctx_from_opts(opts: &AnalyzeOptions<'_>) -> LowerCtx {
     let mut ctx = match opts.stdlib_meta {
         Some(m) => LowerCtx::with_stdlib_metadata(m.clone()),
         None => LowerCtx::new(),
@@ -243,6 +244,15 @@ pub fn build_hir_with_opts(
     ctx.simd_capabilities = opts.simd_capabilities;
     ctx.require_main = opts.require_main;
     ctx.strict_error_model = opts.strict_error_model;
+    ctx
+}
+
+/// Unified entry point — wired through `crate::analyze_with_opts`.
+pub fn build_hir_with_opts(
+    ast: &Program,
+    opts: AnalyzeOptions<'_>,
+) -> Result<HirProgram, Vec<SemanticError>> {
+    let ctx = ctx_from_opts(&opts);
     build_with_ctx(ast, ctx, opts.profiler)
 }
 
@@ -270,14 +280,7 @@ pub fn build_workspace_with_opts(
     crates: &[CrateInput],
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
-    let mut ctx = match opts.stdlib_meta {
-        Some(m) => LowerCtx::with_stdlib_metadata(m.clone()),
-        None => LowerCtx::new(),
-    };
-    ctx.is_stdlib_module = opts.is_stdlib_module;
-    ctx.inline_trivial = opts.inline_trivial;
-    ctx.simd_capabilities = opts.simd_capabilities;
-    ctx.require_main = opts.require_main;
+    let ctx = ctx_from_opts(&opts);
 
     let crate_names = crates.iter().map(|c| (c.id, c.name.clone())).collect();
     let root_bin = crates

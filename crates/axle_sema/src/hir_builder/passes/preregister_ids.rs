@@ -64,9 +64,11 @@ impl RegisterVisitor {
     /// `functions_by_name[another]` pointed at the outer's body
     /// rather than the real `another()`.
     fn take_fn(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> FunctionId {
+        // `id` is left at its `Default` and assigned by `push_function`
+        // (`f.id = id`), so spelling a placeholder id here would only
+        // mislead — the real id is the vector length at push time.
         let placeholder = axle_hir::HirFunction {
             kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: name.to_string(),
             body: axle_hir::HirBlock::empty(span),
             span,
@@ -289,6 +291,16 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         v: &axle_ast::declaration::VariableDecl,
         span: Span,
     ) {
+        // Reject a name already claimed in any namespace (another global,
+        // a function, a type, an import). `insert_global` is a raw
+        // last-write-wins `HashMap::insert`, so without this guard a
+        // redeclared global would compile, leave an orphaned `HirGlobal`
+        // on `program.globals`, and silently bias name resolution to the
+        // last declaration — the same E0003 `reg_fn` / `reg_type` raise.
+        if ctx.naming.ids.is_name_taken(&v.name).is_some() {
+            ctx.err(SemanticError::duplicate_declaration(&v.name, span));
+            return;
+        }
         let (ty, init) = eval_global_const(ctx, v, span);
         let id = axle_hir::GlobalId::new(
             u32::try_from(ctx.program.globals.len())

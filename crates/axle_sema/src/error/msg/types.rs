@@ -52,6 +52,12 @@ impl SemanticError {
         "Match arms must share a type: first is {first}, this arm is {this}"
     );
     def_error!(malloc_count_not_integer(found: &str) = E0001, "malloc count must be an integer, got {found}");
+    def_error!(
+        malloc_unsized_element() = E0001,
+        "malloc element type has no storage representation",
+        hint = "allocate an array of a sized type: a primitive \
+                (i32/i64/f64/bool) or a class type."
+    );
     def_error!(array_index_not_integer(found: &str) = E0001, "Array index must be an integer, got {found}");
     def_error!(
         array_heterogeneous(first: &str, found: &str) = E0001,
@@ -74,6 +80,16 @@ impl SemanticError {
         hint = "Use an explicit conversion: `Math::round(x)` (nearest), \
                 `Math::truncToInt(x)` (toward zero), `Math::floorToInt(x)`, \
                 or `Math::ceilToInt(x)`."
+    );
+
+    def_error!(
+        implicit_float_to_int_forbidden(from: &str, to: &str) = E0001,
+        "cannot pass `{from}` where `{to}` is expected: an implicit \
+         float-to-int conversion is lossy and its rounding / out-of-range \
+         behaviour must be named, just as the surface `as` cast requires",
+        hint = "Use an explicit conversion at the call / return site: \
+                `Math::round(x)` (nearest), `Math::truncToInt(x)` (toward \
+                zero), `Math::floorToInt(x)`, or `Math::ceilToInt(x)`."
     );
 
     def_error!(

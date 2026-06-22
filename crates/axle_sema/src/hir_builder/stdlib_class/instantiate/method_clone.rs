@@ -216,11 +216,8 @@ fn substitute_body_types(
         ids: &mut ids,
     };
     subst.visit_block(&mut new_fn.body);
-    // Param types were already substituted via `map_ty`; reconstruct the
-    // id to keep the slot frozen.
-    for p in &mut new_fn.params {
-        p.id = axle_hir::ParamId::new(p.id.0);
-    }
+    // Param types were already substituted via `map_ty`; their ids carry
+    // over from the clone unchanged.
     for l in &mut new_fn.locals {
         l.ty = subst.rewrite_ty(&l.ty);
     }

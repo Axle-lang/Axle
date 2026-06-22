@@ -5,7 +5,6 @@
 //! into the chained `else if` statement.
 
 use super::{block, convert_statement};
-use crate::hir_builder::bounds::propagate;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use axle_ast::statement::Block as AstBlock;
@@ -29,39 +28,17 @@ pub(crate) fn check(
     // propagated, so a tail like `else if (i < 20) { … }` sees `i
     // >= 10` from the outer `if (i < 10)`, and an else after `if
     // (x == null)` sees `x` non-null.
-    ctx.fn_ctx.bounds_scope.push();
-    ctx.fn_ctx.null_scope.push();
-    ctx.fn_ctx.type_scope.push();
-    propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
-    crate::hir_builder::null_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.null_scope);
-    crate::hir_builder::type_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.type_scope);
-    let then_hir = block::convert(ctx, then_block);
-    ctx.fn_ctx.type_scope.pop();
-    ctx.fn_ctx.null_scope.pop();
-    ctx.fn_ctx.bounds_scope.pop();
+    let then_hir = ctx.with_narrowed_guard(&cond, false, |ctx| block::convert(ctx, then_block));
     // Else / else-if branch — opens sibling frames with the
     // negation in scope, then lowers the block / chained statement
     // inside it. Closing the frames after both leaves the parent
     // scope untouched.
     let (else_hir, else_if_hir) = if else_block.is_some() || else_if.is_some() {
-        ctx.fn_ctx.bounds_scope.push();
-        ctx.fn_ctx.null_scope.push();
-        ctx.fn_ctx.type_scope.push();
-        propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
-        crate::hir_builder::null_propagate::propagate_from_negated_condition(
-            &cond,
-            &mut ctx.fn_ctx.null_scope,
-        );
-        crate::hir_builder::type_propagate::propagate_from_negated_condition(
-            &cond,
-            &mut ctx.fn_ctx.type_scope,
-        );
-        let eb = else_block.map(|b| block::convert(ctx, b));
-        let ei = else_if.map(|s| Box::new(convert_statement(ctx, s)));
-        ctx.fn_ctx.type_scope.pop();
-        ctx.fn_ctx.null_scope.pop();
-        ctx.fn_ctx.bounds_scope.pop();
-        (eb, ei)
+        ctx.with_narrowed_guard(&cond, true, |ctx| {
+            let eb = else_block.map(|b| block::convert(ctx, b));
+            let ei = else_if.map(|s| Box::new(convert_statement(ctx, s)));
+            (eb, ei)
+        })
     } else {
         (None, None)
     };

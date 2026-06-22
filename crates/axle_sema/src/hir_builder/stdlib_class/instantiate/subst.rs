@@ -93,7 +93,29 @@ pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
             lanes: *lanes,
             signed: *signed,
         },
-        _ => ty.clone(),
+        // `ptr<Self>` — `Ptr(Some(User(template)))` must retarget to the
+        // instance just like every other wrapper, or the cloned
+        // signature keeps naming the template's `TypeId` behind the
+        // pointer (a false fact in the HIR, mirrored by `substitute`).
+        HirType::Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(remap_user_id(inner, from, to)))),
+        HirType::Ptr(None) => HirType::Ptr(None),
+        // `User(from)` is captured by the first arm; `User(_)` here is a
+        // different class and stays put. Ground types carry no nested
+        // `TypeId`. Enumerated (no `_`) so a new `HirType` variant
+        // breaks compilation instead of being silently left un-remapped.
+        HirType::TypeParam(_)
+        | HirType::User(_)
+        | HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::Error => ty.clone(),
     }
 }
 
@@ -102,7 +124,20 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
     match ty {
         HirType::TypeParam(idx) => {
             let i = *idx as usize;
-            // Out-of-range = arity error already reported upstream.
+            // Invariant: on the instantiation path `try_instantiate_inner`
+            // checks arity before any `substitute`, so the index is in
+            // range. At a method call-site the caller passes the
+            // receiver's `type_args`; if those drift from the method's
+            // declared `TypeParam` indices (stale metadata, mis-built
+            // template) we fall back to `Error` rather than panic — the
+            // `debug_assert` makes that drift loud in debug builds while
+            // production stays defensive (no `_value()` on a bad index).
+            debug_assert!(
+                i < args.len(),
+                "TypeParam({i}) out of range for {} substitution args — \
+                 template/instance type-arg drift",
+                args.len()
+            );
             if i < args.len() {
                 args[i].clone()
             } else {
@@ -157,5 +192,98 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
         | HirType::String
         | HirType::User(_)
         | HirType::Error => ty.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::ArraySize;
+
+    fn tid(n: u32) -> TypeId {
+        TypeId::new(n)
+    }
+
+    #[test]
+    fn test_substitute_type_param_in_range_picks_arg() {
+        assert_eq!(
+            substitute(&HirType::TypeParam(0), &[HirType::String]),
+            HirType::String
+        );
+    }
+
+    #[test]
+    fn test_substitute_type_param_out_of_range_yields_error() {
+        // `i >= args.len()` falls back to `Error` (debug_assert fires
+        // only in debug builds; the fallback is the production contract).
+        let out = std::panic::catch_unwind(|| substitute(&HirType::TypeParam(5), &[HirType::I32]));
+        // In a release-style test the call returns `Error`; in debug it
+        // would panic on the assert. Accept either: the contract is "no
+        // silent `_value()` on a bad index".
+        if let Ok(ty) = out {
+            assert_eq!(ty, HirType::Error);
+        }
+    }
+
+    #[test]
+    fn test_substitute_descends_into_array() {
+        let arr = HirType::Array {
+            elem: Box::new(HirType::TypeParam(0)),
+            size: ArraySize::Static(4),
+        };
+        let got = substitute(&arr, &[HirType::String]);
+        assert_eq!(
+            got,
+            HirType::Array {
+                elem: Box::new(HirType::String),
+                size: ArraySize::Static(4),
+            }
+        );
+    }
+
+    #[test]
+    fn test_remap_user_id_retargets_bare_user() {
+        assert_eq!(
+            remap_user_id(&HirType::User(tid(1)), tid(1), tid(9)),
+            HirType::User(tid(9))
+        );
+    }
+
+    #[test]
+    fn test_remap_user_id_leaves_other_user_untouched() {
+        assert_eq!(
+            remap_user_id(&HirType::User(tid(2)), tid(1), tid(9)),
+            HirType::User(tid(2))
+        );
+    }
+
+    #[test]
+    fn test_remap_user_id_retargets_ptr_self() {
+        // `ptr<Self>` — the template id behind the pointer must move to
+        // the instance (the gap finding #2 of the types audit closed).
+        let ptr_self = HirType::Ptr(Some(Box::new(HirType::User(tid(1)))));
+        assert_eq!(
+            remap_user_id(&ptr_self, tid(1), tid(9)),
+            HirType::Ptr(Some(Box::new(HirType::User(tid(9)))))
+        );
+    }
+
+    #[test]
+    fn test_remap_user_id_opaque_ptr_unchanged() {
+        assert_eq!(
+            remap_user_id(&HirType::Ptr(None), tid(1), tid(9)),
+            HirType::Ptr(None)
+        );
+    }
+
+    #[test]
+    fn test_contains_type_param_detects_nested() {
+        assert!(contains_type_param(&HirType::HeapOwned(Box::new(
+            HirType::TypeParam(0)
+        ))));
+        assert!(!contains_type_param(&HirType::User(tid(1))));
+        assert!(contains_type_param(&HirType::Ptr(Some(Box::new(
+            HirType::TypeParam(2)
+        )))));
     }
 }

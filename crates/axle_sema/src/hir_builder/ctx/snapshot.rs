@@ -10,9 +10,8 @@
 //! `null_scope`) into their parent.
 //!
 //! Per-function id allocators (`alloc_hir_node_id`, `alloc_local_id`,
-//! `alloc_param_id`) and the `begin_function` / `reset_function_ids`
-//! shorthand also live here — they're operationally part of the
-//! function-lifecycle dance.
+//! `alloc_param_id`) and the `begin_function` shorthand also live
+//! here — they're operationally part of the function-lifecycle dance.
 
 use super::function_ctx::FunctionCtx;
 use super::lower_ctx::LowerCtx;
@@ -75,24 +74,18 @@ impl LowerCtx {
         id
     }
 
-    /// Reset the per-function id counters. Called by
-    /// `function::convert{,_method}` at entry so every function
-    /// starts from `ParamId(0)` / `LocalId(0)`. That convention is
-    /// load-bearing on the codegen side: `hir_codegen::bind_parameters`
-    /// indexes `cg.params` by raw `ParamId.0`, and
-    /// `hir_codegen::aggregates::this_expr` hardcodes `Param(0)` as
-    /// the implicit `self`.
-    pub(crate) fn reset_function_ids(&mut self) {
-        self.fn_ctx.next_param_id = 0;
-        self.fn_ctx.next_local_id = 0;
-    }
-
-    /// Begin lowering a fresh function body. Consolidates the three
-    /// resets every `function::convert_*` needs at the top.
+    /// Begin lowering a fresh function body. Installs a blank
+    /// [`FunctionCtx`] so every per-function field starts from its
+    /// default — the same guarantee the nested path gets via
+    /// `mem::take`. Resetting en bloc (rather than clearing three
+    /// fields by hand) means `unsafe_depth` / `bounds_scope` /
+    /// `null_scope` / `type_scope` can never leak from the previous
+    /// sequential function into this one, and any new per-fn field is
+    /// reset automatically. `current_class` / `current_self_param` /
+    /// `current_ctor_class` are set by `HirFunctionBuilder::build`
+    /// *after* this call, so wiping them here is safe.
     pub(crate) fn begin_function(&mut self) {
-        self.fn_ctx.scope.reset();
-        self.fn_ctx.current_locals.clear();
-        self.reset_function_ids();
+        self.fn_ctx = FunctionCtx::fresh();
     }
 
     /// Snapshot the per-function state before lowering a **nested**

@@ -18,12 +18,16 @@ pub(crate) fn check(
 ) -> HirExpr {
     // Both bounds must be numeric and share the same type. Without
     // these checks codegen would later trip on `coerce_numeric` for
-    // non-numeric ops, with a span-less internal error.
-    if !lo.ty.is_numeric() {
+    // non-numeric ops, with a span-less internal error. An
+    // already-errored bound (`Unit` / `Error`) is treated as
+    // "already diagnosed" so a single upstream fault doesn't spawn a
+    // parasitic `range_bound_not_numeric` — same discipline as
+    // `arith` / `bit` / `logic`.
+    if !is_numeric_or_deferred(&lo.ty) {
         let found = ctx.pretty_type(&lo.ty);
         ctx.err(SemanticError::range_bound_not_numeric_lo(&found, lo.span));
     }
-    if !hi.ty.is_numeric() {
+    if !is_numeric_or_deferred(&hi.ty) {
         let found = ctx.pretty_type(&hi.ty);
         ctx.err(SemanticError::range_bound_not_numeric_hi(&found, hi.span));
     }
@@ -48,6 +52,13 @@ pub(crate) fn check(
             signedness: axle_hir::RangeSignedness::default(),
         }),
     )
+}
+
+/// Accept numeric bounds and the already-diagnosed placeholders
+/// (`Unit` / `Error`) so a failed subtree doesn't trigger a second,
+/// parasitic `range_bound_not_numeric` diagnostic.
+fn is_numeric_or_deferred(ty: &HirType) -> bool {
+    ty.is_numeric() || matches!(ty, HirType::Unit | HirType::Error)
 }
 
 #[cfg(test)]
@@ -88,5 +99,60 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// `"a"..10` — a non-numeric bound surfaces `range_bound_not_numeric`.
+    #[test]
+    fn test_range_non_numeric_lower_bound_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lo = literals::string_literal(&mut ctx, "a", sp());
+        let hi = literals::int_literal(&mut ctx, 10, sp());
+        let _ = check(&mut ctx, false, lo, hi, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "non-numeric lower bound must emit a diagnostic"
+        );
+    }
+
+    /// `0_i8 .. 10_i64` — mismatched bound types are rejected.
+    #[test]
+    fn test_range_mismatched_bound_types_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lo = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I8,
+            HirExprKind::IntLiteral(0),
+        );
+        let hi = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(10),
+        );
+        let _ = check(&mut ctx, false, lo, hi, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "mismatched bound types must emit a diagnostic"
+        );
+    }
+
+    /// An already-errored bound must NOT cascade a second diagnostic.
+    #[test]
+    fn test_range_errored_bound_does_not_cascade() {
+        let mut ctx = LowerCtx::new();
+        let lo = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::Error,
+            HirExprKind::Error,
+        );
+        let hi = literals::int_literal(&mut ctx, 10, sp());
+        let _ = check(&mut ctx, false, lo, hi, sp());
+        assert!(
+            ctx.errors.is_empty(),
+            "errored bound must not cascade, got {:?}",
+            ctx.errors
+        );
     }
 }

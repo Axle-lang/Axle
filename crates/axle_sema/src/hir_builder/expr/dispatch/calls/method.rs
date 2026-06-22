@@ -123,7 +123,13 @@ pub(crate) fn method_call(
     // Convert args first so overload resolution can match on
     // their HIR types.
     let user_hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    let resolution = receiver.ty.peel_class_id().and_then(|id| {
+    // The concrete receiver's class id — the instantiation that carries
+    // the call-site `type_args`. This, not the *defining* class returned
+    // by resolution, drives the generic substitution below: a method
+    // inherited from a base is declared on the base (`class`) but the
+    // `type_args` to substitute belong to the receiver's instantiation.
+    let receiver_class_id = receiver.ty.peel_class_id();
+    let resolution = receiver_class_id.and_then(|id| {
         resolve_overload(ctx, id, method, id, &user_hir_args)
             .or_else(|| resolve_method(ctx, id, method))
     });
@@ -138,29 +144,36 @@ pub(crate) fn method_call(
         .and_then(|(_, _, fn_id)| ctx.program.functions.get(fn_id.0 as usize))
         .map(|f| f.kind.is_static_method())
         .unwrap_or(false);
+    // Capture just the receiver's type for the error path before the
+    // receiver value is moved into the prepended arg list — moving the
+    // `HirExpr` (rather than cloning the whole receiver subtree) keeps
+    // the nominal path allocation-free (G-1: clone only with a reason).
+    let recv_ty_for_err = receiver.ty.clone();
     let prelim_args: Vec<HirExpr> = if is_static {
         user_hir_args
     } else {
-        std::iter::once(receiver.clone())
-            .chain(user_hir_args)
-            .collect()
+        std::iter::once(receiver).chain(user_hir_args).collect()
     };
     let (class, method_id, fn_id) = match resolution {
         Some(r) => r,
         None => {
-            let recv_ty = ctx.pretty_type(&receiver.ty);
+            let recv_ty = ctx.pretty_type(&recv_ty_for_err);
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
             ctx.walk_args_for_errors(args);
             return ctx.make_error(span, HirType::Unit);
         }
     };
     // Generic-class instantiation: substitute TypeParam(i) →
-    // receiver's type_args[i] in the method signature before
-    // typechecking + computing the call's return type. Empty
+    // the *receiver's* type_args[i] in the method signature before
+    // typechecking + computing the call's return type. Keyed on the
+    // concrete receiver instantiation (`receiver_class_id`), never the
+    // defining class — an inherited generic method is declared on a base
+    // whose `type_args` may be empty or in a different order. Empty
     // `subst` (non-generic class or in-template usage) is a no-op
     // through `check_call_signature_subst`.
-    let subst =
-        crate::hir_builder::stdlib_class::method_substitution(ctx, class).unwrap_or_default();
+    let subst = receiver_class_id
+        .and_then(|id| crate::hir_builder::stdlib_class::method_substitution(ctx, id))
+        .unwrap_or_default();
     let raw_ret = fn_return_type(ctx, fn_id);
     let ty = if subst.is_empty() {
         raw_ret

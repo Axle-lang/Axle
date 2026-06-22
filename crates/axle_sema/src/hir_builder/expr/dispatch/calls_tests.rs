@@ -246,6 +246,214 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
     );
 }
 
+/// A generic method inherited from a base must substitute the
+/// *receiver's* `type_args`, not the defining base's. `Box<T>` declares
+/// `get(self) -> T`; `IntBox extends Box` is the concrete `T = i32`
+/// instantiation. `intBox.get()` resolves `get` on the base (defining
+/// class) but its return type must come out as `i32` — driven by the
+/// receiver instantiation's `type_args`, never the base's (which are
+/// empty). Keying the substitution on the defining class instead silently
+/// leaves the return type as `TypeParam(0)`.
+#[test]
+fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
+    use axle_hir::{
+        HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
+    };
+
+    let base_id = TypeId::new(0); // Box<T> — declares `get`, no type_args.
+    let derived_id = TypeId::new(1); // IntBox extends Box, type_args = [i32].
+
+    fn self_param(cls: TypeId) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(0),
+            name: "self".into(),
+            ty: HirType::User(cls),
+            ownership: Default::default(),
+            span: sp(),
+            slot_class: Default::default(),
+            abi_attrs: Default::default(),
+        }
+    }
+
+    // `get(self: Box) -> TypeParam(0)` — the generic accessor declared on
+    // the base. Its return type is the class type-parameter.
+    let get_fn = HirFunction {
+        id: FunctionId::new(0),
+        name: "get".into(),
+        kind: HirFunctionKind::Method {
+            class: base_id,
+            self_param: ParamId::new(0),
+        },
+        params: vec![self_param(base_id)],
+        return_type: HirType::TypeParam(0),
+        body: axle_hir::HirBlock::empty(sp()),
+        ..Default::default()
+    };
+
+    let base_def = (
+        base_id,
+        HirTypeDef::Class {
+            name: "Box".into(),
+            is_abstract: false,
+            base: None,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: vec![FunctionId::new(0)],
+            type_params: vec!["T".into()],
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        },
+    );
+    let derived_def = (
+        derived_id,
+        HirTypeDef::Class {
+            name: "IntBox".into(),
+            is_abstract: false,
+            base: Some(base_id),
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            // The concrete instantiation: T = i32. This is what the
+            // substitution must read, not the base's empty `type_args`.
+            type_args: vec![HirType::I32],
+            template_id: Some(base_id),
+            span: sp(),
+        },
+    );
+
+    let mut ctx = LowerCtx::new();
+    ctx.program.types = vec![base_def, derived_def];
+    ctx.program.functions = vec![get_fn];
+    let mut table = std::collections::HashMap::new();
+    table.insert(
+        "get".to_string(),
+        vec![MethodEntry {
+            method: MethodId::new(0),
+            function: FunctionId::new(0),
+        }],
+    );
+    // The method table is keyed on the *defining* class (Box). Resolution
+    // walks the receiver's base chain to find it there.
+    ctx.naming.sigs.method_tables.insert(base_id, table);
+
+    // Receiver `b : IntBox` — the concrete instantiation.
+    ctx.fn_ctx.scope.declare(
+        "b".into(),
+        Symbol {
+            kind: SymbolKind::Local(LocalId::new(0)),
+            ty: HirType::User(derived_id),
+            mutability: axle_ast::Mutability::Mutable,
+        },
+    );
+    let recv = Expression::new(ExpressionKind::Identifier("b".into()), sp(), NodeId::new(0));
+    let e = method_call(&mut ctx, &recv, "get", sp(), &[], sp());
+    let HirExprKind::Call(c) = &e.kind else {
+        panic!("expected Call node, got {:?}", e.kind);
+    };
+    // Dispatch target stays the defining class (Box).
+    assert!(
+        matches!(c.target, HirCallTarget::Method { class, .. } if class == base_id),
+        "dispatch target must be the defining class"
+    );
+    // The return type must be substituted to the receiver's `T = i32`,
+    // never left as the raw `TypeParam(0)`.
+    assert_eq!(
+        e.ty,
+        HirType::I32,
+        "inherited generic method must substitute the receiver's type_args: {:?}",
+        ctx.errors
+    );
+}
+
+/// CONV-012: a `static fn` resolved on a value receiver must NOT receive
+/// a synthesised `self` — the Call's args are exactly the user args. A
+/// receiver prepended on the static path is one argument too many → an
+/// ABI / signature mismatch downstream.
+#[test]
+fn method_call_static_method_injects_no_receiver() {
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
+    use axle_hir::{
+        HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
+    };
+
+    let cls = TypeId::new(0);
+
+    let class_def = (
+        cls,
+        HirTypeDef::Class {
+            name: "Counters".into(),
+            is_abstract: false,
+            base: None,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: vec![FunctionId::new(0)],
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        },
+    );
+
+    // `static fn make(x: i32) -> i32` — no `self` parameter.
+    let make_fn = HirFunction {
+        id: FunctionId::new(0),
+        name: "make".into(),
+        kind: HirFunctionKind::StaticMethod { class: cls },
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "x".into(),
+            ty: HirType::I32,
+            ownership: Default::default(),
+            span: sp(),
+            slot_class: Default::default(),
+            abi_attrs: Default::default(),
+        }],
+        return_type: HirType::I32,
+        body: axle_hir::HirBlock::empty(sp()),
+        ..Default::default()
+    };
+
+    let mut ctx = LowerCtx::new();
+    ctx.program.types = vec![class_def];
+    ctx.program.functions = vec![make_fn];
+    let mut table = std::collections::HashMap::new();
+    table.insert(
+        "make".to_string(),
+        vec![MethodEntry {
+            method: MethodId::new(0),
+            function: FunctionId::new(0),
+        }],
+    );
+    ctx.naming.sigs.method_tables.insert(cls, table);
+
+    // Receiver `c : Counters` reaching a `static fn` via `c.make(7)`.
+    ctx.fn_ctx.scope.declare(
+        "c".into(),
+        Symbol {
+            kind: SymbolKind::Local(LocalId::new(0)),
+            ty: HirType::User(cls),
+            mutability: axle_ast::Mutability::Mutable,
+        },
+    );
+    let recv = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
+    let e = method_call(&mut ctx, &recv, "make", sp(), &[int(7)], sp());
+    let HirExprKind::Call(c) = &e.kind else {
+        panic!("expected Call node, got {:?}", e.kind);
+    };
+    // Exactly the user args — no synthesised receiver prepended.
+    assert_eq!(
+        c.args.len(),
+        1,
+        "static method must not receive a synthetic self: {:?}",
+        ctx.errors
+    );
+}
+
 #[test]
 fn method_call_resolves_class_and_method_from_tables() {
     use crate::hir_builder::ctx::MethodEntry;

@@ -7,7 +7,7 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
 use super::layout;
-use super::{as_named, lower_field, record_field_layout_with_vis};
+use super::{as_named, diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
 use crate::error::msg::internal::pre_pass_label;
 
 pub(in crate::hir_builder) fn class_def(
@@ -16,6 +16,18 @@ pub(in crate::hir_builder) fn class_def(
     decl: &ClassDecl,
     span: Span,
 ) -> HirTypeDef {
+    // Diagnose duplicate *own* field names: a phantom slot would shift
+    // every following offset, and on a class that compounds with the
+    // inherited `ExceptionPayload` layout. A field that shadows an
+    // inherited name is legal (handled by `flatten_inherited_layout`),
+    // so the scope here is the class's own fields only.
+    diagnose_duplicate_fields(
+        ctx,
+        decl.members.iter().filter_map(|m| match m {
+            ClassMember::Field(f) => Some((f.name.as_str(), f.span)),
+            _ => None,
+        }),
+    );
     let members = lower_class_members(ctx, decl, span);
 
     // Resolve inheritance *before* recording the field layout so we can
@@ -164,7 +176,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
             }
             ClassMember::Constructor(_) => {
                 let key = axle_hir::naming::ctor_of(&decl.name);
-                let display_key = format!("constructor `{}`", key);
+                let display_key = pre_pass_label::constructor(&key);
                 register_class_member_fn(
                     ctx,
                     &key,
@@ -177,7 +189,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
             }
             ClassMember::Destructor(_) => {
                 let key = naming::dtor_of(&decl.name);
-                let display_key = format!("destructor `{}`", key);
+                let display_key = pre_pass_label::destructor(&key);
                 register_class_member_fn(
                     ctx,
                     &key,
