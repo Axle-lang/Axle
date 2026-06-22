@@ -5,7 +5,7 @@
 // Compile with:
 //   rustc -C opt-level=3 -o nucleotides_rs_o3 nucleotides.rs
 
-const N: usize = 50_000_000;
+const N: usize = 34_000_000;
 
 #[inline]
 fn lcg(state: i32) -> i32 {

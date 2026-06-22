@@ -16,7 +16,7 @@
 use std::numeric::math;
 
 fn main() : void {
-    let N : i32 = 4000000;
+    let N : i32 = 3400000;
 
     // ── Transcendental accumulator. ──
     // Each iteration evaluates sin / cos / tan / sqrt / log / exp /
@@ -26,7 +26,7 @@ fn main() : void {
     let trig_sum : f64 = 0.0;
     let exp_sum  : f64 = 0.0;
     let mix_sum  : f64 = 0.0;
-    for (i of 0..4000000) {
+    for (i of 0..3400000) {
         let x : f64 = ((i + 1) as f64) * 0.0001;     // 0.0001 .. 400.0
         // `Math::sinCos(x)` calls libm's `sincos` — one transcendental
         // computation that produces both sin and cos. LLVM's IR-level
@@ -74,7 +74,7 @@ fn main() : void {
     // Same N, deterministic input distribution so any branch-prediction
     // miscompile or sign-handling bug surfaces in `int_sum`.
     let int_sum : i64 = 0;
-    for (i of 0..4000000) {
+    for (i of 0..3400000) {
         let a : i64 = (i as i64) - 2000000;
         let b : i64 = (i as i64) * 3 - 5000000;
         int_sum = int_sum + Math::absI64(a);

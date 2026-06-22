@@ -1,7 +1,7 @@
 // Math kernel — equivalent to math_intensive.axle / math_intensive.cpp.
 // Same N, same accumulators, same output lines.
 
-const N: usize = 4_000_000;
+const N: usize = 3_400_000;
 
 fn main() {
     let mut trig_sum: f64 = 0.0;

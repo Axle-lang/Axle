@@ -1,4 +1,4 @@
-// Mandelbrot set on a 4000 × 4000 grid, max 50 iterations.
+// Mandelbrot set on a 3600 × 3600 grid, max 50 iterations.
 //
 // Stresses pure f64 compute (zx² - zy² and 2·zx·zy form the
 // canonical SIMD-friendly inner kernel), data-dependent branch
@@ -12,21 +12,21 @@
 
 fn main() : void {
 
-    let W : i32 = 4000;
-    let H : i32 = 4000;
+    let W : i32 = 3600;
+    let H : i32 = 3600;
     let MAX_ITER : i32 = 50;
 
     // Iteration count per pixel — written linearly, read three
     // times by the reduction passes below.
-    let iters : i32[16000000] = i32[16000000];
+    let iters : i32[12960000] = i32[12960000];
 
     // ── Render: per-pixel z² + c escape iteration. ──
     // Coordinates picked so the visible square covers
     // (-2, -2) .. (+2, +2) — the standard CLBG framing.
-    for (y of 0..4000) {
-        let cy : f64 = -2.0 + 4.0 * (y as f64) / 4000.0;
-        for (x of 0..4000) {
-            let cx : f64 = -2.0 + 4.0 * (x as f64) / 4000.0;
+    for (y of 0..3600) {
+        let cy : f64 = -2.0 + 4.0 * (y as f64) / 3600.0;
+        for (x of 0..3600) {
+            let cx : f64 = -2.0 + 4.0 * (x as f64) / 3600.0;
             let zx : f64 = 0.0;
             let zy : f64 = 0.0;
             let n : i32 = 0;
@@ -46,13 +46,13 @@ fn main() : void {
                     }
                 }
             }
-            iters[y * 4000 + x] = n;
+            iters[y * 3600 + x] = n;
         }
     }
 
     // ── Reduction 1: total iteration count across the image. ──
     let totalSink : i32 = 0;
-    for (idx of 0..16000000) {
+    for (idx of 0..12960000) {
         totalSink = totalSink + iters[idx];
         if (totalSink > 1000000000) {
             totalSink = totalSink - 1000000000;
@@ -62,7 +62,7 @@ fn main() : void {
 
     // ── Reduction 2: count of in-set pixels (n reached MAX_ITER). ──
     let inSetCount : i32 = 0;
-    for (idx of 0..16000000) {
+    for (idx of 0..12960000) {
         if (iters[idx] == 50) {
             inSetCount = inSetCount + 1;
         }
@@ -71,7 +71,7 @@ fn main() : void {
 
     // ── Reduction 3: histogram of iteration counts (51 bins). ──
     let hist : i32[51] = i32[51];
-    for (idx of 0..16000000) {
+    for (idx of 0..12960000) {
         hist[iters[idx]] = hist[iters[idx]] + 1;
     }
     let histSink : i32 = 0;
@@ -87,8 +87,8 @@ fn main() : void {
     // checks. Coordinates chosen to land on three structurally
     // different points (interior, fringe, exterior).
     Console::println(iters[0]);
-    Console::println(iters[2000 * 4000 + 1500]);
-    Console::println(iters[3500 * 4000 + 3500]);
+    Console::println(iters[2000 * 3600 + 1500]);
+    Console::println(iters[3500 * 3600 + 3500]);
 
     Console::println("Done!");
 }

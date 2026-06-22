@@ -6,7 +6,7 @@
 #include <cstdio>
 
 int main() {
-    constexpr int N = 4000000;
+    constexpr int N = 3400000;
 
     double trig_sum = 0.0;
     double exp_sum  = 0.0;

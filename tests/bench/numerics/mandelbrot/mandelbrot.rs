@@ -1,8 +1,8 @@
-// Mandelbrot set on a 4000 × 4000 grid, max 50 iterations.
+// Mandelbrot set on a 3600 × 3600 grid, max 50 iterations.
 // Equivalent to mandelbrot.axle / mandelbrot.cpp.
 
-const W: usize = 4000;
-const H: usize = 4000;
+const W: usize = 3600;
+const H: usize = 3600;
 const MAX_ITER: i32 = 50;
 
 fn main() {
@@ -10,9 +10,9 @@ fn main() {
 
     // Render — per-pixel z² + c escape iteration.
     for y in 0..H {
-        let cy: f64 = -2.0 + 4.0 * (y as f64) / 4000.0;
+        let cy: f64 = -2.0 + 4.0 * (y as f64) / 3600.0;
         for x in 0..W {
-            let cx: f64 = -2.0 + 4.0 * (x as f64) / 4000.0;
+            let cx: f64 = -2.0 + 4.0 * (x as f64) / 3600.0;
             let mut zx: f64 = 0.0;
             let mut zy: f64 = 0.0;
             let mut n: i32 = 0;
@@ -32,7 +32,7 @@ fn main() {
                     }
                 }
             }
-            iters[y * 4000 + x] = n;
+            iters[y * 3600 + x] = n;
         }
     }
 
@@ -70,7 +70,7 @@ fn main() {
     println!("{}", hist_sink);
 
     println!("{}", iters[0]);
-    println!("{}", iters[2000 * 4000 + 1500]);
-    println!("{}", iters[3500 * 4000 + 3500]);
+    println!("{}", iters[2000 * 3600 + 1500]);
+    println!("{}", iters[3500 * 3600 + 3500]);
     println!("Done!");
 }

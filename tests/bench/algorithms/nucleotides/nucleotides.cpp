@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-constexpr int N = 50000000;
+constexpr int N = 34000000;
 
 static inline int32_t lcg(int32_t state) {
     return state * 1664525 + 1013904223;

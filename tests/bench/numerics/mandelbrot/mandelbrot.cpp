@@ -1,12 +1,12 @@
-// Mandelbrot set on a 4000 × 4000 grid, max 50 iterations.
+// Mandelbrot set on a 3600 × 3600 grid, max 50 iterations.
 // Equivalent to mandelbrot.axle / mandelbrot.rs.
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-constexpr int W = 4000;
-constexpr int H = 4000;
+constexpr int W = 3600;
+constexpr int H = 3600;
 constexpr int MAX_ITER = 50;
 
 int main() {
@@ -14,9 +14,9 @@ int main() {
 
     // Render — per-pixel z² + c escape iteration.
     for (int y = 0; y < H; ++y) {
-        double cy = -2.0 + 4.0 * (double)y / 4000.0;
+        double cy = -2.0 + 4.0 * (double)y / 3600.0;
         for (int x = 0; x < W; ++x) {
-            double cx = -2.0 + 4.0 * (double)x / 4000.0;
+            double cx = -2.0 + 4.0 * (double)x / 3600.0;
             double zx = 0.0;
             double zy = 0.0;
             int n = 0;
@@ -36,7 +36,7 @@ int main() {
                     }
                 }
             }
-            iters[y * 4000 + x] = n;
+            iters[y * 3600 + x] = n;
         }
     }
 
@@ -74,8 +74,8 @@ int main() {
     printf("%d\n", histSink);
 
     printf("%d\n", iters[0]);
-    printf("%d\n", iters[2000 * 4000 + 1500]);
-    printf("%d\n", iters[3500 * 4000 + 3500]);
+    printf("%d\n", iters[2000 * 3600 + 1500]);
+    printf("%d\n", iters[3500 * 3600 + 3500]);
     printf("Done!\n");
 
     return 0;

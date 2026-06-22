@@ -1,7 +1,7 @@
 {
   "mandelbrot": {
     "category": "Numerics",
-    "blurb": "Escape-time fractal over a 16M-pixel grid — a tight floating-point inner loop."
+    "blurb": "Escape-time fractal over a 13M-pixel grid — a tight floating-point inner loop."
   },
   "math_intensive": {
     "category": "Numerics",

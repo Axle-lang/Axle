@@ -87,13 +87,13 @@ fn concoct(reps: i64, keyspace: i64, seed0: i64) -> i64 {
 fn main() {
     let keyspace: i64 = 50000;
     let reps: i64 = 150;
-    let outer_runs: i64 = 80;
+    let outer_runs: i64 = 36;
 
     // Thread one LCG across every run so each `concoct` sees a distinct
-    // seed — 12,000 brewed maps + 4,000 escaping forges, every one
+    // seed — 5,400 brewed maps + 1,800 escaping forges, every one
     // allocating, rehashing, and (for the locals) freeing its three
-    // internal buffers. Sized so the workload lands near ~500 ms, well
-    // clear of timer noise for `axle bench`.
+    // internal buffers. Sized so the workload stays well under the
+    // per-run budget while remaining clear of timer noise.
     let mut grand: i64 = 0;
     let mut seed: i64 = 777767;
     let mut run = 0;

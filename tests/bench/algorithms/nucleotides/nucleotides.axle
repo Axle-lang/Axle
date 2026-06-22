@@ -16,45 +16,45 @@ fn main() : void {
 
     let state : i32 = 12345;
 
-    // ── DNA sequence: 50 M nucleotides packed as i32 (values 0..3). ──
+    // ── DNA sequence: 34 M nucleotides packed as i32 (values 0..3). ──
     // Picking top 2 bits of the LCG state gives uniform [0, 3] without
     // a srem.
-    let seq : i32[50000000] = i32[50000000];
-    for (idx of 0..50000000) {
+    let seq : i32[34000000] = i32[34000000];
+    for (idx of 0..34000000) {
         state = lcg(state);
         seq[idx] = (state >> 30) & 3;
     }
 
     // ── 1-mer counts (4 bins). Calloc-zeroed; no explicit init. ──
     let count1 : i32[4] = i32[4];
-    for (idx of 0..50000000) {
+    for (idx of 0..34000000) {
         count1[seq[idx]] = count1[seq[idx]] + 1;
     }
 
     // ── 2-mer counts (16 bins). Index = seq[i]*4 + seq[i+1]. ──
     let count2 : i32[16] = i32[16];
-    for (idx of 0..49999999) {
+    for (idx of 0..33999999) {
         let k : i32 = seq[idx] * 4 + seq[idx + 1];
         count2[k] = count2[k] + 1;
     }
 
     // ── 4-mer counts (256 bins). ──
     let count4 : i32[256] = i32[256];
-    for (idx of 0..49999997) {
+    for (idx of 0..33999997) {
         let k : i32 = seq[idx] * 64 + seq[idx + 1] * 16 + seq[idx + 2] * 4 + seq[idx + 3];
         count4[k] = count4[k] + 1;
     }
 
     // ── 6-mer counts (4096 bins, 16 KiB). ──
     let count6 : i32[4096] = i32[4096];
-    for (idx of 0..49999995) {
+    for (idx of 0..33999995) {
         let k : i32 = seq[idx] * 1024 + seq[idx + 1] * 256 + seq[idx + 2] * 64 + seq[idx + 3] * 16 + seq[idx + 4] * 4 + seq[idx + 5];
         count6[k] = count6[k] + 1;
     }
 
     // ── 8-mer counts (65536 bins, 256 KiB → L2). ──
     let count8 : i32[65536] = i32[65536];
-    for (idx of 0..49999993) {
+    for (idx of 0..33999993) {
         let k : i32 = seq[idx] * 16384 + seq[idx + 1] * 4096 + seq[idx + 2] * 1024 + seq[idx + 3] * 256 + seq[idx + 4] * 64 + seq[idx + 5] * 16 + seq[idx + 6] * 4 + seq[idx + 7];
         count8[k] = count8[k] + 1;
     }
