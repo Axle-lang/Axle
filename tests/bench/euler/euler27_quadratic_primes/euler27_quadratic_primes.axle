@@ -1,0 +1,64 @@
+// Project-Euler #27 generalised — longest prime chain from n²+a·n+b.
+//
+// Over all coefficient pairs a in [-A, A] and b in [-B, B], find the pair
+// producing the longest chain of consecutive primes for n = 0, 1, 2, …
+// with the formula n² + a·n + b, testing primality by trial division.
+// Track the product a·b of the best pair and the maximum chain length;
+// print both. The primality test (trial division up to sqrt) inside the
+// triple-nested coefficient/chain loop is the hot loop.
+//
+// Equivalent to euler27_quadratic_primes.{c,cpp,rs} — same A, same B,
+// same iteration order, same primality test, same two printed lines
+// (best product, max chain length).
+
+// 1 if v is prime, 0 otherwise. Values <= 1 are not prime.
+fn is_prime(v : i64) : i32 {
+    if (v < 2) {
+        return 0;
+    }
+    if (v < 4) {
+        return 1;
+    }
+    if (v % 2 == 0) {
+        return 0;
+    }
+    let d : i64 = 3;
+    while (d * d <= v) {
+        if (v % d == 0) {
+            return 0;
+        }
+        d = d + 2;
+    }
+    return 1;
+}
+
+fn main() : i32 {
+    let A : i64 = 2200;
+    let B : i64 = 2200;
+
+    let best_product : i64 = 0;
+    let max_chain : i64 = 0;
+
+    let a : i64 = 0 - A;
+    while (a <= A) {
+        let b : i64 = 0 - B;
+        while (b <= B) {
+            let n : i64 = 0;
+            let len : i64 = 0;
+            while (is_prime(n * n + a * n + b) == 1) {
+                len = len + 1;
+                n = n + 1;
+            }
+            if (len > max_chain) {
+                max_chain = len;
+                best_product = a * b;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+
+    Console::println(best_product);
+    Console::println(max_chain);
+    return 0;
+}

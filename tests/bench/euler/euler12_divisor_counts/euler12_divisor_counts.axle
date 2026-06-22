@@ -1,0 +1,48 @@
+// Project-Euler #12 generalised — divisor counts of triangular numbers.
+//
+// For the first M triangular numbers T(k) = k(k+1)/2 (k = 1..M), count
+// the divisors of each T(k) by trial division up to sqrt(T). Track the
+// MAXIMUM divisor count seen and accumulate an i64 checksum = sum of all
+// divisor counts. The trial-division kernel (while d*d <= t { if t%d==0
+// then count += two }) is the hot loop: integer division / modulo
+// throughput over the first M triangular numbers.
+//
+// Equivalent to euler12_divisor_counts.{c,cpp,rs} — same M, same i64
+// accumulation, same two printed lines (max divisor count, checksum).
+
+fn divisor_count(t : i64) : i64 {
+    let count : i64 = 0;
+    let d : i64 = 1;
+    while (d * d <= t) {
+        if (t % d == 0) {
+            if (d * d == t) {
+                count = count + 1;
+            } else {
+                count = count + 2;
+            }
+        }
+        d = d + 1;
+    }
+    return count;
+}
+
+fn main() : i32 {
+    let M : i64 = 13000;
+
+    let max_count : i64 = 0;
+    let checksum : i64 = 0;
+    let k : i64 = 1;
+    while (k <= M) {
+        let t : i64 = k * (k + 1) / 2;
+        let c : i64 = divisor_count(t);
+        checksum = checksum + c;
+        if (c > max_count) {
+            max_count = c;
+        }
+        k = k + 1;
+    }
+
+    Console::println(max_count);
+    Console::println(checksum);
+    return 0;
+}

@@ -1,0 +1,25 @@
+// Project-Euler #1 generalised — sum of all multiples of 3 or 5 below N.
+//
+// Computed with an EXPLICIT scan over [1, N): each candidate is tested
+// with two `% == 0` checks and conditionally added to an i64 running sum.
+// The closed-form arithmetic-series shortcut is deliberately NOT used —
+// the point is to benchmark the loop + modulo throughput, not the maths.
+//
+// Equivalent to euler1_multiples_sum.{c,cpp,rs} — same N, same explicit
+// loop, same i64 accumulation, same printed line.
+
+fn main() : i32 {
+    let N : i64 = 250000000;
+
+    let sum : i64 = 0;
+    let i : i64 = 1;
+    while (i < N) {
+        if (i % 3 == 0 || i % 5 == 0) {
+            sum = sum + i;
+        }
+        i = i + 1;
+    }
+
+    Console::println(sum);
+    return 0;
+}
