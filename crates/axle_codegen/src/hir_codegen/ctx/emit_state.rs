@@ -66,10 +66,13 @@ pub(crate) struct LoopContext<'ctx> {
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
-/// terminator. Currently only mutex release; future variants might
-/// cover refcount drops or arena pin/unpin. Owned-`AxleString`
-/// frees live on `ScopeStacks::owned_ffi_strings` (function-scoped,
-/// not block-scoped — see that field's doc).
+/// terminator — a release operation that must run on every exit path
+/// (normal return, `break` / `continue` out of a loop, and the unwind
+/// chain on `throw`). The dispatcher in `ctx::cleanup::dispatch` is
+/// exhaustive (CONV-003), so a new variant is a compile error until it
+/// is handled. Owned-`AxleString` frees live on
+/// `ScopeStacks::owned_ffi_strings` (function-scoped, not
+/// block-scoped — see that field's doc).
 #[derive(Clone, Copy)]
 pub(crate) enum Cleanup<'ctx> {
     MutexUnlock(PointerValue<'ctx>),
@@ -181,7 +184,13 @@ impl<T: Copy> DenseMap<T> {
     pub(crate) fn insert(&mut self, id: u32, value: T) -> Option<T> {
         let idx = id as usize;
         if idx >= self.entries.len() {
-            self.entries.resize(idx + 1, None);
+            // `saturating_add` over `idx + 1`: on a 32-bit host an
+            // `id == u32::MAX` (the `LOCAL_INDEX_NONE` sentinel) would
+            // overflow `usize`. Real `LocalId`/`ParamId`s are bounded far
+            // below by `MAX_FUNCTION_PARAMS`, so the saturation never
+            // changes a legal grow — it only removes the one unreachable
+            // arithmetic-panic path.
+            self.entries.resize(idx.saturating_add(1), None);
         }
         self.entries[idx].replace(value)
     }
@@ -356,6 +365,17 @@ pub(crate) struct BlockCaches<'ctx> {
     /// Per-basic-block GEP CSE cache.
     pub(crate) gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>,
     /// Per-basic-block GEP store-forwarding cache.
+    ///
+    /// The key is the SSA identity of the GEP pointer
+    /// (`gep.as_value_ref() as u64`). This is sound because no cached
+    /// instruction is erased before the cache is invalidated: the only
+    /// `erase_from_basic_block` on this path concerns pending `store`s
+    /// (`record_pending_local_store`), never the GEP pointers keyed
+    /// here, so a key's backing address is never freed-then-recycled
+    /// while its entry is live. The cache is block-scoped and broadly
+    /// invalidated (block rotation, aliasing calls,
+    /// `invalidate_all_gep_values`), so a stale identity cannot survive
+    /// into a later block.
     pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
     /// Per-basic-block arithmetic CSE.
     pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
@@ -411,4 +431,53 @@ pub(crate) struct EmitState<'ctx> {
     pub(crate) bindings: BindingState<'ctx>,
     pub(crate) scopes: ScopeStacks<'ctx>,
     pub(crate) caches: BlockCaches<'ctx>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DenseMap, LOCAL_INDEX_NONE};
+
+    #[test]
+    fn test_dense_map_insert_get_remove_round_trip() {
+        let mut m: DenseMap<u32> = DenseMap::default();
+        assert_eq!(m.get(&0), None, "fresh map is empty");
+        assert_eq!(m.insert(2, 20), None, "first insert returns no prior");
+        assert_eq!(m.get(&2), Some(&20));
+        // A gap below the inserted id reads back `None` rather than
+        // aliasing the neighbour.
+        assert_eq!(m.get(&1), None);
+        assert_eq!(m.remove(&2), Some(20), "remove returns the prior value");
+        assert_eq!(m.get(&2), None, "removed slot is empty");
+    }
+
+    #[test]
+    fn test_dense_map_insert_returns_previous_occupant() {
+        let mut m: DenseMap<u32> = DenseMap::default();
+        assert_eq!(m.insert(5, 1), None);
+        assert_eq!(
+            m.insert(5, 2),
+            Some(1),
+            "re-insert returns the displaced value"
+        );
+        assert_eq!(m.get(&5), Some(&2));
+    }
+
+    #[test]
+    fn test_dense_map_remove_out_of_range_is_none() {
+        let mut m: DenseMap<u32> = DenseMap::default();
+        m.insert(0, 9);
+        // An id past the backing vec never panics — it returns `None`.
+        assert_eq!(m.remove(&100), None);
+        assert_eq!(m.get(&100), None);
+    }
+
+    #[test]
+    fn test_local_index_none_is_unreachable_position() {
+        // The sentinel sits at the very top of the `u32` range, far above
+        // any real `f.locals` position, so it can never collide with a
+        // genuine index. (Inserting it is avoided in practice — see
+        // `insert`'s `saturating_add` guard — so this only pins the
+        // sentinel's value, not a multi-gigabyte allocation.)
+        assert_eq!(LOCAL_INDEX_NONE, u32::MAX);
+    }
 }

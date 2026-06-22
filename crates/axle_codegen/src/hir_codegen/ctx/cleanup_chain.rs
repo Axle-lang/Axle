@@ -122,6 +122,17 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// early on the first error so partial emission stays consistent.
     pub(in crate::hir_codegen) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
         loop {
+            // A deferred body that terminates the block (`defer return;`,
+            // `defer { …; return; }`, `defer break;` inside a loop)
+            // supersedes the source-earlier defers: nothing more may be
+            // emitted into a sealed block. Symmetric with the
+            // terminate-guard in `emit_finallies_above_depth` and the
+            // documented "an abrupt finally supersedes the in-flight
+            // transfer" semantics. Without it the next iteration would
+            // emit instructions after a terminator → malformed IR.
+            if self.current_block_is_terminated() {
+                return Ok(());
+            }
             let Some(stmt) = self
                 .state
                 .scopes
@@ -160,6 +171,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         floor: usize,
     ) -> Result<(), CodegenError> {
         loop {
+            // A deferred body that terminates the block supersedes the
+            // remaining defers — see `flush_pending_defers` for the full
+            // rationale. Guard before popping so a `defer return;` does
+            // not push instructions past the terminator it just emitted.
+            if self.current_block_is_terminated() {
+                return Ok(());
+            }
             if self.current_defer_depth() <= floor {
                 return Ok(());
             }

@@ -5,10 +5,11 @@
 //! one responsibility; the lowering sites reach them through the `ctx`
 //! re-exports (`cache_api`, `ops::arith`, `mem::index::*`).
 
-/// Key for the per-block cast CSE cache. `op_tag` distinguishes
-/// `sext` / `zext` / `trunc`; `src_id` is the SSA `LLVMValueRef` of
-/// the cast source; `dst_width` is the destination integer width in
-/// bits.
+/// Key for the per-block cast CSE cache. `op_tag` distinguishes the
+/// cast opcode — `sext` vs `zext` at the GEP-index widening site, so a
+/// `zext`ed non-negative index and a `sext`ed signed one never share a
+/// cache slot. `src_id` is the SSA `LLVMValueRef` of the cast source;
+/// `dst_width` is the destination integer width in bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct CastCacheKey {
     pub op_tag: u8,
@@ -17,8 +18,10 @@ pub(crate) struct CastCacheKey {
 }
 
 impl CastCacheKey {
+    /// Sign-extend opcode tag (`build_int_s_extend`).
     pub(crate) const SEXT: u8 = 0;
-    #[allow(dead_code)] // reserved for `zext` site cache wiring
+    /// Zero-extend opcode tag (`build_int_z_extend`) — chosen at the
+    /// GEP-index widening site when the index is provably non-negative.
     pub(crate) const ZEXT: u8 = 1;
 }
 

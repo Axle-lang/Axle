@@ -181,7 +181,9 @@ fn is_scalar_load(loaded: BasicValueEnum<'_>) -> bool {
 fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
     use axle_hir::HirType::*;
     match ty {
-        HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) | String => Some(8),
+        HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) | String => {
+            Some(axle_common::abi::PTR_ALIGN_BYTES)
+        }
         _ => None,
     }
 }
