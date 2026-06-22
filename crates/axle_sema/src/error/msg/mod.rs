@@ -19,5 +19,5 @@ mod oop;
 mod ownership;
 pub mod pattern;
 mod simd;
-mod types;
+pub mod types;
 mod unsupported;

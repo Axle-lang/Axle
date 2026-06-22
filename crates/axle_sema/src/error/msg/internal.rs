@@ -82,6 +82,13 @@ impl SemanticError {
          `compound_to_binary_op` table and sema's `classify_*` table fell \
          out of sync. This is a compiler bug — please report it"
     );
+
+    def_error!(
+        inferred_leaked_into_hir() = E0001,
+        "internal: an `Inferred` type reached HIR construction; sema should \
+         have resolved every `auto` / inferred annotation before lowering. \
+         This is a compiler bug — please report it"
+    );
 }
 
 /// Per-kind `pre_pass_missing` label formatters — keep the diagnostic

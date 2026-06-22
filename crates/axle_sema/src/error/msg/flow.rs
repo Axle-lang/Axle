@@ -92,16 +92,6 @@ impl SemanticError {
     );
 
     def_error!(
-        vectorize_width_unsupported(width: u32, max: u32) = E0292,
-        "`@vectorize(width: {width})` exceeds the target's maximum lane \
-         count (max {max})",
-        hint = "Drop the explicit width to let LLVM pick a supported \
-                lane count, lower the width to one the target executes, \
-                or pass `--target` for a triple whose feature set covers \
-                the requested width."
-    );
-
-    def_error!(
         enum_backing_not_integer(enum_name: &str, ty: &str) = E0001,
         "`enum {enum_name} : {ty}` — the backing type must be a signed \
          integer (`i8`, `i16`, `i32`, `i64`)",

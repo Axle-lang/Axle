@@ -78,6 +78,16 @@ impl SemanticError {
         hint = "Use a vector type with at most 32 lanes for `movemask`.",
     );
 
+    def_error!(
+        vectorize_width_unsupported(width: u32, max: u32) = E0292,
+        "`@vectorize(width: {width})` exceeds the target's maximum lane \
+         count (max {max})",
+        hint = "Drop the explicit width to let LLVM pick a supported \
+                lane count, lower the width to one the target executes, \
+                or pass `--target` for a triple whose feature set covers \
+                the requested width."
+    );
+
     /// E0718 — FMA / float-only op invoked on an integer-lane vector.
     pub fn vector_op_requires_float(vec_type: &str, op: &str, span: Span) -> Self {
         Self::with_hint(
