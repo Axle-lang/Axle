@@ -102,8 +102,13 @@ pub fn is_internal(name: &str) -> bool {
 /// Return `true` if `name` is a compiler-synthesised ctor or dtor
 /// (e.g. `"Box::__ctor"`, `"MyClass::__dtor"`). The LSP uses this to
 /// hide them from completion / outline / rename lists.
+///
+/// The synthetic keys are always *suffixed* with `::__ctor` / `::__dtor`
+/// (the only producer is `ctor_of` / `dtor_of`), so this tests a
+/// terminal suffix rather than a substring — a name where `::__ctor`
+/// appears mid-string is not synthetic.
 pub fn is_synthetic_function(name: &str) -> bool {
-    name.contains(CTOR_SUFFIX) || name.contains(DTOR_SUFFIX)
+    name.ends_with(CTOR_SUFFIX) || name.ends_with(DTOR_SUFFIX)
 }
 
 /// Synthetic class name for the coroutine frame of an `async fn` —
@@ -271,6 +276,51 @@ mod tests {
         assert!(is_internal("__axle_throw"));
         assert!(!is_internal("inc"));
         assert!(!is_internal("_single"));
+    }
+
+    #[test]
+    fn is_synthetic_function_matches_terminal_ctor_dtor_suffix() {
+        assert!(is_synthetic_function("Box::__ctor"));
+        assert!(is_synthetic_function("mathx::Box::__dtor"));
+        assert!(
+            !is_synthetic_function("A::__ctor::helper"),
+            "a mid-string occurrence is not a synthetic ctor key"
+        );
+        assert!(!is_synthetic_function("Counter::inc"));
+        assert!(!is_synthetic_function("main"));
+    }
+
+    #[test]
+    fn async_frame_name_brackets_with_dollar_marker() {
+        assert_eq!(async_frame_name("fetch"), "__AsyncFrame$fetch");
+    }
+
+    #[test]
+    fn async_pend_field_name_formats_index() {
+        assert_eq!(async_pend_field_name(0), "__pend_0");
+        assert_eq!(async_pend_field_name(2), "__pend_2");
+    }
+
+    #[test]
+    fn async_await_temp_name_formats_id() {
+        assert_eq!(async_await_temp_name(7), "__aw_7");
+    }
+
+    #[test]
+    fn string_temp_name_formats_id() {
+        assert_eq!(string_temp_name(3), "__strtmp3");
+    }
+
+    #[test]
+    fn fallback_labels_format_id() {
+        assert_eq!(fallback_local_label(4), "local#4");
+        assert_eq!(fallback_param_label(9), "param#9");
+    }
+
+    #[test]
+    fn synthetic_arg_name_formats_index() {
+        assert_eq!(synthetic_arg_name(0), "arg0");
+        assert_eq!(synthetic_arg_name(5), "arg5");
     }
 
     /// `CHECKED_EXCEPTION_NAMES` documents itself as a subset of
