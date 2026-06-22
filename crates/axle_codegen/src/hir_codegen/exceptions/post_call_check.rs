@@ -40,6 +40,14 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
         return Ok(());
     }
 
+    // The runtime `axle_has_exception` returns a Rust `extern "C"`
+    // `bool`, which is ABI-equivalent to an `i8` carrying a canonical
+    // `0`/`1`. We read it as `i1`: that is sound *because* the runtime
+    // guarantees the canonical low bit (`Option::is_some()`), so the
+    // truncation to i1 always observes the right value. Any future
+    // widening of the runtime return (`-> u8` / `-> i32`) MUST update
+    // this declaration in lock-step, or the i1 read would silently pick
+    // the wrong bit.
     let has_exc = RuntimeCall::new(
         cg,
         symbol::HAS_EXCEPTION,
