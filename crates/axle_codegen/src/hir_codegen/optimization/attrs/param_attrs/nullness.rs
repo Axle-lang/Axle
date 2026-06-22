@@ -11,6 +11,18 @@
 //! `dereferenceable(N)` is intentionally deferred: it requires
 //! `size_of(T)` for every pointee type, which the layout module
 //! does not yet expose.
+//!
+//! ## `noundef` invariant
+//!
+//! `noundef` is applied to *every* parameter slot the stamp marks,
+//! across all types. That is sound only because every Axle parameter
+//! is fully initialised by the caller at the call site — Axle exposes
+//! no `mem::uninitialized`, no by-value `union`, and no read of a
+//! not-yet-written field passed by value. A `noundef` parameter that
+//! received `undef` / `poison` would be UB, so the day a feature can
+//! pass a partially-initialised value, the sema stamp
+//! (`param_abi_attrs::derive`) must stop setting `noundef` for it —
+//! this emission site trusts that decision and does not re-check it.
 
 use crate::hir_codegen::ctx::attr;
 use axle_hir::HirParameter;
