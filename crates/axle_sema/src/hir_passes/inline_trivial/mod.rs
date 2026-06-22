@@ -20,7 +20,10 @@
 //! The pass leaves the original `HirFunction` slot in place.
 //! Codegen still emits the body (with `alwaysinline`) so any
 //! call site we missed (recursion, dynamic dispatch, …) still
-//! compiles. LLVM removes the unused body via DCE at -O1+.
+//! compiles. This pass runs only at -O0, where LLVM's DCE does not
+//! run, so the now-duplicated body stays in the -O0 binary by
+//! design. At -O1+, where this pass does not run, `alwaysinline` +
+//! LLVM DCE inline the callee and drop the dead body instead.
 
 mod substitute;
 
@@ -42,25 +45,40 @@ use substitute::substitute_params;
 /// `f`'s body and `validate_references` (debug) / `SpanIndex` (LSP)
 /// would observe inconsistent or colliding entries.
 pub(super) fn run(program: &mut HirProgram) {
-    let candidates: Vec<(FunctionId, HirExpr)> = program
+    // Each candidate carries its arity alongside the body: `try_inline_call`
+    // must refuse a call that supplies fewer arguments than the callee
+    // references, or substitution would leave a `Param(idx)` orphan in the
+    // caller (see [`TrivialBody`]).
+    let candidates: Vec<(FunctionId, TrivialBody)> = program
         .functions
         .iter()
-        .filter_map(|f| trivial_return_expr(f).map(|e| (f.id, e.clone())))
+        .filter_map(|f| {
+            trivial_return_expr(f).map(|e| {
+                (
+                    f.id,
+                    TrivialBody {
+                        arity: f.params.len(),
+                        body: e.clone(),
+                    },
+                )
+            })
+        })
         .collect();
     if candidates.is_empty() {
         return;
     }
-    let trivial_bodies: std::collections::HashMap<u32, HirExpr> =
-        candidates.into_iter().map(|(id, e)| (id.0, e)).collect();
+    let trivial_bodies: std::collections::HashMap<FunctionId, TrivialBody> =
+        candidates.into_iter().collect();
     // Snapshot the program's id counter into a local, walk, then
     // write back. The walk borrows `&mut program.functions` which
     // would prevent simultaneous `&mut program.next_node_id`.
     let mut ids = program.take_node_id_allocator();
-    // Fixpoint loop: a substituted body may itself contain a
-    // trivial call (`fn a(x) = b(x); fn b(x) = x + 1`). A single
-    // pass replaces `a(3)` with `b(3)` but leaves the inner call
-    // un-inlined. Cap at 3 — chains deeper than that are
-    // pathological and outside this pass's perf budget.
+    // A trivial body is call-free by construction (`is_pure_arith_leaf`
+    // rejects `HirExprKind::Call`), so a single bottom-up walk already
+    // converges: no substituted subtree can introduce a fresh trivial
+    // call site for a later pass to discover. The bounded loop is a
+    // defensive belt — the second iteration substitutes nothing
+    // (`substituted == false`) and breaks immediately.
     const MAX_ITERATIONS: u32 = 3;
     for _ in 0..MAX_ITERATIONS {
         let mut inliner = TrivialInliner {
@@ -102,8 +120,22 @@ fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
     Some(expr)
 }
 
+/// A trivial callee's inlinable return expression, paired with the
+/// callee's arity. `try_inline_call` checks the call supplies at least
+/// `arity` arguments before substituting — otherwise a `Param(idx)` the
+/// body references would be left unresolved and hoisted into the caller,
+/// where that `ParamId` may not exist (an out-of-bounds parameter read
+/// at codegen). Today sema validates argument counts upstream so the
+/// guard never fires, but it makes the "every referenced param is
+/// covered" precondition explicit rather than relying on a silent no-op
+/// in `rewrite_params_in_place`.
+struct TrivialBody {
+    arity: usize,
+    body: HirExpr,
+}
+
 struct TrivialInliner<'a> {
-    bodies: &'a std::collections::HashMap<u32, HirExpr>,
+    bodies: &'a std::collections::HashMap<FunctionId, TrivialBody>,
     ids: &'a mut NodeIdAllocator,
     /// Set to `true` whenever a `Call` is replaced with an inlined
     /// body. The outer fixpoint loop reads this to decide whether
@@ -141,7 +173,7 @@ impl<'a> HirVisitMut for TrivialInliner<'a> {
 /// `HirNodeId`s drawn from `next_node_id`.
 fn try_inline_call(
     expr: &mut HirExpr,
-    bodies: &std::collections::HashMap<u32, HirExpr>,
+    bodies: &std::collections::HashMap<FunctionId, TrivialBody>,
     ids: &mut NodeIdAllocator,
 ) -> bool {
     let HirExprKind::Call(call) = &expr.kind else {
@@ -150,13 +182,21 @@ fn try_inline_call(
     let HirCallTarget::Function(fid) = call.target else {
         return false;
     };
-    let Some(body) = bodies.get(&fid.0) else {
+    let Some(trivial) = bodies.get(&fid) else {
         return false;
     };
+    // The call must cover every param the body can reference, or a
+    // `Param(idx)` with `idx >= args.len()` would survive substitution as
+    // an orphan in the caller. Abort the inlining rather than emit
+    // corrupt IR (the conservative miss: a real call still compiles via
+    // the un-inlined body).
+    if call.args.len() < trivial.arity {
+        return false;
+    }
     if !call.args.iter().all(is_pure_arg) {
         return false;
     }
-    let inlined = substitute_params(body, &call.args, ids);
+    let inlined = substitute_params(&trivial.body, &call.args, ids);
     // `substitute_params` → `renumber_in_place` already allocated a
     // fresh `HirNodeId` for the substituted root, so reuse it rather
     // than minting a second id from `next_node_id` for the same node
@@ -349,7 +389,7 @@ mod tests {
         run(&mut program);
 
         let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
-            panic!();
+            panic!("main body should be a single `return <expr>` after inlining");
         };
         // Expect substituted shape `Add(Mul(5, 31), 9)` — Param(0)
         // replaced by `5`, Param(1) by `9`.
@@ -402,7 +442,7 @@ mod tests {
         run(&mut program);
 
         let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
-            panic!();
+            panic!("main body should be a single `return <expr>` after inlining");
         };
         let HirExprKind::ArithBinary(ab) = &ret.kind else {
             panic!(
@@ -412,5 +452,110 @@ mod tests {
         };
         assert!(matches!(ab.lhs.kind, HirExprKind::IntLiteral(3)));
         assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(7)));
+    }
+
+    /// A call supplying fewer arguments than the callee's arity must NOT
+    /// be inlined: substituting would leave the body's `Param(1)` orphaned
+    /// in the caller (a parameter that may not exist there → out-of-bounds
+    /// codegen read). The call is left as a `Call` (the conservative miss).
+    /// Guards INLINE_TRIVIAL F1.
+    #[test]
+    fn run_does_not_inline_call_with_too_few_args() {
+        // `hashStep(h, v) → h*31 + v` (arity 2) called with one arg.
+        let hash_step = hash_step_like(FunctionId::new(0));
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![lit(5)],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let main_fn = HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(1),
+            name: "main".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut program = HirProgram::new();
+        program.functions.push(hash_step);
+        program.functions.push(main_fn);
+        run(&mut program);
+
+        let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
+            panic!("main body should be a single `return <expr>`");
+        };
+        assert!(
+            matches!(ret.kind, HirExprKind::Call(_)),
+            "an under-supplied call must be left un-inlined, got {:?}",
+            ret.kind
+        );
+    }
+
+    /// `spawn lcg(args)` must keep its immediate inner `Call` — codegen
+    /// dispatches the spawn-with-args path by pattern-matching on it.
+    /// Inlining the inner call would break that contract. The args are
+    /// still walked (deeper inlining happens) but the `Call` survives.
+    /// Guards INLINE_TRIVIAL F4 (load-bearing inter-layer contract).
+    #[test]
+    fn run_does_not_inline_spawn_immediate_call() {
+        let lcg = lcg_like(FunctionId::new(0));
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![lit(3)],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Spawn(Box::new(call)),
+        );
+        let main_fn = HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(1),
+            name: "main".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(spawn)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut program = HirProgram::new();
+        program.functions.push(lcg);
+        program.functions.push(main_fn);
+        run(&mut program);
+
+        let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
+            panic!("main body should be a single `return <expr>`");
+        };
+        let HirExprKind::Spawn(inner) = &ret.kind else {
+            panic!("spawn must survive inlining, got {:?}", ret.kind);
+        };
+        assert!(
+            matches!(inner.kind, HirExprKind::Call(_)),
+            "the spawn's immediate inner Call must NOT be inlined, got {:?}",
+            inner.kind
+        );
     }
 }

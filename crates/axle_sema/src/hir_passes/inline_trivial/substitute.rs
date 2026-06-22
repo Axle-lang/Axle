@@ -39,11 +39,11 @@ fn rewrite_params_in_place(expr: &mut HirExpr, args: &[HirExpr]) {
         }
     }
     // The trivial-leaf whitelist + its child shape lives on
-    // `HirExpr::trivial_leaf_children_mut`. `try_inline_call` already
-    // rejected expressions outside the whitelist via
-    // `is_pure_arith_leaf`, so an `Option::None` here means the
-    // callee body included a non-whitelisted variant — defensive
-    // no-op keeps the inlining safe.
+    // `HirExpr::trivial_leaf_children_mut`. `try_inline_call` rejected
+    // expressions outside the whitelist via `is_pure_arith_leaf` and
+    // refused under-supplied calls (so every referenced `Param` is
+    // covered), so a `None` here only means a leaf with no children —
+    // nothing to descend into.
     if let Some(children) = expr.trivial_leaf_children_mut() {
         for child in children {
             rewrite_params_in_place(child, args);
@@ -68,9 +68,11 @@ fn renumber_in_place(expr: &mut HirExpr, ids: &mut NodeIdAllocator) {
 
 /// Find the call argument matching a callee `Param(id)`. Sema
 /// numbers params sequentially starting at 0, mirroring positional
-/// args, so the lookup is `args[id.0]` when present. A miss means
-/// the callee referenced a param outside its arity — defensive
-/// `None` keeps the inlining safe by not substituting.
+/// args, so the lookup is `args[id.0]`. `try_inline_call` has already
+/// refused any call whose `args.len()` is below the callee arity, so a
+/// referenced `Param` is always covered; the `Option` exists only to
+/// keep this lookup total — a `None` cannot reach a substituted tree
+/// that gets hoisted into the caller.
 fn arg_for_param(id: ParamId, args: &[HirExpr]) -> Option<&HirExpr> {
     args.get(id.0 as usize)
 }
