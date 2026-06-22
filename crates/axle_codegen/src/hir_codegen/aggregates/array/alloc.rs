@@ -5,10 +5,15 @@
 //! * `try_stack_alloc_buffer` — entry-block `alloca [N x T]` when
 //!   total size ≤ 32 KiB and the fill byte is byte-replicable.
 //! * `try_calloc_buffer` — `calloc(count, size)` (or
-//!   `__axle_runtime_huge_calloc` for >= 2 MiB allocations) when
-//!   both `count` and `sizeof(elem)` are constants.
+//!   `__axle_runtime_huge_calloc` when sema stamped the huge tier) for
+//!   a constant `count` and `sizeof(elem)`.
 //! * `malloc_array_buffer` — generic `malloc` / huge-alloc fallback
 //!   with const-folded size when possible.
+//!
+//! The huge-vs-libc choice is the sema-stamped [`HugeChoice`] threaded
+//! in by the caller, never re-derived here from a recomputed size — the
+//! scope-exit free is selected on the same stamped tier, so a divergent
+//! local decision would risk a deallocator mismatch (CONV-001).
 
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{CallSiteValue, IntValue, PointerValue};
@@ -19,6 +24,22 @@ use crate::labels;
 
 use crate::hir_codegen::ctx::llvm_helpers;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
+
+/// Which allocator tier a heap buffer is routed to. The choice is
+/// taken from the sema-stamped [`axle_hir::HirAllocStrategy`] variant
+/// (`Huge*` ⇒ [`HugeChoice::Huge`], `Libc*` ⇒ [`HugeChoice::Libc`]),
+/// never re-derived from a locally recomputed `count * sizeof` product:
+/// the scope-exit free sema pairs (`__axle_runtime_huge_free` vs
+/// `libc::free`) is selected on the very same stamped variant, so
+/// allocating on a tier codegen picked independently would risk a
+/// deallocator mismatch — silent heap corruption (CONV-001).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum HugeChoice {
+    /// `__axle_runtime_huge_*` (mmap + THP on Linux, freed by `munmap`).
+    Huge,
+    /// libc `malloc` / `calloc` (freed by `libc::free`).
+    Libc,
+}
 
 /// Stack-allocation fast path: when `count` and `sizeof(elem)` are
 /// statically known and their product is ≤ `STACK_ALLOC_BYTES_MAX`,
@@ -79,10 +100,16 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
 /// `calloc(count, size)` instead of `malloc(N) + memset(0)`.
 /// Returns `None` if either is dynamic (caller falls back to the
 /// generic malloc path).
+///
+/// `tier` is the sema-stamped allocator choice ([`HugeChoice::Huge`]
+/// for a stamped `HugeCalloc`, [`HugeChoice::Libc`] for `LibcCalloc`);
+/// codegen transcribes it instead of re-deriving huge-vs-libc from the
+/// recomputed size (CONV-001).
 pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
     count_v: IntValue<'ctx>,
+    tier: HugeChoice,
 ) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
     let count_const = match count_v.get_zero_extended_constant() {
         Some(c) => c,
@@ -103,29 +130,31 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     let total_bytes = count_const.saturating_mul(elem_size);
     // Route through the huge-page allocator for large allocations:
     // `__axle_runtime_huge_calloc(nmemb, size)` returns a
-    // page-aligned, THP-promoted region on Linux and falls through
-    // to libc calloc on other targets / below threshold.
-    let (callee_sym, callee_fn) = if should_use_huge_allocator(total_bytes) {
-        let fn_ty = cg
-            .opaque_ptr_type()
-            .fn_type(&[i64_ty.into(), i64_ty.into()], false);
-        (
-            axle_common::abi::symbol::HUGE_CALLOC,
-            cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_CALLOC, fn_ty),
-        )
-    } else {
-        (
-            axle_common::abi::symbol::CALLOC,
-            cg.declare_runtime_fn(axle_common::abi::symbol::CALLOC, calloc_ty),
-        )
+    // page-aligned, THP-promoted region on Linux. The tier is the
+    // sema-stamped one — a `HugeCalloc` buffer is freed by
+    // `__axle_runtime_huge_free` (munmap), a `LibcCalloc` buffer by
+    // `libc::free`, so codegen must allocate on the stamped tier or the
+    // pair mismatches (CONV-001).
+    let callee_fn = match tier {
+        HugeChoice::Huge => {
+            let fn_ty = cg
+                .opaque_ptr_type()
+                .fn_type(&[i64_ty.into(), i64_ty.into()], false);
+            cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_CALLOC, fn_ty)?
+        }
+        HugeChoice::Libc => cg.declare_runtime_fn(axle_common::abi::symbol::CALLOC, calloc_ty)?,
     };
-    let _ = callee_sym;
     let site = cg.mcg.builder.build_call(
         callee_fn,
         &[nmemb.into(), size.into()],
         labels::LL_MALLOC_ARR,
     )?;
     attach_alloc_align(cg, site, elem_ty);
+    // The payload byte count is known statically here; tell LLVM the
+    // returned pointer is `dereferenceable_or_null(total_bytes)` (the
+    // libc OOM contract) so loads can be hoisted / vectorised —
+    // parity with the malloc path.
+    attach_dereferenceable(cg, site, total_bytes);
     let ptr = llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
         .into_pointer_value();
@@ -164,15 +193,6 @@ fn attach_dereferenceable<'ctx, 'hir>(
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
 }
 
-/// `true` when the statically-known allocation size in bytes is
-/// large enough to route through the `__axle_runtime_huge_*`
-/// allocator instead of plain libc malloc/calloc. Below this
-/// threshold mmap's 2 MiB rounding inflates small allocations more
-/// than the page-fault savings recoup.
-fn should_use_huge_allocator(total_bytes: u64) -> bool {
-    total_bytes >= axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES
-}
-
 /// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
 ///
 /// Inkwell's `build_array_malloc` always emits the
@@ -189,10 +209,17 @@ fn should_use_huge_allocator(total_bytes: u64) -> bool {
 /// `bool[2500]`, …), compute the byte count on the Rust side and
 /// call `malloc(i32 N)` directly. Falls back to inkwell's helper for
 /// dynamic counts.
+///
+/// `tier` is the sema-stamped allocator choice ([`HugeChoice::Huge`]
+/// for a stamped `HugeAlloc`, [`HugeChoice::Libc`] for `LibcMalloc`);
+/// codegen transcribes it rather than re-deriving huge-vs-libc from the
+/// recomputed `count * sizeof` product, so the buffer is always freed
+/// by the allocator sema paired at scope exit (CONV-001).
 pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
     count_v: IntValue<'ctx>,
+    tier: HugeChoice,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     if let (Some(count_const), Some(elem_size_const)) = (
         count_v.get_zero_extended_constant(),
@@ -203,20 +230,18 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
         // overflow fall through to the dynamic emission path and let
         // LLVM materialise the size expression.
         if let Some(total) = elem_size_const.checked_mul(count_const) {
-            // Route through `__axle_runtime_huge_alloc(size: i64)`
-            // for large allocations (>= 2 MiB on Linux): the runtime
-            // calls `mmap(MAP_ANONYMOUS) + madvise(MADV_HUGEPAGE)`,
-            // returning a 2 MiB-aligned region the kernel actually
-            // promotes to huge pages. Below the threshold (or on
-            // non-Linux) the runtime falls through to libc `malloc`,
-            // matching the previous behaviour. The signature uses
-            // i64 for size since the runtime takes `usize` —
-            // matches every target Axle currently emits.
-            if should_use_huge_allocator(total) {
+            // Route through `__axle_runtime_huge_alloc(size: i64)` when
+            // sema stamped the huge tier: the runtime calls
+            // `mmap(MAP_ANONYMOUS) + madvise(MADV_HUGEPAGE)`, returning a
+            // 2 MiB-aligned region the kernel promotes to huge pages, and
+            // the buffer is freed by the matching `__axle_runtime_huge_free`
+            // (munmap). The signature uses i64 for size since the runtime
+            // takes `usize` — matches every target Axle currently emits.
+            if tier == HugeChoice::Huge {
                 let i64_ty = cg.context.i64_type();
                 let size_const = i64_ty.const_int(total, false);
                 let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-                let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty);
+                let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty)?;
                 let site =
                     cg.mcg
                         .builder
@@ -236,7 +261,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let i64_ty = cg.context.i64_type();
                 let size_const = i64_ty.const_int(total, false);
                 let malloc_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-                let malloc = cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty);
+                let malloc = cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
                 let site = cg.mcg.builder.build_call(
                     malloc,
                     &[size_const.into()],
@@ -254,6 +279,12 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     // Dynamic-count fallback. Compute `count * sizeof(elem)` as an
     // `i64` byte count and route through `emit_libc_malloc` so the
     // call shares the module-wide `malloc(i64)` signature.
+    //
+    // This path is libc-only by construction: sema stamps `HugeAlloc`
+    // only when the count is a positive constant and the static product
+    // clears the huge threshold (same `checked_mul` guard as here), so
+    // the const-folded branch above always handles a stamped huge tier
+    // and the dynamic fallback is reached solely with `tier == Libc`.
     //
     // The element size is taken as a plain `i64` literal via
     // `static_size_bytes` rather than `BasicType::size_of()`. The
@@ -306,7 +337,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         let i64_ty = self.context.i64_type();
         let malloc_ty = self.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-        let malloc = self.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty);
+        let malloc = self.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
         let b = &self.mcg.builder;
         let site = b.build_call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
         attach_alloc_align(self, site, elem_ty);

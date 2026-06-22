@@ -7,10 +7,14 @@
 //! here exactly once (never double-freed):
 //!
 //! - `ShareOwned(inner)`: allocate a fresh refcounted slot, memcpy the
-//!   payload (including the trailing RTTI tag, so the copy dispatches
-//!   as the same concrete class) from the source heap buffer, `free`
-//!   the original buffer, return the new shared pointer. Escape
-//!   analysis keeps the operand heap-resident so the `free` is valid.
+//!   payload (including the `__type_id` RTTI slot — leading for a normal
+//!   class, trailing for a throwable one, see `rtti_tag`/`decl_types` —
+//!   so the copy dispatches as the same concrete class) from the source
+//!   heap buffer, `free` the original buffer, return the new shared
+//!   pointer. `axle_shared_alloc` can raise a catchable out-of-memory
+//!   exception (returning null); the post-allocation poll routes it
+//!   before the memcpy dereferences the slot. Escape analysis keeps the
+//!   operand heap-resident so the `free` is valid.
 //!
 //! - `TryUnwrapShared(inner)`: a single `axle_refcount_decrement` IS
 //!   the drop of this handle's reference. The runtime returns `1` when
@@ -28,13 +32,14 @@
 //! `Shared.try_unwrap(...)` call sites to these HIR variants lives in
 //! `axle_sema::hir_builder::expr::dispatch::calls::method::shared_transition_call`.
 
+use super::exceptions;
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 use axle_common::abi::symbol;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{HirExpr, HirNodeId, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
@@ -44,11 +49,22 @@ use inkwell::IntPredicate;
 ///
 /// `result_ty` is `HeapShared<T>`; `T` is resolved to its struct
 /// layout so the copy size and RTTI come from the same source of truth
-/// the allocator used for `new T()`.
+/// the allocator used for `new T()`. The copy is bounded by the
+/// **static** type `T`: the allocation and `memcpy` both use
+/// `sizeof(T_static)`. Sema guarantees the operand's static type equals
+/// its dynamic type at a `wrap` site (an `own Base` holding a `Derived`
+/// is not wrappable without an explicit re-type), so the copy never
+/// truncates a more-derived payload.
+///
+/// `node_id` is the `ShareOwned` expression's HIR id; it routes the
+/// post-allocation exception poll into the right try-scope (and carries
+/// sema's stamped owned-local cleanup list) when `axle_shared_alloc`
+/// raises the catchable out-of-memory exception.
 pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
     result_ty: &HirType,
+    node_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_id = result_ty
         .peel_class_id()
@@ -66,10 +82,22 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
         .arg_int(size)
         .build_basic(labels::LL_SHARED_ALLOC)?
         .into_pointer_value();
-    // The whole struct is copied, including the trailing `__type_id`
-    // slot. Alignment 1 is a conservative lower bound — both pointers
-    // come from allocators that over-align — and never mis-states the
-    // ABI.
+    // `axle_shared_alloc` surfaces OOM as a catchable Axle exception and
+    // returns null; poll for it before dereferencing the result so the
+    // exception propagates / is caught instead of memcpy-ing into null.
+    // On the success path no exception is pending, so the check folds to
+    // a single load + cold branch (no observable change). On the OOM edge
+    // the consumed source buffer is not reclaimed here — sema excluded it
+    // from drop-insertion, so a one-buffer leak on the already-failing
+    // allocation path is the bounded cost of yielding a catchable
+    // exception instead of a null dereference.
+    exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
+    // The whole struct is copied, including the `__type_id` RTTI slot
+    // (leading for a normal class, trailing for a throwable one — see
+    // `rtti_tag` / `decl_types`), so the copy dispatches as the same
+    // concrete class. Alignment 1 is a conservative lower bound — both
+    // pointers come from allocators that over-align — and never
+    // mis-states the ABI.
     cg.mcg.builder.build_memcpy(shared, 1, src, 1, size)?;
     // The operand is `Consumed` at sema (and excluded from
     // drop-insertion), so reclaim its old buffer here.

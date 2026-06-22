@@ -55,9 +55,6 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::Ternary(c) => {
             control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
         }
-        HirExprKind::If(c) => {
-            control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
-        }
         HirExprKind::Block(b) => control::block_expr(cg, b),
 
         HirExprKind::Cast(c) => casts::lower(cg, &c.expr, &c.to, c.kind),
@@ -76,10 +73,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         HirExprKind::EnumCtor {
             enum_ty,
+            variant_index,
             discriminant,
             payload,
-            ..
-        } => aggregates::enum_ctor(cg, *enum_ty, *discriminant, payload),
+        } => aggregates::enum_ctor(cg, *enum_ty, *variant_index, *discriminant, payload),
 
         HirExprKind::Field(f) => {
             mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
@@ -107,7 +104,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::RefcountDec { class_id, inner } => {
             refcount::refcount_dec(cg, *class_id, inner)
         }
-        HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
+        HirExprKind::ShareOwned(inner) => {
+            transitions::emit_share_owned(cg, inner, &expr.ty, expr.id)
+        }
         HirExprKind::TryUnwrapShared(inner) => transitions::emit_try_unwrap(cg, inner, &expr.ty),
         HirExprKind::Downgrade(inner) => transitions::emit_downgrade(cg, inner),
         HirExprKind::UpgradeWeak(inner) => transitions::emit_upgrade(cg, inner),
@@ -135,7 +134,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         HirExprKind::CoroCreate(cc) => concurrency::coro_create(cg, cc),
 
-        HirExprKind::TypeCheck(t) => rtti::type_check(cg, &t.expr, t.against, t.negated),
+        HirExprKind::TypeCheck(t) => rtti::type_check(cg, &t.expr, t.against),
 
         HirExprKind::Match(m) => match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
 

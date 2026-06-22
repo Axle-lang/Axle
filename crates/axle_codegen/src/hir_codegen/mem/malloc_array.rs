@@ -109,7 +109,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
     if use_huge {
         let i64_ty = cg.context.i64_type();
         let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-        let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty);
+        let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty)?;
         let site = cg
             .mcg
             .builder
@@ -205,7 +205,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     let fn_ty = ovf_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
 
     // product = count * sizeof(T), with the overflow bit.
-    let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty);
+    let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty)?;
     let mul_site = cg.mcg.builder.build_call(
         umul,
         &[count.into(), size_v.into()],
@@ -231,7 +231,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
         None => (product, mul_ovf),
         Some(hdr) => {
             let header_v = i64_ty.const_int(hdr, false);
-            let uadd = cg.declare_runtime_fn(labels::LL_UADD_OVF_I64, fn_ty);
+            let uadd = cg.declare_runtime_fn(labels::LL_UADD_OVF_I64, fn_ty)?;
             let add_site = cg.mcg.builder.build_call(
                 uadd,
                 &[product.into(), header_v.into()],

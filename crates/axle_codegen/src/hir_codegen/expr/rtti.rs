@@ -1,4 +1,4 @@
-//! Runtime type information for `x is T` / `x !is T`.
+//! Runtime type information for `x is T`.
 //!
 //! Each class struct ends with a hidden `__type_id : i32` slot
 //! (appended by `decl_types::declare_all`). Allocation sites stamp
@@ -23,13 +23,14 @@ use axle_hir::{HirExpr, HirTypeDef, TypeId};
 use inkwell::values::{BasicValueEnum, IntValue};
 use inkwell::IntPredicate;
 
-/// `expr is T` / `expr !is T` — load the receiver's runtime tag and
-/// compare against the static descendant set of `against`.
+/// `expr is T` — load the receiver's runtime tag and compare against
+/// the static descendant set of `against`. The `!is` form is lowered
+/// upstream as `LogicalNot(TypeCheck(..))`, so this emits the positive
+/// check only.
 pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
     against: TypeId,
-    negated: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let recv_class = expr
         .ty
@@ -73,14 +74,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
                 .build_or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
         });
     }
-    let mut bool_result = result.unwrap_or_else(|| cg.context.bool_type().const_int(0, false));
-    if negated {
-        let one = cg.context.bool_type().const_int(1, false);
-        bool_result = cg
-            .mcg
-            .builder
-            .build_xor(bool_result, one, labels::LL_RTTI_IS_CHECK)?;
-    }
+    let bool_result = result.unwrap_or_else(|| cg.context.bool_type().const_int(0, false));
     Ok(bool_result.into())
 }
 

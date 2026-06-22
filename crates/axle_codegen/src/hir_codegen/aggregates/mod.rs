@@ -394,4 +394,205 @@ mod tests {
             ir,
         );
     }
+
+    /// Variant of [`compile_repeat_ir`] that also threads `uninit_ok`,
+    /// for the heap paths whose fill is skipped (the user loop is the
+    /// real initialiser).
+    fn compile_repeat_ir_uninit(
+        elem_ty: HirType,
+        value: HirExprKind,
+        count: i64,
+        strategy: axle_hir::HirAllocStrategy,
+        uninit_ok: bool,
+    ) -> String {
+        let count_e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(count),
+        );
+        let value_e = HirExpr::new(HirNodeId::new(0), Span::dummy(), elem_ty.clone(), value);
+        let repeat = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(elem_ty.clone())),
+            HirExprKind::ArrayRepeat {
+                value: Box::new(value_e),
+                count: Box::new(count_e),
+                uninit_ok,
+                strategy,
+            },
+        );
+        let f = HirFunction {
+            name: "mk".into(),
+            return_type: HirType::HeapOwned(Box::new(elem_ty)),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(repeat)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        module.print_to_string().to_string()
+    }
+
+    /// Finding-1 lock: a stamped `HugeCalloc` must call
+    /// `__axle_runtime_huge_calloc`, never libc `calloc`. Codegen reads
+    /// the stamped tier (CONV-001); allocating with libc while the
+    /// scope-exit free uses `__axle_runtime_huge_free` (munmap) would be
+    /// a deallocator mismatch — silent heap corruption.
+    #[test]
+    fn test_array_repeat_huge_calloc_uses_huge_allocator() {
+        let ir = compile_repeat_ir(
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+            1_000_000,
+            axle_hir::HirAllocStrategy::HugeCalloc,
+        );
+        assert!(
+            ir.contains("@__axle_runtime_huge_calloc"),
+            "HugeCalloc must lower to __axle_runtime_huge_calloc — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("@calloc("),
+            "HugeCalloc must NOT call libc calloc — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// Finding-1 lock (malloc family): a stamped `HugeAlloc` with a
+    /// non-zero fill must call `__axle_runtime_huge_alloc`, never libc
+    /// `malloc`. Same deallocator-pairing rationale as the calloc case.
+    #[test]
+    fn test_array_repeat_huge_alloc_uses_huge_allocator() {
+        let ir = compile_repeat_ir(
+            HirType::I32,
+            // 0x01020304 is not byte-replicable → malloc + fill path.
+            HirExprKind::IntLiteral(0x0102_0304),
+            1_000_000,
+            axle_hir::HirAllocStrategy::HugeAlloc,
+        );
+        assert!(
+            ir.contains("@__axle_runtime_huge_alloc"),
+            "HugeAlloc must lower to __axle_runtime_huge_alloc — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("@malloc("),
+            "HugeAlloc must NOT call libc malloc — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// A stamped `LibcMalloc` with a non-byte-replicable fill above the
+    /// stack threshold must allocate via libc `malloc` and fill through
+    /// the open-coded `arr.fill.body` loop (memset cannot replicate a
+    /// multi-byte pattern).
+    #[test]
+    fn test_array_repeat_malloc_nonreplicable_uses_fill_loop() {
+        let ir = compile_repeat_ir(
+            HirType::I32,
+            HirExprKind::IntLiteral(0x0102_0304),
+            40_000,
+            axle_hir::HirAllocStrategy::LibcMalloc,
+        );
+        assert!(
+            ir.contains("@malloc("),
+            "LibcMalloc must call libc malloc — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            ir.contains("arr.fill.body"),
+            "a non-byte-replicable fill must use the open-coded loop — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("@__axle_runtime_huge_alloc"),
+            "LibcMalloc must NOT call the huge allocator — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// `uninit_ok` on a stamped `HugeAlloc` must still route to the huge
+    /// allocator (the tier is read off the strategy, not the fill) and
+    /// must emit no fill: neither a memset nor the open-coded loop.
+    #[test]
+    fn test_array_repeat_uninit_huge_skips_fill() {
+        let ir = compile_repeat_ir_uninit(
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+            1_000_000,
+            axle_hir::HirAllocStrategy::HugeAlloc,
+            true,
+        );
+        assert!(
+            ir.contains("@__axle_runtime_huge_alloc"),
+            "uninit HugeAlloc must lower to __axle_runtime_huge_alloc — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("arr.fill.body") && !ir.contains("llvm.memset"),
+            "uninit_ok must skip every fill — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// Error case (CONV-033): `array_repeat` with a strategy it never
+    /// legitimately receives (`ArenaBump`) must surface an internal
+    /// error rather than silently emitting the wrong tier.
+    #[test]
+    fn test_array_repeat_arena_strategy_is_internal_error() {
+        let count_e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(8),
+        );
+        let value_e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let repeat = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::ArrayRepeat {
+                value: Box::new(value_e),
+                count: Box::new(count_e),
+                uninit_ok: false,
+                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+            },
+        );
+        let f = HirFunction {
+            name: "mk".into(),
+            return_type: HirType::HeapOwned(Box::new(HirType::I32)),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(repeat)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        assert!(
+            compile_hir_to_module(&hir, &ctx, "t").is_err(),
+            "an ArenaBump strategy on ArrayRepeat must be rejected as an internal error",
+        );
+    }
 }

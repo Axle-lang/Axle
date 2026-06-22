@@ -25,6 +25,7 @@ use inkwell::values::BasicValueEnum;
 pub(in crate::hir_codegen) fn enum_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,
+    variant_index: u32,
     discriminant: i64,
     payload: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -32,15 +33,21 @@ pub(in crate::hir_codegen) fn enum_ctor<'ctx, 'hir>(
     for arg in payload {
         values.push(cg.lower_expr(arg)?);
     }
-    build_enum_value(cg, enum_ty, discriminant, &values)
+    build_enum_value(cg, enum_ty, variant_index, discriminant, &values)
 }
 
 /// Build a `{ tag, storage }` enum value with the given discriminant and
 /// already-lowered payload field values. Shared by `EnumCtor` and the
 /// nullary-variant leaf of a payload-bearing enum (empty `payload`).
+///
+/// `variant_index` is the sema-stamped selector for the union layout — the
+/// same index the read path (`expr::match_enum`) uses — so the write and
+/// read sides of the inline union agree by construction. `discriminant` is
+/// the real tag value written into the tag field, not a re-derivation key.
 pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,
+    variant_index: u32,
     discriminant: i64,
     payload: &[BasicValueEnum<'ctx>],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -83,7 +90,7 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
         // lowered payload value already carries the declared field's LLVM type
         // (sema type-checked the operand), so it stores into the slot the read
         // path loads back from without a width coercion.
-        let decl_field_tys = declared_variant_field_types(cg, enum_ty, discriminant)?;
+        let decl_field_tys = declared_variant_field_types(cg, enum_ty, variant_index)?;
         let field_tys: Vec<BasicTypeEnum<'ctx>> = decl_field_tys
             .iter()
             .map(|t| cg.mcg.type_mapper.map(t))
@@ -110,23 +117,21 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
         .map_err(Into::into)
 }
 
-/// The DECLARED payload field types of the variant whose tag is
-/// `discriminant`, in declaration order. This is the single layout
-/// source the read path (`expr::match_enum::variant_field_llvm_types`)
-/// also derives from `HirTypeDef::Enum`, so the write and read sides of
-/// the inline union agree by construction. Discriminants are unique per
-/// enum, so matching on the tag selects exactly one variant.
+/// The DECLARED payload field types of the variant at `variant_index`,
+/// in declaration order. This is the single layout source the read path
+/// (`expr::match_enum::variant_field_llvm_types`) also derives by index
+/// from `HirTypeDef::Enum`, so the write and read sides of the inline
+/// union select through the same sema-stamped index and cannot drift.
 fn declared_variant_field_types(
     cg: &ProgramCodegen,
     enum_ty: TypeId,
-    discriminant: i64,
+    variant_index: u32,
 ) -> Result<Vec<HirType>, CodegenError> {
     let HirTypeDef::Enum { variants, .. } = cg.hir.type_def(enum_ty) else {
         return Err(internal_err(msg::scoped_path_not_enum(enum_ty)));
     };
     variants
-        .iter()
-        .find(|v| v.discriminant == discriminant)
+        .get(variant_index as usize)
         .map(|v| v.fields.clone())
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))
 }
@@ -249,6 +254,105 @@ mod tests {
         module
             .verify()
             .unwrap_or_else(|e| panic!("enum ctor+match round-trip must verify: {}", e));
+    }
+
+    /// `enum E { A, B(i32) }` with **non-identity discriminants** — the
+    /// payload variant sits at index 1 but carries discriminant 99. The
+    /// ctor selects the union layout by the sema-stamped `variant_index`,
+    /// not by searching for a variant whose discriminant equals the tag, so
+    /// the constructed payload round-trips through a match that also selects
+    /// by index. This locks the write/read symmetry: were the ctor to
+    /// re-derive the variant from the discriminant, a future remapping where
+    /// `discriminant != index` would diverge from the read path silently.
+    #[test]
+    fn test_enum_ctor_selects_layout_by_index_not_discriminant() {
+        let mut hir = HirProgram::new();
+        let e_id = hir.add_type(HirTypeDef::Enum {
+            name: "E".into(),
+            backing: HirType::I32,
+            variants: vec![
+                HirEnumVariant {
+                    name: "A".into(),
+                    fields: vec![],
+                    discriminant: 7,
+                    span: Span::dummy(),
+                },
+                HirEnumVariant {
+                    name: "B".into(),
+                    fields: vec![HirType::I32],
+                    discriminant: 99,
+                    span: Span::dummy(),
+                },
+            ],
+            span: Span::dummy(),
+        });
+
+        let ctor = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(e_id),
+            HirExprKind::EnumCtor {
+                enum_ty: e_id,
+                variant_index: 1,
+                discriminant: 99,
+                payload: vec![i32_expr(42)],
+            },
+        );
+        let bound = LocalId::new(0);
+        let arm = HirMatchArm {
+            pattern: HirPattern::EnumVariant {
+                enum_ty: e_id,
+                variant_index: 1,
+                discriminant: 99,
+                bindings: vec![(0, bound)],
+            },
+            guard: None,
+            body: HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Local(bound),
+            ),
+            span: Span::dummy(),
+        };
+        let wild = HirMatchArm {
+            pattern: HirPattern::Wildcard,
+            guard: None,
+            body: i32_expr(0),
+            span: Span::dummy(),
+        };
+        let matched = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(ctor),
+                arms: vec![arm, wild],
+            }),
+        );
+        let f = HirFunction {
+            name: "pick".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(matched)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        hir.push_function(f);
+
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap_or_else(|e| {
+            panic!(
+                "enum ctor with non-identity discriminant must verify: {}",
+                e
+            )
+        });
     }
 
     /// A nullary variant of a payload-bearing enum must zero the union

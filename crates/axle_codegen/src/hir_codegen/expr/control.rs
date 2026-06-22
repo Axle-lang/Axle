@@ -213,27 +213,6 @@ mod tests {
             .unwrap();
     }
 
-    #[test]
-    fn if_as_expression_returns_phi() {
-        let i = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::If(axle_hir::HirConditional {
-                cond: Box::new(bool_lit(false)),
-                then_expr: Box::new(int(10)),
-                else_expr: Box::new(int(20)),
-            }),
-        );
-        let mut hir = HirProgram::new();
-        hir.push_function(wrap(i, HirType::I32));
-        let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t")
-            .unwrap()
-            .verify()
-            .unwrap();
-    }
-
     /// Regression: a `??` whose `rhs` early-terminates (a block-expr
     /// ending in `return`) must not feed the dead rhs edge into the
     /// merge phi. Before the fix the phi listed `(rhs_val, rhs_exit)`
