@@ -275,10 +275,18 @@ fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Spa
     )
 }
 
-/// Emit a `HirExpr::Error` placeholder for a not-yet-converted
-/// expression variant.
+/// Lower a parse-level `ExpressionKind::Error` to a `HirExpr::Error`
+/// placeholder, so the rest of the tree still walks.
+///
+/// The node carries `HirType::Error` (the taint sentinel), not
+/// `HirType::Unit`: an `ExpressionKind::Error` is a parse failure, not a
+/// legal void value. Typing it `Error` lets downstream gates
+/// (assignability, arithmetic) recognise it as already-diagnosed and
+/// short-circuit, instead of misreading a concrete `Unit` and stacking a
+/// second spurious diagnostic — matching the other error paths in this
+/// module (`check_null_coalesce`, identifier misses).
 pub(super) fn error_placeholder(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
-    ctx.make_error(expr.span, HirType::Unit)
+    ctx.make_error(expr.span, HirType::Error)
 }
 
 /// Route a `+` whose operands have already been lowered. Either
