@@ -80,8 +80,15 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             annotate_block(&mut fl.body, &body_outer);
         }
         HirStmtKind::ForOf(fo) => {
+            // `for-of` over a `Range` lowers through `loops::for_of_range`,
+            // which carries no per-iteration arena mark (it builds the
+            // induction phi outside `HirLoopBuilder`). Stamping `true`
+            // here would promise a per-iteration reset codegen never
+            // emits — a sema↔codegen drift (the flag would lie). Keep it
+            // `false` until the range lowering wires mark/reset; the
+            // function-exit `axle_arena_reset` still bounds total RSS.
+            fo.arena_per_iteration = false;
             let body_outer = visible.clone();
-            fo.arena_per_iteration = body_qualifies(&fo.body, &body_outer);
             annotate_block(&mut fo.body, &body_outer);
         }
         HirStmtKind::If(i) => {
