@@ -36,6 +36,38 @@
 //!   (or any primitive / `TypeParam` / `string`) is passed by value;
 //!   returning or storing it copies the value, never a dangling
 //!   pointer.
+//!
+//! Out-of-scope / deliberately-conservative edges:
+//! - **Interior address-of (`return &p.field`) is not modelled.** Reading
+//!   a *value* out of a borrow (`p.field`, `p.method()`, `p as T`) is
+//!   always legal — the value is copied out. Taking the *address* of an
+//!   interior field (`&p.field`) would produce a pointer into the borrowed
+//!   object that dangles past the call, but `&expr` producing a `ptr<T>`
+//!   is already `unsafe`-gated in surface Axle (the
+//!   `check_no_raw_ptr_outside_unsafe` seam / E0707), so the user has
+//!   crossed an explicit `unsafe` barrier before this position is even
+//!   reachable. The borrow-escape guarantee is therefore stated for safe
+//!   code; an interior `&p.field` escape is the responsibility of the
+//!   `unsafe` block that took the address.
+//! - **The flat alias tracking assumes per-function-unique `LocalId`s.**
+//!   `borrow_locals` grows in source order and is never cleared at a branch
+//!   exit, so an alias established inside one branch stays marked for the
+//!   rest of the body. This is sound *only* because a `LocalId` is minted
+//!   once per `let` and never reused across scopes within a function — two
+//!   distinct source bindings never collide on the same id. The flow lattice
+//!   that would be needed to clear an alias at scope exit lives in
+//!   `ownership::flow`; this plain walker does not need it under the
+//!   unique-id invariant. A `debug_assert!` in [`check_function`] pins that
+//!   invariant so a future slot-reuse pass cannot silently invalidate the
+//!   analysis.
+//! - **A store into a stack-local array / through a stack pointer is
+//!   rejected conservatively.** `arr[i] = b` / `*p = b` surface E0513
+//!   without distinguishing the destination's memory tier: a store into a
+//!   strictly stack-local `arr` does not actually let `b` outlive the call
+//!   and is in fact safe, but is rejected anyway. This errs toward
+//!   rejecting safe code (never toward missing an escape) — the correct
+//!   side for a defensive check — because the destination's tier is
+//!   stamped elsewhere and threading it here would only *relax* the rule.
 
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
@@ -63,6 +95,20 @@ pub(crate) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     if borrow_params.is_empty() {
         return;
     }
+
+    // The flat alias tracking (never cleared at a branch exit) is sound
+    // only while every `LocalId` is unique within the function — two
+    // source bindings must never share an id. Pin that invariant in debug
+    // builds so a future slot-reuse pass cannot silently invalidate the
+    // analysis (see the module doc).
+    debug_assert!(
+        {
+            let mut seen = std::collections::HashSet::new();
+            f.locals.iter().all(|l| seen.insert(l.id.0))
+        },
+        "borrow_escape assumes per-function-unique LocalIds; a duplicate id \
+         would make the flat alias tracking unsound"
+    );
 
     let mut visitor = BorrowEscapeVisitor {
         borrow_params,
@@ -367,6 +413,86 @@ mod tests {
         assert!(
             !has_e0513(&errors),
             "returning a value out of a primitive borrow must stay clean; got {errors:?}"
+        );
+    }
+
+    /// A bare `Box`-typed expression reading the borrow param (the
+    /// receiver shared by the store tests).
+    fn assign_stmt(target: HirLValue, value: HirExpr) -> HirStmt {
+        let assign = HirExpr::new(
+            HirNodeId::new(3),
+            sp(),
+            HirType::User(BOX_TY),
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), sp())
+    }
+
+    /// A placeholder receiver expression for a store target (an array /
+    /// pointer the borrow is stored into). Its concrete shape is
+    /// irrelevant — only the lvalue *kind* drives `escape_via`.
+    fn placeholder_recv() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(4),
+            sp(),
+            HirType::User(BOX_TY),
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    /// `arr[i] = b` — storing a borrow into an array element persists it
+    /// past the owner's lifetime (Finding 5/6). Must surface E0513.
+    #[test]
+    fn test_store_borrow_in_array_element_emits_e0513() {
+        let target = HirLValue::Index {
+            receiver: Box::new(placeholder_recv()),
+            idx: Box::new(HirExpr::new(
+                HirNodeId::new(5),
+                sp(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            )),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+        };
+        let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(
+            has_e0513(&errors),
+            "store of a borrow into an array element must emit E0513; got {errors:?}"
+        );
+    }
+
+    /// `*p = b` — storing a borrow through a pointer persists it past the
+    /// owner's lifetime. Must surface E0513.
+    #[test]
+    fn test_store_borrow_through_pointer_emits_e0513() {
+        let target = HirLValue::Deref(Box::new(placeholder_recv()));
+        let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(
+            has_e0513(&errors),
+            "store of a borrow through a pointer must emit E0513; got {errors:?}"
+        );
+    }
+
+    /// `local = b` — storing a borrow into a bare local stays in-frame
+    /// (`escape_via` returns `None`), so it does NOT escape. The local
+    /// rebinds as an alias, but with no later escape it must stay clean.
+    #[test]
+    fn test_store_borrow_into_bare_local_is_clean() {
+        let target = HirLValue::Local(axle_hir::LocalId::new(7));
+        let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(
+            !has_e0513(&errors),
+            "storing a borrow into a bare local stays in-frame; got {errors:?}"
         );
     }
 }
