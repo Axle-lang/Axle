@@ -217,7 +217,6 @@ mod tests {
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
-            known_nonneg: false,
             load_nonnull: false,
         });
         annotate_function(&mut f);
@@ -317,7 +316,6 @@ mod tests {
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
-            known_nonneg: false,
             load_nonnull: false,
         });
         annotate_function(&mut f);
