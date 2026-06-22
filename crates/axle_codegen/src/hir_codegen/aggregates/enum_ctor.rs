@@ -133,7 +133,7 @@ fn declared_variant_field_types(
     variants
         .get(variant_index as usize)
         .map(|v| v.fields.clone())
-        .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))
+        .ok_or_else(|| internal_err(msg::enum_variant_index_oor(enum_ty, variant_index)))
 }
 
 #[cfg(test)]
