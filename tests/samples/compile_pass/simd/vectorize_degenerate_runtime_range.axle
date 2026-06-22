@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Degenerate runtime span: `for (i of m..0)` with a runtime `m > 0` is a
+// reversed range (`hi < lo`) that must run ZERO times — exactly as the
+// scalar loop would. `m` is runtime (read out of a buffer) so
+// auto_vectorize cannot const-rule-out `hi < lo` and DOES rewrite the
+// loop into a vector-main + scalar-tail pair. The rewrite must stay
+// iso-semantic: the vector guard `iv < n_vec` is false on the first
+// iteration (n_vec <= lo when hi < lo) and the tail `n_vec..0` is empty,
+// so neither half writes a single element. See the module-level
+// `## Degenerate runtime span` invariant in `hir_passes::auto_vectorize`.
+fn main() : i32 {
+    let src : i32[] = malloc<i32>(16);
+    let d : i32[] = malloc<i32>(16);
+    for (i of 0..16) { src[i] = i; }   // src[i] = i
+    for (i of 0..16) { d[i] = 0; }     // d zeroed
+
+    // Runtime bound: m = src[5] = 5 (> 0). The compiler sees a runtime
+    // value, so the `m..0` loop is a candidate for vectorisation.
+    let m : i32 = src[5];
+
+    // Reversed degenerate range — must run zero times. If the rewrite
+    // mis-neutralised either half, d[0] would be overwritten.
+    for (i of m..0) { d[i] = src[i] + 1; }
+
+    // d must still be all zeros — the degenerate loop wrote nothing.
+    let s : i32 = 0;
+    for (i of 0..16) { s = s + d[i]; }
+    return s;   // 0 iff the degenerate loop wrote nothing
+}

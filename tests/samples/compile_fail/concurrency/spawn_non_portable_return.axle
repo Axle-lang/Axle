@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0729
+// A spawned target whose result type cannot ride the uniform i64
+// task/future handle ABI is rejected in sema. A SIMD vector
+// (`i32x4`) has no defined i64 round-trip — the spawn thunk widens
+// the return to an i64 and `join` narrows it back, neither of which
+// is defined for a vector — so the spawn site fires E0729 instead of
+// letting codegen reject it with an internal error.
+
+fn make_vec() : i32x4 {
+    return i32x4.splat(1);
+}
+
+fn main() : i32 {
+    let t : Task<i32x4> = spawn make_vec();
+    let v : i32x4 = t.join();
+    return 0;
+}

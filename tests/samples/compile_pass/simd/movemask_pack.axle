@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// SIMD MSB pack (`movemask`): each lane's sign bit packs into the low
+// bits of an i32 (lane 0 -> bit 0). The load-bearing primitive of the
+// SwissTable probe loop; this pins its runtime behaviour.
+
+fn main() : i32 {
+    // Lane 0 is negative (MSB set), the rest are 0 -> movemask == 0b0001.
+    let v : i32x4 = i32x4(0 - 1, 0, 0, 0);
+    if (v.movemask() != 1) { return 1; }
+
+    // An all-zero vector packs to 0 regardless of shape.
+    let z : i8x16 = i8x16.splat(0 as i8);
+    if (z.movemask() != 0) { return 2; }
+
+    return 0;
+}

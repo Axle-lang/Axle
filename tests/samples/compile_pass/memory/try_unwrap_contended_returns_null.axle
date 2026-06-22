@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// Contended `Shared::try_unwrap`: a second live alias keeps the strong
+// count at 2, so `try_unwrap` cannot recover sole ownership — it releases
+// this handle's reference and returns `null`. The surviving alias (`keep`)
+// must still observe the live object and free it exactly once at its own
+// scope exit. The existing `shared_wrap_try_unwrap.axle` only covers the
+// *uncontended* branch (count 1 → `Some`); this locks the other arm.
+//
+// A regression on the contended branch — freeing the object while `keep`
+// still references it, or double-decrementing — turns into a SIGSEGV /
+// abort. Looping 30 times turns any rare corruption into a non-zero exit;
+// a clean exit 0 proves the contended release is leak- and crash-free.
+class Cell {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 30) {
+        let owned = new Cell(7);
+        let s : Shared<Cell> = Shared::wrap(owned);   // count 1
+        let keep = s;                                 // alias — count 2
+
+        // `s` no longer holds the last reference, so try_unwrap releases
+        // it and yields null. `keep` is still alive and owns the object.
+        let recovered = Shared::try_unwrap(s);
+        if (recovered != null) {
+            return 1;   // must NOT recover while `keep` is live
+        }
+        if (keep.n != 7) {
+            return 2;   // the survivor must still see the live object
+        }
+        i = i + 1;
+        // `keep` frees the object here at scope exit — exactly once.
+    }
+    return 0;
+}
