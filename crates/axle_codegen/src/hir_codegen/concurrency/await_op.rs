@@ -103,10 +103,12 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
 
 /// `fut.timeout(ms)` — drive the event loop until the future resolves
 /// (consume + narrow the value) or the deadline hits, in which case the
-/// future is cancelled and `TimeoutException` is raised. Both the
-/// consume path's coroutine throw and the expiry path's raised timeout
-/// surface through the single post-merge poll, so an enclosing
-/// `try`/`catch` catches either with no second control channel.
+/// future is cancelled and `TimeoutException` is raised. The consume
+/// path is polled for a coroutine throw *before* narrowing — a composite
+/// result must not dereference the thunk's null-on-throw box — while the
+/// expiry path's raised timeout surfaces through the post-merge poll, so
+/// an enclosing `try`/`catch` catches either with no second control
+/// channel.
 pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
@@ -159,6 +161,12 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let raw = cg
         .call_basic_value(v_site, "the await runtime entry must return an i64")?
         .into_int_value();
+    // Poll BEFORE narrowing: a coroutine that finished exceptionally
+    // re-stashes its exception and the thunk hands back `i64 0`, so a
+    // composite `narrow` would `inttoptr(0)` and load from null. The poll
+    // diverts the throwing consume path to the unwind landing pad before
+    // any box is dereferenced (mirror of `await_expr`).
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let consume_end = cg
         .mcg
@@ -196,8 +204,9 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         .builder
         .build_phi(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
     phi.add_incoming(&[(&resolved, consume_end), (&fb, timeout_end)]);
-    // The consume path can re-stash a captured exception — poll, as
-    // in `await_expr`.
+    // Routes the expiry edge's raised `TimeoutException` to an enclosing
+    // catch or propagates it. The consume edge was already polled before
+    // its narrow, so it only reaches here exception-free.
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
     Ok(phi.as_basic_value())
 }

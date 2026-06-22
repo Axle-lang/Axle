@@ -39,10 +39,12 @@ pub(crate) struct ScopeEnv {
     frames: Vec<HashMap<String, Symbol>>,
     /// `LocalId.0 → HirType` reverse index for O(1)
     /// [`type_of_local`](Self::type_of_local). Populated on
-    /// [`declare`](Self::declare) and cleared only by
-    /// [`reset`](Self::reset). Local ids are minted from a
-    /// monotonic per-function counter, so shadowing a binding
-    /// doesn't collide here — a "new x" gets a fresh `LocalId`.
+    /// [`declare`](Self::declare); never purged within a function —
+    /// a fresh `ScopeEnv` is built per function body (the `FunctionCtx`
+    /// is replaced en bloc by `begin_function`), so no in-place clear
+    /// is needed. Local ids are minted from a monotonic per-function
+    /// counter, so shadowing a binding doesn't collide here — a
+    /// "new x" gets a fresh `LocalId`.
     local_types: HashMap<u32, HirType>,
     /// `ParamId.0 → HirType` reverse index. Same design as
     /// `local_types`.
@@ -81,8 +83,9 @@ impl ScopeEnv {
     /// `param_types` rev-indices — local ids are monotonic, so a
     /// popped frame's ids can never be re-resolved under a new
     /// binding; keeping them simplifies `type_of_local` without
-    /// changing observable behaviour. The real cleanup is done by
-    /// [`reset`](Self::reset) between function bodies.
+    /// changing observable behaviour. The whole `ScopeEnv` is rebuilt
+    /// per function body (`FunctionCtx::fresh`), so no cross-function
+    /// purge is needed here.
     pub(crate) fn pop(&mut self) {
         self.assert_invariant();
         if self.frames.len() > 1 {
@@ -144,16 +147,6 @@ impl ScopeEnv {
             }
         }
         None
-    }
-
-    /// Reset to an empty root frame. Call between function bodies.
-    pub(crate) fn reset(&mut self) {
-        self.frames.clear();
-        self.frames.push(HashMap::new());
-        self.local_types.clear();
-        self.param_types.clear();
-        self.local_mut.clear();
-        self.param_mut.clear();
     }
 
     /// Find the type of a local variable by its [`LocalId`] in O(1).
@@ -267,9 +260,8 @@ mod tests {
         assert!(env.lookup("x").is_some());
     }
 
-    /// A fresh `ScopeEnv` and one fully reset are both
-    /// invariant-clean, so `assert_invariant` does not trip on the
-    /// canonical lifecycle (new → declare → push → pop → reset).
+    /// `assert_invariant` does not trip on the canonical lifecycle
+    /// (new → declare → push → declare → pop).
     #[test]
     fn invariant_holds_through_normal_lifecycle() {
         let mut env = ScopeEnv::new();
@@ -277,22 +269,10 @@ mod tests {
         env.push();
         env.declare("y".into(), local(1, HirType::Bool));
         env.pop();
-        env.reset();
         // The mere fact that none of the calls panicked under
         // `cfg(debug_assertions)` proves the invariant held. Keep
         // a final operation so the env value is visibly used.
         env.declare("z".into(), local(2, HirType::I32));
         assert!(env.lookup("z").is_some());
-    }
-
-    #[test]
-    fn reset_clears_everything() {
-        let mut env = ScopeEnv::new();
-        env.declare("x".into(), local(0, HirType::I32));
-        env.push();
-        env.declare("y".into(), local(1, HirType::Bool));
-        env.reset();
-        assert!(env.lookup("x").is_none());
-        assert!(env.lookup("y").is_none());
     }
 }

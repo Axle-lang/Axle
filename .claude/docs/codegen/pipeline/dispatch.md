@@ -107,7 +107,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | Tuples | `TupleInit` `TupleAccess` | `aggregates::tuple_init` / `tuple_access` |
 | Arrays | `ArrayInit` `ArrayRepeat` | `aggregates::array_init` / `array_repeat` (reads `strategy`) |
 | Class self | `This` | `aggregates::this_expr` |
-| Enum | `ScopedPath` `EnumCtor` | `aggregates::scoped_path` / `enum_ctor` |
+| Enum | `ScopedPath` `EnumCtor` | `aggregates::scoped_path` / `enum_ctor` (reads stamped `variant_index` for O(1) union-layout select) |
 | Field | `Field` `SafeField` | `mem::field` / `mem::safe_field` (read `load_attrs`) |
 | Index | `Index(i)` | `mem::index` (reads `idx_signedness`, `check`) |
 | Struct init | `StructInit(s)` | `mem::struct_init` |

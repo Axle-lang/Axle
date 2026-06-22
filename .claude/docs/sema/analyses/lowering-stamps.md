@@ -46,7 +46,11 @@ the range comparison from the variant. Two-pass per function :
 `nonneg::compute_nonneg_locals` collects the known-nonneg local set
 (literal-≥-0 init, for-of induction over a non-negative range, for-in
 over `0..len`, no later mutating write), then `stamp::stamp_block`
-walks the body writing the field on each index / range / local.
+walks the body writing the field on each index / range / local. The
+stamp walk rides the canonical `HirVisitMut`, so it descends into
+write-path (lvalue) index targets as well — `arr[i] = …` gets the same
+stamp as a read `arr[i]`, and an index local later reassigned negative
+is demoted on both surfaces.
 
 The known-nonneg set lives on the HIR (`HirLocal::known_nonneg`),
 read off the field — codegen keeps no `EmitState` mirror map.

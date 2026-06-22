@@ -263,13 +263,16 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 if let Some(cond) = &fl.condition {
                     self.visit_expr(cond);
                 }
-                // Update + body run only when the loop is entered; a
-                // zero-iteration loop assigns nothing post-loop.
+                // Body + update run only when the loop is entered; a
+                // zero-iteration loop assigns nothing post-loop. The
+                // update clause executes *after* the body each iteration,
+                // so walk it after the body — a read in the update sees
+                // the body's assignments (avoids a false-positive E0010).
                 let _ = self.run_branch(|s| {
+                    s.visit_scope(&fl.body);
                     if let Some(update) = &fl.update {
                         s.visit_expr(update);
                     }
-                    s.visit_scope(&fl.body);
                 });
             }
             HirStmtKind::ForOf(fo) => {
