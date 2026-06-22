@@ -38,9 +38,9 @@ fn new_emits_error_for_unknown_type() {
     assert_eq!(ctx.errors.len(), 1);
 }
 
-// F-1 regression: an unknown GENERIC type must diagnose, mirroring the
-// non-generic `new Ghost(...)` E0014 path. Before the fix, the generic
-// branch swallowed the miss silently.
+// An unknown GENERIC type must diagnose, mirroring the non-generic
+// `new Ghost(...)` E0014 path; the generic branch must not swallow the
+// miss silently.
 #[test]
 fn test_new_generic_unknown_type_emits_undefined_type() {
     let mut ctx = LowerCtx::new();
@@ -70,9 +70,9 @@ fn malloc_wraps_elem_type_in_heap_owned() {
     assert_eq!(m.elem, HirType::I32);
 }
 
-// F-3 regression: a non-storable (`Unit`) element must be rejected
-// with a front-end diagnostic, not deferred to a codegen internal
-// error. `malloc<void>(n)` resolves the element to `Unit`.
+// A non-storable (`Unit`) element must be rejected with a front-end
+// diagnostic, not deferred to a codegen internal error.
+// `malloc<void>(n)` resolves the element to `Unit`.
 #[test]
 fn test_malloc_unit_element_emits_error() {
     let mut ctx = LowerCtx::new();

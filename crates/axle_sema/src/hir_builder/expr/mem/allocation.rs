@@ -64,15 +64,13 @@ fn lower_named_alloc(
         ctx.lookup_type_or_err(class_name, span)
     } else {
         match stdlib_class::try_instantiate(ctx, class_name, generic_args, span) {
-            Some(HirType::User(id)) => Some(id),
-            // `try_instantiate` wraps user-class instantiations in
-            // `HeapOwned` so `let x : Box<i32> = …` typechecks against
-            // the same reference shape a non-generic `let x : Bag` gets;
-            // for the allocation site we still need the bare TypeId.
-            Some(HirType::HeapOwned(inner)) => match *inner {
-                HirType::User(id) => Some(id),
-                _ => None,
-            },
+            // The `HirType → TypeId` reduction lives once in
+            // `instantiated_type_id` (it owns the knowledge that
+            // user-class instantiations are wrapped in `HeapOwned`),
+            // so the allocation site can build its own outer wrapper.
+            Some(ref t @ (HirType::User(_) | HirType::HeapOwned(_) | HirType::HeapShared(_))) => {
+                stdlib_class::instantiated_type_id(t)
+            }
             // A reported instantiation failure already carries its own
             // diagnostic — stay silent to avoid a duplicate.
             Some(HirType::Error) => None,
