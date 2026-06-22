@@ -13,7 +13,7 @@
 //! |----------------------------------|---------------------------------------------------|
 //! | `string`                         | `__axle_stdlib_hashing_hashStringSeeded(s, k0, k1)` |
 //! | `i64`                            | inline double-keyed SplitMix64                    |
-//! | `i32` / `i16` / `i8` / `bool` | zext to i64 → inline double-keyed SplitMix64      |
+//! | `i32` / `i16` / `i8` / `bool` / `char` | zext to i64 → inline double-keyed SplitMix64 |
 //! | `User(_)` (class handle)         | ptrtoint to i64 → inline double-keyed SplitMix64  |
 //!
 //! Integer keys inline `splitmix64(x ^ k0) ^ k1` (xor + two
@@ -51,6 +51,17 @@ use axle_hir::{HirExpr, HirType};
 use inkwell::module::Linkage;
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, GlobalValue};
+
+/// SplitMix64 avalanche constants (Steele/Lea/Vigna 2014). The two
+/// odd multipliers and the three xor-shift amplitudes are the published
+/// finaliser values; naming them keeps the inline mix verifiable
+/// against the reference and pins them as a single source of truth
+/// should a native `hashI64` ever share the same finaliser.
+const SPLITMIX64_MUL1: u64 = 0xbf58476d1ce4e5b9;
+const SPLITMIX64_MUL2: u64 = 0x94d049bb133111eb;
+const SPLITMIX64_SHIFT1: u64 = 30;
+const SPLITMIX64_SHIFT2: u64 = 27;
+const SPLITMIX64_SHIFT3: u64 = 31;
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -166,24 +177,34 @@ fn inline_mix_i64<'ctx, 'hir>(
     let builder = &cg.mcg.builder;
     // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
     let h0 = builder.build_xor(x, k0, labels::LL_NOOP)?;
-    // c1 = 0xbf58476d1ce4e5b9 (signed: -4658895280553007687)
-    let c1 = i64_ty.const_int(0xbf58476d1ce4e5b9u64, false);
+    let c1 = i64_ty.const_int(SPLITMIX64_MUL1, false);
     let h1 = {
-        let shifted =
-            builder.build_right_shift(h0, i64_ty.const_int(30, false), false, labels::LL_NOOP)?;
+        let shifted = builder.build_right_shift(
+            h0,
+            i64_ty.const_int(SPLITMIX64_SHIFT1, false),
+            false,
+            labels::LL_NOOP,
+        )?;
         let xored = builder.build_xor(h0, shifted, labels::LL_NOOP)?;
         builder.build_int_mul(xored, c1, labels::LL_NOOP)?
     };
-    // c2 = 0x94d049bb133111eb (signed: -7723592293110705685)
-    let c2 = i64_ty.const_int(0x94d049bb133111ebu64, false);
+    let c2 = i64_ty.const_int(SPLITMIX64_MUL2, false);
     let h2 = {
-        let shifted =
-            builder.build_right_shift(h1, i64_ty.const_int(27, false), false, labels::LL_NOOP)?;
+        let shifted = builder.build_right_shift(
+            h1,
+            i64_ty.const_int(SPLITMIX64_SHIFT2, false),
+            false,
+            labels::LL_NOOP,
+        )?;
         let xored = builder.build_xor(h1, shifted, labels::LL_NOOP)?;
         builder.build_int_mul(xored, c2, labels::LL_NOOP)?
     };
-    let shifted =
-        builder.build_right_shift(h2, i64_ty.const_int(31, false), false, labels::LL_NOOP)?;
+    let shifted = builder.build_right_shift(
+        h2,
+        i64_ty.const_int(SPLITMIX64_SHIFT3, false),
+        false,
+        labels::LL_NOOP,
+    )?;
     let h3 = builder.build_xor(h2, shifted, labels::LL_NOOP)?;
     // Mask the bijection's output with the independent high key so a
     // single observed hash can't be inverted back to k0.
