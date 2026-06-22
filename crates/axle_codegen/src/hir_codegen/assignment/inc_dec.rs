@@ -44,10 +44,12 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         cg.mcg.type_mapper.map(result_ty)?
     };
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    let loaded = cg
-        .mcg
-        .builder
-        .build_load(storage_ty, ptr, labels::LL_ID_LOAD)?;
+    // Load through `typed_load` (not a raw `build_load`) so `x++` carries
+    // the same TBAA / `!align` / `!noundef` metadata as the `x += 1`
+    // compound path — the read-modify-write choreography must not drift
+    // between the two callers, and a raw load silently strips the
+    // aliasing info the optimiser uses.
+    let loaded = cg.typed_load(storage_ty, ptr, result_ty, labels::LL_ID_LOAD)?;
     let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store; drop it from the
     // pending-store DSE tracker so the upcoming increment store doesn't
@@ -74,7 +76,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     } else {
         new_val
     };
-    let store_inst = cg.mcg.builder.build_store(ptr, stored)?;
+    let store_inst = cg.typed_store(ptr, stored, result_ty)?;
     refresh_local_cache_after_store(cg, target, new_val);
     track_pending_store_for_dse(cg, target, store_inst);
     // `arr[i]++` writes through `ptr` and must invalidate / refresh
