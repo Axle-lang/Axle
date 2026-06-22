@@ -78,9 +78,12 @@ The LSP uses `AnalyzeOptions::for_lsp(stdlib())` (`analysis.rs`), the
 single source of truth for the preset, defined in
 `hir_builder/mod.rs` as
 `with_stdlib(meta).with_inline_trivial(false).with_require_main(false)`.
-The stdlib metadata is deserialised once and borrowed per analysis, and
-a corrupt metadata blob degrades to an empty table instead of panicking
-the server. `with_inline_trivial(false)` selects `PipelineConfig::for_lsp()`
+The stdlib metadata is deserialised once (via
+`StdlibMetadata::decode_checked`, which verifies the blob's
+`schema_version` against `CURRENT_SCHEMA_VERSION`) and borrowed per
+analysis. A corrupt blob *or* a stale schema degrades to an empty table
+(logged, `stdlib_load_failed()` flag set, surfaced once to the client)
+instead of panicking the server. `with_inline_trivial(false)` selects `PipelineConfig::for_lsp()`
 inside `hir_passes/pipeline.rs`, which disables every transform that
 rewrites the HIR shape (`inline_trivial`, `dce`, `peephole`,
 `strength_reduce`, …). `with_require_main(false)` lets an in-progress

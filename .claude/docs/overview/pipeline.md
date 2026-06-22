@@ -58,7 +58,7 @@ let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out
 ```
 
 Notes:
-- `stdlib_metadata()` deserialises `STDLIB_METADATA` + `RUNTIME_METADATA` (bincode) once per process behind a `OnceLock`. Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
+- `stdlib_metadata()` deserialises `STDLIB_METADATA` + `RUNTIME_METADATA` once per process behind a `OnceLock` via `StdlibMetadata::decode_checked`, which verifies each blob's `schema_version` against `CURRENT_SCHEMA_VERSION` and returns a typed `MetaDecodeError` (not a raw bincode panic) on a decode failure or stale schema — a mismatch in the embedded binary is the "binary is corrupt, reinstall" case. Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
 - `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
 - The same shared `run_analysis_pipeline` powers `--emit={binary,llvm,bitcode,asm,object,hir,ast}`. Only the final step differs per emit kind.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`dispatch.rs` / `server.rs`); open and save re-analyse immediately. There is no incremental (Salsa) memoisation. Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes. `last_good_analysis` retains the previous successful `HirProgram` so non-positional handlers (code actions, bare-identifier completion) stay live while the user types invalid code. See [`../lsp/README.md`](../lsp/README.md).

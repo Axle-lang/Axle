@@ -52,7 +52,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 | Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema::hir_builder::types::parse_simd_vec_name` |
 | Sema method dispatch | `axle_sema::hir_builder::expr::dispatch::calls::vector_builtins::*` |
 | Vector arith check | `axle_sema::hir_builder::expr::binary::arith::check` |
-| Sema diagnostic factories (E0714-E0718) | `axle_sema::error::msg::simd` |
+| Sema diagnostic factories (E0714-E0718, E0727 movemask, E0292 `@vectorize` width) | `axle_sema::error::msg::simd` |
 | Codegen lowering | `axle_codegen::hir_codegen::vector_builtins::*` |
 | LLVM intrinsic name factories | `axle_codegen::labels::ll_fma_intrinsic` + `ll_reduce_{fadd,fmax,fmin,smax,smin,iadd}_intrinsic` |
 | LLVM SSA label constants | `axle_codegen::labels::LL_VEC_*` |

@@ -31,7 +31,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 - [`checks/`](checks/) — blocking diagnostics: `ownership/` (incl. the [`borrow_escape`](checks/borrow-escape.md) rule, E0513), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `closeable_check`, `range_check`, the [`abstract_methods`](checks/abstract-classes.md) contract (E0023/E0024/E0025), `main_present`, `unsupported_features`, plus the inline raw-pointer [`unsafe` gate](checks/unsafe-gate.md) (E0707 — raised in `hir_builder` lowering, not a separate `hir_checks` pass)
 - [`analyses/`](analyses/) — read-only fact gathering, grouped thematically:
   - [`effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
-  - [`shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`
+  - [`shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `template_body`
   - [`tail-call-inline.md`](analyses/tail-call-inline.md) — `tail_call`, `inline_decision`
   - [`lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`. (`interface_vtables` is the per-`(interface, class)` dispatch-row cache, also driven by `run_all`.)
 
@@ -46,7 +46,7 @@ builder, plus three thematic post-build groupings, so each surface
 | `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx`, a one-line delegator to `SemaPipeline::new(ast, ctx).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver, `checks_run.rs` = the `CheckRegistry` blocking-check sequence), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
 | `hir_checks/` | Blocking diagnostics, sequenced by `CheckRegistry`: `ownership/` (with `flow/`), `exception_check`, `flow/` (reachability + non-bool condition), `return_type`, `range_check`, `double_await`, `async_check` (E0721-E0726 — async state-machine structural gates), `closeable_check` (E0511 — `Closeable` local without `close()`), `abstract_methods` (E0023/E0024/E0025 — the `abstract` contract), `interface_conformance` (E0026/E0029), `unsupported_features`, `main_present`. |
 | `hir_passes/` | HIR rewrites. The pre-check / post-check ones are driven by `hir_passes::pipeline::{run_pre_check, run_post_check}`: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`. The check-interleaved transforms (`refcount_balance`, `drop_insertion/`, `return_widening`) are invoked from the `CheckRegistry`. |
-| `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`, in order: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `loop_unroll/`, `index_signedness/`, `main_signature`, `tail_expr`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `interface_vtables`. Two more — `returns_owned_string` and `ffi_string_ownership` — run earlier (in `pipeline/orchestrate.rs`) because they need a pre-rewrite HIR shape. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
+| `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`, in order: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `loop_unroll/`, `index_signedness/`, `main_signature`, `tail_expr`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `interface_vtables`, `template_body`. Two more — `returns_owned_string` and `ffi_string_ownership` — run earlier (in `pipeline/orchestrate.rs`) because they need a pre-rewrite HIR shape. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
 | `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories. |
 
 Entry-point flavours of `AnalyzeOptions`:
@@ -74,9 +74,10 @@ are stamped on the HIR and consumed by codegen and later passes :
 - **`alloc_routing`** — picks the allocation tier (stack / arena /
   libc / huge-page / shared / stdlib-FFI) for every alloc-shaped HIR
   node. Codegen dispatches on the stamped variant.
-- **`index_signedness`** — stamps `idx_signedness` / `range_signedness`
-  + the per-local `known_nonneg` flag. Drives `zext` vs `sext` and
-  `ULT` vs `SLT`.
+- **`index_signedness`** — stamps `idx_signedness` (on read and
+  lvalue-index nodes) / `range_signedness`. Drives `zext` vs `sext` and
+  `ULT` vs `SLT`. The known-nonneg local set is private to the pass, not
+  mirrored onto `HirLocal`.
 - **`loop_unroll`** — combines `@vectorize` / `@unroll` user
   annotations with the heuristic detectors moved out of codegen
   (small-trip + nested, non-affine indexed read, strided scatter).

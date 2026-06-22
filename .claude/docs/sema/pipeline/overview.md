@@ -23,10 +23,13 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    freeze():                                               │
 │      ctx.naming.ids.freeze()                               │
 │      publish next_node_id high-water mark onto program     │
-│    (stamp_crate_symbols     — workspace only: link_name)   │
 │    synth_dtor::run          — synthesised field-freeing    │
 │                               destructors (fresh ids, post-│
 │                               freeze, before any check)    │
+│    (stamp_crate_symbols     — workspace only: link_name;   │
+│                               runs after synth_dtor so a   │
+│                               dependency-crate dtor is     │
+│                               crate-mangled too)           │
 ├────────────────────────────────────────────────────────────┤
 │ 2. Pre-check transforms (hir_passes::pipeline::run_pre_check)│
 │    const_fold                                              │
@@ -51,12 +54,13 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                               DropEnumPayload / WeakDec)   │
 │                               at every exit edge           │
 │    exception_check::check   — E0005 / E0014                │
-│    flow::check              — E0001/E0008/E0009/E0013      │
+│    flow::check              — E0001/E0008/E0009/E0010/     │
+│                               E0013                         │
 │    return_type::check       — E0001                        │
 │    ⟂ return_widening::run   — widen return exprs           │
-│    range_check::check       — E0517                       │
+│    range_check::check       — E0517 / E0518               │
 │    double_await::check      — E0510                        │
-│    async_check::check       — E0721-E0726                  │
+│    async_check::check       — E0721-E0726 / E0729          │
 │    closeable_check::check   — E0511 / E0014                │
 │    abstract_methods::check  — E0023 / E0024 / E0025        │
 │    interface_conformance::check — E0026 / E0029            │
@@ -84,6 +88,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    loop_unroll · index_signedness · main_signature         │
 │    tail_expr · param_abi_attrs · load_abi_attrs            │
 │    inline_decision · subclass_closure · interface_vtables  │
+│    template_body                                           │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
 │    program.assert_well_formed / assert_analyses_ran        │

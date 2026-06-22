@@ -79,8 +79,10 @@ Per-function bindings + class/method context.
 `HirLocal`. Each per-local fact is read straight off the sema-stamped
 HIR:
 
-- non-negativity → `HirLocal::known_nonneg`
-  (stamped by `hir_analyses::index_signedness`).
+- index non-negativity → the per-node `idx_signedness` on
+  `HirIndexExpr` / `HirLValue::Index` (stamped by
+  `hir_analyses::index_signedness`); read off the index node, never
+  mirrored onto the local or into `EmitState`.
 - static buffer count → `HirLocal::static_buf_count`
   (stamped at lowering by sema's `stmt::var_decl`).
 - storage class → `HirLocal::slot_class`

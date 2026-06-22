@@ -94,6 +94,20 @@ Both return the widened `i64`; `narrow_i64_to_hir_type` converts back
 separate non-consuming peek (`HirExprKind::TaskIsAlive` →
 `axle_task_is_alive(handle) -> i1`).
 
+### Poll before narrowing a composite result
+
+A coroutine that finished **exceptionally** re-stashes its exception in
+the thread-local slot and the consume thunk hands back `i64 0`. A
+composite `narrow` on that raw `0` would `inttoptr(0)` and load from
+null. So both `await_expr` and `await_timeout` (`await_op.rs`) emit the
+post-call unwind check (`exceptions::emit_post_call_unwind_check`)
+**before** `narrow_i64_to_hir_type` — the `axle_has_exception` poll
+diverts the throwing path to the unwind landing pad before any box is
+dereferenced. On `fut.timeout(ms)` the expiry edge's raised
+`TimeoutException` is routed through the same post-call check on the
+merge path; the consume edge was already polled before its narrow, so it
+reaches the merge exception-free.
+
 ## Uniform widen/narrow ABI
 
 Thunk results, resume returns and both awaits share one convention:

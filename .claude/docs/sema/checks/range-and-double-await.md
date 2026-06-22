@@ -1,16 +1,25 @@
-# `range_check` + `double_await` — E0510 + E0517 non-`Range<T>` iterables
+# `range_check` + `double_await` — E0510 + E0517 / E0518 iterable shape
 
-## `range_check.rs` — E0517 non-`Range<T>` for-of / for-in iterable
+## `range_check.rs` — E0517 / E0518 for-of / for-in iterable
 
-Rejects a `for x of <expr>` / `for x in <expr>` whose iterable's HIR type
-is not `Range<T>`. Standalone `a..b` / `a..=b` expressions DO lower (to a
-`{ T start, T end, i1 inclusive }` struct value via
-`axle_codegen::hir_codegen::stubs::range_binary`), so the only remaining
-sema-time gate is the iterable shape.
+`check_for_of_iterable` enforces two facts about a `for x of <expr>` /
+`for x in <expr>` iterable, both with the iterable's own span:
+
+- **E0517** — the iterable's HIR type is not `Range<T>`. Standalone
+  `a..b` / `a..=b` expressions DO lower (to a
+  `{ T start, T end, i1 inclusive }` struct value via
+  `axle_codegen::hir_codegen::stubs::range_binary`), so the only remaining
+  sema-time gate is the iterable shape.
+- **E0518** — the iterable *is* a `Range<T>` but the element `T` is not an
+  integer (e.g. a floating-point range `0.0..2.0`). The induction steps by
+  1 and is carried in an integer register, so a non-integer range element
+  has no valid lowering. Rejecting here turns what would be a codegen
+  `into_int_value` panic into a pointed diagnostic.
 
 ```axle
 for (i of 0..10) { ... }         // OK: iterable is Range<i32>
 for (x of items) { ... }         // E0517: iterable is not a Range<T>
+for (f of 0.0..2.0) { ... }      // E0518: Range element is not an integer
 ```
 
 The iterator protocol for arbitrary iterables (collections, strings, …)

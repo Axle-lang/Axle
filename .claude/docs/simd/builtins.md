@@ -239,7 +239,7 @@ Permute lanes of `v` by a compile-time const `i32[lanes]` index array.
 - **Arity**: 2.
 - **Args**:
   - `v : Vec<elem, lanes>` — **E0716** on shape mismatch.
-  - `indices : i32[lanes]` (static-size array of `i32`). `check_shuffle_indices_arg` verifies the surface type; the per-entry range check (each entry in `[0, 2·lanes)`) is deferred until int-eval extends to array literals.
+  - `indices : i32[lanes]` (static-size array of `i32`). `check_shuffle_indices_arg` verifies the surface type, then range-checks each literal entry: when the argument is an `ArrayInit` literal, every element is const-folded via `int_eval::try_eval` and a value outside `[0, 2·lanes)` is rejected with **E0716** (`vector_shuffle_index_out_of_range`). A non-const element is accepted silently (a const-only restriction is a future constraint).
 - **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` via `shape::check_shuffle_indices_arg`.
 - **Codegen**: `vector_builtins/blend.rs::lower_shuffle`:
   - `shufflevector v, undef, <indices>`. LLVM requires the mask operand to be a **constant** `<lanes x i32>` vector; sema is the only line of defence (a non-const reaching codegen would be rejected by LLVM IR verification at link time).
@@ -325,6 +325,7 @@ unchanged SSA value.
 | **E0716** | `vector_method_arg_type(vec_type, method, expected, got)` | `a.fma(b, 7)` — arg type mismatch |
 | **E0716** | `vector_lane_index_out_of_range(vec_type, idx, lanes)` | `v[4]` on an `f64x4` — lane index outside `[0, lanes)` |
 | **E0716** | `vector_lane_index_not_const(vec_type)` | `v[i]` with a non-const `i` — dynamic lane access unsupported |
+| **E0716** | `vector_shuffle_index_out_of_range(vec_type, idx, lanes)` | `v.shuffle([4, …])` with a literal index outside `[0, 2·lanes)` |
 | **E0717** | `vector_literal_lane_mismatch(vec_type, expected, got)` | `f32x8(1.0, 2.0)` — literal-list arity ≠ `lanes` |
 | **E0718** | `vector_op_requires_float(vec_type, op)` | `a.fma(b, c)` on `i32x4` (float-only), or `v.movemask()` on float lanes (integer-only) |
 | **E0727** | `movemask_lanes_exceed_i32(vec_type, lanes)` | `v.movemask()` on a > 32-lane shape (`i8x64`) — the mask can't fit an `i32` |

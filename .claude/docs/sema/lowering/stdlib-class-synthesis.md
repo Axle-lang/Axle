@@ -14,7 +14,8 @@ stdlib_class/
 ├── synthesize_interface.rs  — build the HirTypeDef::Interface from metadata
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
 └── instantiate/
-    ├── mod.rs               — `try_instantiate` orchestrator
+    ├── mod.rs               — `try_instantiate` orchestrator + `mono_dimension_in`
+    ├── queries.rs           — `method_substitution`, `wrap_class_or_handle`
     ├── method_clone.rs      — clone a method body per mono dim
     ├── body_subst.rs        — substitute type params inside a method body
     └── subst.rs             — substitute type params in signatures
@@ -77,9 +78,9 @@ For generic classes like `ArrayList<T>`, sema clones methods per instantiation:
 - `ArrayList<i32>.add(i32)` → new `FunctionId` cloned from template, signature substituted
 - `ArrayList<string>.add(string)` → another `FunctionId` cloned, another signature
 
-Concrete types collapse to the 4 mono dims (`i32` / `i64` / `f64` / `string`); a `MyUserClass` collapses to `i32` (user classes are represented as `i32` handles at the runtime ABI).
+Concrete types collapse to the 4 FFI mono dims (`i32` / `i64` / `f64` / `string`) via `mono_dimension_in`. Every **class** type-arg — whether an `i64`-handle stdlib class or an 8-byte heap pointer — collapses to the `i64` dimension, because both are 64-bit-wide values at the ABI level. A handle class MUST route through `i64`, never `i32`: a 64-bit raw pointer through the `_i32` shim would truncate every store at the call boundary.
 
-The `LowerCtx::generic_instances` cache (keyed by `(template_id, mono_dims)`) ensures `ArrayList<MyClass>` and `ArrayList<i32>` share the same instantiated `TypeId`.
+The `LowerCtx::generic_instances` cache (keyed by `(template_id, mono_dims)`) ensures two instantiations whose type-args share an ABI dimension reuse one instantiated `TypeId`: `ArrayList<File>` and `ArrayList<Socket>` both collapse to `["i64"]`, so the second reuses the first's instance (and its frozen `type_args`, which `method_substitution` returns to type generic-method returns). `ArrayList<i32>` stays a distinct `i32`-dimension instance.
 
 A `LowerCtx::instantiate_depth` counter bounds `try_instantiate` recursion at 64 levels — a self-referential generic such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with `E0001 generic_instantiation_too_deep` before it blows the stack, instead of recursing forever.
 
