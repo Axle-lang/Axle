@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0001
+// A `Weak<T>` is a non-owning view onto a `Shared<T>` block: its lifetime
+// is governed by the strong refcount (the block is released by
+// `axle_shared_free` when the strong count reaches zero), and the weak
+// slot itself is released by `axle_weak_decrement` at scope exit. Calling
+// user `free(w)` on a weak reference would request a manual free on a
+// block it does not own — a double-free / decrement-imbalance hazard the
+// `HeapWeak` / `HeapShared` split exists to forbid. The `free()` gate
+// (`is_freeable`) excludes `HeapWeak`, so this is rejected as a
+// free-of-non-pointer (E0001) before it can reach codegen.
+class Cell {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn main() : i32 {
+    let s : Shared<Cell> = new shared Cell(42);
+    let w = Shared::downgrade(s);   // Weak<Cell>
+    free(w);                        // E0001 — a weak view is not freeable
+    return 0;
+}

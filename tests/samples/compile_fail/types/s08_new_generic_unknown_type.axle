@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0014
+// `new Ghost<i32>()` names a generic template that is declared nowhere.
+// The generic allocation path must diagnose the miss with E0014 just
+// like the non-generic `new Ghost()` does — before the fix it resolved
+// to `None` silently and emitted no diagnostic at all, turning a clear
+// "undefined type" into an unexplained downstream failure.
+fn main() : void {
+    let g : i32 = new Ghost<i32>(1);
+}

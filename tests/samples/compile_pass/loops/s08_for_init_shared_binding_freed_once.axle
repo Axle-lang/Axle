@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 42
+// A C-style `for` init declares an owning `Shared<Cell>` binding. The init
+// runs once and the binding lives across every iteration, so the
+// drop-insertion walker registers exactly one scope-exit `RefcountDec` for
+// it — emitted after the loop, in the enclosing cleanup frame, not re-run
+// per iteration. Balanced with its `RefcountInc`, the shared cell stays
+// alive through every read and is released once: no double-free (exit None)
+// and no leak. Exit 42 (6 iterations × `s.n` of 7) proves the loop saw the
+// live cell each turn and the cleanup landed in the right frame.
+class Cell {
+    n: i32,
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    let i : i32 = 0;
+    for (let s : Shared<Cell> = new shared Cell(7); i < 6; i = i + 1) {
+        if (s.n != 7) { return 1; }
+        sum = sum + s.n;
+    }
+    return sum;
+}

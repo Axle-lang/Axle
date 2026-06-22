@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0716
+// Shuffle index 99 is out of range for i32x4 — valid indices are [0, 8).
+// The mask must be an inline constant array literal (a `shufflevector`
+// mask is a compile-time constant); sema const-folds each element and
+// rejects any outside [0, 2*lanes).
+
+fn main() : i32 {
+    let v : i32x4 = i32x4.splat(1);
+    let r : i32x4 = v.shuffle([0, 99, 0, 0]);
+    return 0;
+}

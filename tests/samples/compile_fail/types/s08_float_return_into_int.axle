@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// Returning an `f64` from a function declared to return `i32` is an
+// implicit float→int conversion — lossy, and rejected the same way the
+// surface `as` cast is. Without this gate the return value would be
+// silently truncated, so `3.9` would surface as `3`. The fix is a named
+// conversion: `return Math::truncToInt(3.9);`.
+fn h() : i32 {
+    return 3.9;
+}
+
+fn main() : i32 {
+    return h();
+}

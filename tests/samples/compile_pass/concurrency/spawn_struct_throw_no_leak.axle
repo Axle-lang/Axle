@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// A spawned function that returns a composite (struct) type AND throws
+// must not leak the result box.
+//
+// Before the sprint-08 fix the thunk always called `box_composite_result`
+// (allocating a heap box via `axle_raw_alloc`) even when an exception was
+// already in flight. The runtime then discarded the return value without
+// freeing the box, producing a deterministic, unbounded leak.
+//
+// With the fix, the thunk polls `axle_has_exception()` before boxing.
+// On an exception the thunk returns `i64 0` without allocating; the
+// join-side post-call poll catches the exception normally.
+//
+// exit codes:
+//   1 — the non-throwing composite spawn lost its value
+//   2 — the throwing composite spawn did not surface the exception at join
+//   3 — the join returned instead of throwing
+
+struct Pair {
+    a : i32,
+    b : i32,
+}
+
+fn make_pair(x : i32, y : i32) : Pair {
+    let p : Pair = Pair { a: x, b: y };
+    return p;
+}
+
+fn boom_pair() : Pair ! ArithmeticException {
+    throw ArithmeticException("composite return throw");
+}
+
+fn main() : i32 {
+    // Non-throwing composite spawn must still hand back its value.
+    let ok : Task<Pair> = spawn make_pair(3, 7);
+    let p : Pair = ok.join();
+    if (p.a + p.b != 10) {
+        return 1;
+    }
+
+    // Throwing composite spawn must surface the exception at the join site.
+    try {
+        let bad : Task<Pair> = spawn boom_pair();
+        let _ : Pair = bad.join();
+        return 3;  // unreachable: join must throw
+    } catch e : ArithmeticException {
+        return 0;
+    }
+    return 2;
+}

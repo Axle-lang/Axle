@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0005
+// `new Widget()` invokes a constructor declaring a checked exception
+// (`! IOException`). Because `new` lowers to an allocation expression
+// rather than a `HirCallTarget::Constructor`, the E0005 coverage check
+// used to never see the ctor's checked `!` set — `make` could allocate
+// the class without catching or re-declaring `IOException`, silently
+// bypassing the checked-exception contract. The coverage check now
+// resolves the ctor at the `new` site, so this must report E0005.
+
+class Widget {
+    id : i32,
+
+    constructor(id : i32) ! IOException {
+        if (id < 0) {
+            throw IOException("bad id");
+        }
+        this.id = id;
+    }
+}
+
+fn make(id : i32) : Widget {
+    return new Widget(id);   // checked IOException neither caught nor declared
+}
+
+fn main() : i32 {
+    let w : Widget = make(1);
+    return 0;
+}

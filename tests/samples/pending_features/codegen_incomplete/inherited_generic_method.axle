@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 42
+// A generic method inherited from a generic base, called on a concrete
+// instantiation. `Box<T>` declares `get() : T`; `IntBox extends Box<i32>`
+// fixes `T = i32`. `b.get()` resolves `get` on the *defining* base class
+// but its return type must be substituted with the *receiver's* type_args
+// (`T = i32`), not the base template's (empty). The dispatch-layer fix for
+// this is locked by `method_call_inherited_generic_method_substitutes_
+// receiver_type_args` in calls_tests.rs; this sample is the end-to-end
+// counterpart, pending full monomorphisation of a non-generic class that
+// fixes a generic base's type parameter.
+
+class Box<T> {
+    value : T,
+    constructor(v : T) { this.value = v; }
+    fn get() : T { return this.value; }
+}
+
+class IntBox extends Box<i32> {
+    constructor(v : i32) { super(v); }
+}
+
+fn main() : i32 {
+    let b : IntBox = new IntBox(42);
+    return b.get();
+}

@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 42
+// Guards the OOM-poll added after `axle_shared_alloc`. The runtime turns
+// an allocation failure into a CATCHABLE exception (returning null), so
+// codegen now polls `axle_has_exception()` after every `axle_shared_alloc`
+// — both the `new shared T()` site and the `Shared::wrap(own)` transition
+// — before dereferencing the returned slot. On the success path no
+// exception is pending, so the poll folds to a single cold-branch no-op
+// and control flows straight through.
+//
+// This sample exercises both shared-alloc sites INSIDE a try-scope: the
+// new poll's unwind edge must route into the enclosing catch without
+// disturbing the nominal path. Reading `42` back proves the inserted
+// check is observationally transparent when memory is available (no
+// spurious catch, no payload corruption, no double-free).
+//
+// exit codes: 42 — both shared allocations succeeded and the payload
+//                  round-tripped through wrap/try_unwrap;
+//              1 — the value was lost or a branch was mis-taken.
+
+class Cell {
+    n: i32,
+
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn main() : i32 {
+    try {
+        let direct : Shared<Cell> = new shared Cell(42);  // axle_shared_alloc site #1
+        let owned = new Cell(direct.n);                   // own Cell
+        let wrapped : Shared<Cell> = Shared::wrap(owned);  // axle_shared_alloc site #2
+        let recovered = Shared::try_unwrap(wrapped);       // Nullable<own Cell>
+        if (recovered != null) {
+            return recovered.n;
+        }
+        return 1;
+    } catch e : Exception {
+        // Only reached on a real OOM (not on the nominal path here).
+        return 1;
+    }
+}

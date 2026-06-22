@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 42
+// `Weak::upgrade` recovers a `Nullable<Shared<Cell>>` whose strong count
+// is live. Aliasing it — `let r2 = r;` — makes a second strong binding to
+// the same Cell. `refcount_balance` must raise the strong count on the
+// alias (the same matching `RefcountInc` it emits for a strict `Shared`),
+// because `drop_insertion` emits a strong `RefcountDec` for BOTH `r` and
+// `r2` at scope exit. Without the alias inc the second dec runs against a
+// count that was never raised and double-frees the Cell → SIGSEGV (exit
+// None). Exit 42 proves the inc/dec set stays balanced for the
+// Nullable<Shared> tier, not just strict Shared.
+class Cell {
+    n: i32,
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn main() : i32 {
+    let s : Shared<Cell> = new shared Cell(42);
+    let w = Shared::downgrade(s);   // Weak<Cell>
+    let r = Weak::upgrade(w);       // Nullable<Shared<Cell>> — payload alive
+    let r2 = r;                     // alias: strong count must rise to match its dec
+    if (r2 != null) {
+        let v : i32 = r2.n;         // both r and r2 still see the live Cell
+        if (r != null) {
+            if (r.n != 42) { return 1; }
+        }
+        return v;
+    }
+    return 1;
+}
