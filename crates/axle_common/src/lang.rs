@@ -69,6 +69,13 @@ impl OwnershipKind {
 /// compiler side in lockstep without the runtime/stdlib having to depend
 /// on the HIR crate.
 pub mod exception_name {
+    /// Root exception class. The bound variable of an inline
+    /// `catch` and the common base of a multi-catch `X | Y` both
+    /// resolve to it (the only fields/methods guaranteed across every
+    /// union member). Unlike the `std/lang::*` leaves it is referred to
+    /// by its bare name in the catch / catch-expr lowerings.
+    pub const BASE: &str = "Exception";
+
     pub const IO_EXCEPTION: &str = "std/lang::IOException";
     pub const FILE_NOT_FOUND: &str = "std/lang::FileNotFoundException";
     pub const PARSE_EXCEPTION: &str = "std/lang::ParseException";
