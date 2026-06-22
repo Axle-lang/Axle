@@ -232,6 +232,49 @@ mod tests {
         module.verify().expect("valid IR");
     }
 
+    /// A non-Unit function whose body falls off the end without a
+    /// `return` (a shape sema's "missing return" check rejects, so
+    /// unreachable on a clean program) must emit the `unreachable`
+    /// fallback terminator — the defence-in-depth net that makes the
+    /// verifier scream rather than emitting a malformed `ret`.
+    #[test]
+    fn test_non_unit_fall_off_emits_unreachable() {
+        let ctx = Context::create();
+        // i32 return, empty body: no explicit return, so
+        // `emit_default_return` takes the non-Unit/non-main branch.
+        let mut hir = HirProgram::new();
+        hir.push_function(bare_fn("falls_off", HirType::I32));
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("unreachable"),
+            "a non-Unit fall-off must emit the `unreachable` fallback; IR was:\n{ir}"
+        );
+    }
+
+    /// `tail_expr_returns = true` with a `body.result` of `None` is a
+    /// sema↔codegen drift (sema stamped "the tail expression is the
+    /// return value" but left no tail expression). `emit_body` must
+    /// surface a typed `internal_err`, not panic or silently succeed.
+    #[test]
+    fn test_tail_returns_without_result_is_internal_err() {
+        use crate::error::CodegenError;
+        let ctx = Context::create();
+        let mut f = fn_with_body("bad_tail", HirType::I32, HirBlock::empty(Span::dummy()));
+        // Stamp the contradictory facts directly: claims a tail-expr
+        // return but the body has no `result`.
+        f.tail_expr_returns = true;
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let errs = compile_hir_to_module(&hir, &ctx, "t")
+            .expect_err("tail_expr_returns with no result must bail out");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "must produce a typed internal error, got {errs:?}"
+        );
+    }
+
     #[test]
     fn param_passthrough_compiles() {
         // fn id(x: i32) : i32 { return x; }
