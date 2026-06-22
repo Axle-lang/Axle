@@ -42,6 +42,27 @@
 //! an already-degenerate loop). For the common non-negative array-index
 //! bounds this never overflows.
 //!
+//! ## Degenerate runtime span (`hi < lo`) stays iso-semantic
+//!
+//! A scalar `for i of lo..hi` with `hi < lo` runs zero times; the
+//! rewrite must preserve that. For a runtime span (`lo`/`hi` not both
+//! literals) [`is_profitable_trip`] cannot rule out `hi < lo`, so the
+//! emitted machine must neutralise both halves on its own:
+//!
+//! - The vector main loop's guard is `iv < n_vec` with
+//!   `n_vec = lo + ((hi - lo [+1]) / width) * width`. When `hi < lo`,
+//!   `hi - lo` is negative, the signed `/ width` truncates toward zero,
+//!   and `n_vec ≤ lo`. The guard `iv < n_vec` is false on the first
+//!   iteration (`iv` starts at `lo`), so the vector loop runs zero times.
+//! - The scalar tail iterates `n_vec..hi`. Since `n_vec ≤ lo` and
+//!   `hi < lo`, this range is `low..lower` ⇒ empty.
+//!
+//! Both halves therefore run zero times, matching the scalar loop. This
+//! neutralisation rests on the signed-division truncation in
+//! `emit`'s `build_n_vec`; a future change that recomputed the span as
+//! unsigned would break the degenerate case and must keep this invariant
+//! (locked by the `vectorize_degenerate_runtime_range` sample).
+//!
 //! ## Scope
 //!
 //! Covers map (`d[i] = s[i] ⊕ c`), zip-map (`d[i] = s1[i] ⊕ s2[i]`) and

@@ -8,6 +8,24 @@
 //! codegen so codegen stays a strict transcriber — it never inspects
 //! loop body shape, it just lowers whichever variant sema produced.
 //!
+//! ## Interaction with `uninit_alloc` (a documented pessimum)
+//!
+//! This pass runs in `run_pre_check`; `uninit_alloc` runs later in
+//! `run_post_check`. `uninit_alloc` flips a zero-`ArrayRepeat` decl's
+//! `uninit_ok` (skipping the calloc zero-fill) only when it recognises an
+//! immediately-following `for (i of 0..N) { dst[i] = … }` that writes
+//! every element. Once this pass has canonicalised a *non-zero* exhaustive
+//! fill loop into an `ArrayFill`, that follow-up statement is no longer a
+//! `ForOf`, so `uninit_alloc` does not match it and the buffer keeps its
+//! calloc. The net effect for `let a = T[N]; for i { a[i] = nonzero }` is a
+//! full `memset(0)` (the calloc) followed by the `ArrayFill`'s `memset`
+//! over the same buffer — one redundant traversal. This is a missed
+//! optimisation, never a correctness fault (the buffer ends correctly
+//! filled); folding `uninit_ok` here in the same step that emits an
+//! exhaustive `ArrayFill` would recover it. The correctness of the
+//! doubled write is locked by
+//! `tests/samples/compile_pass/arrays/s08_zero_alloc_then_full_fill.axle`.
+//!
 //! Soundness gates (mirrored from the retired codegen-side matcher):
 //!
 //!   * The body is exactly one `Expression(Assign(...))` statement
@@ -118,8 +136,11 @@ fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
     if !is_zero_initialised_alloc(init) {
         return false;
     }
-    // Fill value must also be byte-zero.
-    is_zero_byte_literal(&fill.value, &fill.elem_ty)
+    // The fill must write zero bytes. `fill_byte` is the emitted truth
+    // (the byte codegen memsets — `loops/idiom.rs` reads only this field),
+    // so test it directly rather than re-decoding `fill.value`: a memset
+    // of `0x00` over a calloc-zeroed buffer is the redundant write.
+    fill.fill_byte == 0
 }
 
 /// `true` when `init` is a heap-array allocator that produces a
@@ -161,16 +182,6 @@ fn is_zero_byte_literal_any(value: &HirExpr) -> bool {
             | HirExprKind::CharLiteral('\0')
             | HirExprKind::NullLiteral
     )
-}
-
-/// Same as [`is_zero_byte_literal_any`] but additionally requires
-/// the value to be byte-replicable for `elem_ty` (so `0.0_f32` is
-/// accepted as zero-bits but other floats aren't).
-fn is_zero_byte_literal(value: &HirExpr, elem_ty: &HirType) -> bool {
-    if is_zero_byte_literal_any(value) {
-        return true;
-    }
-    matches!(&value.kind, HirExprKind::FloatLiteral(f) if *f == 0.0 && elem_ty.is_float())
 }
 
 /// Returns `Some(stmt)` when `stmt` is a `for i of lo..hi { … }`

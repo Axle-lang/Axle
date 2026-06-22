@@ -57,14 +57,17 @@ impl HirVisit for Collector {
     }
 }
 
-/// Fold a `for-of` induction pattern's bound local(s) into the variant
-/// set — they change every iteration.
-pub(super) fn add_induction(pattern: &HirForPattern, into: &mut HashSet<LocalId>) {
+/// Fold a `for-of` induction pattern's bound local(s) into the loop's
+/// variant set — they change every iteration. Takes the whole
+/// [`LoopDeps`] carrier (not its `mutated_locals` field) so the
+/// "an induction is a variant local" decision lives entirely here,
+/// not split across the caller in `mod.rs`.
+pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
     match pattern {
         HirForPattern::Identifier(l) => {
-            into.insert(*l);
+            deps.mutated_locals.insert(*l);
         }
-        HirForPattern::Destructure(locals) => into.extend(locals.iter().copied()),
+        HirForPattern::Destructure(locals) => deps.mutated_locals.extend(locals.iter().copied()),
     }
 }
 
@@ -196,5 +199,32 @@ mod tests {
         let deps = LoopDeps::default();
         let e = arith(ArithOp::Mul, local(7), local(8));
         assert!(operands_all_external(&e, &deps));
+    }
+
+    #[test]
+    fn test_add_induction_identifier_marks_local_variant() {
+        // A `for x of ..` induction `x` must land in the variant set, so an
+        // init reading `x` is never treated as loop-invariant.
+        let mut deps = LoopDeps::default();
+        add_induction(&HirForPattern::Identifier(LocalId::new(4)), &mut deps);
+        assert!(deps.mutated_locals.contains(&LocalId::new(4)));
+        // An init built from the induction is therefore not external.
+        let e = arith(ArithOp::Add, local(4), local(9));
+        assert!(!operands_all_external(&e, &deps));
+    }
+
+    #[test]
+    fn test_add_induction_destructure_marks_all_bound_locals() {
+        // A `for (a, b) of ..` destructure binds two variant locals.
+        let mut deps = LoopDeps::default();
+        add_induction(
+            &HirForPattern::Destructure(vec![LocalId::new(1), LocalId::new(2)]),
+            &mut deps,
+        );
+        assert!(deps.mutated_locals.contains(&LocalId::new(1)));
+        assert!(deps.mutated_locals.contains(&LocalId::new(2)));
+        // An init reading either bound local is not external.
+        let reads_b = arith(ArithOp::Mul, local(2), local(7));
+        assert!(!operands_all_external(&reads_b, &deps));
     }
 }
