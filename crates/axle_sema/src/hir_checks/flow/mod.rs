@@ -54,6 +54,74 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     }
 }
 
+/// `true` when the declared return type genuinely demands a returned
+/// value — i.e. it is neither `Unit` nor `Error`. `HirType::Error` is the
+/// placeholder for a return-type sub-tree that was already diagnosed
+/// upstream; short-circuiting it here keeps the missing-return / bare-
+/// return rules from stacking a spurious E0001 on top of the original
+/// error (the same `Error` short-circuit the rest of `flow` already
+/// applies — `bool_condition`, `match_expr` exhaustiveness).
 fn is_non_unit(ty: &axle_hir::HirType) -> bool {
-    !matches!(ty, axle_hir::HirType::Unit)
+    !matches!(ty, axle_hir::HirType::Unit | axle_hir::HirType::Error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// A function whose return type resolved to `HirType::Error` (its
+    /// annotation was already diagnosed) must NOT also trip the
+    /// missing-return rule: `is_non_unit` short-circuits `Error`, so no
+    /// E0001 cascades on top of the original diagnostic. The body here
+    /// is empty (would otherwise be "missing return") to make the
+    /// would-be cascade observable.
+    #[test]
+    fn test_reachable_return_errored_return_type_no_cascade() {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Error,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        check(&prog, &mut errors);
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "an errored return type must not cascade E0001, got {:?}",
+            errors
+        );
+    }
+
+    /// The positive counterpart: a genuine non-unit (`i32`) return type
+    /// with an empty body still fires the missing-return E0009 — the
+    /// short-circuit only skips `Error`, never a real type.
+    #[test]
+    fn test_reachable_return_real_return_type_still_fires() {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        check(&prog, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0009),
+            "a real non-unit return type with no return must fire E0009, got {:?}",
+            errors
+        );
+    }
 }
