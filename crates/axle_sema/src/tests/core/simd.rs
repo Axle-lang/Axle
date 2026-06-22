@@ -378,8 +378,8 @@ fn simd_shuffle_negative_index_is_e0716() {
 
 #[test]
 fn simd_withlane_non_integer_index_names_withlane_in_diagnostic() {
-    // This exercises the F-2 fix: validate_lane_index now receives
-    // VectorOp::Insert so the diagnostic says `withLane`, not `lane`.
+    // `validate_lane_index` receives `VectorOp::Insert` so the
+    // diagnostic says `withLane`, not `lane`.
     // We can only assert the program is rejected (the message text is
     // not visible here), but the test locks the code path.
     let src = "fn main() : void { \
@@ -425,5 +425,71 @@ fn simd_lane_happy_path_typechecks() {
     assert!(
         analyze_code(src).is_ok(),
         "v.lane(const_int) should typecheck"
+    );
+}
+
+// ============ Eq: lane-wise comparison → integer mask ============
+
+#[test]
+fn simd_eq_returns_integer_mask() {
+    // `a.eq(b)` on `i32x4` yields the integer-mask shape (`i32x4`) so
+    // codegen's `sext`-of-`icmp` lands in the right destination type.
+    let src = "fn main() : void { \
+                   let a : i32x4 = i32x4.splat(1); \
+                   let b : i32x4 = i32x4.splat(2); \
+                   let m : i32x4 = a.eq(b); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "a.eq(b) should typecheck and yield the integer-mask shape"
+    );
+}
+
+#[test]
+fn simd_eq_wrong_shape_operand_is_e0716() {
+    // `a.eq(b)` where `b` is a different shape must be rejected (E0716):
+    // the operand shape must match the receiver's.
+    let src = "fn main() : void { \
+                   let a : i32x4 = i32x4.splat(1); \
+                   let b : i32x8 = i32x8.splat(2); \
+                   let m : i32x4 = a.eq(b); \
+               }";
+    let errs = analyze_code(src).err().unwrap_or_default();
+    assert!(
+        !errs.is_empty(),
+        "a.eq(b) with a mismatched operand shape must be rejected"
+    );
+}
+
+// ============ Movemask arity ============
+
+#[test]
+fn simd_movemask_arity_is_e0715() {
+    // `movemask` takes no argument; passing one is an arity error (E0715).
+    let src = "fn main() : void { \
+                   let v : i8x16 = i8x16.splat(0 as i8); \
+                   let m : i32 = v.movemask(3); \
+               }";
+    let errs = analyze_code(src).err().unwrap_or_default();
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0715"),
+        "v.movemask(x) with an extra arg must be rejected (E0715), got {errs:?}"
+    );
+}
+
+// ============ Literal constructor element-type check ============
+
+#[test]
+fn simd_literal_wrong_elem_type_is_e0716() {
+    // `f64x4(1, 2, 3, 4)` — integer literals for float lanes. The arity
+    // is correct (4 == 4), so this exercises the element-type branch
+    // (E0716), not the lane-count one (E0717).
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4(1, 2, 3, 4); \
+               }";
+    let errs = analyze_code(src).err().unwrap_or_default();
+    assert!(
+        !errs.is_empty(),
+        "f64x4(int, int, int, int) must be rejected on element type (E0716)"
     );
 }

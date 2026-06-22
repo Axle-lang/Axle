@@ -309,6 +309,39 @@ fn test_use_alias_clashes_with_global() {
     );
 }
 
+/// Redeclaring a top-level global must surface E0003. `on_variable`
+/// routes through `is_name_taken` before pushing the `HirGlobal`; without
+/// the guard `insert_global` (a raw last-write-wins `HashMap::insert`)
+/// would silently shadow the first, leaving an orphaned global on the
+/// program and biasing name resolution to the last declaration.
+#[test]
+fn test_duplicate_global_emits_e0003() {
+    use crate::error::ErrorCode;
+    let result = analyze_code("let foo : i32 = 0;\nlet foo : i32 = 1;\n");
+    let errs = result.expect_err("a redeclared global must surface E0003");
+    assert!(
+        errs.iter().any(|e| e.code == ErrorCode::E0003),
+        "expected at least one E0003 (duplicate declaration); got {:#?}",
+        errs
+    );
+}
+
+/// A global whose name collides with a function (cross-namespace) must
+/// also surface E0003: `is_name_taken` consults every top-level map, so
+/// `let foo = 0; fn foo() {}` can't slip through with each namespace
+/// ignoring the other.
+#[test]
+fn test_global_vs_function_name_clash_emits_e0003() {
+    use crate::error::ErrorCode;
+    let result = analyze_code("let foo : i32 = 0;\nfn foo() : void {}\n");
+    let errs = result.expect_err("a global clashing with a function must surface E0003");
+    assert!(
+        errs.iter().any(|e| e.code == ErrorCode::E0003),
+        "expected at least one E0003 (duplicate declaration); got {:#?}",
+        errs
+    );
+}
+
 /// An unknown type in a function signature must surface **once per
 /// span**, not twice. Pass 2
 /// (`preregister_signatures`) swallows its diagnostics via
