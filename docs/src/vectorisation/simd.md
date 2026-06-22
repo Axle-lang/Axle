@@ -100,7 +100,7 @@ vector or *acts on* one:
 | `a.fma(b, c)` | `(Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add `a*b + c` ; float lanes only |
 | `v.sum()` | `() → elem` | horizontal sum |
 | `v.max()` / `v.min()` | `() → elem` | horizontal max / min (`smax`/`smin` on signed lanes, `umax`/`umin` on unsigned) |
-| `v.shuffle(idx)` | `(i32[L]) → Tx<L>` | permute lanes by a compile-time index array |
+| `v.shuffle(idx)` | `(i32[L]) → Tx<L>` | permute lanes by a compile-time index array — `idx` is an `i32[lanes]` literal list, each entry in `[0, 2·lanes)` (a two-input shuffle index space); an out-of-range entry is `E0716` |
 | `a.eq(b)` | `(Tx<L>) → iWxL` | lane-wise equality — `-1` (all-bits-set) in matching lanes, `0` elsewhere, in the matching integer-mask shape |
 | `v.movemask()` | `() → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes only (`E0718` on float lanes) |
 | `v[k]` / `v.lane(k)` | `(const int) → elem` | extract lane `k` (`extractelement`) ; `k` is a literal const in `[0, lanes)` |
@@ -262,7 +262,8 @@ for (i of 0..n) {
 ```
 
 Pins the vector width to `N` lanes. The compiler refuses widths the
-host can't honour — there's no silent fallback to a slower path :
+host can't honour — a width above the target's maximum is rejected up
+front with `E0292`, never silently downgraded to a slower path :
 
 | Host SIMD level | `max_lanes` |
 |---|---|

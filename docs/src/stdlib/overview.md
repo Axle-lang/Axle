@@ -12,7 +12,7 @@ from user code via `use`:
 ```axle
 use std::collections::ArrayList;     // import one symbol
 use std::numeric::random::nextI64;
-use std::numeric::math;              // or bind the module: math::sqrt(2.0)
+use std::text;                        // or bind the module: text::parseI32("42")
 ```
 
 ## Short module paths

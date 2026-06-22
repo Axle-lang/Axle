@@ -11,22 +11,22 @@ Math helpers, random numbers, dates and durations — backed by
 
 ## Math basics
 
+`Math` is an auto-imported facade — every operation is a static
+method reached through `Math::`, no `use` needed.
+
 ```axle
-use std::numeric::math;
+let pi : f64 = Math::pi();                       // 3.141592653589793
+let e  : f64 = Math::e();                        // 2.718281828459045
 
-let pi : f64 = math::pi();                       // 3.141592653589793
-let e  : f64 = math::e();                        // 2.718281828459045
-
-let s : f64 = math::sqrt(2.0);                   // 1.4142…
-let p : f64 = math::pow(2.0, 10.0);              // 1024.0
-let c : f64 = math::cbrt(27.0);                  // 3.0
-let h : f64 = math::hypot(3.0, 4.0);             // 5.0
+let s : f64 = Math::sqrt(2.0);                   // 1.4142…
+let p : f64 = Math::pow(2.0, 10.0);              // 1024.0
+let c : f64 = Math::cbrt(27.0);                  // 3.0
+let h : f64 = Math::hypot(3.0, 4.0);             // 5.0
 ```
 
-The full helper set (free functions in `std::numeric::math` or
-methods on the `Math` class — both forms work) :
+The full helper set (all static methods on the `Math` class) :
 
-| Group | Functions |
+| Group | Methods (on `Math`) |
 |---|---|
 | Constants | `pi`, `e`, `tau` |
 | Absolute | `absI32`, `absI64`, `absF32`, `absF64` (+ `absCheckedI32` / `absCheckedI64` which throw on the minimum value) |
@@ -41,27 +41,20 @@ methods on the `Math` class — both forms work) :
 
 ### Calling style
 
-Free function :
-
-```axle
-use std::numeric::math;
-let r : f64 = math::sqrt(2.0);
-```
-
-Class method (the same function, reached through the auto-imported
-`Math` facade) :
+Every operation is a static method on the `Math` facade, reached
+through `::` :
 
 ```axle
 let r : f64 = Math::sqrt(2.0);
 ```
 
-Both forms call the same routine — pick whichever reads better.
+The `Math` facade is auto-imported, so no `use` line is needed.
 
 ### Integer absolute value, two flavours
 
 ```axle
-let a : i32 = math::absI32(-5);                  // 5 — wraps on the i32 minimum
-let b : i32 = math::absCheckedI32(-5);           // 5 — throws on the i32 minimum
+let a : i32 = Math::absI32(-5);                  // 5 — wraps on the i32 minimum
+let b : i32 = Math::absCheckedI32(-5);           // 5 — throws on the i32 minimum
 ```
 
 `absI32` of the minimum `i32` returns it unchanged (the
@@ -72,12 +65,12 @@ silent overflow. `absCheckedI64` is the `i64` twin.
 ## NaN / Infinity handling
 
 ```axle
-let x : f64 = math::sqrt(-1.0);                  // NaN
+let x : f64 = Math::sqrt(-1.0);                  // NaN
 
-if (math::isNaN(x)) {
+if (Math::isNaN(x)) {
     // NaN propagates through every arithmetic op
 }
-if (math::isInfinite(math::exp(1000.0))) { /* … */ }
+if (Math::isInfinite(Math::exp(1000.0))) { /* … */ }
 ```
 
 A literal zero divisor (`0.0 / 0.0`, `1 / 0`) is rejected at
@@ -90,9 +83,9 @@ is `false` for NaN, so the usual `==` operator can mislead.
 ### `sign(x)` is float-typed
 
 ```axle
-let s : f64 = math::sign(-3.5);                  // -1.0
-let z : f64 = math::sign(0.0);                   // 0.0
-let n : f64 = math::sign(math::sqrt(-1.0));      // NaN in, NaN out
+let s : f64 = Math::sign(-3.5);                  // -1.0
+let z : f64 = Math::sign(0.0);                   // 0.0
+let n : f64 = Math::sign(Math::sqrt(-1.0));      // NaN in, NaN out
 ```
 
 The float result lets you fold the sign into computations without
@@ -323,7 +316,7 @@ fn checkedAdd(a : i32, b : i32) : i32 ! ArithmeticException {
 
 ```axle
 fn clamp(x : f64, lo : f64, hi : f64) : f64 {
-    return math::minF64(math::maxF64(x, lo), hi);
+    return Math::minF64(Math::maxF64(x, lo), hi);
 }
 
 let v : f64 = clamp(input, 0.0, 1.0);
