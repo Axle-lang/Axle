@@ -25,9 +25,13 @@
 //! the intersection of the per-branch results (a binding survives
 //! the merge only if it was awaited on every branch — and, for an
 //! `if` with no `else`, the implicit fall-through path awaits
-//! nothing, so the join collapses to the snapshot). Loops descend
-//! through the main set, conservatively catching `await x` repeated
-//! across iterations.
+//! nothing, so the join collapses to the snapshot). A loop body is
+//! replayed once over the same `awaited` state — a second iteration of
+//! the same body re-consumes anything the first iteration awaited, so an
+//! `await x` inside a loop that runs more than once is a genuine
+//! double-await on the freed promise. This is the conservative
+//! "descend through the main set, catching `await x` repeated across
+//! iterations" rule the runtime contract demands.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -71,6 +75,7 @@ fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
         future_locals: &future_locals,
         future_params: &future_params,
         awaited: HashSet::new(),
+        reported: HashSet::new(),
         errors,
     };
     walk_hir_block(&mut visitor, &f.body);
@@ -84,6 +89,10 @@ struct DoubleAwait<'a> {
     future_locals: &'a HashMap<u32, String>,
     future_params: &'a HashMap<u32, String>,
     awaited: HashSet<TaskKey>,
+    /// `(TaskKey, span-start, span-end)` triples already reported, so a
+    /// loop-body replay (and any other re-traversal of the same await
+    /// site) emits each double-await diagnostic exactly once.
+    reported: HashSet<(TaskKey, u32, u32)>,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -100,6 +109,17 @@ impl<'a> DoubleAwait<'a> {
                 .map(|n| (TaskKey::Param(id.0), n.clone())),
             _ => None,
         }
+    }
+
+    /// Replay a loop body once over the current `awaited` state. The
+    /// first pass records every await the body performs; the second pass
+    /// then re-observes those same bindings as already-consumed, so an
+    /// `await x` inside a loop that may iterate more than once surfaces
+    /// E0510. The `reported` dedup keeps a genuine single-iteration
+    /// double-await (`{ await x; await x; }`) from being counted twice.
+    fn visit_loop_body(&mut self, body: &axle_hir::HirBlock) {
+        self.visit_block(body);
+        self.visit_block(body);
     }
 
     /// Walk `body` from the given entry set and return the set of
@@ -144,6 +164,37 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             self.awaited = intersect(&then_end, &else_end);
             return;
         }
+        // A loop re-executes its body: an `await x` inside it is a
+        // double-await from the second iteration on. Replaying the body
+        // once over the same `awaited` state surfaces that re-consume —
+        // anything awaited on the first pass is already present on the
+        // second, firing E0510 (deduped by the `(code, span)` set so the
+        // replay does not double-report a genuine single-iteration await).
+        match &stmt.kind {
+            HirStmtKind::While(w) => {
+                self.visit_expr(&w.condition);
+                self.visit_loop_body(&w.body);
+                return;
+            }
+            HirStmtKind::DoWhile(dw) => {
+                self.visit_loop_body(&dw.body);
+                self.visit_expr(&dw.condition);
+                return;
+            }
+            HirStmtKind::ForLoop(fl) => {
+                if let Some(cond) = &fl.condition {
+                    self.visit_expr(cond);
+                }
+                self.visit_loop_body(&fl.body);
+                return;
+            }
+            HirStmtKind::ForOf(fo) => {
+                self.visit_expr(&fo.iterable);
+                self.visit_loop_body(&fo.body);
+                return;
+            }
+            _ => {}
+        }
         walk_hir_stmt(self, stmt);
     }
 
@@ -154,7 +205,11 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 // nested await is observed before this one records.
                 self.visit_expr(&a.future);
                 if let Some((key, name)) = a.future.as_place().and_then(|p| self.classify(p)) {
-                    if !self.awaited.insert(key) {
+                    if !self.awaited.insert(key)
+                        && self
+                            .reported
+                            .insert((key, expr.span.start(), expr.span.end()))
+                    {
                         self.errors
                             .push(SemanticError::await_consumed_future(&name, expr.span));
                     }
@@ -282,8 +337,8 @@ mod tests {
     }
 
     /// `if c { await x } else { await x }` — the two awaits are on
-    /// mutually-exclusive paths, so this must NOT fire E0510 (the
-    /// F-01 false positive the function-global tracker produced).
+    /// mutually-exclusive paths, so this must NOT fire E0510 (a
+    /// function-global tracker would mis-report it as a double await).
     #[test]
     fn await_in_disjoint_if_branches_is_clean() {
         use axle_hir::stmt::{HirBlock, HirIfStmt};
@@ -345,6 +400,41 @@ mod tests {
         check_function(&f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
         assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    fn while_loop(body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: bool_lit(),
+                body: axle_hir::stmt::HirBlock::new(body, sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        )
+    }
+
+    /// `while (c) { await x; }` — the loop may run more than once, and
+    /// the second iteration awaits the already-drained promise. Must
+    /// fire E0510 exactly once (the loop-body replay is deduped).
+    #[test]
+    fn await_in_while_loop_emits_e0510() {
+        let f = fn_with(vec![while_loop(vec![await_stmt(0)])], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0510);
+    }
+
+    /// A single `await x` *outside* any loop stays clean — the loop
+    /// detection must not over-fire on straight-line awaits.
+    #[test]
+    fn await_outside_loop_single_is_clean() {
+        let f = fn_with(vec![await_stmt(0)], vec![future_local(0)]);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
     }
 
     /// `if c { await x }; await x` — `x` is awaited on only one path

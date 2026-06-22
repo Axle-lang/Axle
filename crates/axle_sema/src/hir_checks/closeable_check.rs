@@ -176,10 +176,23 @@ impl<'a> CloseableVisitor<'a> {
 /// `true` iff the method name's final segment is `member`, in either form
 /// a body carries: the dotted user form `Class.close`, or a stdlib
 /// method's FFI-mangled `__axle_stdlib_..._close` (final `_`-segment).
+///
+/// The `'_'` split is gated to the case where the name carries no
+/// [`LLVM_SEP`] — the FFI-mangled stdlib form. A dotted user method
+/// (`Mem.pre_close`) is matched only on the exact segment after the
+/// separator, so a `pre_close` / `auto_close` / `force_close` user method
+/// is **not** mistaken for the `Closeable` contract's `close()` (which
+/// would silently whiten a genuine resource leak, E0511).
 fn method_name_is(qualified: &str, member: &str) -> bool {
     let sep = axle_hir::naming::LLVM_SEP;
-    qualified.rsplit_once(sep).is_some_and(|(_, m)| m == member)
-        || qualified.rsplit_once('_').is_some_and(|(_, m)| m == member)
+    match qualified.rsplit_once(sep) {
+        // Dotted user form `Class.method`: the segment after the
+        // separator is the exact method name — no re-split on '_'.
+        Some((_, m)) => m == member,
+        // FFI-mangled stdlib form (`__axle_..._close`): no class
+        // separator, so the trailing `_`-segment carries the name.
+        None => qualified.rsplit_once('_').is_some_and(|(_, m)| m == member),
+    }
 }
 
 impl<'a> HirVisit for CloseableVisitor<'a> {
@@ -304,7 +317,6 @@ mod tests {
             slot_class: axle_hir::SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
-            known_nonneg: false,
             load_nonnull: false,
         }
     }
@@ -387,10 +399,111 @@ mod tests {
             slot_class: axle_hir::SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
-            known_nonneg: false,
             load_nonnull: false,
         };
         let prog = program_with_user_fn(vec![], vec![plain]);
+        assert!(run(&prog).is_empty());
+    }
+
+    /// Build the same program as `program_with_user_fn`, but the `File`
+    /// method registered at index 0 is named `File.<method_name>` instead
+    /// of `File.close`. Used to verify that a call to a user method whose
+    /// name merely *ends in* `_close` (e.g. `pre_close`) does not whiten
+    /// the leak tracking.
+    fn program_with_named_method(
+        method_name: &str,
+        body_stmts: Vec<HirStmt>,
+        locals: Vec<HirLocal>,
+    ) -> HirProgram {
+        let mut prog = HirProgram::default();
+        prog.strict_error_model = true;
+
+        let close_member = HirInterfaceMethod {
+            name: "close".to_string(),
+            params: vec![],
+            return_type: HirType::Unit,
+            throws: vec![],
+            span: sp(),
+        };
+        let closeable_id = prog.add_type(HirTypeDef::Interface {
+            name: CLOSEABLE_INTERFACE_NAME.to_string(),
+            methods: vec![close_member],
+            extends: vec![],
+            span: sp(),
+        });
+
+        let method_fn = HirFunction {
+            name: axle_hir::naming::llvm_name("File", method_name),
+            kind: HirFunctionKind::Method {
+                class: TypeId::new(1),
+                self_param: ParamId::new(0),
+            },
+            params: vec![HirParameter {
+                ownership: Default::default(),
+                ..HirParameter::self_param(TypeId::new(1), sp())
+            }],
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let method_fid = prog.push_function(method_fn);
+
+        prog.add_type(HirTypeDef::Class {
+            name: "File".into(),
+            is_abstract: false,
+            base: None,
+            interfaces: vec![closeable_id],
+            fields: vec![HirField {
+                name: "handle".into(),
+                ty: HirType::I32,
+                span: sp(),
+            }],
+            methods: vec![method_fid],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
+            span: sp(),
+        });
+
+        let user_fn = HirFunction {
+            id: FunctionId::new(1),
+            name: "f".into(),
+            kind: HirFunctionKind::Free,
+            body: HirBlock::new(body_stmts, sp()),
+            locals,
+            span: sp(),
+            ..Default::default()
+        };
+        prog.push_function(user_fn);
+        prog
+    }
+
+    /// A user method named `pre_close` (dotted `File.pre_close`) is NOT
+    /// the `Closeable` contract's `close()`. Calling it must leave the
+    /// resource tracked, so the un-closed local still leaks (E0511). The
+    /// old `'_'`-fallback whitened this name and hid the leak.
+    #[test]
+    fn closeable_local_with_unrelated_close_suffix_method_still_leaks() {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(close_call_on(0)),
+            sp(),
+        )];
+        let prog = program_with_named_method("pre_close", stmts, vec![file_local(0, "f")]);
+        let errs = run(&prog);
+        assert_eq!(errs.len(), 1, "{:?}", errs);
+        assert_eq!(errs[0].code, crate::error::ErrorCode::E0511);
+    }
+
+    /// The exact contract method `File.close` clears tracking — the
+    /// positive counterpart proving the tightened match still accepts
+    /// the real `close()`.
+    #[test]
+    fn closeable_local_with_exact_close_method_is_clean() {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(close_call_on(0)),
+            sp(),
+        )];
+        let prog = program_with_named_method("close", stmts, vec![file_local(0, "f")]);
         assert!(run(&prog).is_empty());
     }
 

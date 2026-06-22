@@ -2,10 +2,10 @@
 //!
 //! The HIR can carry several variants that sema accepts (parsing /
 //! type-checking succeeds) but for which no LLVM lowering exists
-//! yet: lambdas, async blocks, try-with-resources, `unset`, nested
-//! type declarations, top-level globals, and unresolved `Import`
-//! call targets. Without this check, codegen would surface these as
-//! a spanless `CodegenError::Unsupported`; the user would see
+//! yet: lambdas, async blocks, try-with-resources, nested type
+//! declarations, and `spawn` targets the thunk cannot schedule.
+//! Without this check, codegen would surface these as a spanless
+//! `CodegenError::Unsupported`; the user would see
 //! `Unsupported feature: lambda` with no line/column.
 //!
 //! Every "feature not lowered" case must be rejected by sema with a
@@ -16,9 +16,13 @@
 //! Codes:
 //! * E0700 — Lambda / closure
 //! * E0701 — `async { ... }` block at expression position
-//! * E0702 — Unresolved `Import` call target
 //! * E0703 — `try (resource) { … }` (try-with-resources)
 //! * E0705 — Nested type declaration (`class` / `struct` / … in fn)
+//! * E0710 — `spawn` of a `#[axle_native]` function
+//! * E0711 — `spawn` of a stdlib handle-class method
+//! * E0712 — `spawn new T(...)` where `T` is a stdlib handle class
+//! * E0713 — `spawn` target that is not a direct call / `new` (builtin,
+//!   interface method, lambda, import, constructor, …)
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};

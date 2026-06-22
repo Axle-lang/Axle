@@ -32,7 +32,54 @@
 use crate::error::SemanticError;
 use axle_common::abi::fn_name::MAIN;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType};
+
+/// Whether a `spawn` result / `await` result type can ride the uniform
+/// `i64` task/future handle ABI. Mirrors the cases the codegen
+/// `thunk::widen_value_to_i64` ↔ `await_op::narrow_i64_to_hir_type`
+/// round-trip handles: integer / float scalars, heap / borrow / arena /
+/// string pointers, stdlib handle classes, and boxable composites
+/// (tuple / user struct / fixed-size array). Everything else (raw
+/// `Ptr`, SIMD `Vec`, first-class `Function`, `Range`, `Nullable`,
+/// nested `Task` / `Future`, unresolved `TypeParam`) has no defined
+/// transport and is rejected with E0729.
+fn handle_type_is_portable(ty: &HirType) -> bool {
+    match ty {
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::ArenaRef(..)
+        | HirType::Borrow(_)
+        | HirType::Tuple(_)
+        | HirType::Array { .. } => true,
+        // A user class rides the handle ABI either as a boxed composite
+        // (plain class instance) or as a raw i64 (stdlib handle class);
+        // both round-trip.
+        HirType::User(_) => true,
+        // Raw pointers, SIMD vectors, function values, ranges, nullable
+        // wrappers, nested handles, and unresolved type parameters have
+        // no defined i64 transport.
+        HirType::Ptr(_)
+        | HirType::Vec { .. }
+        | HirType::Function(_)
+        | HirType::Range(_)
+        | HirType::Nullable(_)
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::TypeParam(_)
+        | HirType::Error => false,
+    }
+}
 
 /// Walk the program and push an error per violated async rule.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -144,6 +191,28 @@ impl HirVisit for AsyncRules<'_> {
                     self.errors.push(SemanticError::spawn_async_fn(expr.span));
                 }
             }
+            // The spawn thunk widens the target's result to the uniform
+            // i64 handle ABI; a non-portable result type has no defined
+            // round-trip (E0729). `inner.ty` is the spawned value's type
+            // (the future's `T` before `Task<T>` wrapping).
+            if !handle_type_is_portable(&inner.ty) {
+                let found = crate::pretty::pretty_type(&self.program.types, &inner.ty);
+                self.errors.push(SemanticError::handle_type_not_portable(
+                    "spawn", &found, expr.span,
+                ));
+            }
+        }
+        // `await` / `.timeout(ms)` narrow the i64 handle back to the
+        // result type; gate the same portable set as `spawn`.
+        if matches!(
+            &expr.kind,
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
+        ) && !handle_type_is_portable(&expr.ty)
+        {
+            let found = crate::pretty::pretty_type(&self.program.types, &expr.ty);
+            self.errors.push(SemanticError::handle_type_not_portable(
+                "await", &found, expr.span,
+            ));
         }
         walk_hir_expr(self, expr);
     }
@@ -346,5 +415,221 @@ mod tests {
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(errors.iter().any(|e| e.code == ErrorCode::E0723));
+    }
+
+    /// `spawn async_fn()` — composing a thread with a coroutine is not
+    /// lowered; the spawn-site fires E0724.
+    #[test]
+    fn test_async_check_spawn_async_fn_emits_e0724() {
+        use axle_hir::{HirCallExpr, HirCallTarget};
+        let mut p = HirProgram::new();
+        // The async target, at function index 0.
+        let async_fid = p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "task".into(),
+            is_async: true,
+            body: HirBlock {
+                stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
+                result: None,
+                span: sp(),
+            },
+            span: sp(),
+            ..Default::default()
+        });
+        // A *sync* caller that spawns it.
+        let call = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(async_fid),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Spawn(Box::new(call)),
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "caller".into(),
+            is_async: false,
+            body: HirBlock {
+                stmts: vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())],
+                result: None,
+                span: sp(),
+            },
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0724),
+            "spawn of an async fn must emit E0724: {:?}",
+            errors
+        );
+    }
+
+    /// Arena allocation inside an `async fn` body fires E0725 — the
+    /// arena resets at every exit and a suspension is an exit.
+    #[test]
+    fn test_async_check_arena_alloc_in_async_emits_e0725() {
+        let arena = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::ArenaRef(
+                Box::new(HirType::User(axle_hir::TypeId::new(1))),
+                axle_hir::ArenaId::new(0),
+            ),
+            HirExprKind::ArenaAlloc(axle_hir::HirArenaAllocation {
+                ty: axle_hir::TypeId::new(1),
+                args: vec![],
+                arena: axle_hir::ArenaId::new(0),
+                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+            }),
+        );
+        // Keep a real suspension so E0726 (no-await) does not also fire.
+        let body = vec![
+            HirStmt::new(HirStmtKind::Expression(arena), sp()),
+            HirStmt::new(HirStmtKind::Expression(await_expr()), sp()),
+        ];
+        let p = async_fn_with(body);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0725),
+            "arena alloc in an async body must emit E0725: {:?}",
+            errors
+        );
+    }
+
+    /// An `async fn` with no suspension point fires E0726 — a one-state
+    /// machine is a plain function paying coroutine overhead for nothing.
+    #[test]
+    fn test_async_check_async_without_await_emits_e0726() {
+        let p = async_fn_with(vec![]);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0726),
+            "async fn with no await must emit E0726: {:?}",
+            errors
+        );
+    }
+
+    /// Build a `caller` fn whose body spawns a call returning `ret_ty`.
+    fn spawn_returning(ret_ty: HirType) -> HirProgram {
+        use axle_hir::{HirCallExpr, HirCallTarget};
+        let mut p = HirProgram::new();
+        let call = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            ret_ty.clone(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(7)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            axle_hir::HirNodeId::new(0),
+            sp(),
+            HirType::Task(Box::new(ret_ty)),
+            HirExprKind::Spawn(Box::new(call)),
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "caller".into(),
+            is_async: false,
+            body: HirBlock {
+                stmts: vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())],
+                result: None,
+                span: sp(),
+            },
+            span: sp(),
+            ..Default::default()
+        });
+        p
+    }
+
+    /// `spawn fn() : i32` — a scalar result rides the i64 handle ABI, so
+    /// the portability gate stays silent.
+    #[test]
+    fn test_async_check_spawn_scalar_return_is_clean() {
+        let p = spawn_returning(HirType::I32);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0729),
+            "a scalar spawn return must not gate: {:?}",
+            errors
+        );
+    }
+
+    /// `spawn fn() : char` — a Unicode codepoint zero-extends into the
+    /// i64 handle, so it is portable too (regression for the codegen
+    /// `Char` widen/narrow arms).
+    #[test]
+    fn test_async_check_spawn_char_return_is_clean() {
+        let p = spawn_returning(HirType::Char);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0729),
+            "a char spawn return must not gate: {:?}",
+            errors
+        );
+    }
+
+    /// `spawn fn() : Range<i32>` — a range has no defined i64 round-trip,
+    /// so the portability gate fires E0729.
+    #[test]
+    fn test_async_check_spawn_range_return_emits_e0729() {
+        let p = spawn_returning(HirType::Range(Box::new(HirType::I32)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0729),
+            "a non-portable spawn return must emit E0729: {:?}",
+            errors
+        );
+    }
+
+    /// The portability predicate is the SSOT shared by the codegen
+    /// `widen_value_to_i64` ↔ `narrow_i64_to_hir_type` round-trip: a
+    /// scalar / pointer / composite is portable, a SIMD vector / raw
+    /// pointer / function value is not.
+    #[test]
+    fn test_handle_type_is_portable_matches_round_trip_set() {
+        for ty in [
+            HirType::I32,
+            HirType::I64,
+            HirType::F64,
+            HirType::Bool,
+            HirType::Char,
+            HirType::String,
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirType::Tuple(vec![HirType::I32, HirType::I32]),
+        ] {
+            assert!(handle_type_is_portable(&ty), "{ty:?} must be portable");
+        }
+        for ty in [
+            HirType::Ptr(None),
+            HirType::Vec {
+                elem: Box::new(HirType::F32),
+                lanes: 4,
+                signed: true,
+            },
+            HirType::Range(Box::new(HirType::I32)),
+            HirType::Nullable(Box::new(HirType::I32)),
+        ] {
+            assert!(!handle_type_is_portable(&ty), "{ty:?} must NOT be portable");
+        }
     }
 }

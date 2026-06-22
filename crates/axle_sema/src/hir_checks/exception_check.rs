@@ -19,17 +19,22 @@
 //! (a throwing constructor declares its set with `constructor(...) ! X`).
 //! `Builtin`, `Lambda`, and `Import` targets carry no static error set.
 //!
-//! ## Invariant — name-based coverage must stay equivalent to id-based catch
+//! ## Coverage is decided by `TypeId`, aligned with codegen's catch
 //!
-//! Coverage is decided here by *name* membership
-//! (`axle_hir::naming::CHECKED_EXCEPTION_NAMES`, `is_covered_chain`), while
-//! codegen decides *catch* by a `TypeId` subclass closure
+//! Catch / `throws` coverage is decided here by **`TypeId`** membership
+//! (`is_covered_chain` over the thrown class's `base` id-chain), the same
+//! identity model codegen uses for its `catch` dispatch
 //! (`HirProgram::catch_closure`, seeded by `hir_analyses::subclass_closure`).
-//! These two identity models must stay equivalent: the id-based throwable
-//! gate runs upstream of the name match for both `throw` and `catch`, and
-//! cross-module id divergence is reconciled at the runtime `throw` boundary.
-//! A user exception subtyping a stdlib exception and caught by a parent
-//! exercises that alignment — see
+//! Keying on the id rather than the simple class name closes the
+//! cross-module aliasing hole: two distinct exception classes that share a
+//! simple name in two crates no longer cover one another, so sema's verdict
+//! cannot diverge from codegen's id-based dispatch. The *checked-family*
+//! classification (`is_checked`) stays name-based because the checked roots
+//! (`IOException` / `ParseException` / …) are identified by stable name in
+//! `axle_hir::naming::CHECKED_EXCEPTION_NAMES`; that classification only
+//! gates the lenient stdlib path and never decides catch coverage. A user
+//! exception subtyping a stdlib exception and caught by a parent exercises
+//! the id alignment — see
 //! `tests/samples/compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
 //!
 //! Implemented as a `HirVisit`: recursion into sub-expressions /
@@ -49,11 +54,10 @@ use std::collections::HashSet;
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
     for f in program.iter_user_functions() {
-        let own: HashSet<String> = f
-            .throws
-            .iter()
-            .filter_map(|t| type_name(program, t))
-            .collect();
+        // The function's own `!` set, as the `TypeId` of each declared
+        // exception class — coverage is decided by id, not simple name,
+        // so a same-named class from another crate cannot alias it.
+        let own: HashSet<TypeId> = f.throws.iter().filter_map(|t| t.peel_class_id()).collect();
 
         let mut visitor = ExceptionVisitor {
             program,
@@ -70,8 +74,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 struct ExceptionVisitor<'a> {
     program: &'a HirProgram,
     indices: &'a TypeIndices<'a>,
-    own: &'a HashSet<String>,
-    catch_stack: Vec<HashSet<String>>,
+    own: &'a HashSet<TypeId>,
+    catch_stack: Vec<HashSet<TypeId>>,
     /// Strict model (user code): EVERY thrown / propagated throwable
     /// must be declared in the enclosing `!` set or caught — there is no
     /// unchecked exemption. Off for the stdlib path, which keeps the
@@ -127,11 +131,11 @@ impl<'a> ExceptionVisitor<'a> {
     fn visit_try_catch(&mut self, tc: &axle_hir::HirTryCatchStmt) {
         self.check_catch_targets(tc);
 
-        let caught: HashSet<String> = tc
+        let caught: HashSet<TypeId> = tc
             .catches
             .iter()
             .flat_map(|c| &c.exception_types)
-            .filter_map(|ty| type_name(self.program, ty))
+            .filter_map(|ty| ty.peel_class_id())
             .collect();
         self.catch_stack.push(caught);
         walk_hir_block(self, &tc.try_block);
@@ -163,16 +167,18 @@ impl<'a> ExceptionVisitor<'a> {
             // subclass of `Exception`, mirroring the standard
             // semantics. Walks `thrown`'s class `base` chain so a deep
             // hierarchy (`IOException → Exception → Throwable`) is
-            // matched at any level.
-            let chain = thrown_name_chain(self.program, thrown);
+            // matched at any level. The id-chain drives coverage (aligned
+            // with codegen); the name-chain only feeds the checked-family
+            // classification below.
+            let id_chain = thrown_id_chain(self.program, thrown);
             // Under the lenient (stdlib) model, unchecked exceptions
             // (`RuntimeException` / `Error` family) propagate silently.
             // Under the strict model every declared exception of the
             // callee must be covered here.
-            if !self.strict && !is_checked(&chain) {
+            if !self.strict && !is_checked(&thrown_name_chain(self.program, thrown)) {
                 continue;
             }
-            if !is_covered_chain(&chain, self.own, &self.catch_stack) {
+            if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
                 self.errors
                     .push(SemanticError::unhandled_exception_from_call(
                         &callee.name,
@@ -217,18 +223,22 @@ impl<'a> ExceptionVisitor<'a> {
     /// that the strict model — or the lenient model's checked families —
     /// requires must be declared in the enclosing `!` set or caught.
     fn check_throw(&mut self, e: &HirExpr) {
-        let chain = thrown_name_chain(self.program, &e.ty);
+        let name_chain = thrown_name_chain(self.program, &e.ty);
         if !self.type_is_throwable(&e.ty) {
-            let name = chain.first().cloned().unwrap_or_default();
+            let name = name_chain.first().cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::throw_non_exception(&name, e.span));
             return;
         }
-        if !chain.is_empty()
-            && (self.strict || is_checked(&chain))
-            && !is_covered_chain(&chain, self.own, &self.catch_stack)
+        // Coverage is decided over the thrown class's `base` id-chain
+        // (codegen-aligned); the name-chain only feeds `is_checked` and
+        // the diagnostic's display name.
+        let id_chain = thrown_id_chain(self.program, &e.ty);
+        if !id_chain.is_empty()
+            && (self.strict || is_checked(&name_chain))
+            && !is_covered_chain(&id_chain, self.own, &self.catch_stack)
         {
-            let name = chain.first().cloned().unwrap_or_default();
+            let name = name_chain.first().cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::unhandled_thrown_checked(&name, e.span));
         }
@@ -285,17 +295,37 @@ impl<'a> ExceptionVisitor<'a> {
 fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = thrown.peel_class_id();
-    let mut depth = 0;
-    while let Some(id) = cur {
-        // Same depth cap as `assignability::is_subclass_of`
-        // to keep a malformed HIR from spinning forever.
-        if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
-            break;
-        }
-        depth += 1;
+    // Same `for _ in 0..MAX_INHERITANCE_DEPTH` idiom as
+    // `assignability::is_subclass_of` — one shared depth cap, no
+    // off-by-one — to keep a malformed cyclic HIR from spinning forever.
+    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
+        let Some(id) = cur else { break };
         if let Some(name) = class_name(program, id) {
             out.push(name);
         }
+        cur = match program.type_def(id) {
+            HirTypeDef::Class { base: Some(b), .. } => Some(*b),
+            _ => None,
+        };
+    }
+    out
+}
+
+/// Walk the `thrown` exception's class `base` chain and collect every
+/// ancestor's [`TypeId`] (most-derived first). The id-based analogue of
+/// [`thrown_name_chain`], used for catch / `throws` coverage so the
+/// verdict is decided by type identity (aligned with codegen's id-based
+/// dispatch) rather than by a simple class name that two crates could
+/// share.
+fn thrown_id_chain(program: &HirProgram, thrown: &HirType) -> Vec<TypeId> {
+    let mut out = Vec::new();
+    let mut cur = thrown.peel_class_id();
+    // Same `for _ in 0..MAX_INHERITANCE_DEPTH` idiom as
+    // `thrown_name_chain` — one shared depth cap — to keep a malformed
+    // cyclic HIR from spinning forever.
+    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
+        let Some(id) = cur else { break };
+        out.push(id);
         cur = match program.type_def(id) {
             HirTypeDef::Class { base: Some(b), .. } => Some(*b),
             _ => None,
@@ -329,19 +359,20 @@ fn is_checked(chain: &[String]) -> bool {
         .any(|n| axle_hir::naming::CHECKED_EXCEPTION_NAMES.contains(&n.as_str()))
 }
 
-/// `true` iff any name in `chain` (the thrown class plus every
-/// ancestor) appears in the function's own `throws` set or in any
-/// active `catch` frame. Polymorphic upward:
-/// catching the parent covers every descendant, but catching the
-/// child does NOT cover the parent.
+/// `true` iff any [`TypeId`] in `chain` (the thrown class plus every
+/// ancestor) appears in the function's own `throws` set or in any active
+/// `catch` frame. Polymorphic upward: catching the parent covers every
+/// descendant, but catching the child does NOT cover the parent. Keyed on
+/// the id (not the simple name), so a same-named class from another
+/// crate cannot spuriously cover the throw.
 fn is_covered_chain(
-    chain: &[String],
-    own: &HashSet<String>,
-    catch_stack: &[HashSet<String>],
+    chain: &[TypeId],
+    own: &HashSet<TypeId>,
+    catch_stack: &[HashSet<TypeId>],
 ) -> bool {
     chain
         .iter()
-        .any(|n| own.contains(n) || catch_stack.iter().any(|frame| frame.contains(n)))
+        .any(|id| own.contains(id) || catch_stack.iter().any(|frame| frame.contains(id)))
 }
 
 /// Map a `HirType` representing an exception type to the class name
@@ -371,14 +402,23 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{is_checked, is_covered_chain};
+    use axle_hir::TypeId;
     use std::collections::HashSet;
 
     fn names(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
     }
 
-    fn set(items: &[&str]) -> HashSet<String> {
-        items.iter().map(|s| (*s).to_string()).collect()
+    /// Build an id-chain from raw `TypeId` numbers (most-derived first),
+    /// the shape `thrown_id_chain` produces.
+    fn ids(items: &[u32]) -> Vec<TypeId> {
+        items.iter().map(|n| TypeId::new(*n)).collect()
+    }
+
+    /// Build an id-set from raw `TypeId` numbers, the shape a `throws`
+    /// set / catch frame carries.
+    fn id_set(items: &[u32]) -> HashSet<TypeId> {
+        items.iter().map(|n| TypeId::new(*n)).collect()
     }
 
     /// A throw chain rooted in a checked family (`IOException`) is
@@ -408,53 +448,73 @@ mod tests {
         assert!(!is_checked(&[]));
     }
 
-    /// A checked throw covered by the enclosing function's `throws`
-    /// set is covered — no E0005.
+    // Stable ids used by the coverage tests, mirroring a hierarchy
+    // `FileNotFoundException(12) → IOException(10) → Exception(11)`.
+    const IO_EXCEPTION: u32 = 10;
+    const EXCEPTION: u32 = 11;
+    const FILE_NOT_FOUND: u32 = 12;
+    const PARSE_EXCEPTION: u32 = 13;
+    const SOCKET_EXCEPTION: u32 = 14;
+
+    /// A throw covered by the enclosing function's `throws` set (by id)
+    /// is covered — no E0005.
     #[test]
     fn test_is_covered_chain_own_throws_covers() {
-        let chain = names(&["IOException"]);
-        let own = set(&["IOException"]);
+        let chain = ids(&[IO_EXCEPTION]);
+        let own = id_set(&[IO_EXCEPTION]);
         assert!(is_covered_chain(&chain, &own, &[]));
     }
 
-    /// A checked throw covered by an active `catch` frame is covered.
+    /// A throw covered by an active `catch` frame (by id) is covered.
     #[test]
     fn test_is_covered_chain_catch_frame_covers() {
-        let chain = names(&["IOException"]);
-        let stack = vec![set(&["IOException"])];
+        let chain = ids(&[IO_EXCEPTION]);
+        let stack = vec![id_set(&[IO_EXCEPTION])];
         assert!(is_covered_chain(&chain, &HashSet::new(), &stack));
     }
 
     /// Catching a *parent* in the chain covers the thrown child — the
     /// coverage is polymorphic upward. `throw FileNotFoundException`
-    /// is covered by `catch e : IOException`.
+    /// (id-chain `[12, 10, 11]`) is covered by `catch e : Exception`.
     #[test]
     fn test_is_covered_chain_parent_catch_covers_child() {
-        let chain = names(&["FileNotFoundException", "IOException", "Exception"]);
-        let stack = vec![set(&["Exception"])];
+        let chain = ids(&[FILE_NOT_FOUND, IO_EXCEPTION, EXCEPTION]);
+        let stack = vec![id_set(&[EXCEPTION])];
         assert!(is_covered_chain(&chain, &HashSet::new(), &stack));
     }
 
-    /// Neither the `throws` set nor any catch frame names a class in
-    /// the chain — the throw is uncovered, so E0005 would fire.
+    /// Neither the `throws` set nor any catch frame names an id in the
+    /// chain — the throw is uncovered, so E0005 would fire.
     #[test]
     fn test_is_covered_chain_no_handler_is_uncovered() {
-        let chain = names(&["IOException", "Exception"]);
-        let stack = vec![set(&["ParseException"])];
+        let chain = ids(&[IO_EXCEPTION, EXCEPTION]);
+        let stack = vec![id_set(&[PARSE_EXCEPTION])];
         assert!(!is_covered_chain(
             &chain,
-            &set(&["SocketException"]),
+            &id_set(&[SOCKET_EXCEPTION]),
             &stack
         ));
     }
 
     /// Catching the *child* does NOT cover a thrown parent — coverage
-    /// is not polymorphic downward. A bare `Exception` chain is not
+    /// is not polymorphic downward. A bare `Exception` id-chain is not
     /// covered by `catch e : IOException`.
     #[test]
     fn test_is_covered_chain_child_catch_does_not_cover_parent() {
-        let chain = names(&["Exception"]);
-        let stack = vec![set(&["IOException"])];
+        let chain = ids(&[EXCEPTION]);
+        let stack = vec![id_set(&[IO_EXCEPTION])];
         assert!(!is_covered_chain(&chain, &HashSet::new(), &stack));
+    }
+
+    /// The aliasing hole this id-based coverage closes: two distinct
+    /// exception classes sharing a simple name live at distinct ids. A
+    /// `catch` frame holding the id of crate-A's `Foo` (id 20) does NOT
+    /// cover a throw whose id-chain is crate-B's `Foo` (id 21), even
+    /// though both are named `Foo`.
+    #[test]
+    fn test_is_covered_chain_same_name_distinct_id_not_covered() {
+        let crate_b_foo = ids(&[21]);
+        let stack = vec![id_set(&[20])];
+        assert!(!is_covered_chain(&crate_b_foo, &HashSet::new(), &stack));
     }
 }

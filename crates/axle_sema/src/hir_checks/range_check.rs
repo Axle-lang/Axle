@@ -133,6 +133,72 @@ mod tests {
         );
     }
 
+    /// A `for-of` whose inner body holds another `for-of` over a
+    /// non-`Range` iterable must still be reached by the walker — the
+    /// inner non-range iterable fires its diagnostic. Pins that the
+    /// `visit_block(&s.body)` descent in `visit_stmt` recurses into
+    /// nested loops.
+    #[test]
+    fn for_of_nested_inside_loop_is_checked() {
+        let inner_iter = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let inner = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(1)),
+                iterable: inner_iter,
+                body: HirBlock::new(vec![], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                has_outer_continue: false,
+            }),
+            sp(),
+        );
+        let outer_iter = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Range(Box::new(HirType::I32)),
+            HirExprKind::IntLiteral(0),
+        );
+        let outer = HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            kind: HirFunctionKind::Free,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::ForOf(HirForOfStmt {
+                        pattern: HirForPattern::Identifier(LocalId::new(0)),
+                        iterable: outer_iter,
+                        body: HirBlock::new(vec![inner], sp()),
+                        vectorize_hint: None,
+                        arena_per_iteration: false,
+                        unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                        has_outer_continue: false,
+                    }),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut p = HirProgram::new();
+        p.push_function(outer);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("requires a `Range<T>` iterable")),
+            "nested for-of over a non-range iterable must be flagged, got {:?}",
+            errors
+        );
+    }
+
     /// A `for x of 0..10` iterable is `Range<I32>` — sema must stay
     /// silent.
     #[test]
