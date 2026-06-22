@@ -318,3 +318,67 @@ fn assert_topological(reg: &[Box<dyn HirCheck>]) {
         seen.push(check.id());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The declared `registry()` order is a valid topological order of
+    /// every `requires` edge — `assert_topological` must accept it. This
+    /// pins the order outside an end-to-end run so a reorder regression
+    /// fails here (release builds skip the in-pipeline debug assert).
+    #[cfg(debug_assertions)]
+    #[test]
+    fn test_registry_order_is_topological_ok() {
+        assert_topological(&registry());
+    }
+
+    /// A reordered registry that places a step before its precondition
+    /// must trip `assert_topological` — proving the guard actually
+    /// catches an out-of-order sequence (`DropInsertion` requires
+    /// `RefcountBalance`, here listed after it).
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "requires")]
+    fn test_registry_order_out_of_order_panics() {
+        let bad: Vec<Box<dyn HirCheck>> = vec![Box::new(DropInsertion), Box::new(RefcountBalance)];
+        assert_topological(&bad);
+    }
+
+    /// `MainPresent::should_run` is the `require_main && !is_stdlib_module`
+    /// AND — verify all four `(require_main, is_stdlib_module)` cells so a
+    /// future inversion of either flag is caught (CONV-015).
+    #[test]
+    fn test_main_present_should_run_matrix() {
+        let cases = [
+            (true, false, true),   // user binary: run
+            (true, true, false),   // stdlib module: skip (it brings no main)
+            (false, false, false), // LSP / partial edit: skip
+            (false, true, false),  // stdlib + no-main: skip
+        ];
+        for (require_main, is_stdlib_module, expected) in cases {
+            let flags = CheckFlags {
+                require_main,
+                is_stdlib_module,
+            };
+            assert_eq!(
+                MainPresent.should_run(&flags),
+                expected,
+                "MainPresent::should_run({require_main}, {is_stdlib_module}) must be {expected}"
+            );
+        }
+    }
+
+    /// Every non-conditional check defaults to running regardless of
+    /// flags — the matrix only gates `MainPresent`.
+    #[test]
+    fn test_default_checks_always_run() {
+        let flags = CheckFlags {
+            require_main: false,
+            is_stdlib_module: true,
+        };
+        assert!(Ownership.should_run(&flags));
+        assert!(Flow.should_run(&flags));
+        assert!(ReturnType.should_run(&flags));
+    }
+}

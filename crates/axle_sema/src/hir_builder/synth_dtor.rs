@@ -234,6 +234,14 @@ fn plan_for_class(
     if explicit.contains(&tid) {
         return None;
     }
+    // `fields` is the base-first FLATTENED layout (`prepend_base_fields`),
+    // so this frees a subclass's *inherited* heap fields too. That is sound
+    // ONLY because codegen invokes a single dtor — the most-derived one —
+    // and never chains base→derived (verified: no base-dtor call site in
+    // `axle_codegen`). Each inherited field is therefore released exactly
+    // once. If codegen ever chains base dtors, this must switch to freeing
+    // the class's *own* fields only (the inherited prefix length is known
+    // from `field_layouts[base]`), or the inherited fields double-free.
     let owned: Vec<OwnedField> = fields
         .iter()
         .enumerate()

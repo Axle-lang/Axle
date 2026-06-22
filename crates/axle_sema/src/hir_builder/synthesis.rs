@@ -19,7 +19,7 @@ use axle_ast::{declaration::DeclarationKind, Program};
 /// consulted — the stdlib metadata lookup accepts plain leaf
 /// names.
 pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
-    for decl in &ast.declarations {
+    for decl in super::declaration_visitor::non_synthetic_declarations(ast) {
         if let DeclarationKind::Use(u) = &decl.kind {
             // Snapshot the metadata behind a clone so the
             // classifier doesn't fight the `&mut ctx` borrow that
@@ -73,7 +73,7 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
     // signature would get the metadata-shape Path synthesised first,
     // then trip an E0003 duplicate-declaration on its own definition.
     let mut local_names: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    for decl in &ast.declarations {
+    for decl in super::declaration_visitor::non_synthetic_declarations(ast) {
         match &decl.kind {
             DeclarationKind::Class(c) => {
                 local_names.insert(c.name.as_str());
@@ -180,8 +180,10 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
     // window (cf. `synthesize_user_class_bases`) covers it. Variants that
     // carry no type to materialise are explicit empty arms — adding a
     // future type-bearing variant breaks this match instead of silently
-    // reopening the index-shift hole.
-    for decl in &ast.declarations {
+    // reopening the index-shift hole. The synthetic-decl filter is the
+    // same one `walk_declarations` applies, so the eager-synth window and
+    // the pre-registration pass see an identical set of declarations.
+    for decl in super::declaration_visitor::non_synthetic_declarations(ast) {
         match &decl.kind {
             DeclarationKind::Class(c) => {
                 if let Some(base) = &c.base_class {

@@ -64,6 +64,19 @@ pub(super) trait DeclarationVisitor {
     }
 }
 
+/// Iterate `ast.declarations` with the synthetic-decl filter applied —
+/// the single selection criterion shared by [`walk_declarations`] and
+/// the free synthesis / export passes (`synthesize_user_class_bases`,
+/// `collect_referenced_types`, `record_exports`). Centralising it means
+/// a re-introduced synthetic-decl mechanism cannot have one pass skip a
+/// decl the others still process (re-exporting a class method as a
+/// top-level function, or re-triggering a materialisation).
+pub(super) fn non_synthetic_declarations(ast: &Program) -> impl Iterator<Item = &Declaration> {
+    ast.declarations
+        .iter()
+        .filter(|decl| !decl.id.is_synthetic())
+}
+
 /// Walk `ast.declarations`, skipping synthetic class-member decls
 /// (they are re-injected siblings of their parent class and lowering
 /// them again would double-register the member), and dispatch each
@@ -73,10 +86,7 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
     ast: &Program,
     visitor: &mut V,
 ) {
-    for decl in &ast.declarations {
-        if decl.id.is_synthetic() {
-            continue;
-        }
+    for decl in non_synthetic_declarations(ast) {
         match &decl.kind {
             DeclarationKind::Function(f) => visitor.on_function(ctx, decl, f, decl.span),
             DeclarationKind::Struct(s) => visitor.on_struct(ctx, decl, s, decl.span),
