@@ -1,14 +1,15 @@
 # Pre-passes — preregister + lower_declarations
 
-Four sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, an interface impl may precede the interface.
+Five sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, an interface impl may precede the interface.
 
-## The 4 passes
+## The 5 passes
 
 | Pass | Role |
 |---|---|
 | `preregister_ids` | Allocate `TypeId` for each struct/class/interface/enum/alias and `FunctionId` for each fn (incl. mangled class methods). Bodies untouched. |
-| `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. |
+| `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. A `static fn` records **no** implicit `self` (mirrors `convert_method`); the `self` it does record for instance methods is the canonical `HeapOwned<User(class)>` pointer form that `HirParameter::self_param` now emits. |
 | `preregister_field_layouts` | Compute the flattened, base-first field layout for each user class (`class B extends A` stores `[A's fields…, B's own…]`); `field.index` is the real layout offset every later pass and codegen GEP reads. |
+| `check_inheritance` | Validate the inheritance graph once every class id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
 `use` classification (`classify_use_bindings` in `passes/mod.rs`) resolves
@@ -31,6 +32,7 @@ After the freeze — and before any check runs — `synth_dtor::run` appends a s
 - `crates/axle_sema/src/hir_builder/passes/preregister_ids.rs`
 - `crates/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
 - `crates/axle_sema/src/hir_builder/passes/field_layouts.rs`
+- `crates/axle_sema/src/hir_builder/passes/inheritance_check.rs`
 - `crates/axle_sema/src/hir_builder/passes/lower_decls.rs`
 
 ## See also

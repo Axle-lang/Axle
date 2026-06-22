@@ -16,6 +16,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    preregister_signatures   — fn signatures, no bodies     │
 │    preregister_field_layouts— flattened base-first field   │
 │                               layout per user class        │
+│    check_inheritance        — E0001 extends-Exception +    │
+│                               E0032 cycle, order-independent│
 │    (record_exports          — workspace only)              │
 │    lower_declarations       — bodies → HIR                 │
 │    freeze():                                               │

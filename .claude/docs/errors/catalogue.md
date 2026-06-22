@@ -64,6 +64,17 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 |---|---|
 | E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
 
+## Inheritance graph (E0001 extends-Exception, E0032 cycle)
+
+Enforced by `hir_builder::passes::check_inheritance`, which runs once every
+class id is registered (after `preregister_field_layouts`) so it sees the
+**complete** base chain regardless of source declaration order.
+
+| Code | Trigger |
+|---|---|
+| E0001 | A user `class` extends `Exception` (or transitively reaches it) — declare an exception type with `exception X { … }` instead. Order-independent: `class A extends B` / `class B extends Exception` is rejected whichever is declared first. The `exception`-form (`is_exception`) and stdlib modules are exempt. |
+| E0032 | An inheritance cycle — a class's `extends` chain reaches itself (`class A extends B` / `class B extends A`, or `class A extends A`). Each class that is genuinely part of the cycle is reported; a class merely descending into a cycle is not, so the error count is the cycle size, not multiplied by its tails. |
+
 ## Enums (E0001 factories)
 
 Enum declaration, construction and pattern diagnostics share the generic
@@ -201,12 +212,13 @@ Sema-time rejections at the surface call site for vector builtins. See [`../simd
 | E0718 | Lane-kind op on the wrong lane family — a float-only op (`fma`) on integer lanes, or an integer-only op (`movemask`) on float lanes; promotes the codegen-side lane-type invariant to a sema-time diagnostic |
 | E0727 | `v.movemask()` on a shape with more than 32 lanes (`i8x64`) — one bit per lane cannot pack into the result `i32` |
 
-## Concurrency verbs (E0719, E0728)
+## Concurrency verbs (E0719, E0728, E0729)
 
 | Code | Trigger |
 |---|---|
 | E0719 | Wrong consumption verb across the two concurrency worlds: `await` on a `Task<T>` (a thread is **joined** — hint points at `.join()`) or `.join()` on a `Future<T>` (an async machine is **awaited**). |
 | E0728 | `await` on a non-`Future` operand — `await` peels `Future<T>` only, so awaiting an already-resolved value (e.g. the result of `fut.timeout(ms)`) or any non-awaitable would resume a coroutine over a value with no future handle. Both E0719 and E0728 are minted by `error::msg::concurrency`. |
+| E0729 | `spawn` / `await` of a value whose result type cannot ride the uniform `i64` task/future handle ABI. The spawn thunk widens the result to an `i64` and `await` narrows it back, so only integer / float scalars, heap / borrow / arena pointers, strings, stdlib handles, and boxable composites (tuple / user struct / fixed-size array) round-trip; a raw `ptr`, SIMD vector, function value, range, nullable, or nested `Task` / `Future` has no defined transport. Gated in `hir_checks::async_check` so codegen's `thunk::widen_value_to_i64` / `await_op::narrow_i64_to_hir_type` never reject the type with an internal error (CONV-001). Hint: box the value behind a heap pointer and spawn / await that. |
 
 ## Top-level constants (E0720)
 
