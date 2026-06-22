@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0518
+// A `for-of` over a floating-point range has no valid lowering: the
+// induction variable steps by 1 and is carried in an integer register,
+// so sema rejects a non-integer range element. Without this gate,
+// codegen would call `into_int_value` on an f64 phi and panic the
+// compiler with no diagnostic.
+fn main() : i32 {
+    for (x of 0.0..2.0) {
+        // never reached — sema rejects the loop.
+    }
+    return 0;
+}

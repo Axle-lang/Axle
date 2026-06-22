@@ -41,11 +41,19 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
                     is_subclass_of(types, sub, sup)
                 });
             if !ok {
-                self.errors.push(SemanticError::return_expr_type_mismatch(
-                    &pretty_type(self.types, self.expected),
-                    &pretty_type(self.types, &e.ty),
-                    e.span,
-                ));
+                let found = pretty_type(self.types, &e.ty);
+                let expected = pretty_type(self.types, self.expected);
+                // A `return <float>;` into an integer slot is the same
+                // lossy conversion the surface `as` cast rejects — give
+                // it the dedicated diagnostic so the implicit and
+                // explicit paths stay consistent, rather than the
+                // generic "expected X, found Y".
+                let err = if e.ty.is_float() && self.expected.is_integer() {
+                    SemanticError::implicit_float_to_int_forbidden(&found, &expected, e.span)
+                } else {
+                    SemanticError::return_expr_type_mismatch(&expected, &found, e.span)
+                };
+                self.errors.push(err);
             }
         }
         walk_hir_stmt(self, stmt);
@@ -141,6 +149,28 @@ mod tests {
             errs.is_empty(),
             "Cat is a subclass of Animal — must be assignable, got {:?}",
             errs
+        );
+    }
+
+    /// `return 3.9;` (f64) in a function declared to return `i32` is a
+    /// lossy implicit float→int conversion — rejected with the dedicated
+    /// diagnostic (same verdict as the surface `as` cast), not a silent
+    /// truncation.
+    #[test]
+    fn test_return_type_float_into_int_reports_lossy_conversion() {
+        let body = return_stmt(HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(3.9),
+        ));
+        let errs = run(&HirType::I32, &body, &[]);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
+        assert!(
+            errs[0].message.contains("float-to-int"),
+            "expected the dedicated float-to-int diagnostic, got: {}",
+            errs[0].message
         );
     }
 

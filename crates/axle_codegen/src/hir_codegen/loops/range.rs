@@ -86,10 +86,21 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     body_has_outer_continue: bool,
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
+    // The induction phi steps by 1 and is compared / incremented as an
+    // integer (`into_int_value` below). A non-integer element type (a
+    // floating-point range) has no valid lowering here; sema's
+    // `hir_checks::range_check` rejects it with E0518, so reaching this
+    // point with a non-integer element is an internal invariant breach —
+    // surface it as `internal_err` rather than letting `into_int_value`
+    // panic.
+    if !elem_ty.is_integer() {
+        return Err(internal_err(msg::FOR_OF_RANGE_ELEM_NOT_INTEGER));
+    }
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
-    // The sema-stamped `RangeSignedness` encodes the
-    // `lo_is_nonneg && hi_is_nonneg` decision; the induction's nonneg
-    // flag is on `HirLocal::known_nonneg`. Codegen reads both.
+    // The witness read here is `range.signedness`: sema's
+    // `index_signedness` analysis stamps `RangeSignedness::BothNonNeg`
+    // only when both `lo` and `hi` are provably ≥ 0, which is exactly
+    // when the unsigned loop predicate (`ULT`/`ULE`) is sound.
     let both_bounds_nonneg = matches!(range.signedness, axle_hir::RangeSignedness::BothNonNeg);
 
     // Sema marks the for-of induction variable `Const` (mutate
@@ -141,9 +152,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .bindings
         .locals
         .insert(local_id.0, LocalSlot::Direct(i_value));
-    // The induction's nonneg-ness is stamped on
-    // `HirLocal.known_nonneg` by sema's `index_signedness` analysis;
-    // codegen reads that field and keeps no ephemeral state.
+    // The loop predicate's signedness rides `both_bounds_nonneg`,
+    // derived from the sema-stamped `range.signedness`; codegen keeps
+    // no ephemeral state and re-derives nothing.
     emit_range_compare(
         cg,
         i_value,

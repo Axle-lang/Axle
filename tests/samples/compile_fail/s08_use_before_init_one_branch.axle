@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0010
+// E0010: only the `then` branch assigns `x`; the fall-through path
+// (no `else`) reaches the read with `x` still uninitialised, so the
+// merged read is rejected. The condition is a parameter so no pass can
+// constant-fold the branch away. Contrast with the compile_pass case
+// where every surviving branch assigns before the read.
+fn pick(flag : bool) : i32 {
+    let x : i32;
+    if (flag) {
+        x = 7;
+    }
+    return x;
+}
+
+fn main() : i32 {
+    return pick(true);
+}

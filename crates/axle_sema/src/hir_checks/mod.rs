@@ -16,7 +16,9 @@
 //!   refcount imbalance). The counter-based `E0280` is retired in
 //!   favour of the branch-aware E0501.
 //! - [`range_check`] — `E0517` for-of/for-in over a non-Range
-//!   iterable.
+//!   iterable, and `E0518` for a `Range<T>` whose element `T` is not
+//!   an integer (a floating-point range has no integer-stepped
+//!   induction).
 //! - [`return_type`] — return-type assignability against the
 //!   function's declared return.
 

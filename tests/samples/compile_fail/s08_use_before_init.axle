@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0010
+// E0010: a local declared without an initialiser (`let x : i32;`) read
+// before it is ever assigned on any path. Before the definite-assignment
+// rule this parsed and lowered cleanly, then ICE'd in codegen (a `Direct`
+// local with no initialiser). It is now a clean compile_fail.
+fn main() : i32 {
+    let x : i32;
+    return x;
+}

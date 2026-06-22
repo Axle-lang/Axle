@@ -14,11 +14,18 @@
 //!
 //! Entry invariant: the HIR is built and ownership-annotated.
 //! Exit invariant: every escape of a reference-typed `borrowed`/`mut`
-//! binding to a location that outlives the call — `return <borrow>`, or
-//! a store into a field / array element / through a pointer
+//! binding to a location that outlives the call — `return <borrow>`, the
+//! implicit return of a function-body tail expression (`fn f() : Box { b }`),
+//! or a store into a field / array element / through a pointer
 //! (`obj.f = b`, `arr[i] = b`, `*p = b`) — has surfaced E0513. (`spawn`
 //! capture is the same class of escape but is rejected upstream as
 //! E0509.)
+//!
+//! A return position (explicit `return` or the body tail) that is itself
+//! control flow in value position (`return cond ? a : b`, a `match`/`if`/
+//! `??` whose branches are borrows, or a value block) is destructured into
+//! its branches: each branch is itself a return position, so a borrow
+//! laundered through a conditional is caught.
 //!
 //! Two deliberate exemptions keep the rule non-breaking:
 //! - **The receiver `self` is never a borrow binding here.** Returning
@@ -62,6 +69,13 @@ pub(crate) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
         borrow_locals: HashMap::new(),
         errors,
     };
+    // The function body's tail expression is an implicit return: the
+    // builder lifts `fn f() : Box { b }` into `block.result`, not a
+    // `Return` statement, so the generic walk only sees it as an ordinary
+    // `visit_expr` (never an escape position). Treat it as a return here.
+    if let Some(tail) = &f.body.result {
+        visitor.flag_if_returned(tail);
+    }
     axle_hir::visitor::walk_hir_block(&mut visitor, &f.body);
 }
 
@@ -116,6 +130,23 @@ impl BorrowEscapeVisitor<'_> {
                 .push(SemanticError::borrow_escapes_owner(name, via, expr.span));
         }
     }
+
+    /// Flag a borrow escaping through a return position (explicit `return`
+    /// or the function-body tail expression). When the returned expression
+    /// is control flow in value position (`cond ? a : b`, an `if`/`match`/
+    /// `??` whose branches are the value), each branch is itself a return
+    /// position: recurse so a borrow laundered through a conditional escapes
+    /// exactly as a bare `return <borrow>` would. A value `Block`'s tail is
+    /// not a runtime branch (`for_each_branch` does not report it); the
+    /// generic walk descends into the block, and the block's own tail is a
+    /// `visit_expr` covered by the store positions.
+    fn flag_if_returned(&mut self, expr: &HirExpr) {
+        if let Some(cf) = expr.as_control_flow() {
+            cf.for_each_branch(|sub| self.flag_if_returned(sub));
+            return;
+        }
+        self.flag_if_borrow(expr, "returned");
+    }
 }
 
 /// The escape phrasing for an assignment target that outlives the call,
@@ -143,8 +174,11 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                     }
                 }
             }
-            // `return <borrow>` — the borrow outlives the call.
-            HirStmtKind::Return(Some(e)) => self.flag_if_borrow(e, "returned"),
+            // `return <borrow>` — the borrow outlives the call. Routed
+            // through `flag_if_returned` so a borrow laundered by a
+            // value-position conditional (`return cond ? a : b`) is caught
+            // in each branch, not silently passed through.
+            HirStmtKind::Return(Some(e)) => self.flag_if_returned(e),
             _ => {}
         }
         walk_hir_stmt(self, stmt);
@@ -198,5 +232,141 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
             }
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirConditional, HirNodeId, HirParameter, ParamId, TypeId};
+
+    const BOX_TY: TypeId = TypeId::new(1);
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// A `Box`-typed expression reading the borrow parameter `b` (id 0).
+    fn read_borrow_param() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::User(BOX_TY),
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    /// `fn f(b: Box) : Box { <body, with the given tail result> }`.
+    fn borrow_fn(body_stmts: Vec<HirStmt>, tail: Option<HirExpr>) -> HirFunction {
+        let body = match tail {
+            Some(t) => HirBlock::with_result(body_stmts, t, sp()),
+            None => HirBlock::new(body_stmts, sp()),
+        };
+        HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "f".into(),
+            kind: axle_hir::HirFunctionKind::Free,
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "b".into(),
+                ty: HirType::User(BOX_TY),
+                ownership: OwnershipKind::Borrowed,
+                ..Default::default()
+            }],
+            return_type: HirType::User(BOX_TY),
+            body,
+            ..Default::default()
+        }
+    }
+
+    fn has_e0513(errors: &[SemanticError]) -> bool {
+        errors.iter().any(|e| e.code == ErrorCode::E0513)
+    }
+
+    /// `fn f(b: Box) : Box { b }` — the borrow escapes through the implicit
+    /// tail-expression return (Finding 1). Must surface E0513.
+    #[test]
+    fn test_return_borrow_tail_expr_emits_e0513() {
+        let f = borrow_fn(vec![], Some(read_borrow_param()));
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(
+            has_e0513(&errors),
+            "tail-expression return of a borrow must emit E0513; got {errors:?}"
+        );
+    }
+
+    /// `fn f(b: Box) : Box { return b; }` — the explicit-return path stays
+    /// covered after routing through `flag_if_returned`.
+    #[test]
+    fn test_return_borrow_statement_emits_e0513() {
+        let ret = HirStmt::new(HirStmtKind::Return(Some(read_borrow_param())), sp());
+        let f = borrow_fn(vec![ret], None);
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(
+            has_e0513(&errors),
+            "explicit return of a borrow must emit E0513; got {errors:?}"
+        );
+    }
+
+    /// `fn f(b: Box) : Box { b ? b : b }` — a borrow laundered through a
+    /// value-position ternary tail escapes via each branch (Finding 2).
+    #[test]
+    fn test_return_borrow_via_ternary_tail_emits_e0513() {
+        let ternary = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::User(BOX_TY),
+            HirExprKind::Ternary(HirConditional {
+                cond: Box::new(read_borrow_param()),
+                then_expr: Box::new(read_borrow_param()),
+                else_expr: Box::new(read_borrow_param()),
+            }),
+        );
+        let f = borrow_fn(vec![], Some(ternary));
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(
+            has_e0513(&errors),
+            "borrow laundered through a ternary tail must emit E0513; got {errors:?}"
+        );
+    }
+
+    /// `fn f(b: Box) : i32 { b.n }` is *not* expressible as a borrow tail
+    /// here because reading a value out of a borrow is not a place binding;
+    /// the closest negative is a function with no borrow param at all, which
+    /// must stay clean — a primitive `borrowed` is passed by value.
+    #[test]
+    fn test_return_borrowed_primitive_is_clean() {
+        let lit = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let f = HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "f".into(),
+            kind: axle_hir::HirFunctionKind::Free,
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "b".into(),
+                ty: HirType::I32,
+                ownership: OwnershipKind::Borrowed,
+                ..Default::default()
+            }],
+            return_type: HirType::I32,
+            body: HirBlock::with_result(vec![], lit, sp()),
+            ..Default::default()
+        };
+        let mut errors = Vec::new();
+        check_function(&f, &mut errors);
+        assert!(
+            !has_e0513(&errors),
+            "returning a value out of a primitive borrow must stay clean; got {errors:?}"
+        );
     }
 }

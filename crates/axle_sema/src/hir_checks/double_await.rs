@@ -161,9 +161,9 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 }
                 self.visit_expr_post(expr);
             }
-            // `if`/ternary expression branches are mutually exclusive,
-            // exactly like the statement form.
-            HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+            // Ternary expression branches are mutually exclusive,
+            // exactly like the `if` statement form.
+            HirExprKind::Ternary(c) => {
                 self.visit_expr(&c.cond);
                 let entry = self.awaited.clone();
                 let then_end = self.run_branch(&entry, |v| v.visit_expr(&c.then_expr));

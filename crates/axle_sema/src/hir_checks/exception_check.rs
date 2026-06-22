@@ -93,40 +93,22 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Call(c) = &expr.kind {
-            if let Some(fid) = self.callee_fid(&c.target) {
-                if let Some(callee) = self.program.functions.get(fid.0 as usize) {
-                    for thrown in &callee.throws {
-                        if let Some(name) = type_name(self.program, thrown) {
-                            // Match the thrown class against the catch
-                            // / throws set polymorphically — `catch
-                            // (Exception e)` covers any subclass of
-                            // `Exception`, mirroring the standard semantics.
-                            // Walks `thrown`'s class `base` chain via
-                            // `type_id_of_thrown` so a deep hierarchy
-                            // (`IOException → Exception → Throwable`)
-                            // is matched at any level.
-                            let chain = thrown_name_chain(self.program, thrown);
-                            // Under the lenient (stdlib) model, unchecked
-                            // exceptions (`RuntimeException` / `Error`
-                            // family) propagate silently. Under the
-                            // strict model every declared exception of
-                            // the callee must be covered here.
-                            if !self.strict && !is_checked(&chain) {
-                                continue;
-                            }
-                            if !is_covered_chain(&chain, self.own, &self.catch_stack) {
-                                self.errors
-                                    .push(SemanticError::unhandled_exception_from_call(
-                                        &callee.name,
-                                        &name,
-                                        expr.span,
-                                    ));
-                            }
-                        }
-                    }
+        match &expr.kind {
+            HirExprKind::Call(c) => {
+                if let Some(fid) = self.callee_fid(&c.target) {
+                    self.check_callee_throws(fid, expr.span);
                 }
             }
+            // `new Foo(args)` lowers to an allocation expression, not a
+            // `HirCallTarget::Constructor`, so the `Call` arm never sees
+            // it. Resolve `Foo`'s ctor and run the same coverage check —
+            // otherwise a constructor's checked `!` set is silently
+            // bypassed at every `new` site.
+            HirExprKind::HeapAlloc(a)
+            | HirExprKind::StackAlloc(a)
+            | HirExprKind::SharedAlloc(a) => self.check_ctor_throws(a.ty, expr.span),
+            HirExprKind::ArenaAlloc(a) => self.check_ctor_throws(a.ty, expr.span),
+            _ => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -160,6 +142,53 @@ impl<'a> ExceptionVisitor<'a> {
         }
         if let Some(finally_block) = &tc.finally_block {
             walk_hir_block(self, finally_block);
+        }
+    }
+
+    /// Coverage check for every exception declared in `fid`'s `!` set:
+    /// each must be caught by an active frame or declared in the
+    /// enclosing function's own `!` set. Shared by the `Call` site and
+    /// the `new Foo()` allocation sites (whose ctor edge the `Call` arm
+    /// never sees), so one rule governs both.
+    fn check_callee_throws(&mut self, fid: FunctionId, span: axle_diagnostics::Span) {
+        let Some(callee) = self.program.functions.get(fid.0 as usize) else {
+            return;
+        };
+        for thrown in &callee.throws {
+            let Some(name) = type_name(self.program, thrown) else {
+                continue;
+            };
+            // Match the thrown class against the catch / throws set
+            // polymorphically — `catch (Exception e)` covers any
+            // subclass of `Exception`, mirroring the standard
+            // semantics. Walks `thrown`'s class `base` chain so a deep
+            // hierarchy (`IOException → Exception → Throwable`) is
+            // matched at any level.
+            let chain = thrown_name_chain(self.program, thrown);
+            // Under the lenient (stdlib) model, unchecked exceptions
+            // (`RuntimeException` / `Error` family) propagate silently.
+            // Under the strict model every declared exception of the
+            // callee must be covered here.
+            if !self.strict && !is_checked(&chain) {
+                continue;
+            }
+            if !is_covered_chain(&chain, self.own, &self.catch_stack) {
+                self.errors
+                    .push(SemanticError::unhandled_exception_from_call(
+                        &callee.name,
+                        &name,
+                        span,
+                    ));
+            }
+        }
+    }
+
+    /// Resolve the constructor of the class allocated by `new Foo()` and
+    /// run the same coverage check as a direct call to it. A class
+    /// without a registered ctor (no throwing constructor) is a no-op.
+    fn check_ctor_throws(&mut self, class: TypeId, span: axle_diagnostics::Span) {
+        if let Some(fid) = self.indices.constructors.get(&class).copied() {
+            self.check_callee_throws(fid, span);
         }
     }
 

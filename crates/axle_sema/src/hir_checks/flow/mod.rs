@@ -12,6 +12,10 @@
 //! - [`reachable_return`] — **E0001** missing return statement (a
 //!   non-void function whose body doesn't end on every path with a
 //!   `return` / `throw` / tail-expression).
+//! - [`definite_assignment`] — **E0010** read of a local that is
+//!   uninitialised on every path reaching the read (a `let x : T;`
+//!   never assigned before use). Guards the codegen invariant that a
+//!   `Direct` local always carries an initialiser.
 //!
 //! `return e;` *type* compatibility is **not** here; that's
 //! `return_type::ReturnTypeChecker`.
@@ -19,6 +23,7 @@
 pub mod bare_return;
 pub mod bool_condition;
 pub mod break_continue;
+pub mod definite_assignment;
 pub mod reachable_return;
 
 use crate::error::SemanticError;
@@ -42,6 +47,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
         break_continue::check_function(f, errors);
         bool_condition::check_function(f, &program.types, errors);
+        // Init-before-use applies to every function regardless of its
+        // return type — an uninitialised read in a `void` function
+        // ICEs codegen just the same.
+        definite_assignment::check_function(f, errors);
     }
 }
 

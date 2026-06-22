@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// A deferred-init local assigned inside a loop body before it is read
+// in that same body must not be flagged: assignment precedes the read
+// on the straight-line path through the body. The definite-assignment
+// rule threads assignments forward within a single body even though it
+// drops them at the loop exit (a `while` may run zero times).
+//
+// `acc` is initialised at its declaration; `cur` is the deferred-init
+// local exercised here. The loop runs 4 times, summing 0+1+2+3 = 6.
+//
+// exit code 101 on a wrong sum.
+
+fn main() : i32 {
+    let acc : i32 = 0;
+    let i : i32 = 0;
+    while (i < 4) {
+        let cur : i32;
+        cur = i;
+        acc = acc + cur;
+        i = i + 1;
+    }
+    if (acc != 6) { exit(101); }
+    return 0;
+}

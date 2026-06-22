@@ -2,9 +2,13 @@
 //!
 //! ## Retired / reserved slots
 //!
-//! - **E0007, E0010, E0011, E0012** — retired ; were only produced
+//! - **E0007, E0011, E0012** — retired ; were only produced
 //!   by constructor helpers that no pass called. Slots reservable
 //!   for future re-use without re-numbering existing codes.
+//! - **E0010** — reused for the definite-assignment rule: a read of
+//!   a local that is uninitialised on every path reaching it (a
+//!   `let x : T;` declared without an initialiser, never assigned
+//!   before the read). Minted by `flow::definite_assignment`.
 //! - **E0020** — never minted (gap kept for symmetry with the
 //!   pre-0021 unreachable diagnostic).
 //! - **E0502, E0503, E0507** — reserved for flow-sensitive
@@ -37,6 +41,7 @@ pub enum ErrorCode {
     E0006, // Wrong number of arguments
     E0008, // Break outside loop
     E0009, // Missing return value (bare `return;` in a non-void function)
+    E0010, // Read of a possibly-uninitialized local (definite-assignment)
     E0013, // Continue outside loop
     E0014, // Undefined type
     E0015, // Method not found on type
@@ -117,6 +122,12 @@ pub enum ErrorCode {
     /// iterator-protocol lowering for arbitrary iterables (collections,
     /// strings, …) is not implemented yet.
     E0517,
+    /// `for … of` over a `Range<T>` whose element type `T` is not an
+    /// integer (e.g. a floating-point range `0.0..2.0`). The loop
+    /// induction steps by 1 and is carried in an integer register, so a
+    /// non-integer range element has no valid lowering — sema rejects it
+    /// here instead of letting codegen panic on `into_int_value`.
+    E0518,
     /// Lambda / closure not yet implemented — sema rejects with a
     /// span before codegen sees the expression.
     E0700,
@@ -236,12 +247,12 @@ macro_rules! error_code_wire {
 }
 
 error_code_wire!(
-    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0013, E0014, E0015, E0016, E0017,
-    E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030, E0031,
-    E0281, E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511,
-    E0512, E0513, E0517, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714,
-    E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727,
-    E0728,
+    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0013, E0014, E0015, E0016,
+    E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
+    E0031, E0281, E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510,
+    E0511, E0512, E0513, E0517, E0518, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712,
+    E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725,
+    E0726, E0727, E0728,
 );
 
 impl fmt::Display for ErrorCode {

@@ -49,12 +49,28 @@ impl<'a> RangeChecker<'a> {
     /// `Range<T>`. Until iterator-protocol lowering ships, only
     /// `for x of (lo..hi)` and `for x of <range-typed binding>` are
     /// supported.
+    ///
+    /// When the iterable *is* a `Range<T>`, the element `T` must be an
+    /// integer: the induction steps by 1 and is carried in an integer
+    /// register, so a floating-point range (`0.0..2.0`) has no valid
+    /// lowering. Rejecting here turns what would be a codegen
+    /// `into_int_value` panic into a pointed `E0518` diagnostic.
     fn check_for_of_iterable(&mut self, iter: &HirExpr) {
-        if !matches!(&iter.ty, HirType::Range(_)) {
-            self.errors.push(SemanticError::for_of_non_range_iterable(
-                &pretty_type(self.types, &iter.ty),
-                iter.span,
-            ));
+        match &iter.ty {
+            HirType::Range(elem) if !elem.is_integer() => {
+                self.errors
+                    .push(SemanticError::for_of_range_must_be_integer(
+                        &pretty_type(self.types, elem),
+                        iter.span,
+                    ));
+            }
+            HirType::Range(_) => {}
+            _ => {
+                self.errors.push(SemanticError::for_of_non_range_iterable(
+                    &pretty_type(self.types, &iter.ty),
+                    iter.span,
+                ));
+            }
         }
     }
 }
@@ -127,6 +143,24 @@ mod tests {
         assert!(
             errors.is_empty(),
             "Range<I32> iterable must be accepted, got {:?}",
+            errors
+        );
+    }
+
+    /// `for x of 0.0..2.0` iterable is `Range<F64>` — the induction
+    /// cannot step in an integer register, so sema must reject it with
+    /// `for_of_range_must_be_integer` (E0518) carrying the iterable's
+    /// span, rather than letting codegen panic on `into_int_value`.
+    #[test]
+    fn for_of_float_range_element_is_flagged() {
+        let p = for_of_with_iterable_ty(HirType::Range(Box::new(HirType::F64)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("requires an integer element type")),
+            "expected for_of_range_must_be_integer diagnostic, got {:?}",
             errors
         );
     }

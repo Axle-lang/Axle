@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0281
+// A `mut` tuple parameter that is only ever *read* through its elements
+// (`(t.0).value`, never written) keeps E0281 firing: the `mut` promise
+// is unkept. The root-binding walk traces a tuple-element write back to
+// the param slot, so the *absence* of any such write is still detected
+// — tracing through `TupleAccess` does not weaken the diagnostic, it
+// only stops it from misfiring when a real mutation flows through the
+// element. Drop the `mut` (a plain borrow reads fine) or mutate the
+// binding.
+class Counter {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+fn peek(mut t : (Counter, i32)) : i32 {
+    return (t.0).value;   // E0281: `t` is declared `mut` but never written
+}
+
+fn main() : i32 {
+    return 0;
+}
