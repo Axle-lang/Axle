@@ -16,6 +16,15 @@
 //! paths skip emission — they're terminators that LLVM treats as
 //! escapes anyway, so an extra lifetime.end is redundant.
 //!
+//! ## Invariant
+//!
+//! This only ever marks allocas whose address does NOT escape the
+//! frame — guaranteed upstream by sema's escape analysis, which
+//! routes any escaping value to a non-stack tier before codegen.
+//! A `lifetime.end` on a slot whose address has escaped (returned,
+//! stored into a live heap object) would make every later access
+//! UB, so an escaping slot must never be registered here.
+//!
 //! ## Limitation
 //!
 //! Lifetimes are function-scoped, not lexical. A `for { let tmp = … }`
@@ -24,6 +33,7 @@
 //! `}`, so the colourer cannot reuse the slot for a sibling scope.
 //! Tightening this requires a HIR-side scope tracker.
 
+use crate::labels;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::BasicTypeEnum;
@@ -87,7 +97,7 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
     // pure stack-colouring hint to LLVM. A failure to emit one
     // pessimises layout but cannot produce incorrect code, so we
     // never want to abort compilation over it.
-    let _ = builder.build_call(f, &[size.into(), slot.ptr.into()], "");
+    let _ = builder.build_call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
     // `slot.ty` is part of the public signature; bind it so the
     // unused-arg lint stays quiet when the size-of path is dropped.
     let _: BasicTypeEnum<'_> = slot.ty;
@@ -104,6 +114,74 @@ pub(in crate::hir_codegen) fn emit_end<'ctx>(
     let f = intr_end(context, module);
     let size = context.i64_type().const_int(u64::MAX, true);
     // See `emit_start` for why the builder error is swallowed.
-    let _ = builder.build_call(f, &[size.into(), slot.ptr.into()], "");
+    let _ = builder.build_call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
     let _: BasicTypeEnum<'_> = slot.ty;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Count the declarations of `name` in the module.
+    fn count_decls(module: &Module<'_>, name: &str) -> usize {
+        let mut count = 0;
+        let mut it = module.get_first_function();
+        while let Some(f) = it {
+            if f.get_name().to_string_lossy() == name {
+                count += 1;
+            }
+            it = f.get_next_function();
+        }
+        count
+    }
+
+    #[test]
+    fn lifetime_decls_are_idempotent() {
+        let context = Context::create();
+        let module = context.create_module("lifetime_decl_test");
+        let s1 = intr_start(&context, &module);
+        let s2 = intr_start(&context, &module);
+        let e1 = intr_end(&context, &module);
+        let e2 = intr_end(&context, &module);
+        assert_eq!(s1.get_name(), s2.get_name());
+        assert_eq!(e1.get_name(), e2.get_name());
+        assert_eq!(count_decls(&module, INTR_LIFETIME_START), 1);
+        assert_eq!(count_decls(&module, INTR_LIFETIME_END), 1);
+    }
+
+    /// `emit_start` / `emit_end` use the `-1` whole-allocation
+    /// sentinel and bracket the alloca with a start/end pair. The
+    /// printed IR carries the `i64 -1` operand and the module verifies.
+    #[test]
+    fn emit_start_end_uses_whole_allocation_sentinel() {
+        let context = Context::create();
+        let module = context.create_module("lifetime_emit_test");
+        let builder = context.create_builder();
+        let void_ty = context.void_type();
+        let f = module.add_function("with_alloca", void_ty.fn_type(&[], false), None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+        let i32_ty = context.i32_type();
+        let slot_ptr = builder.build_alloca(i32_ty, "tmp").expect("alloca");
+        let slot = LifetimeSlot {
+            ptr: slot_ptr,
+            ty: i32_ty.into(),
+        };
+        emit_start(&context, &module, &builder, slot);
+        emit_end(&context, &module, &builder, slot);
+        builder.build_return(None).expect("build_return");
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("llvm.lifetime.start") && ir.contains("llvm.lifetime.end"),
+            "both lifetime markers must be emitted; got:\n{ir}"
+        );
+        assert!(
+            ir.contains("i64 -1"),
+            "size operand must be the -1 whole-allocation sentinel; got:\n{ir}"
+        );
+        module
+            .verify()
+            .expect("module with lifetime markers must verify");
+    }
 }

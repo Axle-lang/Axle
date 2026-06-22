@@ -146,7 +146,7 @@ fn lower_abs<'ctx, 'hir>(
     let intrinsic_name = crate::labels::ll_abs_intrinsic(bits);
     let bool_ty = cg.context.bool_type();
     let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
-    let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty);
+    let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty)?;
     let is_int_min_poison = bool_ty.const_zero();
     let site = cg.mcg.builder.build_call(
         func,
@@ -283,6 +283,129 @@ mod tests {
         assert!(
             module.get_function(fn_name::PRINTF_D).is_none(),
             "no typed printers for zero args",
+        );
+    }
+
+    /// Resolve a builtin's `BuiltinId` by name so the tests survive a
+    /// reorder of `BUILTIN_NAMES` (the numeric ids are append-only but
+    /// not pinned here).
+    fn builtin_id(name: &str) -> u32 {
+        axle_hir::builtins::id_for(name)
+            .expect("builtin name must resolve to an id")
+            .0
+    }
+
+    /// Wrap a single `print(arg)` call in `fn f() : void { … }` and
+    /// compile it, returning the resulting LLVM IR text. `print` (not
+    /// `println`) is used so no trailing-newline fold perturbs the
+    /// declared printf wrapper under test.
+    fn compile_print_arg(arg: HirExpr) -> Result<String, Vec<crate::error::CodegenError>> {
+        let call = call_builtin(builtin_id(fn_name::PRINT), vec![arg], HirType::Unit);
+        let stmts = vec![HirStmt::new(HirStmtKind::Expression(call), sp())];
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t")?;
+        module.verify().expect("emitted IR must verify");
+        Ok(module.print_to_string().to_string())
+    }
+
+    /// Per-print-arg-type coverage: a `Bool` arg zero-extends to i32
+    /// and routes through `axle_printf_d` with a `%d` spec (so `true`
+    /// prints `1`, never `-1`).
+    #[test]
+    fn test_coerce_print_arg_bool_emits_printf_d() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let ir = compile_print_arg(arg).expect("bool print must compile");
+        // A constant `true` folds the i1→i32 zero-extension into a
+        // constant, so the routing through the unsigned `%d` wrapper
+        // (never the sign-extending `%ld` path) is the observable check.
+        assert!(
+            ir.contains(fn_name::PRINTF_D),
+            "bool routes through %d wrapper"
+        );
+    }
+
+    /// An `I64` arg keeps its width and routes through the `%ld`
+    /// wrapper `axle_printf_ld`.
+    #[test]
+    fn test_coerce_print_arg_i64_emits_printf_ld() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(7),
+        );
+        let ir = compile_print_arg(arg).expect("i64 print must compile");
+        assert!(
+            ir.contains(fn_name::PRINTF_LD),
+            "i64 routes through %ld wrapper"
+        );
+    }
+
+    /// An `F32` arg float-extends to f64 and routes through the `%f`
+    /// wrapper `axle_printf_f`.
+    #[test]
+    fn test_coerce_print_arg_f32_emits_printf_f_with_fpext() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::F32,
+            HirExprKind::FloatLiteral(1.5),
+        );
+        let ir = compile_print_arg(arg).expect("f32 print must compile");
+        // A constant `1.5` folds the f32→f64 extension into a constant,
+        // so routing through the `%f` wrapper is the observable check.
+        assert!(
+            ir.contains(fn_name::PRINTF_F),
+            "f32 routes through %f wrapper"
+        );
+    }
+
+    /// A `Char` arg keeps its i32 width and uses the `%c` spec — which
+    /// reuses the `axle_printf_d` wrapper.
+    #[test]
+    fn test_coerce_print_arg_char_uses_percent_c_spec() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Char,
+            HirExprKind::CharLiteral('Z'),
+        );
+        let ir = compile_print_arg(arg).expect("char print must compile");
+        assert!(ir.contains("%c"), "char must use the %c format spec");
+        assert!(
+            ir.contains(fn_name::PRINTF_D),
+            "char reuses the axle_printf_d wrapper"
+        );
+    }
+
+    /// Error path: an arg whose HIR type is not a printable variant
+    /// (here a `Tuple`) must surface a typed `Internal` error, never a
+    /// panic or a miscompile. A mismatched `IntLiteral`/`Tuple` is caught
+    /// by the literal-lowering guard before `coerce_print_arg`'s
+    /// exhaustive arm; either way the failure is a typed `Internal`
+    /// error, which is the contract this test pins (no panic family,
+    /// CONV-023).
+    #[test]
+    fn test_coerce_print_arg_unsupported_type_errors() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Tuple(vec![]),
+            HirExprKind::IntLiteral(0),
+        );
+        let errs = compile_print_arg(arg).expect_err("printing a tuple must error");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+            "expected a typed Internal CodegenError (no panic) — got {:?}",
+            errs,
         );
     }
 

@@ -47,6 +47,24 @@ pub fn runtime_basic_call_returned_void(symbol: impl std::fmt::Display) -> Strin
     )
 }
 
+/// `declare_runtime_fn` found `symbol` already bound on the module
+/// with a function type that differs from the one the current site
+/// requests. The same runtime symbol is being declared with two
+/// incompatible C-ABI signatures (arg count / arg types / return
+/// type) — a codegen↔runtime drift that would otherwise build a
+/// call against the wrong signature and silently corrupt the IR.
+pub fn runtime_signature_conflict(
+    symbol: impl std::fmt::Display,
+    existing: impl std::fmt::Display,
+    requested: impl std::fmt::Display,
+) -> String {
+    format!(
+        "runtime symbol `{}` already declared as `{}` but re-declared as `{}` \
+         — a single runtime symbol must keep one C-ABI signature across all codegen sites",
+        symbol, existing, requested
+    )
+}
+
 /// `super(...)` invoked in a class whose base class has no
 /// constructor.
 pub fn super_base_no_ctor(base_type_id: impl std::fmt::Display) -> String {

@@ -108,62 +108,10 @@ pub const FLOAT_BITS_NON_F32_F64: &str =
 pub const DEFER_WITHOUT_FRAME: &str =
     "internal: `defer` reached codegen with no enclosing defer frame — emit_body pushes one frame per function body, so a missing frame is a broken push/pop discipline, not a user error";
 
-// ── "Unlowered HIR variant leaked past sema" markers.
-//
-// Sema's `checks::unsupported_features` rejects each of these with a
-// pointed E0700-E0705 diagnostic. The codegen sites below fire
-// `internal_err(*)` only in the event the check was bypassed (test
-// fixture that builds HIR directly, or a sema regression that forgets
-// to run the check) — users never see them in normal compilation.
-
-pub const LAMBDA_LEAKED_PAST_SEMA: &str =
-    "HirExprKind::Lambda reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0700";
-pub const ASYNC_BLOCK_LEAKED_PAST_SEMA: &str =
-    "HirExprKind::AsyncBlock reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0701";
-pub const IMPORT_CALL_LEAKED_PAST_SEMA: &str =
-    "HirCallTarget::Import reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0702";
-pub const TRY_RESOURCES_LEAKED_PAST_SEMA: &str =
-    "HirStmtKind::TryResources reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0703";
-pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
-    "HirStmtKind::NestedItem(Type) reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0705";
-pub const INTERFACE_DISPATCH_NO_IMPLEMENTORS: &str =
-    "HirCallTarget::InterfaceMethod reached codegen with an empty dispatch table — \
-     sema's `interface_vtables` analysis and the type checker drifted";
-pub const INTERFACE_DISPATCH_NO_RECEIVER: &str =
-    "interface dispatch call has no receiver argument — sema must prepend the \
-     interface-typed receiver as the first HIR argument";
-
-// ── `super(...)` lowering — see `hir_codegen::super_call`.
-
-pub const SUPER_OUTSIDE_CLASS: &str = "super(...) outside of a class method (no enclosing class)";
-pub const SUPER_BASE_MISSING: &str = "super(...) in a class with no base";
-
-// ── `spawn` lowering — see `hir_codegen::concurrency::spawn`.
-
-// The user-facing rejection for these shapes lives in sema
-// (`checks::unsupported_features`, codes E0710..E0713). Codegen only
-// reaches these constants if a HIR rejected by sema somehow leaks
-// past — surfaced as an internal error so the regression is loud.
-pub const SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA: &str =
-    "internal: spawn on stdlib handle-class method reached codegen — sema E0711 should have rejected it";
-pub const SPAWN_TARGET_NOT_DIRECT_LEAKED_PAST_SEMA: &str =
-    "internal: spawn on a non-direct call target reached codegen — sema E0713 should have rejected it";
-pub const SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA: &str =
-    "internal: spawn on stdlib handle-class constructor reached codegen — sema E0712 should have rejected it";
-pub const SPAWN_CLASS_NO_CTOR: &str = "spawn on a class with no constructor is not supported — \
-     default-init isn't defined for concurrent construction";
-pub const SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA: &str =
-    "internal: spawn on a non-call / non-`new` expression reached codegen — sema E0713 should have rejected it";
-pub const SPAWN_NATIVE_FN_LEAKED_PAST_SEMA: &str =
-    "internal: spawn on a `native` function reached codegen — sema E0710 should have rejected it";
-pub const SPAWN_CTOR_CLASS_LOOKUP_MISS: &str =
-    "spawn ctor thunk: class id resolves to no HirTypeDef::Class — codegen \
-     cannot stamp the __type_id slot without a class layout";
+// "Leaked past sema" markers + `super` / `spawn` lowering
+// preconditions live in the sibling [`super::gate_violations`] module
+// (re-exported), split out to keep this message table under the
+// file-length cap.
 
 pub const STRING_CONCAT_EMPTY: &str =
     "StringConcat reached codegen with no parts — sema invariant violated \
@@ -227,6 +175,37 @@ pub const THIS_OUTSIDE_METHOD: &str =
     "`this` used outside a method (no self parameter in current function)";
 pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
     "HirLValue::Error reached codegen — sema should have stopped compilation";
+pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =
+    "HirLValue::Deref operand lowered to a non-pointer LLVM value — \
+     sema's deref_non_pointer gate should have rejected `*<non-pointer> = …`";
+
+// ── Compound assignment ───────────────────────────────────────────────────
+
+/// A `Compound { op: Bit(_) }` reached codegen with a non-integer
+/// operand after coercion to the result type — sema's `compound`
+/// bitwise gate (mirror of `binary::bit::check`) should have rejected
+/// `f &= g` / `b ^= c` upstream with E0001. Surfacing this as a typed
+/// internal error keeps `apply_bit_op` from panicking inside inkwell's
+/// `into_int_value()` on a `FloatValue`.
+pub const COMPOUND_BIT_NON_INTEGER: &str =
+    "compound bitwise op lowered a non-integer operand — sema's bitwise gate \
+     should have rejected a float / bool compound bit";
+
+/// A scalar-integer compound arith op (`+= -= *= /= %=` on an integer
+/// result type) lowered an operand that is not an `IntValue` after
+/// coercion. The `Vec` result type is routed to `arith_vector` before
+/// this point, so a non-integer here means an unexpected LLVM shape;
+/// surfacing it as a typed internal error keeps `apply_arith_op` from
+/// panicking inside inkwell's `into_int_value()`.
+pub const COMPOUND_ARITH_NON_INTEGER: &str =
+    "compound arithmetic op lowered a non-integer operand on the integer path";
+
+/// A scalar-float compound arith op lowered an operand that is not a
+/// `FloatValue` after coercion. Mirrors [`COMPOUND_ARITH_NON_INTEGER`]
+/// for the float path so `into_float_value()` never panics on an
+/// unexpected LLVM shape.
+pub const COMPOUND_ARITH_NON_FLOAT: &str =
+    "compound arithmetic op lowered a non-float operand on the float path";
 
 // ── Inc / dec ────────────────────────────────────────────────────────────
 
@@ -247,6 +226,11 @@ pub const AWAIT_HANDLE_NOT_INT: &str =
 pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no computable size_of";
 pub const SPAWN_ARGS_NO_SIZE: &str = "spawn args struct has no computable size";
 pub const SPAWN_RETURN_NO_SIZEOF: &str = "spawn return composite has no computable size_of";
+/// Builder had no active insert block after emitting the composite-box
+/// or composite-throw basic block inside a spawn thunk. Indicates an
+/// LLVM IR builder state violation — should never occur in practice.
+pub const THUNK_COMPOSITE_NO_INSERT_BLOCK: &str =
+    "spawn thunk: builder has no active insert block after composite-result branch";
 
 pub const DROP_ENUM_NO_BLOCK: &str =
     "internal: DropEnumPayload emitted with no current basic block — the \
@@ -285,6 +269,8 @@ pub const FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED: &str =
 pub const FOR_OF_RANGE_NOT_RANGEBINARY: &str = "for_of_range iterable is not a RangeBinary";
 pub const FOR_OF_RANGE_INDUCTION_UNBOUND: &str =
     "for_of_range: induction local must be bound when lowering the loop exit";
+pub const FOR_OF_RANGE_ELEM_NOT_INTEGER: &str =
+    "for_of_range: range element type is not an integer — sema's hir_checks::range_check (E0518) must reject a floating-point for-of range before codegen";
 
 /// `set_metadata` for `!llvm.loop` failed — wraps the inkwell error
 /// so the diagnostic carries the underlying cause.

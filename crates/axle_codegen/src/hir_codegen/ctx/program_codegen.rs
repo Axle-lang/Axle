@@ -308,17 +308,33 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// so they don't go through and don't perturb the
     /// `mcg.functions` index protected by `mcg.frozen`. See
     /// [`ModuleCg::functions`] for the freeze-scope contract.
+    ///
+    /// # Errors
+    /// Returns an `internal_err` when `symbol` is already bound with a
+    /// function type that differs from `fn_ty`. Dedup is by *name*, so
+    /// without this guard a second site requesting a different C-ABI
+    /// signature (arg count / arg types / return type) would silently
+    /// receive the first site's `FunctionValue` and build its call
+    /// against the wrong signature — a codegen↔runtime drift that
+    /// corrupts the IR with no diagnostic. The signature is the SSOT
+    /// for the runtime symbol's shape, mirroring CONV-005 for its name.
     pub(in crate::hir_codegen) fn declare_runtime_fn(
         &mut self,
         symbol: &str,
         fn_ty: inkwell::types::FunctionType<'ctx>,
-    ) -> inkwell::values::FunctionValue<'ctx> {
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
         if let Some(f) = self.mcg.module.get_function(symbol) {
-            return f;
+            let existing = f.get_type();
+            if existing != fn_ty {
+                return Err(internal_err(msg::runtime_signature_conflict(
+                    symbol, existing, fn_ty,
+                )));
+            }
+            return Ok(f);
         }
         let fn_val = self.mcg.module.add_function(symbol, fn_ty, None);
         apply_runtime_purity_attrs(self.context, symbol, fn_val);
-        fn_val
+        Ok(fn_val)
     }
 
     /// Three-pass compilation:
@@ -391,8 +407,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             // unsubstituted `TypeParam(i)` types in their body and
             // are never called directly. Sema's `try_instantiate`
             // has already cloned a fully-substituted instance per
-            // `Class<T1,…>` site; only the instance is reachable.
-            if is_generic_template_method(hir, f) {
+            // `Class<T1,…>` site; only the instance is reachable. The
+            // "is this a template body?" fact is stamped on the
+            // `HirFunction` by `hir_analyses::template_body`; codegen
+            // reads the field rather than re-deriving it from the
+            // class's `type_params` / `type_args` shape (CONV-001).
+            if f.is_template_body {
                 continue;
             }
             if let Err(e) = functions::emit_body(self, i, f) {
@@ -407,24 +427,90 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 }
 
-/// `true` when `f` is a method (instance/static/ctor/dtor) of a
-/// generic class template — i.e. the class still carries
-/// `type_params` and no `type_args` (the latter being populated
-/// only on the cloned instantiation). Template bodies hold
-/// `TypeParam(i)` annotations that codegen has no LLVM mapping for.
-fn is_generic_template_method(hir: &axle_hir::HirProgram, f: &axle_hir::HirFunction) -> bool {
-    let Some(class) = f.kind.class() else {
-        return false;
-    };
-    let Some((_, def)) = hir.types.get(class.0 as usize) else {
-        return false;
-    };
-    matches!(
-        def,
-        axle_hir::HirTypeDef::Class {
-            type_params,
-            type_args,
-            ..
-        } if !type_params.is_empty() && type_args.is_empty(),
-    )
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build a bare `ProgramCodegen` over an empty `HirProgram` —
+    /// enough to exercise the module-level `declare_runtime_fn`
+    /// idempotency / drift guard without a full compilation unit.
+    fn fresh<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        ProgramCodegen::new_with_opts(
+            context,
+            "drift_guard_test",
+            StdlibMetadata::empty(),
+            hir,
+            crate::hir_codegen::CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program")
+    }
+
+    #[test]
+    fn test_declare_runtime_fn_first_declaration_succeeds() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let fn_ty = context
+            .void_type()
+            .fn_type(&[context.i64_type().into()], false);
+        let declared = cg.declare_runtime_fn("axle_drift_probe", fn_ty);
+
+        assert!(declared.is_ok(), "first declaration must succeed");
+    }
+
+    #[test]
+    fn test_declare_runtime_fn_same_signature_reuses_value() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        let fn_ty = context
+            .void_type()
+            .fn_type(&[context.i64_type().into()], false);
+        let first = cg
+            .declare_runtime_fn("axle_drift_probe", fn_ty)
+            .expect("first declaration must succeed");
+        // Re-declaring with an identical signature is the nominal
+        // idempotent path: same `FunctionValue`, no error.
+        let second = cg
+            .declare_runtime_fn("axle_drift_probe", fn_ty)
+            .expect("re-declaration with the same signature must succeed");
+
+        assert_eq!(
+            first, second,
+            "idempotent re-declaration must return the cached FunctionValue"
+        );
+    }
+
+    #[test]
+    fn test_declare_runtime_fn_divergent_signature_is_rejected() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh(&context, &hir);
+
+        // First site: `void (i64)`.
+        let first_ty = context
+            .void_type()
+            .fn_type(&[context.i64_type().into()], false);
+        cg.declare_runtime_fn("axle_drift_probe", first_ty)
+            .expect("first declaration must succeed");
+
+        // Second site: same symbol, divergent return type + arg width.
+        // Without the drift guard this would silently hand back the
+        // first declaration's `void (i64)` value, corrupting the IR.
+        let second_ty = context
+            .i32_type()
+            .fn_type(&[context.i32_type().into()], false);
+        let conflict = cg.declare_runtime_fn("axle_drift_probe", second_ty);
+
+        assert!(
+            matches!(conflict, Err(CodegenError::Internal { .. })),
+            "a divergent re-declaration of the same runtime symbol must \
+             return an internal error, got {conflict:?}"
+        );
+    }
 }

@@ -51,13 +51,10 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
     cg.mcg.builder.position_at_end(layout.dispatch_bb);
-    let class_val = cg
-        .mcg
-        .builder
-        .build_load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
-        .into_int_value();
     // No catches: route the dispatch entry directly to the rethrow
-    // tail so the rethrow_bb is reachable in the CFG.
+    // tail so the rethrow_bb is reachable in the CFG. The class load
+    // below is only needed to compare against catch ids, so it sits
+    // after this early return — an empty chain emits no dead load.
     if catches.is_empty() {
         cg.mcg
             .builder
@@ -65,6 +62,11 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         cg.mcg.builder.position_at_end(layout.rethrow_bb);
         return Ok(());
     }
+    let class_val = cg
+        .mcg
+        .builder
+        .build_load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
+        .into_int_value();
     for (i, catch) in catches.iter().enumerate() {
         // Union the subclass id-set of every type in this clause: a
         // multi-catch `X | Y` matches a thrown class in ANY member's
@@ -130,7 +132,7 @@ fn match_any_id<'ctx, 'hir>(
             }
         });
     }
-    Ok(acc.expect("catch_closure always returns at least `expected_id`"))
+    acc.ok_or_else(|| internal_err(msg::CATCH_CLOSURE_EMPTY.to_string()))
 }
 
 /// Phase 4a — the "no catch matched" tail. Positions on the rethrow

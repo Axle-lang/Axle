@@ -661,6 +661,18 @@ pub const LL_AWAIT_TO_PTR: &str = "await_to_ptr";
 pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
 pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";
 pub const LL_AWAIT_BOX_FREE: &str = "await_box_free";
+/// Exception check inside a composite-returning spawn thunk — the
+/// poll that guards whether the result box should be allocated.
+pub const LL_THUNK_HAS_EXC: &str = "thunk_has_exc";
+/// Basic-block label for the box-and-return path (no exception).
+pub const LL_THUNK_COMPOSITE_BOX_BB: &str = "thunk.composite.box";
+/// Basic-block label for the throw-fast-path (exception in flight —
+/// return i64 0 without allocating the result box).
+pub const LL_THUNK_COMPOSITE_THROW_BB: &str = "thunk.composite.throw";
+/// Result of the exception-conditional merge inside the thunk.
+pub const LL_THUNK_COMPOSITE_MERGE_BB: &str = "thunk.composite.merge";
+/// Phi node merging the boxed pointer or 0 after the exception check.
+pub const LL_THUNK_COMPOSITE_PHI: &str = "thunk_composite_ret";
 
 // ── RTTI ─────────────────────────────────────────────────────────────────────
 pub const LL_RTTI_TAG_PTR: &str = "rtti_tag_ptr";

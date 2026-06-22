@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     };
     let i64_ty = cg.context.i64_type();
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(sym, await_fn_ty);
+    let await_fn = cg.declare_runtime_fn(sym, await_fn_ty)?;
 
     let site = cg
         .mcg
@@ -75,7 +75,7 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     let bool_ty = cg.context.bool_type();
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
-    let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty);
+    let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty)?;
     let site = cg
         .mcg
         .builder
@@ -93,7 +93,7 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     let bool_ty = cg.context.bool_type();
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
-    let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty);
+    let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty)?;
     let site =
         cg.mcg
             .builder
@@ -125,7 +125,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
             .build_int_s_extend(ms_raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
     };
     let wait_ty = bool_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
-    let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty);
+    let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty)?;
     let site = cg.mcg.builder.build_call(
         wait_fn,
         &[handle.into(), ms.into()],
@@ -151,7 +151,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 
     cg.mcg.builder.position_at_end(consume_bb);
     let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty);
+    let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
     let v_site =
         cg.mcg
             .builder
@@ -169,7 +169,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 
     cg.mcg.builder.position_at_end(timeout_bb);
     let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
-    let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty);
+    let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty)?;
     cg.mcg
         .builder
         .build_call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
@@ -178,7 +178,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // or propagates it. The phi value on this edge is `undef` — never
     // read, since the poll always diverts (the slot is non-empty).
     let raise_ty = cg.context.void_type().fn_type(&[], false);
-    let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty);
+    let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty)?;
     cg.mcg
         .builder
         .build_call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
@@ -307,7 +307,7 @@ fn unbox_composite_result<'ctx, 'hir>(
         .context
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty);
+    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
     cg.mcg.builder.build_call(
         free_fn,
         &[box_ptr.into(), size_const.into()],

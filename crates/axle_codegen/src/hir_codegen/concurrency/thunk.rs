@@ -92,7 +92,85 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         } => Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into()),
     };
 
-    let widened = widen_value_to_i64(cg, result, &result_ty)?;
+    // For composite return types (Tuple / User struct / Array), the
+    // normal path boxes the result via `axle_raw_alloc` so it fits in
+    // an `i64`. But when an exception is in flight, the runtime
+    // discards the return value (`return 0` in both `thread.rs` and
+    // `coro/consume.rs`) before `unbox_composite_result` can run on
+    // the consumer side — leaving the box permanently orphaned.
+    //
+    // Guard: poll `axle_has_exception()` *before* boxing. If an
+    // exception is pending, skip the alloc entirely and return `i64 0`
+    // immediately (consistent with what the runtime would have returned
+    // anyway). The args-struct free still runs on the merge path so it
+    // always completes before the thunk exits.
+    //
+    // Non-composite types never allocate a box, so no guard is needed
+    // for them — `widen_value_to_i64` handles them without an alloc.
+    let widened = if matches!(
+        &result_ty,
+        HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }
+    ) {
+        let bool_ty = cg.context.bool_type();
+        let has_exc_fn_ty = bool_ty.fn_type(&[], false);
+        let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
+        let has_exc_site = cg
+            .mcg
+            .builder
+            .build_call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
+        let has_exc = cg
+            .call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?
+            .into_int_value();
+
+        let box_bb = cg
+            .context
+            .append_basic_block(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
+        let throw_bb = cg
+            .context
+            .append_basic_block(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
+        let merge_bb = cg
+            .context
+            .append_basic_block(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
+
+        // exception set → skip boxing, go to throw path
+        cg.mcg
+            .builder
+            .build_conditional_branch(has_exc, throw_bb, box_bb)?;
+
+        // box path: box the composite value, branch to merge
+        cg.mcg.builder.position_at_end(box_bb);
+        let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
+        let boxed = box_composite_result(cg, composite_val, &result_ty)?;
+        let box_end = cg
+            .mcg
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
+        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+
+        // throw path: return i64 0 without allocating the box; the
+        // runtime already returns 0 for an excepted task so this is
+        // consistent with what the consumer side observes.
+        cg.mcg.builder.position_at_end(throw_bb);
+        let zero = i64_ty.const_zero();
+        let throw_end = cg
+            .mcg
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
+        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+
+        // merge: pick boxed pointer or 0 via phi
+        cg.mcg.builder.position_at_end(merge_bb);
+        let phi = cg
+            .mcg
+            .builder
+            .build_phi(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
+        phi.add_incoming(&[(&boxed, box_end), (&zero, throw_end)]);
+        phi.as_basic_value().into_int_value()
+    } else {
+        widen_value_to_i64(cg, result, &result_ty)?
+    };
 
     // Free the args struct before returning so spawn-with-args
     // doesn't leak. Zero-arg case was passed null — match that with
@@ -101,7 +179,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .context
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty);
+    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
     cg.mcg.builder.build_call(
         free_fn,
         &[args_ptr.into(), args_struct_size.into()],

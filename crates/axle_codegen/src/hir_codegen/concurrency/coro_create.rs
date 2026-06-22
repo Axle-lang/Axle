@@ -102,7 +102,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         ],
         false,
     );
-    let create_fn = cg.declare_runtime_fn(symbol::CORO_CREATE, create_ty);
+    let create_fn = cg.declare_runtime_fn(symbol::CORO_CREATE, create_ty)?;
     let resume_ptr = resume_fn.as_global_value().as_pointer_value();
     let call = cg.mcg.builder.build_call(
         create_fn,

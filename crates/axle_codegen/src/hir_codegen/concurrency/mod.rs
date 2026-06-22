@@ -15,13 +15,16 @@
 //!    from a heap `ArgsStruct_N` passed via the pointer, and frees
 //!    the struct via `axle_raw_free` before returning.
 //! 3. A single runtime call
-//!    `axle_spawn_i64(thunk_ptr, args_ptr) -> i64` registers the
-//!    thread and returns a handle.
+//!    `axle_thread_spawn(thunk_ptr, args_ptr) -> i64`
+//!    (`symbol::THREAD_SPAWN`) registers the thread and returns a
+//!    handle.
 //!
-//! `await future` lowers to:
+//! `await future` / `task.join()` lowers to:
 //!
 //! 1. Evaluate the future expression into an `i64` handle.
-//! 2. Call `axle_await_i64(handle) -> i64`.
+//! 2. Call `axle_coro_await(handle) -> i64` (for `Future<T>`,
+//!    `symbol::CORO_AWAIT`) or `axle_thread_await(handle) -> i64`
+//!    (for `Task<T>`, `symbol::THREAD_AWAIT`).
 //! 3. Coerce the result to the expression's HIR type (truncate for
 //!    smaller ints, `bitcast` for floats, `inttoptr` for pointers).
 //!

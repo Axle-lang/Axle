@@ -27,6 +27,12 @@ pub fn free_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
 pub const CATCH_NON_CLASS_TYPE: &str =
     "catch clause's exception type is not a class — sema must reject this";
 
+/// `match_any_id` received an empty id set — `catch_closure` is
+/// guaranteed to return at least the `expected_id`, so an empty set is
+/// a sema↔codegen drift rather than a user error.
+pub const CATCH_CLOSURE_EMPTY: &str =
+    "catch dispatch reached an empty id closure — catch_closure must return at least expected_id";
+
 /// `?.` safe-field operator applied to a non-pointer field
 /// type. The runtime null guard requires a nullable pointer
 /// receiver; primitive fields go through the normal `.` op.

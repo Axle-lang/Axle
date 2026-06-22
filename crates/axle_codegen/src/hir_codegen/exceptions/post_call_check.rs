@@ -31,8 +31,6 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
 ) -> Result<(), CodegenError> {
     let function = cg.current_function()?;
     let bool_ty = cg.context.bool_type();
-    let i32_ty = cg.context.i32_type();
-    let ptr_ty = cg.opaque_ptr_type();
 
     // Skip the check when the current block is already terminated —
     // the call we just emitted may have been a tail-call wrapped in
@@ -69,27 +67,15 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
 
     // Unwind path.
     cg.mcg.builder.position_at_end(unwind_bb);
+    // Take the exception into SSA *first* on BOTH branches — read
+    // class_id (non-clearing) then `take_exception` (clears both
+    // slots) — so the runtime thread-local is clear before any
+    // `finally` body runs. Otherwise a call inside `finally` would
+    // re-observe this still-pending exception via its own post-call
+    // poll and spuriously unwind (skipping the enclosing finallies and
+    // re-arming an already-in-flight exception).
+    let (ptr_val, class_val) = take_exception_into_ssa(cg)?;
     if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
-        // Take the exception into SSA *first* — read class_id
-        // (non-clearing) then `take_exception` (clears both slots) —
-        // so the runtime thread-local is clear before any `finally`
-        // body runs. Otherwise a call inside `finally` would
-        // re-observe this still-pending exception via its own
-        // post-call poll and spuriously unwind.
-        let class_val = RuntimeCall::new(
-            cg,
-            symbol::CURRENT_EXCEPTION_CLASS_ID,
-            RuntimeReturn::Basic(i32_ty.into()),
-        )
-        .build_basic(labels::LL_THROW_CALL)?
-        .into_int_value();
-        let ptr_val = RuntimeCall::new(
-            cg,
-            symbol::TAKE_EXCEPTION,
-            RuntimeReturn::Basic(ptr_ty.into()),
-        )
-        .build_basic(labels::LL_THROW_CALL)?
-        .into_pointer_value();
         // Run the `finally` of any construct abandoned between this
         // call and the target try-scope (a call in a catch body whose
         // own try-scope was already popped). No-op for a call in the
@@ -105,8 +91,9 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
             scope.store_and_branch(cg, ptr_val, class_val)?;
         }
     } else {
-        // No enclosing try-scope: run every active `finally`, release
-        // the owned locals live at this call site, then propagate
+        // No enclosing try-scope: run every active `finally` (now with
+        // the thread-local cleared), release the owned locals live at
+        // this call site, re-arm the exception, then propagate
         // frame-by-frame (or abort in `main`).
         cg.emit_finallies_above_depth(0)?;
         if !cg.current_block_is_terminated() {
@@ -122,13 +109,52 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
             emit_call_site_unwind_cleanups(cg, call_id)?;
         }
         if !cg.current_block_is_terminated() {
-            emit_unwind_propagation(cg)?;
+            // Re-stash the exception into the runtime thread-local
+            // (cleared above so the finallies ran clean) right before
+            // the propagation terminator hands control back to the
+            // caller's poll.
+            emit_unwind_propagation(cg, ptr_val, class_val)?;
         }
     }
 
     // Continue normal control flow.
     cg.mcg.builder.position_at_end(normal_bb);
     Ok(())
+}
+
+/// Take the pending exception out of the runtime thread-local into SSA
+/// values: read `CURRENT_EXCEPTION_CLASS_ID` (non-clearing) then
+/// `TAKE_EXCEPTION` (clears both runtime slots). After this call the
+/// thread-local is empty, so any `finally` body lowered next cannot
+/// re-observe the in-flight exception through its own post-call poll.
+/// The returned `(ptr, class_id)` carry the exception for the dispatch
+/// chain or a re-stash before frame-by-frame propagation.
+fn take_exception_into_ssa<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+) -> Result<
+    (
+        inkwell::values::PointerValue<'ctx>,
+        inkwell::values::IntValue<'ctx>,
+    ),
+    CodegenError,
+> {
+    let i32_ty = cg.context.i32_type();
+    let ptr_ty = cg.opaque_ptr_type();
+    let class_val = RuntimeCall::new(
+        cg,
+        symbol::CURRENT_EXCEPTION_CLASS_ID,
+        RuntimeReturn::Basic(i32_ty.into()),
+    )
+    .build_basic(labels::LL_THROW_CALL)?
+    .into_int_value();
+    let ptr_val = RuntimeCall::new(
+        cg,
+        symbol::TAKE_EXCEPTION,
+        RuntimeReturn::Basic(ptr_ty.into()),
+    )
+    .build_basic(labels::LL_THROW_CALL)?
+    .into_pointer_value();
+    Ok((ptr_val, class_val))
 }
 
 /// Re-emit the owned-local scope-exit cleanups sema stamped for the

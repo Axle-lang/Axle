@@ -44,7 +44,7 @@ pub(super) fn lower_print<'ctx, 'hir>(
     if append_newline && args.is_empty() {
         let ptr_ty = cg.context.ptr_type(AddressSpace::default());
         let nl = intern_cstring(cg, "\n", labels::LL_CSTR)?;
-        let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()]);
+        let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()])?;
         cg.mcg
             .builder
             .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
@@ -89,7 +89,7 @@ fn emit_print_arg<'ctx, 'hir>(
         cg,
         spec.symbol,
         &[ptr_ty.into(), call_val.get_type().into()],
-    );
+    )?;
     cg.mcg.builder.build_call(
         fn_val,
         &[fmt_ptr.into(), call_val.into()],
@@ -138,7 +138,24 @@ fn coerce_print_arg<'ctx, 'hir>(
         | HirType::HeapWeak(_)
         | HirType::Borrow(_)
         | HirType::Nullable(_) => Ok((&PRINTF_LD_SPEC, ptr_to_i64(cg, value)?)),
-        _ => Err(internal_err(msg::print_unsupported_hir_type(ty))),
+        // Every remaining variant is enumerated so a new `HirType`
+        // breaks this match (CONV-003) and forces a deliberate
+        // print-spec decision instead of silently falling into
+        // "unsupported". These all reach `print` only via a sema /
+        // codegen drift; the typed `internal_err` flags the bug.
+        HirType::Unit
+        | HirType::ArenaRef(..)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TypeParam(_)
+        | HirType::Error => Err(internal_err(msg::print_unsupported_hir_type(ty))),
     }
 }
 
@@ -216,7 +233,7 @@ fn declare_axle_printf<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     name: &str,
     params: &[BasicMetadataTypeEnum<'ctx>],
-) -> FunctionValue<'ctx> {
+) -> Result<FunctionValue<'ctx>, CodegenError> {
     let fn_ty = cg.context.i32_type().fn_type(params, false);
     cg.declare_runtime_fn(name, fn_ty)
 }

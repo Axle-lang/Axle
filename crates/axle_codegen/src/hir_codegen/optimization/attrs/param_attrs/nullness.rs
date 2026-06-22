@@ -39,3 +39,82 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::ParamAbiAttrs;
+    use inkwell::context::Context;
+    use inkwell::AddressSpace;
+
+    fn param(nonnull: bool, noundef: bool) -> HirParameter {
+        HirParameter {
+            abi_attrs: ParamAbiAttrs {
+                nonnull,
+                noundef,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    /// A pointer param stamped `nonnull` + `noundef` gets both LLVM
+    /// attributes on its slot; the module verifies.
+    #[test]
+    fn nonnull_and_noundef_land_on_pointer_slot() {
+        let context = Context::create();
+        let module = context.create_module("nullness_ptr_test");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("one_ptr", fn_ty, None);
+
+        apply(&context, f, &[param(true, true)]);
+
+        let ir = module.print_to_string().to_string();
+        assert!(ir.contains("nonnull"), "expected nonnull; got:\n{ir}");
+        assert!(ir.contains("noundef"), "expected noundef; got:\n{ir}");
+        module.verify().expect("module must verify");
+    }
+
+    /// `nonnull` is pointer-only: stamped on a non-pointer slot it is
+    /// skipped, while `noundef` (valid on any scalar) still applies.
+    #[test]
+    fn nonnull_skipped_on_non_pointer_noundef_kept() {
+        let context = Context::create();
+        let module = context.create_module("nullness_int_test");
+        let i64_ty = context.i64_type();
+        let fn_ty = context.void_type().fn_type(&[i64_ty.into()], false);
+        let f = module.add_function("int_param", fn_ty, None);
+
+        apply(&context, f, &[param(true, true)]);
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("nonnull"),
+            "nonnull must not attach to a non-pointer slot; got:\n{ir}"
+        );
+        assert!(
+            ir.contains("noundef"),
+            "noundef applies to any scalar slot; got:\n{ir}"
+        );
+        module.verify().expect("module must verify");
+    }
+
+    /// No stamps → no attributes.
+    #[test]
+    fn no_stamp_emits_no_attribute() {
+        let context = Context::create();
+        let module = context.create_module("nullness_none_test");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("one_ptr", fn_ty, None);
+
+        apply(&context, f, &[param(false, false)]);
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("nonnull") && !ir.contains("noundef"),
+            "no stamps means no attributes; got:\n{ir}"
+        );
+    }
+}

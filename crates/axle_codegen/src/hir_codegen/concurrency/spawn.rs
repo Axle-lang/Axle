@@ -77,7 +77,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let spawn_fn = cg.declare_runtime_fn(symbol::THREAD_SPAWN, spawn_fn_ty);
+    let spawn_fn = cg.declare_runtime_fn(symbol::THREAD_SPAWN, spawn_fn_ty)?;
 
     // Release fence before the runtime call. The Rust-side
     // `axle_spawn_i64` creates an OS thread, and OS thread creation
@@ -101,7 +101,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
         &[thunk_ptr.into(), args_ptr.into()],
         labels::LL_SPAWN_CALL,
     )?;
-    cg.call_basic_value(site, "axle_spawn_i64 must return an i64")
+    cg.call_basic_value(site, "axle_thread_spawn must return an i64")
 }
 
 /// Validate `inner` as a spawnable call and collect the target,

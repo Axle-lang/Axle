@@ -19,7 +19,8 @@ use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
-use inkwell::values::{IntValue, PointerValue};
+use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::values::{BasicMetadataValueEnum, IntValue, PointerValue};
 
 /// Terminate the current basic block on the unwind path. For
 /// `main`, calls `axle_unhandled_exception()` (`-> !`) followed by
@@ -57,11 +58,31 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
     Ok(())
 }
 
-/// Emit the standard cleanup chain (synchronized unlocks, defers,
-/// arena reset) followed by `emit_unwind_terminator`. Used by the
-/// post-call polling check when no try-scope is active.
-pub(super) fn emit_unwind_propagation(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
+/// Re-arm the exception held in SSA, emit the standard cleanup chain
+/// (synchronized unlocks, defers, arena reset), then close the block
+/// with `emit_unwind_terminator`. Used by the post-call polling check
+/// when no try-scope is active.
+///
+/// The caller takes the exception into SSA *before* running any active
+/// `finally` (so a call inside a `finally` cannot re-observe a pending
+/// exception). The runtime thread-local is therefore clear here; this
+/// re-stashes `(value, class_id)` via `__axle_throw` so the terminator's
+/// `return undef` hands a still-armed exception back to the caller's
+/// frame-by-frame poll.
+pub(super) fn emit_unwind_propagation<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    value: PointerValue<'ctx>,
+    class_id: IntValue<'ctx>,
+) -> Result<(), CodegenError> {
     unwind_chain::run(cg)?;
+    let i32_ty = cg.context.i32_type();
+    RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
+        .arg_ptr(value)
+        .arg(
+            BasicMetadataValueEnum::IntValue(class_id),
+            BasicMetadataTypeEnum::IntType(i32_ty),
+        )
+        .build(labels::LL_THROW_CALL)?;
     emit_unwind_terminator(cg)
 }
 
