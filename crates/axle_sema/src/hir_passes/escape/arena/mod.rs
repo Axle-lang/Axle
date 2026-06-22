@@ -86,8 +86,8 @@ pub(super) fn promote_arena_allocations(
     }
     // Lambdas are intentionally skipped: they execute in a captured-
     // environment frame, and arena promotion inside their bodies is
-    // gated on the closure / capture analysis (see roadmap). Touching
-    // `lambdas` here would be a no-op — the loop is omitted entirely.
+    // gated on the closure / capture analysis. Touching `lambdas` here
+    // would be a no-op — the loop is omitted entirely.
     let _ = lambdas;
 }
 
