@@ -130,6 +130,20 @@ pub const SIMD_BASELINE_LANE_BITS: u32 = 128;
 /// simply runs zero times for a small `n` and only the tail executes.
 pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 
+/// Unroll factor stamped on a `for-of` loop whose body holds a
+/// non-affine indexed read (the index is not the induction variable):
+/// several in-flight loads hide DRAM latency. Read by
+/// `hir_analyses::loop_unroll`. Distinct in meaning from
+/// [`AUTOVEC_MIN_TRIP_COUNT`] even though the value coincides — this is
+/// a tuning factor for the unroll directive, not a vectorisation gate.
+pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
+
+/// Inclusive upper bound of the `0..K` window the loop-unroll
+/// suppression detector treats as "small-trip" (its unroll is capped
+/// when the body also holds a heavy inner loop). Read by
+/// `hir_analyses::loop_unroll`.
+pub const SMALL_TRIP_MAX: i64 = 8;
+
 /// `(elem_tag, lanes)` pairs whose FMA + horizontal-reduction kernels
 /// have CPU-dispatched implementations in `axle_runtime::simd_dispatch`.
 ///
@@ -182,3 +196,10 @@ const _: () = assert!(SIMD_BASELINE_LANE_BITS >= 64);
 const _: () = assert!(STACK_ARRAY_BYTES_THRESHOLD <= STACK_ALLOC_BYTES_MAX);
 const _: () = assert!(STACK_ALLOC_BYTES_MAX < HUGE_PAGE_MIN_BYTES);
 const _: () = assert!(HUGE_PAGE_MIN_BYTES == 2 * 1024 * 1024);
+
+// The random-access unroll factor must be non-zero so the
+// `NonZeroU32::new(...)` build in `loop_unroll` is genuinely
+// infallible — fail the build here rather than at the `.expect`.
+const _: () = assert!(RANDOM_ACCESS_UNROLL_FACTOR > 0);
+// The small-trip window is a positive count.
+const _: () = assert!(SMALL_TRIP_MAX > 0);
