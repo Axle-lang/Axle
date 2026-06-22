@@ -248,7 +248,8 @@ impl<'ctx> HirTypeMapper<'ctx> {
             }
             // `Task<T>` / `Future<T>` are represented at the
             // LLVM level as a 64-bit task handle produced by
-            // `axle_spawn_i64` and consumed by `axle_await_i64`.
+            // `axle_thread_spawn` and consumed by `axle_thread_await`
+            // (Task) / `axle_coro_await` (Future).
             Task(_) | Future(_) => self.context.i64_type().as_basic_type_enum(),
             // `Range<T>` is a value-carrying struct
             // `{ T start, T end, i1 inclusive }`. Lets bare
