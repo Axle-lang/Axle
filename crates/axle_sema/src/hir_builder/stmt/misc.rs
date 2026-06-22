@@ -44,7 +44,10 @@ pub(crate) fn free(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hir
     // upstream; skip the redundant message.
     if !matches!(v.ty, HirType::Error) && !v.ty.is_freeable() {
         let found = ctx.pretty_type(&v.ty);
-        ctx.err(SemanticError::free_not_pointer(&found, span));
+        // Anchor the diagnostic on the operand, not the whole `free(...)`
+        // statement — matching `throw`'s `v.span` convention so ariadne
+        // underlines the offending expression precisely.
+        ctx.err(SemanticError::free_not_pointer(&found, v.span));
     }
     HirStmt::new(HirStmtKind::Free(v), span)
 }
@@ -68,13 +71,12 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
         .iter()
         .map(|a| expr::convert_expression(ctx, a))
         .collect();
-    // Pre-resolve the base class + ctor at sema time so codegen
-    // reads them straight off the HIR instead of re-walking the
-    // class_bases / constructors indices for every super(args)
-    // site. `None` placeholders are kept for the diagnostic-only
-    // path (super(...) outside a derived class — already E0001'd
-    // above).
-    let (base_class, base_ctor) = resolve_super_target(ctx);
+    // Pre-resolve the base ctor at sema time so codegen reads it
+    // straight off the HIR instead of re-walking the `constructors`
+    // index for every super(args) site. `None` is kept for the
+    // diagnostic-only path (super(...) outside a derived class —
+    // already E0001'd above).
+    let base_ctor = resolve_super_target(ctx);
     // Validate args against the base ctor (when known) — this also
     // wraps mismatched numeric args with the canonical
     // `wrap_implicit_widening` cast so codegen doesn't need a
@@ -92,7 +94,6 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
     HirStmt::new(
         HirStmtKind::SuperCall(axle_hir::HirSuperCall {
             args: hir_args,
-            base_class,
             base_ctor,
         }),
         span,
@@ -140,25 +141,16 @@ fn super_arg_check(
     }
 }
 
-/// Resolve `(base_class, base_ctor)` for a `super(args)` site.
-/// Returns `(None, None)` when the surrounding context has no
-/// derived class or no base ctor.
-fn resolve_super_target(
-    ctx: &crate::hir_builder::ctx::LowerCtx,
-) -> (Option<axle_hir::TypeId>, Option<axle_hir::FunctionId>) {
-    let Some(current_class) = ctx.fn_ctx.current_class else {
-        return (None, None);
-    };
-    let Some((_, def)) = ctx.program.types.get(current_class.0 as usize) else {
-        return (None, None);
-    };
-    let base_class = match def {
+/// Resolve the base-class constructor for a `super(args)` site.
+/// Returns `None` when the surrounding context has no derived class or
+/// no base ctor is registered anywhere up the base chain.
+fn resolve_super_target(ctx: &crate::hir_builder::ctx::LowerCtx) -> Option<axle_hir::FunctionId> {
+    let current_class = ctx.fn_ctx.current_class?;
+    let (_, def) = ctx.program.types.get(current_class.0 as usize)?;
+    let base = match def {
         axle_hir::HirTypeDef::Class { base, .. } => *base,
         _ => None,
-    };
-    let Some(base) = base_class else {
-        return (None, None);
-    };
+    }?;
     // Walk the base chain : the constructor may live on a more
     // distant ancestor if the immediate base inherits one. The
     // codegen lookup walks `constructors` directly on the resolved
@@ -175,7 +167,7 @@ fn resolve_super_target(
                 .get(axle_hir::naming::CTOR_NAME)
                 .and_then(|v| v.first())
             {
-                return (Some(base), Some(entry.function));
+                return Some(entry.function);
             }
         }
         probe = ctx
@@ -187,7 +179,7 @@ fn resolve_super_target(
                 _ => None,
             });
     }
-    (Some(base), None)
+    None
 }
 
 #[cfg(test)]
@@ -220,6 +212,24 @@ mod tests {
     }
 
     #[test]
+    fn free_non_pointer_emits_diagnostic() {
+        // `free(7)` on a non-pointer-like operand must surface a typed
+        // diagnostic here, not defer to a codegen internal error.
+        let mut ctx = LowerCtx::new();
+        let v = Expression::new(ExpressionKind::IntLiteral(7), sp(), NodeId::new(0));
+        let _ = free(&mut ctx, &v, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "free of a non-pointer operand must emit a diagnostic"
+        );
+        assert!(
+            ctx.errors.iter().any(|e| e.message.contains("pointer")),
+            "the diagnostic must mention the pointer-like requirement, got {:?}",
+            ctx.errors
+        );
+    }
+
+    #[test]
     fn super_call_forwards_args() {
         let mut ctx = LowerCtx::new();
         let a = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
@@ -228,5 +238,25 @@ mod tests {
             panic!();
         };
         assert_eq!(args.len(), 1);
+    }
+
+    #[test]
+    fn super_call_outside_method_emits_diagnostic() {
+        // A bare `LowerCtx` has no `current_class` / `current_self_param`,
+        // so `super(...)` is outside any method — a typed diagnostic must
+        // fire instead of deferring to codegen's `unsupported` path.
+        let mut ctx = LowerCtx::new();
+        let _ = super_call(&mut ctx, &[], sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "super() outside a method must emit a diagnostic"
+        );
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|e| e.message.contains("free function") || e.message.contains("class")),
+            "the diagnostic must explain the missing class context, got {:?}",
+            ctx.errors
+        );
     }
 }

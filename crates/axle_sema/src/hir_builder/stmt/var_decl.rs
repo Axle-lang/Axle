@@ -186,7 +186,7 @@ fn check_assignability(
     }
     let declared_pretty = ctx.pretty_type(slot_ty);
     let init_pretty = ctx.pretty_type(&init.ty);
-    let label = format!("declared as {}", declared_pretty);
+    let label = crate::error::msg::types::decl_label::declared_as(&declared_pretty);
     ctx.err(
         SemanticError::var_decl_type_mismatch(&declared_pretty, &init_pretty, init.span)
             .with_label(decl_span, label),

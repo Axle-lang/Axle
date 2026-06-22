@@ -79,16 +79,13 @@ pub(crate) fn do_while(
     span: Span,
 ) -> HirStmt {
     validate_vectorize_hint(ctx, &vectorize_hint, span);
-    // do-while runs the body before evaluating the guard. The first
-    // iteration's body therefore can't rely on the guard, so we
-    // open a bounds frame around the body but DON'T propagate the
-    // condition into it — the bound only holds from the second
-    // iteration onwards, which the propagation engine doesn't model.
-    // Pushing an empty frame still gives nested constructs (an
-    // `if` inside the body) a fresh frame to push onto.
-    ctx.fn_ctx.bounds_scope.push();
+    // do-while runs the body before evaluating the guard, so the
+    // condition is *not* propagated into the body: the bound only
+    // holds from the second iteration onwards, which the propagation
+    // engine doesn't model. The body's own bounds/null/type frames are
+    // opened by `block::convert` (via `with_scope`), so no extra frame
+    // is pushed here.
     let body_hir = block::convert(ctx, body);
-    ctx.fn_ctx.bounds_scope.pop();
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
         HirStmtKind::DoWhile(HirDoWhileStmt {
