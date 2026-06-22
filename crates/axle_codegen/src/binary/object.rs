@@ -217,7 +217,7 @@ pub(crate) fn write_module_to_file(
             RelocMode::PIC,
             CodeModel::Small,
         )
-        .ok_or_else(|| emit_err("Failed to create target machine"))?;
+        .ok_or_else(|| emit_err(crate::error::msg::target_machine_create_failed()))?;
 
     target_machine
         .write_to_file(module, file_type, output)

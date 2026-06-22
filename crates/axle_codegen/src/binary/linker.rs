@@ -132,8 +132,18 @@ pub(super) fn link_to_executable(
         .map_err(|e| emit_err(crate::error::msg::linker_spawn_failed(e)))?;
 
     if !result.status.success() {
+        // The linker may have written a partial / stale `output` before
+        // failing. Remove it best-effort so the invariant "a failed
+        // build produces no executable" holds — a build script that
+        // (wrongly) tests `[ -x ./prog ]` instead of the exit code must
+        // not run a truncated binary. Best-effort: a cleanup-path error
+        // has nothing actionable to propagate.
+        let _ = fs::remove_file(output);
         let stderr = String::from_utf8_lossy(&result.stderr);
-        return Err(emit_err(crate::error::msg::linker_exit_failed(stderr)));
+        return Err(emit_err(crate::error::msg::linker_exit_failed(
+            stderr,
+            result.status.code(),
+        )));
     }
 
     Ok(())
@@ -386,6 +396,68 @@ mod tests {
         assert_ne!(
             p.file_name().and_then(|n| n.to_str()),
             Some(LD_LLD_UNVERSIONED)
+        );
+    }
+
+    /// `find_on_path` is the linker/driver decision brick. A candidate
+    /// that exists nowhere on `$PATH` must resolve to `None` rather than
+    /// a bogus path — the error branch that drives `linker_not_found` /
+    /// `ld_lld_not_found`.
+    #[test]
+    fn find_on_path_returns_none_for_absent_candidate() {
+        // A name that cannot plausibly exist as a binary on PATH.
+        let found = find_on_path(&["axle_definitely_not_a_real_binary_xyz_42"]);
+        assert!(
+            found.is_none(),
+            "an absent candidate must resolve to None, got {found:?}"
+        );
+    }
+
+    /// Append helpers are the platform-specific lib-flag logic. The
+    /// Windows form appends `.lib` to a bare name but passes a name that
+    /// already ends in `.lib` verbatim; the Unix form emits `-l` / `-L`.
+    /// Asserting the produced `Command` debug rendering keeps the
+    /// conditional from silently inverting.
+    #[test]
+    fn append_windows_user_libs_suffixes_bare_name_only() {
+        let cfg = LinkConfig {
+            libs: vec!["Foo".to_string(), "Bar.lib".to_string()],
+            paths: vec!["C:/libs".to_string()],
+        };
+        let mut cmd = Command::new("lld-link.exe");
+        append_windows_user_libs(&mut cmd, &cfg);
+        let rendered = format!("{cmd:?}");
+        assert!(
+            rendered.contains("/DEFAULTLIB:Foo.lib"),
+            "a bare name must gain a .lib suffix; got: {rendered}"
+        );
+        assert!(
+            rendered.contains("/DEFAULTLIB:Bar.lib") && !rendered.contains("Bar.lib.lib"),
+            "a .lib name must pass verbatim; got: {rendered}"
+        );
+        assert!(
+            rendered.contains("/LIBPATH:C:/libs"),
+            "search dirs must become /LIBPATH:; got: {rendered}"
+        );
+    }
+
+    /// Unix form: each lib becomes `-lName`, each dir `-LPath`.
+    #[test]
+    fn append_unix_user_libs_emits_dash_l_and_dash_capital_l() {
+        let cfg = LinkConfig {
+            libs: vec!["foo".to_string()],
+            paths: vec!["/opt/lib".to_string()],
+        };
+        let mut cmd = Command::new("cc");
+        append_unix_user_libs(&mut cmd, &cfg);
+        let rendered = format!("{cmd:?}");
+        assert!(
+            rendered.contains("-lfoo"),
+            "a lib must become -lfoo; got: {rendered}"
+        );
+        assert!(
+            rendered.contains("-L/opt/lib"),
+            "a search dir must become -L/opt/lib; got: {rendered}"
         );
     }
 }

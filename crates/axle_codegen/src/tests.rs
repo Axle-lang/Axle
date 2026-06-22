@@ -427,4 +427,68 @@ fn target_attrs_track_opt_level() {
         "O2 build must stamp target-cpu on user fns; got:\n{}",
         ir_o2
     );
+    assert!(
+        ir_o2.contains("\"target-features\""),
+        "O2 build must stamp target-features on user fns; got:\n{}",
+        ir_o2
+    );
+}
+
+/// A corrupt bitcode blob handed to `merge_bitcodes` must surface a
+/// typed parse error, not a panic — the error-path counterpart of
+/// `merge_bitcodes_folds_multiple_blobs`.
+#[test]
+fn test_merge_bitcodes_corrupt_blob_returns_parse_error() {
+    // Nul-terminated so inkwell accepts the buffer and the bitcode
+    // parser — not the buffer constructor — is what rejects it.
+    let garbage: &[u8] = &[0, 1, 2, 3, 0];
+    let result = Compiler::new("corrupt").merge_bitcodes(&[garbage]);
+    assert!(
+        result.is_err(),
+        "a corrupt bitcode blob must fail to parse, not panic"
+    );
+}
+
+/// A corrupt stdlib bitcode blob handed to `link_with_stdlib` must
+/// surface a typed parse error.
+#[test]
+fn test_link_with_stdlib_corrupt_bitcode_returns_parse_error() {
+    use axle_hir::HirProgram;
+    let mut hir = HirProgram::new();
+    hir.push_function(mk_trivial_int_return_fn("main", 0, false));
+    let garbage: &[u8] = &[0, 1, 2, 3, 0];
+    let result = Compiler::new("corrupt_stdlib").link_with_stdlib(&hir, garbage);
+    assert!(
+        result.is_err(),
+        "a corrupt stdlib bitcode blob must fail to parse, not panic"
+    );
+}
+
+/// `pin_module_layout` must install a non-empty data layout for the
+/// host triple — without it LLVM falls back to a 32-bit default where
+/// `i64` is `align 4`, pessimising the vectoriser (the documented
+/// catastrophe on `pin_module_layout`).
+#[test]
+fn test_pin_module_layout_sets_data_layout_for_host() {
+    use inkwell::context::Context;
+    use inkwell::targets::TargetMachine;
+    let ctx = Context::create();
+    let module = ctx.create_module("layout_probe");
+    let triple = TargetMachine::get_default_triple();
+    super::pin_module_layout(&module, &triple.as_str().to_string_lossy());
+    assert!(
+        !module.get_data_layout().as_str().to_bytes().is_empty(),
+        "pin_module_layout must install a non-empty data layout for the host triple"
+    );
+}
+
+/// `cached_layout_string` returns `None` for a triple LLVM cannot
+/// resolve, rather than panicking — the cache must tolerate a junk
+/// triple gracefully.
+#[test]
+fn test_cached_layout_string_unknown_triple_returns_none() {
+    assert!(
+        super::cached_layout_string("definitely-not-a-real-triple").is_none(),
+        "an unresolvable triple must yield None, not a panic"
+    );
 }

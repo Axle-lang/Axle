@@ -49,6 +49,12 @@ impl Compiler {
         // Surface a typed `RuntimeLibNotFound` before burning a full
         // codegen pass that would only blow up at lld anyway.
         crate::binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
+        // Create the output's parent directory up-front, like the
+        // object / asm / bitcode paths do. Without this, `axle build -o
+        // dist/app` with a missing `dist/` would surface a low-level lld
+        // "cannot open output file" error instead of the typed
+        // `failed_to_create_dir`, an inconsistency across emit modes.
+        ensure_parent_dir(output)?;
 
         let context = Context::create();
         let module = timed(prof, "ir-build", 1, || {
@@ -86,11 +92,10 @@ impl Compiler {
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
-        if let Err(errors) = module.verify() {
-            return Err(codegen_err_vec(crate::error::msg::bitcode_verify_failed(
-                errors.to_string(),
-            )));
-        }
+        // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
+        // builds the very blobs user compiles later link against), so it
+        // verifies through the same shared helper directly.
+        super::pipeline::verify_module(&module)?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         Ok(module.write_bitcode_to_memory().as_slice().to_vec())
     }

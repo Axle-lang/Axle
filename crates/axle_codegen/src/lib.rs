@@ -77,9 +77,14 @@ pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
 pub fn ensure_llvm_targets_initialized() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
-        // Init failures on the host are non-recoverable; the
-        // downstream `create_target_machine` will produce the
-        // diagnostic if anything is actually missing.
+        // The `Result` is deliberately dropped: this is a `pub fn -> ()`
+        // the CLI calls without error handling. A host-init failure is
+        // not silently lost — the very next step that resolves a triple
+        // (`Target::from_triple` in `pipeline::pass_target_machine` /
+        // `strip_dead_globals`, or `create_target_machine` there) returns
+        // a typed `pass_manager_target_resolution_failed` /
+        // `pass_manager_target_machine_failed`. So the diagnostic surfaces
+        // at the first real use, with a precise message, instead of here.
         let _ = inkwell::targets::Target::initialize_native(
             &inkwell::targets::InitializationConfig::default(),
         );
@@ -154,7 +159,13 @@ fn cached_layout_string(triple: &str) -> Option<String> {
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guard) = cache.lock() {
+    // Tolerate a poisoned lock: the cached `HashMap` carries no
+    // cross-key invariant, so a panic in another thread leaves it
+    // coherent. Recovering the inner guard keeps the cache live rather
+    // than degrading it to a permanent no-op (every `pin_module_layout`
+    // rebuilding a generic `TargetMachine`) for the process lifetime.
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(cached) = guard.get(triple) {
             return cached.clone();
         }
@@ -180,7 +191,8 @@ fn cached_layout_string(triple: &str) -> Option<String> {
                 .to_string_lossy()
                 .into_owned()
         });
-    if let Ok(mut guard) = cache.lock() {
+    {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         guard.insert(triple.to_string(), layout.clone());
     }
     layout
