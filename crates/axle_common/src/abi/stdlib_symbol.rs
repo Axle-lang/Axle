@@ -59,12 +59,18 @@ pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
 /// instantiation collapses to. Order matters: it is the
 /// canonical order used in symbol mangling.
 ///
-/// - `i32` absorbs `i8` / `i16` / `i32` / `bool` / `char` and
-///   every Axle class type (instances are i32 handles at the
-///   runtime ABI, so a single `Vec<i32>` backs `Vec<MyClass>`).
-/// - `i64` is its own slot.
+/// - `i32` absorbs `i8` / `i16` / `i32` / `bool` / `char` only.
+/// - `i64` absorbs `i64` **and every Axle class type** — both
+///   `i64`-handle stdlib classes and heap-pointer user classes are
+///   64-bit values at the runtime ABI, so a single `Vec<i64>` backs
+///   `Vec<MyClass>`. Routing a class through the `i32` slot would
+///   truncate every store at the FFI boundary.
 /// - `f64` absorbs `f32` and `f64`.
 /// - `string` flows through the `AxleString` marshalling type.
+///
+/// The single decider is
+/// `axle_sema::hir_builder::stdlib_class::instantiate::mono_dimension_in`
+/// — this list is the set of legal results, not the collapse rule.
 pub const MONO_DIMS: &[&str] = &["i32", "i64", "f64", "string"];
 
 /// Validate that `dim` is one of the four supported mono
