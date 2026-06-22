@@ -1,5 +1,6 @@
 //! `spawn expr` lowering — argument evaluation, packing into a heap
-//! struct, and the runtime call to `axle_spawn_i64`.
+//! struct, and the runtime call to `axle_thread_spawn`
+//! (`symbol::THREAD_SPAWN`).
 //!
 //! The matching thunk that runs on the spawned thread (unpacking
 //! the args, dispatching to the target, freeing the struct, widening
@@ -80,7 +81,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let spawn_fn = cg.declare_runtime_fn(symbol::THREAD_SPAWN, spawn_fn_ty)?;
 
     // Release fence before the runtime call. The Rust-side
-    // `axle_spawn_i64` creates an OS thread, and OS thread creation
+    // `axle_thread_spawn` creates an OS thread, and OS thread creation
     // is a synchronisation event that constitutes an implicit
     // Acquire on the child side. A Release here is sufficient to pin
     // the parent's pre-spawn writes visible to the child before it
@@ -128,7 +129,18 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 HirCallTarget::Function(fid) => {
                     // Sema's E0710 rejects spawn of a native fn — if it
                     // reaches us, that's an internal invariant break.
-                    if cg.hir.functions[fid.0 as usize].is_native {
+                    // Guard the table read like every other resolver
+                    // here: a frozen table makes the index valid in
+                    // practice, but a broken upstream invariant must
+                    // surface as a propagated internal error, not a bare
+                    // index panic (whose unwind can cross the FFI edge).
+                    let is_native = cg
+                        .hir
+                        .functions
+                        .get(fid.0 as usize)
+                        .map(|f| f.is_native)
+                        .ok_or_else(|| internal_err(msg::SPAWN_FN_ID_OUT_OF_RANGE))?;
+                    if is_native {
                         return Err(internal_err(msg::SPAWN_NATIVE_FN_LEAKED_PAST_SEMA));
                     }
                     cg.resolve_function(fid)?

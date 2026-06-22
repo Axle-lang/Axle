@@ -285,17 +285,13 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
 
     match (value, result_ty) {
         (None, _) | (_, HirType::Unit) => Ok(i64_ty.const_zero()),
-        (Some(BasicValueEnum::IntValue(v)), HirType::Bool) => {
-            let bit_width = v.get_type().get_bit_width();
-            if bit_width == 64 {
-                Ok(v)
-            } else {
-                Ok(cg
-                    .mcg
-                    .builder
-                    .build_int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?)
-            }
-        }
+        // `bool` (`i1`) and `char` (`i32` Unicode codepoint, always
+        // ≥ 0) widen by zero-extension — both are unsigned values, so
+        // a sign-extend would be wrong. The narrow side truncates back.
+        (Some(BasicValueEnum::IntValue(v)), HirType::Bool | HirType::Char) => Ok(cg
+            .mcg
+            .builder
+            .build_int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?),
         (Some(BasicValueEnum::IntValue(v)), HirType::I8 | HirType::I16 | HirType::I32) => Ok(cg
             .mcg
             .builder
@@ -342,8 +338,9 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         }
         // Explicitly enumerate remaining `HirType` shapes so a new
         // variant fails to compile here rather than silently matching
-        // this arm. An (value-kind, type) mismatch here is a sema ↔
-        // thunk drift.
+        // this arm. Sema's async return-type gate (E0729) rejects any
+        // non-portable handle type upstream, so an (value-kind, type)
+        // mismatch reaching here is a sema ↔ thunk drift.
         (Some(_v), _other) => Err(internal_err(msg::spawn_widen_value_unmatched(
             std::any::type_name_of_val(&value),
             result_ty,

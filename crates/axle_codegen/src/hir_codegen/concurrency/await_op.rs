@@ -8,7 +8,7 @@
 //! reserved keyword in Rust 2018+ and can't be used as an
 //! unescaped module path.
 
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
@@ -240,6 +240,13 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             .builder
             .build_int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
             .into()),
+        // `char` is a 32-bit Unicode codepoint — truncate back to i32
+        // (the widen side zero-extended it). Mirror of `widen_value_to_i64`.
+        HirType::Char => Ok(cg
+            .mcg
+            .builder
+            .build_int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
+            .into()),
         HirType::I64 => Ok(raw.into()),
         HirType::F32 => {
             let f64v = cg
@@ -285,7 +292,12 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. } => {
             unbox_composite_result(cg, raw, target_ty)
         }
-        other => Err(unsupported(msg::await_cannot_produce(other))),
+        // Symmetric with `thunk::widen_value_to_i64`'s catch-all: sema's
+        // async return-type gate (E0727) rejects any handle type the i64
+        // round-trip can't carry, so reaching here is a sema↔codegen
+        // drift, not a user-facing feature gap — surface it as an
+        // internal error, the same class the widen side uses.
+        other => Err(internal_err(msg::await_cannot_produce(other))),
     }
 }
 
