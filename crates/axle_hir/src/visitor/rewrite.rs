@@ -16,12 +16,18 @@
 //! build until its routing is decided.
 //!
 //! Descent set: the walker recurses into `If` (then / else / else-if),
-//! `While`, `DoWhile`, `ForLoop`, `ForOf`, `Block`,
-//! `TryCatch` (try + catches), and `Synchronized`. `TryResources`
-//! and `Defer` are re-emitted without
-//! descent — the statement-list rewriters that use this trait do not
-//! insert into those bodies; a rewriter that needs to reach inside
-//! overrides the relevant arm.
+//! `While` (body), `DoWhile` (body), `ForLoop` (init + body; the init's
+//! prepended siblings are hoisted before the loop, `condition`/`update`
+//! re-emitted verbatim), `ForOf` (body only; `iterable` re-emitted
+//! verbatim), `Block`, `TryCatch` (try + catches + finally), and
+//! `Synchronized` (body only; `lock` re-emitted verbatim).
+//! `TryResources` and `Defer` are re-emitted without descent — the
+//! statement-list rewriters that use this trait do not insert into those
+//! bodies; a rewriter that needs to reach inside overrides the relevant
+//! arm. Value-position blocks living in the verbatim-re-emitted
+//! expressions (`ForOf.iterable`, `Synchronized.lock`, a loop
+//! `condition`) are reached separately by [`rewrite_value_blocks_in_stmt`]
+//! on the caller side.
 //!
 //! `walk_stmt_rewrite` reaches blocks in *statement* position only. Blocks in
 //! *value* position (a `match` arm body `=> { let s = …; s }`, a `Block` /
@@ -104,7 +110,25 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         }
         HirStmtKind::While(w) => v.rewrite_block(&mut w.body),
         HirStmtKind::DoWhile(dw) => v.rewrite_block(&mut dw.body),
-        HirStmtKind::ForLoop(fl) => v.rewrite_block(&mut fl.body),
+        HirStmtKind::ForLoop(fl) => {
+            // The C-style `for` init declares a binding (`for (let s =
+            // …; …)`) sharing the body's scope: a `HirStmtRewrite` pass
+            // must reach it or its owning binding is never balanced /
+            // cleaned (a silent leak). The single init slot cannot host a
+            // *prepended* sibling, so route any the rewriter emits (a
+            // `RefcountInc` before the binding) into the loop-level `out`
+            // — they land before the loop statement, where the init runs
+            // once. The rewriter's re-emission of the init itself is the
+            // last produced statement; reinstall it into the slot.
+            if let Some(init) = fl.init.take() {
+                let mut scratch = Vec::with_capacity(1);
+                v.rewrite_stmt(*init, &mut scratch);
+                let reinstalled = scratch.pop();
+                out.append(&mut scratch);
+                fl.init = reinstalled.map(Box::new);
+            }
+            v.rewrite_block(&mut fl.body);
+        }
         HirStmtKind::ForOf(fo) => v.rewrite_block(&mut fo.body),
         HirStmtKind::Block(b) => v.rewrite_block(b),
         HirStmtKind::TryCatch(tc) => {
@@ -239,7 +263,7 @@ mod tests {
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::HirNodeId;
-    use crate::stmt::{HirIfStmt, HirWhileStmt, LoopUnrollDirective};
+    use crate::stmt::{HirForLoopStmt, HirIfStmt, HirWhileStmt, LoopUnrollDirective};
     use crate::ty::HirType;
     use axle_diagnostics::Span;
 
@@ -319,6 +343,84 @@ mod tests {
             panic!("expected while");
         };
         assert_eq!(lit_values(&w.body), vec![999, 7]);
+    }
+
+    fn for_loop_with_init(init: Option<HirStmt>, body: HirBlock) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: init.map(Box::new),
+                condition: Some(HirExpr::new(
+                    HirNodeId::new(300),
+                    Span::dummy(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                )),
+                update: None,
+                body,
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: LoopUnrollDirective::Inherit,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    /// `walk_stmt_rewrite` must hand the C-style for-init statement to the
+    /// rewriter — a binding declared in `for (let s = …; …)` is otherwise
+    /// never reached, so its scope-exit cleanup is never registered
+    /// (the F1 leak). The `Marker` rewriter recognises an `Expression(7)`
+    /// init and prepends a `999` sibling.
+    #[test]
+    fn descends_into_for_init_statement() {
+        let stmt = for_loop_with_init(Some(expr_stmt(7)), block(vec![]));
+        let mut b = block(vec![stmt]);
+        Marker.rewrite_block(&mut b);
+        // The init's prepended `999` sibling is hoisted before the loop;
+        // the loop statement follows. The init slot keeps exactly the
+        // re-emitted init (`7`).
+        assert_eq!(b.stmts.len(), 2, "999 hoisted before the for loop");
+        assert_eq!(lit_values(&b), vec![999]);
+        let HirStmtKind::ForLoop(fl) = &b.stmts[1].kind else {
+            panic!("expected the for loop to survive as the second statement");
+        };
+        let init = fl
+            .init
+            .as_ref()
+            .expect("init slot keeps exactly one statement");
+        let HirStmtKind::Expression(e) = &init.kind else {
+            panic!("expected the init to stay an expression statement");
+        };
+        assert!(matches!(e.kind, HirExprKind::IntLiteral(7)));
+    }
+
+    /// A for loop without an init is left untouched (no panic, no slot
+    /// growth) — the `None` arm of the init descent.
+    #[test]
+    fn for_loop_without_init_is_unchanged() {
+        let stmt = for_loop_with_init(None, block(vec![expr_stmt(7)]));
+        let mut b = block(vec![stmt]);
+        Marker.rewrite_block(&mut b);
+        assert_eq!(b.stmts.len(), 1);
+        let HirStmtKind::ForLoop(fl) = &b.stmts[0].kind else {
+            panic!("expected for loop");
+        };
+        assert!(fl.init.is_none());
+        // The body still descends: the marker fires inside it.
+        assert_eq!(lit_values(&fl.body), vec![999, 7]);
+    }
+
+    /// The init descent and the body descent compose: a marked init
+    /// hoists its sibling before the loop AND the body is rewritten.
+    #[test]
+    fn for_loop_descends_into_both_init_and_body() {
+        let stmt = for_loop_with_init(Some(expr_stmt(7)), block(vec![expr_stmt(7)]));
+        let mut b = block(vec![stmt]);
+        Marker.rewrite_block(&mut b);
+        assert_eq!(lit_values(&b), vec![999]);
+        let HirStmtKind::ForLoop(fl) = &b.stmts[1].kind else {
+            panic!("expected for loop");
+        };
+        assert_eq!(lit_values(&fl.body), vec![999, 7]);
     }
 
     #[test]

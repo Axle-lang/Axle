@@ -102,7 +102,6 @@ impl HirExprKind {
             | HirExprKind::EnumCtor { .. } => ExprFamily::Aggregate,
 
             HirExprKind::Block(_)
-            | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
             | HirExprKind::NullCoalesce(_) => ExprFamily::ControlFlow,

@@ -302,7 +302,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             v.visit_expr(count);
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+        HirExprKind::Ternary(c) => {
             v.visit_expr(&c.cond);
             v.visit_expr(&c.then_expr);
             v.visit_expr(&c.else_expr);

@@ -282,6 +282,7 @@ pub struct AnalysesRun {
     pub inline_decision: bool,
     pub subclass_closure: bool,
     pub interface_vtables: bool,
+    pub template_body: bool,
 }
 
 impl HirProgram {

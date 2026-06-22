@@ -139,7 +139,6 @@ impl HirExpr {
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::Block(_)
-            | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
             | HirExprKind::Assign(_)
@@ -224,7 +223,6 @@ impl HirExpr {
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
-            | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
             | HirExprKind::Assign(_)
@@ -295,7 +293,6 @@ impl HirExpr {
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
-            | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
             | HirExprKind::Assign(_)

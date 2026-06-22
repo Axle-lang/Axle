@@ -289,6 +289,22 @@ pub struct HirFunction {
     /// since the frame shell is freed without destructing its fields. Empty
     /// for sync functions and async fns with no owned strings.
     pub async_owned_string_fields: Vec<u32>,
+    /// `true` when this function is a method (instance / static / ctor /
+    /// dtor) of an **un-instantiated generic class template** — its owning
+    /// class still carries `type_params` and no `type_args`. Such a body
+    /// holds unsubstituted `TypeParam(i)` annotations that have no LLVM
+    /// mapping; sema's instantiation has already cloned a fully-substituted
+    /// instance per `Class<T1,…>` site, and only the instance is reachable.
+    ///
+    /// Codegen reads this flag at pass 3 to skip body emission, instead of
+    /// re-deriving the "is this a generic template?" fact from the class's
+    /// `type_params` / `type_args` shape — keeping the shape decision in
+    /// sema (CONV-001).
+    ///
+    /// Computed by [`axle_sema::hir_analyses::template_body::run`]. Defaults
+    /// to `false` — a fresh `HirFunction` (free fn, or a fully-instantiated
+    /// clone) is emitted normally.
+    pub is_template_body: bool,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
