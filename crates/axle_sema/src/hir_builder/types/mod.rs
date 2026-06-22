@@ -306,10 +306,8 @@ impl<'a> ResolveCtx<'a> {
                         | HirType::F64
                 );
                 if !lane_ok {
-                    self.errors.push(SemanticError::type_mismatch(
-                        "SIMD vector lane must be a numeric primitive (i8..i64 / f32 / f64)",
-                        self.span,
-                    ));
+                    self.errors
+                        .push(SemanticError::simd_lane_not_numeric(self.span));
                     return HirType::Error;
                 }
                 HirType::Vec {
@@ -324,10 +322,8 @@ impl<'a> ResolveCtx<'a> {
             }
 
             AxleType::Inferred => {
-                self.errors.push(SemanticError::type_mismatch(
-                    "`Inferred` type leaked into HIR construction",
-                    self.span,
-                ));
+                self.errors
+                    .push(SemanticError::inferred_leaked_into_hir(self.span));
                 HirType::Error
             }
 

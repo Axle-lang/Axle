@@ -66,3 +66,76 @@ pub(super) fn builtin_generic_wrapper<'a>(
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_simd_vec_name_unsigned_is_unsigned_bit_type() {
+        // `u8x16` → 16 lanes of the 8-bit type, unsigned spelling.
+        let got = parse_simd_vec_name("u8x16").expect("u8x16 is a valid 128-bit vector");
+        assert_eq!(
+            got,
+            HirType::Vec {
+                elem: Box::new(HirType::I8),
+                lanes: 16,
+                signed: false,
+            }
+        );
+    }
+
+    #[test]
+    fn test_parse_simd_vec_name_signed_spelling_is_signed() {
+        let got = parse_simd_vec_name("i32x4").expect("i32x4 is a valid 128-bit vector");
+        assert_eq!(
+            got,
+            HirType::Vec {
+                elem: Box::new(HirType::I32),
+                lanes: 4,
+                signed: true,
+            }
+        );
+    }
+
+    #[test]
+    fn test_parse_simd_vec_name_off_total_bits_rejected() {
+        // 8 × 3 = 24 bits — not one of 64/128/256/512.
+        assert_eq!(parse_simd_vec_name("i8x3"), None);
+    }
+
+    #[test]
+    fn test_parse_simd_vec_name_zero_lanes_rejected() {
+        assert_eq!(parse_simd_vec_name("i32x0"), None);
+    }
+
+    #[test]
+    fn test_parse_simd_vec_name_non_vector_rejected() {
+        assert_eq!(parse_simd_vec_name("Foo"), None);
+        assert_eq!(parse_simd_vec_name("i128x2"), None);
+    }
+
+    #[test]
+    fn test_builtin_generic_wrapper_single_arg_recognised() {
+        let inner = AxleType::I32;
+        let args = [inner.clone()];
+        assert!(builtin_generic_wrapper(TASK_TYPE_NAME, &args).is_some());
+        assert!(builtin_generic_wrapper(FUTURE_TYPE_NAME, &args).is_some());
+        assert!(builtin_generic_wrapper(SHARED_TYPE_NAME, &args).is_some());
+        assert!(builtin_generic_wrapper(WEAK_TYPE_NAME, &args).is_some());
+    }
+
+    #[test]
+    fn test_builtin_generic_wrapper_wrong_arity_rejected() {
+        let two = [AxleType::I32, AxleType::I32];
+        assert!(builtin_generic_wrapper(TASK_TYPE_NAME, &two).is_none());
+        let none: [AxleType; 0] = [];
+        assert!(builtin_generic_wrapper(TASK_TYPE_NAME, &none).is_none());
+    }
+
+    #[test]
+    fn test_builtin_generic_wrapper_user_type_rejected() {
+        let args = [AxleType::I32];
+        assert!(builtin_generic_wrapper("MyBox", &args).is_none());
+    }
+}
