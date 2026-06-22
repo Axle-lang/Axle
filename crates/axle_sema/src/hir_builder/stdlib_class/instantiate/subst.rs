@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn test_remap_user_id_retargets_ptr_self() {
         // `ptr<Self>` — the template id behind the pointer must move to
-        // the instance (the gap finding #2 of the types audit closed).
+        // the instance, not stay on the template.
         let ptr_self = HirType::Ptr(Some(Box::new(HirType::User(tid(1)))));
         assert_eq!(
             remap_user_id(&ptr_self, tid(1), tid(9)),
