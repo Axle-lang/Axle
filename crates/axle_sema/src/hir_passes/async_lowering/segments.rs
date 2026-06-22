@@ -213,10 +213,31 @@ impl Segmenter<'_> {
         let pend_read = self
             .rewriter()
             .field_read(pend_idx, handle_ty.clone(), span);
+        // `handle_ty` is the type of the awaited expression — by
+        // construction it is always `Future<T>` or `Task<T>` (the
+        // segmenter only reaches `emit_suspension` via
+        // `try_extract_suspension`, which extracts an `Await` node
+        // whose future was type-checked by sema). The `_` arm below
+        // is unreachable on valid HIR; it is kept explicit so that if
+        // a future variant is added or the normaliser drifts, a debug
+        // build will panic at this point rather than silently lowering
+        // the wrong `AwaitRuntime` into a miscompile.
         let (result_ty, runtime) = match &handle_ty {
             HirType::Future(t) => ((**t).clone(), AwaitRuntime::Coro),
             HirType::Task(t) => ((**t).clone(), AwaitRuntime::Thread),
-            _ => (HirType::Unit, AwaitRuntime::Coro),
+            other => {
+                // Handle type is neither Future nor Task — sema invariant
+                // violated. Debug panics; release falls back to a
+                // well-formed (Unit, Coro) that codegen rejects loudly
+                // rather than miscompiling silently.
+                debug_assert!(
+                    false,
+                    "emit_suspension: handle type is not Future/Task: {:?}. \
+                     Normaliser or type-checker drifted — compiler bug",
+                    other
+                );
+                (HirType::Unit, AwaitRuntime::Coro)
+            }
         };
         let awaited = HirExpr::new(
             self.ids.fresh(),
@@ -279,11 +300,16 @@ impl Segmenter<'_> {
             // no semantics (scope-exit cleanups are explicit
             // statements), so the statements flatten into the stream.
             HirStmtKind::Block(b) => self.lower_stmts(b.stmts, cur, Exit::FunctionEnd),
-            // async_check rejected awaits inside every other compound
-            // (loops, try, defer, synchronized) — reaching here is a
-            // gate/transform drift; keep the statement verbatim so the
-            // failure mode is a loud codegen internal error, not a
-            // silent drop.
+            // A compound that is neither If nor Block reaching here
+            // holds its await(s) in value position (ternary branch,
+            // match arm, short-circuit operand). `normalize` deliberately
+            // leaves those un-hoisted to preserve evaluation order and
+            // short-circuit semantics, and `async_check` does not gate
+            // them (E0721/E0722 only cover loop/try/defer/synchronized).
+            // Codegen lowers such an await inline — calling
+            // `axle_coro_await` at the point the branch reaches it
+            // and driving the event loop there. Keep the statement
+            // verbatim: it is a valid inline suspension, not a drift.
             other => {
                 self.arms[cur].push(HirStmt::new(other, stmt.span));
                 cur

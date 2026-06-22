@@ -9,6 +9,8 @@ use axle_hir::{
     HirAssignExpr, HirExpr, HirExprKind, HirForPattern, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
 
+use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
+
 use super::local_uses::{
     block_can_divert, expr_references_local, stmt_references_local, stmts_mutate_local,
 };
@@ -41,6 +43,15 @@ pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<(LocalId, i64)> {
         return None;
     };
     if n < 0 {
+        return None;
+    }
+    // Only flip a buffer that, once the fill is dropped, still routes to
+    // a heap tier `drop_insertion` frees. A stack-alloca buffer (within
+    // the stack-size window) registered no scope-exit free — flipping it
+    // would make codegen `malloc` a buffer nobody frees (a leak). Keeping
+    // its zero-fill is always sound: an exhaustive write covers the whole
+    // alloca before any read.
+    if !array_repeat_freed_when_uninit(value, count) {
         return None;
     }
     Some((decl.local, n))
@@ -93,6 +104,17 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i64) ->
             StoreShape::Match { rhs } => {
                 total_writes += 1;
                 if expr_references_local(rhs, local) {
+                    return false;
+                }
+                // A store RHS that can throw / call leaves the tail of the
+                // buffer (`k..N`) as raw heap bytes if it diverts mid-fill.
+                // `block_can_divert` only sees diverting *statements*, not an
+                // exception propagated from a call in the RHS. Require the
+                // value to be read-only so the fill cannot abort partway —
+                // conservative (at worst a retained zero-fill), and it also
+                // closes the latent corruption path for an element type that
+                // later acquires a per-element drop.
+                if !rhs.is_read_only_expr() {
                     return false;
                 }
             }

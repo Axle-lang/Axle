@@ -40,13 +40,21 @@ pub enum OwnershipKind {
 }
 
 impl OwnershipKind {
-    /// `true` when the callee may retain the argument past return.
+    /// `true` when the callee may retain the argument past return
+    /// **under the synchronous calling convention**.
     ///
     /// Used by escape analysis to decide whether a heap allocation
     /// passed in this parameter slot can be stack-promoted at the
-    /// caller. `Borrowed` and `Mutable` are guaranteed to release
-    /// the reference before the callee returns ; `Owned` may park
-    /// the value in a long-lived container.
+    /// caller. For a synchronous callee, `Borrowed` and `Mutable`
+    /// release the reference before the callee returns, whereas
+    /// `Owned` may park the value in a long-lived container.
+    ///
+    /// This convention does not hold for an `async` callee: every
+    /// argument is moved into a heap coroutine frame owned by the
+    /// caller's `Future`, so it is retained regardless of ownership.
+    /// The escape passes account for that with a separate async-aware
+    /// guard (`hir_passes::escape::callee_retains_arg_async`); this
+    /// method stays the pure ownership-convention predicate.
     pub fn retains_argument(self) -> bool {
         matches!(self, OwnershipKind::Owned)
     }

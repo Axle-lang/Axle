@@ -47,12 +47,16 @@
 //!
 //! Aliasing: this is a conservative cleanup, not a full alias analysis.
 //! For single-owner backings (`T[]` and heap array buffers) a
-//! `let a = b` alias would otherwise free the same buffer twice. The
-//! shared [`OriginMap`] resolves each binding's init to its originating
-//! allocation and `owned_origins` claims that allocation once, so a later
-//! alias reuses the existing cleanup and exactly one free fires per
-//! backing. `Shared<T>` is the opposite — each alias is a distinct
-//! refcount slot, so every alias keeps its own scope-exit dec.
+//! `let a = b` alias would otherwise free the same buffer twice.
+//! `OriginMap` does not track array-buffer inits (`MallocArray` /
+//! `ArrayRepeat` are not alloc nodes it recognises), so array aliasing
+//! rides one notion only — `peel_to_local` resolving the init to its
+//! backing local, claimed once in `owned_array_locals`. A later alias
+//! (declaration `let a = b` or reassignment `a = c`) of an
+//! already-owned buffer reuses the existing cleanup, so exactly one
+//! free fires per backing. `Shared<T>` is the opposite — each alias is
+//! a distinct refcount slot, so every alias keeps its own scope-exit
+//! dec.
 //!
 //! ## Submodules
 //!
@@ -82,9 +86,7 @@ use collectors::{
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
 
-use super::escape::{
-    build_lookup_tables, CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
-};
+use super::escape::{build_lookup_tables, CalleeOwnershipMap, MethodFidMap};
 use super::next_local_id;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
@@ -190,12 +192,6 @@ fn rewrite_function(
 ) {
     let local_tys: Vec<(LocalId, HirType)> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
-    // The escape pass has already rewritten any non-escaping
-    // `HeapAlloc` to `StackAlloc` (and scope-local survivors to
-    // `ArenaAlloc`), so `AllFour` is the right variant here : the
-    // origin map must recognise every allocation kind that can back
-    // a `T[]` / `Shared<T>` / class binding.
-    let origins = OriginMap::build(&f.body, OriginVariants::AllFour);
     // Seed the temp-local minter past every existing id so a hoisted
     // return temp (see the `Return` arm of `handle_stmt`) can't collide
     // with a binding the body already uses.
@@ -207,8 +203,6 @@ fn rewrite_function(
         errors,
         fn_span: f.span,
         loop_scope_depth: Vec::new(),
-        origins,
-        owned_origins: HashSet::new(),
         owned_array_locals: HashSet::new(),
         destructors: tables.destructors,
         owning_enums: tables.owning_enums,
@@ -254,9 +248,9 @@ fn is_returnable_pod(ty: &HirType) -> bool {
 pub(super) struct Walker<'a> {
     pub(super) ids: &'a mut NodeIdAllocator,
     /// Stack of per-block bindings flagged for cleanup. Each entry
-    /// stores the local id alone — the type and originating
-    /// allocation are resolved at emit time through `local_tys` and
-    /// `origins`.
+    /// stores the local id alone — the type is resolved at emit time
+    /// through `local_tys`, and array-buffer aliasing through
+    /// `owned_array_locals`.
     pub(super) scopes: Vec<Vec<LocalId>>,
     pub(super) local_tys: Vec<(LocalId, HirType)>,
     pub(super) errors: &'a mut Vec<SemanticError>,
@@ -271,24 +265,13 @@ pub(super) struct Walker<'a> {
     /// allocation each loop iteration owned releases before the
     /// branch out of the loop.
     pub(super) loop_scope_depth: Vec<usize>,
-    /// Local-id → originating allocation map shared with the escape
-    /// passes. Consumed by `handle_stmt` to recognise `let a = b`
-    /// array aliases and emit a single cleanup per underlying
-    /// allocation rather than one per binding.
-    pub(super) origins: OriginMap,
-    /// Set of allocation `HirNodeId`s already claimed by a live
-    /// binding in the current cleanup chain. A later alias of the
-    /// same origin reuses the existing cleanup rather than emitting
-    /// its own free / dec — eliminates the double-free on
-    /// `let a : T[] = b`.
-    pub(super) owned_origins: HashSet<HirNodeId>,
-    /// Heap-array buffer locals (`T[N](v)` / `malloc<T>(n)`) registered
-    /// for a scope-exit free. `OriginMap` does not track array-buffer
-    /// inits (`MallocArray` / `ArrayRepeat` are not alloc nodes it
-    /// recognises), so this set — not `owned_origins` — is what a
-    /// reassignment alias check consults: `a = c` where both are
-    /// owned array buffers drops `a`'s free so the shared buffer is
-    /// released exactly once.
+    /// Heap-array buffer locals (`T[N](v)` / `malloc<T>(n)` and dynamic
+    /// `T[]`) registered for a scope-exit free. `OriginMap` does not
+    /// track array-buffer inits (`MallocArray` / `ArrayRepeat` are not
+    /// alloc nodes it recognises), so this set — keyed on the backing
+    /// local via `peel_to_local` — is the single notion both the
+    /// declaration alias (`let a = b`) and the reassignment defuse
+    /// (`a = c`) consult, so a shared buffer is freed exactly once.
     pub(super) owned_array_locals: HashSet<LocalId>,
     /// Class `TypeId`s that own a user destructor. Read at array
     /// cleanup classification time to decide between
@@ -611,6 +594,119 @@ mod tests {
             count_decs_deep(&prog.functions[0].body),
             1,
             "the owning binding inside the value-block must be decremented once"
+        );
+    }
+
+    fn dyn_array_ty() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        }
+    }
+
+    fn dyn_array_decl(local_id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local_id),
+                name: format!("a{local_id}"),
+                ty: dyn_array_ty(),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn dyn_array_local_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            dyn_array_ty(),
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn dyn_array_hir_local(id: u32) -> HirLocal {
+        HirLocal {
+            id: LocalId::new(id),
+            name: format!("a{id}"),
+            ty: dyn_array_ty(),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn count_free_arrays(block: &HirBlock) -> usize {
+        block
+            .stmts
+            .iter()
+            .filter(|s| matches!(s.kind, HirStmtKind::FreeArray { .. }))
+            .count()
+    }
+
+    /// A dynamic `T[]` buffer (`FreeArray` path) aliased at the
+    /// declaration (`let b = a`) must be freed exactly once: `b`'s init is
+    /// a bare `Local`, so `peel_to_local` recognises it as an alias of the
+    /// already-owned `a` and registers no second `FreeArray`. Before the
+    /// symmetry fix this path consulted only `OriginMap` (blind to array
+    /// buffers) and would register both → double-free.
+    #[test]
+    fn test_free_array_declaration_alias_freed_once() {
+        // `a` init is a bare local read of a param-like local (id 9, not
+        // owned) so `a` is NOT seen as an alias and is registered; `b`
+        // aliases `a`.
+        let a_decl = dyn_array_decl(0, dyn_array_local_expr(9));
+        let b_decl = dyn_array_decl(1, dyn_array_local_expr(0));
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            locals: vec![
+                dyn_array_hir_local(0),
+                dyn_array_hir_local(1),
+                dyn_array_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_free_arrays(&prog.functions[0].body),
+            1,
+            "a declaration-aliased T[] buffer must be freed exactly once"
+        );
+    }
+
+    /// Two distinct dynamic `T[]` buffers each get their own `FreeArray`
+    /// (the alias collapse must not over-merge unrelated buffers).
+    #[test]
+    fn test_free_array_distinct_buffers_each_freed() {
+        let a_decl = dyn_array_decl(0, dyn_array_local_expr(8));
+        let b_decl = dyn_array_decl(1, dyn_array_local_expr(9));
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![a_decl, b_decl], sp()),
+            locals: vec![
+                dyn_array_hir_local(0),
+                dyn_array_hir_local(1),
+                dyn_array_hir_local(8),
+                dyn_array_hir_local(9),
+            ],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_free_arrays(&prog.functions[0].body),
+            2,
+            "two distinct T[] buffers must each be freed once"
         );
     }
 }

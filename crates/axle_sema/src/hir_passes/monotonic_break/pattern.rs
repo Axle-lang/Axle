@@ -90,9 +90,9 @@ pub(super) fn detect_monotonic_flag_pattern(
         return None;
     }
     let HirStmtKind::Expression(_) = &body.stmts[0].kind else {
-        // The wrapper is an `if` statement — not an `Expression(If)`.
-        // axle's HIR keeps `if-as-statement` as `HirStmtKind::If`,
-        // not `Expression(HirExprKind::If)`, so we look there.
+        // The wrapper is an `if` statement, kept as `HirStmtKind::If`
+        // (the HIR has no expression-level `if`; a value-position `if`
+        // lowers to `Ternary`), so we look at the statement kind.
         let HirStmtKind::If(if_stmt) = &body.stmts[0].kind else {
             return None;
         };

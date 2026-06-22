@@ -90,9 +90,6 @@ fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<u32>) {
     }
 }
 
-// Predicate for "fits in a single SSA value" lives on `HirType` —
-// see `axle_hir::HirType::fits_in_ssa_value`.
-
 #[cfg(test)]
 mod tests {
     use super::*;

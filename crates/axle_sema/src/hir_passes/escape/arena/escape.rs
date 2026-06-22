@@ -5,8 +5,8 @@
 //! be safely promoted to arena by the rewriter in `promote.rs`.
 
 use crate::hir_passes::escape::{
-    callee_retains_arg, resolve_call_fid, CalleeOwnershipMap, MethodFidMap, OriginMap,
-    OriginVariants,
+    callee_retains_arg_async, resolve_call_fid, CalleeAsyncMap, CalleeOwnershipMap, MethodFidMap,
+    OriginMap, OriginVariants,
 };
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -56,6 +56,7 @@ pub(super) struct FrameWalker<'a> {
     local_origins: &'a OriginMap,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
+    callee_async: &'a CalleeAsyncMap,
     /// Stack of currently visited alloc nodes — top is the parent
     /// container for any struct/array/tuple init child.
     alloc_stack: Vec<HirNodeId>,
@@ -156,6 +157,19 @@ impl<'a> FrameWalker<'a> {
             if !changed {
                 break;
             }
+        }
+    }
+
+    /// Place a value that becomes an element / field / payload of an
+    /// aggregate: if an alloc container is currently being built, tie the
+    /// child to it (lives as long as the container); otherwise the
+    /// aggregate is in a value position that may flow out, so the child
+    /// frame-escapes. Shared by every aggregate-init arm.
+    fn place_child(&mut self, child: &HirExpr) {
+        if let Some(&parent) = self.alloc_stack.last() {
+            self.add_alloc_dep(parent, child);
+        } else {
+            self.mark_frame(child);
         }
     }
 
@@ -278,10 +292,13 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 // Frame-escape only the args the callee keeps (an `own`
                 // param). An unknown target (Constructor / Builtin / Lambda
                 // / Import — no ownership metadata) conservatively keeps
-                // every arg. Resolution shared with the stack-escape pass.
+                // every arg, as does an `async` callee (its args move into a
+                // heap coroutine frame outliving the call, so an arena
+                // pointer reaching one dangles after the frame resets).
+                // Resolution shared with the stack-escape pass.
                 let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, arg) in c.args.iter().enumerate() {
-                    if callee_retains_arg(fid, i, self.callee_ownership) {
+                    if callee_retains_arg_async(fid, i, self.callee_ownership, self.callee_async) {
                         self.mark_frame(arg);
                     }
                 }
@@ -309,34 +326,28 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 return;
             }
             HirExprKind::StructInit(s) => {
-                if let Some(&parent) = self.alloc_stack.last() {
-                    for f in &s.fields {
-                        self.add_alloc_dep(parent, &f.value);
-                    }
-                } else {
-                    for f in &s.fields {
-                        self.mark_frame(&f.value);
-                    }
+                for f in &s.fields {
+                    self.place_child(&f.value);
+                }
+            }
+            // An enum payload is stored *by pointer* in the variant's
+            // inline storage and freed by the enum's synthesised teardown
+            // (`libc::free`), never by an arena reset. Parity with the stack
+            // pass (`escape/collector.rs`): a returned / stored enum must
+            // not carry a pointer into the reset arena. `place_child` ties
+            // each payload to its container when one is being built, else
+            // frame-escapes it.
+            HirExprKind::EnumCtor { payload, .. } => {
+                for p in payload {
+                    self.place_child(p);
                 }
             }
             HirExprKind::ArrayInit(xs) | HirExprKind::TupleInit(xs) => {
-                if let Some(&parent) = self.alloc_stack.last() {
-                    for x in xs {
-                        self.add_alloc_dep(parent, x);
-                    }
-                } else {
-                    for x in xs {
-                        self.mark_frame(x);
-                    }
+                for x in xs {
+                    self.place_child(x);
                 }
             }
-            HirExprKind::ArrayRepeat { value, .. } => {
-                if let Some(&parent) = self.alloc_stack.last() {
-                    self.add_alloc_dep(parent, value);
-                } else {
-                    self.mark_frame(value);
-                }
-            }
+            HirExprKind::ArrayRepeat { value, .. } => self.place_child(value),
             HirExprKind::Assign(a) => self.handle_assign(&a.target, &a.value),
             HirExprKind::Compound(c) => self.handle_assign(&c.target, &c.value),
             HirExprKind::Spawn(inner) => {
@@ -355,7 +366,10 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 }
             }
             HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
-                // Refcount ops imply shared ownership across frames.
+                // Refcount ops imply shared ownership across frames, so the
+                // operand stays heap-resident. Arena promotion runs ahead of
+                // refcount insertion (no such node exists yet); this arm is a
+                // robustness guard should the pass order ever change.
                 self.mark_frame(inner);
             }
             HirExprKind::ShareOwned(inner) => {
@@ -379,6 +393,7 @@ pub(super) fn collect_frame_escape(
     block: &HirBlock,
     callee_ownership: &CalleeOwnershipMap,
     method_fids: &MethodFidMap,
+    callee_async: &CalleeAsyncMap,
 ) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::AllFour);
     let mut w = FrameWalker {
@@ -391,6 +406,7 @@ pub(super) fn collect_frame_escape(
         local_origins: &local_origins,
         callee_ownership,
         method_fids,
+        callee_async,
         alloc_stack: Vec::new(),
     };
     w.visit_block(block);

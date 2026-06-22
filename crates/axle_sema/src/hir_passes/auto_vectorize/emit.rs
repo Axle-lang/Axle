@@ -356,3 +356,331 @@ impl Vectorizer<'_> {
         HirExpr::new(self.fresh(), span, ty.clone(), HirExprKind::IntLiteral(v))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::{
+        ArraySize, BoundsCheckPolicy, HirNodeId, IndexSignedness, NodeIdAllocator, VectorElem,
+    };
+
+    fn span() -> Span {
+        Span::dummy()
+    }
+
+    fn fresh_alloc() -> NodeIdAllocator {
+        NodeIdAllocator::new(0)
+    }
+
+    fn i32_lit(n: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::I32,
+            HirExprKind::IntLiteral(n),
+        )
+    }
+
+    fn local_expr(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn index_expr(receiver: HirExpr, idx: HirExpr) -> HirExpr {
+        let elem_ty = receiver
+            .ty
+            .peel_indexable()
+            .cloned()
+            .unwrap_or(HirType::I32);
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            elem_ty,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(receiver),
+                idx: Box::new(idx),
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::Checked,
+            }),
+        )
+    }
+
+    fn array_local(id: u32) -> HirExpr {
+        // `i32[]` typed local — receiver for a same-index load.
+        HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn make_vectorizer<'a>(
+        ids: &'a mut NodeIdAllocator,
+        locals: &'a mut Vec<HirLocal>,
+    ) -> Vectorizer<'a> {
+        Vectorizer { ids, locals }
+    }
+
+    fn f32x4_ctx(induction: LocalId, iv: LocalId) -> VecCtx {
+        let shape = VectorShape::new(VectorElem::F32, 4);
+        VecCtx {
+            induction,
+            iv,
+            iv_ty: HirType::I32,
+            elem_ty: HirType::F32,
+            shape,
+        }
+    }
+
+    fn i32x4_ctx(induction: LocalId, iv: LocalId) -> VecCtx {
+        let shape = VectorShape::new(VectorElem::I32, 4);
+        VecCtx {
+            induction,
+            iv,
+            iv_ty: HirType::I32,
+            elem_ty: HirType::I32,
+            shape,
+        }
+    }
+
+    // ── build_vec: same-index load accepts ──────────────────────────
+
+    #[test]
+    fn test_build_vec_same_index_load_returns_some() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let induction = LocalId::new(0);
+        let iv = LocalId::new(1);
+        let ctx = i32x4_ctx(induction, iv);
+        // `arr[induction]` — same-index load, should vectorise.
+        let recv = array_local(10);
+        let idx = local_expr(0, HirType::I32);
+        let expr = index_expr(recv, idx);
+        assert!(
+            v.build_vec(&expr, &ctx).is_some(),
+            "same-index load must vectorise"
+        );
+    }
+
+    // ── build_vec: shifted index rejects ────────────────────────────
+
+    #[test]
+    fn test_build_vec_shifted_index_returns_none() {
+        // `arr[induction + 1]` — shifted index, must be rejected (loop-carried dep).
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let induction = LocalId::new(0);
+        let iv = LocalId::new(1);
+        let ctx = i32x4_ctx(induction, iv);
+        let recv = array_local(10);
+        // idx = induction + 1 (not a bare induction read).
+        let ind_ref = local_expr(0, HirType::I32);
+        let shifted = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op: ArithOp::Add,
+                lhs: Box::new(ind_ref),
+                rhs: Box::new(i32_lit(1)),
+                unified_ty: HirType::I32,
+            }),
+        );
+        let expr = index_expr(recv, shifted);
+        assert!(
+            v.build_vec(&expr, &ctx).is_none(),
+            "shifted index must not vectorise (loop-carried dependence)"
+        );
+    }
+
+    // ── build_vec: foreign index rejects ────────────────────────────
+
+    #[test]
+    fn test_build_vec_foreign_index_returns_none() {
+        // `arr[j]` where j != induction — must be rejected.
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let induction = LocalId::new(0);
+        let iv = LocalId::new(1);
+        let ctx = i32x4_ctx(induction, iv);
+        let recv = array_local(10);
+        // idx = local(5) — a different variable.
+        let foreign_idx = local_expr(5, HirType::I32);
+        let expr = index_expr(recv, foreign_idx);
+        assert!(
+            v.build_vec(&expr, &ctx).is_none(),
+            "foreign index must not vectorise"
+        );
+    }
+
+    // ── build_vec: induction used as a value rejects ─────────────────
+
+    #[test]
+    fn test_build_vec_induction_as_value_returns_none() {
+        // `d[i] = i` — induction used as a *value* (not as an index), must reject.
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let induction = LocalId::new(0);
+        let iv = LocalId::new(1);
+        let ctx = i32x4_ctx(induction, iv);
+        // The RHS is just `Local(induction)` with elem_ty I32 — rejected because
+        // *id == ctx.induction*.
+        let rhs = local_expr(0, HirType::I32);
+        assert!(
+            v.build_vec(&rhs, &ctx).is_none(),
+            "induction used as a value must not vectorise"
+        );
+    }
+
+    // ── build_vec: Div rejects (zero-divisor trap would be dropped) ──
+
+    #[test]
+    fn test_build_vec_rejects_div_to_preserve_zero_divisor_trap() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let induction = LocalId::new(0);
+        let iv = LocalId::new(1);
+        let ctx = i32x4_ctx(induction, iv);
+        let recv = array_local(10);
+        let idx = local_expr(0, HirType::I32);
+        let load = index_expr(recv, idx);
+        // `load / 2` — Div on a vectorisable leaf must reject.
+        let div_expr = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op: ArithOp::Div,
+                lhs: Box::new(load),
+                rhs: Box::new(i32_lit(2)),
+                unified_ty: HirType::I32,
+            }),
+        );
+        assert!(
+            v.build_vec(&div_expr, &ctx).is_none(),
+            "Div must not vectorise (would drop zero-divisor trap)"
+        );
+    }
+
+    // ── build_vec: Add/Sub/Mul accept ───────────────────────────────
+
+    #[test]
+    fn test_build_vec_add_sub_mul_accepted() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let induction = LocalId::new(0);
+        let iv = LocalId::new(1);
+        let ctx = i32x4_ctx(induction, iv);
+        for op in [ArithOp::Add, ArithOp::Sub, ArithOp::Mul] {
+            let recv = array_local(10);
+            let idx = local_expr(0, HirType::I32);
+            let load = index_expr(recv, idx);
+            let rhs_recv = array_local(11);
+            let rhs_idx = local_expr(0, HirType::I32);
+            let rhs_load = index_expr(rhs_recv, rhs_idx);
+            let bin = HirExpr::new(
+                HirNodeId::new(0),
+                span(),
+                HirType::I32,
+                HirExprKind::ArithBinary(HirArithBinary {
+                    op,
+                    lhs: Box::new(load),
+                    rhs: Box::new(rhs_load),
+                    unified_ty: HirType::I32,
+                }),
+            );
+            assert!(
+                v.build_vec(&bin, &ctx).is_some(),
+                "{op:?} of same-index loads should vectorise"
+            );
+        }
+    }
+
+    // ── fresh_local ──────────────────────────────────────────────────
+
+    #[test]
+    fn test_fresh_local_returns_one_past_max_even_with_gaps() {
+        let mut ids = fresh_alloc();
+        // Locals with ids 0, 5, 3 (unsorted, with gaps).
+        let mut locals = vec![
+            HirLocal {
+                id: LocalId::new(0),
+                ..HirLocal::default()
+            },
+            HirLocal {
+                id: LocalId::new(5),
+                ..HirLocal::default()
+            },
+            HirLocal {
+                id: LocalId::new(3),
+                ..HirLocal::default()
+            },
+        ];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let id = v.fresh_local(&HirType::I32, span());
+        assert_eq!(
+            id,
+            Some(LocalId::new(6)),
+            "fresh_local must return max(ids)+1, not locals.len()"
+        );
+    }
+
+    #[test]
+    fn test_fresh_local_on_empty_locals_returns_zero() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let id = v.fresh_local(&HirType::I32, span());
+        assert_eq!(id, Some(LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_fresh_local_saturated_id_space_returns_none() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![HirLocal {
+            id: LocalId::new(u32::MAX),
+            ..HirLocal::default()
+        }];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let id = v.fresh_local(&HirType::I32, span());
+        assert!(
+            id.is_none(),
+            "saturated u32 id space must return None, never alias"
+        );
+    }
+
+    // ── elem type mismatch rejects ───────────────────────────────────
+
+    #[test]
+    fn test_build_vec_elem_type_mismatch_returns_none() {
+        // ctx.elem_ty = F32, but the load receiver is i32[] — mismatch.
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let induction = LocalId::new(0);
+        let iv = LocalId::new(1);
+        let ctx = f32x4_ctx(induction, iv);
+        // receiver typed `i32[]` but ctx expects `f32`.
+        let recv = array_local(10); // array_local gives `i32[]`
+        let idx = local_expr(0, HirType::I32);
+        let expr = index_expr(recv, idx);
+        assert!(
+            v.build_vec(&expr, &ctx).is_none(),
+            "elem type mismatch (i32 src vs f32 ctx) must not vectorise"
+        );
+    }
+}

@@ -487,4 +487,229 @@ fn main() : i32 {
         assert_eq!(s.coro_creates, 1);
         assert!(s.locals > 0, "sync body keeps its locals");
     }
+
+    // ── Sprint-08 consolidation tests ────────────────────────────────────
+
+    /// `add_pend_slot` must push the field into the frame struct for each
+    /// await site (Audit 3, frame.rs S2 fix). Tests that after lowering an
+    /// async fn with one suspension the frame has exactly the expected
+    /// number of fields: __state + param + local + one pend slot = 4.
+    ///
+    /// The invariant being tested: `next_index` increments only AFTER the
+    /// field is successfully pushed. A prior `if let` that silently no-oped
+    /// on a missing Struct would have returned an index for a non-existent
+    /// field, causing a `struct_gep` OOB in codegen.
+    #[test]
+    fn test_async_lowering_add_pend_slot_pushes_field() {
+        // `two_fn_program` produces `async fn f(x: i32): i32 { let r = await g(); ... }`.
+        // After lowering, the frame must contain exactly 4 fields:
+        //   [0] __state (i64)
+        //   [1] x      (param, i32)
+        //   [2] r      (local, i32)
+        //   [3] __pend_0 (Future<i32> — the single pend slot)
+        let mut p = two_fn_program();
+        run(&mut p);
+        let tid = p.functions[0]
+            .async_frame
+            .expect("async frame must be stamped");
+        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+            panic!("frame must be a Struct")
+        };
+        // __state + param + local + one pend slot = 4.
+        assert_eq!(
+            fields.len(),
+            4,
+            "frame must have exactly 4 fields after one suspension: {:?}",
+            fields
+        );
+        // Field 3 is the pend slot (the handle type of g()'s Future<i32>).
+        assert!(
+            fields[3].name.starts_with("__pend"),
+            "field 3 must be a __pend slot, got {:?}",
+            fields[3]
+        );
+        assert_eq!(
+            fields[3].ty,
+            HirType::Future(Box::new(HirType::I32)),
+            "pend slot must carry the awaited Future<i32> type"
+        );
+    }
+
+    /// Two suspension sites must produce two contiguous pend fields in
+    /// the frame (Audit 3). Verifies the sequential invariant that
+    /// `next_index` increments strictly after each successful push.
+    #[test]
+    fn test_async_lowering_add_pend_slot_contiguous_indices() {
+        use axle_hir::{HirCallExpr, HirCallTarget, HirStmtKind, HirVariableDecl};
+        // Build a program with TWO awaits in sequence.
+        let mut p = two_fn_program();
+        // Replace f's body with: let r0 = await g(); let r1 = await g(); return r0 + r1;
+        let make_await = |id_offset: u32| {
+            let g_call = HirExpr::new(
+                axle_hir::HirNodeId::new(id_offset),
+                sp(),
+                HirType::Future(Box::new(HirType::I32)),
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(FunctionId::new(1)),
+                    args: vec![],
+                    callee_span: sp(),
+                    effect: Default::default(),
+                }),
+            );
+            HirExpr::new(
+                axle_hir::HirNodeId::new(id_offset + 1),
+                sp(),
+                HirType::I32,
+                HirExprKind::Await(axle_hir::HirAwait {
+                    future: Box::new(g_call),
+                    runtime: axle_hir::AwaitRuntime::Coro,
+                }),
+            )
+        };
+        let decl0 = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "r0".to_string(),
+                ty: HirType::I32,
+                init: Some(make_await(10)),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let decl1 = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(1),
+                name: "r1".to_string(),
+                ty: HirType::I32,
+                init: Some(make_await(20)),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                axle_hir::HirNodeId::new(30),
+                sp(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            ))),
+            sp(),
+        );
+        // Add a second local to the function.
+        p.functions[0].locals.push(axle_hir::HirLocal {
+            id: LocalId::new(1),
+            name: "r1".to_string(),
+            ty: HirType::I32,
+            span: sp(),
+            ..axle_hir::HirLocal::default()
+        });
+        p.functions[0].body = HirBlock::new(vec![decl0, decl1, ret], sp());
+        run(&mut p);
+        let tid = p.functions[0]
+            .async_frame
+            .expect("async frame must be stamped");
+        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+            panic!("frame must be a Struct")
+        };
+        // __state + x (param) + r0 + r1 (locals) + __pend_0 + __pend_1 = 6.
+        let pend_fields: Vec<_> = fields
+            .iter()
+            .filter(|f| f.name.starts_with("__pend"))
+            .collect();
+        assert_eq!(
+            pend_fields.len(),
+            2,
+            "two suspensions must produce two contiguous pend slots; all fields: {:?}",
+            fields
+        );
+        // The pend field names must be __pend_N and __pend_N+1 (contiguous).
+        let idx0 = pend_fields[0]
+            .name
+            .trim_start_matches("__pend_")
+            .parse::<u32>()
+            .unwrap();
+        let idx1 = pend_fields[1]
+            .name
+            .trim_start_matches("__pend_")
+            .parse::<u32>()
+            .unwrap();
+        assert_eq!(idx1, idx0 + 1, "pend slots must be contiguous");
+    }
+
+    /// `emit_suspension` must stamp `AwaitRuntime::Thread` on the re-entry
+    /// `Await` node when the pend slot holds a `Task<T>` handle (Audit 2,
+    /// segments.rs F-01 fix). This locks the sema→codegen contract that
+    /// the runtime is read off the HIR field, not re-derived.
+    #[test]
+    fn test_async_lowering_task_pend_slot_gets_thread_runtime() {
+        use axle_hir::{AwaitRuntime, HirAwait, HirStmtKind};
+        // Build a program where f awaits a Task<i32> (e.g. a spawn result
+        // that itself produces a Future<i32> — modelled directly as a
+        // Future→Task mix: f is async and holds a `Task<i32>` pend slot).
+        let mut p = two_fn_program();
+        let g_call = HirExpr::new(
+            node(),
+            sp(),
+            // Task<i32> — a joined spawn handle, not a coro future.
+            HirType::Task(Box::new(HirType::I32)),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let awaited = HirExpr::new(
+            node(),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(g_call),
+                runtime: AwaitRuntime::Thread, // stamped by sema for Task<T>
+            }),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: LocalId::new(0),
+                name: "r".to_string(),
+                ty: HirType::I32,
+                init: Some(awaited),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                node(),
+                sp(),
+                HirType::I32,
+                HirExprKind::Local(LocalId::new(0)),
+            ))),
+            sp(),
+        );
+        p.functions[0].body = HirBlock::new(vec![decl, ret], sp());
+        run(&mut p);
+
+        // After lowering, the machine must contain exactly one Await node.
+        // Its AwaitRuntime must be Thread (not Coro) — verifying that
+        // emit_suspension reads Task<T> and stamps Thread, not the
+        // masked `_ => Coro` fallback.
+        struct AwaitRuntimeCollector(Vec<AwaitRuntime>);
+        impl HirVisit for AwaitRuntimeCollector {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Await(aw) = &e.kind {
+                    self.0.push(aw.runtime);
+                }
+                axle_hir::visitor::walk_hir_expr(self, e);
+            }
+        }
+        let mut collector = AwaitRuntimeCollector(Vec::new());
+        walk_hir_block(&mut collector, &p.functions[0].body);
+        assert_eq!(collector.0.len(), 1, "exactly one Await in the machine");
+        assert_eq!(
+            collector.0[0],
+            AwaitRuntime::Thread,
+            "Task<T> pend slot must produce AwaitRuntime::Thread, not Coro"
+        );
+    }
 }

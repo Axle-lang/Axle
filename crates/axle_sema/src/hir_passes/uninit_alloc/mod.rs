@@ -108,6 +108,13 @@ mod tests {
         HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp, LocalId,
     };
 
+    /// Element count whose `i32` payload (`HEAP_N * 4` bytes) sits above
+    /// `STACK_ALLOC_BYTES_MAX` (32 KiB), so the buffer routes to a heap
+    /// tier and `uninit_alloc` is allowed to drop its fill. A stack-tier
+    /// buffer registers no scope-exit free, so the guard rejects the flip
+    /// (see `stack_tier_buffer_keeps_calloc`).
+    const HEAP_N: i64 = 20_000;
+
     fn sp() -> Span {
         Span::new(0, 1)
     }
@@ -260,8 +267,8 @@ mod tests {
         let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
         let mut block = HirBlock::new(
             vec![
-                decl(0, array_repeat_zero(10)),
-                for_of_zero_to_n(1, 10, body),
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N, body),
             ],
             sp(),
         );
@@ -276,8 +283,8 @@ mod tests {
         let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
         let mut block = HirBlock::new(
             vec![
-                decl(0, array_repeat_zero(10)),
-                for_of_zero_to_n(1, 11, body),
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N + 1, body),
             ],
             sp(),
         );
@@ -309,8 +316,8 @@ mod tests {
         );
         let mut block = HirBlock::new(
             vec![
-                decl(0, array_repeat_zero(10)),
-                for_of_zero_to_n(1, 10, body),
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N, body),
             ],
             sp(),
         );
@@ -346,8 +353,8 @@ mod tests {
         let body = HirBlock::new(vec![other_assign, store_arr_idx(0, 1, lit_int(7))], sp());
         let mut block = HirBlock::new(
             vec![
-                decl(0, array_repeat_zero(10)),
-                for_of_zero_to_n(1, 10, body),
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N, body),
             ],
             sp(),
         );
@@ -368,8 +375,8 @@ mod tests {
         );
         let mut block = HirBlock::new(
             vec![
-                decl(0, array_repeat_zero(10)),
-                for_of_zero_to_n(1, 10, body),
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N, body),
             ],
             sp(),
         );
@@ -385,8 +392,8 @@ mod tests {
         let body = HirBlock::new(vec![if_continue(), store_arr_idx(0, 1, lit_int(7))], sp());
         let mut block = HirBlock::new(
             vec![
-                decl(0, array_repeat_zero(10)),
-                for_of_zero_to_n(1, 10, body),
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N, body),
             ],
             sp(),
         );
@@ -401,8 +408,8 @@ mod tests {
         let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
         let mut block = HirBlock::new(
             vec![
-                decl(0, array_repeat_zero(10)),
-                for_of_zero_to_n(1, 10, body),
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N, body),
             ],
             sp(),
         );
@@ -417,8 +424,57 @@ mod tests {
         let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7)), incr_idx(1)], sp());
         let mut block = HirBlock::new(
             vec![
-                decl(0, array_repeat_zero(10)),
-                for_of_zero_to_n(1, 10, body),
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// A buffer whose `count * sizeof` stays within the stack tier
+    /// (`i32[1000]` = 4000 bytes ≤ 32 KiB) registers no scope-exit free
+    /// in `drop_insertion`. Flipping `uninit_ok` would make codegen
+    /// `malloc` a buffer nobody frees — a leak. The guard must retain
+    /// the fill even though the loop is an exhaustive cover.
+    #[test]
+    fn stack_tier_buffer_keeps_calloc() {
+        const STACK_N: i64 = 1000;
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(STACK_N)),
+                for_of_zero_to_n(1, STACK_N, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// `arr[idx] = f();` — a store whose RHS is a call may throw / divert
+    /// mid-fill, leaving the buffer tail as raw heap bytes. `block_can_divert`
+    /// only sees diverting *statements*, not an exception propagated from the
+    /// RHS, so the read-only gate is what retains the fill here.
+    #[test]
+    fn impure_store_rhs_keeps_calloc() {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: vec![local_expr(1)],
+                callee_span: sp(),
+                effect: axle_hir::CallEffect::default(),
+            }),
+        );
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, call)], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                for_of_zero_to_n(1, HEAP_N, body),
             ],
             sp(),
         );
