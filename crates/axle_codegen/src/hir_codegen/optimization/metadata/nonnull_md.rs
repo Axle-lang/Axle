@@ -13,11 +13,10 @@
 //! require pointee size data the load site does not always carry today,
 //! and are tracked separately.
 
+use axle_common::abi::llvm_md;
 use axle_hir::LoadAbiAttrs;
 use inkwell::context::Context;
 use inkwell::values::BasicValueEnum;
-
-const KIND_NONNULL: &str = "nonnull";
 
 /// Stamp `!nonnull` on a freshly-loaded pointer from its sema-stamped
 /// [`LoadAbiAttrs`]. No-op when the summary says nullable, when `value`
@@ -39,14 +38,16 @@ pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
     if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
         return;
     }
-    let kind = context.get_kind_id(KIND_NONNULL);
+    let kind = context.get_kind_id(llvm_md::KIND_NONNULL);
     let node = context.metadata_node(&[]);
     inst.set_metadata(node, kind).ok();
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use axle_hir::HirType;
+    use inkwell::AddressSpace;
 
     /// The non-null predicate sema stamps with: owning / borrowing
     /// wrappers are non-null; `Nullable<_>` and primitives are not.
@@ -60,5 +61,46 @@ mod tests {
         );
         assert!(!HirType::I32.is_nonnull_pointer());
         assert!(!HirType::String.is_nonnull_pointer());
+    }
+
+    /// Load a pointer from a pointer-to-pointer, run `attach_from_stamp`
+    /// with the given stamp, and return the module IR.
+    fn load_ptr_with_stamp_ir(nonnull: bool) -> String {
+        let context = Context::create();
+        let module = context.create_module("nonnull_md_attach_test");
+        let builder = context.create_builder();
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = ptr_ty.fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("load_ptr", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+        let pp = f.get_nth_param(0).expect("p0").into_pointer_value();
+        let loaded = builder.build_load(ptr_ty, pp, "v").expect("load");
+        attach_from_stamp(&context, loaded, LoadAbiAttrs { nonnull });
+        builder
+            .build_return(Some(&loaded))
+            .expect("build_return must succeed");
+        module.print_to_string().to_string()
+    }
+
+    /// A non-null stamp on a pointer load lands `!nonnull` and the
+    /// module verifies.
+    #[test]
+    fn test_attach_from_stamp_nonnull_load_stamps_metadata() {
+        let ir = load_ptr_with_stamp_ir(true);
+        assert!(
+            ir.contains("!nonnull"),
+            "a non-null stamp must attach !nonnull; got:\n{ir}"
+        );
+    }
+
+    /// A nullable stamp is a no-op — no `!nonnull` on the load.
+    #[test]
+    fn test_attach_from_stamp_nullable_is_noop() {
+        let ir = load_ptr_with_stamp_ir(false);
+        assert!(
+            !ir.contains("!nonnull"),
+            "a nullable stamp must not attach !nonnull; got:\n{ir}"
+        );
     }
 }

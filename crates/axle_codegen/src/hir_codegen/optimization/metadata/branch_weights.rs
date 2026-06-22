@@ -12,6 +12,7 @@
 //! hot". Sites whose physical branch is built on `is_null` (true =
 //! null = cold) attach via [`attach_flipped`].
 
+use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::InstructionValue;
 
@@ -51,11 +52,6 @@ impl BranchProfile {
     }
 }
 
-/// Canonical metadata kind name LLVM looks up to find the
-/// branch-weight stream. Centralised so the magic string only
-/// lives in one place.
-const KIND_PROF: &str = "prof";
-
 /// Attach the `!prof` metadata node corresponding to `profile` onto
 /// `branch_inst` (a conditional `br`). Silently no-ops if LLVM's
 /// metadata layer rejects the attachment (e.g. the instruction is
@@ -90,11 +86,11 @@ fn stamp<'ctx>(
 ) {
     let i32_ty = context.i32_type();
     let weights_node = context.metadata_node(&[
-        context.metadata_string("branch_weights").into(),
+        context.metadata_string(llvm_md::BRANCH_WEIGHTS).into(),
         i32_ty.const_int(taken as u64, false).into(),
         i32_ty.const_int(not_taken as u64, false).into(),
     ]);
-    let kind = context.get_kind_id(KIND_PROF);
+    let kind = context.get_kind_id(llvm_md::KIND_PROF);
     branch_inst.set_metadata(weights_node, kind).ok();
 }
 

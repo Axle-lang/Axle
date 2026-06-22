@@ -7,10 +7,9 @@
 //! (`ctx::llvm_helpers::typed_load`) gates this to scalar loads via
 //! `is_scalar_load`; `attach` itself assumes that contract.
 
+use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::InstructionValue;
-
-const KIND_NOUNDEF: &str = "noundef";
 
 /// Attach `!noundef !{}` to the load instruction. The metadata
 /// node carries no operands — its presence alone is the assertion.
@@ -19,7 +18,7 @@ const KIND_NOUNDEF: &str = "noundef";
 /// pointer); see the module doc for why aggregate loads are excluded.
 pub(in crate::hir_codegen) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>) {
     let node = context.metadata_node(&[]);
-    let kind = context.get_kind_id(KIND_NOUNDEF);
+    let kind = context.get_kind_id(llvm_md::KIND_NOUNDEF);
     inst.set_metadata(node, kind).ok();
 }
 

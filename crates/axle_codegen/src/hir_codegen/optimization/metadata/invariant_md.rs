@@ -16,22 +16,21 @@
 //! `@llvm.invariant.start` / `@llvm.invariant.end` are not emitted: they
 //! need an explicit lifetime tracker like the one in `lifetime.rs`.
 
+use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::{BasicValueEnum, InstructionValue};
-
-/// Canonical metadata kind name LLVM looks up for the
-/// `!invariant.load` stream. Empty metadata node — the kind id is
-/// the only signal LLVM consumes.
-const KIND_INVARIANT_LOAD: &str = "invariant.load";
 
 /// Stamp `!invariant.load !{}` onto `inst`. Caller must guarantee
 /// the loaded location never observes a write after the load
 /// becomes reachable — e.g. the RTTI tag load (`__type_id` is
 /// written exactly once at allocation, never re-stored) so LLVM may
 /// CSE / hoist the tag fetch across repeated `is T` checks.
-#[allow(dead_code)]
+///
+/// The low-level primitive: a caller that already holds the load
+/// `InstructionValue` uses this directly; [`attach_to_load_value`] is
+/// the convenience wrapper for a `BasicValueEnum`.
 pub(in crate::hir_codegen) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>) {
-    let kind = context.get_kind_id(KIND_INVARIANT_LOAD);
+    let kind = context.get_kind_id(llvm_md::KIND_INVARIANT_LOAD);
     let node = context.metadata_node(&[]);
     inst.set_metadata(node, kind).ok();
 }
@@ -39,27 +38,15 @@ pub(in crate::hir_codegen) fn attach<'ctx>(context: &'ctx Context, inst: Instruc
 /// Convenience: when `value` is the result of an LLVM `load`, stamp
 /// `!invariant.load` on the underlying instruction. No-op for
 /// constants, GEPs, or anything that didn't come straight out of a
-/// `load`. Mirrors the safety pattern used by `range_md::attach_*`.
+/// `load`. Delegates the actual attach to [`attach`].
 pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
     context: &'ctx Context,
     value: BasicValueEnum<'ctx>,
 ) {
-    let inst = match value {
-        BasicValueEnum::IntValue(v) => v.as_instruction(),
-        BasicValueEnum::FloatValue(v) => v.as_instruction(),
-        BasicValueEnum::PointerValue(v) => v.as_instruction(),
-        BasicValueEnum::StructValue(v) => v.as_instruction(),
-        BasicValueEnum::ArrayValue(v) => v.as_instruction(),
-        BasicValueEnum::VectorValue(v) => v.as_instruction(),
-        BasicValueEnum::ScalableVectorValue(v) => v.as_instruction(),
-    };
-    let Some(inst) = inst else { return };
-    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
+    let Some(inst) = super::underlying_load(value) else {
         return;
-    }
-    let kind = context.get_kind_id(KIND_INVARIANT_LOAD);
-    let node = context.metadata_node(&[]);
-    inst.set_metadata(node, kind).ok();
+    };
+    attach(context, inst);
 }
 
 #[cfg(test)]

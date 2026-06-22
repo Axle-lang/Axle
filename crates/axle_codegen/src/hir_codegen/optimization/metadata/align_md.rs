@@ -11,10 +11,9 @@
 //! Sites without that knowledge stay unattributed — better silent
 //! than wrong.
 
+use axle_common::abi::llvm_md;
 use inkwell::context::Context;
 use inkwell::values::InstructionValue;
-
-const KIND_ALIGN: &str = "align";
 
 /// Stamp `!align !{ i64 N }` on the load / store instruction.
 /// `alignment_bytes` MUST be a power of two; passing 0 or a
@@ -32,7 +31,7 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
     }
     let i64_ty = context.i64_type();
     let node = context.metadata_node(&[i64_ty.const_int(alignment_bytes as u64, false).into()]);
-    let kind = context.get_kind_id(KIND_ALIGN);
+    let kind = context.get_kind_id(llvm_md::KIND_ALIGN);
     inst.set_metadata(node, kind).ok();
 }
 
