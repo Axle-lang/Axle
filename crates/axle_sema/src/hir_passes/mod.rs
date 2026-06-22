@@ -64,13 +64,16 @@ pub(crate) fn record_binding_write(
 
 /// The next collision-free `LocalId.0` for a pass that mints a temporary:
 /// one past the current maximum (`locals` is neither sorted nor gap-free),
-/// `0` for an empty table, saturating at the `u32` ceiling (unreachable
-/// for real programs). Shared by the temp-minting passes (`cse`,
+/// `0` for an empty table. Shared by the temp-minting passes (`cse`,
 /// `self_tail_call`, `drop_insertion`).
+///
+/// At the `u32` ceiling (4 billion locals in one function — unreachable
+/// for real programs) there is no free id left; rather than silently
+/// reuse the maximum (which would alias an existing `LocalId` and
+/// corrupt a GEP / alloca), the exhausted-space invariant is asserted.
 pub(crate) fn next_local_id(locals: &[HirLocal]) -> u32 {
-    locals
-        .iter()
-        .map(|l| l.id.0)
-        .max()
-        .map_or(0, |m| m.saturating_add(1))
+    locals.iter().map(|l| l.id.0).max().map_or(0, |m| {
+        m.checked_add(1)
+            .expect("LocalId u32 space exhausted while minting a pass temporary")
+    })
 }
