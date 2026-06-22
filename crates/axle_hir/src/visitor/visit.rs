@@ -16,6 +16,10 @@ use crate::stmt::{
 /// matching `walk_hir_*` free function. Override only the hooks you
 /// care about.
 pub trait HirVisit {
+    /// Walk `functions` and `lambdas`. The program's globals, type
+    /// definitions and metadata are **not** visited by this walker — a
+    /// pass that needs the initializer of a global or a field-default
+    /// expression iterates those tables explicitly.
     fn visit_program(&mut self, program: &HirProgram) {
         walk_hir_program(self, program);
     }

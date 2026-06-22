@@ -159,4 +159,153 @@ mod tests {
         // distinguishing `visit_expr_post` from `visit_expr`.
         assert_eq!(r.seen, vec![10, 11, 12]);
     }
+
+    // ── Descent coverage (F5): a new *field* on an existing variant is
+    //    not caught by `match` exhaustiveness, only by these tests. ──
+
+    fn leaf(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(id as i64),
+        )
+    }
+
+    fn wrap(id: u32, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)
+    }
+
+    /// Collects every visited expression node id, immutably.
+    #[derive(Default)]
+    struct IdCollector {
+        ids: Vec<u32>,
+    }
+    impl HirVisit for IdCollector {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            self.ids.push(expr.id.0);
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    /// Collects every visited expression node id, mutably.
+    #[derive(Default)]
+    struct IdCollectorMut {
+        ids: Vec<u32>,
+    }
+    impl HirVisitMut for IdCollectorMut {
+        fn visit_expr(&mut self, expr: &mut HirExpr) {
+            self.ids.push(expr.id.0);
+            walk_hir_expr_mut(self, expr);
+        }
+    }
+
+    /// A tree covering several multi-field variants, each with
+    /// distinct leaf ids per position so a dropped descent shows up as
+    /// a missing id.
+    fn multi_field_tree() -> HirExpr {
+        // AwaitTimeout(future=1, millis=2)
+        let await_timeout = wrap(
+            10,
+            HirExprKind::AwaitTimeout(crate::expr::HirAwaitTimeout {
+                future: Box::new(leaf(1)),
+                millis: Box::new(leaf(2)),
+            }),
+        );
+        // ArrayRepeat(value=3, count=4)
+        let array_repeat = wrap(
+            11,
+            HirExprKind::ArrayRepeat {
+                value: Box::new(leaf(3)),
+                count: Box::new(leaf(4)),
+                uninit_ok: false,
+                strategy: crate::HirAllocStrategy::default(),
+            },
+        );
+        // NullCoalesce(lhs=AwaitTimeout, rhs=ArrayRepeat)
+        wrap(
+            12,
+            HirExprKind::NullCoalesce(crate::expr::HirNullCoalesce {
+                lhs: Box::new(await_timeout),
+                rhs: Box::new(array_repeat),
+            }),
+        )
+    }
+
+    #[test]
+    fn immutable_and_mutable_walkers_descend_identically() {
+        let tree = multi_field_tree();
+        let mut imm = IdCollector::default();
+        imm.visit_expr(&tree);
+
+        let mut tree_mut = multi_field_tree();
+        let mut mu = IdCollectorMut::default();
+        mu.visit_expr(&mut tree_mut);
+
+        assert_eq!(
+            imm.ids, mu.ids,
+            "HirVisit and HirVisitMut must descend the same nodes"
+        );
+    }
+
+    #[test]
+    fn descends_into_both_await_timeout_fields() {
+        let e = wrap(
+            0,
+            HirExprKind::AwaitTimeout(crate::expr::HirAwaitTimeout {
+                future: Box::new(leaf(1)),
+                millis: Box::new(leaf(2)),
+            }),
+        );
+        let mut c = IntCounter::default();
+        c.visit_expr(&e);
+        assert_eq!(c.n, 2, "both `future` and `millis` are descended");
+    }
+
+    #[test]
+    fn descends_into_both_array_repeat_fields() {
+        let e = wrap(
+            0,
+            HirExprKind::ArrayRepeat {
+                value: Box::new(leaf(1)),
+                count: Box::new(leaf(2)),
+                uninit_ok: false,
+                strategy: crate::HirAllocStrategy::default(),
+            },
+        );
+        let mut c = IntCounter::default();
+        c.visit_expr(&e);
+        assert_eq!(c.n, 2, "both `value` and `count` are descended");
+    }
+
+    #[test]
+    fn descends_into_both_null_coalesce_operands() {
+        let e = wrap(
+            0,
+            HirExprKind::NullCoalesce(crate::expr::HirNullCoalesce {
+                lhs: Box::new(leaf(1)),
+                rhs: Box::new(leaf(2)),
+            }),
+        );
+        let mut c = IntCounter::default();
+        c.visit_expr(&e);
+        assert_eq!(c.n, 2, "both `lhs` and `rhs` are descended");
+    }
+
+    #[test]
+    fn descends_into_both_index_lvalue_fields() {
+        use crate::expr::{BoundsCheckPolicy, HirIndexExpr, IndexSignedness};
+        let e = wrap(
+            0,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(leaf(1)),
+                idx: Box::new(leaf(2)),
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+            }),
+        );
+        let mut c = IntCounter::default();
+        c.visit_expr(&e);
+        assert_eq!(c.n, 2, "both `receiver` and `idx` are descended");
+    }
 }

@@ -13,6 +13,10 @@ use crate::stmt::{
 /// In-place HIR visitor. Mirrors [`super::visit::HirVisit`] but
 /// receives `&mut` references.
 pub trait HirVisitMut {
+    /// Walk `functions` and `lambdas`. The program's globals, type
+    /// definitions and metadata are **not** visited by this walker — a
+    /// pass that needs the initializer of a global or a field-default
+    /// expression iterates those tables explicitly.
     fn visit_program(&mut self, program: &mut HirProgram) {
         walk_hir_program_mut(self, program);
     }

@@ -230,9 +230,16 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
         HirStmtKind::While(w) => rewrite_value_blocks(v, &mut w.condition),
         HirStmtKind::DoWhile(d) => rewrite_value_blocks(v, &mut d.condition),
 
-        // Remaining kinds host no value-position block in their own (non-body)
-        // expressions; their nested statement blocks ride `walk_stmt_rewrite`.
-        // Enumerated (no wildcard) so a new `HirStmtKind` forces a decision.
+        // Remaining kinds carry no value-position block this pass cleans
+        // in place; their nested statement blocks ride `walk_stmt_rewrite`.
+        // `Synchronized.lock` and `ForOf.iterable` *can* grammatically
+        // host a value-position block (`synchronized (some_block) { … }`,
+        // `for (x of match k { … }) { … }`); leaving them here means an
+        // owning binding declared inside such a block is not cleaned —
+        // a rare leak, never a double-free / UAF (the omission is
+        // symmetric with `refcount_balance`, so the alias is neither
+        // inc'd nor dec'd, only never released). Enumerated (no wildcard)
+        // so a new `HirStmtKind` forces a decision.
         HirStmtKind::Return(None)
         | HirStmtKind::ForLoop(_)
         | HirStmtKind::ForOf(_)
