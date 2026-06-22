@@ -86,6 +86,15 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 
     /// Shortcut for a single integer argument. Used by runtime
     /// allocators (`sizeof(T)` is an `i64`).
+    ///
+    /// The declared argument width is taken from the *value* passed in,
+    /// not from the runtime symbol's canonical C signature. The caller
+    /// is therefore responsible for handing over a value whose width
+    /// matches the runtime — e.g. allocator size arguments are `usize`
+    /// (`i64` on a 64-bit target), so the site must `sext`/`zext` a
+    /// narrower count up first. A mismatch is caught structurally by
+    /// `declare_runtime_fn`'s signature-conflict guard as soon as a
+    /// second site declares the same symbol with a different width.
     pub(in crate::hir_codegen) fn arg_int(self, v: inkwell::values::IntValue<'ctx>) -> Self {
         let ty = v.get_type();
         self.arg(
@@ -271,4 +280,81 @@ fn emit_guard_with<'ctx, 'hir>(
     let not_bad = cg.mcg.builder.build_xor(bad, one, crate::labels::LL_NOOP)?;
     assume::emit_assume(cg, not_bad)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::HirProgram;
+    use inkwell::context::Context;
+
+    /// Build a bare `ProgramCodegen` over an empty `HirProgram` and
+    /// position its builder inside a fresh host function so runtime
+    /// calls have a valid insertion point.
+    fn fresh_in_function<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        let cg = ProgramCodegen::new_with_opts(
+            context,
+            "call_builder_test",
+            StdlibMetadata::empty(),
+            hir,
+            crate::hir_codegen::CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program");
+        let host_ty = cg.context.void_type().fn_type(&[], false);
+        let host = cg
+            .mcg
+            .module
+            .add_function("call_builder_host", host_ty, None);
+        let entry = cg.context.append_basic_block(host, "entry");
+        cg.mcg.builder.position_at_end(entry);
+        cg
+    }
+
+    /// `build_basic` on a `Void` callee must return `Err` — the
+    /// declared `RuntimeReturn::Basic(_)` / actual-void mismatch is
+    /// the sema↔codegen drift the diagnostic exists to surface, not a
+    /// `None` to be silently swallowed.
+    #[test]
+    fn test_build_basic_on_void_callee_is_err() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+
+        let result = RuntimeCall::new(&mut cg, "axle_void_probe", RuntimeReturn::Void)
+            .build_basic(crate::labels::LL_NOOP);
+
+        assert!(
+            matches!(result, Err(CodegenError::Internal { .. })),
+            "build_basic on a void callee must be an internal error, got {result:?}"
+        );
+    }
+
+    /// `emit_panic_msg` interns the message string once: two calls with
+    /// the same text resolve to a single deduplicated module global
+    /// (via `cstring_cache`), so the module carries exactly one private
+    /// constant for that text rather than two.
+    #[test]
+    fn test_emit_panic_msg_dedups_identical_text() {
+        let context = Context::create();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+
+        emit_panic_msg(&mut cg, "boom", crate::labels::LL_NOOP).expect("first panic emit");
+        // After the first `unreachable`, re-position the builder in a
+        // fresh block so the second emit has a live insertion point.
+        let host = cg.current_function().expect("host function");
+        let second = cg.context.append_basic_block(host, "second");
+        cg.mcg.builder.position_at_end(second);
+        emit_panic_msg(&mut cg, "boom", crate::labels::LL_NOOP).expect("second panic emit");
+
+        assert_eq!(
+            cg.mcg.cstring_cache.len(),
+            1,
+            "identical panic text must dedup to one interned global"
+        );
+    }
 }
