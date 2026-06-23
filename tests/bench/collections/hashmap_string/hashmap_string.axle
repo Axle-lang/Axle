@@ -13,9 +13,10 @@
 //   2. 500,000 inserts into a HashMap<string, i64> using keys
 //      drawn from that pool by a deterministic LCG (heavy
 //      overwrite + rehash pressure).
-//   3. 500,000 single-probe lookups via `getOrDefault(k, 0)`,
-//      matching the `if let Some(v) = m.get(&k)` shape of the
-//      Rust reference (one hash probe per iteration).
+//   3. 500,000 single-probe lookups via `get(k)` + a non-null guard,
+//      mirroring the `if let Some(v) = m.get(&k)` shape of the Rust
+//      reference (one hash probe per iteration; the value summed only
+//      when present).
 //
 // 4× smaller than `hashmap_int` because string hashing /
 // equality is intrinsically ~4× more work per op vs i64 (Rust
@@ -56,7 +57,8 @@ fn main() : i32 {
     let j : i64 = 0;
     while (j < lookups) {
         let k : string = keys[j % keyspace];
-        sum = sum + m.getOrDefault(k, 0);
+        let v : i64 | null = m.get(k);
+        if (v != null) { sum = sum + v; }
         j = j + 1;
     }
 
