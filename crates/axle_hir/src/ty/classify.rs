@@ -276,6 +276,20 @@ impl HirType {
         }
     }
 
+    /// `true` for the scalar value primitives that, wrapped in `T | null`,
+    /// need the tagged `{ i1, T }` representation: their value space has no
+    /// spare null sentinel (every bit pattern, `0` included, is valid), so
+    /// a present flag must ride alongside the payload. Pointer-shaped
+    /// inners (`String`, classes, heap wrappers) instead use the opaque
+    /// pointer (null pointer = sentinel) and return `false`; so does `Unit`
+    /// (`Nullable<Unit>` is the bare `null` literal's floor, never stored).
+    ///
+    /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
+    /// scalar is classified at that single enumerated site.
+    pub fn is_tagged_nullable_inner(&self) -> bool {
+        self.is_numeric() || matches!(self, HirType::Bool | HirType::Char)
+    }
+
     /// `true` for types a user `free(...)` may release: the owning /
     /// borrowing / arena pointer variants, `Array<T>` (lowered as
     /// `malloc<T>(n)`), and the raw `ptr` type (libc bindings).
@@ -457,6 +471,38 @@ mod tests {
             signed: true,
         }
         .is_integer());
+    }
+
+    /// `is_tagged_nullable_inner` decides the `T | null` representation:
+    /// a non-pointer scalar (`0` is a valid value, no spare null
+    /// sentinel) needs the tagged `{ i1, T }` struct, while every
+    /// pointer-shaped inner — and `Unit`, the bare `null` literal's
+    /// floor — keeps the opaque-pointer (null = null pointer) form.
+    #[test]
+    fn is_tagged_nullable_inner_only_value_primitives() {
+        for t in [
+            HirType::I8,
+            HirType::I16,
+            HirType::I32,
+            HirType::I64,
+            HirType::F32,
+            HirType::F64,
+            HirType::Bool,
+            HirType::Char,
+        ] {
+            assert!(t.is_tagged_nullable_inner(), "{t:?} must be tagged");
+        }
+        for t in [
+            HirType::Unit,
+            HirType::String,
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirType::HeapShared(Box::new(HirType::I32)),
+            HirType::Borrow(Box::new(HirType::I32)),
+            HirType::Nullable(Box::new(HirType::I32)),
+            HirType::User(crate::ids::TypeId::new(1)),
+        ] {
+            assert!(!t.is_tagged_nullable_inner(), "{t:?} must NOT be tagged");
+        }
     }
 
     /// `is_freeable` gates the user `free(...)` statement. A `HeapWeak`

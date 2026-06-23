@@ -122,12 +122,20 @@ pub(in crate::hir_codegen) fn lower_branch_expr<'ctx, 'hir>(
     entry_bb: BasicBlock<'ctx>,
     expr: &HirExpr,
     merge_bb: BasicBlock<'ctx>,
+    result_ty: &axle_hir::HirType,
 ) -> Result<(Option<BasicValueEnum<'ctx>>, Option<BasicBlock<'ctx>>), CodegenError> {
     cg.mcg.builder.position_at_end(entry_bb);
     let val = cg.lower_expr(expr)?;
     if cg.current_block_is_terminated() {
         return Ok((None, None));
     }
+    // When the diamond's result is a tagged `Nullable<value-primitive>`,
+    // each branch value must be lifted into the `{ i1, T }` struct before
+    // the φ joins them — a bare scalar arm (`… : value`) or the `null`
+    // literal arm would otherwise disagree with the struct φ type. A no-op
+    // for every non-nullable result. Emitted here, in the branch block,
+    // before the branch to the merge.
+    let val = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, result_ty, val)?;
     let exit = cg.mcg.builder.get_insert_block();
     cg.mcg.builder.build_unconditional_branch(merge_bb)?;
     Ok((Some(val), exit))

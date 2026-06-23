@@ -29,14 +29,34 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
         .get_insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    // Evaluate the (possibly nullable) lhs once. Sema enforces
-    // pointer-like, so the SSA value is always a `PointerValue`.
+    // Evaluate the (possibly nullable) lhs once, then reduce it to a
+    // null test plus the value that flows on the non-null edge. Two
+    // representations: a tagged `Nullable<value-primitive>` is a
+    // `{ i1, T }` struct whose present flag drives the test and whose
+    // payload is the live value; every other nullable / pointer-like
+    // lhs is an opaque pointer (null = null pointer), the value itself.
     let lhs_val = cg.lower_expr(lhs)?;
-    let lhs_ptr = match lhs_val {
-        BasicValueEnum::PointerValue(p) => p,
-        _ => {
-            return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR));
-        }
+    let (is_null, live_lhs) = if crate::hir_codegen::nullable::is_tagged_nullable(&lhs.ty) {
+        let present = crate::hir_codegen::nullable::present_flag(cg, lhs_val)?
+            .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
+        let is_null = cg
+            .mcg
+            .builder
+            .build_not(present, labels::LL_NULLABLE_IS_NULL)?;
+        let value = crate::hir_codegen::nullable::extract_value(cg, lhs_val)?;
+        (is_null, value)
+    } else {
+        let lhs_ptr = match lhs_val {
+            BasicValueEnum::PointerValue(p) => p,
+            _ => {
+                return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR));
+            }
+        };
+        let is_null = cg
+            .mcg
+            .builder
+            .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
+        (is_null, lhs_val)
     };
     let lhs_block = cg
         .mcg
@@ -47,10 +67,6 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     let merge_bb = cg
         .context
         .append_basic_block(function, labels::LL_IFX_MERGE);
-    let is_null = cg
-        .mcg
-        .builder
-        .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
     let br = cg
         .mcg
         .builder
@@ -66,6 +82,11 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     // terminated, which is also when we drop the rhs incoming.
     cg.mcg.builder.position_at_end(coalesce_bb);
     let rhs_val = cg.lower_expr(rhs)?;
+    // Sema accepts a narrower fallback (`i64_null ?? -1`, the `-1` an
+    // i32) by widening it to the result type; LLVM's phi needs both
+    // incomings at the exact result width, so coerce the fallback here.
+    // A no-op for pointer-shaped results (string `?? "default"`).
+    let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
     let rhs_exit = cg.mcg.builder.get_insert_block();
     let rhs_live = cg.branch_if_live(merge_bb)?;
 
@@ -77,10 +98,10 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     // `rhs` edge is added only when it actually flowed into the merge.
     match (rhs_live, rhs_exit) {
         (true, Some(exit)) => {
-            phi.add_incoming(&[(&lhs_val, lhs_block), (&rhs_val, exit)]);
+            phi.add_incoming(&[(&live_lhs, lhs_block), (&rhs_val, exit)]);
         }
         _ => {
-            phi.add_incoming(&[(&lhs_val, lhs_block)]);
+            phi.add_incoming(&[(&live_lhs, lhs_block)]);
         }
     }
     Ok(phi.as_basic_value())
@@ -113,8 +134,8 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     // Guard the fall-through branch into merge against a body that
     // already terminated (inner `return`, `throw`, `break`). LLVM
     // rejects a second terminator on the same block.
-    let (t_val, t_exit) = lower_branch_expr(cg, then_bb, then_expr, merge_bb)?;
-    let (e_val, e_exit) = lower_branch_expr(cg, else_bb, else_expr, merge_bb)?;
+    let (t_val, t_exit) = lower_branch_expr(cg, then_bb, then_expr, merge_bb, result_ty)?;
+    let (e_val, e_exit) = lower_branch_expr(cg, else_bb, else_expr, merge_bb, result_ty)?;
 
     cg.mcg.builder.position_at_end(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;

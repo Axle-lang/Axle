@@ -260,6 +260,7 @@ pub const BREAK_OUTSIDE_LOOP: &str = "break outside loop";
 pub const CONTINUE_OUTSIDE_LOOP: &str = "continue outside loop";
 pub const NULL_COALESCE_LHS_NOT_PTR: &str =
     "?? lhs must lower to a pointer (sema must reject non-pointer lhs)";
+pub const NULLABLE_TAGGED_NOT_STRUCT: &str = "tagged Nullable must lower to a { i1, T } struct";
 pub const RANGE_BINARY_NON_RANGE_TYPE: &str =
     "RangeBinary expression typed as non-Range — sema/codegen invariant broken";
 pub const TAIL_RETURNS_NO_RESULT: &str = "tail_returns set but body has no result expression";

@@ -181,6 +181,18 @@ pub const DIAG_BRANCH_ELSE: &str = "else";
 /// readability in the emitted IR (the value flows phi-style at
 /// `ifx.merge`).
 pub const LL_COALESCE_IS_NULL: &str = "coalesce.is_null";
+/// Tagged `Nullable<value-primitive>` `{ i1 present, T value }` field
+/// accesses — the present flag, the payload, and the `!present` test the
+/// `== null` compare / `??` coalesce read back.
+pub const LL_NULLABLE_PRESENT: &str = "nullable.present";
+pub const LL_NULLABLE_VALUE: &str = "nullable.value";
+pub const LL_NULLABLE_IS_NULL: &str = "nullable.is_null";
+/// `string | null == string` content compare: the present-guarded
+/// `__stringEquals` call lives in its own block so a null receiver
+/// never reaches the dereferencing native, and the result merges via a
+/// phi (absent → not equal).
+pub const LL_NULLABLE_STREQ: &str = "nullable.streq";
+pub const LL_NULLABLE_STREQ_MERGE: &str = "nullable.streq.merge";
 pub const LL_WHILE_HEADER: &str = "while.header";
 pub const LL_WHILE_BODY: &str = "while.body";
 pub const LL_WHILE_EXIT: &str = "while.exit";
