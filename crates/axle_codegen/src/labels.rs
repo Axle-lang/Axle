@@ -564,6 +564,7 @@ pub const LL_OR: &str = "or";
 pub const LL_XOR: &str = "xor";
 pub const LL_SHL: &str = "shl";
 pub const LL_ASHR: &str = "ashr";
+pub const LL_LSHR: &str = "lshr";
 pub const LL_SHIFT_COUNT_ZEXT: &str = "shift.count.zext";
 pub const LL_SHIFT_COUNT_TRUNC: &str = "shift.count.trunc";
 pub const LL_BITOP_LHS_SEXT: &str = "bitop.lhs.sext";

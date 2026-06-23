@@ -40,14 +40,20 @@ pub enum LogicOp {
     Or,
 }
 
-/// Bitwise / shift operators on integers: `& | ^ << >>`.
+/// Bitwise / shift operators on integers: `& | ^ << >> >>>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BitOp {
     And,
     Or,
     Xor,
     Shl,
+    /// `>>` — arithmetic (sign-replicating) right shift → LLVM `ashr`.
     Shr,
+    /// `>>>` — logical (zero-fill) right shift → LLVM `lshr`. Distinct
+    /// from `Shr` so a bit-pattern rotate `(x << n) | (x >>> (w-n))` is
+    /// expressible without a defensive sign-bit mask — the masked form
+    /// blocks LLVM's funnel-shift idiom recognizer.
+    Ushr,
 }
 
 /// Unary prefix operators: `-`, `!`, `~`.

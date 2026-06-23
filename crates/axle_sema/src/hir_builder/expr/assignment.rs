@@ -340,6 +340,7 @@ fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
         AstBinaryOp::BitXor => BitOp::Xor,
         AstBinaryOp::ShiftLeft => BitOp::Shl,
         AstBinaryOp::ShiftRight => BitOp::Shr,
+        AstBinaryOp::UShiftRight => BitOp::Ushr,
         _ => return None,
     })
 }

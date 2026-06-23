@@ -227,6 +227,7 @@ fn dispatch_binary(
         AstBinaryOp::BitXor => bit_binary::check(ctx, BitOp::Xor, lhs, rhs, span),
         AstBinaryOp::ShiftLeft => bit_binary::check(ctx, BitOp::Shl, lhs, rhs, span),
         AstBinaryOp::ShiftRight => bit_binary::check(ctx, BitOp::Shr, lhs, rhs, span),
+        AstBinaryOp::UShiftRight => bit_binary::check(ctx, BitOp::Ushr, lhs, rhs, span),
 
         AstBinaryOp::Range => range_binary::check(ctx, false, lhs, rhs, span),
         AstBinaryOp::RangeInclusive => range_binary::check(ctx, true, lhs, rhs, span),

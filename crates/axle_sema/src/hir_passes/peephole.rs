@@ -151,8 +151,8 @@ fn rewrite_bitwise(expr: &mut HirExpr) {
         BitOp::And if lhs_zero && is_side_effect_free(&bb.rhs) => {
             expr.kind = HirExprKind::IntLiteral(0);
         }
-        // x << 0 / x >> 0 → x  (shifts by 0 are identity)
-        BitOp::Shl | BitOp::Shr if rhs_zero => *expr = (*bb.lhs).clone(),
+        // x << 0 / x >> 0 / x >>> 0 → x  (shifts by 0 are identity)
+        BitOp::Shl | BitOp::Shr | BitOp::Ushr if rhs_zero => *expr = (*bb.lhs).clone(),
         // x ^ x → 0  (when `x` is a pure leaf)
         BitOp::Xor if bb.lhs.same_pure_leaf(&bb.rhs) => {
             expr.kind = HirExprKind::IntLiteral(0);

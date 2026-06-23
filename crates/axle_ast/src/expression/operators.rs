@@ -25,6 +25,9 @@ pub enum BinaryOp {
     BitXor,
     ShiftLeft,
     ShiftRight,
+    /// `>>>` — logical (zero-fill) right shift. Unlike `>>` (arithmetic,
+    /// sign-replicating), the vacated high bits are filled with zero.
+    UShiftRight,
     // Range
     Range,
     RangeInclusive,

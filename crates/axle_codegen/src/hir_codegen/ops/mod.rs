@@ -15,10 +15,12 @@ use super::{ctx, optimization};
 
 mod arith;
 mod cmp;
+mod float_intrinsic;
 mod vector_div_guard;
 
 pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int, arith_vector};
 pub(in crate::hir_codegen) use cmp::cmp;
+pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -27,7 +29,8 @@ use axle_hir::{BitOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
-/// Lower a bitwise op. Shifts use arithmetic (signed) right.
+/// Lower a bitwise op. `>>` is arithmetic (sign-replicating, `ashr`);
+/// `>>>` is logical (zero-fill, `lshr`).
 ///
 /// LLVM's `and` / `or` / `xor` / `shl` / `lshr` / `ashr`
 /// instructions all require both operands to have the same integer
@@ -77,6 +80,10 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
         BitOp::Shr => {
             let r = match_shift_width(b, l, r)?;
             b.build_right_shift(l, r, true, labels::LL_ASHR)?.into()
+        }
+        BitOp::Ushr => {
+            let r = match_shift_width(b, l, r)?;
+            b.build_right_shift(l, r, false, labels::LL_LSHR)?.into()
         }
     })
 }

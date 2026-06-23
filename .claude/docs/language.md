@@ -376,10 +376,17 @@ arrays — are not yet accepted.
 | Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
 | Comparison | `==` `!=` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
 | Logical | `&&` `\|\|` `!` |
-| Bitwise | `&` `\|` `^` `~` `<<` `>>` (integer operands) |
-| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `&&=` `\|\|=` `??=` |
+| Bitwise | `&` `\|` `^` `~` `<<` `>>` `>>>` (integer operands) |
+| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `&&=` `\|\|=` `??=` |
 | Increment | `++` `--` (prefix / postfix) |
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
+
+`>>` is the arithmetic right shift: it replicates the sign bit, so
+`-16 >> 2 == -4`. `>>>` is the logical (zero-fill) right shift: the
+vacated high bits become zero regardless of sign, so `(1 << 63) >>> 4`
+is positive. `>>>` makes the canonical rotate `(x << n) | (x >>> (w - n))`
+expressible without a defensive sign-bit mask, which the backend folds
+to a single rotate instruction.
 
 Integer literals accept hex (`0xFF`), binary (`0b1010`) and octal (`0o17`)
 forms with `_` digit separators. A compound assignment `x op= e` applies

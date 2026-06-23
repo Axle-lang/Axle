@@ -85,6 +85,14 @@ fn apply_bit(op: BitOp, lhs: i64, rhs: i64) -> Option<i64> {
         BitOp::Xor => Some(lhs ^ rhs),
         BitOp::Shl => u32::try_from(rhs).ok().and_then(|s| lhs.checked_shl(s)),
         BitOp::Shr => u32::try_from(rhs).ok().and_then(|s| lhs.checked_shr(s)),
+        // `>>>` is logical: reinterpret the bits as unsigned so the
+        // vacated high bits fill with zero, then reinterpret back. The
+        // `< 64` guard keeps the same out-of-range discipline as the
+        // arithmetic shifts (a count ≥ width is poison in LLVM).
+        BitOp::Ushr => u32::try_from(rhs)
+            .ok()
+            .filter(|&s| s < 64)
+            .map(|s| ((lhs as u64) >> s) as i64),
     }
 }
 
@@ -186,6 +194,15 @@ mod tests {
         assert_eq!(apply_bit(BitOp::Shl, 1, -1), None);
         assert_eq!(apply_bit(BitOp::Shr, 1, 64), None);
         assert_eq!(apply_bit(BitOp::Shr, 256, 1), Some(128));
+        // `>>>` is logical: the i64 sign bit shifts to a positive
+        // result, where arithmetic `>>` would sign-extend.
+        assert_eq!(apply_bit(BitOp::Ushr, i64::MIN, 4), Some(1i64 << 59));
+        assert_eq!(apply_bit(BitOp::Shr, i64::MIN, 4), Some(i64::MIN >> 4));
+        assert_ne!(
+            apply_bit(BitOp::Ushr, i64::MIN, 4),
+            apply_bit(BitOp::Shr, i64::MIN, 4)
+        );
+        assert_eq!(apply_bit(BitOp::Ushr, 1, 64), None);
     }
 
     #[test]

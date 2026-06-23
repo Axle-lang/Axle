@@ -1,4 +1,4 @@
-//! Bitwise / shift operators: `& | ^ << >>`.
+//! Bitwise / shift operators: `& | ^ << >> >>>`.
 //!
 //! Both operands must be integer types. Floats, booleans, strings,
 //! pointers — all rejected with E0001 so codegen's `ops::bit`
@@ -29,7 +29,7 @@ pub(crate) fn check(
     // the count is out of range, and a runtime guard would be too
     // expensive on every shift; literal-only check here covers the
     // common `1 << 32` programmer-error case without runtime cost.
-    if matches!(op, BitOp::Shl | BitOp::Shr) {
+    if matches!(op, BitOp::Shl | BitOp::Shr | BitOp::Ushr) {
         if let HirExprKind::IntLiteral(n) = rhs.kind {
             if let Some(width) = lhs.ty.int_bit_width() {
                 if n < 0 || (n as u64) >= u64::from(width) {
@@ -51,7 +51,7 @@ pub(crate) fn check(
         BitOp::And | BitOp::Or | BitOp::Xor => {
             promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone())
         }
-        BitOp::Shl | BitOp::Shr => lhs.ty.clone(),
+        BitOp::Shl | BitOp::Shr | BitOp::Ushr => lhs.ty.clone(),
     };
     ctx.make_expr(
         span,
@@ -155,6 +155,38 @@ mod tests {
         assert!(
             !ctx.errors.is_empty(),
             "1_i32 << 32 must emit a shift-count diagnostic"
+        );
+    }
+
+    /// `>>>` types exactly like `>>`: integer LHS, result keeps the
+    /// LHS type even with a wider count, and the same wide-count
+    /// diagnostic applies.
+    #[test]
+    fn test_bit_ushr_keeps_lhs_type() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed_int(HirType::I64, 1);
+        let rhs = typed_int(HirType::I32, 3);
+        let e = check(&mut ctx, BitOp::Ushr, lhs, rhs, sp());
+        assert_eq!(e.ty, HirType::I64);
+        assert!(matches!(
+            e.kind,
+            HirExprKind::BitBinary(HirBitBinary {
+                op: BitOp::Ushr,
+                ..
+            })
+        ));
+    }
+
+    /// A `>>>` count `>=` the LHS width is poison just like `>>`.
+    #[test]
+    fn test_bit_ushr_count_at_width_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed_int(HirType::I32, 1);
+        let rhs = literals::int_literal(&mut ctx, 32, sp());
+        let _ = check(&mut ctx, BitOp::Ushr, lhs, rhs, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "1_i32 >>> 32 must emit a shift-count diagnostic"
         );
     }
 

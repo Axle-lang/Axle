@@ -32,6 +32,7 @@ impl Parser {
             | Token::CaretAssign
             | Token::ShlAssign
             | Token::ShrAssign
+            | Token::UShrAssign
             | Token::AndAssign
             | Token::OrAssign
             | Token::CoalesceAssign => self.parse_infix_compound_assign(left, token, r_bp, start),

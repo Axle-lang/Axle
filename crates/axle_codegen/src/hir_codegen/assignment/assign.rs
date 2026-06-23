@@ -129,6 +129,7 @@ fn apply_bit_op<'ctx, 'hir>(
         BitOp::Xor => b.build_xor(l, r, labels::LL_XOR)?,
         BitOp::Shl => b.build_left_shift(l, r, labels::LL_SHL)?,
         BitOp::Shr => b.build_right_shift(l, r, true, labels::LL_ASHR)?,
+        BitOp::Ushr => b.build_right_shift(l, r, false, labels::LL_LSHR)?,
     };
     Ok(out.into())
 }
