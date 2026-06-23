@@ -1,6 +1,8 @@
 // EXPECTED_EXIT: 0
-// ArrayList<T> bounds checks — get / removeAt / set out of range must
-// raise IndexOutOfBoundsException (the pure-Axle throw path).
+// ArrayList<T> bounds behaviour — `set` / `removeAt` out of range raise
+// IndexOutOfBoundsException (the pure-Axle throw path; a write to a
+// missing slot is a programming error). `get` out of range returns
+// `null` instead (an absent value, not an error).
 use std::collections::ArrayList;
 
 fn main() : i32 ! IndexOutOfBoundsException {
@@ -8,21 +10,9 @@ fn main() : i32 ! IndexOutOfBoundsException {
     l.add(10);
     l.add(20);
 
-    let caughtHigh : bool = false;
-    try {
-        let x : i32 = l.get(5);
-    } catch e : IndexOutOfBoundsException {
-        caughtHigh = true;
-    }
-    if (!caughtHigh) { return 1; }
-
-    let caughtNeg : bool = false;
-    try {
-        let y : i32 = l.get(0 - 1);
-    } catch e : IndexOutOfBoundsException {
-        caughtNeg = true;
-    }
-    if (!caughtNeg) { return 2; }
+    // Out-of-range reads return null, no throw.
+    if (l.get(5) != null)      { return 1; }
+    if (l.get(0 - 1) != null)  { return 2; }
 
     let caughtRemove : bool = false;
     try {

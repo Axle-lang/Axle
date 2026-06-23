@@ -2,18 +2,18 @@
 // ArrayList<string> — AxleString marshal across the generic FFI.
 use std::collections::ArrayList;
 
-fn main() : i32 ! IndexOutOfBoundsException {
+fn main() : i32 {
     let lst : ArrayList<string> = new ArrayList<string>();
     lst.add("alpha");
     lst.add("beta");
     lst.add("gamma");
 
-    if (lst.size() != 3)                            { return 1; }
-    if (!lst.get(0).equals("alpha"))         { return 2; }
-    if (!lst.get(2).equals("gamma"))         { return 3; }
-    if (!lst.contains("beta"))                      { return 4; }
-    if (lst.contains("missing"))                    { return 5; }
-    if (lst.indexOf("gamma") != 2)                  { return 6; }
+    if (lst.size() != 3)           { return 1; }
+    if (lst.get(0) != "alpha")     { return 2; }
+    if (lst.get(2) != "gamma")     { return 3; }
+    if (!lst.contains("beta"))     { return 4; }
+    if (lst.contains("missing"))   { return 5; }
+    if (lst.indexOf("gamma") != 2) { return 6; }
 
     return 0;
 }

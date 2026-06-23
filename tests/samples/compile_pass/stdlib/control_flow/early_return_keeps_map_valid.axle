@@ -3,7 +3,7 @@
 // the handle is single-owner, nothing to clean up, exit is clean.
 use std::collections::HashMap;
 
-fn first_over(m : HashMap<i64, i64>, threshold : i64) : i64 ! NoSuchElementException {
+fn first_over(m : HashMap<i64, i64>, threshold : i64) : i64 {
     let i : i64 = 0;
     while (i < 100) {
         if (m.containsKey(i)) {
@@ -16,7 +16,7 @@ fn first_over(m : HashMap<i64, i64>, threshold : i64) : i64 ! NoSuchElementExcep
     return 0 - 1;
 }
 
-fn main() : i32 ! NoSuchElementException {
+fn main() : i32 {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
     m.put(3, 5);
     m.put(7, 500);

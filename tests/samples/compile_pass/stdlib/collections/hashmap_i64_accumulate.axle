@@ -3,7 +3,7 @@
 // exercises the direct-pointer handle + inline keyed SplitMix64 on the hot path.
 use std::collections::HashMap;
 
-fn main() : i32 ! NoSuchElementException {
+fn main() : i32 {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
     let i : i64 = 0;
     while (i < 100) {
@@ -14,7 +14,7 @@ fn main() : i32 ! NoSuchElementException {
     let sum : i64 = 0;
     let j : i64 = 0;
     while (j < 100) {
-        sum = sum + m.get(j);
+        sum = sum + (m.get(j) ?? 0);
         j = j + 1;
     }
     if (sum != 9900) { return 2; }

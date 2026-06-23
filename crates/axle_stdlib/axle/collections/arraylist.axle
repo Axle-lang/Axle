@@ -13,12 +13,13 @@
  *   len  : i64      — element count.
  *   cap  : i64      — allocated slot count; doubles when `len` hits it.
  *
- * `add` is amortised O(1) (geometric growth ×2). `get` / `set` /
- * `removeAt` bound-check and raise `IndexOutOfBoundsException` on a
- * miss — `T` is non-nullable, so there is no sentinel return.
- * `indexOf` / `contains` scan with `==`; for `T = f64` a `NaN`
- * element is never found (`NaN != NaN`), matching the semantics of
- * Axle's float comparison.
+ * `add` is amortised O(1) (geometric growth ×2). `get` returns
+ * `T | null` — `null` for an out-of-range index, so `get(i) ?? fallback`
+ * is the idiomatic checked read. `set` / `removeAt` bound-check and
+ * raise `IndexOutOfBoundsException` (a write to a missing slot is a
+ * programming error, not an absent value). `indexOf` / `contains` scan
+ * with `==`; for `T = f64` a `NaN` element is never found (`NaN != NaN`),
+ * matching the semantics of Axle's float comparison.
  *
  * The `data` array is a dynamic array — the compiler's auto-free
  * transform releases the old buffer after a grow (the resized copy
@@ -97,14 +98,14 @@ class ArrayList<T> {
     }
 
     /**
-     * Element at `index`, or `IndexOutOfBoundsException` when `index`
-     * is negative or `>= size`.
+     * Element at `index`, or `null` when `index` is negative or
+     * `>= size`. `get(i) ?? fallback` is the idiomatic checked read.
      *
-     * @param index  zero-based position to read; must be in `[0, size)`
+     * @param index  zero-based position to read
      */
-    fn get(index : i32) : T ! IndexOutOfBoundsException {
+    fn get(index : i32) : T | null {
         if (index < 0 || (index as i64) >= this.len) {
-            throw IndexOutOfBoundsException("ArrayList.get: index out of bounds");
+            return null;
         }
         return this.data[index as i64];
     }

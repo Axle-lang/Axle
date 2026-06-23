@@ -8,10 +8,12 @@
 // ─── HashMap<K, V> — pure-Axle SwissTable ─────────────────────
 
 /**
- * `get(K) : V ! NoSuchElementException` instead of a
- * `V | null` because Axle's V slot is non-nullable. Use
- * `containsKey` first when absence is expected. `remove` returns
- * `bool` rather than the prior value for the same reason.
+ * `get(K) : V | null` returns `null` on a miss — `null` is a distinct
+ * type, so `V | null` is a sound union over any `V` (a value-primitive
+ * `V` carries a present flag alongside the payload, so `0` is never
+ * confused with absence). Reach the value with `get(k) ?? fallback` or
+ * an `if (get(k) != null)` guard. `remove` returns `bool` (whether a
+ * binding was present) rather than the prior value.
  *
  * `K = f64` is unsupported: NaN-keys and float-precision-as-equality
  * are common footguns. Use i64 or string instead.
@@ -341,13 +343,14 @@ class HashMap<K, V> {
     }
 
     /**
-     * Throwing lookup — raises `NoSuchElementException` on a miss
-     * (V is non-nullable, so there is no sentinel return). Prefer
-     * `getOrDefault` on hot paths to avoid the exception.
+     * Lookup — returns the bound value, or `null` when `key` is absent.
+     * The probe stops on the first empty slot (the chain cannot continue
+     * past it), walking tombstones along the way. `get(k) ?? fallback`
+     * is the idiomatic miss-with-default.
      *
-     * @param key  key to look up; matched by `==`, must be present
+     * @param key  key to look up; matched by `==`
      */
-    fn get(key : K) : V ! NoSuchElementException {
+    fn get(key : K) : V | null {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
         let groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
@@ -377,13 +380,13 @@ class HashMap<K, V> {
 
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
             if (emptyMask != 0) {
-                throw NoSuchElementException("key not found");
+                return null;
             }
 
             pos = (pos + groupWidth) & this.mask;
             probed = probed + groupWidth;
         }
-        throw NoSuchElementException("key not found");
+        return null;
     }
 
     /**

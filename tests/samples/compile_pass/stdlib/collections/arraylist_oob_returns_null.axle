@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// `ArrayList.get` past the end (or a negative index) returns `null`
+// rather than throwing; an in-range read is never null.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let l : ArrayList<i32> = new ArrayList<i32>();
+    l.add(7);
+    if (l.get(5) != null)       { return 1; }   // past end -> null
+    if (l.get(0 - 1) != null)   { return 2; }   // negative -> null
+    if (l.get(0) == null)       { return 3; }   // in-range -> not null
+    if (l.get(0) != 7)  { return 4; }
+    return 0;
+}

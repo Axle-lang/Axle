@@ -5,7 +5,7 @@
 // dispatch picks the right backend per K with no runtime branching.
 use std::collections::HashMap;
 
-fn main() : i32 ! NoSuchElementException {
+fn main() : i32 {
     let a : HashMap<i32, i32>    = new HashMap<i32, i32>();    a.put(0, 0);
     let b : HashMap<i32, i64>    = new HashMap<i32, i64>();    b.put(0, 0);
     let c : HashMap<i32, f64>    = new HashMap<i32, f64>();    c.put(0, 0.0);
@@ -19,15 +19,15 @@ fn main() : i32 ! NoSuchElementException {
     let k : HashMap<string, f64>    = new HashMap<string, f64>();    k.put("", 0.0);
     let l : HashMap<string, string> = new HashMap<string, string>(); l.put("", "");
 
-    if (a.get(0)  != 0)   { return 1;  }
-    if (b.get(0)  != 0)   { return 2;  }
-    if (c.get(0)  != 0.0) { return 3;  }
-    if (d.get(0)  != "")  { return 4;  }
-    if (e.get(0)  != 0)   { return 5;  }
-    if (f.get(0)  != 0)   { return 6;  }
-    if (g.get(0)  != 0.0) { return 7;  }
-    if (h.get(0)  != "")  { return 8;  }
-    if (i.get("") != 0)   { return 9;  }
+    if (a.get(0)  != 0)   { return 1; }
+    if (b.get(0)  != 0)   { return 2; }
+    if (c.get(0)  != 0.0) { return 3; }
+    if (d.get(0)  != "")  { return 4; }
+    if (e.get(0)  != 0)   { return 5; }
+    if (f.get(0)  != 0)   { return 6; }
+    if (g.get(0)  != 0.0) { return 7; }
+    if (h.get(0)  != "")  { return 8; }
+    if (i.get("") != 0)   { return 9; }
     if (j.get("") != 0)   { return 10; }
     if (k.get("") != 0.0) { return 11; }
     if (l.get("") != "")  { return 12; }

@@ -40,7 +40,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     while (j < reads) {
         seed_r = (seed_r * 48271) % 2147483647;
         let idx : i32 = ((seed_r % size64) as i32);
-        sum1 = sum1 + l.get(idx);
+        sum1 = sum1 + (l.get(idx) ?? 0);
         j = j + 1;
     }
     Console::println(sum1);
@@ -61,7 +61,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     while (k < reads) {
         seed_r2 = (seed_r2 * 48271) % 2147483647;
         let kidx : i32 = ((seed_r2 % size64) as i32);
-        sum2 = sum2 + l.get(kidx);
+        sum2 = sum2 + (l.get(kidx) ?? 0);
         k = k + 1;
     }
     Console::println(sum2);
