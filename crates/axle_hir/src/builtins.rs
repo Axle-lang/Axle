@@ -18,6 +18,10 @@ pub const BUILTIN_NAMES: &[&str] = &[
     fn_name::POPCNT_I64,
     fn_name::STRING_BYTE_AT,
     fn_name::STRING_BYTE_LEN,
+    fn_name::BITREVERSE_I64,
+    fn_name::BSWAP_I64,
+    fn_name::ROTL_I64,
+    fn_name::ROTR_I64,
 ];
 
 /// Best-effort lookup of the return type for a builtin call.
@@ -33,15 +37,21 @@ pub fn return_type_for(id: BuiltinId) -> Option<crate::HirType> {
     let name = name_for(id)?;
     if name == fn_name::HASH_KEY {
         Some(HirType::I64)
-    } else if name == fn_name::CTTZ_I32 || name == fn_name::CTLZ_I32 || name == fn_name::POPCNT_I32
+    } else if name == fn_name::CTTZ_I32
+        || name == fn_name::CTLZ_I32
+        || name == fn_name::POPCNT_I32
+        || name == fn_name::STRING_BYTE_AT
     {
         Some(HirType::I32)
-    } else if name == fn_name::CTTZ_I64 || name == fn_name::CTLZ_I64 || name == fn_name::POPCNT_I64
+    } else if name == fn_name::CTTZ_I64
+        || name == fn_name::CTLZ_I64
+        || name == fn_name::POPCNT_I64
+        || name == fn_name::STRING_BYTE_LEN
+        || name == fn_name::BITREVERSE_I64
+        || name == fn_name::BSWAP_I64
+        || name == fn_name::ROTL_I64
+        || name == fn_name::ROTR_I64
     {
-        Some(HirType::I64)
-    } else if name == fn_name::STRING_BYTE_AT {
-        Some(HirType::I32)
-    } else if name == fn_name::STRING_BYTE_LEN {
         Some(HirType::I64)
     } else {
         None

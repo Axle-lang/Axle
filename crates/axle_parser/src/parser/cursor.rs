@@ -32,6 +32,7 @@ impl Parser {
             Token::Caret => Ok(BinaryOp::BitXor),
             Token::ShiftLeft => Ok(BinaryOp::ShiftLeft),
             Token::ShiftRight => Ok(BinaryOp::ShiftRight),
+            Token::UShiftRight => Ok(BinaryOp::UShiftRight),
             Token::DotDot => Ok(BinaryOp::Range),
             Token::DotDotEq => Ok(BinaryOp::RangeInclusive),
             Token::QuestionQuestion => Ok(BinaryOp::NullCoalesce),

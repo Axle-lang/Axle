@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// `>>>` is the logical (zero-fill) right shift; `>>` stays arithmetic
+// (sign-replicating). The two diverge precisely when the high bit is
+// set: shifting the i64 sign-bit value right fills with zeros under
+// `>>>` but replicates the sign under `>>`.
+//
+//  sign = 1 << 63 = 0x8000000000000000
+//  sign >>> 4  = 0x0800000000000000 =  576460752303423488   (zero-fill)
+//  sign >>  4  = 0xF800000000000000 = -576460752303423488   (sign-fill)
+//  sign >>> 60 = 0x8                = 8
+//  sign >>  60                      = -8
+//
+// `v` is a runtime value sema does not const-fold, so the emitted
+// `lshr` / `ashr` instructions are exercised, not just const evaluation.
+// The rotate arm shows the canonical `(x << n) | (x >>> (w - n))` form
+// `>>>` makes writable.
+
+fn rotl64(x : i64, n : i32) : i64 {
+    let s : i32 = n & 63;
+    if (s == 0) { return x; }
+    return (x << s) | (x >>> (64 - s));
+}
+
+fn main() : i32 {
+    let one : i64 = 1;
+    let v : i64 = one << 63;          // 0x8000000000000000
+
+    let lo : i64 = v >>> 4;           // zero-fill
+    if (lo != 576460752303423488) { exit(101); }
+
+    let hi : i64 = v >> 4;            // sign-fill
+    if (hi != -576460752303423488) { exit(102); }
+
+    let z : i64 = v >>> 60;           // top nibble → 0x8
+    if (z != 8) { exit(103); }
+
+    let a : i64 = v >> 60;            // sign-fill → -8
+    if (a != -8) { exit(104); }
+
+    let id : i64 = v >>> 0;           // shift by zero is identity
+    if (id != v) { exit(105); }
+
+    // Rotate left by 8 of 0x0123456789ABCDEF = 0x23456789ABCDEF01.
+    let r : i64 = rotl64(81985529216486895, 8);
+    if (r != 2541551405711093505) { exit(106); }
+
+    return 0;
+}

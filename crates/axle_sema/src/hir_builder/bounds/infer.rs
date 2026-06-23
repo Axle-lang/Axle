@@ -203,7 +203,10 @@ fn apply_bit(op: BitOp, l: &IntRange, r: &IntRange) -> IntRange {
         // `0` (or `llo >> (rhi-1)`). `checked_shr` guards the case where
         // the smallest shift equals the type width (`rlo == 64`), which a
         // plain `>>` would turn into a shift-count-overflow panic.
-        BitOp::Shr if llo >= 0 && rlo >= 0 && rhi > 0 && rhi <= 64 => {
+        // On a non-negative dividend `>>>` (logical) and `>>`
+        // (arithmetic) coincide — no sign bit to replicate — so both
+        // shrink the range identically.
+        BitOp::Shr | BitOp::Ushr if llo >= 0 && rlo >= 0 && rhi > 0 && rhi <= 64 => {
             let shift_min = rlo as u32;
             let Some(top) = lhi.checked_sub(1) else {
                 return IntRange::unknown();

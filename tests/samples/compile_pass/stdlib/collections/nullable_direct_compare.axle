@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// Direct comparison on a `T | null` — no `??`, no `.equals`. `null`
+// equals nothing concrete and satisfies no ordering; a stored `0` is
+// never confused with a miss (tagged value-primitive representation).
+// Covers numeric equality + ordering, string content equality, and
+// nullable-vs-nullable.
+use std::collections::HashMap;
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    m.put(1, 10);
+    m.put(2, 0);
+
+    if (m.get(1) != 10)   { return 1; }   // present, equal
+    if (m.get(2) != 0)    { return 2; }   // stored 0 is present, not a miss
+    if (m.get(9) == 10)   { return 3; }   // absent never equals a concrete value
+    if (m.get(9) != null) { return 4; }   // absent is null
+
+    // Ordering: an absent value satisfies no comparison.
+    if (!(m.get(1) > 5))  { return 5; }
+    if (m.get(9) > 5)     { return 6; }
+
+    // String content equality through `string | null`.
+    let s : HashMap<i64, string> = new HashMap<i64, string>();
+    s.put(1, "hi");
+    if (s.get(1) != "hi") { return 7; }
+    if (s.get(9) == "hi") { return 8; }
+
+    // Nullable vs nullable.
+    let a : ArrayList<i32> = new ArrayList<i32>();
+    a.add(0);
+    if (a.get(0) != a.get(0)) { return 9; }    // both present, equal
+    if (a.get(5) != a.get(6)) { return 10; }   // both absent → equal
+    if (a.get(0) == a.get(9)) { return 11; }   // one present, one absent
+
+    return 0;
+}

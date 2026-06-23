@@ -22,7 +22,7 @@ their source-level types distinct.
 ```axle
 use std::collections::ArrayList;
 
-fn main() : i32 ! IndexOutOfBoundsException {
+fn main() : i32 {
     let list : ArrayList<i32> = new ArrayList<i32>();
     list.add(10);
     list.add(20);
@@ -48,7 +48,7 @@ API surface :
 | Method | Effect |
 |---|---|
 | `add(v)` | append |
-| `get(i)` | indexed read (throws `IndexOutOfBoundsException`) |
+| `get(i)` | indexed read, returns `T \| null` (`null` if out of range) |
 | `set(i, v)` | indexed write, returns old value |
 | `removeAt(i)` | delete at index, returns removed value |
 | `indexOf(v)` | first index of `v`, or `-1` |
@@ -59,11 +59,11 @@ API surface :
 ### Iteration
 
 ```axle
-fn sum(list : ArrayList<i64>) : i64 ! IndexOutOfBoundsException {
+fn sum(list : ArrayList<i64>) : i64 {
     let total : i64 = 0;
     let i : i32 = 0;
     while (i < list.size()) {
-        total = total + list.get(i);
+        total = total + (list.get(i) ?? 0);
         i = i + 1;
     }
     return total;
@@ -95,22 +95,23 @@ fn fibs(n : i32) : ArrayList<i64> {
 No combinator API — write the loop :
 
 ```axle
-fn evens(list : ArrayList<i32>) : ArrayList<i32> ! IndexOutOfBoundsException {
+fn evens(list : ArrayList<i32>) : ArrayList<i32> {
     let out : ArrayList<i32> = new ArrayList<i32>();
     let i : i32 = 0;
     while (i < list.size()) {
-        let v : i32 = list.get(i);
+        let v : i32 = list.get(i) ?? 0;
         if (v % 2 == 0) { out.add(v); }
         i = i + 1;
     }
     return out;
 }
 
-fn squared(list : ArrayList<i32>) : ArrayList<i32> ! IndexOutOfBoundsException {
+fn squared(list : ArrayList<i32>) : ArrayList<i32> {
     let out : ArrayList<i32> = new ArrayList<i32>();
     let i : i32 = 0;
     while (i < list.size()) {
-        out.add(list.get(i) * list.get(i));
+        let v : i32 = list.get(i) ?? 0;
+        out.add(v * v);
         i = i + 1;
     }
     return out;
@@ -121,9 +122,8 @@ fn squared(list : ArrayList<i32>) : ArrayList<i32> ! IndexOutOfBoundsException {
 
 ```axle
 use std::collections::HashMap;
-use std::lang::NoSuchElementException;
 
-fn main() : i32 ! NoSuchElementException {
+fn main() : i32 {
     let scores : HashMap<string, i32> = new HashMap<string, i32>();
     scores.put("alice", 90);
     scores.put("bob", 85);
@@ -149,55 +149,53 @@ API surface :
 | Method | Effect |
 |---|---|
 | `put(k, v)` | insert or overwrite |
-| `get(k)` | lookup ; throws `NoSuchElementException` if absent |
+| `get(k)` | lookup ; returns `V \| null` (`null` if absent) |
 | `getOrDefault(k, default)` | lookup ; returns `default` on miss — preferred for hot paths |
 | `containsKey(k)` | membership query |
 | `remove(k)` | delete ; returns `true` if it existed |
 | `size()` / `isEmpty()` | size queries |
 | `clear()` | empties the map |
 
-### Avoiding `NoSuchElementException` on lookup
+### Lookups and the missing key
 
-`getOrDefault(key, default)` is the idiomatic miss-tolerant lookup —
-a single hash-table probe per call, with no exception machinery on
-the miss path :
+`get(k)` returns `V | null` — `null` on a miss, never a throw. `null`
+is a distinct type (not a falsy `0`), so a stored `0` is always told
+apart from an absent key. Two idioms:
 
 ```axle
 fn lookup(map : HashMap<string, i32>, key : string) : i32 {
-    return map.getOrDefault(key, -1);          // sentinel on miss
+    return map.get(key) ?? -1;                 // sentinel on miss
 }
 ```
-
-The `containsKey` + `get` pair (or the `try { get(k) } catch e : … `
-form) is the alternative if you need to distinguish "absent" from
-"present but maps to the sentinel value" :
 
 ```axle
-fn lookupOrError(map : HashMap<string, i32>, key : string) : i32
-    ! NoSuchElementException
-{
-    if (!map.containsKey(key)) {
-        return -1;
-    }
-    return map.get(key);                       // guaranteed present
+fn describe(map : HashMap<string, i32>, key : string) : string {
+    if (map.get(key) == null) { return "absent"; }
+    return "present";
 }
 ```
 
-Note the guard is two hash-table probes per hit ; reach for it only
-when the sentinel-vs-absent distinction matters.
+A `V | null` compares directly against a concrete value, so the common
+assertions need no `??` — `null != 90` is `true`, and an absent key
+never equals the value:
+
+```axle
+if (map.get(key) != 90) { ... }
+```
+
+`getOrDefault(key, default)` is the same single-probe miss-with-default
+as `get(key) ?? default`, kept for symmetry with other languages.
 
 ### Counting word frequencies
 
 ```axle
 use std::collections::HashMap;
 
-fn wordCount(words : ArrayList<string>) : HashMap<string, i32>
-    ! IndexOutOfBoundsException
-{
+fn wordCount(words : ArrayList<string>) : HashMap<string, i32> {
     let counts : HashMap<string, i32> = new HashMap<string, i32>();
     let i : i32 = 0;
     while (i < words.size()) {
-        let w : string = words.get(i);
+        let w : string = words.get(i) ?? "";
         counts.put(w, counts.getOrDefault(w, 0) + 1);
         i = i + 1;
     }
@@ -253,14 +251,12 @@ API surface :
 ### Deduplicating an `ArrayList`
 
 ```axle
-fn unique(list : ArrayList<string>) : ArrayList<string>
-    ! IndexOutOfBoundsException
-{
+fn unique(list : ArrayList<string>) : ArrayList<string> {
     let seen : HashSet<string> = new HashSet<string>();
     let out  : ArrayList<string> = new ArrayList<string>();
     let i : i32 = 0;
     while (i < list.size()) {
-        let v : string = list.get(i);
+        let v : string = list.get(i) ?? "";
         if (seen.add(v)) {
             out.add(v);
         }
@@ -289,13 +285,14 @@ class Task {
     }
 }
 
-fn main() : i32 ! IndexOutOfBoundsException {
+fn main() : i32 {
     let tasks : ArrayList<Task> = new ArrayList<Task>();
     tasks.add(new Task(1, "first"));
     tasks.add(new Task(2, "second"));
 
-    let t : Task = tasks.get(0);
-    return t.id;                                 // 1
+    let t : Task | null = tasks.get(0);
+    if (t != null) { return t.id; }              // narrowed to Task here
+    return -1;                                    // absent
 }
 ```
 
@@ -320,11 +317,11 @@ class Index {
         this.byName.put(name, id);
     }
 
-    fn lookupById(id : i64) : string ! NoSuchElementException {
+    fn lookupById(id : i64) : string | null {
         return this.byId.get(id);
     }
 
-    fn lookupByName(name : string) : i64 ! NoSuchElementException {
+    fn lookupByName(name : string) : i64 | null {
         return this.byName.get(name);
     }
 }

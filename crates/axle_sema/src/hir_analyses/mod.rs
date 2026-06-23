@@ -30,6 +30,7 @@ pub mod ffi_string_ownership;
 pub mod index_signedness;
 pub mod inline_decision;
 pub mod interface_vtables;
+pub mod intrinsic_lowering;
 pub mod load_abi_attrs;
 pub mod loop_arena_scope;
 pub mod loop_shape;
@@ -170,4 +171,11 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // during HIR building).
     analysis!("template_body", template_body::run(program));
     program.analyses_run.template_body = true;
+    // Per-fn faithful-libm intrinsic stamp — codegen's call lowerer
+    // reads `HirFunction::intrinsic` to emit `@llvm.sqrt.f64` (etc.)
+    // instead of a `call @sqrt` into libm. Reads only `link_name`
+    // (a source fact), so it is order-independent w.r.t. the other
+    // analyses.
+    analysis!("intrinsic_lowering", intrinsic_lowering::run(program));
+    program.analyses_run.intrinsic_lowering = true;
 }

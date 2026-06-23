@@ -61,6 +61,56 @@ fn test_bitwise_operators() {
     assert_lex("~", Token::Tilde);
     assert_lex("<<", Token::ShiftLeft);
     assert_lex(">>", Token::ShiftRight);
+    assert_lex(">>>", Token::UShiftRight);
+}
+
+/// Maximal munch: logos builds a longest-match DFA, so a run of `>`
+/// resolves to the longest token first — `>>>` over `>>` over `>` —
+/// and `>>>=` over `>>>`. This is the correctness pivot of the `>>>`
+/// addition: it must not steal the generic-close `>>` or the `>>=`
+/// compound.
+#[test]
+fn test_ushift_maximal_munch() {
+    assert_lex(">>>", Token::UShiftRight);
+    assert_lex(">>>=", Token::UShrAssign);
+}
+
+/// A bare `a >>> b` lexes as `[a, >>>, b]` — three tokens, the shift
+/// claiming all three `>`.
+#[test]
+fn test_ushift_in_expression_lexes_as_one_op() {
+    let toks: Vec<Token> = tokenize("a >>> b")
+        .unwrap()
+        .into_iter()
+        .map(|t| t.token)
+        .filter(|t| *t != Token::Eof)
+        .collect();
+    assert_eq!(
+        toks,
+        vec![
+            Token::Identifier("a".into()),
+            Token::UShiftRight,
+            Token::Identifier("b".into()),
+        ],
+    );
+}
+
+/// The generic close `Map<K, ArrayList<i64>>` must still produce the
+/// `>>` (or two `>`) the parser splits — not a `>>>` swallowing an
+/// adjacent `>`. Here the trailing run is exactly two `>`, so the
+/// longest token is `>>` (generic close), never `>>>`.
+#[test]
+fn test_generic_double_close_unaffected_by_ushift() {
+    let toks: Vec<Token> = tokenize("Map<K, ArrayList<i64>>")
+        .unwrap()
+        .into_iter()
+        .map(|t| t.token)
+        .collect();
+    assert!(
+        toks.contains(&Token::ShiftRight) && !toks.contains(&Token::UShiftRight),
+        "generic double-close must lex as `>>`, never `>>>` — got {:?}",
+        toks,
+    );
 }
 
 #[test]

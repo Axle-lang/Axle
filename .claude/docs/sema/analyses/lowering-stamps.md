@@ -224,6 +224,30 @@ static parameter list) is treated as a move. Dropping the flag leaks
 The ownership flag lives on the HIR (`HirLocal::owns_ffi_string`),
 read off the field — codegen keeps no `EmitState` mirror set.
 
+## `intrinsic_lowering`
+
+Per-function stamp on every faithful-libm `native fn` binding. Reads
+`HirFunction::link_name` and, when the symbol is one of the
+whitelisted 1:1 IEEE operations (`sqrt` / `fabs` / `floor` / `ceil` /
+`trunc` — the single source of truth is `axle_common::abi::libm_symbol`),
+stamps `HirFunction::intrinsic: Option<IntrinsicLowering>` with the
+matching variant; every other function keeps `None`.
+
+Codegen's function-call lowerer reads `callee.intrinsic` off the
+resolved callee: a `Some(kind)` emits the `@llvm.<op>.f64` intrinsic on
+the single `f64` argument (one native `sqrtsd` / `vroundsd` / …)
+instead of a `call @<sym>` into libm — the `clang` / `gcc` / `rustc`
+lowering. Codegen never inspects the symbol name to pick the intrinsic
+(CONV-001); the choice is the stamped fact.
+
+Scope is deliberately narrow: only the faithful single-`f64` rounding /
+sign / root operations, where the LLVM intrinsic is a
+correctness-preserving identity for the libm symbol. The
+transcendentals (`sin` / `exp` / `pow` / …) are excluded — their
+`@llvm.*` forms still lower to a libm call **and** carry distinct errno
+/ precision contracts, so there is no speed win and a real risk of
+semantic drift.
+
 ## See also
 
 - [`effects.md`](effects.md) — `may_throw` + `purity` + `termination`

@@ -37,6 +37,58 @@ pub enum FpMode {
     Fast,
 }
 
+/// A direct-to-`@llvm` lowering for a faithful libm binding.
+///
+/// A handful of libm symbols are 1:1 IEEE-754 operations whose LLVM
+/// intrinsic is a correctness-preserving identity (same result, same
+/// rounding, no errno contract that a real program observes). When a
+/// `native fn` carries one of these `@link_name`s, sema stamps the
+/// matching variant here and codegen emits the `@llvm.<op>.f64`
+/// intrinsic on the single `f64` argument instead of a `call @<sym>`
+/// into libm — `clang` / `gcc` / `rustc` all do the same. The result
+/// is one native instruction (`sqrtsd`, `andpd` for `fabs`, …) in the
+/// hot loop instead of a call into the math library.
+///
+/// Scope is deliberately narrow: only the faithful, single-`f64`
+/// rounding / sign / root operations. The transcendental symbols
+/// (`sin` / `exp` / `pow` / …) are excluded — their `@llvm.*` forms
+/// still lower to a libm call *and* carry different errno / precision
+/// contracts, so there is no speed win and a real risk of semantic
+/// drift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntrinsicLowering {
+    /// `sqrt` → `@llvm.sqrt.f64`.
+    Sqrt,
+    /// `fabs` → `@llvm.fabs.f64`.
+    Fabs,
+    /// `floor` → `@llvm.floor.f64`.
+    Floor,
+    /// `ceil` → `@llvm.ceil.f64`.
+    Ceil,
+    /// `trunc` → `@llvm.trunc.f64`.
+    Trunc,
+}
+
+impl IntrinsicLowering {
+    /// Classify a `native fn`'s `@link_name` symbol into a faithful
+    /// `@llvm` intrinsic, or `None` when the symbol is not one of the
+    /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`
+    /// libm path). The single source of truth for the
+    /// libm-symbol → intrinsic mapping — read by the sema stamp and
+    /// nowhere else, so the set lives in one place.
+    pub fn for_link_name(symbol: &str) -> Option<Self> {
+        use axle_common::abi::libm_symbol;
+        match symbol {
+            libm_symbol::SQRT => Some(Self::Sqrt),
+            libm_symbol::FABS => Some(Self::Fabs),
+            libm_symbol::FLOOR => Some(Self::Floor),
+            libm_symbol::CEIL => Some(Self::Ceil),
+            libm_symbol::TRUNC => Some(Self::Trunc),
+            _ => None,
+        }
+    }
+}
+
 /// What a `HirFunction` represents at the call/declaration site.
 ///
 /// This enum lets codegen avoid *parsing* the function name
@@ -273,6 +325,21 @@ pub struct HirFunction {
     /// stdlib code declare direct libc / libm bindings without a
     /// Rust wrapper.
     pub link_name: Option<String>,
+    /// `Some(kind)` when this is a faithful libm `native fn` whose
+    /// `@link_name` maps 1:1 to an `@llvm.<op>.f64` intrinsic
+    /// (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`). Codegen's
+    /// function-call lowerer reads this off the resolved callee and
+    /// emits the intrinsic on the single `f64` argument instead of a
+    /// `call @<sym>` into libm — the "sema decides, codegen reads"
+    /// contract (CONV-001), so codegen never re-derives the choice
+    /// from the symbol name.
+    ///
+    /// Stamped by [`axle_sema::hir_analyses::intrinsic_lowering::run`]
+    /// from [`IntrinsicLowering::for_link_name`]. Defaults to `None` —
+    /// a function with no `@link_name`, or one whose symbol is not a
+    /// whitelisted faithful operation, lowers through the normal call
+    /// path.
+    pub intrinsic: Option<IntrinsicLowering>,
     /// `Some(frame TypeId)` once the async-lowering transform rewrote
     /// this function's body into a coroutine state machine: its sole
     /// parameter is the heap frame pointer and its LLVM signature is

@@ -119,7 +119,42 @@ pub(super) fn check_call_signature_subst(
         // args in a [`HirExprKind::Cast`] so codegen emits the
         // matching `sext` / `fpext` / `sitofp` instruction.
         wrap_implicit_widening(arg, pty);
+        // A non-null value (or `null`) flowing into a `T | null` slot
+        // needs the nullable representation materialised; the argument's
+        // own type can't carry it, so wrap a `NullableWrap` cast codegen
+        // lowers — without it a value-primitive nullable parameter would
+        // receive a bare scalar where the `{ i1, T }` struct is expected
+        // (a silent miscompile).
+        wrap_nullable_param(arg, pty);
     }
+}
+
+/// Wrap an argument that widens into a `T | null` parameter in a
+/// [`CastKind::NullableWrap`] cast. Mirrors [`wrap_implicit_widening`]
+/// for the nullable boundary: the inner expression keeps its own type
+/// (so a literal still lowers at its natural width) and codegen
+/// materialises the nullable representation. A no-op when the parameter
+/// is not nullable or the argument already carries the parameter's
+/// nullable type (codegen reads that as an identity). Sema's
+/// assignability has already confirmed the payload matches the inner
+/// type exactly, so the wrap never hides a width mismatch.
+fn wrap_nullable_param(arg: &mut HirExpr, pty: &HirType) {
+    if !matches!(pty, HirType::Nullable(_)) || arg.ty == *pty {
+        return;
+    }
+    let placeholder = HirExpr::error(arg.id, arg.span, arg.ty.clone());
+    let inner = std::mem::replace(arg, placeholder);
+    let (id, span) = (inner.id, inner.span);
+    *arg = HirExpr {
+        id,
+        span,
+        ty: pty.clone(),
+        kind: HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(inner),
+            to: pty.clone(),
+            kind: CastKind::NullableWrap,
+        }),
+    };
 }
 
 /// If `arg.ty` and `pty` are different numeric types, replace `arg`

@@ -157,6 +157,13 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             args,
             ..
         } => calls::method_call(ctx, object, method, *method_span, args, expr.span),
+        ExpressionKind::SafeMethodCall {
+            object,
+            method,
+            method_span,
+            args,
+            ..
+        } => calls::safe_method_call(ctx, object, method, *method_span, args, expr.span),
 
         ExpressionKind::New {
             class_name,
@@ -227,6 +234,7 @@ fn dispatch_binary(
         AstBinaryOp::BitXor => bit_binary::check(ctx, BitOp::Xor, lhs, rhs, span),
         AstBinaryOp::ShiftLeft => bit_binary::check(ctx, BitOp::Shl, lhs, rhs, span),
         AstBinaryOp::ShiftRight => bit_binary::check(ctx, BitOp::Shr, lhs, rhs, span),
+        AstBinaryOp::UShiftRight => bit_binary::check(ctx, BitOp::Ushr, lhs, rhs, span),
 
         AstBinaryOp::Range => range_binary::check(ctx, false, lhs, rhs, span),
         AstBinaryOp::RangeInclusive => range_binary::check(ctx, true, lhs, rhs, span),

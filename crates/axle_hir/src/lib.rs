@@ -87,7 +87,8 @@ pub use pattern::HirPattern;
 pub use program::{
     FpMode, HirAllocStrategy, HirConstValue, HirEnumVariant, HirField, HirFunction,
     HirFunctionKind, HirGlobal, HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram,
-    HirTypeDef, InlineHint, MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs, SlotClass,
+    HirTypeDef, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs,
+    SlotClass,
 };
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,

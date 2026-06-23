@@ -67,6 +67,18 @@ enum Builtin {
     /// bare name; reached from stdlib hash sources only.
     StringByteAt,
     StringByteLen,
+    /// `bitreverse_i64` / `bswap_i64` — bit / byte permutations,
+    /// lowered to `@llvm.bitreverse.i64` / `@llvm.bswap.i64` (one
+    /// `rbit` / `bswap`). The stdlib's `bitReverse64` / `byteSwap64`
+    /// wrappers call through.
+    BitreverseI64,
+    BswapI64,
+    /// `rotl_i64` / `rotr_i64` — 64-bit rotates, lowered via the
+    /// funnel-shift intrinsics `@llvm.fshl.i64` / `@llvm.fshr.i64`
+    /// (`rotl(x, n) = fshl(x, x, n)`). The stdlib's `rotateLeft64` /
+    /// `rotateRight64` wrappers call through.
+    RotlI64,
+    RotrI64,
 }
 
 fn classify(id: BuiltinId) -> Option<Builtin> {
@@ -95,6 +107,14 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
         Some(Builtin::StringByteAt)
     } else if name == fn_name::STRING_BYTE_LEN {
         Some(Builtin::StringByteLen)
+    } else if name == fn_name::BITREVERSE_I64 {
+        Some(Builtin::BitreverseI64)
+    } else if name == fn_name::BSWAP_I64 {
+        Some(Builtin::BswapI64)
+    } else if name == fn_name::ROTL_I64 {
+        Some(Builtin::RotlI64)
+    } else if name == fn_name::ROTR_I64 {
+        Some(Builtin::RotrI64)
     } else {
         None
     }
@@ -121,6 +141,10 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         Builtin::PopcntI64 => bits::lower_popcnt_i64(cg, args),
         Builtin::StringByteAt => strings::lower_string_byte_at(cg, args),
         Builtin::StringByteLen => strings::lower_string_byte_len(cg, args),
+        Builtin::BitreverseI64 => bits::lower_bitreverse_i64(cg, args),
+        Builtin::BswapI64 => bits::lower_bswap_i64(cg, args),
+        Builtin::RotlI64 => bits::lower_rotl_i64(cg, args),
+        Builtin::RotrI64 => bits::lower_rotr_i64(cg, args),
     }
 }
 

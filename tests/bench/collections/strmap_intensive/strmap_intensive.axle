@@ -103,14 +103,14 @@ class StrMap {
         }
     }
 
-    fn get(key : string) : i32 {
+    fn get(key : string) : i32 | null {
         let h : i64 = hashString(key);
         let m : i32 = this.mask;
         let i : i32 = (h as i32) & m;
         let probed : i32 = 0;
         while (probed < this.cap) {
             let st : i32 = this.states[i];
-            if (st == 0) { return 0 - 1; }
+            if (st == 0) { return null; }
             if (st == 1) {
                 if (this.hashes[i] == h) {
                     if (this.keys[i].equals(key)) { return this.values[i]; }
@@ -119,7 +119,7 @@ class StrMap {
             i = (i + 1) & m;
             probed = probed + 1;
         }
-        return 0 - 1;
+        return null;
     }
 
     fn containsKey(key : string) : bool {
@@ -184,9 +184,13 @@ fn main() : void {
     let j : i32 = 0;
     while (j < lookups) {
         let idx : i32 = j % keyspace;
-        if (m.containsKey(pool[idx])) {
+        // Single probe: `get` returns `i32 | null`, smart-cast to `i32`
+        // inside the guard — the `if let Some(v) = m.get(&k)` shape, not
+        // the `containsKey` + `get` double probe.
+        let v : i32 | null = m.get(pool[idx]);
+        if (v != null) {
             hits = hits + 1;
-            sum = sum + (m.get(pool[idx]) as i64);
+            sum = sum + (v as i64);
         }
         j = j + 1;
     }

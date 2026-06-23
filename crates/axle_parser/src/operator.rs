@@ -15,6 +15,7 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
         | Token::CaretAssign
         | Token::ShlAssign
         | Token::ShrAssign
+        | Token::UShrAssign
         | Token::AndAssign
         | Token::OrAssign
         | Token::CoalesceAssign => Some((2, 1)),
@@ -36,7 +37,7 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
         | Token::GreaterEq
         | Token::Is
         | Token::NotIs => Some((17, 18)),
-        Token::ShiftLeft | Token::ShiftRight => Some((19, 20)),
+        Token::ShiftLeft | Token::ShiftRight | Token::UShiftRight => Some((19, 20)),
         Token::DotDot | Token::DotDotEq => Some((19, 20)),
         Token::Plus | Token::Minus => Some((21, 22)),
         Token::Star | Token::Slash | Token::Percent => Some((23, 24)),
@@ -85,6 +86,7 @@ pub fn compound_to_binary_op(token: &Token) -> Option<BinaryOp> {
         Token::CaretAssign => Some(BinaryOp::BitXor),
         Token::ShlAssign => Some(BinaryOp::ShiftLeft),
         Token::ShrAssign => Some(BinaryOp::ShiftRight),
+        Token::UShrAssign => Some(BinaryOp::UShiftRight),
         Token::AndAssign => Some(BinaryOp::And),
         Token::OrAssign => Some(BinaryOp::Or),
         Token::CoalesceAssign => Some(BinaryOp::NullCoalesce),

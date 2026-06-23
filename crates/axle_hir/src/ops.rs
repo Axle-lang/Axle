@@ -40,14 +40,20 @@ pub enum LogicOp {
     Or,
 }
 
-/// Bitwise / shift operators on integers: `& | ^ << >>`.
+/// Bitwise / shift operators on integers: `& | ^ << >> >>>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BitOp {
     And,
     Or,
     Xor,
     Shl,
+    /// `>>` — arithmetic (sign-replicating) right shift → LLVM `ashr`.
     Shr,
+    /// `>>>` — logical (zero-fill) right shift → LLVM `lshr`. Distinct
+    /// from `Shr` so a bit-pattern rotate `(x << n) | (x >>> (w-n))` is
+    /// expressible without a defensive sign-bit mask — the masked form
+    /// blocks LLVM's funnel-shift idiom recognizer.
+    Ushr,
 }
 
 /// Unary prefix operators: `-`, `!`, `~`.
@@ -87,6 +93,18 @@ pub enum CastKind {
     /// match the target integer width. Lets a pure-Axle facade hand the
     /// raw discriminant to a `native fn` that takes the backing int.
     EnumToInt,
+    /// `T → T | null` — widen a non-null value (or the bare `null`
+    /// literal) into a nullable slot at a call boundary, where the
+    /// argument's own type can't carry the parameter's nullability.
+    /// Codegen materialises the nullable representation (the tagged
+    /// `{ i1, T }` struct for a value primitive, the null-or-pointer form
+    /// otherwise) — see `hir_codegen::nullable::coerce_nullable_boundary`.
+    NullableWrap,
+    /// `T | null → T` — peel a binding the flow proved non-null
+    /// (`if (v != null) { … v … }`, the nullable smart-cast). Codegen
+    /// extracts the payload from the tagged `{ i1, T }` struct (a no-op
+    /// for a pointer-shaped inner, whose value is already the payload).
+    NullableUnwrap,
 }
 
 #[cfg(test)]

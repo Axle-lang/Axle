@@ -33,10 +33,15 @@ counter : i64 = 0;              // no marker = private
 
 ## Types
 
-### Primitives (non-nullable)
+### Primitives
 - `i8`, `i16`, `i32`, `i64`
 - `f32`, `f64`
 - `bool`, `char`, `string`
+
+A primitive is non-null *by itself*; nullability is opt-in through the
+distinct union type `T | null` (see below), which works over every
+primitive — a value primitive (`i32`, `f64`, …) wrapped in `T | null`
+carries a present flag so a stored `0` is never confused with `null`.
 
 ### Numeric conversions (`as`)
 `x as T` converts between numeric types: integer widen / narrow,
@@ -62,8 +67,11 @@ carry no raw `ptr` and need no `unsafe`. See "C interop" below and
 [`memory/philosophy.md`](memory/philosophy.md) §"Raw pointers are
 confined".
 
-### Opt-in nullable (non-primitive)
-- `T | null` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form.
+### Opt-in nullable
+- `T | null` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md)). `| null` is the sole nullable marker; `T?` is **not** a type form. Works over any `T` — pointer-shaped inners (`string`, classes) lower to an opaque pointer (`null` = the null pointer); value primitives lower to a tagged `{ present, value }` so the value space keeps its full range.
+- **Comparison is direct.** `x == v` / `x != v` / `x < v` … on a `T | null` need no `??`: `null` is never equal to a concrete value (`null != v` is `true`) and satisfies no ordering (`null > v` is `false`). String `| null` compares by content, like bare `string`.
+- **`x ?? fallback`** yields `fallback` when `x` is `null`, else the unwrapped value.
+- **`x?.field` / `x?.method(args)`** short-circuit to `null` when `x` is `null`, else read the field / call the method; the result is `R | null`.
 
 ### Composite
 - `T[N]` — fixed-size array. Indexing is **runtime bounds-checked** when sema cannot prove the index in range: codegen emits one unsigned compare (`icmp uge idx, N`) that traps on an out-of-bounds access. When sema proves the index is always in range, the guard is elided and the access costs nothing. `T[]` dynamic / heap arrays are also bounds-checked: the buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`); a constant-count buffer checks against its compile-time size.
@@ -376,10 +384,17 @@ arrays — are not yet accepted.
 | Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
 | Comparison | `==` `!=` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
 | Logical | `&&` `\|\|` `!` |
-| Bitwise | `&` `\|` `^` `~` `<<` `>>` (integer operands) |
-| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `&&=` `\|\|=` `??=` |
+| Bitwise | `&` `\|` `^` `~` `<<` `>>` `>>>` (integer operands) |
+| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `&&=` `\|\|=` `??=` |
 | Increment | `++` `--` (prefix / postfix) |
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
+
+`>>` is the arithmetic right shift: it replicates the sign bit, so
+`-16 >> 2 == -4`. `>>>` is the logical (zero-fill) right shift: the
+vacated high bits become zero regardless of sign, so `(1 << 63) >>> 4`
+is positive. `>>>` makes the canonical rotate `(x << n) | (x >>> (w - n))`
+expressible without a defensive sign-bit mask, which the backend folds
+to a single rotate instruction.
 
 Integer literals accept hex (`0xFF`), binary (`0b1010`) and octal (`0o17`)
 forms with `_` digit separators. A compound assignment `x op= e` applies

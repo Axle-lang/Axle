@@ -46,6 +46,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
         let v = cg.lower_expr(init_expr)?;
         let v = numeric::coerce_numeric(cg, v, ty)?;
+        let v = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, ty, v)?;
         cg.state
             .bindings
             .locals
@@ -60,6 +61,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // is accepted by sema (assignability widens), but LLVM `store` needs
         // an exact-width match.
         let v = numeric::coerce_numeric(cg, v, ty)?;
+        let v = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, ty, v)?;
         let store_inst = cg.typed_store(alloca, v, ty)?;
         // Heap-typed locals (`HeapOwned<T>`, `HeapShared<T>`,
         // `Borrow<T>`, `ArenaRef<T>`) cache the SSA pointer so the

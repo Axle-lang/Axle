@@ -7,7 +7,8 @@
 //
 //   * `brew` allocates a LOCAL map, fills it through a doubly-nested
 //     loop (≥1000 puts → forces the internal meta/keys/values buffers to
-//     rehash several times), probes it ≥30× via `getOrDefault`, then lets
+//     rehash several times), probes it ≥30× via `get` + a non-null guard
+//     (the `if let Some(v)` shape), then lets
 //     it fall out of scope — `drop_insertion` emits the `StackDtor` that
 //     frees the three buffers. Repeated `REPS` times = `REPS` full
 //     alloc→grow→free cycles.
@@ -20,7 +21,7 @@
 // the call chain, so the two printed lines (accumulated checksum, total
 // distinct-key volume) are byte-identical to `hashmap_frankenstein.rs`.
 // The reference is STRICTLY algorithmically equal — same LCG, same loop
-// bounds, same put/getOrDefault/size order — so `axle bench --compare
+// bounds, same put / get / size order — so `axle bench --compare
 // rust` cross-validates the output.
 
 use std::collections::HashMap;
@@ -53,7 +54,8 @@ fn probe(m : HashMap<i64, i64>, seed : i64, count : i64, keyspace : i64) : i64 {
     while (i < count) {
         s = lcg(s);
         let k : i64 = s % keyspace;
-        sum = sum + m.getOrDefault(k, 0);
+        let v : i64 | null = m.get(k);
+        if (v != null) { sum = sum + v; }
         i = i + 1;
     }
     return sum;

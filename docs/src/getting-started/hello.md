@@ -39,7 +39,7 @@ fn main() : i32 {
 ```axle
 use std::collections::ArrayList;
 
-fn main() : i32 ! IndexOutOfBoundsException {
+fn main() : i32 {
     let xs : ArrayList<i64> = new ArrayList<i64>();
     let i : i64 = 0;
     while (i < 10) {
@@ -49,7 +49,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let sum : i64 = 0;
     let j : i32 = 0;
     while (j < xs.size()) {
-        sum = sum + xs.get(j);
+        sum = sum + (xs.get(j) ?? 0);   // in range — never null
         j = j + 1;
     }
     Console::println(sum);      // 285

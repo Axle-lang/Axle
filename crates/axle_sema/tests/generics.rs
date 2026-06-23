@@ -123,10 +123,11 @@ fn arraylist_of_array_rejected_no_flat_abi() {
 fn hashmap_string_i64_typechecks() {
     let src = r#"
         use std::collections::HashMap;
-        fn main() : void ! NoSuchElementException {
+        fn main() : void {
             let m : HashMap<string, i64> = new HashMap<string, i64>();
             m.put("a", 1);
-            let v : i64 = m.get("a");
+            let v : i64 | null = m.get("a");
+            let present : i64 = m.get("a") ?? 0;
         }
     "#;
     analyze(src).expect("HashMap<string, i64> round-trip must typecheck");

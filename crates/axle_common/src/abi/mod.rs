@@ -33,6 +33,7 @@
 
 pub mod crate_symbol;
 pub mod fn_name;
+pub mod libm_symbol;
 pub mod libraries;
 pub mod llvm_md;
 pub mod loop_hints;

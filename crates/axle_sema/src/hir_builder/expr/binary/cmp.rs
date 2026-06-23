@@ -50,12 +50,15 @@ fn build(
         }
     } else if !ctx.is_assignable_in(&lhs.ty, &rhs.ty, AssignContext::MatchArm)
         && !ctx.is_assignable_in(&rhs.ty, &lhs.ty, AssignContext::MatchArm)
+        && !nullable_inner_compatible(ctx, &lhs.ty, &rhs.ty)
     {
         // Equality is symmetric — accept the pair if either flow
         // direction would. Lets `q == null` (where `q : Box | null`
         // and `null : Nullable<Unit>`) typecheck via the null-
         // literal-into-nullable rule, regardless of whether the user
-        // wrote `q == null` or `null == q`.
+        // wrote `q == null` or `null == q`. `nullable_inner_compatible`
+        // additionally lets `map.get(k) != 10` through — comparing a
+        // `T | null` to a concrete value of (or widening to) `T`.
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::equality_incompatible(&l, &r, span));
@@ -83,7 +86,42 @@ fn build(
     )
 }
 
+/// `true` when one operand is a `T | null` (over a real payload, not the
+/// bare `null` literal) and the other is compatible with the payload `T`
+/// under the normal numeric / assignability rules. Lets `map.get(k) != 10`
+/// compare an `i64 | null` against an `i32` literal — the payload widens,
+/// `null` is unequal to every concrete value (folded in by codegen). The
+/// bare `null` literal (`Nullable<Unit>`) is intentionally excluded: it
+/// carries no payload and is handled by the null-into-nullable rule.
+fn nullable_inner_compatible(ctx: &mut LowerCtx, a: &HirType, b: &HirType) -> bool {
+    let peel = |t: &HirType| match t {
+        HirType::Nullable(inner) if !matches!(**inner, HirType::Unit) => Some((**inner).clone()),
+        _ => None,
+    };
+    if let Some(inner) = peel(a) {
+        if ctx.is_assignable_in(&inner, b, AssignContext::MatchArm)
+            || ctx.is_assignable_in(b, &inner, AssignContext::MatchArm)
+        {
+            return true;
+        }
+    }
+    if let Some(inner) = peel(b) {
+        if ctx.is_assignable_in(&inner, a, AssignContext::MatchArm)
+            || ctx.is_assignable_in(a, &inner, AssignContext::MatchArm)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn is_ordered(ty: &HirType) -> bool {
+    // A `T | null` is ordered iff its payload is: `map.get(k) > x` reads
+    // naturally, with `null` failing every ordering (codegen folds the
+    // present flag in — an absent value satisfies no `<`/`>`/`==`).
+    if let HirType::Nullable(inner) = ty {
+        return is_ordered(inner);
+    }
     ty.is_numeric() || matches!(ty, HirType::Char | HirType::Unit)
 }
 
@@ -141,6 +179,42 @@ mod tests {
         assert!(
             !ctx.errors.is_empty(),
             "String < String must emit comparison_unordered"
+        );
+    }
+
+    /// `i64 | null == 10` (the `10` an `i32`) — a `T | null` compares
+    /// directly against a concrete value that widens to `T`; the nullable
+    /// is peeled for the compatibility check, no diagnostic. Codegen folds
+    /// the present flag in (`null` ≠ any concrete value).
+    #[test]
+    fn test_cmp_equality_nullable_vs_widening_literal_ok() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed(
+            HirType::Nullable(Box::new(HirType::I64)),
+            HirExprKind::IntLiteral(0),
+        );
+        let rhs = literals::int_literal(&mut ctx, 10, sp());
+        let _ = equality(&mut ctx, CmpOp::Eq, lhs, rhs, sp());
+        assert!(
+            ctx.errors.is_empty(),
+            "`i64 | null == <i32 literal>` must type-check (nullable peeled)"
+        );
+    }
+
+    /// Ordering sees through `T | null`: `i64 | null > i32` is accepted
+    /// (the payload is ordered), so `map.get(k) > x` reads directly.
+    #[test]
+    fn test_cmp_ordering_nullable_numeric_allowed() {
+        let mut ctx = LowerCtx::new();
+        let lhs = typed(
+            HirType::Nullable(Box::new(HirType::I64)),
+            HirExprKind::IntLiteral(0),
+        );
+        let rhs = literals::int_literal(&mut ctx, 5, sp());
+        let _ = ordering(&mut ctx, CmpOp::Greater, lhs, rhs, sp());
+        assert!(
+            ctx.errors.is_empty(),
+            "ordering on a `T | null` over a numeric payload must be allowed"
         );
     }
 

@@ -1028,14 +1028,15 @@ class StringBuilder {
     /**
      * Materialise the buffered bytes into a fresh owned `string`. The
      * builder is left intact and may keep being appended to afterwards.
+     *
+     * `bufferAddr` decays the backing `i8[]` to its raw base pointer
+     * (same decay `append` and `_reserve` use for `putStr` / `memcpy`).
+     * `stringFromBytes` performs exactly one allocation and one copy,
+     * so this path is a single alloc + single copy — no intermediate
+     * buffer, no second copy.
      */
     fn toString() : string {
-        // A field `i8[]` can't yield a raw base pointer directly; copy
-        // into a local buffer (which can) for the one materialisation.
-        let out : i8[] = malloc<i8>(this.len + 1);
-        let i : i64 = 0;
-        while (i < this.len) { out[i] = this.data[i]; i = i + 1; }
-        return bytesToString(out, this.len);
+        unsafe { return stringFromBytes(bufferAddr(this.data) as ptr, this.len); }
     }
 
     /** Reset to empty, keeping the allocated capacity for reuse. */

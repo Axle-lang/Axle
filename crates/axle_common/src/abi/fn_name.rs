@@ -50,6 +50,26 @@ pub const CTLZ_I64: &str = "ctlz_i64";
 pub const POPCNT_I32: &str = "popcnt_i32";
 pub const POPCNT_I64: &str = "popcnt_i64";
 
+/// Bit-permutation intrinsics — single-instruction LLVM lowerings the
+/// stdlib's `bitReverse64` / `byteSwap64` / `rotateLeft64` /
+/// `rotateRight64` wrappers call through. The pure-Axle bodies are a
+/// 64-trip bit-by-bit loop (`bitReverse64`) and a chain of shift /
+/// mask / or (`byteSwap64`, the rotates); at `-O3` LLVM either fails
+/// to recover the idiom (the bit-reverse loop auto-vectorises into an
+/// AVX-512 reduction tree) or recovers it only fragilely, and at
+/// `-O0` / `-O1` — the corpus opt level — it is paid in full. Routing
+/// through the builtin lowers each to one native instruction
+/// (`rbit` / `bswap` / `rol` / `ror`).
+///
+/// `bitreverse_i64` → `@llvm.bitreverse.i64`,
+/// `bswap_i64` → `@llvm.bswap.i64`, and the rotates → the funnel-shift
+/// intrinsics `@llvm.fshl.i64` / `@llvm.fshr.i64` with the value
+/// repeated on both operands (`rotl(x,n) = fshl(x, x, n)`).
+pub const BITREVERSE_I64: &str = "bitreverse_i64";
+pub const BSWAP_I64: &str = "bswap_i64";
+pub const ROTL_I64: &str = "rotl_i64";
+pub const ROTR_I64: &str = "rotr_i64";
+
 /// Keyed string-hash backend (mangled via `mod_path::HASHING`). Takes
 /// the 128-bit hash key as two trailing `i64` args; the `hash_key`
 /// lowering calls it for `string` keys.

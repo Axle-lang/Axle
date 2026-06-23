@@ -15,11 +15,12 @@
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access::self_field_ref;
+use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::scope::SymbolKind;
 use crate::hir_builder::type_scope::TypeKey;
 use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
-use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType};
 
 pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // `__`-prefixed identifiers are reserved for the compiler and
@@ -38,6 +39,13 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
                 SymbolKind::Local(id) => HirExprKind::Local(id),
                 SymbolKind::Param(id) => HirExprKind::Param(id),
             };
+            // Nullable smart-cast: a binding the flow proved non-null
+            // (`if (v != null) { … v … }`) reads as its peeled payload
+            // type, so `v` is usable as `T` directly — in arithmetic,
+            // casts, and call arguments, not just field access.
+            if let Some(unwrapped) = nullable_smart_cast(ctx, &kind, &sym.ty, span) {
+                return unwrapped;
+            }
             // Smart-cast: a read of a binding the flow proved to be a
             // subclass (`if (b is Dirt) { b … }`) carries the narrowed
             // type, so member resolution and a proven `b as Dirt` see
@@ -74,6 +82,46 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
 /// of the declared one — never widening to a superclass nor crossing to
 /// an unrelated class — so a redundant `if (dog is Animal)` can't
 /// downgrade `dog`'s view to `Animal`.
+/// Nullable smart-cast: when `declared` is `T | null` and the flow has
+/// proved the binding non-null in the current scope (`if (v != null)`,
+/// or the else of `if (v == null) return`), read it as `T` — the base
+/// read at the nullable type peeled by a [`CastKind::NullableUnwrap`]
+/// that codegen extracts. Returns `None` when the binding isn't nullable
+/// or isn't proven non-null here, leaving the plain / subclass read path.
+///
+/// Reads only: the lvalue path keeps the declared `T | null`, and a
+/// reassignment clears the proof — same discipline as the subclass
+/// smart-cast in [`narrowed_read_type`].
+fn nullable_smart_cast(
+    ctx: &mut LowerCtx,
+    kind: &HirExprKind,
+    declared: &HirType,
+    span: Span,
+) -> Option<HirExpr> {
+    let HirType::Nullable(inner) = declared else {
+        return None;
+    };
+    let nkey = match kind {
+        HirExprKind::Local(id) => NullKey::Local(*id),
+        HirExprKind::Param(id) => NullKey::Param(*id),
+        _ => return None,
+    };
+    if !ctx.fn_ctx.null_scope.is_non_null(nkey) {
+        return None;
+    }
+    let peeled = (**inner).clone();
+    let base = ctx.make_expr(span, declared.clone(), kind.clone());
+    Some(ctx.make_expr(
+        span,
+        peeled.clone(),
+        HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(base),
+            to: peeled,
+            kind: CastKind::NullableUnwrap,
+        }),
+    ))
+}
+
 fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> HirType {
     let key = match kind {
         HirExprKind::Local(id) => TypeKey::Local(*id),

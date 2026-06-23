@@ -39,6 +39,7 @@ pub(super) fn bit_op_str(op: BitOp) -> &'static str {
         BitOp::Xor => "^",
         BitOp::Shl => "<<",
         BitOp::Shr => ">>",
+        BitOp::Ushr => ">>>",
     }
 }
 
@@ -78,5 +79,6 @@ mod tests {
         assert_eq!(bit_op_str(BitOp::Xor), "^");
         assert_eq!(bit_op_str(BitOp::Shl), "<<");
         assert_eq!(bit_op_str(BitOp::Shr), ">>");
+        assert_eq!(bit_op_str(BitOp::Ushr), ">>>");
     }
 }

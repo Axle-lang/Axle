@@ -28,7 +28,8 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                 walk_expression(visitor, arg);
             }
         }
-        ExpressionKind::MethodCall { object, args, .. } => {
+        ExpressionKind::MethodCall { object, args, .. }
+        | ExpressionKind::SafeMethodCall { object, args, .. } => {
             walk_expression(visitor, object);
             for arg in args {
                 walk_expression(visitor, arg);

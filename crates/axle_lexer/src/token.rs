@@ -224,6 +224,12 @@ pub enum Token {
     ShiftLeft,
     #[token(">>")]
     ShiftRight,
+    // `>>>` is logical (zero-fill) right shift. Logos builds a
+    // longest-match DFA, so `>>>` wins over `>>` wins over `>`
+    // independently of declaration order — `a >>> b`, `a >> b`, and a
+    // generic close `ArrayList<i64>>` each lex to the maximal token.
+    #[token(">>>")]
+    UShiftRight,
     #[token("++")]
     PlusPlus,
     #[token("--")]
@@ -248,6 +254,8 @@ pub enum Token {
     ShlAssign,
     #[token(">>=")]
     ShrAssign,
+    #[token(">>>=")]
+    UShrAssign,
     #[token("&&=")]
     AndAssign,
     #[token("||=")]

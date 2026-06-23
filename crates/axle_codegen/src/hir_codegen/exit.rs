@@ -201,7 +201,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let Some(f) = self.hir.functions.get(fid.0 as usize) else {
             return Ok(v);
         };
-        super::aggregates::coerce_enum_boundary(self, &f.return_type, v)
+        let ret_ty = f.return_type.clone();
+        let v = super::aggregates::coerce_enum_boundary(self, &ret_ty, v)?;
+        // A `T | null` value-primitive return widens a non-null `T`
+        // (or the `null` literal) into the tagged `{ i1, T }` struct the
+        // signature declares — `HashMap.get : V | null` returns either.
+        super::nullable::coerce_nullable_boundary(self, &ret_ty, v)
     }
 
     /// `Some(return_type)` when the current function is an async

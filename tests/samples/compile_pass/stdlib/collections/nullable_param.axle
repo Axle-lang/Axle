@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A `T | null` function parameter fed a bare value, the `null` literal,
+// or an existing nullable. Sema wraps the widening argument in a
+// NullableWrap cast so codegen materialises the parameter's
+// representation (the tagged `{ i1, T }` struct for a value primitive).
+// Regression guard: a bare value passed to a value-primitive nullable
+// parameter once arrived as a raw scalar and read back as garbage.
+fn pick(x : i32 | null) : i32 { return x ?? -1; }
+fn label(s : string | null) : string { return s ?? "none"; }
+
+fn main() : i32 {
+    // Bare value, bare 0, and the `null` literal into an `i32 | null` param.
+    if (pick(5) != 5)     { return 1; }
+    if (pick(0) != 0)     { return 2; }   // bare 0, not confused with null
+    if (pick(null) != -1) { return 3; }
+
+    // An existing nullable value flows through unchanged.
+    let v : i32 | null = 7;
+    if (pick(v) != 7) { return 4; }
+
+    // Pointer-shaped nullable parameter.
+    if (label("hi") != "hi")   { return 5; }
+    if (label(null) != "none") { return 6; }
+
+    return 0;
+}

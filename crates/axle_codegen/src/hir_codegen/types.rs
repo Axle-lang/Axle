@@ -169,6 +169,19 @@ impl<'ctx> HirTypeMapper<'ctx> {
             ArenaRef(inner, _) if matches!(inner.as_ref(), User(id) if self.stdlib_handle_classes.contains(&id.0)) => {
                 self.context.i64_type().as_basic_type_enum()
             }
+            // `T | null` over a non-pointer scalar primitive carries no
+            // spare null sentinel in the value space (`0` is a valid
+            // `i32`), so it lowers to a tagged `{ i1 present, T value }`
+            // struct rather than a pointer. Pointer-shaped inners fall
+            // through to the opaque-pointer arm below, where the null
+            // pointer is the sentinel. The present-flag / payload split
+            // is materialised at flow boundaries by `nullable::*`.
+            Nullable(inner) if inner.is_tagged_nullable_inner() => {
+                let payload = self.map(inner)?;
+                self.context
+                    .struct_type(&[self.context.bool_type().into(), payload], false)
+                    .as_basic_type_enum()
+            }
             HeapOwned(_)
             | HeapShared(_)
             | HeapWeak(_)

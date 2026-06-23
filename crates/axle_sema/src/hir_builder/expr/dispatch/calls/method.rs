@@ -62,18 +62,31 @@ pub(crate) fn method_call(
     // `i32ToString`, etc. Sits before User-class resolution so
     // primitive-typed receivers don't fall through to
     // `method_not_found`.
-    let is_string_receiver = matches!(receiver.ty, HirType::String);
+    // Peel a `T | null` receiver for primitive dispatch: a `?.` safe call
+    // resolves the method against the payload type (the call site guards
+    // the null at runtime). `peel_class_id` already peels nullable for the
+    // User-class path below; this mirrors it for string / numeric. The
+    // peeled type also relabels the receiver passed to the primitive
+    // free-fn so its `string` / numeric parameter matches (the value is
+    // the same pointer / scalar — `Nullable<String>` is an opaque ptr).
+    let peeled_ty = match &receiver.ty {
+        HirType::Nullable(inner) => (**inner).clone(),
+        other => other.clone(),
+    };
+    let is_string_receiver = matches!(peeled_ty, HirType::String);
     let is_numeric_receiver = matches!(
-        receiver.ty,
+        peeled_ty,
         HirType::I32 | HirType::I64 | HirType::F64 | HirType::Bool
     );
     if is_string_receiver || is_numeric_receiver {
-        let recv_ty = receiver.ty.clone();
+        let recv_ty = peeled_ty.clone();
+        let mut prim_recv = receiver;
+        prim_recv.ty = peeled_ty;
         let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
         let result = if is_string_receiver {
-            primitives::try_string_method(ctx, receiver, method, method_span, extra, span)
+            primitives::try_string_method(ctx, prim_recv, method, method_span, extra, span)
         } else {
-            primitives::try_numeric_method(ctx, receiver, method, method_span, extra, span)
+            primitives::try_numeric_method(ctx, prim_recv, method, method_span, extra, span)
         };
         if let Some(call) = result {
             return call;

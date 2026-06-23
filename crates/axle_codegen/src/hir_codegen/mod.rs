@@ -59,6 +59,7 @@ pub(crate) mod expr;
 pub(crate) mod functions;
 pub(crate) mod loops;
 pub(crate) mod mem;
+pub(crate) mod nullable;
 pub(crate) mod ops;
 pub(crate) mod optimization;
 pub(crate) mod rtti_tag;

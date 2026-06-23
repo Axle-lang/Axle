@@ -86,19 +86,7 @@ fn byteSwap32(x : i32) : i32 {
  *
  * @param x   8-byte pattern whose bytes are reversed (b0↔b7 … b3↔b4)
  */
-fn byteSwap64(x : i64) : i64 {
-    let mask : i64 = 0xFF;
-    let b0 : i64 = (x >> 56) & mask;
-    let b1 : i64 = (x >> 48) & mask;
-    let b2 : i64 = (x >> 40) & mask;
-    let b3 : i64 = (x >> 32) & mask;
-    let b4 : i64 = (x >> 24) & mask;
-    let b5 : i64 = (x >> 16) & mask;
-    let b6 : i64 = (x >> 8) & mask;
-    let b7 : i64 = x & mask;
-    return (b7 << 56) | (b6 << 48) | (b5 << 40) | (b4 << 32) |
-           (b3 << 24) | (b2 << 16) | (b1 << 8) | b0;
-}
+fn byteSwap64(x : i64) : i64 { return bswap_i64(x); }
 
 // ─── Rotates ────────────────────────────────────────────────
 //
@@ -127,19 +115,7 @@ fn rotateLeft32(x : i32, n : i32) : i32 {
  * @param x   64-bit pattern to rotate
  * @param n   shift amount, taken modulo 64 (`n & 63`)
  */
-fn rotateLeft64(x : i64, n : i32) : i64 {
-    let shift : i32 = n & 63;
-    if (shift == 0) { return x; }
-    let left : i64 = x << shift;
-    // Logical right shift via mask : drop the sign bits.
-    let rightShift : i32 = 64 - shift;
-    let right : i64 = x >> rightShift;
-    // For an arithmetic shift, the top `shift` bits of `right` carry
-    // the sign of `x`. Mask them off so the high bits come solely
-    // from the wrapped low bits of the input.
-    let rightMask : i64 = (1 << shift) - 1;
-    return left | (right & rightMask);
-}
+fn rotateLeft64(x : i64, n : i32) : i64 { return rotl_i64(x, n); }
 
 /**
  * Rotate the 32-bit value right by `n` bits.
@@ -159,11 +135,7 @@ fn rotateRight32(x : i32, n : i32) : i32 {
  * @param x   64-bit pattern to rotate
  * @param n   shift amount, taken modulo 64 (`n & 63`)
  */
-fn rotateRight64(x : i64, n : i32) : i64 {
-    let shift : i32 = n & 63;
-    if (shift == 0) { return x; }
-    return rotateLeft64(x, 64 - shift);
-}
+fn rotateRight64(x : i64, n : i32) : i64 { return rotr_i64(x, n); }
 
 // ─── Bit reverse ────────────────────────────────────────────
 
@@ -186,14 +158,7 @@ fn bitReverse32(x : i32) : i32 {
  *
  * @param x   64-bit pattern whose bit `i` moves to position `63 - i`
  */
-fn bitReverse64(x : i64) : i64 {
-    let result : i64 = 0;
-    for (i of 0..64) {
-        let bit : i64 = (x >> i) & 1;
-        result = result | (bit << (63 - i));
-    }
-    return result;
-}
+fn bitReverse64(x : i64) : i64 { return bitreverse_i64(x); }
 
 // ─── Power-of-two queries ───────────────────────────────────
 

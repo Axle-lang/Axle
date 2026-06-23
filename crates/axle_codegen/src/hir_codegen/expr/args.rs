@@ -73,6 +73,10 @@ fn lower_arg<'ctx>(
     // rejects on re-parse. The "is this an enum boundary?" decision is
     // the single `coerce_enum_boundary` helper, shared with the return
     // slot, so the guard is not re-spelled per boundary.
+    // A `T | null` parameter is fed the right representation upstream:
+    // sema wraps a widening argument in a `NullableWrap` cast (see
+    // `calls::signature`), and an already-nullable argument arrives in
+    // the target shape. So no nullable boundary coercion is needed here.
     crate::hir_codegen::aggregates::coerce_enum_boundary(cg, &arg.ty, v)
 }
 

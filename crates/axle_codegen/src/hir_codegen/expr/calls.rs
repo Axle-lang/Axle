@@ -33,6 +33,19 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     }
     match target {
         HirCallTarget::Function(id) => {
+            // Sema's `intrinsic_lowering` pass stamps `intrinsic` on a
+            // faithful libm binding (`sqrt` / `fabs` / …). When present,
+            // emit the `@llvm.<op>.f64` intrinsic instead of a `call
+            // @<sym>` into libm — codegen reads the stamped fact off the
+            // callee (CONV-001), never inspecting the symbol name.
+            if let Some(kind) = cg
+                .hir
+                .functions
+                .get(id.0 as usize)
+                .and_then(|f| f.intrinsic)
+            {
+                return crate::hir_codegen::ops::lower_float_intrinsic(cg, kind, args);
+            }
             let fn_val = cg.resolve_function(*id)?;
             // Sema's `may_throw` analysis decides whether the
             // post-call exception poll can be skipped — pass the

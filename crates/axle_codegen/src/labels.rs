@@ -181,6 +181,18 @@ pub const DIAG_BRANCH_ELSE: &str = "else";
 /// readability in the emitted IR (the value flows phi-style at
 /// `ifx.merge`).
 pub const LL_COALESCE_IS_NULL: &str = "coalesce.is_null";
+/// Tagged `Nullable<value-primitive>` `{ i1 present, T value }` field
+/// accesses — the present flag, the payload, and the `!present` test the
+/// `== null` compare / `??` coalesce read back.
+pub const LL_NULLABLE_PRESENT: &str = "nullable.present";
+pub const LL_NULLABLE_VALUE: &str = "nullable.value";
+pub const LL_NULLABLE_IS_NULL: &str = "nullable.is_null";
+/// `string | null == string` content compare: the present-guarded
+/// `__stringEquals` call lives in its own block so a null receiver
+/// never reaches the dereferencing native, and the result merges via a
+/// phi (absent → not equal).
+pub const LL_NULLABLE_STREQ: &str = "nullable.streq";
+pub const LL_NULLABLE_STREQ_MERGE: &str = "nullable.streq.merge";
 pub const LL_WHILE_HEADER: &str = "while.header";
 pub const LL_WHILE_BODY: &str = "while.body";
 pub const LL_WHILE_EXIT: &str = "while.exit";
@@ -465,6 +477,45 @@ pub fn ll_abs_intrinsic(bits: u32) -> String {
     format!("llvm.abs.i{}", bits)
 }
 
+/// LLVM bit-reverse intrinsic for a scalar integer of `bits` width —
+/// e.g. `llvm.bitreverse.i64`. Lowered by the `bitreverse_i64`
+/// builtin the stdlib's `bitReverse64` wrapper calls through.
+pub fn ll_bitreverse_intrinsic(bits: u32) -> String {
+    format!("llvm.bitreverse.i{}", bits)
+}
+
+/// LLVM byte-swap intrinsic for a scalar integer of `bits` width —
+/// e.g. `llvm.bswap.i64`. Lowered by the `bswap_i64` builtin the
+/// stdlib's `byteSwap64` wrapper calls through.
+pub fn ll_bswap_intrinsic(bits: u32) -> String {
+    format!("llvm.bswap.i{}", bits)
+}
+
+/// LLVM funnel-shift-left intrinsic for a scalar integer of `bits`
+/// width — e.g. `llvm.fshl.i64`. A rotate-left by `n` is
+/// `fshl(x, x, n)`; the shift amount is taken modulo `bits`, matching
+/// the stdlib's `rotateLeft64` contract.
+pub fn ll_fshl_intrinsic(bits: u32) -> String {
+    format!("llvm.fshl.i{}", bits)
+}
+
+/// LLVM funnel-shift-right intrinsic for a scalar integer of `bits`
+/// width — e.g. `llvm.fshr.i64`. A rotate-right by `n` is
+/// `fshr(x, x, n)`; the shift amount is taken modulo `bits`, matching
+/// the stdlib's `rotateRight64` contract.
+pub fn ll_fshr_intrinsic(bits: u32) -> String {
+    format!("llvm.fshr.i{}", bits)
+}
+
+/// LLVM unary `f64` math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
+/// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
+/// `"trunc"`). Used to lower a faithful libm `native fn` binding
+/// (`HirFunction::intrinsic`) to a single native instruction instead
+/// of a `call @<sym>` into libm.
+pub fn ll_float_unary_intrinsic(op: &str) -> String {
+    format!("llvm.{}.f64", op)
+}
+
 /// LLVM saturating float→signed-int intrinsic name — e.g.
 /// `llvm.fptosi.sat.i32.f64`. The sanctioned float→int conversion
 /// lowers through this so out-of-range inputs clamp to the int bounds
@@ -564,6 +615,7 @@ pub const LL_OR: &str = "or";
 pub const LL_XOR: &str = "xor";
 pub const LL_SHL: &str = "shl";
 pub const LL_ASHR: &str = "ashr";
+pub const LL_LSHR: &str = "lshr";
 pub const LL_SHIFT_COUNT_ZEXT: &str = "shift.count.zext";
 pub const LL_SHIFT_COUNT_TRUNC: &str = "shift.count.trunc";
 pub const LL_BITOP_LHS_SEXT: &str = "bitop.lhs.sext";

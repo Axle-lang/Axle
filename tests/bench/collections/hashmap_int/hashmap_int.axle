@@ -7,13 +7,12 @@
 //   1. 2,000,000 inserts into a HashMap<i64, i64>; keys drawn from
 //      an 800k space by a deterministic LCG (heavy overwrite +
 //      rehash pressure, ~800k live entries at end).
-//   2. 2,000,000 single-probe lookups via `getOrDefault(k, 0)` so
-//      the inner loop matches the `if let Some(v) = m.get(&k)` shape
-//      of the Rust reference and does ONE hash probe per iteration.
-//      Earlier revisions used `containsKey + get` (two probes per
-//      hit) to dodge the `NoSuchElementException` `get` throws on
-//      miss ; that doubled the work versus the Rust bench and made
-//      `axle bench --compare rust` falsely conclude Axle was slower.
+//   2. 2,000,000 single-probe lookups via `get(k)` + a non-null guard,
+//      mirroring the `if let Some(v) = m.get(&k)` shape of the Rust
+//      reference: one hash probe per iteration, the value summed only
+//      when present (`get` returns `V | null`, smart-cast to `V` inside
+//      the guard). `axle bench --compare rust` then measures the table,
+//      not call overhead.
 //
 // The two printed lines (live size, checksum) are byte-identical
 // across `hashmap_int.cpp` / `hashmap_int.rs` so
@@ -42,7 +41,8 @@ fn main() : i32 {
     let j : i64 = 0;
     while (j < lookups) {
         let k : i64 = j % keyspace;
-        sum = sum + m.getOrDefault(k, 0);
+        let v : i64 | null = m.get(k);
+        if (v != null) { sum = sum + v; }
         j = j + 1;
     }
 

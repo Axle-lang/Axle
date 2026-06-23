@@ -1,0 +1,106 @@
+//! Stamp the direct-`@llvm`-intrinsic lowering on faithful libm
+//! `native fn` bindings.
+//!
+//! A handful of libm symbols (`sqrt` / `fabs` / `floor` / `ceil` /
+//! `trunc`) are 1:1 IEEE-754 operations whose LLVM intrinsic is a
+//! correctness-preserving identity for the libm call. This read-only
+//! pass walks every function and, for each that carries one of those
+//! `@link_name` symbols, stamps [`HirFunction::intrinsic`] with the
+//! matching [`IntrinsicLowering`]. Codegen's function-call lowerer
+//! reads the field off the resolved callee and emits
+//! `@llvm.<op>.f64` instead of a `call @<sym>` into libm — keeping the
+//! shape decision in sema (CONV-001) so codegen never inspects the
+//! symbol name itself.
+//!
+//! Entry/exit invariant: on exit every `HirFunction` whose `link_name`
+//! is a whitelisted faithful symbol carries `intrinsic = Some(_)`;
+//! every other function carries `intrinsic = None`. The pass is
+//! idempotent and order-independent (it reads only `link_name`, a
+//! source fact settled at HIR-build time).
+
+use axle_hir::{HirProgram, IntrinsicLowering};
+
+/// Stamp `intrinsic` on every faithful-libm binding in `program`.
+pub(crate) fn run(program: &mut HirProgram) {
+    for f in &mut program.functions {
+        // Only `native fn`s carry a libm `@link_name`; a non-native
+        // function never maps to a libm intrinsic, so skip the symbol
+        // classification entirely for the dominant case.
+        if !f.is_native {
+            continue;
+        }
+        f.intrinsic = f
+            .link_name
+            .as_deref()
+            .and_then(IntrinsicLowering::for_link_name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::{HirFunction, IntrinsicLowering};
+
+    fn native_with_link(link: &str) -> HirFunction {
+        HirFunction {
+            name: link.to_string(),
+            is_native: true,
+            link_name: Some(link.to_string()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_run_sqrt_native_stamps_sqrt_intrinsic() {
+        let mut p = HirProgram::new();
+        p.push_function(native_with_link("sqrt"));
+        run(&mut p);
+        assert_eq!(p.functions[0].intrinsic, Some(IntrinsicLowering::Sqrt));
+    }
+
+    #[test]
+    fn test_run_faithful_set_each_stamps_its_kind() {
+        let mut p = HirProgram::new();
+        for s in ["sqrt", "fabs", "floor", "ceil", "trunc"] {
+            p.push_function(native_with_link(s));
+        }
+        run(&mut p);
+        let kinds: Vec<_> = p.functions.iter().map(|f| f.intrinsic).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                Some(IntrinsicLowering::Sqrt),
+                Some(IntrinsicLowering::Fabs),
+                Some(IntrinsicLowering::Floor),
+                Some(IntrinsicLowering::Ceil),
+                Some(IntrinsicLowering::Trunc),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_run_transcendental_native_stays_none() {
+        // `sin` / `pow` are NOT faithful 1:1 identities — their libm
+        // call path must be preserved (errno / precision contract).
+        let mut p = HirProgram::new();
+        p.push_function(native_with_link("sin"));
+        p.push_function(native_with_link("pow"));
+        run(&mut p);
+        assert_eq!(p.functions[0].intrinsic, None);
+        assert_eq!(p.functions[1].intrinsic, None);
+    }
+
+    #[test]
+    fn test_run_non_native_with_matching_name_stays_none() {
+        // A user-defined `fn sqrt(...)` (non-native, no link_name) must
+        // never be redirected to the intrinsic.
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "sqrt".to_string(),
+            is_native: false,
+            ..Default::default()
+        });
+        run(&mut p);
+        assert_eq!(p.functions[0].intrinsic, None);
+    }
+}

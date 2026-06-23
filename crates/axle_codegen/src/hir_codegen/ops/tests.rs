@@ -278,6 +278,83 @@ fn unary_logical_not_over_bool_index_verifies() {
     m.verify().unwrap();
 }
 
+/// Build `fn f(a : i64, b : i64) : i64 { return a <op> b; }` over two
+/// opaque params (so the shift isn't constant-folded away) and return
+/// the emitted IR. Drives the shift-flavour tests.
+#[cfg(test)]
+fn shift_over_two_params_ir(op: axle_hir::BitOp) -> String {
+    use axle_hir::{HirParameter, ParamId};
+    let ctx = Context::create();
+    let mk_param = |i: u32| {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Param(ParamId::new(i)),
+        )
+    };
+    let shift = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            op,
+            lhs: Box::new(mk_param(0)),
+            rhs: Box::new(mk_param(1)),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(shift)), Span::dummy());
+    let mut f = fn_with("f", HirType::I64, vec![ret]);
+    for (i, name) in ["a", "b"].iter().enumerate() {
+        f.params.push(HirParameter {
+            id: ParamId::new(i as u32),
+            name: (*name).into(),
+            ty: HirType::I64,
+            ..Default::default()
+        });
+    }
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    m.print_to_string().to_string()
+}
+
+/// `a >>> b` (logical) must lower to LLVM `lshr` (zero-fill), never the
+/// sign-replicating `ashr` — the distinction that lets a rotate written
+/// with `>>>` fold to a funnel shift.
+#[test]
+fn bit_ushr_lowers_to_lshr() {
+    let ir = shift_over_two_params_ir(axle_hir::BitOp::Ushr);
+    assert!(
+        ir.contains("lshr"),
+        "`>>>` must lower to lshr — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("ashr"),
+        "`>>>` must NOT lower to ashr — IR was:\n{}",
+        ir,
+    );
+}
+
+/// `a >> b` (arithmetic) stays `ashr` — the existing sign-replicating
+/// behaviour is unchanged by the addition of `>>>`.
+#[test]
+fn bit_shr_lowers_to_ashr() {
+    let ir = shift_over_two_params_ir(axle_hir::BitOp::Shr);
+    assert!(
+        ir.contains("ashr"),
+        "`>>` must lower to ashr — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("lshr"),
+        "`>>` must NOT lower to lshr — IR was:\n{}",
+        ir,
+    );
+}
+
 #[test]
 fn unary_neg_compiles() {
     let ctx = Context::create();

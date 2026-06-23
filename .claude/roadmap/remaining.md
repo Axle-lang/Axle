@@ -913,6 +913,25 @@ Three high-value annotations missing from codegen's emission path:
   set contains no `axle_arena_reset`, no `axle_shared_free`, no
   `axle_string_free`, no `axle_mutex_destroy`. Major LICM /
   hoisting unlock once shipped.
+- **`memory(...)` / `willreturn` on pure native decls.** The
+  purity pass (`hir_analyses/purity`) only classifies user
+  functions (it needs a body), and `declare.rs::apply_purity_attrs`
+  early-returns on `is_native` — so every `native fn` (the libm
+  bindings, the pure string readers `axle_string_byte_len` /
+  `stringByteAt`) carries only `nounwind`, never `memory(readonly)`
+  / `memory(none)` / `willreturn`. That blocks CSE / LICM /
+  const-fold across the call. Fix : a sema-side whitelist stamping
+  `PurityInfo` for the faithful-pure native symbols (`sin` / `cos`
+  / `exp` / `pow` as `memory(none)`, the string readers as
+  `memory(read)`), read by `apply_purity_attrs` once the
+  `is_native` early-return is dropped. Soundness note : an attribute
+  that lies about a native's effects is a miscompile `module.verify`
+  does NOT catch, so the whitelist must be per-symbol and
+  conservative. Measured ROI at -O3 on the string / math benches is
+  ~0 today (append / int are memcpy-bound, math is
+  transcendental-bound — the surviving pure calls sit off the hot
+  path), so this is a metadata-honesty cleanup, not a throughput
+  lever.
 
 Full LLVM-emission catalogue folded into this section (the sprint-01
 snapshot it came from is retired — most of its findings had already
