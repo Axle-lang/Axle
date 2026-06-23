@@ -157,6 +157,13 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             args,
             ..
         } => calls::method_call(ctx, object, method, *method_span, args, expr.span),
+        ExpressionKind::SafeMethodCall {
+            object,
+            method,
+            method_span,
+            args,
+            ..
+        } => calls::safe_method_call(ctx, object, method, *method_span, args, expr.span),
 
         ExpressionKind::New {
             class_name,

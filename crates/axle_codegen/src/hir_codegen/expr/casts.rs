@@ -43,6 +43,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // the cast at codegen time so user programs don't silently
         // return garbage through a mismatched layout.
         CastKind::Downcast => Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
+        // `T → T | null` widening at a call boundary — lift the value
+        // into the nullable representation the parameter declares.
+        CastKind::NullableWrap => crate::hir_codegen::nullable::coerce_nullable_boundary(cg, to, v),
     }
 }
 
@@ -319,6 +322,47 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             return_type: HirType::I64,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
+    }
+
+    /// `CastKind::NullableWrap` lifts a value-primitive into the tagged
+    /// `{ i1, T }` nullable struct: a function returning `i32 | null`
+    /// whose body wraps a bare `i32` must verify (the struct φ / return
+    /// slot agree with the wrapped value).
+    #[test]
+    fn nullable_wrap_lifts_value_primitive() {
+        let src = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(42),
+        );
+        let nullable_i32 = HirType::Nullable(Box::new(HirType::I32));
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            nullable_i32.clone(),
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(src),
+                to: nullable_i32.clone(),
+                kind: CastKind::NullableWrap,
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: nullable_i32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),

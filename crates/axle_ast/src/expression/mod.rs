@@ -136,6 +136,18 @@ pub enum ExpressionKind {
         generic_args: Vec<AxleType>,
     },
 
+    /// `object?.method(args)` — null-guarded method call. When `object`
+    /// is `null` the call is skipped and the whole expression is `null`;
+    /// otherwise it behaves like `MethodCall`. The result type is the
+    /// method's return type made nullable (`R | null`).
+    SafeMethodCall {
+        object: Box<Expression>,
+        method: String,
+        method_span: Span,
+        args: Vec<Expression>,
+        generic_args: Vec<AxleType>,
+    },
+
     // === Allocation ===
     /// malloc<T>(count)
     Malloc {

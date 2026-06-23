@@ -93,6 +93,13 @@ pub enum CastKind {
     /// match the target integer width. Lets a pure-Axle facade hand the
     /// raw discriminant to a `native fn` that takes the backing int.
     EnumToInt,
+    /// `T → T | null` — widen a non-null value (or the bare `null`
+    /// literal) into a nullable slot at a call boundary, where the
+    /// argument's own type can't carry the parameter's nullability.
+    /// Codegen materialises the nullable representation (the tagged
+    /// `{ i1, T }` struct for a value primitive, the null-or-pointer form
+    /// otherwise) — see `hir_codegen::nullable::coerce_nullable_boundary`.
+    NullableWrap,
 }
 
 #[cfg(test)]

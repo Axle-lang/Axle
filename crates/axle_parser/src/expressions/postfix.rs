@@ -74,6 +74,23 @@ impl Parser {
             Token::SafeNav => {
                 self.advance();
                 let field = self.expect_identifier()?;
+                let field_span = self.previous_span();
+                // `expr?.method(args)` — null-guarded method call, the
+                // safe-navigation sibling of `expr.method(args)`.
+                if self.check(&Token::LParen) {
+                    let args = self.parse_call_args()?;
+                    let span = start.merge(self.previous_span());
+                    return Ok(self.make_expr(
+                        ExpressionKind::SafeMethodCall {
+                            object: Box::new(left),
+                            method: field,
+                            method_span: field_span,
+                            args,
+                            generic_args: vec![],
+                        },
+                        span,
+                    ));
+                }
                 let span = start.merge(self.previous_span());
                 Ok(self.make_expr(
                     ExpressionKind::SafeFieldAccess {
