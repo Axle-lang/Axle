@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// Nullable smart-cast: a binding proven non-null by `if (v != null)`
+// reads as its peeled payload `T` — usable in arithmetic, a cast, and as
+// a method receiver, not just field access. This is the `if let Some(v)`
+// single-probe lookup shape the cross-language benchmarks use.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    m.put(1, 10);
+    m.put(2, 0);
+
+    // Single probe + smart-cast: sum the present values, skip misses.
+    let sum : i64 = 0;
+    let k : i64 = 0;
+    while (k < 4) {
+        let v : i64 | null = m.get(k);
+        if (v != null) { sum = sum + v; }   // v reads as i64 inside the guard
+        k = k + 1;
+    }
+    if (sum != 10) { return 1; }            // 10 (key 1) + 0 (key 2)
+
+    // Smart-cast feeding a cast operator.
+    let n : i64 | null = m.get(1);
+    if (n != null) {
+        let widened : i64 = (n as i64) + 5;
+        if (widened != 15) { return 2; }
+    }
+
+    // Smart-cast as a method receiver on a `string | null`.
+    let s : HashMap<i64, string> = new HashMap<i64, string>();
+    s.put(1, "hi");
+    let w : string | null = s.get(1);
+    if (w != null) {
+        if (w.toUpperCase() != "HI") { return 3; }
+    }
+
+    return 0;
+}

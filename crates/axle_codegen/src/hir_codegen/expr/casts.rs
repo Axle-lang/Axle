@@ -46,6 +46,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // `T → T | null` widening at a call boundary — lift the value
         // into the nullable representation the parameter declares.
         CastKind::NullableWrap => crate::hir_codegen::nullable::coerce_nullable_boundary(cg, to, v),
+        // `T | null → T` after a proven-non-null narrowing — extract the
+        // payload from the tagged struct; a pointer-shaped nullable is
+        // already its payload, so it passes through.
+        CastKind::NullableUnwrap => match v {
+            BasicValueEnum::StructValue(_) => crate::hir_codegen::nullable::extract_value(cg, v),
+            other => Ok(other),
+        },
     }
 }
 

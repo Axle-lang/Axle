@@ -100,6 +100,11 @@ pub enum CastKind {
     /// `{ i1, T }` struct for a value primitive, the null-or-pointer form
     /// otherwise) — see `hir_codegen::nullable::coerce_nullable_boundary`.
     NullableWrap,
+    /// `T | null → T` — peel a binding the flow proved non-null
+    /// (`if (v != null) { … v … }`, the nullable smart-cast). Codegen
+    /// extracts the payload from the tagged `{ i1, T }` struct (a no-op
+    /// for a pointer-shaped inner, whose value is already the payload).
+    NullableUnwrap,
 }
 
 #[cfg(test)]
