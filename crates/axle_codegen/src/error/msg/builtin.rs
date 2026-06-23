@@ -163,6 +163,14 @@ pub fn bit_intrinsic_width_mismatch(
     )
 }
 
+/// `rotl_i64(x, n)` / `rotr_i64(x, n)` reached codegen with the wrong
+/// arity. The funnel-shift lowering needs the value and the rotate
+/// count; sema's `rotateLeft64` / `rotateRight64` wrappers pass exactly
+/// two, so another count is a builder bug.
+pub fn rotate_intrinsic_arity(intrinsic: impl std::fmt::Display, got: usize) -> String {
+    format!("{}: expected 2 arguments, got {}", intrinsic, got)
+}
+
 /// `string_byte_at(s, i)` / `string_len(s)` reached codegen with
 /// the wrong arity. Sema enforces 2 / 1 args respectively; another
 /// count is a builder bug.
@@ -175,6 +183,29 @@ pub fn string_intrinsic_arity(
         "{}: expected {} argument(s), got {}",
         intrinsic, expected, got
     )
+}
+
+/// A faithful-libm intrinsic call (`@llvm.sqrt.f64`, …) reached
+/// codegen with the wrong arity. The libm bindings sema stamps
+/// `intrinsic` on are all single-`f64`, so another count is a
+/// sema↔codegen drift.
+pub fn float_intrinsic_arity(intrinsic: impl std::fmt::Display, got: usize) -> String {
+    format!("{}: expected 1 argument, got {}", intrinsic, got)
+}
+
+/// A faithful-libm intrinsic lowering received an operand that is not
+/// `f64`. Sema typed the libm binding's parameter `f64`, so a
+/// non-`f64` operand here is a sema↔codegen drift — surfaced rather
+/// than coerced.
+pub fn float_intrinsic_operand_not_f64(intrinsic: impl std::fmt::Display) -> String {
+    format!("{}: operand is not f64", intrinsic)
+}
+
+/// A faithful-libm intrinsic lowering called the LLVM intrinsic but
+/// the call site yielded no SSA value — would happen only if the
+/// intrinsic were declared with a void return type by mistake.
+pub fn float_intrinsic_no_value(intrinsic: impl std::fmt::Display) -> String {
+    format!("{}: LLVM intrinsic returned void unexpectedly", intrinsic)
 }
 
 /// `__string_byte_len` lowering invoked outside an active basic

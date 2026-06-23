@@ -138,8 +138,48 @@ implementor closure), `strings.rs`, `super_call.rs`, `args.rs`
 
 Arithmetic / bitwise / comparison / unary ops live one level up under
 `hir_codegen/ops/{arith,cmp,mod}.rs` because they're called from
-multiple expr families. Allocation arms route into `alloc/` and
-ownership transitions into `alloc/transitions.rs`.
+multiple expr families. `ops::bit` distinguishes the two right shifts:
+`BitOp::Shr` (`>>`) emits `ashr` (arithmetic, sign-replicating) while
+`BitOp::Ushr` (`>>>`) emits `lshr` (logical, zero-fill) — the field
+sema stamped, read off the variant, never re-derived. Allocation arms
+route into `alloc/` and ownership transitions into
+`alloc/transitions.rs`.
+
+### `Call(Builtin(id))` — the builtin lowerings
+
+`calls::lower_call` routes `HirCallTarget::Builtin(id)` to
+`builtins::lower_builtin_call`, an exhaustive `match` over a `Builtin`
+enum resolved by name via `axle_hir::builtins::name_for` (so reordering
+`BUILTIN_NAMES` never silently breaks the routing). The bit intrinsics
+(`builtins::bits`) each lower to one LLVM intrinsic the stdlib's
+`std/core/bits` wrappers call through:
+
+| Builtin | Intrinsic | Native instr | stdlib wrapper |
+|---|---|---|---|
+| `cttz_iN` / `ctlz_iN` / `popcnt_iN` | `@llvm.cttz` / `.ctlz` / `.ctpop` | `tzcnt` / `lzcnt` / `popcnt` | `trailingZeros*` / `leadingZeros*` / `popcount*` |
+| `bitreverse_i64` | `@llvm.bitreverse.i64` | `rbit` (ARM) / lowered tree | `bitReverse64` |
+| `bswap_i64` | `@llvm.bswap.i64` | `bswap` | `byteSwap64` |
+| `rotl_i64` / `rotr_i64` | `@llvm.fshl.i64` / `@llvm.fshr.i64` | `rol` / `ror` / `rorx` | `rotateLeft64` / `rotateRight64` |
+
+The rotates lower through the funnel-shift intrinsics with the value
+repeated on both operands (`rotl(x, n) = fshl(x, x, n)`); the `i32`
+rotate count is zero-extended to the `i64` value width, and the
+intrinsic's mod-width reduction reproduces the wrappers' `n & 63`
+semantics (including `n = 0` / `n = 64`). Routing through the builtin
+reclaims the one-instruction lowering the pure-Axle bodies lose at
+`-O0` / `-O1` (and that the bit-reverse loop loses even at `-O3`, where
+LLVM auto-vectorises it into an AVX-512 `or`-reduction tree).
+
+### Faithful-libm intrinsic redirect
+
+Before the normal `HirCallTarget::Function(id)` path, `calls::lower_call`
+reads `callee.intrinsic` (stamped by sema's `intrinsic_lowering`, see
+[`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)).
+When `Some(kind)`, it routes to `ops::float_intrinsic`, which emits
+`@llvm.<op>.f64` (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) on the
+single `f64` argument instead of a `call @<sym>` into libm — one native
+`sqrtsd` / `vroundsd` in the hot loop. Codegen reads the stamped fact,
+never the symbol name (CONV-001).
 
 ## CONV-002 — `match &x.kind` whitelist
 

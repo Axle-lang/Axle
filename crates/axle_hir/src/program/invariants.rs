@@ -136,6 +136,10 @@ impl HirProgram {
             "analysis::interface_vtables did not run"
         );
         assert!(r.template_body, "analysis::template_body did not run");
+        assert!(
+            r.intrinsic_lowering,
+            "analysis::intrinsic_lowering did not run"
+        );
     }
 
     /// Verify that every `FunctionId` referenced inside type definitions

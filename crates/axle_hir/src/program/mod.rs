@@ -21,7 +21,9 @@ mod type_def;
 
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use binding::{HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
-pub use function::{FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint};
+pub use function::{
+    FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
+};
 pub use queries::{class_implements, interface_chain_reaches, NodeIdAllocator};
 pub use type_def::{
     HirConstValue, HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef,
@@ -271,6 +273,7 @@ pub struct AnalysesRun {
     pub subclass_closure: bool,
     pub interface_vtables: bool,
     pub template_body: bool,
+    pub intrinsic_lowering: bool,
 }
 
 impl HirProgram {

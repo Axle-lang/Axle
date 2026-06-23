@@ -465,6 +465,45 @@ pub fn ll_abs_intrinsic(bits: u32) -> String {
     format!("llvm.abs.i{}", bits)
 }
 
+/// LLVM bit-reverse intrinsic for a scalar integer of `bits` width —
+/// e.g. `llvm.bitreverse.i64`. Lowered by the `bitreverse_i64`
+/// builtin the stdlib's `bitReverse64` wrapper calls through.
+pub fn ll_bitreverse_intrinsic(bits: u32) -> String {
+    format!("llvm.bitreverse.i{}", bits)
+}
+
+/// LLVM byte-swap intrinsic for a scalar integer of `bits` width —
+/// e.g. `llvm.bswap.i64`. Lowered by the `bswap_i64` builtin the
+/// stdlib's `byteSwap64` wrapper calls through.
+pub fn ll_bswap_intrinsic(bits: u32) -> String {
+    format!("llvm.bswap.i{}", bits)
+}
+
+/// LLVM funnel-shift-left intrinsic for a scalar integer of `bits`
+/// width — e.g. `llvm.fshl.i64`. A rotate-left by `n` is
+/// `fshl(x, x, n)`; the shift amount is taken modulo `bits`, matching
+/// the stdlib's `rotateLeft64` contract.
+pub fn ll_fshl_intrinsic(bits: u32) -> String {
+    format!("llvm.fshl.i{}", bits)
+}
+
+/// LLVM funnel-shift-right intrinsic for a scalar integer of `bits`
+/// width — e.g. `llvm.fshr.i64`. A rotate-right by `n` is
+/// `fshr(x, x, n)`; the shift amount is taken modulo `bits`, matching
+/// the stdlib's `rotateRight64` contract.
+pub fn ll_fshr_intrinsic(bits: u32) -> String {
+    format!("llvm.fshr.i{}", bits)
+}
+
+/// LLVM unary `f64` math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
+/// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
+/// `"trunc"`). Used to lower a faithful libm `native fn` binding
+/// (`HirFunction::intrinsic`) to a single native instruction instead
+/// of a `call @<sym>` into libm.
+pub fn ll_float_unary_intrinsic(op: &str) -> String {
+    format!("llvm.{}.f64", op)
+}
+
 /// LLVM saturating float→signed-int intrinsic name — e.g.
 /// `llvm.fptosi.sat.i32.f64`. The sanctioned float→int conversion
 /// lowers through this so out-of-range inputs clamp to the int bounds
