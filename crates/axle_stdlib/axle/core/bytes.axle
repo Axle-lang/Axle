@@ -135,6 +135,13 @@ fn findFirstOf3(s : string, start : i64, end : i64, targetA : i32, targetB : i32
 /**
  * `true` if the `subl` bytes of `sub` occur in `s` at byte offset `at`.
  *
+ * The iteration bound `subl` is already validated by the caller, so
+ * the `__string_byte_at` builtin's inline `gep i8 + load i8` path is
+ * safe — it lowers to a direct memory read with no FFI hop and no -1
+ * sentinel, unlike the codepoint-aware `byteAt` shim this loop
+ * formerly used. The two `byteAt` calls per iteration were opaque to
+ * the vectoriser; the builtin form is fully inlinable.
+ *
  * @param s      haystack string compared against
  * @param sub    needle string whose leading bytes are matched
  * @param subl   number of bytes of `sub` to compare
@@ -142,7 +149,7 @@ fn findFirstOf3(s : string, start : i64, end : i64, targetA : i32, targetB : i32
  */
 fn bytesMatchAt(s : string, sub : string, subl : i64, at : i64) : bool {
     for (j of (0 as i64)..subl) {
-        if ((s.byteAt(at + j) & 0xFF) != (sub.byteAt(j) & 0xFF)) {
+        if (__string_byte_at(s, at + j) != __string_byte_at(sub, j)) {
             return false;
         }
     }
