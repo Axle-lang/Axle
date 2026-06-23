@@ -436,29 +436,28 @@ flow. The compiler doesn't enforce this, but the runtime cost adds up.
 ### Bad : exceptions as `if`
 
 ```axle
-// BAD — every call to lookup() unwinds on miss.
-fn pick(map : HashMap<string, i32>) : i32 {
-    try {
-        return map.get("alice");
-    } catch e : NoSuchElementException {
-        return 0;
+// BAD — manufacturing an exception for an expected "absent key" just to
+// branch on it. `get` already returns `V | null`, so the throw only adds
+// unwind cost on the happy path.
+fn pick(map : HashMap<string, i32>) : i32 ! NoSuchElementException {
+    if (map.get("alice") == null) {
+        throw NoSuchElementException("alice");
     }
+    return map.get("alice") ?? 0;
 }
 ```
 
-### Good : check first
+### Good : let the nullable return speak
 
 ```axle
-fn pick(map : HashMap<string, i32>) : i32 ! NoSuchElementException {
-    if (!map.containsKey("alice")) {
-        return 0;
-    }
-    return map.get("alice");
+fn pick(map : HashMap<string, i32>) : i32 {
+    return map.get("alice") ?? 0;          // null on miss, no unwind
 }
 ```
 
-The compiler can't elide the `! NoSuchElementException` (it sees the
-`get` call statically), but at runtime the exception never fires.
+`HashMap.get` / `ArrayList.get` return `V | null` precisely so a missing
+key never needs the exception machinery — see the lookup patterns in
+[`collections.md`](../recipes/collections.md).
 
 ## When **to** use exceptions
 

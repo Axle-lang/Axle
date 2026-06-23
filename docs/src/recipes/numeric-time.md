@@ -129,7 +129,7 @@ fn pickRandom(items : ArrayList<string>) : string
         throw IndexOutOfBoundsException("pickRandom: empty list");
     }
     let i : i32 = Random::nextRangeI32(0, items.size());
-    return items.get(i);
+    return items.get(i) ?? "";          // in range — never null here
 }
 ```
 

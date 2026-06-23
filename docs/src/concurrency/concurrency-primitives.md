@@ -193,10 +193,10 @@ class Cache {
         this.data = new HashMap<string, string>();
     }
 
-    fn get(key : string) : string ! NoSuchElementException {
+    fn get(key : string) : string | null {
         this.rw.readLock();
         defer this.rw.readUnlock();
-        return this.data.get(key);
+        return this.data.get(key);         // null on a miss
     }
 
     fn put(key : string, value : string) : void {

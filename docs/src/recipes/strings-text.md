@@ -170,12 +170,12 @@ Caveat — for long iterative concat, use `StringBuilder` :
 ```axle
 use std::text::StringBuilder;
 
-fn buildCsv(rows : ArrayList<i32>) : string ! IndexOutOfBoundsException {
+fn buildCsv(rows : ArrayList<i32>) : string {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;
     while (i < rows.size()) {
         if (i > 0) { sb.append(","); }
-        sb.appendI32(rows.get(i));
+        sb.appendI32(rows.get(i) ?? 0);     // in range — never null
         i = i + 1;
     }
     return sb.toString();
@@ -338,14 +338,12 @@ also works — collect the pieces into an `ArrayList<string>`.
 ### Joining
 
 ```axle
-fn join(parts : ArrayList<string>, sep : string) : string
-    ! IndexOutOfBoundsException
-{
+fn join(parts : ArrayList<string>, sep : string) : string {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;
     while (i < parts.size()) {
         if (i > 0) { sb.append(sep); }
-        sb.append(parts.get(i));
+        sb.append(parts.get(i) ?? "");      // in range — never null
         i = i + 1;
     }
     return sb.toString();

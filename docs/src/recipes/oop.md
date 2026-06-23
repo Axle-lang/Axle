@@ -318,8 +318,8 @@ class Cache {
     constructor() { this.map = new HashMap<string, i32>(); }
 
     fn put(key : string, value : i32) : void { this.map.put(key, value); }
-    fn get(key : string) : i32 ! NoSuchElementException {
-        return this.map.get(key);
+    fn get(key : string) : i32 | null {
+        return this.map.get(key);          // null on a miss
     }
 }
 ```

@@ -122,14 +122,14 @@ use std::collections::ArrayList;
 
 fn writeLines(
   path : string, lines : ArrayList<string>
-) : void ! IOException, IndexOutOfBoundsException {
+) : void ! IOException {
     let output : FileOutputStream = new FileOutputStream(path, FileOpenMode::WRITE);
     let writer : BufferedWriter = new BufferedWriter(output);
     defer writer.close();                       // close flushes too — and closes the stolen stream
 
     let i : i32 = 0;
     while (i < lines.size()) {
-        writer.writeLine(lines.get(i));
+        writer.writeLine(lines.get(i) ?? "");   // in range — never null
         i = i + 1;
     }
 }

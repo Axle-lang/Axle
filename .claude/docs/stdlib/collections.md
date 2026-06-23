@@ -20,7 +20,7 @@ T ∈ {i32, i64, f64, string}.
 | Method | Signature | Throws |
 |---|---|---|
 | `add(value)` | `(T) : bool` — always `true` (matches `List`/`Collection`) | — |
-| `get(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
+| `get(index)` | `(i32) : T \| null` — `null` when out of range | — |
 | `set(index, value)` | `(i32, T) : T` | `IndexOutOfBoundsException` |
 | `removeAt(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
 | `indexOf(value)` / `contains(value)` | `(T) : i32` / `(T) : bool` | — |
@@ -46,15 +46,18 @@ V ∈ {i32, i64, f64, string}. 12 K/V pairs total.
 | Method | Signature | Throws |
 |---|---|---|
 | `put(key, value)` | `(K, V) : void` | — |
-| `get(key)` | `(K) : V` | `NoSuchElementException` |
+| `get(key)` | `(K) : V \| null` — `null` on a miss | — |
 | `getOrDefault(key, defaultValue)` | `(K, V) : V` — returns `defaultValue` on miss | — |
 | `remove(key)` | `(K) : bool` — true iff key was present | — |
 | `containsKey(key)` | `(K) : bool` | — |
 | `size` / `isEmpty` | `() : i32` / `() : bool` | — |
 | `clear` | `() : void` | — |
 
-Use `getOrDefault` for hot-path lookups : it does one SwissTable probe
-per call whereas the `containsKey + get` guard pattern does two.
+`get` returns `V | null` — `null` on a miss, never a throw. `get(k) ?? d`
+and `getOrDefault(k, d)` are equivalent single-probe miss-with-defaults;
+`get(k) != v` compares directly (a `null` miss is never equal to `v`). A
+value-primitive `V` keeps its full range under `V | null` (a present flag
+rides alongside the payload, so a stored `0` is distinct from absence).
 
 ## Reserved interfaces
 
