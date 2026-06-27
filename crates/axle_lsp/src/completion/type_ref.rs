@@ -7,7 +7,7 @@
 use axle_hir::stdlib_metadata::HirTypeRef;
 
 /// Render a stdlib export's syntactic type reference to its Axle spelling.
-pub(super) fn format_type_ref(t: &HirTypeRef) -> String {
+pub(crate) fn format_type_ref(t: &HirTypeRef) -> String {
     use HirTypeRef::*;
     match t {
         Void => "void".into(),
