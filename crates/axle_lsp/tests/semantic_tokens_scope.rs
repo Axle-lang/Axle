@@ -48,9 +48,11 @@ fn print_call_function_token_covers_only_callee() {
     let toks = semantic_tokens::tokens(&doc);
     let decoded = decode(&toks);
 
-    // We expect EXACTLY ONE FUNCTION token (type 2) of length 3 —
-    // `say` from the call site. The legacy code emitted a length-12
-    // (or-so) token covering `say("hello")` entirely.
+    // FUNCTION tokens (type 2) now cover both declaration names (`say`,
+    // `main`) and the call-site callee. None may stretch past its
+    // identifier: the legacy bug emitted a length-12 token covering
+    // `say("hello")` entirely. The longest legit name here is `main`
+    // (4), so any FUNCTION token longer than that is the args bleed.
     let function_tokens: Vec<_> = decoded
         .iter()
         .filter(|(_, _, _, ty)| *ty == 2)
@@ -62,12 +64,20 @@ fn print_call_function_token_covers_only_callee() {
         decoded
     );
     for (_, _, length, _) in &function_tokens {
-        assert_eq!(
-            *length, 3,
-            "FUNCTION token must be exactly `say` (length 3), got length {} in {:?}",
-            length, function_tokens
+        assert!(
+            *length <= 4,
+            "FUNCTION token must cover only an identifier, got length {} in {:?}",
+            length,
+            function_tokens
         );
     }
+    // The call-site callee `say(` is the last FUNCTION token; it must be
+    // exactly `say` (length 3), not the whole `say("hello")` call.
+    let call_site = function_tokens
+        .iter()
+        .max_by_key(|(_, character, _, _)| *character)
+        .expect("a call-site FUNCTION token");
+    assert_eq!(call_site.2, 3, "call-site callee must be `say` (length 3)");
 }
 
 #[test]
