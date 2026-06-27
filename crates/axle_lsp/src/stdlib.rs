@@ -19,16 +19,42 @@ static LOAD_FAILED: AtomicBool = AtomicBool::new(false);
 pub fn stdlib() -> &'static StdlibMetadata {
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        StdlibMetadata::decode_checked(axle_stdlib::STDLIB_METADATA).unwrap_or_else(|e| {
-            tracing::error!(
-                error = %e,
-                "embedded stdlib metadata failed to decode or has a stale schema; \
-                 stdlib type info degraded"
-            );
-            LOAD_FAILED.store(true, Ordering::Relaxed);
-            StdlibMetadata::empty()
-        })
+        let mut meta =
+            StdlibMetadata::decode_checked(axle_stdlib::STDLIB_METADATA).unwrap_or_else(|e| {
+                tracing::error!(
+                    error = %e,
+                    "embedded stdlib metadata failed to decode or has a stale schema; \
+                     stdlib type info degraded"
+                );
+                LOAD_FAILED.store(true, Ordering::Relaxed);
+                StdlibMetadata::empty()
+            });
+        merge_runtime_modules(&mut meta);
+        meta
     })
+}
+
+/// Fold the runtime modules' metadata (`runtime/console` → `Console`, …)
+/// into the stdlib view so completion / hover see them. Only modules that
+/// introduce a class name not already present are appended — the
+/// exception hierarchy (`Object`, `Throwable`, …) is already merged into
+/// `std/lang` by the stdlib build, and re-adding it would shadow the
+/// richer entries in the lazy class index. The merge runs before the
+/// index is first built, so the appended modules are indexed too.
+fn merge_runtime_modules(meta: &mut StdlibMetadata) {
+    let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) else {
+        return;
+    };
+    let known: std::collections::HashSet<String> = meta
+        .modules
+        .iter()
+        .flat_map(|m| m.hir.classes.iter().map(|c| c.name.clone()))
+        .collect();
+    for module in runtime.modules {
+        if module.hir.classes.iter().any(|c| !known.contains(&c.name)) {
+            meta.modules.push(module);
+        }
+    }
 }
 
 /// Whether the embedded stdlib metadata failed to decode. The server

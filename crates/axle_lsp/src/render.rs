@@ -29,6 +29,52 @@ pub fn param_labels(hir: &HirProgram, f: &HirFunction) -> Vec<String> {
         .collect()
 }
 
+/// The *user-facing* parameter names — the synthetic `self` receiver
+/// sema stamps at `params[0]` of methods/ctors is skipped, mirroring
+/// [`param_labels`]. Names only, no types: a call snippet needs the
+/// placeholder text, not the spelling.
+pub fn param_names(hir: &HirProgram, f: &HirFunction) -> Vec<String> {
+    let _ = hir; // signature kept uniform with `param_labels`; names need no type table
+    let params = match f.params.split_first() {
+        Some((first, rest)) if first.name == axle_hir::naming::SELF_PARAM_NAME => rest,
+        _ => &f.params[..],
+    };
+    params.iter().map(|p| p.name.clone()).collect()
+}
+
+/// Assemble an LSP snippet string for a call: `name()$0` with no
+/// parameters, otherwise `name(${1:p0}, ${2:p1}, …)$0` with one tab stop
+/// per placeholder and a final `$0` exit. Placeholder text is escaped per
+/// LSP snippet syntax (`$`, `}`, `\` and a `,` inside a choice/placeholder
+/// carry meaning), so a parameter name never breaks the snippet grammar.
+pub fn call_snippet(name: &str, placeholders: &[String]) -> String {
+    if placeholders.is_empty() {
+        return format!("{name}()$0");
+    }
+    let body = placeholders
+        .iter()
+        .enumerate()
+        .map(|(i, p)| format!("${{{}:{}}}", i + 1, escape_snippet(p)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{name}({body})$0")
+}
+
+/// Backslash-escape the characters that carry meaning inside an LSP
+/// snippet placeholder (`$` tab-stop, `}` placeholder close, `,` choice
+/// separator, `\` the escape itself), so arbitrary parameter text stays
+/// inert literal content.
+fn escape_snippet(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '$' | '}' | ',' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// The ` ! E1, E2` error-set suffix of a function, or an empty string when
 /// it declares no failures. Mirrors the source `!` spelling so a hover or
 /// signature help shows what a call can fail with — not just its value type.
@@ -51,11 +97,35 @@ pub fn error_set_suffix(hir: &HirProgram, f: &HirFunction) -> String {
     format!(" ! {set}")
 }
 
+/// The source modifier keywords that precede `fn` in a declaration
+/// (`static async fn …`), in source order, read straight off the
+/// function's stamped facts. Empty for a plain free function. `native`
+/// is intentionally omitted — it is an FFI implementation detail, not
+/// part of the surface a caller reasons about.
+fn fn_qualifiers(f: &HirFunction) -> String {
+    let mut out = String::new();
+    if matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }) {
+        out.push_str("static ");
+    }
+    if f.is_abstract {
+        out.push_str("abstract ");
+    }
+    if f.is_async {
+        out.push_str("async ");
+    }
+    if f.is_inline {
+        out.push_str("inline ");
+    }
+    out
+}
+
 /// Assemble the canonical signature spelling from pre-rendered labels,
-/// including the `!` error set so the rendered surface matches the source.
+/// including the source modifier keywords (`static` / `async` / …) and
+/// the `!` error set so the rendered surface matches the source.
 pub fn signature_from_labels(hir: &HirProgram, f: &HirFunction, labels: &[String]) -> String {
     format!(
-        "fn {}({}) : {}{}",
+        "{}fn {}({}) : {}{}",
+        fn_qualifiers(f),
         f.name,
         labels.join(", "),
         render_type(hir, &f.return_type),
@@ -79,4 +149,26 @@ pub fn render_type_id(hir: &HirProgram, id: TypeId) -> String {
 /// for callers that must distinguish a real type from a fallback.
 pub fn type_name(hir: &HirProgram, id: TypeId) -> Option<String> {
     axle_sema::pretty::type_name(&hir.types, id).map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::call_snippet;
+
+    #[test]
+    fn test_call_snippet_no_params_emits_empty_parens_and_exit() {
+        assert_eq!(call_snippet("f", &[]), "f()$0");
+    }
+
+    #[test]
+    fn test_call_snippet_two_params_numbers_tab_stops() {
+        let placeholders = ["a".to_owned(), "b".to_owned()];
+        assert_eq!(call_snippet("f", &placeholders), "f(${1:a}, ${2:b})$0");
+    }
+
+    #[test]
+    fn test_call_snippet_placeholder_with_special_chars_is_escaped() {
+        let placeholders = ["a,b".to_owned()];
+        assert_eq!(call_snippet("f", &placeholders), "f(${1:a\\,b})$0");
+    }
 }

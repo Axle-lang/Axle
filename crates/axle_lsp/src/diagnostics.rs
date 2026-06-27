@@ -12,10 +12,56 @@ use axle_diagnostics::{SourceId, Span};
 use axle_parser::ParseError;
 use axle_sema::{SemanticError, SemanticErrorData};
 use tower_lsp::lsp_types::{
-    Diagnostic, DiagnosticSeverity, DiagnosticTag, NumberOrString, Position, Range,
+    CodeDescription, Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, DiagnosticTag,
+    Location, NumberOrString, Position, Range, Url,
 };
 
 const AXLE_SOURCE: &str = "axle";
+
+/// Stable documentation URL for Axle diagnostics — the error-reference
+/// page. The published book has no per-code anchor, so every coded
+/// diagnostic links to the catalogue rather than fabricating a fragment
+/// that wouldn't resolve. Surfaced as the `code_description` a client
+/// renders as a clickable "code" link beside the message.
+const ERROR_DOCS_URL: &str =
+    "https://gitlab.com/axle-lang/axle/-/blob/main/docs/src/errors/errors.md";
+
+/// Wire code carried by a lexer error (lexer errors aren't `E`-coded; this
+/// gives the diagnostic a stable, filterable identity + a docs link).
+const LEX_CODE: &str = "lex";
+/// Wire code carried by a parser error (same rationale as [`LEX_CODE`]).
+const PARSE_CODE: &str = "parse";
+
+/// The `code_description` link shared by every coded diagnostic.
+fn error_docs() -> Option<CodeDescription> {
+    Url::parse(ERROR_DOCS_URL)
+        .ok()
+        .map(|href| CodeDescription { href })
+}
+
+/// Build `relatedInformation` from a sema error's secondary labels — the
+/// "declared here" / "first moved here" locations the terminal renderer
+/// shows beneath the primary span. A label whose source has no editor URI
+/// (a synthesised span) is dropped; an all-dropped set yields `None`.
+fn related_from_labels(
+    labels: &[(Span, String)],
+    report: &AnalysisReport,
+) -> Option<Vec<DiagnosticRelatedInformation>> {
+    let items: Vec<_> = labels
+        .iter()
+        .filter_map(|(span, message)| {
+            let uri = crate::conversions::uri_for_source(&report.source_map, span.source())?;
+            Some(DiagnosticRelatedInformation {
+                location: Location {
+                    uri,
+                    range: range_of(span, report),
+                },
+                message: message.clone(),
+            })
+        })
+        .collect();
+    (!items.is_empty()).then_some(items)
+}
 
 /// Collect every stage's errors into a single diagnostic list.
 pub fn collect(report: &AnalysisReport) -> Vec<Diagnostic> {
@@ -69,7 +115,7 @@ fn lint_to_diagnostic(lint: &crate::lints::Lint, report: &AnalysisReport) -> Dia
         range: range_of(&lint.span, report),
         severity: Some(lint.severity),
         code: Some(NumberOrString::String(lint.code.to_string())),
-        code_description: None,
+        code_description: error_docs(),
         source: Some(AXLE_SOURCE.into()),
         message: lint.message.clone(),
         related_information: None,
@@ -82,8 +128,8 @@ fn lex_to_diagnostic(e: &axle_lexer::LexError, report: &AnalysisReport) -> Diagn
     Diagnostic {
         range: range_of(&e.span, report),
         severity: Some(DiagnosticSeverity::ERROR),
-        code: None,
-        code_description: None,
+        code: Some(NumberOrString::String(LEX_CODE.into())),
+        code_description: error_docs(),
         source: Some(AXLE_SOURCE.into()),
         message: e.message.clone(),
         related_information: None,
@@ -100,8 +146,8 @@ fn parse_to_diagnostic(e: &ParseError, report: &AnalysisReport) -> Diagnostic {
     Diagnostic {
         range: range_of(&e.span, report),
         severity: Some(DiagnosticSeverity::ERROR),
-        code: None,
-        code_description: None,
+        code: Some(NumberOrString::String(PARSE_CODE.into())),
+        code_description: error_docs(),
         source: Some(AXLE_SOURCE.into()),
         message,
         related_information: None,
@@ -119,10 +165,12 @@ fn semantic_to_diagnostic(e: &SemanticError, report: &AnalysisReport) -> Diagnos
         range: range_of(&e.span, report),
         severity: Some(DiagnosticSeverity::ERROR),
         code: Some(NumberOrString::String(e.code.stable_id().to_string())),
-        code_description: None,
+        code_description: error_docs(),
         source: Some(AXLE_SOURCE.into()),
         message,
-        related_information: None,
+        // The secondary labels sema attaches ("declared `i32` here", "first
+        // moved here") become navigable related locations.
+        related_information: related_from_labels(&e.labels, report),
         // Sema errors are never `Unnecessary` / `Deprecated`; only the
         // LSP lints (see `lint_to_diagnostic`) carry tags.
         tags: None,

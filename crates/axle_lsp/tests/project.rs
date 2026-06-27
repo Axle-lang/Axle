@@ -4,12 +4,12 @@
 use axle_lsp::analysis::analyze_project;
 use axle_lsp::completion;
 use axle_lsp::document::Document;
-use axle_lsp::{goto, rename};
+use axle_lsp::{goto, hover, inlay_hints, rename};
 use axle_project::discover;
 use std::fs;
 use std::path::PathBuf;
 use std::process;
-use tower_lsp::lsp_types::{Position, Url};
+use tower_lsp::lsp_types::{HoverContents, Position, Range, Url};
 
 /// A throwaway `src/` tree under the OS temp dir; the caller removes it.
 fn scratch_src(tag: &str) -> PathBuf {
@@ -102,6 +102,102 @@ fn cross_file_rename_edits_every_project_file() {
 }
 
 #[test]
+fn inlay_hints_only_annotate_the_open_file() {
+    let src = scratch_src("inlay_xfile");
+    fs::create_dir_all(src.join("world")).unwrap();
+    // A sibling module with an *inferred* `let`. Its byte offsets are
+    // small, so they fall inside main's viewport — a source-blind walk
+    // would leak a `: i32` hint mis-anchored into the open file.
+    fs::write(
+        src.join("world/thing.axle"),
+        "fn helper() : i32 { let z = 7; return z; }\n",
+    )
+    .unwrap();
+    let main = src.join("main.axle");
+    let main_text = "use crate::world::thing::helper;\nfn main() : i32 { let x = 1; return x; }\n";
+    fs::write(&main, main_text).unwrap();
+
+    let model = discover(&main);
+    let report = analyze_project(&model, &main, main_text);
+    assert!(
+        report.analysis.is_some(),
+        "multi-file analysis should succeed"
+    );
+
+    let mut doc = Document::new(main_text, 1);
+    doc.path = Some(main.clone());
+    doc.report = Some(report);
+
+    let range = Range::new(Position::new(0, 0), Position::new(2, 0));
+    let hints = inlay_hints::hints_in_range(&doc, range);
+    // Exactly one hint — `let x` in main on line 1. The sibling's `let z`
+    // carries a foreign `SourceId` and must be filtered, not leaked in.
+    assert_eq!(
+        hints.len(),
+        1,
+        "only the open file's declaration should be hinted, got {:?}",
+        hints
+            .iter()
+            .map(|h| (h.position.line, h.position.character))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        hints[0].position.line, 1,
+        "the hint belongs to main, not the sibling"
+    );
+
+    let _ = fs::remove_dir_all(src.parent().unwrap());
+}
+
+#[test]
+fn cross_file_hover_surfaces_sibling_type_doc() {
+    let src = scratch_src("xhover");
+    fs::create_dir_all(src.join("world")).unwrap();
+    // `Game`'s doc lives in a sibling file; hovering a local of that type
+    // in `main` must recover the doc from the sibling, not only same-file.
+    fs::write(
+        src.join("world/game.axle"),
+        "/** A game. */\nclass Game {\n  score : i32,\n  constructor() { this.score = 0; }\n}\n",
+    )
+    .unwrap();
+    let main = src.join("main.axle");
+    let main_text =
+        "use crate::world::game::Game;\nfn main() : void {\n  let g : Game = new Game();\n}\n";
+    fs::write(&main, main_text).unwrap();
+
+    let model = discover(&main);
+    let report = analyze_project(&model, &main, main_text);
+    assert!(
+        report.analysis.is_some(),
+        "multi-file analysis should succeed, errors: {:?}",
+        report
+            .semantic_errors
+            .iter()
+            .map(|e| e.message.clone())
+            .collect::<Vec<_>>()
+    );
+
+    let mut doc = Document::new(main_text, 1);
+    doc.path = Some(main.clone());
+    doc.report = Some(report);
+
+    // Hover the local `g` on line 2.
+    let line = main_text.lines().nth(2).unwrap();
+    let col = line.find("g :").unwrap() as u32;
+    let hover = hover::hover_at(&doc, Position::new(2, col)).expect("hover on the local resolves");
+    let HoverContents::Markup(m) = hover.contents else {
+        panic!("expected a markup hover");
+    };
+    assert!(
+        m.value.contains("A game."),
+        "hovering a local of a sibling-file type should surface its doc, got: {}",
+        m.value
+    );
+
+    let _ = fs::remove_dir_all(src.parent().unwrap());
+}
+
+#[test]
 fn import_completion_lists_local_modules() {
     let src = scratch_src("imp");
     fs::create_dir_all(src.join("world")).unwrap();
@@ -117,7 +213,7 @@ fn import_completion_lists_local_modules() {
     let mut doc = Document::new(main_text, 1);
     doc.path = Some(main.clone());
     // Cursor right after `use crate::`.
-    let items = completion::items(&doc, Position::new(0, 11));
+    let items = completion::items(&doc, Position::new(0, 11), false);
     let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
     assert!(
         labels.contains(&"world"),

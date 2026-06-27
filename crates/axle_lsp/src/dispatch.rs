@@ -72,7 +72,29 @@ impl AxleLanguageServer {
         // Publish only the active file's diagnostics; sibling-module errors
         // belong to those files.
         let diagnostics = diagnostics::collect_for_source(&report, report.source_id);
-        let new_good = report.analysis.clone();
+        // `report.analysis` carries the recovered HIR even with semantic
+        // errors, so it is the primary source for hover/goto/completion.
+        // `last_good_analysis` is the offset-accurate fallback for the
+        // queries the current report can't serve: it is refreshed whenever
+        // lex and parse both succeeded — its byte offsets then still
+        // address the rope, even if sema found errors. A lex/parse error
+        // shifts offsets, so the previous snapshot is kept rather than
+        // overwritten with offset-shifted data. Cloning only on a
+        // syntactically-valid analysis also avoids deep-cloning the HIR on
+        // every keystroke.
+        let offsets_valid = report.lex_errors.is_empty() && report.parse_errors.is_empty();
+        let new_good = if offsets_valid {
+            report.analysis.clone()
+        } else {
+            None
+        };
+        tracing::debug!(
+            ?uri,
+            has_analysis = report.analysis.is_some(),
+            sema_errors = report.semantic_errors.len(),
+            parse_errors = report.parse_errors.len(),
+            "reanalyze complete"
+        );
 
         // Guarded write: drop the result if the document advanced past the
         // analysed snapshot (a newer edit is in flight).

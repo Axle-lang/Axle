@@ -6,11 +6,11 @@
 
 use crate::semantic_tokens;
 use tower_lsp::lsp_types::{
-    CallHierarchyServerCapability, CodeActionProviderCapability, CompletionOptions,
-    DeclarationCapability, DiagnosticOptions, DiagnosticServerCapabilities,
-    FoldingRangeProviderCapability, HoverProviderCapability, ImplementationProviderCapability,
-    OneOf, RenameOptions, SelectionRangeProviderCapability, SemanticTokensFullOptions,
-    SemanticTokensLegend, SemanticTokensOptions, SemanticTokensServerCapabilities,
+    CallHierarchyServerCapability, CodeActionProviderCapability, CodeLensOptions,
+    CompletionOptions, DeclarationCapability, DiagnosticOptions, DiagnosticServerCapabilities,
+    DocumentLinkOptions, FoldingRangeProviderCapability, HoverProviderCapability,
+    ImplementationProviderCapability, OneOf, RenameOptions, SelectionRangeProviderCapability,
+    SemanticTokensFullOptions, SemanticTokensOptions, SemanticTokensServerCapabilities,
     ServerCapabilities, SignatureHelpOptions, TextDocumentSyncCapability, TextDocumentSyncKind,
     TextDocumentSyncOptions, TextDocumentSyncSaveOptions, TypeDefinitionProviderCapability,
     WorkDoneProgressOptions,
@@ -35,9 +35,14 @@ pub fn server_capabilities() -> ServerCapabilities {
         type_definition_provider: Some(TypeDefinitionProviderCapability::Simple(true)),
         implementation_provider: Some(ImplementationProviderCapability::Simple(true)),
         call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
+        // `type_hierarchy_provider` has no typed field in lsp-types 0.94;
+        // it is advertised by dynamic registration in `server::initialized`.
         document_symbol_provider: Some(OneOf::Left(true)),
         completion_provider: Some(CompletionOptions {
-            resolve_provider: Some(false),
+            // Doc text for stdlib items is fetched lazily in
+            // `completionItem/resolve`, so the initial list ships only a
+            // compact `data` descriptor per item.
+            resolve_provider: Some(true),
             // `.` triggers member completion ; `:` covers `::` (scoped
             // paths + import segments) — VS Code fires on every char in
             // the trigger set, so both halves of `::` re-invoke us and the
@@ -47,7 +52,9 @@ pub fn server_capabilities() -> ServerCapabilities {
         }),
         signature_help_provider: Some(SignatureHelpOptions {
             trigger_characters: Some(vec!["(".into(), ",".into()]),
-            retrigger_characters: None,
+            // A comma re-triggers so the active-parameter highlight follows
+            // the cursor as the user moves between arguments.
+            retrigger_characters: Some(vec![",".into()]),
             work_done_progress_options: WorkDoneProgressOptions::default(),
         }),
         references_provider: Some(OneOf::Left(true)),
@@ -57,16 +64,28 @@ pub fn server_capabilities() -> ServerCapabilities {
             work_done_progress_options: WorkDoneProgressOptions::default(),
         })),
         code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+        code_lens_provider: Some(CodeLensOptions {
+            // Counts are computed lazily in `codeLens/resolve` so the
+            // initial pass only emits ranges.
+            resolve_provider: Some(true),
+        }),
+        document_link_provider: Some(DocumentLinkOptions {
+            resolve_provider: Some(false),
+            work_done_progress_options: WorkDoneProgressOptions::default(),
+        }),
         workspace_symbol_provider: Some(OneOf::Left(true)),
+        // Full-document formatting via `axle_fmt` (see `requests::on_formatting`).
+        document_formatting_provider: Some(OneOf::Left(true)),
         inlay_hint_provider: Some(OneOf::Left(true)),
         folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
         selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
         semantic_tokens_provider: Some(SemanticTokensServerCapabilities::SemanticTokensOptions(
             SemanticTokensOptions {
-                legend: SemanticTokensLegend {
-                    token_types: semantic_tokens::token_types(),
-                    token_modifiers: Vec::new(),
-                },
+                // The advertised legend IS the SSOT the collector emits
+                // against — types *and* modifiers — so a client can resolve
+                // every token's modifier bitset. Building it by hand here
+                // (with empty modifiers) would silently drop them.
+                legend: semantic_tokens::legend(),
                 range: Some(true),
                 full: Some(SemanticTokensFullOptions::Bool(true)),
                 work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -82,5 +101,28 @@ pub fn server_capabilities() -> ServerCapabilities {
             work_done_progress_options: WorkDoneProgressOptions::default(),
         })),
         ..ServerCapabilities::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The advertised semantic-token legend must carry the modifier list,
+    /// not an empty one — otherwise a client can't resolve the modifier bits
+    /// the collector emits (declaration / static / async / …).
+    #[test]
+    fn semantic_tokens_legend_advertises_modifiers() {
+        let caps = server_capabilities();
+        let Some(SemanticTokensServerCapabilities::SemanticTokensOptions(opts)) =
+            caps.semantic_tokens_provider
+        else {
+            panic!("semantic tokens must be advertised as options");
+        };
+        assert!(
+            !opts.legend.token_modifiers.is_empty(),
+            "the advertised legend must include token modifiers"
+        );
+        assert!(!opts.legend.token_types.is_empty());
     }
 }

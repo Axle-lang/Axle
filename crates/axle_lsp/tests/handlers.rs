@@ -9,8 +9,20 @@
 
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
-use axle_lsp::{code_actions, completion, document_symbols, goto, hover};
-use tower_lsp::lsp_types::{Position, Url};
+use axle_lsp::{
+    code_actions, completion, document_symbols, goto, hover, semantic_tokens, signature_help,
+};
+use tower_lsp::lsp_types::{Position, SemanticTokenType, Url};
+
+/// The legend index a semantic-token type occupies, looked up from the
+/// server's own legend rather than hard-coded — so a legend reorder can
+/// never silently desync the assertions from the wire encoding.
+fn tok_idx(ty: SemanticTokenType) -> u32 {
+    semantic_tokens::token_types()
+        .iter()
+        .position(|t| *t == ty)
+        .expect("token type present in the advertised legend") as u32
+}
 
 const URI: &str = "file:///tmp/scratch.axle";
 
@@ -25,21 +37,110 @@ fn uri() -> Url {
 }
 
 #[test]
-fn hover_on_int_literal_shows_i32() {
+fn hover_on_bare_int_literal_returns_none() {
+    // A bare literal not used as an argument carries nothing beyond its
+    // type and no memory note — its hover is suppressed as noise.
     let doc = doc_with("fn main() : void { let x = 42; }");
     // "42" starts at byte 27 → the `4`. Cursor on the `2`.
     let pos = Position::new(0, 28);
-    let h = hover::hover_at(&doc, pos).expect("hover on int literal must return a payload");
+    assert!(
+        hover::hover_at(&doc, pos).is_none(),
+        "a bare int literal should produce no hover"
+    );
+}
+
+#[test]
+fn hover_on_console_builtin_shows_name_and_stdlib_doc() {
+    // `Console::println` resolves to a codegen builtin, not a stdlib
+    // FunctionId. It must still hover as `println` with the runtime
+    // Console doc — never the bare "call — builtin".
+    let src = "fn main() : void { Console::println(\"hi\"); }";
+    let doc = doc_with(src);
+    let h = hover::hover_at(&doc, pos_of(src, "println", 1)).expect("hover on builtin");
     let text = match h.contents {
         tower_lsp::lsp_types::HoverContents::Markup(m) => m.value,
-        other => panic!("expected Markup contents, got {:?}", other),
+        other => panic!("expected Markup, got {:?}", other),
     };
     assert!(
-        text.contains("i32"),
-        "hover should mention i32, got:\n{}",
-        text
+        text.contains("`println`") && !text.contains("call — builtin"),
+        "builtin hover should name the method, not say 'call — builtin':\n{text}"
     );
-    assert!(text.contains("integer literal"));
+    assert!(
+        text.contains("newline"),
+        "builtin hover should carry the Console::println stdlib doc:\n{text}"
+    );
+}
+
+#[test]
+fn semantic_tokens_split_static_call_path_into_class_and_method() {
+    // A static-method call `Foo::bar()` must split at `::` so `Foo` is a
+    // CLASS token and `bar` a FUNCTION token — regression guard for the
+    // `Span::new` bug that dropped the SourceId and emitted no token at all.
+    let t_function = tok_idx(SemanticTokenType::FUNCTION);
+    let t_method = tok_idx(SemanticTokenType::METHOD);
+    let t_class = tok_idx(SemanticTokenType::CLASS);
+    let src = "class Foo { static fn bar() : void {} }\nfn main() : void { Foo::bar(); }";
+    let doc = doc_with(src);
+    let toks = semantic_tokens::tokens(&doc);
+    let mut line = 0u32;
+    let mut col = 0u32;
+    let mut at: Vec<(u32, u32, u32, u32)> = Vec::new(); // (line, col, len, type)
+    for t in &toks.data {
+        if t.delta_line == 0 {
+            col += t.delta_start;
+        } else {
+            line += t.delta_line;
+            col = t.delta_start;
+        }
+        at.push((line, col, t.length, t.token_type));
+    }
+    // The call is on line 1: `Foo` at col 19 (len 3), `bar` at col 24.
+    assert!(
+        at.iter()
+            .any(|&(l, c, len, ty)| l == 1 && c == 19 && len == 3 && ty == t_class),
+        "`Foo` must be a class token; got {at:?}"
+    );
+    assert!(
+        at.iter()
+            .any(|&(l, c, _, ty)| l == 1 && c == 24 && (ty == t_method || ty == t_function)),
+        "`bar` must be a method/function token distinct from the class; got {at:?}"
+    );
+}
+
+#[test]
+fn semantic_tokens_split_enum_variant_path_into_enum_and_member() {
+    // `Color::Red` is a ScopedPath. It must split at `::` so `Color` is an
+    // ENUM token and `Red` an ENUM_MEMBER — regression guard for the same
+    // `Span::new`-drops-SourceId bug as the call path.
+    let t_enum = tok_idx(SemanticTokenType::ENUM);
+    let t_enum_member = tok_idx(SemanticTokenType::ENUM_MEMBER);
+    let src = "enum Color { Red, Green }\nfn main() : void { let c : Color = Color::Red; }";
+    let doc = doc_with(src);
+    let toks = semantic_tokens::tokens(&doc);
+    let mut line = 0u32;
+    let mut col = 0u32;
+    let mut at: Vec<(u32, u32, u32)> = Vec::new(); // (line, col, type)
+    for t in &toks.data {
+        if t.delta_line == 0 {
+            col += t.delta_start;
+        } else {
+            line += t.delta_line;
+            col = t.delta_start;
+        }
+        at.push((line, col, t.token_type));
+    }
+    let color_col = "fn main() : void { let c : Color = ".len() as u32;
+    let red_col = color_col + "Color::".len() as u32;
+    assert!(
+        at.iter()
+            .any(|&(l, c, ty)| l == 1 && c == color_col && ty == t_enum),
+        "`Color` must be an enum token; got {at:?}"
+    );
+    assert!(
+        at.iter()
+            .any(|&(l, c, ty)| l == 1 && c == red_col && ty == t_enum_member),
+        "`Red` must be an enum-member token; got {at:?}"
+    );
 }
 
 /// Line/column of `needle` (plus `within` bytes into it) in `src`.
@@ -64,6 +165,10 @@ fn hover_on_documented_call_shows_description_and_tags() {
         other => panic!("expected Markup, got {:?}", other),
     };
     assert!(
+        text.contains("fn add(a: i32, b: i32) : i32"),
+        "hover on a call must show the callee's full signature, not just its return type:\n{text}"
+    );
+    assert!(
         text.contains("Adds two ints."),
         "missing description:\n{text}"
     );
@@ -74,6 +179,36 @@ fn hover_on_documented_call_shows_description_and_tags() {
     );
     assert!(text.contains("**Returns**"), "missing returns:\n{text}");
     assert!(text.contains("the sum"), "missing @return body:\n{text}");
+}
+
+#[test]
+fn test_signature_help_parameter_carries_param_doc() {
+    use tower_lsp::lsp_types::Documentation;
+    let src = "/** Adds two ints.\n * @param a the left addend\n * @param b the right addend */\n\
+               fn add(a : i32, b : i32) : i32 { return a + b; }\n\
+               fn main() : void { let r = add(1, 2); }";
+    let doc = doc_with(src);
+    // Cursor between the two arguments of `add(1, 2)`.
+    let help = signature_help::signature_at(&doc, pos_of(src, "add(1, ", 7))
+        .expect("signature help on the call");
+    let params = help.signatures[0]
+        .parameters
+        .as_ref()
+        .expect("parameters present");
+    let doc_text = |i: usize| match params[i].documentation.clone() {
+        Some(Documentation::MarkupContent(m)) => m.value,
+        other => panic!("expected markup param doc, got {:?}", other),
+    };
+    assert!(
+        doc_text(0).contains("the left addend"),
+        "first parameter should carry its @param body: {:?}",
+        params[0].documentation
+    );
+    assert!(
+        doc_text(1).contains("the right addend"),
+        "second parameter should carry its @param body: {:?}",
+        params[1].documentation
+    );
 }
 
 #[test]
@@ -212,6 +347,147 @@ fn document_symbols_detail_shows_error_set() {
     );
 }
 
+/// `Position` just past the first occurrence of `needle` in `source`
+/// (ASCII sources only — char count equals the UTF-16 column).
+fn pos_after(source: &str, needle: &str) -> Position {
+    let idx = source.find(needle).expect("needle present") + needle.len();
+    let prefix = &source[..idx];
+    let line = prefix.matches('\n').count() as u32;
+    let col = prefix.rsplit('\n').next().unwrap().chars().count() as u32;
+    Position::new(line, col)
+}
+
+const BOX_SRC: &str = "class Box {\n\
+  v : i32,\n\
+  constructor() { this.v = 0; }\n\
+  static fn make() : i32 { return 1; }\n\
+  fn get() : i32 { return this.v; }\n\
+}\n\
+fn main() : void {\n\
+  let b : Box = new Box();\n\
+  let r : i32 = b.get();\n\
+  let m : i32 = Box::make();\n\
+}\n";
+
+#[test]
+fn member_completion_excludes_static_methods() {
+    let doc = doc_with(BOX_SRC);
+    let items = completion::items(&doc, pos_after(BOX_SRC, "let r : i32 = b."), false);
+    let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
+    assert!(
+        labels.contains(&"get"),
+        "instance method `get` should be proposed on `b.`: {labels:?}"
+    );
+    assert!(
+        labels.contains(&"v"),
+        "field `v` should be proposed on `b.`: {labels:?}"
+    );
+    assert!(
+        !labels.contains(&"make"),
+        "static method `make` must NOT appear on an instance `.`: {labels:?}"
+    );
+}
+
+#[test]
+fn scoped_completion_shows_only_static_methods() {
+    let doc = doc_with(BOX_SRC);
+    let items = completion::items(&doc, pos_after(BOX_SRC, "let m : i32 = Box::"), false);
+    let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
+    assert!(
+        labels.contains(&"make"),
+        "static method `make` should be proposed on `Box::`: {labels:?}"
+    );
+    assert!(
+        !labels.contains(&"get"),
+        "instance method `get` must NOT appear on `Box::`: {labels:?}"
+    );
+}
+
+#[test]
+fn hover_and_goto_survive_a_mid_edit_error() {
+    use tower_lsp::lsp_types::Url;
+    // `zz` is undefined → a semantic error. The whole-file analysis used to
+    // be discarded, blanking hover / goto on every keystroke. Recovering
+    // lowering keeps the HIR, so IDE queries on the valid parts still work.
+    let src = "fn helper() : i32 { return 1; }\n\
+               fn main() : void {\n\
+               \x20 let x : i32 = helper();\n\
+               \x20 let y = zz;\n\
+               }\n";
+    let doc = doc_with(src);
+    assert!(
+        doc.report
+            .as_ref()
+            .and_then(|r| r.analysis.as_ref())
+            .is_some(),
+        "recovering analysis must populate report.analysis even with errors"
+    );
+    assert!(
+        hover::hover_at(&doc, pos_after(src, "let x")).is_some(),
+        "hover must work on a file that has a transient error"
+    );
+    let uri = Url::parse("file:///tmp/scratch.axle").unwrap();
+    assert!(
+        goto::definition_at(&doc, &uri, pos_after(src, "= help")).is_some(),
+        "go-to-definition must work on a file that has a transient error"
+    );
+}
+
+#[test]
+fn at_completion_proposes_doc_tags_and_annotations() {
+    let src = "/** @par */\nfn f() : void {}\n";
+    let items = completion::items(&doc_with(src), pos_after(src, "/** @par"), false);
+    let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
+    assert!(
+        labels.contains(&"param"),
+        "`@par` should propose the `param` doc tag: {labels:?}"
+    );
+    assert!(
+        labels.contains(&"return") && labels.contains(&"throws"),
+        "doc tags missing: {labels:?}"
+    );
+    assert!(
+        labels.contains(&"derive") && labels.contains(&"vectorize"),
+        "annotation names should also be proposed after `@`: {labels:?}"
+    );
+}
+
+#[test]
+fn scoped_completion_on_unknown_namespace_does_not_flood() {
+    // `Whatever::xyz` — an unresolvable scope must NOT fall back to the
+    // bare-identifier surface (which would dump every stdlib free fn).
+    let src = "fn main() : void {\n  let z = Whatever::xyz\n}\n";
+    let items = completion::items(&doc_with(src), pos_after(src, "Whatever::xyz"), false);
+    assert!(
+        items.is_empty(),
+        "an unknown `X::` scope must propose nothing, not flood: {} items",
+        items.len()
+    );
+}
+
+#[test]
+fn hover_on_class_name_and_typed_variable_shows_axle_doc() {
+    use tower_lsp::lsp_types::HoverContents;
+    let src = "/** A 2D point. */\nclass Point {\n  x : i32,\n  constructor(x : i32) { this.x = x; }\n}\nfn main() : void {\n  let p : Point = new Point(3);\n}\n";
+    let doc = doc_with(src);
+    let text = |p| match hover::hover_at(&doc, p).map(|h| h.contents) {
+        Some(HoverContents::Markup(m)) => m.value,
+        _ => "<<none>>".to_string(),
+    };
+    // Hover the class name in its declaration.
+    let on_name = text(pos_after(src, "class Poin"));
+    assert!(
+        on_name.contains("A 2D point."),
+        "class-declaration hover should show its axle-doc: {on_name}"
+    );
+    // Hover the `p` binding — its user type's doc surfaces.
+    let on_var = text(pos_after(src, "let p"));
+    assert!(
+        on_var.contains("A 2D point."),
+        "variable hover should surface the user type's axle-doc: {on_var}"
+    );
+}
+
 #[test]
 fn completion_includes_keywords_and_stdlib_and_user_symbols() {
     use tower_lsp::lsp_types::Position;
@@ -219,7 +495,7 @@ fn completion_includes_keywords_and_stdlib_and_user_symbols() {
     // Bare-identifier context: cursor on line 0 col 0 → empty
     // prefix, no `.`/`::`, so the handler returns keywords +
     // snippets + user fns + stdlib free fns / types / classes.
-    let items = completion::items(&doc, Position::new(0, 0));
+    let items = completion::items(&doc, Position::new(0, 0), false);
     let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
     assert!(labels.contains(&"fn"), "missing keyword `fn`");
     assert!(labels.contains(&"let"), "missing keyword `let`");

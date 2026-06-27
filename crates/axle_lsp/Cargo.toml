@@ -21,14 +21,19 @@ axle_hir.workspace = true
 axle_lexer.workspace = true
 axle_parser.workspace = true
 axle_project.workspace = true
+axle_fmt.workspace = true
 axle_sema.workspace = true
-# The LSP only reads `STDLIB_METADATA` (a `&'static [u8]` constant) and
-# would prefer to skip the `net` feature (reqwest + hyper + rustls + h2,
-# ~70 s of release compile). Disabling it is not yet possible: the
-# `net::http` module is `cfg(feature = "net")` but referenced ungated, so
-# `--no-default-features` fails to compile. Until that gating is made
-# consistent the LSP takes the default surface like every other crate.
-axle_stdlib.workspace = true
+# The LSP only reads `STDLIB_METADATA` (a `&'static [u8]` constant baked
+# by `axle_stdlib/build.rs`, feature-independent), so it drops the `net`
+# feature — the HTTP client wrapper alone pulls reqwest + hyper + rustls +
+# h2 (~70 s of release compile) that the LSP never executes. An isolated
+# `cargo build -p axle_lsp` then sheds the whole HTTP/TLS stack; a
+# `--workspace` build still unifies `net` on for `axle_cli`, which needs it.
+axle_stdlib = { workspace = true, default-features = false }
+# Carries the runtime modules' metadata (`Console`, the exception
+# hierarchy) so the LSP surface includes them — they're compiled in
+# `axle_runtime`, not `axle_stdlib`.
+axle_runtime.workspace = true
 
 bincode.workspace = true
 dashmap.workspace = true
