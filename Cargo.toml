@@ -9,6 +9,7 @@ members = [
     "crates/axle_hir",
     "crates/axle_sema",
     "crates/axle_project",
+    "crates/axle_fmt",
     "crates/axle_codegen",
     "crates/axle_runtime",
     "crates/axle_stdlib",
@@ -26,7 +27,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.2.21"
+version = "0.2.22"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
@@ -44,9 +45,10 @@ axle_lexer         = { path = "crates/axle_lexer",         version = "0.2.3" }
 axle_parser        = { path = "crates/axle_parser",        version = "0.2.3" }
 axle_sema          = { path = "crates/axle_sema",          version = "0.2.3" }
 axle_project       = { path = "crates/axle_project",       version = "0.2.3" }
+axle_fmt           = { path = "crates/axle_fmt",           version = "0.2.3" }
 axle_codegen       = { path = "crates/axle_codegen",       version = "0.2.3" }
 axle_runtime       = { path = "crates/axle_runtime",       version = "0.2.3" }
-axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.2.3" }
+axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.2.3", default-features = false }
 axle_stdlib_macros = { path = "crates/axle_stdlib_macros", version = "0.2.3" }
 axle_bench         = { path = "crates/axle_bench",         version = "0.2.3" }
 axle_doc           = { path = "crates/axle_doc",           version = "0.2.3" }
@@ -94,7 +96,7 @@ ropey = "1"
 # macro, and the broadcast/mpsc primitives. `default-features = false`
 # strips `time`, `signal`, `process`, `net` (TCP/UDP) etc. that the
 # LSP frontend doesn't use — saves ~30 transitive crates.
-tokio = { version = "1", default-features = false, features = ["io-std", "rt-multi-thread", "macros", "sync"] }
+tokio = { version = "1", default-features = false, features = ["io-std", "rt-multi-thread", "macros", "sync", "time"] }
 tower-lsp = "0.20"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -125,10 +127,31 @@ codegen-units = 1
 # `strip = "symbols"` removes the PE export symbol table on top of the
 # debuginfo strip — backtraces still resolve from the side-car PDB.
 strip = "symbols"
-# `abort` drops ~1 MB of unwind tables (`.pdata` + landing pads).
-# Catch_unwind isn't used anywhere in the compiler — every fallible
-# path returns a `Result<…, Vec<…Error>>`, so unwinding is dead weight.
+# `abort` drops ~1 MB of unwind tables (`.pdata` + landing pads). The
+# compiler and the runtime/stdlib staticlibs returning a
+# `Result<…, Vec<…Error>>` on every fallible path never unwind, so the
+# tables are dead weight here. The one exception is `axle_lsp`, whose
+# request guard relies on unwinding — it ships under `release-lsp` below.
 panic = "abort"
+
+# The shipped language server. `axle_lsp::dispatch::with_doc` traps a
+# panicking request handler via `catch_unwind` so one bad request can't
+# kill the whole server — a guard that is a silent no-op under
+# `panic = "abort"`. The LSP is therefore built with this profile (see
+# `.gitlab/ci/build.yml`); it inherits every `release` optimisation and
+# only flips the panic strategy, so the compiler and the user-linked
+# staticlibs keep `abort` and their lean unwind-table-free size.
+[profile.release-lsp]
+inherits = "release"
+panic = "unwind"
+# An interactive language server is latency-bound, not throughput-bound:
+# whole-program LTO + a single codegen unit (the `release` defaults) buy
+# it almost nothing at runtime but dominate its build time. Thin LTO keeps
+# the cross-crate inlining that matters and lets codegen run in parallel,
+# so the LSP builds in a fraction of the time at no meaningful runtime
+# cost. The compiler's own `release` keeps full LTO.
+lto = "thin"
+codegen-units = 16
 
 # `[profile.dev]` is the workhorse. Two cuts to the artefact bulk
 # without crippling debugging:

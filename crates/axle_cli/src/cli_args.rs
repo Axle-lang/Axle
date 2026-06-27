@@ -144,6 +144,18 @@ pub(crate) enum Commands {
         input: PathBuf,
     },
 
+    /// Format Axle source files in place (or check formatting with `--check`)
+    Fmt {
+        /// Files or directories to format. Omitted = every `.axle` file
+        /// under the current directory.
+        files: Vec<PathBuf>,
+
+        /// Don't write changes; instead list the files that would be
+        /// reformatted and exit non-zero if any differ.
+        #[arg(long)]
+        check: bool,
+    },
+
     /// Compile and benchmark an Axle program (and optionally compare with C++/Rust)
     Bench {
         /// Input source file (.axle)

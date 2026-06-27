@@ -68,14 +68,18 @@ axle_parser.workspace = true
 axle_ast.workspace = true
 axle_sema.workspace = true
 axle_project.workspace = true
+axle_fmt.workspace = true
 axle_codegen.workspace = true
 axle_hir.workspace = true
 # `Profiler` / `PassSample` back the `--verbose` per-pass timing + RSS
 # report; the RSS probe that feeds it is the per-OS block below.
 axle_common.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
-# statics that axle.exe embeds via `include_bytes!`.
-axle_stdlib.workspace = true
+# statics that axle.exe embeds via `include_bytes!`. `net` is enabled
+# here (the workspace default is off) so the `libaxle_stdlib.a` the CLI
+# links into user programs carries the HTTP client symbols — under
+# `--workspace` feature unification this is what keeps `net` compiled.
+axle_stdlib = { workspace = true, features = ["net"] }
 # Phase 1 of stdlib_redesign — runtime carries Object/Throwable/
 # Exception class skeletons that user sema must see alongside
 # stdlib metadata. `RUNTIME_METADATA` is empty until the runtime

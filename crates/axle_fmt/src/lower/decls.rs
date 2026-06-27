@@ -1,0 +1,253 @@
+//! Declaration lowering — the top-level dispatcher plus the
+//! function / variable / type-alias / use forms.
+//!
+//! Aggregate types (class, struct, interface, enum) and their members
+//! live in [`crate::lower::aggregates`]; this module routes to them and
+//! owns everything else, including the leading annotations and the `pub`
+//! visibility marker shared by every declaration kind.
+
+use crate::doc::{concat, text, Doc};
+use crate::lower::exprs::lower_expr;
+use crate::lower::types::type_str;
+use crate::lower::{aggregates, lower_block, punctuated, LowerCtx};
+use axle_ast::declaration::{UseDecl, UseItem, UseTree};
+use axle_ast::{
+    Annotation, AnnotationArg, Declaration, DeclarationKind, FunctionDecl, GenericParam,
+    Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, Visibility,
+};
+
+/// Lower one declaration: its annotations, then its `pub` marker, then
+/// the kind-specific body.
+pub fn lower_decl(cx: &mut LowerCtx, decl: &Declaration) -> Doc {
+    let mut parts: Vec<Doc> = Vec::new();
+    for ann in &decl.annotations {
+        parts.push(annotation_doc(cx, ann));
+        parts.push(Doc::HardLine);
+    }
+    if decl.visibility == Visibility::Public {
+        parts.push(text("pub "));
+    }
+    parts.push(lower_decl_kind(cx, &decl.kind, decl.span.end()));
+    concat(parts)
+}
+
+/// Route a declaration kind to its lowerer. `body_end` is the
+/// declaration's closing byte offset, used by aggregate bodies to drain
+/// the comments sitting before their `}`.
+fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, body_end: u32) -> Doc {
+    match kind {
+        DeclarationKind::Function(f) => function_decl_doc(cx, f),
+        DeclarationKind::Variable(v) => var_decl_doc(cx, v, true),
+        DeclarationKind::Struct(s) => aggregates::struct_doc(cx, s, body_end),
+        DeclarationKind::Class(c) => aggregates::class_doc(cx, c, body_end),
+        DeclarationKind::Interface(i) => aggregates::interface_doc(cx, i, body_end),
+        DeclarationKind::Enum(e) => aggregates::enum_doc(cx, e, body_end),
+        DeclarationKind::TypeAlias(t) => type_alias_doc(t),
+        DeclarationKind::Use(u) => use_doc(u),
+    }
+}
+
+/// A `[modifiers] fn name<gens>(params) : Ret [! throws]` signature
+/// followed by its body (or a `;` for a no-body `native` / `abstract`
+/// form).
+pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
+    let head = concat(vec![
+        text(fn_modifiers(f)),
+        text(format!("fn {}", f.name)),
+        text(generic_params(&f.generic_params)),
+        params_doc(cx, &f.params),
+        text(format!(" : {}", type_str(&f.return_type))),
+        throws_doc(&f.throws),
+    ]);
+    if f.is_native || f.is_abstract {
+        return concat(vec![head, text(";")]);
+    }
+    let body = lower_block(cx, &f.body);
+    if cx.cfg.brace_on_same_line {
+        concat(vec![head, text(" "), body])
+    } else {
+        concat(vec![head, Doc::HardLine, body])
+    }
+}
+
+/// The space-terminated modifier prefix of a function, in the order the
+/// parser accepts (`static`/`abstract` then `async` then `inline`/
+/// `native`).
+fn fn_modifiers(f: &FunctionDecl) -> String {
+    let mut out = String::new();
+    if f.is_static {
+        out.push_str("static ");
+    }
+    if f.is_abstract {
+        out.push_str("abstract ");
+    }
+    if f.is_async {
+        out.push_str("async ");
+    }
+    if f.is_inline {
+        out.push_str("inline ");
+    }
+    if f.is_native {
+        out.push_str("native ");
+    }
+    out
+}
+
+/// A breakable parameter list `(a : T, mut b : U)`.
+pub fn params_doc(cx: &LowerCtx, params: &[Parameter]) -> Doc {
+    let docs: Vec<Doc> = params.iter().map(param_doc).collect();
+    punctuated(cx, docs, "(", ")")
+}
+
+/// One parameter: optional `@noalias`, ownership prefix, `name : type`.
+fn param_doc(p: &Parameter) -> Doc {
+    let noalias = if p.noalias { "@noalias " } else { "" };
+    let own = ownership_prefix(&p.ownership);
+    text(format!(
+        "{}{}{} : {}",
+        noalias,
+        own,
+        p.name,
+        type_str(&p.param_type)
+    ))
+}
+
+/// The `mut ` / `own ` prefix that precedes a by-value or mutable-borrow
+/// parameter name; the empty string for a plain borrow.
+fn ownership_prefix(o: &OwnershipKind) -> &'static str {
+    match o {
+        OwnershipKind::Borrowed => "",
+        OwnershipKind::Mutable => "mut ",
+        OwnershipKind::Owned => "own ",
+    }
+}
+
+/// `<T, U : Bound>` for a non-empty generic-parameter list.
+pub fn generic_params(params: &[GenericParam]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    let inner: Vec<String> = params
+        .iter()
+        .map(|g| {
+            if g.constraints.is_empty() {
+                g.name.clone()
+            } else {
+                format!("{} : {}", g.name, g.constraints.join(", "))
+            }
+        })
+        .collect();
+    format!("<{}>", inner.join(", "))
+}
+
+/// The trailing ` ! E1, E2` error set, or nothing.
+pub fn throws_doc(throws: &[axle_ast::AxleType]) -> Doc {
+    if throws.is_empty() {
+        return Doc::Nil;
+    }
+    let list: Vec<String> = throws.iter().map(type_str).collect();
+    text(format!(" ! {}", list.join(", ")))
+}
+
+/// A variable declaration. `semicolon` is false in a `for`-header where
+/// the loop's own clause separators terminate it.
+pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, semicolon: bool) -> Doc {
+    let mut head = String::new();
+    if v.mutability == Mutability::Const {
+        head.push_str("const ");
+    }
+    if v.is_shared {
+        head.push_str("shared ");
+    }
+    if v.is_volatile {
+        head.push_str("volatile ");
+    }
+    if head.is_empty() {
+        head.push_str("let ");
+    }
+    head.push_str(&v.name);
+    if let Some(ty) = &v.var_type {
+        let s = type_str(ty);
+        if !s.is_empty() {
+            head.push_str(&format!(" : {}", s));
+        }
+    }
+    let mut parts = vec![text(head)];
+    if let Some(init) = &v.initializer {
+        parts.push(text(" = "));
+        parts.push(lower_expr(cx, init));
+    }
+    if semicolon {
+        parts.push(text(";"));
+    }
+    concat(parts)
+}
+
+/// A `type Alias = Target;` declaration.
+fn type_alias_doc(t: &TypeAliasDecl) -> Doc {
+    text(format!("type {} = {};", t.name, type_str(&t.target)))
+}
+
+/// One annotation: `@Name` or `@Name(arg, …)`.
+fn annotation_doc(cx: &mut LowerCtx, ann: &Annotation) -> Doc {
+    if ann.args.is_empty() {
+        return text(format!("@{}", ann.name));
+    }
+    let docs: Vec<Doc> = ann
+        .args
+        .iter()
+        .map(|a| match a {
+            AnnotationArg::Named { name, value } => {
+                let v = lower_expr(cx, value);
+                concat(vec![text(format!("{}=", name)), v])
+            }
+            AnnotationArg::Positional(value) => lower_expr(cx, value),
+        })
+        .collect();
+    concat(vec![
+        text(format!("@{}", ann.name)),
+        punctuated(cx, docs, "(", ")"),
+    ])
+}
+
+/// A `use a::b::{c, d as e};` declaration, reconstructed from its path
+/// prefix and tree.
+fn use_doc(u: &UseDecl) -> Doc {
+    let prefix: Vec<String> = u.path.iter().map(|s| s.name.clone()).collect();
+    let prefix = prefix.join("::");
+    let tail = use_tree(&u.tree);
+    let path = if prefix.is_empty() {
+        tail
+    } else {
+        format!("{}::{}", prefix, tail)
+    };
+    text(format!("use {};", path))
+}
+
+/// Render the tail of a `use` path: a single leaf (with optional alias)
+/// or a braced group.
+fn use_tree(tree: &UseTree) -> String {
+    match tree {
+        UseTree::Leaf { name, alias, .. } => leaf(name, alias),
+        UseTree::Group(items) => {
+            let inner: Vec<String> = items.iter().map(use_item).collect();
+            format!("{{{}}}", inner.join(", "))
+        }
+    }
+}
+
+/// Render one entry inside a `use` group.
+fn use_item(item: &UseItem) -> String {
+    match item {
+        UseItem::Leaf { name, alias, .. } => leaf(name, alias),
+        UseItem::Nested { segment, tree } => format!("{}::{}", segment.name, use_tree(tree)),
+    }
+}
+
+/// `name` or `name as alias`.
+fn leaf(name: &str, alias: &Option<String>) -> String {
+    match alias {
+        Some(a) => format!("{} as {}", name, a),
+        None => name.to_string(),
+    }
+}

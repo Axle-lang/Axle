@@ -46,7 +46,7 @@ pub mod unit;
 pub mod workspace;
 
 pub use graph::{canon, disk_read, module_dir_for, ResolveError};
-pub use manifest::{CrateKind, Manifest};
+pub use manifest::{CrateKind, FmtSection, Manifest};
 pub use merge::{resolve_workspace, CrateSource};
 pub use model::{discover, file_set, ProjectModel};
 pub use unit::{compilation_unit, UnitFile};

@@ -39,7 +39,15 @@ fn manifest_template(name: &str, lib: bool, deps: &[(&str, &str)]) -> String {
          \n\
          [link]\n\
          # libs  = [\"SDL2\"]\n\
-         # paths = [\"C:/SDL2/lib\"]\n"
+         # paths = [\"C:/SDL2/lib\"]\n\
+         \n\
+         # [fmt]                      # `axle fmt` overrides (all optional)\n\
+         # max_line_width = 100\n\
+         # indent_width = 4\n\
+         # use_tabs = false\n\
+         # brace_on_same_line = true\n\
+         # trailing_comma = true\n\
+         # max_blank_lines = 1\n"
     )
 }
 

@@ -15,7 +15,7 @@ use colored::*;
 use std::path::{Path, PathBuf};
 
 use commands::{
-    bench_command, build_command, build_project_command, check_command, new_command,
+    bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
     new_workspace_command, profile_command, run_command,
 };
 
@@ -226,6 +226,14 @@ fn main() {
             let opts = PipelineOptions::default();
             if let Err(e) = check_command(&input, opts) {
                 eprintln!("{}", format!("error: {}", e).red());
+                std::process::exit(1);
+            }
+        }
+        Some(Commands::Fmt { files, check }) => {
+            if let Err(e) = fmt_command(files, check) {
+                if !e.is_empty() {
+                    eprintln!("{}", format!("error: {}", e).red());
+                }
                 std::process::exit(1);
             }
         }
