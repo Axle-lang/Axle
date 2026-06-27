@@ -62,6 +62,13 @@
       <Button href={route('reference')} variant="secondary">{L.hero.ctaSecondary}</Button>
     </div>
     <CopyCommand command={L.hero.install} class="mt-7 max-w-[460px]" />
+    <a
+      class="mt-3 inline-flex items-center gap-1 text-[14px] text-muted underline underline-offset-2 hover:text-fg"
+      href="/download"
+    >
+      {$t(K.action.downloadPrebuilt)}
+      <Icon name="arrow" stroke={2} />
+    </a>
   </Hero>
 
   <!-- WHY AXLE -->

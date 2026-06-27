@@ -177,6 +177,30 @@ package:deb:
       dotenv: deb.env
     expire_in: 1 year
 
+# `package:vsix` bundles the VS Code extension into a single .vsix so the
+# release can publish the editor integration next to the compiler packages.
+# Node-only (no compiler build) — the extension talks to the language server
+# the .deb/.msi already ship, so it carries no binary itself.
+package:vsix:
+  stage: package
+  rules:
+    - !reference [.rules-tag, rules]
+  needs: []
+  image: node:22
+  before_script:
+    - cd editors/vscode
+    - npm ci
+  script:
+    # `npm run package` runs the `vscode:prepublish` → esbuild bundle, then
+    # `vsce package` into the fixed filename the download page links to.
+    - npm run package
+    - ls -lh axle-lang.vsix
+  artifacts:
+    name: "axle-vsix-$CI_COMMIT_TAG"
+    paths:
+      - editors/vscode/axle-lang.vsix
+    expire_in: 1 year
+
 package:msi:
   stage: package
   rules:

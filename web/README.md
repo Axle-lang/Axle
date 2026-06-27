@@ -60,6 +60,42 @@ relative (so local dev works), cross-site links go absolute.
 to its project (`axle-landing`, `axle-docs`). `bench.yml` produces real
 benchmark data (LLVM build → `axle bench` → `gen-bench` → commit).
 
+## Downloads (`/download` → Cloudflare R2)
+
+The landing `/download` page links straight to the **latest** release
+artifacts hosted on a public **R2** bucket fronted by a custom domain
+(`dl.axle-lang.dev`). R2 is object storage (S3-compatible); a Worker is
+not involved — public object reads ride the CDN. Only the latest release
+is kept: the release pipeline overwrites the same stable keys each tag,
+so the page's URLs never change.
+
+The keys the page links to live in
+`apps/landing/src/lib/site.js` (`artifacts`) and **must** match the keys
+the CI upload writes (`.gitlab/ci/release.yml`, `release:r2`):
+
+| Key                              | Source artifact         |
+| -------------------------------- | ----------------------- |
+| `latest/axle-linux-amd64.deb`    | `package:deb`           |
+| `latest/axle-windows-x86_64.msi` | `package:msi`           |
+| `latest/axle-lang.vsix`          | `package:vsix`          |
+| `latest/version.json`            | written by `release:r2` |
+
+One-time Cloudflare setup:
+
+1. Create the bucket: `wrangler r2 bucket create axle-downloads`.
+2. Attach the custom domain `dl.axle-lang.dev` to the bucket (R2 →
+   bucket → Settings → Public access → Custom Domains). This makes the
+   `latest/*` objects publicly downloadable over the CDN.
+3. Give the CI token `Workers R2 Storage: Edit` and add
+   `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` as masked CI/CD
+   variables (the Pages-deploy token already used by `web:deploy` can
+   carry the extra R2 scope). Override the bucket name with `R2_BUCKET`
+   if it differs.
+
+R2's free tier (10 GB storage, free egress) covers latest-only hosting
+comfortably. Override the download origin per Pages project with
+`PUBLIC_DOWNLOADS_ORIGIN`.
+
 ## The `@axle-lang/ui` design system
 
 The presentation layer is content-agnostic and lives in its own repo
