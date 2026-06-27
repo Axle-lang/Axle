@@ -59,6 +59,7 @@ pub mod indices;
 pub mod naming;
 pub mod ops;
 pub mod pattern;
+pub mod primitive_methods;
 pub mod program;
 pub mod span_index;
 pub mod stdlib_metadata;

@@ -272,6 +272,7 @@ mod tests {
                 functions: vec![HirFunctionExport {
                     name: "println".into(),
                     params: vec![HirTypeRef::String],
+                    param_names: vec!["line".into()],
                     return_type: HirTypeRef::Void,
                     throws: vec![],
                     is_native: true,
@@ -380,6 +381,7 @@ mod tests {
                 functions: vec![HirFunctionExport {
                     name: "f".into(),
                     params: vec![],
+                    param_names: vec![],
                     return_type: HirTypeRef::Void,
                     throws: vec![],
                     is_native: false,
@@ -467,6 +469,8 @@ mod tests {
                     extends: vec![],
                     implements: vec![],
                     ctor_params: vec![],
+                    ctor_param_names: vec![],
+                    ctor_doc: None,
                     generic_params: vec![],
                     method_docs: vec![],
                     doc: None,
@@ -486,6 +490,8 @@ mod tests {
                     extends: vec![],
                     implements: vec![],
                     ctor_params: vec![],
+                    ctor_param_names: vec![],
+                    ctor_doc: None,
                     generic_params: vec![],
                     method_docs: vec![],
                     doc: None,

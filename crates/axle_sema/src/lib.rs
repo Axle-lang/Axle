@@ -48,6 +48,19 @@ pub fn analyze_with_opts(
     hir_builder::build_hir_with_opts(program, opts)
 }
 
+/// Like [`analyze_with_opts`] but **always** returns the lowered HIR,
+/// paired with any diagnostics — even when the program does not compile.
+/// For read-only tooling (the LSP) so hover / go-to-definition / completion
+/// keep working on a mid-edit file with transient errors. The HIR may carry
+/// `HirType::Error` nodes and lacks the late analysis stamps, so it must
+/// never reach codegen while the error list is non-empty.
+pub fn analyze_recovering(
+    program: &Program,
+    opts: AnalyzeOptions<'_>,
+) -> (HirProgram, Vec<SemanticError>) {
+    hir_builder::build_hir_recovering_with_opts(program, opts)
+}
+
 /// Workspace entry point — analyse N dependency-ordered crates into one
 /// [`HirProgram`] with crate-aware name resolution, `pub` visibility,
 /// and crate-mangled symbols. See

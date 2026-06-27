@@ -89,9 +89,17 @@ fn push_native_fn(
     with_saved_fn_counters(ctx, |ctx| {
         let mut params = Vec::with_capacity(export.params.len());
         for (i, p_ty) in export.params.iter().enumerate() {
+            // Prefer the source parameter name from the metadata so hover
+            // shows `sqrt(x: f64)`; `argN` only for pre-`param_names` blobs.
+            let name = export
+                .param_names
+                .get(i)
+                .filter(|n| !n.is_empty())
+                .cloned()
+                .unwrap_or_else(|| axle_hir::naming::synthetic_arg_name(i));
             params.push(HirParameter {
                 id: ctx.alloc_param_id(),
-                name: axle_hir::naming::synthetic_arg_name(i),
+                name,
                 ty: lower_type_ref(ctx, p_ty, span),
                 ownership: axle_ast::OwnershipKind::default(),
                 span,
@@ -103,10 +111,15 @@ fn push_native_fn(
         let throws = resolve_throws_names(ctx, &export.throws, span);
         let mut hf =
             build_native_hir_function(ffi_symbol.clone(), params, return_type, throws, span);
+        // `name` carries the *source* spelling (`println`, `sqrt`) so the
+        // LSP and diagnostics render what the user wrote rather than the
+        // FFI mangling.
+        hf.name = export.name.clone();
         // `ffi_symbol` is already the callee's FINAL symbol (its owner's
         // `@link_name`, or the owner-module mangling). Pin it as
-        // `link_name` so that when this synthesised extern is itself
-        // compiled inside a *consuming* stdlib module, `build.rs`'s
+        // `link_name` so codegen emits it verbatim (`link_name ?? name`),
+        // and so that when this synthesised extern is itself compiled
+        // inside a *consuming* stdlib module, `build.rs`'s
         // `rewrite_stdlib_names` emits it verbatim instead of re-mangling
         // the name under the consuming module's stem.
         hf.link_name = Some(ffi_symbol);
@@ -166,9 +179,10 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
 /// (`use std::math;` then `math::sqrt(...)`).
 ///
 /// `qualified_key` is what callers look up at the call site via
-/// the flattened `ScopedPath` chain. The function still uses the
-/// stdlib-mangled FFI symbol as its `HirFunction.name` so codegen
-/// links against the correct native entry point.
+/// the flattened `ScopedPath` chain. The function's `name` is the
+/// source spelling (for display) and the stdlib-mangled FFI symbol
+/// lives in `link_name`, so codegen links against the correct native
+/// entry point.
 pub(super) fn synthesize_qualified(
     ctx: &mut LowerCtx,
     module_path: &str,

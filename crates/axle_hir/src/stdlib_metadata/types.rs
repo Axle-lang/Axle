@@ -136,6 +136,26 @@ pub struct HirClassExport {
     /// failing the schema check.
     #[serde(default)]
     pub ctor_params: Vec<HirTypeRef>,
+    /// Source parameter names of the explicit constructor, index-aligned
+    /// with `ctor_params` (the receiver `self` slot is dropped). Backs the
+    /// LSP's `new ClassName(` popup so each slot reads `host: string`
+    /// rather than `p1: string`. May be shorter than `ctor_params` — the
+    /// renderer falls back to a positional `p{i}` for a missing name.
+    ///
+    /// `#[serde(default)]` so old `stdlib_meta.bin` blobs without this
+    /// field deserialise as "no names".
+    #[serde(default)]
+    pub ctor_param_names: Vec<String>,
+    /// Raw `/** … */` doc text of the explicit `constructor(...)`
+    /// declaration. Backs the LSP's `new ClassName(` popup: its
+    /// description becomes the signature-level documentation and each
+    /// `@param <name> …` line binds to the matching parameter slot.
+    /// `None` when the constructor carries no doc block.
+    ///
+    /// `#[serde(default)]` so old `stdlib_meta.bin` blobs without this
+    /// field deserialise as "no ctor doc".
+    #[serde(default)]
+    pub ctor_doc: Option<String>,
     /// Type parameter names declared on the class (e.g.
     /// `["T"]` for `class ArrayList<T>`, `["K", "V"]` for
     /// `class HashMap<K, V>`). Empty for non-generic classes.
@@ -196,6 +216,15 @@ pub struct HirFunctionExport {
     /// Axle-visible name (`"println"`, `"File.readAll"`, …).
     pub name: String,
     pub params: Vec<HirTypeRef>,
+    /// Source parameter names, index-aligned with `params` (the
+    /// receiver slot of an instance method is `"self"`). Lets the LSP
+    /// render `sin(x: f64)` instead of `sin(arg0: f64)` on hover /
+    /// signature help. `#[serde(default)]` so older `stdlib_meta.bin`
+    /// blobs without this field deserialise as "no names" — consumers
+    /// then fall back to `naming::synthetic_arg_name`. May be shorter
+    /// than `params`; index defensively.
+    #[serde(default)]
+    pub param_names: Vec<String>,
     pub return_type: HirTypeRef,
     /// Fully-qualified exception names the function declares.
     pub throws: Vec<String>,

@@ -1,10 +1,12 @@
 //! `SemaPipeline` — the named-stage orchestrator for AST → HIR.
 //!
-//! One method per phase, each under 40 lines. The driver `run()`
-//! encodes the phase ordering, the two `errors.is_empty()` gates, and
-//! the early-return. The blocking-check sequence is delegated to
-//! [`super::checks_run`], which holds its order as declarative data
-//! verified by a debug topological assert.
+//! One method per phase, each under 40 lines. The driver
+//! [`SemaPipeline::run_recovering`] encodes the phase ordering, the two
+//! `errors.is_empty()` gates, and always returns the lowered HIR (even on
+//! error) for tooling; [`SemaPipeline::run`] wraps it into the strict
+//! `Result` the codegen path consumes. The blocking-check sequence is
+//! delegated to [`super::checks_run`], which holds its order as
+//! declarative data verified by a debug topological assert.
 
 use std::collections::HashMap;
 
@@ -17,16 +19,7 @@ use axle_common::{timed, Profiler};
 use axle_hir::{CrateId, HirProgram};
 
 use super::checks_run::{run_blocking_checks, CheckFlags};
-
-/// One crate's front-half input: its id, dependency aliases, and parsed
-/// AST. A single-crate build wraps its one `Program` as a `CrateFront`
-/// with [`CrateId::ROOT`] and no dependencies, so both paths share the
-/// same loop body.
-pub(crate) struct CrateFront<'a> {
-    pub id: CrateId,
-    pub deps: Vec<(String, CrateId)>,
-    pub ast: &'a Program,
-}
+use super::support::{sort_errors, type_decl_name, CrateFront};
 
 /// Owns the lowering context + derived config and threads them
 /// through the named phases via `&mut self`, so individual stages
@@ -123,7 +116,26 @@ impl<'a> SemaPipeline<'a> {
     /// left no errors, and the post-check transforms / analyses / debug
     /// invariant asserts run only when the blocking checks then left no
     /// errors. Diagnostics are sorted on every exit path.
-    pub(crate) fn run(mut self) -> Result<HirProgram, Vec<SemanticError>> {
+    pub(crate) fn run(self) -> Result<HirProgram, Vec<SemanticError>> {
+        let (program, errors) = self.run_recovering();
+        if errors.is_empty() {
+            Ok(program)
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// Like [`Self::run`] but **always** returns the lowered HIR, even when
+    /// lowering or the blocking checks reported errors. The late codegen
+    /// phases (async lowering, post-checks, analyses, invariant asserts)
+    /// still run only on a clean program. Tooling — notably the LSP — uses
+    /// this so hover / go-to-definition / completion keep working on a
+    /// mid-edit file that doesn't yet compile (the returned HIR may carry
+    /// `HirType::Error` nodes and lacks the late analysis stamps, which is
+    /// fine for read-only IDE queries). Never call it on the
+    /// codegen path: a non-empty error list means the HIR is not safe to
+    /// lower to LLVM.
+    pub(crate) fn run_recovering(mut self) -> (HirProgram, Vec<SemanticError>) {
         let prof = self.prof;
         timed(prof, "register-names", 1, || self.lower_all_crates());
         timed(prof, "freeze", 1, || self.freeze());
@@ -189,11 +201,11 @@ impl<'a> SemaPipeline<'a> {
                 self.run_post_check();
                 self.run_analyses();
                 self.assert_invariants();
-                return Ok(self.ctx.program);
             }
         }
         sort_errors(&mut self.errors);
-        Err(self.errors)
+        let errors = std::mem::take(&mut self.errors);
+        (self.ctx.program, errors)
     }
 
     /// Synthesis + name registration + body lowering for every crate,
@@ -424,25 +436,4 @@ impl<'a> SemaPipeline<'a> {
             self.ctx.program.validate_references();
         }
     }
-}
-
-/// The declared name of a type-introducing declaration (struct / class /
-/// interface / enum / alias), or `None` for any other kind. Used by
-/// `record_exports` to key a crate's exported types.
-fn type_decl_name(kind: &DeclarationKind) -> Option<&str> {
-    match kind {
-        DeclarationKind::Struct(s) => Some(&s.name),
-        DeclarationKind::Class(c) => Some(&c.name),
-        DeclarationKind::Interface(i) => Some(&i.name),
-        DeclarationKind::Enum(e) => Some(&e.name),
-        DeclarationKind::TypeAlias(t) => Some(&t.name),
-        _ => None,
-    }
-}
-
-/// Stable sort by `(span.start, code)` so the diagnostic order is
-/// deterministic across pass reshuffles — LSP / CLI consumers and
-/// tests can rely on it matching source order.
-pub(crate) fn sort_errors(errors: &mut [SemanticError]) {
-    errors.sort_by_key(|e| (e.span.start(), e.code as u32));
 }

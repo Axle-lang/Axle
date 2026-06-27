@@ -42,8 +42,18 @@ pub(super) fn make_native_params(
             )
         } else {
             let user_idx = if export.is_static { i } else { i - 1 };
+            // Prefer the source parameter name carried in the metadata
+            // (`param_names` is index-aligned with `params`) so hover /
+            // signature help show `sin(x: f64)`; fall back to the
+            // positional `argN` only for blobs predating that field.
+            let name = export
+                .param_names
+                .get(i)
+                .filter(|n| !n.is_empty())
+                .cloned()
+                .unwrap_or_else(|| axle_hir::naming::synthetic_arg_name(user_idx));
             (
-                axle_hir::naming::synthetic_arg_name(user_idx),
+                name,
                 axle_ast::OwnershipKind::default(),
                 lower_type_ref(ctx, p_ty, span),
             )
@@ -62,8 +72,9 @@ pub(super) fn make_native_params(
 }
 
 /// Synthesise a native HIR function mirroring a stdlib method. The
-/// `name` field carries the FFI-mangled symbol so codegen's extern
-/// decl pairs with the Rust `#[axle_native]` impl.
+/// `name` field carries the source method spelling (`sin`, `put`) for
+/// display; the FFI-mangled symbol lives in `link_name`, which codegen
+/// emits as the extern decl pairing with the Rust `#[axle_native]` impl.
 pub(super) fn synthesise_native_fn(
     ctx: &mut LowerCtx,
     class_id: TypeId,
@@ -109,10 +120,17 @@ pub(super) fn synthesise_native_fn(
         } else {
             axle_hir::HirFunctionKind::Free
         };
+        // `name` carries the *source* spelling (`sin`, `put`) so every
+        // surface that renders it — LSP hover / signature help / outline,
+        // diagnostics — shows what the user wrote, never the FFI mangling.
+        // The mangled symbol moves to `link_name`, which codegen's
+        // `declare` reads as the LLVM symbol (`link_name ?? name`), so the
+        // extern decl still pairs with the Rust `#[axle_native]` impl.
         let hf = HirFunction {
             kind,
             id: FunctionId::new(0),
-            name: ffi_symbol.clone(),
+            name: method_name.to_string(),
+            link_name: Some(ffi_symbol.clone()),
             params,
             return_type,
             body,
