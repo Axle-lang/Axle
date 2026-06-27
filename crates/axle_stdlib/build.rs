@@ -728,6 +728,16 @@ fn prediscover_stdlib_classes(
                     _ => None,
                 })
                 .unwrap_or_default();
+            let ctor_param_names: Vec<String> = c
+                .members
+                .iter()
+                .find_map(|memb| match memb {
+                    ClassMember::Constructor(ctor) => {
+                        Some(ctor.params.iter().map(|p| p.name.clone()).collect())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_default();
             let extends: Vec<String> = match &c.base_class {
                 Some(axle_ast::AxleType::Named { name, .. }) => vec![name.clone()],
                 _ => Vec::new(),
@@ -747,6 +757,8 @@ fn prediscover_stdlib_classes(
                 extends,
                 implements,
                 ctor_params,
+                ctor_param_names,
+                ctor_doc: None,
                 generic_params: c.generic_params.iter().map(|g| g.name.clone()).collect(),
                 method_docs: Vec::new(),
                 doc: None,
@@ -795,9 +807,11 @@ fn function_export(
 ) -> axle_hir::stdlib_metadata::HirFunctionExport {
     use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef, Visibility};
     let mut params: Vec<HirTypeRef> = Vec::new();
+    let mut param_names: Vec<String> = Vec::new();
     if let Some(class) = receiver {
         if !f.is_static {
             params.push(HirTypeRef::User(class.to_string()));
+            param_names.push(axle_hir::naming::SELF_PARAM_NAME.to_string());
         }
     }
     params.extend(
@@ -805,9 +819,11 @@ fn function_export(
             .iter()
             .map(|p| ast_type_to_shallow_ref(&p.param_type)),
     );
+    param_names.extend(f.params.iter().map(|p| p.name.clone()));
     HirFunctionExport {
         name,
         params,
+        param_names,
         return_type: ast_type_to_shallow_ref(&f.return_type),
         throws: f
             .throws

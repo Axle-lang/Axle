@@ -7,12 +7,60 @@
  * classification) live in `std/dns` as free functions.
  */
 
+// ─── Stream wrappers — InputStream / OutputStream ─────────
+
+/**
+ * A readable byte stream over a connected socket. Obtain it from
+ * `Socket.getInputStream()`. Closing it shuts down the underlying
+ * read side of the TCP connection.
+ */
+class InputStream implements Closeable {
+    handle : i64,
+
+    /**
+     * Read up to `max` bytes from the peer; returns the bytes as a
+     * string. An empty string signals that the peer has closed the
+     * write side (EOF).
+     * @param max  maximum byte count to read in one call (clamped to 65536)
+     */
+    native fn read(max : i32) : string ! IOException;
+
+    /** Shuts down the read side and releases this stream handle. */
+    native fn close() : void ! IOException;
+}
+
+/**
+ * A writable byte stream over a connected socket. Obtain it from
+ * `Socket.getOutputStream()`. Closing it shuts down the underlying
+ * write side of the TCP connection.
+ */
+class OutputStream implements Closeable {
+    handle : i64,
+
+    /**
+     * Write all bytes of `data` to the peer. Blocks until every byte
+     * has been accepted by the OS send buffer.
+     * @param data  bytes to send
+     */
+    native fn write(data : string) : void ! IOException;
+
+    /**
+     * Flush any buffered bytes to the peer. For TCP streams this is a
+     * no-op at the Rust layer (the OS manages send buffering), but the
+     * call still propagates any pending socket errors.
+     */
+    native fn flush() : void ! IOException;
+
+    /** Shuts down the write side and releases this stream handle. */
+    native fn close() : void ! IOException;
+}
+
 // ─── Socket / ServerSocket — TCP endpoints ─────────────────
 
 /**
  * A client-side TCP connection. The ctor records host + port; the
  * actual three-way handshake happens on `connect()`. I/O streams are
- * surfaced as integer handles into the runtime's stream registry.
+ * surfaced as `InputStream` / `OutputStream` handle-backed objects.
  */
 class Socket implements Closeable {
     handle : i64,
@@ -53,16 +101,24 @@ class Socket implements Closeable {
      * event loop.
      */
     native fn writeAsync(data : string) : Future<void> ! IOException;
+
     /**
-     * Returns a stream handle for reading inbound bytes from the peer.
-     * @return integer handle into the runtime's stream registry
+     * Returns an `InputStream` for reading inbound bytes from the peer.
+     * The returned object shares the underlying `TcpStream` with this
+     * socket; closing the stream shuts down the read side.
+     * @throws IOException if the socket is not connected or the handle
+     *                     is invalid
      */
-    native fn getInputStream() : i32 ! IOException;
+    native fn getInputStream() : InputStream ! IOException;
+
     /**
-     * Returns a stream handle for writing outbound bytes to the peer.
-     * @return integer handle into the runtime's stream registry
+     * Returns an `OutputStream` for writing outbound bytes to the peer.
+     * The returned object shares the underlying `TcpStream` with this
+     * socket; closing the stream shuts down the write side.
+     * @throws IOException if the socket is not connected or the handle
+     *                     is invalid
      */
-    native fn getOutputStream() : i32 ! IOException;
+    native fn getOutputStream() : OutputStream ! IOException;
 
     /** Whether the underlying socket is currently connected. */
     native fn isConnected() : bool;

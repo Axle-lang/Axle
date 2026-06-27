@@ -64,6 +64,7 @@ pub(crate) fn build_stdlib_metadata(
                     .iter()
                     .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
                     .collect(),
+                param_names: f.params.iter().map(|p| p.name.clone()).collect(),
                 return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
                 // `throws` is a `Vec<String>` of exception class
                 // names, sourced from the AST (`collect_throws_names`
@@ -160,7 +161,12 @@ pub(crate) fn build_stdlib_metadata(
                     // Skip the synthetic `self` parameter that the
                     // HIR builder injects on every method (first
                     // param when present).
-                    let ctor_params: Vec<axle_hir::stdlib_metadata::HirTypeRef> = methods
+                    // The constructor's user-facing parameters (the
+                    // synthetic `self` at index 0 dropped). Both the types
+                    // (for sema's synthetic ctor) and the names (for the
+                    // LSP's `new ClassName(` popup) are read off the same
+                    // slots, so they stay index-aligned.
+                    let ctor_user_params: Vec<&_> = methods
                         .iter()
                         .filter_map(|&mid| hir.functions.get(mid.0 as usize))
                         .find(|f| f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
@@ -171,10 +177,17 @@ pub(crate) fn build_stdlib_metadata(
                                 .filter(|(i, p)| {
                                     *i != 0 || p.name != axle_hir::naming::SELF_PARAM_NAME
                                 })
-                                .map(|(_, p)| hir_type_to_ref_with_hir(hir, &p.ty))
+                                .map(|(_, p)| p)
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let ctor_params: Vec<axle_hir::stdlib_metadata::HirTypeRef> = ctor_user_params
+                        .iter()
+                        .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                        .collect();
+                    let ctor_param_names: Vec<String> =
+                        ctor_user_params.iter().map(|p| p.name.clone()).collect();
+                    let ctor_doc = module_docs.and_then(|d| d.for_ctor(name));
                     let method_docs: Vec<Option<String>> = method_names
                         .iter()
                         .map(|m| module_docs.and_then(|d| d.for_method(name, m)))
@@ -186,6 +199,8 @@ pub(crate) fn build_stdlib_metadata(
                         extends,
                         implements,
                         ctor_params,
+                        ctor_param_names,
+                        ctor_doc,
                         generic_params: type_params.clone(),
                         method_docs,
                         doc: module_docs.and_then(|d| d.for_type(name)),
