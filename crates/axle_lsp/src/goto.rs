@@ -18,7 +18,13 @@ use tower_lsp::lsp_types::{Location, Position, Url};
 /// Compute a single `Location` that the cursor at `position` resolves to.
 pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Location> {
     let report = doc.report.as_ref()?;
-    let analysis = report.analysis.as_ref()?;
+    // Fall back to the last clean analysis while the file is mid-edit (no
+    // current HIR on a parse error), mirroring `hover::hover_at` — otherwise
+    // ctrl+click dies on the first transient error.
+    let analysis = report
+        .analysis
+        .as_ref()
+        .or(doc.last_good_analysis.as_ref())?;
     let offset = position_to_offset(&doc.rope, position)?;
     let node = analysis
         .span_index
