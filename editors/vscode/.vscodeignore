@@ -6,12 +6,10 @@ tsconfig.json
 **/*.map
 **/*.ts
 !out/**/*.js
-node_modules/**/test/**
-node_modules/**/tests/**
-node_modules/**/example/**
-node_modules/**/examples/**
-node_modules/**/*.md
-node_modules/**/.github/**
-node_modules/**/.npmignore
-node_modules/**/.eslintrc*
+# The extension is bundled into a single self-contained out/extension.js
+# by esbuild (npm run bundle), so the dependency tree is inlined and the
+# runtime node_modules must NOT ship — VS Code's extraction was dropping
+# it, leaving `require("vscode-languageclient/node")` unresolved.
+node_modules/**
+esbuild.js
 **/*.vsix

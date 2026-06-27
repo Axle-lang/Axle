@@ -1,7 +1,7 @@
 // Task provider for `axle` subcommands.
 //
-// Exposes `axle build`, `axle run`, `axle check`, and `axle bench`
-// as VS Code tasks so users can hit Ctrl+Shift+B / "Tasks: Run
+// Exposes `axle build`, `axle run`, `axle check`, `axle bench`, and
+// `axle profile` as VS Code tasks so users can hit Ctrl+Shift+B / "Tasks: Run
 // Task" without configuring `tasks.json` by hand. Definitions
 // declared in `tasks.json` (type "axle") are matched up by
 // `resolveTask` so the user can override args / file per project.
@@ -40,6 +40,7 @@ class AxleTaskProvider implements vscode.TaskProvider {
             makeTask(axle, "run", ["run", "${file}"], vscode.TaskGroup.Test),
             makeTask(axle, "check", ["check", "${file}"], undefined),
             makeTask(axle, "bench", ["bench", "${file}"], undefined),
+            makeTask(axle, "profile", ["profile", "${file}"], undefined),
         ];
     }
 

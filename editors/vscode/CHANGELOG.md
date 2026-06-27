@@ -7,68 +7,92 @@ the extension follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [0.2.0] — unreleased
 
+The feature list below reflects what actually ships against the current
+language and `axle-lsp`.
+
 ### Added
 
-- **Get-started walkthrough** (`contributes.walkthroughs`): a four-step
-  guide — install the server, open a file, navigate/refactor, work across
-  a project — shown on the VS Code Welcome page.
-- **New navigation/structure features** (server-side; the generic LSP
-  client surfaces them automatically): go-to-type-definition,
-  go-to-implementation, document highlight, folding ranges, and
-  selection ranges.
-- **Semantic token type mapping**: themes now colour classes,
-  interfaces, enums, enum members, and namespaces distinctly via
-  `contributes.semanticTokenScopes`. Per-type defaults shipped for
-  the built-in Dark+ and Light+ themes.
-- **Task providers**: `axle build`, `axle run`, `axle check`,
-  `axle bench` are exposed under the `axle` task type. Ctrl+Shift+B
-  runs `axle build ${file}` by default.
-- **Status-bar indicator** showing language-server state
-  (starting / running / stopped). Click opens the log; on
-  stopped state, click restarts the server.
-- **Client-side filter settings**:
-  - `axle.inlayHints.enable`, `axle.inlayHints.typeAnnotations`,
-    `axle.inlayHints.parameterNames`
-  - `axle.semanticHighlighting.enable`
-  - `axle.completion.snippets`
-  - `axle.tasks.enable`, `axle.statusBar.enable`
-- **Snippets**: `struct`, `slit` (struct literal), `lam` / `lamb`
-  (lambdas), `matchm` (multi-arm match), `gfn` / `gclass` (generic
-  function / class), `doc` (doc comment), `enum` (enum with three
-  variants).
+- **Full LSP surface** (server-side; the generic LSP client surfaces
+  these automatically): hover, completion (context-aware after `.`,
+  `::`, `use`, `:`, `new`), diagnostics, go-to-definition /
+  -declaration / -type-definition / -implementation, find-references,
+  document highlight, rename (with `prepareRename`), document & workspace
+  symbols, signature help, inlay hints, folding ranges, selection ranges,
+  code actions, and call hierarchy.
+- **Precise semantic highlighting** — 14 token types
+  (variable, parameter, function, method, property, type, string,
+  number, keyword, class, interface, enum, enumMember, namespace) × 8
+  modifiers (declaration, definition, readonly, static, async, abstract,
+  deprecated, documentation), themed for the built-in Dark+ / Light+
+  themes via `contributes.semanticTokenScopes`.
+- **Document formatting** — full-document `textDocument/formatting` backed
+  by the `axle_fmt` crate, configurable per project through the `axle.toml`
+  `[fmt]` table (line width, indent, brace placement, trailing comma,
+  blank-line cap). The same engine ships as the `axle fmt` CLI command.
+- **Context-aware snippets**, served by the language server's completion
+  so they only appear in the right positions (never polluting member
+  `.` / scope `::` / type contexts).
+- **Get-started walkthrough** (`contributes.walkthroughs`): install the
+  server, open a file, navigate/refactor, work across a project.
+- **Task providers** under the `axle` task type — `build`, `run`,
+  `check`, `bench`, `profile`. Ctrl+Shift+B runs `axle build ${file}`.
+- **Status-bar indicator** of language-server state (starting / running /
+  stopped); click opens the log, or restarts the server when stopped.
+- **Client settings**: `axle.server.{path,extraArgs,env}`,
+  `axle.trace.server`, `axle.inlayHints.{enable,typeAnnotations,parameterNames}`,
+  `axle.semanticHighlighting.enable`, `axle.completion.snippets`,
+  `axle.tasks.enable`, `axle.statusBar.enable`, `axle.codeLens.enable`.
+- **Full rename** — rename now covers methods, fields, and types
+  (class / struct / interface / enum) in addition to locals, parameters,
+  and functions. A type rename rewrites the declaration, every
+  `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant`, and every
+  `: T` annotation; keyword names and stdlib / generated symbols are
+  refused.
+- **Generative code actions** — fill a call's missing arguments from the
+  callee's parameter names, generate a field-initialising constructor for
+  a class / struct, and stub an interface's unimplemented methods.
+- **Command-palette + context-menu commands**: `Axle: Rename Symbol`,
+  `Axle: Find References`, `Axle: Format Document`, and
+  `Axle: Toggle Code Lens` (delegating to the editor / LSP actions); the
+  first three also appear on the `.axle` editor context menu.
+- **Workspace server auto-discovery** — with `axle.server.path` at its
+  default, the extension now prefers a `target/release/axle-lsp` (then
+  `target/debug/axle-lsp`) build in the workspace over a `PATH` lookup,
+  so a stale system install no longer shadows the freshly built server.
+  An explicit `axle.server.path` still overrides discovery.
+- **Server staleness warning** — when the running server is an older
+  `major.minor` than the extension, the status bar shows a `$(warning)`
+  state and a one-time notification offers **Rebuild & Restart**
+  (`cargo build -p axle_lsp --release`, then restart). The startup-failure
+  dialog now also offers **Use workspace build** / **Rebuild** when the
+  binary is not found.
+- **Editor defaults for `[axle]`** — parameter hints, suggestions on
+  trigger characters, inlay hints on, and snippets sorted to the bottom
+  of completion lists.
 
-### Changed
+### Fixed
 
-- **TextMate grammar**: removed the hardcoded stdlib-class list
-  (semantic tokens cover them now and the list went stale on every
-  stdlib addition); added string interpolation (`${expr}`) and a
-  scope for generic parameters; distinguish match arrow `=>` from
-  return arrow `->`.
-- **`package.json` metadata**: refreshed description, added
-  `compiler` / `systems-programming` / `llvm` keywords.
-
-### Fixed (server-side; surfaces here automatically)
-
-- Function-call colouring no longer spills onto arguments
-  (`f("hi")` paints only `f`). Requires `axle-lsp` ≥ 0.2.5 with
-  the `callee_span` plumbing.
-- Completion is now context-aware after `.`, `::`, `use`, `:`,
-  and `new`.
-- Struct-literal colouring paints only the type identifier, not
-  the whole `Foo { x: 1 }`.
-- **Project-aware analysis**: `use crate::…` to a sibling module no
-  longer shows a false "undefined" error; goto-definition,
-  find-references, and `workspace/symbol` now cross project files, and
-  `use crate::…` completion lists the project's local modules. Saving a
-  file refreshes cross-file diagnostics in the other open documents.
-- **prepareRename** now offers a rename range + placeholder (the editor's
-  rename box pre-fills the identifier), and **signature help** highlights
-  the parameter under the cursor.
-- **Correct positions on non-ASCII lines** (UTF-16 columns), so hover /
-  goto / completion land on the right token past accented characters.
-- Hover type spelling now matches compiler diagnostics exactly
-  (`Point*`, `Array<T>`, `null`) — a deliberate alignment, not a
-  regression, from routing hover through the shared type renderer.
+- **Identifiers no longer render white in multi-file projects.** A local
+  binding's semantic token used to cover its entire `let` statement,
+  overlapping (and whitening) every identifier on the line; it is now
+  anchored on the binding name. Cross-module constants and stdlib static
+  calls (`Math::sin`) colour correctly.
+- **Hover shows source spellings, not internal symbols.** Hovering a
+  stdlib symbol now reads `fn sin(x: f64) : f64` instead of the
+  FFI-mangled `__axle_stdlib_math_Math_sin(arg0: f64)` — the source name
+  and real parameter names are carried through.
+- **Grammar accuracy.** The SIMD rule now matches the parser's full set
+  (`<i8|i16|i32|i64|f32|f64>x<2|4|8|16|32|64>`); the annotation list is
+  the real set (`@vectorize`, `@unroll`, `@noalias`, `@link_name`); the
+  negated type test `!is` is highlighted.
+- **Project-aware analysis**: `use crate::…` resolves across sibling
+  modules; goto / references / `workspace/symbol` cross project files;
+  saving refreshes cross-file diagnostics.
+- **Correct positions on non-ASCII lines** (UTF-16 columns).
+- Function-call colouring covers only the callee (`f("hi")` paints `f`);
+  struct-literal colouring paints only the type identifier.
+- Hover type spelling matches compiler diagnostics exactly (`Point*`,
+  `Array<T>`, `null`) via the shared type renderer.
 
 ## [0.1.0] — initial release
 
