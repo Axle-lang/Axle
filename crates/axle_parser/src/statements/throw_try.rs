@@ -11,7 +11,7 @@ impl Parser {
         let start = self.current_span();
         self.expect(Token::Throw)?;
         let expr = self.parse_expression()?;
-        self.expect(Token::Semicolon)?;
+        self.expect_semicolon_recovering();
         Ok(self.make_stmt(
             StatementKind::Throw(expr),
             start.merge(self.previous_span()),

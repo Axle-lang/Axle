@@ -54,6 +54,14 @@ pub const ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS: &str =
 pub const ERR_EXPECTED_LAMBDA_PARAM_NAME: &str = "Expected parameter name in lambda";
 pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
 
+// === Statement terminator ===
+// The language has no automatic semicolon insertion: every statement
+// ends with `;`. A missing terminator is recorded as a local error and
+// recovered from (the rest of the block keeps parsing) rather than
+// aborting the whole block.
+pub const ERR_EXPECTED_SEMICOLON: &str = "expected `;` to end the statement";
+pub const HINT_EXPECTED_SEMICOLON: &str = "add a `;` after the statement";
+
 // === Additional pattern and statement messages ===
 pub const ERR_EXPECTED_PATTERN: &str = "Expected pattern";
 pub const ERR_EXPECTED_MATCH_ARM_SEPARATOR: &str = "Expected ',' or ';' between match arms";

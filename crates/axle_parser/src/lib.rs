@@ -23,20 +23,33 @@ use axle_lexer::SpannedToken;
 /// Input: tokens from lexer
 /// Output: Program or list of parse errors
 pub fn parse(tokens: Vec<SpannedToken>) -> Result<Program, Vec<ParseError>> {
+    let (program, errors) = parse_recovering(tokens);
+    if errors.is_empty() {
+        Ok(program)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Recovering parse entry point: returns the recovered [`Program`]
+/// **and** every accumulated [`ParseError`], unconditionally.
+///
+/// `parse_program` already synchronises past a bad declaration and keeps
+/// going, so a single syntax error never blanks the rest of the tree.
+/// The IDE path consumes that partial AST to keep hover / completion /
+/// goto working mid-edit; the errors travel alongside it for diagnostics
+/// rather than replacing the result.
+pub fn parse_recovering(tokens: Vec<SpannedToken>) -> (Program, Vec<ParseError>) {
     let mut parser = Parser::new(tokens);
     match parser.parse_program() {
         Ok(program) => {
             let errors = parser.take_errors();
-            if errors.is_empty() {
-                Ok(program)
-            } else {
-                Err(errors)
-            }
+            (program, errors)
         }
         Err(e) => {
             let mut errors = parser.take_errors();
             errors.push(e);
-            Err(errors)
+            (Program::new(Vec::new(), axle_ast::Span::new(0, 0)), errors)
         }
     }
 }

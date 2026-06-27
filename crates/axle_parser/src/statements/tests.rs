@@ -551,4 +551,67 @@ mod tests {
             "@vectorize on non-loop must be a parse error"
         );
     }
+
+    // ── Missing-`;` recovery stays local to the block ────────────────
+
+    #[test]
+    fn test_parse_block_missing_semicolon_keeps_following_statements() {
+        use crate::parse_recovering;
+        use axle_ast::DeclarationKind;
+        use axle_lexer::tokenize;
+        // The `;` after `let x = 1` is missing. Recovery must record one
+        // error yet keep the two following statements, rather than
+        // dropping the rest of the block.
+        let source = "fn f() : void { let x = 1  bar(x); let y = 2; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let (program, errors) = parse_recovering(tokens);
+        let DeclarationKind::Function(fd) = &program.declarations[0].kind else {
+            panic!("expected a function declaration");
+        };
+        assert_eq!(
+            fd.body.statements.len(),
+            3,
+            "all three statements survive the missing `;`"
+        );
+        assert_eq!(errors.len(), 1, "exactly one missing-`;` error is recorded");
+    }
+
+    #[test]
+    fn test_parse_missing_semicolon_still_errors() {
+        use axle_lexer::tokenize;
+        // Recovery must not make the compiler accept the file: the
+        // non-recovering `parse` entry point still returns `Err`.
+        let source = "fn f() : void { let x = 1  bar(x); let y = 2; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        assert!(
+            crate::parse(tokens).is_err(),
+            "a missing `;` must still be rejected by the compiler path"
+        );
+    }
+
+    #[test]
+    fn test_parse_missing_semicolon_preserves_later_declarations() {
+        use crate::parse_recovering;
+        use axle_ast::DeclarationKind;
+        use axle_lexer::tokenize;
+        // A `;` is missing inside `a`'s body. `b` and `C` must still be
+        // recognised as their own top-level declarations, not swallowed
+        // or mis-attributed.
+        let source = "fn a() : void { let x = 1  bar(x); } fn b() : void { } class C { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let (program, errors) = parse_recovering(tokens);
+        assert!(!errors.is_empty(), "the missing `;` is still recorded");
+        let names: Vec<&str> = program
+            .declarations
+            .iter()
+            .filter_map(|d| match &d.kind {
+                DeclarationKind::Function(f) => Some(f.name.as_str()),
+                DeclarationKind::Class(c) => Some(c.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(names.contains(&"a"), "`a` parsed");
+        assert!(names.contains(&"b"), "`b` parsed after the error");
+        assert!(names.contains(&"C"), "`C` parsed after the error");
+    }
 }

@@ -61,12 +61,12 @@ impl Parser {
             Token::Match => self.parse_match(),
             Token::Break => {
                 self.advance();
-                self.expect(Token::Semicolon)?;
+                self.expect_semicolon_recovering();
                 Ok(self.make_stmt(StatementKind::Break, start.merge(self.previous_span())))
             }
             Token::Continue => {
                 self.advance();
-                self.expect(Token::Semicolon)?;
+                self.expect_semicolon_recovering();
                 Ok(self.make_stmt(StatementKind::Continue, start.merge(self.previous_span())))
             }
             Token::Return => self.parse_return(),
@@ -78,7 +78,7 @@ impl Parser {
             Token::Super => {
                 self.advance();
                 let args = self.parse_call_args()?;
-                self.expect(Token::Semicolon)?;
+                self.expect_semicolon_recovering();
                 Ok(self.make_stmt(
                     StatementKind::SuperCall { args },
                     start.merge(self.previous_span()),
@@ -105,7 +105,7 @@ impl Parser {
             }
             _ => {
                 let expr = self.parse_expression()?;
-                self.expect(Token::Semicolon)?;
+                self.expect_semicolon_recovering();
                 Ok(self.make_stmt(
                     StatementKind::Expression(expr),
                     start.merge(self.previous_span()),
@@ -230,7 +230,17 @@ impl Parser {
 
         let mut statements = vec![];
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            statements.push(self.parse_statement()?);
+            // Mirror `parse_program`'s catch loop, but resync *within*
+            // the block: a malformed statement is recorded and skipped,
+            // and the following statements keep parsing instead of being
+            // dropped with the propagated error.
+            match self.parse_statement() {
+                Ok(stmt) => statements.push(stmt),
+                Err(e) => {
+                    self.add_error(e);
+                    self.synchronize_in_block();
+                }
+            }
         }
 
         self.expect(Token::RBrace)?;

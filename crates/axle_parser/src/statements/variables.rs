@@ -125,7 +125,7 @@ impl Parser {
     /// directly, since its own `;` separates the clauses.
     pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
         let decl = self.parse_variable_decl_inner()?;
-        self.expect(Token::Semicolon)?;
+        self.expect_semicolon_recovering();
         Ok(decl)
     }
 }
