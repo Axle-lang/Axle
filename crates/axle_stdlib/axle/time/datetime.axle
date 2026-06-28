@@ -89,9 +89,15 @@ native fn dayOfWeek(millis : i64) : i32;
  * @param second  0..59
  * @param millis  sub-second component, 0..999
  */
-native fn buildEpochMillis(year : i32, month : i32, day : i32,
-                           hour : i32, minute : i32, second : i32,
-                           millis : i32) : i64;
+native fn buildEpochMillis(
+    year : i32,
+    month : i32,
+    day : i32,
+    hour : i32,
+    minute : i32,
+    second : i32,
+    millis : i32
+) : i64;
 
 // ─── Parsing ──────────────────────────────────────────────────
 
@@ -113,7 +119,7 @@ native fn parseIso8601(s : string) : i64 ! ParseException;
  * LocalDateTime so call chains stay immutable-style.
  */
 class LocalDateTime {
-    handle : i64,
+    handle : i64;
 
     /** A `LocalDateTime` for the current UTC instant. */
     native fn now() : LocalDateTime;
@@ -131,8 +137,14 @@ class LocalDateTime {
      * @param minute  0..59
      * @param second  0..59
      */
-    native fn fromComponents(year : i32, month : i32, day : i32,
-                             hour : i32, minute : i32, second : i32) : LocalDateTime;
+    native fn fromComponents(
+        year : i32,
+        month : i32,
+        day : i32,
+        hour : i32,
+        minute : i32,
+        second : i32
+    ) : LocalDateTime;
 
     /** UTC calendar year. */
     native fn getYear() : i32;

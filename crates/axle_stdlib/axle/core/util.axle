@@ -15,8 +15,8 @@
  * construction and read back as plain fields.
  */
 class Pair<A, B> {
-    first : A,
-    second : B,
+    first  : A;
+    second : B;
 
     /**
      * Pair holding `first` and `second`.
@@ -40,8 +40,8 @@ class Pair<A, B> {
  */
 
 class Optional<T> {
-    has : bool,
-    value : T,
+    has   : bool;
+    value : T;
 
     /**
      * Low-level constructor: `present` flags whether `v` is a real value.

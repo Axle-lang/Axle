@@ -68,6 +68,9 @@ Supported patterns:
   bind each field; see `expr/match_enum.rs`)
 - Struct destructuring (`Point { x: 0 }`)
 - Ranges (`lo..hi` / `lo..=hi`), or-patterns (`a | b`)
+- Constant patterns (`ConstEq`): a pattern name that sema resolved to a
+  `const` (local / param / global) — evaluated at the match site and
+  compared with a single `icmp eq`, the same bound-evaluation path ranges use
 - Wildcard (`_`), guards (`pat if cond`)
 
 Enum `match` is checked for exhaustiveness in sema, so a fully-covered

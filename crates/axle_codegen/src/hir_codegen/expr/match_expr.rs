@@ -172,6 +172,7 @@ fn pattern_matches<'ctx, 'hir>(
         HirPattern::IntRange { lo, hi, inclusive } => {
             match_int_range(cg, scrutinee, lo, hi, *inclusive)
         }
+        HirPattern::ConstEq { value } => match_const_eq(cg, scrutinee, value),
         HirPattern::Or(branches) => match_or(cg, branches, scrutinee, bindings),
         HirPattern::Struct { class_id, fields } => {
             match_struct(cg, scrutinee, *class_id, fields, bindings)
@@ -357,6 +358,25 @@ fn match_int_range<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
+        .map_err(Into::into)
+}
+
+/// Lower a `CONST` pattern: `scrutinee == value`, where `value` is the
+/// resolved constant reference sema produced (a `Local` / `Param` /
+/// `Global` read). Evaluates it at the match site — reusing the same
+/// width-coercing path as a range bound — and emits a single `icmp eq`.
+/// The constant is sema-checked integer / bool / char, so it lowers to an
+/// integer value.
+fn match_const_eq<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    scrutinee: BasicValueEnum<'ctx>,
+    value: &axle_hir::HirExpr,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let sv = scrutinee.into_int_value();
+    let val = coerce_to_int_type(cg, value, sv.get_type())?;
+    cg.mcg
+        .builder
+        .build_int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 

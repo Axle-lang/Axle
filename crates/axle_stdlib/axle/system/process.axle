@@ -137,7 +137,7 @@ native fn envOrDefault(key : string, fallback : string) : string;
  * marshalling at the FFI boundary.
  */
 class ProcessBuilder {
-    handle : i64,
+    handle : i64;
 
     /**
      * Begin building a command.
@@ -186,20 +186,24 @@ class ProcessBuilder {
  * `getStdout()` / `getStderr()` and its `exitValue()`.
  */
 class Process implements Closeable {
-    handle : i64,
+    handle : i64;
 
     /**
      * Terminate the process with status `code` (alias of `System::exit`).
      * @param code  exit status reported to the parent (`0` = success).
      */
-    static fn exit(code : i32) : void { exit(code); }
+    static fn exit(code : i32) : void {
+        exit(code);
+    }
 
     /**
      * Set environment variable `key` to `value`; inherited by child processes.
      * @param key    environment variable name to assign.
      * @param value  value to bind; overwrites any prior binding.
      */
-    static fn setEnv(key : string, value : string) : void { setEnv(key, value); }
+    static fn setEnv(key : string, value : string) : void {
+        setEnv(key, value);
+    }
 
     /**
      * Block until the child exits.

@@ -19,9 +19,9 @@
  * decimals.
  */
 
-use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::{putStr, putUtf8, bytesMatchAt, findByte};
-use std::text::{bytesToString, bufferAddr};   // safe string-from-bytes bridges
+use std::text::{bytesToString, bufferAddr}; // safe string-from-bytes bridges
 
 // ─── Entity-decoding helpers (htmlUnescape) ───────────────────
 
@@ -51,20 +51,22 @@ fn __rangeEquals(s : string, start : i64, len : i64, lit : string) : bool {
  * @param len     number of body bytes (the digits, plus a leading x/X)
  */
 fn __numericEntity(s : string, start : i64, len : i64) : i64 {
-    const LOWER_X_CHAR  : i32 = 120;       // 'x'
-    const UPPER_X_CHAR  : i32 = 88;        // 'X'
-    const DIGIT_0_CHAR  : i32 = 48;        // '0'
-    const DIGIT_9_CHAR  : i32 = 57;        // '9'
-    const LOWER_A_CHAR  : i32 = 97;        // 'a'
-    const LOWER_F_CHAR  : i32 = 102;       // 'f'
-    const UPPER_A_CHAR  : i32 = 65;        // 'A'
-    const UPPER_F_CHAR  : i32 = 70;        // 'F'
-    const HEX_LETTER_VALUE : i32 = 10;     // value of 'a'/'A' as a hex digit
-    const MAX_SCALAR    : i64 = 1114111;   // U+10FFFF
-    const SURROGATE_LO  : i32 = 55296;     // U+D800
-    const SURROGATE_HI  : i32 = 57343;     // U+DFFF
+    const LOWER_X_CHAR : i32 = 120;    // 'x'
+    const UPPER_X_CHAR : i32 = 88;     // 'X'
+    const DIGIT_0_CHAR : i32 = 48;     // '0'
+    const DIGIT_9_CHAR : i32 = 57;     // '9'
+    const LOWER_A_CHAR : i32 = 97;     // 'a'
+    const LOWER_F_CHAR : i32 = 102;    // 'f'
+    const UPPER_A_CHAR : i32 = 65;     // 'A'
+    const UPPER_F_CHAR : i32 = 70;     // 'F'
+    const HEX_LETTER_VALUE : i32 = 10; // value of 'a'/'A' as a hex digit
+    const MAX_SCALAR : i64 = 1114111;  // U+10FFFF
+    const SURROGATE_LO : i32 = 55296;  // U+D800
+    const SURROGATE_HI : i32 = 57343;  // U+DFFF
 
-    if (len <= 0) { return -1; }
+    if (len <= 0) {
+        return -1;
+    }
 
     let isHex : bool = false;
     let pos : i64 = start;
@@ -74,28 +76,42 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
         isHex = true;
         pos = start + 1;
         remaining = len - 1;
-        if (remaining <= 0) { return -1; }
+        if (remaining <= 0) {
+            return -1;
+        }
     }
 
     let value : i64 = 0;
     for (i of (0 as i64)..remaining) {
         let ch : i32 = s.byteAt(pos + i) & 0xFF;
         let digit : i32 = -1;
-        if (ch >= DIGIT_0_CHAR && ch <= DIGIT_9_CHAR) {                       // '0'..'9'
+        if (ch >= DIGIT_0_CHAR && ch <= DIGIT_9_CHAR) {
+            // '0'..'9'
             digit = ch - DIGIT_0_CHAR;
-        } else if (isHex && ch >= LOWER_A_CHAR && ch <= LOWER_F_CHAR) {       // 'a'..'f'
+        } else if (isHex && ch >= LOWER_A_CHAR && ch <= LOWER_F_CHAR) {
+            // 'a'..'f'
             digit = ch - LOWER_A_CHAR + HEX_LETTER_VALUE;
-        } else if (isHex && ch >= UPPER_A_CHAR && ch <= UPPER_F_CHAR) {       // 'A'..'F'
+        } else if (isHex && ch >= UPPER_A_CHAR && ch <= UPPER_F_CHAR) {
+            // 'A'..'F'
             digit = ch - UPPER_A_CHAR + HEX_LETTER_VALUE;
         }
-        if (digit < 0) { return -1; }
+        if (digit < 0) {
+            return -1;
+        }
 
-        if (isHex) { value = value * 16 + digit; }
-        else { value = value * 10 + digit; }
-        if (value > MAX_SCALAR) { return -1; }
+        if (isHex) {
+            value = value * 16 + digit;
+        } else {
+            value = value * 10 + digit;
+        }
+        if (value > MAX_SCALAR) {
+            return -1;
+        }
     }
 
-    if (value >= SURROGATE_LO && value <= SURROGATE_HI) { return -1; }   // UTF-16 surrogate
+    if (value >= SURROGATE_LO && value <= SURROGATE_HI) {
+        return -1; // UTF-16 surrogate
+    }
     return value;
 }
 
@@ -109,14 +125,16 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
  * @param s   untrusted text to escape for an HTML body / attribute
  */
 fn htmlEscape(s : string) : string {
-    const AMPERSAND_CHAR : i32 = 38;     // '&'
-    const LESS_THAN_CHAR : i32 = 60;     // '<'
-    const GREATER_THAN_CHAR : i32 = 62;  // '>'
-    const QUOTE_CHAR     : i32 = 34;     // '"'
-    const APOSTROPHE_CHAR : i32 = 39;    // '\''
+    const AMPERSAND_CHAR : i32 = 38;    // '&'
+    const LESS_THAN_CHAR : i32 = 60;    // '<'
+    const GREATER_THAN_CHAR : i32 = 62; // '>'
+    const QUOTE_CHAR : i32 = 34;        // '"'
+    const APOSTROPHE_CHAR : i32 = 39;   // '\''
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) { return ""; }
+    if (srcLen == 0) {
+        return "";
+    }
 
     // Worst case is `"` → `&quot;` (6 bytes per input byte).
     let bufferStore : i8[] = malloc<i8>(srcLen * 6);
@@ -125,12 +143,17 @@ fn htmlEscape(s : string) : string {
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
-        if (byte == AMPERSAND_CHAR)         { outLen = putStr(buffer, outLen, "&amp;"); }
-        else if (byte == LESS_THAN_CHAR)    { outLen = putStr(buffer, outLen, "&lt;"); }
-        else if (byte == GREATER_THAN_CHAR) { outLen = putStr(buffer, outLen, "&gt;"); }
-        else if (byte == QUOTE_CHAR)        { outLen = putStr(buffer, outLen, "&quot;"); }
-        else if (byte == APOSTROPHE_CHAR)   { outLen = putStr(buffer, outLen, "&#39;"); }
-        else {
+        if (byte == AMPERSAND_CHAR) {
+            outLen = putStr(buffer, outLen, "&amp;");
+        } else if (byte == LESS_THAN_CHAR) {
+            outLen = putStr(buffer, outLen, "&lt;");
+        } else if (byte == GREATER_THAN_CHAR) {
+            outLen = putStr(buffer, outLen, "&gt;");
+        } else if (byte == QUOTE_CHAR) {
+            outLen = putStr(buffer, outLen, "&quot;");
+        } else if (byte == APOSTROPHE_CHAR) {
+            outLen = putStr(buffer, outLen, "&#39;");
+        } else {
             bufferStore[outLen] = byte as i8;
             outLen = outLen + 1;
         }
@@ -159,16 +182,18 @@ fn htmlAttrEscape(s : string) : string {
  * @param s   HTML-escaped text whose entity references to decode
  */
 fn htmlUnescape(s : string) : string {
-    const AMPERSAND_CHAR : i32 = 38;     // '&'
-    const LESS_THAN_CHAR : i32 = 60;     // '<'
-    const GREATER_THAN_CHAR : i32 = 62;  // '>'
-    const QUOTE_CHAR     : i32 = 34;     // '"'
-    const APOSTROPHE_CHAR : i32 = 39;    // '\''
-    const SEMICOLON_CHAR : i32 = 59;     // ';'
-    const HASH_CHAR      : i32 = 35;     // '#'
+    const AMPERSAND_CHAR : i32 = 38;    // '&'
+    const LESS_THAN_CHAR : i32 = 60;    // '<'
+    const GREATER_THAN_CHAR : i32 = 62; // '>'
+    const QUOTE_CHAR : i32 = 34;        // '"'
+    const APOSTROPHE_CHAR : i32 = 39;   // '\''
+    const SEMICOLON_CHAR : i32 = 59;    // ';'
+    const HASH_CHAR : i32 = 35;         // '#'
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) { return ""; }
+    if (srcLen == 0) {
+        return "";
+    }
 
     // Every reference decodes to no more bytes than it occupies, so
     // the input length is a sufficient upper bound.
@@ -181,11 +206,11 @@ fn htmlUnescape(s : string) : string {
     // variable — this stays a `while` rather than a counted `for`.
     while (pos < srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
-        if (byte != AMPERSAND_CHAR) {           // not '&' — copy verbatim
+        if (byte != AMPERSAND_CHAR) {
+            // not '&' — copy verbatim
             bufferStore[outLen] = byte as i8;
             outLen = outLen + 1;
             pos = pos + 1;
-
         } else {
             let semi : i64 = findByte(s, pos, srcLen, SEMICOLON_CHAR);
             if (semi < 0) {
@@ -195,7 +220,6 @@ fn htmlUnescape(s : string) : string {
                     outLen = outLen + 1;
                     pos = pos + 1;
                 }
-
             } else {
                 let bodyStart : i64 = pos + 1;
                 let bodyLen : i64 = semi - bodyStart;
@@ -256,7 +280,7 @@ fn htmlUnescape(s : string) : string {
  * @param s   argument to quote safely for a POSIX shell
  */
 fn shellQuotePosix(s : string) : string {
-    const SINGLE_QUOTE_CHAR : i32 = 39;   // '\''
+    const SINGLE_QUOTE_CHAR : i32 = 39; // '\''
 
     let srcLen : i64 = strByteLen(s);
 
@@ -267,7 +291,7 @@ fn shellQuotePosix(s : string) : string {
 
     let outLen : i64 = 0;
     bufferStore[outLen] = SINGLE_QUOTE_CHAR as i8;
-    outLen = outLen + 1;   // opening '
+    outLen = outLen + 1; // opening '
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte == SINGLE_QUOTE_CHAR) {
@@ -278,7 +302,7 @@ fn shellQuotePosix(s : string) : string {
         }
     }
     bufferStore[outLen] = SINGLE_QUOTE_CHAR as i8;
-    outLen = outLen + 1;   // closing '
+    outLen = outLen + 1; // closing '
 
     let result : string = bytesToString(bufferStore, outLen);
     return result;
@@ -292,7 +316,7 @@ fn shellQuotePosix(s : string) : string {
  * @param s   argument to quote for `cmd.exe`
  */
 fn shellQuoteWindows(s : string) : string {
-    const DOUBLE_QUOTE_CHAR : i32 = 34;   // '"'
+    const DOUBLE_QUOTE_CHAR : i32 = 34; // '"'
 
     let srcLen : i64 = strByteLen(s);
 
@@ -303,7 +327,7 @@ fn shellQuoteWindows(s : string) : string {
 
     let outLen : i64 = 0;
     bufferStore[outLen] = DOUBLE_QUOTE_CHAR as i8;
-    outLen = outLen + 1;   // opening "
+    outLen = outLen + 1; // opening "
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte == DOUBLE_QUOTE_CHAR) {
@@ -314,7 +338,7 @@ fn shellQuoteWindows(s : string) : string {
         }
     }
     bufferStore[outLen] = DOUBLE_QUOTE_CHAR as i8;
-    outLen = outLen + 1;   // closing "
+    outLen = outLen + 1; // closing "
 
     let result : string = bytesToString(bufferStore, outLen);
     return result;
@@ -330,10 +354,12 @@ fn shellQuoteWindows(s : string) : string {
  * @param s   string-literal body whose `'` quotes to double
  */
 fn sqlEscapeLiteral(s : string) : string {
-    const SINGLE_QUOTE_CHAR : i32 = 39;   // '\''
+    const SINGLE_QUOTE_CHAR : i32 = 39; // '\''
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) { return ""; }
+    if (srcLen == 0) {
+        return "";
+    }
 
     // Worst case is every byte being `'` → `''` (2 bytes).
     let buffer : i8[] = malloc<i8>(srcLen * 2);

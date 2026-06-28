@@ -21,8 +21,8 @@
  * @param c   codepoint to classify; values ≥ 128 yield `false`
  */
 fn isAscii(c : i32) : bool {
-    const ASCII_MIN : i32 = 0;     // first ASCII codepoint
-    const ASCII_MAX : i32 = 127;   // last ASCII codepoint (0x7F)
+    const ASCII_MIN : i32 = 0;   // first ASCII codepoint
+    const ASCII_MAX : i32 = 127; // last ASCII codepoint (0x7F)
 
     return c >= ASCII_MIN && c <= ASCII_MAX;
 }
@@ -33,8 +33,8 @@ fn isAscii(c : i32) : bool {
  * @param c   codepoint to test against the 65..=90 ('A'..'Z') range
  */
 fn isUpper(c : i32) : bool {
-    const UPPER_A : i32 = 65;   // 'A'
-    const UPPER_Z : i32 = 90;   // 'Z'
+    const UPPER_A : i32 = 65; // 'A'
+    const UPPER_Z : i32 = 90; // 'Z'
 
     return c >= UPPER_A && c <= UPPER_Z;
 }
@@ -45,8 +45,8 @@ fn isUpper(c : i32) : bool {
  * @param c   codepoint to test against the 97..=122 ('a'..'z') range
  */
 fn isLower(c : i32) : bool {
-    const LOWER_A : i32 = 97;    // 'a'
-    const LOWER_Z : i32 = 122;   // 'z'
+    const LOWER_A : i32 = 97;  // 'a'
+    const LOWER_Z : i32 = 122; // 'z'
 
     return c >= LOWER_A && c <= LOWER_Z;
 }
@@ -66,8 +66,8 @@ fn isAlpha(c : i32) : bool {
  * @param c   codepoint to test against the 48..=57 ('0'..'9') range
  */
 fn isDigit(c : i32) : bool {
-    const ZERO_DIGIT : i32 = 48;   // '0'
-    const NINE_DIGIT : i32 = 57;   // '9'
+    const ZERO_DIGIT : i32 = 48; // '0'
+    const NINE_DIGIT : i32 = 57; // '9'
 
     return c >= ZERO_DIGIT && c <= NINE_DIGIT;
 }
@@ -87,14 +87,20 @@ fn isAlphanumeric(c : i32) : bool {
  * @param c   codepoint to test against the decimal and 'a'..'f'/'A'..'F' ranges
  */
 fn isHexDigit(c : i32) : bool {
-    const UPPER_A : i32 = 65;    // 'A'
-    const UPPER_F : i32 = 70;    // 'F'
-    const LOWER_A : i32 = 97;    // 'a'
-    const LOWER_F : i32 = 102;   // 'f'
+    const UPPER_A : i32 = 65;  // 'A'
+    const UPPER_F : i32 = 70;  // 'F'
+    const LOWER_A : i32 = 97;  // 'a'
+    const LOWER_F : i32 = 102; // 'f'
 
-    if (isDigit(c)) { return true; }
-    if (c >= UPPER_A && c <= UPPER_F) { return true; }
-    if (c >= LOWER_A && c <= LOWER_F) { return true; }
+    if (isDigit(c)) {
+        return true;
+    }
+    if (c >= UPPER_A && c <= UPPER_F) {
+        return true;
+    }
+    if (c >= LOWER_A && c <= LOWER_F) {
+        return true;
+    }
     return false;
 }
 
@@ -104,20 +110,17 @@ fn isHexDigit(c : i32) : bool {
  * @param c   codepoint to test against the six whitespace codes (9..13, 32)
  */
 fn isWhitespace(c : i32) : bool {
-    const SPACE : i32 = 32;             // ' '
-    const HORIZONTAL_TAB : i32 = 9;     // '\t'
-    const LINE_FEED : i32 = 10;         // '\n'
-    const VERTICAL_TAB : i32 = 11;      // '\v'
-    const FORM_FEED : i32 = 12;         // '\f'
-    const CARRIAGE_RETURN : i32 = 13;   // '\r'
+    const SPACE : i32 = 32;           // ' '
+    const HORIZONTAL_TAB : i32 = 9;   // '\t'
+    const LINE_FEED : i32 = 10;       // '\n'
+    const VERTICAL_TAB : i32 = 11;    // '\v'
+    const FORM_FEED : i32 = 12;       // '\f'
+    const CARRIAGE_RETURN : i32 = 13; // '\r'
 
-    if (c == SPACE) { return true; }
-    if (c == HORIZONTAL_TAB) { return true; }
-    if (c == LINE_FEED) { return true; }
-    if (c == VERTICAL_TAB) { return true; }
-    if (c == FORM_FEED) { return true; }
-    if (c == CARRIAGE_RETURN) { return true; }
-    return false;
+    return match c {
+        SPACE | HORIZONTAL_TAB | LINE_FEED | VERTICAL_TAB | FORM_FEED | CARRIAGE_RETURN => true,
+        _ => false,
+    };
 }
 
 /**
@@ -126,13 +129,15 @@ fn isWhitespace(c : i32) : bool {
  * @param c   codepoint to test against the C0 controls (0..31) and DEL (127)
  */
 fn isControl(c : i32) : bool {
-    const CONTROL_MIN : i32 = 0;    // first control code
-    const CONTROL_MAX : i32 = 31;   // last C0 control code (0x1F)
-    const DELETE : i32 = 127;       // DEL (0x7F)
+    const CONTROL_MIN : i32 = 0;  // first control code
+    const CONTROL_MAX : i32 = 31; // last C0 control code (0x1F)
+    const DELETE : i32 = 127;     // DEL (0x7F)
 
-    if (c >= CONTROL_MIN && c <= CONTROL_MAX) { return true; }
-    if (c == DELETE) { return true; }
-    return false;
+    return match c {
+        CONTROL_MIN..=CONTROL_MAX => true,
+        DELETE => true,
+        _ => false,
+    };
 }
 
 /**
@@ -141,8 +146,8 @@ fn isControl(c : i32) : bool {
  * @param c   codepoint to test against the printable range (space..'~', 32..126)
  */
 fn isPrintable(c : i32) : bool {
-    const SPACE : i32 = 32;       // ' ' (0x20) — first printable
-    const TILDE : i32 = 126;      // '~' (0x7E) — last printable
+    const SPACE : i32 = 32;  // ' ' (0x20) — first printable
+    const TILDE : i32 = 126; // '~' (0x7E) — last printable
 
     return c >= SPACE && c <= TILDE;
 }
@@ -154,11 +159,17 @@ fn isPrintable(c : i32) : bool {
  * @param c   codepoint to test; passes if printable but not space or alphanumeric
  */
 fn isPunctuation(c : i32) : bool {
-    const SPACE : i32 = 32;   // ' '
+    const SPACE : i32 = 32; // ' '
 
-    if (!isPrintable(c)) { return false; }
-    if (c == SPACE) { return false; }
-    if (isAlphanumeric(c)) { return false; }
+    if (!isPrintable(c)) {
+        return false;
+    }
+    if (c == SPACE) {
+        return false;
+    }
+    if (isAlphanumeric(c)) {
+        return false;
+    }
     return true;
 }
 
@@ -174,7 +185,7 @@ fn isPunctuation(c : i32) : bool {
  * @param c   codepoint to fold; only 'a'..'z' is shifted, all else passes through
  */
 fn toUpperAscii(c : i32) : i32 {
-    const CASE_BIT : i32 = 32;   // 0x20 — ASCII case-fold bit (bit 5)
+    const CASE_BIT : i32 = 32; // 0x20 — ASCII case-fold bit (bit 5)
 
     if (isLower(c)) {
         return c - CASE_BIT;
@@ -188,7 +199,7 @@ fn toUpperAscii(c : i32) : i32 {
  * @param c   codepoint to fold; only 'A'..'Z' is shifted, all else passes through
  */
 fn toLowerAscii(c : i32) : i32 {
-    const CASE_BIT : i32 = 32;   // 0x20 — ASCII case-fold bit (bit 5)
+    const CASE_BIT : i32 = 32; // 0x20 — ASCII case-fold bit (bit 5)
 
     if (isUpper(c)) {
         return c + CASE_BIT;
@@ -205,18 +216,20 @@ fn toLowerAscii(c : i32) : i32 {
  * @param c   hex-digit codepoint to decode; non-hex inputs yield -1
  */
 fn hexVal(c : i32) : i32 {
-    const ZERO_DIGIT : i32 = 48;        // '0'
-    const NINE_DIGIT : i32 = 57;        // '9'
-    const LOWER_A : i32 = 97;           // 'a'
-    const LOWER_F : i32 = 102;          // 'f'
-    const UPPER_A : i32 = 65;           // 'A'
-    const UPPER_F : i32 = 70;           // 'F'
-    const HEX_LETTER_VALUE : i32 = 10;  // value of 'a'/'A' as a hex digit
+    const ZERO_DIGIT : i32 = 48;       // '0'
+    const NINE_DIGIT : i32 = 57;       // '9'
+    const LOWER_A : i32 = 97;          // 'a'
+    const LOWER_F : i32 = 102;         // 'f'
+    const UPPER_A : i32 = 65;          // 'A'
+    const UPPER_F : i32 = 70;          // 'F'
+    const HEX_LETTER_VALUE : i32 = 10; // value of 'a'/'A' as a hex digit
 
-    if (c >= ZERO_DIGIT && c <= NINE_DIGIT) { return c - ZERO_DIGIT; }
-    if (c >= LOWER_A && c <= LOWER_F) { return c - LOWER_A + HEX_LETTER_VALUE; }
-    if (c >= UPPER_A && c <= UPPER_F) { return c - UPPER_A + HEX_LETTER_VALUE; }
-    return -1;
+    return match c {
+        ZERO_DIGIT..=NINE_DIGIT => c - ZERO_DIGIT,
+        LOWER_A..=LOWER_F => c - LOWER_A + HEX_LETTER_VALUE,
+        UPPER_A..=UPPER_F => c - UPPER_A + HEX_LETTER_VALUE,
+        _ => -1,
+    };
 }
 
 /**
@@ -225,11 +238,13 @@ fn hexVal(c : i32) : i32 {
  * @param nibble   4-bit value 0..15 to render as '0'..'9'/'a'..'f'
  */
 fn hexLower(nibble : i32) : i32 {
-    const ZERO_DIGIT : i32 = 48;        // '0'
-    const LOWER_A : i32 = 97;           // 'a'
-    const HEX_LETTER_VALUE : i32 = 10;  // first letter-valued nibble ('a' == 10)
+    const ZERO_DIGIT : i32 = 48;       // '0'
+    const LOWER_A : i32 = 97;          // 'a'
+    const HEX_LETTER_VALUE : i32 = 10; // first letter-valued nibble ('a' == 10)
 
-    if (nibble < HEX_LETTER_VALUE) { return ZERO_DIGIT + nibble; }
+    if (nibble < HEX_LETTER_VALUE) {
+        return ZERO_DIGIT + nibble;
+    }
     return LOWER_A + (nibble - HEX_LETTER_VALUE);
 }
 
@@ -239,10 +254,12 @@ fn hexLower(nibble : i32) : i32 {
  * @param nibble   4-bit value 0..15 to render as '0'..'9'/'A'..'F'
  */
 fn hexUpper(nibble : i32) : i32 {
-    const ZERO_DIGIT : i32 = 48;        // '0'
-    const UPPER_A : i32 = 65;           // 'A'
-    const HEX_LETTER_VALUE : i32 = 10;  // first letter-valued nibble ('A' == 10)
+    const ZERO_DIGIT : i32 = 48;       // '0'
+    const UPPER_A : i32 = 65;          // 'A'
+    const HEX_LETTER_VALUE : i32 = 10; // first letter-valued nibble ('A' == 10)
 
-    if (nibble < HEX_LETTER_VALUE) { return ZERO_DIGIT + nibble; }
+    if (nibble < HEX_LETTER_VALUE) {
+        return ZERO_DIGIT + nibble;
+    }
     return UPPER_A + (nibble - HEX_LETTER_VALUE);
 }

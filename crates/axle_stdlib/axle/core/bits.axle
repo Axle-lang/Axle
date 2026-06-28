@@ -26,14 +26,18 @@
  *
  * @param x   raw 32-bit pattern whose set bits are counted (sign ignored)
  */
-fn popcount32(x : i32) : i32 { return popcnt_i32(x); }
+fn popcount32(x : i32) : i32 {
+    return popcnt_i32(x);
+}
 
 /**
  * Count of set bits in the 64-bit operand.
  *
  * @param x   raw 64-bit pattern whose set bits are counted (sign ignored)
  */
-fn popcount64(x : i64) : i32 { return popcnt_i64(x) as i32; }
+fn popcount64(x : i64) : i32 {
+    return popcnt_i64(x) as i32;
+}
 
 // ─── Leading / trailing zero count ──────────────────────────
 
@@ -42,28 +46,36 @@ fn popcount64(x : i64) : i32 { return popcnt_i64(x) as i32; }
  *
  * @param x   raw 32-bit pattern scanned from the MSB; `0` yields 32
  */
-fn leadingZeros32(x : i32) : i32 { return ctlz_i32(x); }
+fn leadingZeros32(x : i32) : i32 {
+    return ctlz_i32(x);
+}
 
 /**
  * Number of leading zero bits in the 64-bit operand.
  *
  * @param x   raw 64-bit pattern scanned from the MSB; `0` yields 64
  */
-fn leadingZeros64(x : i64) : i32 { return ctlz_i64(x) as i32; }
+fn leadingZeros64(x : i64) : i32 {
+    return ctlz_i64(x) as i32;
+}
 
 /**
  * Number of trailing zero bits in the 32-bit operand.
  *
  * @param x   raw 32-bit pattern scanned from the LSB; `0` yields 32
  */
-fn trailingZeros32(x : i32) : i32 { return cttz_i32(x); }
+fn trailingZeros32(x : i32) : i32 {
+    return cttz_i32(x);
+}
 
 /**
  * Number of trailing zero bits in the 64-bit operand.
  *
  * @param x   raw 64-bit pattern scanned from the LSB; `0` yields 64
  */
-fn trailingZeros64(x : i64) : i32 { return cttz_i64(x) as i32; }
+fn trailingZeros64(x : i64) : i32 {
+    return cttz_i64(x) as i32;
+}
 
 // ─── Byte swap (endianness flip) ────────────────────────────
 
@@ -86,7 +98,9 @@ fn byteSwap32(x : i32) : i32 {
  *
  * @param x   8-byte pattern whose bytes are reversed (b0↔b7 … b3↔b4)
  */
-fn byteSwap64(x : i64) : i64 { return bswap_i64(x); }
+fn byteSwap64(x : i64) : i64 {
+    return bswap_i64(x);
+}
 
 // ─── Rotates ────────────────────────────────────────────────
 //
@@ -101,7 +115,9 @@ fn byteSwap64(x : i64) : i64 { return bswap_i64(x); }
  */
 fn rotateLeft32(x : i32, n : i32) : i32 {
     let shift : i32 = n & 31;
-    if (shift == 0) { return x; }
+    if (shift == 0) {
+        return x;
+    }
     let mask32 : i64 = 0xFFFFFFFF;
     let xWide : i64 = (x as i64) & mask32;
     let left : i64 = (xWide << shift) & mask32;
@@ -115,7 +131,9 @@ fn rotateLeft32(x : i32, n : i32) : i32 {
  * @param x   64-bit pattern to rotate
  * @param n   shift amount, taken modulo 64 (`n & 63`)
  */
-fn rotateLeft64(x : i64, n : i32) : i64 { return rotl_i64(x, n); }
+fn rotateLeft64(x : i64, n : i32) : i64 {
+    return rotl_i64(x, n);
+}
 
 /**
  * Rotate the 32-bit value right by `n` bits.
@@ -125,7 +143,9 @@ fn rotateLeft64(x : i64, n : i32) : i64 { return rotl_i64(x, n); }
  */
 fn rotateRight32(x : i32, n : i32) : i32 {
     let shift : i32 = n & 31;
-    if (shift == 0) { return x; }
+    if (shift == 0) {
+        return x;
+    }
     return rotateLeft32(x, 32 - shift);
 }
 
@@ -135,7 +155,9 @@ fn rotateRight32(x : i32, n : i32) : i32 {
  * @param x   64-bit pattern to rotate
  * @param n   shift amount, taken modulo 64 (`n & 63`)
  */
-fn rotateRight64(x : i64, n : i32) : i64 { return rotr_i64(x, n); }
+fn rotateRight64(x : i64, n : i32) : i64 {
+    return rotr_i64(x, n);
+}
 
 // ─── Bit reverse ────────────────────────────────────────────
 
@@ -158,7 +180,9 @@ fn bitReverse32(x : i32) : i32 {
  *
  * @param x   64-bit pattern whose bit `i` moves to position `63 - i`
  */
-fn bitReverse64(x : i64) : i64 { return bitreverse_i64(x); }
+fn bitReverse64(x : i64) : i64 {
+    return bitreverse_i64(x);
+}
 
 // ─── Power-of-two queries ───────────────────────────────────
 
@@ -188,7 +212,9 @@ fn isPowerOfTwo64(x : i64) : bool {
  * @param x   32-bit value; `x <= 1` returns 1, else rounds up to a power of two
  */
 fn nextPowerOfTwo32(x : i32) : i32 {
-    if (x <= 1) { return 1; }
+    if (x <= 1) {
+        return 1;
+    }
     return 1 << (32 - leadingZeros32(x - 1));
 }
 
@@ -203,7 +229,9 @@ fn nextPowerOfTwo64(x : i64) : i64 {
     // signature. Bare `return 1;` and `return 1 << shift;` emit
     // `ret i32` from an i64-typed function (lli rejects ; the static
     // linker accepts but the wider use case is fragile).
-    if (x <= 1) { return 1 as i64; }
+    if (x <= 1) {
+        return 1 as i64;
+    }
     let shift : i32 = 64 - leadingZeros64(x - 1);
     return (1 as i64) << shift;
 }

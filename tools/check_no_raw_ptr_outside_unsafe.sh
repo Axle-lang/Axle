@@ -18,12 +18,21 @@ status=0
 
 while IFS= read -r -d '' f; do
   awk -v file="$f" '
-    BEGIN { depth = 0; unsafe_at = -1; bad = 0 }
+    BEGIN { depth = 0; unsafe_at = -1; bad = 0; in_block = 0 }
     {
       line = $0
-      # Drop line comments / doc prose so "as ptr" in text is ignored.
-      sub(/\/\/.*/, "", line)
-      sub(/\*[^\/]*$/, "", line)   # crude: trailing doc-comment body
+      # Strip comments before any scanning so neither prose (a stray brace
+      # or the words "as ptr" in a doc) nor a "*" operator can perturb the
+      # brace-depth count. Block comments are tracked across lines; a single
+      # crude "from the first * to EOL" cut would eat the "{" off a line like
+      # `while ((v >> (n * 4)) & m) {` and unbalance the depth.
+      if (in_block) {
+        if (line ~ /\*\//) { sub(/^.*\*\//, "", line); in_block = 0 }
+        else { next }
+      }
+      gsub(/\/\*([^*]|\*[^\/])*\*\//, "", line)   # inline /* … */ pairs
+      if (line ~ /\/\*/) { sub(/\/\*.*$/, "", line); in_block = 1 }
+      sub(/\/\/.*/, "", line)                      # // line comment
 
       # A raw cast on this line counts as confined if either an enclosing
       # unsafe block is already open, or this very line opens one.

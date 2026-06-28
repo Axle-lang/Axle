@@ -57,6 +57,7 @@ pub fn format_source(source: &str, cfg: &FmtConfig) -> Result<String, Vec<FmtErr
         cfg,
         src: source,
         trivia: Trivia::scan(source),
+        field_align: std::collections::HashMap::new(),
     };
     let document = lower_program(&mut cx, &program);
     Ok(doc::layout(&document, cfg))

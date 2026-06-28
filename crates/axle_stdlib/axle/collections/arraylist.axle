@@ -27,9 +27,9 @@
  */
 
 class ArrayList<T> {
-    data : T[],
-    len  : i64,
-    cap  : i64,
+    data : T[];
+    len  : i64;
+    cap  : i64;
 
     /**
      * Build an empty list with an 8-slot backing buffer pre-allocated,
@@ -193,10 +193,18 @@ class ArrayList<T> {
  */
 
 @link_name("__axle_stdlib_arraylist_ArrayList_i32_new")
-fn __arraylist_new_i32() : ArrayList<i32>       { return new ArrayList<i32>(); }
+fn __arraylist_new_i32() : ArrayList<i32> {
+    return new ArrayList<i32>();
+}
 @link_name("__axle_stdlib_arraylist_ArrayList_i64_new")
-fn __arraylist_new_i64() : ArrayList<i64>       { return new ArrayList<i64>(); }
+fn __arraylist_new_i64() : ArrayList<i64> {
+    return new ArrayList<i64>();
+}
 @link_name("__axle_stdlib_arraylist_ArrayList_f64_new")
-fn __arraylist_new_f64() : ArrayList<f64>       { return new ArrayList<f64>(); }
+fn __arraylist_new_f64() : ArrayList<f64> {
+    return new ArrayList<f64>();
+}
 @link_name("__axle_stdlib_arraylist_ArrayList_string_new")
-fn __arraylist_new_string() : ArrayList<string> { return new ArrayList<string>(); }
+fn __arraylist_new_string() : ArrayList<string> {
+    return new ArrayList<string>();
+}

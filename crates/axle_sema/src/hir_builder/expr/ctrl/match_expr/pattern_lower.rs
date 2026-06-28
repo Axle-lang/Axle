@@ -16,7 +16,9 @@ use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::Expression as AstExpression;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirLocal, HirPattern, HirType, HirTypeDef, LocalId, TypeId};
+use axle_hir::{
+    GlobalId, HirExpr, HirExprKind, HirLocal, HirPattern, HirType, HirTypeDef, LocalId, TypeId,
+};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen
 /// does not yet lower surface as [`HirPattern::Unsupported`] so the
@@ -36,25 +38,34 @@ pub(super) fn convert_pattern(
 ) -> HirPattern {
     match p {
         AstPattern::Wildcard => HirPattern::Wildcard,
-        AstPattern::Binding(name) => {
-            let local = ctx.alloc_local_id();
-            ctx.fn_ctx.scope.declare(
-                name.clone(),
-                Symbol {
-                    kind: SymbolKind::Local(local),
+        AstPattern::Binding(name) => match const_value_ref(ctx, name, span) {
+            // A pattern identifier that resolves to a `const` (local /
+            // param / global) of a comparable type is a constant-equality
+            // pattern, not a fresh binding — the `c == CONST` the source
+            // `if`-chain spelled out. Any other name stays a binding.
+            Some(value) => HirPattern::ConstEq {
+                value: Box::new(value),
+            },
+            None => {
+                let local = ctx.alloc_local_id();
+                ctx.fn_ctx.scope.declare(
+                    name.clone(),
+                    Symbol {
+                        kind: SymbolKind::Local(local),
+                        ty: scrutinee_ty.clone(),
+                        mutability: Mutability::Mutable,
+                    },
+                );
+                ctx.fn_ctx.current_locals.push(HirLocal {
+                    id: local,
+                    name: name.clone(),
                     ty: scrutinee_ty.clone(),
-                    mutability: Mutability::Mutable,
-                },
-            );
-            ctx.fn_ctx.current_locals.push(HirLocal {
-                id: local,
-                name: name.clone(),
-                ty: scrutinee_ty.clone(),
-                span,
-                ..Default::default()
-            });
-            HirPattern::Binding(local)
-        }
+                    span,
+                    ..Default::default()
+                });
+                HirPattern::Binding(local)
+            }
+        },
         AstPattern::Literal(expr) => match &expr.kind {
             AstKind::IntLiteral(n) => HirPattern::IntLiteral(*n),
             AstKind::BoolLiteral(b) => HirPattern::BoolLiteral(*b),
@@ -91,6 +102,42 @@ pub(super) fn convert_pattern(
             convert_struct_pattern(ctx, name, fields, scrutinee_ty, span)
         }
     }
+}
+
+/// If `name` (in pattern position) resolves to a `const` of a type that
+/// codegen can compare with `icmp eq` — an integer, `bool`, or `char` —
+/// return its value as a HIR expression (a `Local` / `Param` / `Global`
+/// reference). The caller turns that into a [`HirPattern::ConstEq`].
+///
+/// Returns `None` — so the caller keeps the current binding behaviour —
+/// when the name is a mutable binding, an unknown name (a genuine new
+/// binding), or a `const` of a non-comparable type (`string` / `float`,
+/// which were valid binding names before and stay bindings). Restricting
+/// to immutable consts is what stops a mutable `let`/`var` from being
+/// silently turned into a comparison.
+fn const_value_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
+    let value = match ctx.fn_ctx.scope.lookup(name).cloned() {
+        Some(sym) => {
+            if sym.mutability != Mutability::Const {
+                return None;
+            }
+            let kind = match sym.kind {
+                SymbolKind::Local(id) => HirExprKind::Local(id),
+                SymbolKind::Param(id) => HirExprKind::Param(id),
+            };
+            ctx.make_expr(span, sym.ty, kind)
+        }
+        None => {
+            let (gid, ty): (GlobalId, HirType) = {
+                let (gid, ty) = ctx.naming.ids.lookup_global(name)?;
+                (gid, ty.clone())
+            };
+            ctx.make_expr(span, ty, HirExprKind::Global(gid))
+        }
+    };
+    let comparable =
+        value.ty.is_integer() || value.ty.is_bool() || matches!(value.ty, HirType::Char);
+    comparable.then_some(value)
 }
 
 /// Peel `Nullable` wrappers down to a `User(TypeId)` candidate — the
@@ -341,6 +388,39 @@ mod tests {
             }],
             span: sp(),
         })
+    }
+
+    #[test]
+    fn binding_naming_a_const_lowers_to_const_eq() {
+        let mut ctx = LowerCtx::new();
+        // `const SPACE : i32` in scope — a pattern naming it is a comparison.
+        let id = ctx.alloc_local_id();
+        ctx.fn_ctx.scope.declare(
+            "SPACE".into(),
+            Symbol {
+                kind: SymbolKind::Local(id),
+                ty: HirType::I32,
+                mutability: Mutability::Const,
+            },
+        );
+        let p = AstPattern::Binding("SPACE".into());
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(
+            matches!(hir, HirPattern::ConstEq { .. }),
+            "a const name in pattern position is a constant comparison, got {hir:?}"
+        );
+    }
+
+    #[test]
+    fn binding_naming_a_plain_name_stays_a_binding() {
+        let mut ctx = LowerCtx::new();
+        // No const of this name in scope → a fresh binding, as before.
+        let p = AstPattern::Binding("fresh".into());
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(
+            matches!(hir, HirPattern::Binding(_)),
+            "an unbound name introduces a binding, got {hir:?}"
+        );
     }
 
     #[test]

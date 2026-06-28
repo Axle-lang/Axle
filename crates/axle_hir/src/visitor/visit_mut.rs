@@ -377,6 +377,7 @@ pub fn walk_hir_pattern_mut<V: HirVisitMut + ?Sized>(v: &mut V, pattern: &mut Hi
             v.visit_expr(lo);
             v.visit_expr(hi);
         }
+        HirPattern::ConstEq { value } => v.visit_expr(value),
         HirPattern::Or(subs) => {
             for sub in subs {
                 walk_hir_pattern_mut(v, sub);

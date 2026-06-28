@@ -20,7 +20,8 @@
  * so this is its exact byte count. This is the libc `strlen` (an O(N) NUL
  * scan); prefer `strByteLen` below, which reads the length header in O(1).
  */
-@link_name("strlen")  native fn strlen(s : string) : i64;
+@link_name("strlen")
+native fn strlen(s : string) : i64;
 
 /**
  * Byte length of a `string` in **O(1)** — reads the `i64` length header
@@ -31,10 +32,12 @@
  *
  * @param s    string whose byte length is read
  */
-@link_name("axle_string_byte_len")  native fn strByteLen(s : string) : i64;
+@link_name("axle_string_byte_len")
+native fn strByteLen(s : string) : i64;
 
 /**
  * Bulk-copy `n` bytes of a `string`'s payload to `dst` (overlap-safe).
  * The read side of materialising a `string` into a scratch buffer.
  */
-@link_name("memmove") native fn copyFromString(dst : ptr, src : string, n : i64) : ptr;
+@link_name("memmove")
+native fn copyFromString(dst : ptr, src : string, n : i64) : ptr;

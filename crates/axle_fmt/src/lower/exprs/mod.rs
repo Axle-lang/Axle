@@ -8,6 +8,7 @@
 //! precedence reconstruction the load-bearing correctness contract here).
 
 mod atoms;
+mod patterns;
 
 use crate::doc::{concat, group, if_break, indent, join, text, Doc};
 use crate::lower::types::type_str;
@@ -17,13 +18,27 @@ use atoms::{
     unary_sym,
 };
 use axle_ast::{
-    BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, Pattern, StringPart,
+    BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, StringPart,
 };
+use patterns::lower_pattern;
 
-/// Lower an expression to a document.
+/// Lower an expression to a document, preserving the author's parentheses
+/// when the source wrote them (`e.parenthesized`). Precedence-driven
+/// parentheses are added on top by [`sub`] only when the author did not.
 pub fn lower_expr(cx: &mut LowerCtx, e: &Expression) -> Doc {
+    let doc = lower_expr_kind(cx, e);
+    if e.parenthesized {
+        concat(vec![text("("), doc, text(")")])
+    } else {
+        doc
+    }
+}
+
+/// Lower the expression's `kind` to a document, without the author's
+/// surrounding parentheses (those are re-applied by [`lower_expr`]).
+fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
     match &e.kind {
-        ExpressionKind::IntLiteral(n) => text(n.to_string()),
+        ExpressionKind::IntLiteral(n) => int_lit(cx, e, *n),
         ExpressionKind::FloatLiteral(n) => text(float_lit(*n)),
         ExpressionKind::StringLiteral(s) => text(escape_string(s)),
         ExpressionKind::CharLiteral(c) => text(escape_char(*c)),
@@ -184,16 +199,42 @@ pub fn lower_expr(cx: &mut LowerCtx, e: &Expression) -> Doc {
     }
 }
 
+/// Emit an integer literal exactly as written — preserving the `0x` / `0b`
+/// / `0o` base and any `_` digit separators — by reading it back from the
+/// source span. The AST keeps only the decoded `i64`, so re-printing `n`
+/// would rewrite `0xFFFFFFFF` to `4294967295`; a mask must stay a mask.
+/// Falls back to the decimal value if the span doesn't cover a literal.
+fn int_lit(cx: &LowerCtx, e: &Expression, n: i64) -> Doc {
+    let (s, t) = (e.span.start() as usize, e.span.end() as usize);
+    match cx.src.get(s..t) {
+        Some(raw) if is_int_literal_text(raw) => text(raw.to_string()),
+        _ => text(n.to_string()),
+    }
+}
+
+/// Whether `s` is the surface form of an integer literal: a leading digit
+/// followed only by digits, a base prefix letter (`x`/`b`/`o` and hex
+/// digits), or `_` separators. Guards [`int_lit`] against a span that does
+/// not line up on the literal token.
+fn is_int_literal_text(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// Lower a sub-expression, wrapping it in parentheses when its precedence
 /// is below `threshold` (or at/below it when `inclusive`, the right-hand
 /// rule for a left-associative operator).
 fn sub(cx: &mut LowerCtx, e: &Expression, threshold: u8, inclusive: bool) -> Doc {
     let p = expr_prec(&e.kind);
-    let needs = if inclusive {
+    let below = if inclusive {
         p <= threshold
     } else {
         p < threshold
     };
+    // When the author already parenthesised `e`, `lower_expr` re-emits those
+    // parentheses, so the precedence-driven pair would be redundant — skip it.
+    let needs = below && !e.parenthesized;
     let d = lower_expr(cx, e);
     if needs {
         concat(vec![text("("), d, text(")")])
@@ -305,47 +346,6 @@ fn match_expr(cx: &mut LowerCtx, value: &Expression, arms: &[axle_ast::MatchArm]
         Doc::HardLine,
         text("}"),
     ])
-}
-
-/// Lower a match pattern.
-fn lower_pattern(cx: &mut LowerCtx, pat: &Pattern) -> Doc {
-    match pat {
-        Pattern::Variant { name, bindings } => {
-            if bindings.is_empty() {
-                text(name.clone())
-            } else {
-                text(format!("{}({})", name, bindings.join(", ")))
-            }
-        }
-        Pattern::Literal(e) => lower_expr(cx, e),
-        Pattern::Binding(name) => text(name.clone()),
-        Pattern::Wildcard => text("_"),
-        Pattern::Or(pats) => {
-            let docs: Vec<Doc> = pats.iter().map(|p| lower_pattern(cx, p)).collect();
-            join(docs, text(" | "))
-        }
-        Pattern::Range {
-            start,
-            end,
-            inclusive,
-        } => {
-            let s = lower_expr(cx, start);
-            let e = lower_expr(cx, end);
-            let op = if *inclusive { "..=" } else { ".." };
-            concat(vec![s, text(op), e])
-        }
-        Pattern::Struct { name, fields } => {
-            let docs: Vec<Doc> = fields
-                .iter()
-                .map(|(fname, fpat)| {
-                    let fp = lower_pattern(cx, fpat);
-                    concat(vec![text(format!("{}: ", fname)), fp])
-                })
-                .collect();
-            let body = join(docs, text(", "));
-            concat(vec![text(format!("{} {{ ", name)), body, text(" }")])
-        }
-    }
 }
 
 /// Reconstruct an interpolated string `"…${expr}…"` from its parts.

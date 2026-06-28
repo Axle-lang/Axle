@@ -57,6 +57,27 @@ impl Trivia {
         out
     }
 
+    /// Take the next comment if it sits on the same source line as byte
+    /// `after` — i.e. no newline separates `after` from the comment's start.
+    /// This is the trailing-comment case (`stmt;  // note`): the comment must
+    /// stay on its statement's line, not be hoisted onto its own line above
+    /// the following node (which is what [`take_before`] would do). Returns
+    /// `None` when the next comment is on a later line (a leading/standalone
+    /// comment) or none remains.
+    pub fn take_trailing(&mut self, src: &str, after: u32) -> Option<Comment> {
+        let c = self.comments.get(self.next)?;
+        if c.start < after {
+            return None;
+        }
+        let gap = src.get(after as usize..c.start as usize)?;
+        if gap.contains('\n') {
+            return None;
+        }
+        let taken = self.comments[self.next].clone();
+        self.next += 1;
+        Some(taken)
+    }
+
     /// Whether any comment remains undrained.
     pub fn has_remaining(&self) -> bool {
         self.next < self.comments.len()

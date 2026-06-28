@@ -17,7 +17,7 @@
  * named in each function (module-level `const` is unsupported).
  */
 
-use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::{putByte, putStr};
 use std::core::ascii::hexLower;
 use std::text::{bytesToString, stringFromBytes, bufferAddr};
@@ -45,30 +45,37 @@ native fn jsonValidate(text : string) : bool;
  * @param s        source string whose bytes to JSON-escape
  */
 fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
-    const QUOTE_CHAR     : i32 = 34;   // '"'
-    const BACKSLASH_CHAR : i32 = 92;   // '\'
-    const NEWLINE_CHAR   : i32 = 10;   // '\n'
-    const CR_CHAR        : i32 = 13;   // '\r'
-    const TAB_CHAR       : i32 = 9;    // '\t'
-    const BACKSPACE_CHAR : i32 = 8;    // '\b'
-    const FORM_FEED_CHAR : i32 = 12;   // '\f'
-    const FIRST_PRINTABLE : i32 = 32;   // bytes below this are control chars
-    const U_LETTER_CHAR  : i32 = 117;  // 'u'
-    const ZERO_CHAR      : i32 = 48;   // '0'
+    const QUOTE_CHAR : i32 = 34;      // '"'
+    const BACKSLASH_CHAR : i32 = 92;  // '\'
+    const NEWLINE_CHAR : i32 = 10;    // '\n'
+    const CR_CHAR : i32 = 13;         // '\r'
+    const TAB_CHAR : i32 = 9;         // '\t'
+    const BACKSPACE_CHAR : i32 = 8;   // '\b'
+    const FORM_FEED_CHAR : i32 = 12;  // '\f'
+    const FIRST_PRINTABLE : i32 = 32; // bytes below this are control chars
+    const U_LETTER_CHAR : i32 = 117;  // 'u'
+    const ZERO_CHAR : i32 = 48;       // '0'
 
     let srcLen : i64 = strByteLen(s);
     let outLen : i64 = offset;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
-        if (byte == QUOTE_CHAR)          { outLen = putStr(buffer, outLen, "\\\""); }
-        else if (byte == BACKSLASH_CHAR) { outLen = putStr(buffer, outLen, "\\\\"); }
-        else if (byte == NEWLINE_CHAR)   { outLen = putStr(buffer, outLen, "\\n"); }
-        else if (byte == CR_CHAR)        { outLen = putStr(buffer, outLen, "\\r"); }
-        else if (byte == TAB_CHAR)       { outLen = putStr(buffer, outLen, "\\t"); }
-        else if (byte == BACKSPACE_CHAR) { outLen = putStr(buffer, outLen, "\\b"); }
-        else if (byte == FORM_FEED_CHAR) { outLen = putStr(buffer, outLen, "\\f"); }
-        else if (byte < FIRST_PRINTABLE) {
-            putByte(buffer, outLen,     BACKSLASH_CHAR);
+        if (byte == QUOTE_CHAR) {
+            outLen = putStr(buffer, outLen, "\\\"");
+        } else if (byte == BACKSLASH_CHAR) {
+            outLen = putStr(buffer, outLen, "\\\\");
+        } else if (byte == NEWLINE_CHAR) {
+            outLen = putStr(buffer, outLen, "\\n");
+        } else if (byte == CR_CHAR) {
+            outLen = putStr(buffer, outLen, "\\r");
+        } else if (byte == TAB_CHAR) {
+            outLen = putStr(buffer, outLen, "\\t");
+        } else if (byte == BACKSPACE_CHAR) {
+            outLen = putStr(buffer, outLen, "\\b");
+        } else if (byte == FORM_FEED_CHAR) {
+            outLen = putStr(buffer, outLen, "\\f");
+        } else if (byte < FIRST_PRINTABLE) {
+            putByte(buffer, outLen, BACKSLASH_CHAR);
             putByte(buffer, outLen + 1, U_LETTER_CHAR);
             putByte(buffer, outLen + 2, ZERO_CHAR);
             putByte(buffer, outLen + 3, ZERO_CHAR);
@@ -91,7 +98,9 @@ fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
  */
 fn jsonEscapeString(s : string) : string {
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) { return ""; }
+    if (srcLen == 0) {
+        return "";
+    }
 
     // Worst case is a control byte → `\u00XX` (6 bytes).
     let bufferStore : i8[] = malloc<i8>(srcLen * 6);
@@ -108,7 +117,7 @@ fn jsonEscapeString(s : string) : string {
  * @param s   string to escape and wrap in JSON double quotes
  */
 fn jsonQuoteString(s : string) : string {
-    const QUOTE_CHAR : i32 = 34;   // '"'
+    const QUOTE_CHAR : i32 = 34; // '"'
 
     let srcLen : i64 = strByteLen(s);
 
@@ -118,10 +127,10 @@ fn jsonQuoteString(s : string) : string {
 
     let outLen : i64 = 0;
     bufferStore[outLen] = QUOTE_CHAR as i8;
-    outLen = outLen + 1;   // opening "
+    outLen = outLen + 1; // opening "
     outLen = __escapeInto(buffer, outLen, s);
     bufferStore[outLen] = QUOTE_CHAR as i8;
-    outLen = outLen + 1;   // closing "
+    outLen = outLen + 1; // closing "
 
     let result : string = bytesToString(bufferStore, outLen);
     return result;
@@ -137,10 +146,12 @@ fn jsonQuoteString(s : string) : string {
  * @param v   signed integer to render as a JSON number
  */
 fn jsonI64ToString(v : i64) : string {
-    const ZERO_CHAR  : i32 = 48;   // '0'
-    const MINUS_CHAR : i32 = 45;   // '-'
+    const ZERO_CHAR : i32 = 48;  // '0'
+    const MINUS_CHAR : i32 = 45; // '-'
 
-    if (v == 0) { return "0"; }
+    if (v == 0) {
+        return "0";
+    }
 
     // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
     // byte-addressed through `putByte`); fits any i64 decimal + sign.
@@ -151,7 +162,9 @@ fn jsonI64ToString(v : i64) : string {
     let remaining : i64 = v;
     while (remaining != 0) {
         let digit : i64 = remaining % 10;
-        if (digit < 0) { digit = 0 - digit; }
+        if (digit < 0) {
+            digit = 0 - digit;
+        }
         putByte(buffer, pos, (ZERO_CHAR as i64 + digit) as i32);
         pos = pos + 1;
         remaining = remaining / 10;
@@ -176,7 +189,9 @@ fn jsonI64ToString(v : i64) : string {
         hi = hi - 1;
     }
 
-    unsafe { return stringFromBytes(buffer as ptr, pos); }
+    unsafe {
+        return stringFromBytes(buffer as ptr, pos);
+    }
 }
 
 /**
@@ -193,7 +208,9 @@ native fn jsonF64ToString(v : f64) : string;
  * @param v   bool to render as a JSON literal
  */
 fn jsonBoolToString(v : bool) : string {
-    if (v) { return "true"; }
+    if (v) {
+        return "true";
+    }
     return "false";
 }
 

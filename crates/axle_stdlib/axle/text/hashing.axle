@@ -30,7 +30,7 @@
 fn fnv1aBytes(s : string) : i64 {
     // 0xcbf29ce484222325 reinterpreted as a signed i64.
     const FNV_OFFSET_BASIS : i64 = -3750763034362895579;
-    const FNV_PRIME : i64 = 1099511628211;   // 0x100000001b3
+    const FNV_PRIME : i64 = 1099511628211; // 0x100000001b3
 
     let h : i64 = FNV_OFFSET_BASIS;
     let length : i64 = __string_byte_len(s);
@@ -76,7 +76,7 @@ fn djb2Bytes(s : string) : i64 {
  * @param b   second hash to fold into `a`
  */
 fn hashCombine(a : i64, b : i64) : i64 {
-    const GOLDEN_RATIO_32 : i64 = 2654435769;   // 0x9e3779b9
+    const GOLDEN_RATIO_32 : i64 = 2654435769; // 0x9e3779b9
 
     return a ^ (b + GOLDEN_RATIO_32 + (a << 6) + (a >> 2));
 }
@@ -103,9 +103,9 @@ fn hashCombine(a : i64, b : i64) : i64 {
  * @param k1   high key word — keys the SplitMix64 finaliser
  */
 fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
-    const FNV_PRIME : i64 = 1099511628211;   // 0x100000001b3
-    const SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687;   // 0xbf58476d1ce4e5b9
-    const SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685;   // 0x94d049bb133111eb
+    const FNV_PRIME : i64 = 1099511628211;                    // 0x100000001b3
+    const SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687; // 0xbf58476d1ce4e5b9
+    const SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685; // 0x94d049bb133111eb
 
     let h : i64 = k0;
     let length : i64 = __string_byte_len(s);
@@ -159,8 +159,8 @@ fn hashString(s : string) : i64 {
  * @param v   integer key to finalize through the SplitMix64 mix
  */
 fn hashI64(v : i64) : i64 {
-    const SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687;   // 0xbf58476d1ce4e5b9
-    const SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685;   // 0x94d049bb133111eb
+    const SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687; // 0xbf58476d1ce4e5b9
+    const SPLITMIX_MULTIPLIER_2 : i64 = -7723592293110705685; // 0x94d049bb133111eb
 
     let h : i64 = v;
     h = (h ^ (h >> 30)) * SPLITMIX_MULTIPLIER_1;
