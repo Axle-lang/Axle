@@ -29,6 +29,13 @@ pub struct Expression {
     pub id: NodeId,
     /// Type resolved — filled by axle_sema, None before.
     pub resolved_type: Option<AxleType>,
+    /// `true` when the source wrapped this expression in parentheses
+    /// (`( expr )`). Purely cosmetic — it carries no semantic meaning, so
+    /// sema and codegen read [`Expression::kind`] and ignore it. Only the
+    /// formatter consults it, to preserve the author's grouping instead of
+    /// stripping redundant parentheses. Set by the parser's grouping rule;
+    /// defaults to `false`.
+    pub parenthesized: bool,
 }
 
 impl Expression {
@@ -38,6 +45,7 @@ impl Expression {
             span,
             id,
             resolved_type: None,
+            parenthesized: false,
         }
     }
 
@@ -47,7 +55,16 @@ impl Expression {
             span,
             id,
             resolved_type: Some(ty),
+            parenthesized: false,
         }
+    }
+
+    /// Mark this expression as parenthesised in the source and return it.
+    /// Used by the parser's `( expr )` grouping rule so the formatter can
+    /// preserve the author's parentheses. See [`Expression::parenthesized`].
+    pub fn into_parenthesized(mut self) -> Self {
+        self.parenthesized = true;
+        self
     }
 }
 

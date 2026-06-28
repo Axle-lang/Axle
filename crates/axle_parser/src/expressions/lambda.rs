@@ -111,7 +111,9 @@ impl Parser {
             Ok(self.make_expr(ExpressionKind::TupleInit(elements), start))
         } else {
             self.expect(Token::RParen)?;
-            Ok(first)
+            // Record the grouping so the formatter keeps the author's
+            // parentheses; the flag is cosmetic and ignored by sema/codegen.
+            Ok(first.into_parenthesized())
         }
     }
 }

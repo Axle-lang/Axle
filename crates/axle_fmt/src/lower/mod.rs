@@ -17,10 +17,17 @@ pub mod exprs;
 pub mod stmts;
 pub mod types;
 
-use crate::comments::{comment_doc, Trivia};
+use crate::comments::{comment_doc, Comment, Trivia};
 use crate::config::FmtConfig;
-use crate::doc::{concat, group, if_break, indent, join, text, Doc};
+use crate::doc::{concat, group, if_break, indent, join, layout, text, Doc};
 use axle_ast::{Block, Program, Span};
+
+/// Largest code-width spread (longest minus shortest line) within a run of
+/// adjacent trailing-comment lines for which the comments are still aligned.
+/// Beyond it the padding on the short lines would be "abusive", so each
+/// comment falls back to a single leading space. Keeps `x = 1; // a` next to
+/// `longCall(a, b); // b` from pushing the first comment 20 columns right.
+const ALIGN_MAX_SPREAD: usize = 24;
 
 /// Threaded lowering state: the resolved config, the verbatim source (for
 /// blank-line gaps), and the source-ordered comment cursor.
@@ -85,29 +92,144 @@ pub(crate) fn lower_seq<T>(
     lower_one: impl Fn(&mut LowerCtx, &T) -> Doc,
     end_pos: u32,
 ) -> Doc {
-    let mut parts: Vec<Doc> = Vec::new();
-    let mut first = true;
     let max_blank = cx.cfg.max_blank_lines;
 
+    // Phase 1 — lower every item in order, capturing its leading comments,
+    // the node document, the node's flat width (for trailing-comment
+    // alignment), and any trailing comment on the node's own line. Done in a
+    // first pass so phase 2 can align a whole run of trailing comments to a
+    // shared column before any of them is committed to the output.
+    let mut entries: Vec<SeqEntry> = Vec::new();
     for item in items {
         let node_start = span_of(item).start();
+        let mut leading = Vec::new();
         for c in cx.trivia.take_before(node_start) {
-            let blanks = blank_lines_before(cx.src, c.start, max_blank);
-            push_sep(&mut parts, &mut first, blanks);
-            parts.push(comment_doc(&c));
+            leading.push((
+                blank_lines_before(cx.src, c.start, max_blank),
+                comment_doc(&c),
+            ));
         }
-        let blanks = blank_lines_before(cx.src, node_start, max_blank);
-        push_sep(&mut parts, &mut first, blanks);
-        parts.push(lower_one(cx, item));
+        let node_blanks = blank_lines_before(cx.src, node_start, max_blank);
+        let node = lower_one(cx, item);
+        let width = flat_width(&node, cx.cfg);
+        let trailing = cx.trivia.take_trailing(cx.src, span_of(item).end());
+        entries.push(SeqEntry {
+            leading,
+            node_blanks,
+            node,
+            width,
+            trailing,
+        });
     }
+    let tail: Vec<(usize, Doc)> = cx
+        .trivia
+        .take_before(end_pos)
+        .iter()
+        .map(|c| {
+            (
+                blank_lines_before(cx.src, c.start, max_blank),
+                comment_doc(c),
+            )
+        })
+        .collect();
 
-    for c in cx.trivia.take_before(end_pos) {
-        let blanks = blank_lines_before(cx.src, c.start, max_blank);
+    // Phase 2 — per-entry alignment column for trailing comments, then emit.
+    let align = align_columns(&entries);
+    let mut parts: Vec<Doc> = Vec::new();
+    let mut first = true;
+    for (i, e) in entries.iter().enumerate() {
+        for (blanks, doc) in &e.leading {
+            push_sep(&mut parts, &mut first, *blanks);
+            parts.push(doc.clone());
+        }
+        push_sep(&mut parts, &mut first, e.node_blanks);
+        let mut node_doc = e.node.clone();
+        if let Some(c) = &e.trailing {
+            // Pad to the run's shared column (one space minimum) so a block
+            // of `… // note` lines line their comments up. A multi-line node
+            // (`width == None`) never aligns, so it falls back to one space.
+            let own = e.width.unwrap_or(align[i]);
+            let pad = align[i].saturating_sub(own).saturating_add(1);
+            node_doc = concat(vec![node_doc, text(" ".repeat(pad)), comment_doc(c)]);
+        }
+        parts.push(node_doc);
+    }
+    for (blanks, doc) in tail {
         push_sep(&mut parts, &mut first, blanks);
-        parts.push(comment_doc(&c));
+        parts.push(doc);
     }
 
     concat(parts)
+}
+
+/// One lowered sibling node plus the comments bound to it, retained so a run
+/// of trailing comments can be aligned before emission.
+struct SeqEntry {
+    /// Leading / standalone comments above the node, each with the blank
+    /// lines that precede it.
+    leading: Vec<(usize, Doc)>,
+    /// Blank lines between the previous unit and this node.
+    node_blanks: usize,
+    /// The node's own document.
+    node: Doc,
+    /// Flat render width of `node`, or `None` when it spans several lines
+    /// (those never join a trailing-comment alignment run).
+    width: Option<usize>,
+    /// A comment on the node's own line, if any.
+    trailing: Option<Comment>,
+}
+
+/// Per-entry target column for a trailing comment: the max node width across
+/// the entry's *alignment run* — a maximal stretch of adjacent entries that
+/// each carry a single-line node plus a trailing comment, unbroken by a
+/// blank line, a leading comment, or a comment-less line. Runs shorter than
+/// two lines, or whose width spread exceeds [`ALIGN_MAX_SPREAD`], collapse to
+/// each line's own width (a single leading space before the comment).
+fn align_columns(entries: &[SeqEntry]) -> Vec<usize> {
+    let mut out: Vec<usize> = entries.iter().map(|e| e.width.unwrap_or(0)).collect();
+    let alignable = |e: &SeqEntry, at_run_start: bool| {
+        e.trailing.is_some()
+            && e.width.is_some()
+            && (at_run_start || (e.node_blanks == 0 && e.leading.is_empty()))
+    };
+
+    let mut i = 0;
+    while i < entries.len() {
+        if !alignable(&entries[i], true) {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < entries.len() && alignable(&entries[j], false) {
+            j += 1;
+        }
+        // entries[i..j] is one run; align its comments unless it is a lone
+        // line or too ragged to align without abusive padding.
+        let widths = entries[i..j].iter().filter_map(|e| e.width);
+        let max = widths.clone().max().unwrap_or(0);
+        let min = widths.min().unwrap_or(0);
+        if j - i >= 2 && max - min <= ALIGN_MAX_SPREAD {
+            for col in out.iter_mut().take(j).skip(i) {
+                *col = max;
+            }
+        }
+        i = j;
+    }
+    out
+}
+
+/// The width of `doc` rendered flat on a single line, or `None` when it
+/// breaks across lines (an unalignable trailing-comment host). Laid out in
+/// isolation, so the count is the bare content width, independent of the
+/// block indentation every sibling shares.
+fn flat_width(doc: &Doc, cfg: &FmtConfig) -> Option<usize> {
+    let rendered = layout(doc, cfg);
+    let line = rendered.trim_end_matches('\n');
+    if line.contains('\n') {
+        None
+    } else {
+        Some(line.chars().count())
+    }
 }
 
 /// Push the separator before a unit: nothing before the first, otherwise

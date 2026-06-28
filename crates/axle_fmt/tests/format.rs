@@ -110,6 +110,70 @@ fn test_leading_comment_is_preserved() {
 }
 
 #[test]
+fn test_trailing_line_comment_stays_inline() {
+    // A `// note` on a statement's own line must not be hoisted onto its
+    // own line above the next statement.
+    assert_formats(
+        "fn f() : void {\n    let a : i32 = 0; // first\n    let b : i32 = 1; // second\n}\n",
+        "fn f() : void {\n    let a : i32 = 0; // first\n    let b : i32 = 1; // second\n}\n",
+    );
+}
+
+/// 0-based column of the first `//` on each comment-bearing line.
+fn comment_columns(out: &str) -> Vec<usize> {
+    out.lines().filter_map(|l| l.find("//")).collect()
+}
+
+#[test]
+fn test_trailing_comments_align_within_a_run() {
+    // Two adjacent trailing comments of similar width line their `//` up to
+    // the wider line's column.
+    let src = "fn f() : void {\n    let a : i32 = 1; // one\n    let bbb : i32 = 22; // two\n}\n";
+    let out = fmt(src);
+    let cols = comment_columns(&out);
+    assert_eq!(cols.len(), 2, "two trailing comments survive:\n{out}");
+    assert_eq!(
+        cols[0], cols[1],
+        "the run's comments align to one column:\n{out}"
+    );
+    assert_eq!(fmt(&out), out, "alignment is idempotent");
+}
+
+#[test]
+fn test_trailing_comments_skip_alignment_when_too_ragged() {
+    // A short line next to a much longer one would need abusive padding, so
+    // each keeps a single leading space instead of aligning.
+    let src = "fn f() : void {\n    let a : i32 = 1; // one\n    \
+               let b : i32 = aLongishFunctionCall(alpha, beta, gamma); // two\n}\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("let a : i32 = 1; // one"),
+        "the short line keeps a single space when the run is too ragged:\n{out}"
+    );
+    assert_eq!(fmt(&out), out, "no-align case is idempotent");
+}
+
+#[test]
+fn test_author_parentheses_are_preserved() {
+    // `(a >> 1) & b` re-parses to the same tree without the parens, but the
+    // formatter must keep the author's grouping rather than strip it.
+    assert_formats(
+        "fn f(a : i32, b : i32) : i32 { return (a >> 1) & b; }\n",
+        "fn f(a : i32, b : i32) : i32 {\n    return (a >> 1) & b;\n}\n",
+    );
+}
+
+#[test]
+fn test_integer_literal_base_is_preserved() {
+    // A hex mask must stay hex — re-printing the decoded value would rewrite
+    // `0xFF` to `255`.
+    assert_formats(
+        "fn f() : i64 { return 0xFF; }\n",
+        "fn f() : i64 {\n    return 0xFF;\n}\n",
+    );
+}
+
+#[test]
 fn test_unparseable_source_is_an_error() {
     let result = format_source("fn ( {", &FmtConfig::default());
     assert!(
