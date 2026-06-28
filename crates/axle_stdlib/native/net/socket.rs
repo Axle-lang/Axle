@@ -1,16 +1,12 @@
-//! `Socket` (TCP client), `ServerSocket` (TCP listener),
-//! `InputStream` (readable stream), and `OutputStream` (writable stream).
+//! `Socket` (TCP client) and `ServerSocket` (TCP listener).
 //!
-//! `Socket` and `ServerSocket` wrap stdlib `TcpStream` / `TcpListener`
-//! under `parking_lot::Mutex` at the handle registry so mutating methods
-//! (`connect`, `bind`, `close`, …) can take exclusive access.
+//! Both wrap stdlib `TcpStream` / `TcpListener` under `parking_lot::Mutex`
+//! at the handle registry so mutating methods (`connect`, `bind`, `close`,
+//! …) can take exclusive access.
 //!
-//! `InputStream` and `OutputStream` each hold a cloned `Arc` of the
-//! originating socket's inner `TcpStream` mutex, so all three objects
-//! (`Socket`, `InputStream`, `OutputStream`) share one live `TcpStream`
-//! without any outer lock contention. They are registered as plain `Box<T>`
-//! handles (not `Mutex<T>`) because their only mutable state is the
-//! already-`Mutex`-guarded `TcpStream`.
+//! `Socket.getInputStream()` / `getOutputStream()` hand out the readable /
+//! writable stream objects defined in [`super::stream`]; each shares this
+//! socket's inner [`SharedStream`] so they all drive one live `TcpStream`.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -23,16 +19,21 @@ use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
 
+use super::stream::{InputStream, OutputStream};
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
 pub(crate) const SOCKET_CLASS: &str = "Socket";
 pub(crate) const SERVER_SOCKET_CLASS: &str = "ServerSocket";
-pub(crate) const INPUT_STREAM_CLASS: &str = "InputStream";
-pub(crate) const OUTPUT_STREAM_CLASS: &str = "OutputStream";
 
 pub(crate) type LockedSocket = Mutex<Socket>;
 pub(crate) type LockedServerSocket = Mutex<ServerSocket>;
+
+/// The inner `TcpStream` mutex shared between a `Socket` and the
+/// `InputStream` / `OutputStream` it hands out. `Option` because `close()`
+/// takes the stream to drop it; `Arc` so the streams keep it alive
+/// independently of the socket handle.
+pub(crate) type SharedStream = Arc<Mutex<Option<TcpStream>>>;
 
 // ============================================================================
 // Class impls
@@ -40,7 +41,7 @@ pub(crate) type LockedServerSocket = Mutex<ServerSocket>;
 
 /// TCP client socket
 pub struct Socket {
-    stream: Arc<Mutex<Option<TcpStream>>>,
+    stream: SharedStream,
     host: String,
     port: u16,
     connected: bool,
@@ -118,7 +119,7 @@ impl Socket {
 
     /// Clone the inner stream `Arc` so an `InputStream` or `OutputStream`
     /// can share the live `TcpStream` without copying or owning it.
-    pub(crate) fn clone_stream_arc(&self) -> Arc<Mutex<Option<TcpStream>>> {
+    pub(crate) fn clone_stream_arc(&self) -> SharedStream {
         Arc::clone(&self.stream)
     }
 
@@ -294,82 +295,6 @@ impl ServerSocket {
 }
 
 // ============================================================================
-// InputStream — readable byte stream sharing the socket's TcpStream Arc
-// ============================================================================
-
-/// Readable byte stream created by `Socket.getInputStream()`. Shares the
-/// originating socket's inner `Arc<Mutex<Option<TcpStream>>>` so reads
-/// interleave correctly with the socket's own blocking operations.
-pub struct InputStream {
-    stream: Arc<Mutex<Option<TcpStream>>>,
-}
-
-impl InputStream {
-    /// Read up to `max` bytes. Returns an empty `String` on EOF (peer
-    /// closed the write side). Raises `AxleError::Network` on a real
-    /// I/O error or when the stream has been cleared by `close()`.
-    pub fn read(&self, max: usize) -> AxleResult<String> {
-        let cap = max.clamp(1, 65536);
-        let mut guard = self.stream.lock();
-        match guard.as_mut() {
-            Some(stream) => {
-                let mut buf = vec![0u8; cap];
-                match stream.read(&mut buf) {
-                    Ok(n) => {
-                        buf.truncate(n);
-                        Ok(String::from_utf8_lossy(&buf).into_owned())
-                    }
-                    Err(e) => Err(AxleError::Network(e.to_string())),
-                }
-            }
-            None => Err(AxleError::Network(
-                "InputStream: stream closed or not connected".to_string(),
-            )),
-        }
-    }
-}
-
-// ============================================================================
-// OutputStream — writable byte stream sharing the socket's TcpStream Arc
-// ============================================================================
-
-/// Writable byte stream created by `Socket.getOutputStream()`. Shares the
-/// originating socket's inner `Arc<Mutex<Option<TcpStream>>>`.
-pub struct OutputStream {
-    stream: Arc<Mutex<Option<TcpStream>>>,
-}
-
-impl OutputStream {
-    /// Write all bytes of `data` to the peer, blocking until every byte
-    /// has been accepted by the OS send buffer.
-    pub fn write_data(&self, data: &[u8]) -> AxleResult<()> {
-        let mut guard = self.stream.lock();
-        match guard.as_mut() {
-            Some(stream) => stream
-                .write_all(data)
-                .map_err(|e| AxleError::Network(e.to_string())),
-            None => Err(AxleError::Network(
-                "OutputStream: stream closed or not connected".to_string(),
-            )),
-        }
-    }
-
-    /// Flush. For `TcpStream` this propagates any pending socket error
-    /// but performs no userspace buffering (the OS owns the send buffer).
-    pub fn flush(&self) -> AxleResult<()> {
-        let mut guard = self.stream.lock();
-        match guard.as_mut() {
-            Some(stream) => stream
-                .flush()
-                .map_err(|e| AxleError::Network(e.to_string())),
-            None => Err(AxleError::Network(
-                "OutputStream: stream closed or not connected".to_string(),
-            )),
-        }
-    }
-}
-
-// ============================================================================
 // FFI — Socket
 // ============================================================================
 
@@ -401,9 +326,9 @@ fn __axle_stdlib_net_Socket_getInputStream(handle: i64, _err: *mut AxleException
                     "Socket.getInputStream(): socket not connected".to_string(),
                 ));
             }
-            Ok(handles::register(InputStream {
-                stream: socket.clone_stream_arc(),
-            }))
+            Ok(handles::register(InputStream::from_shared(
+                socket.clone_stream_arc(),
+            )))
         },
     )
 }
@@ -421,9 +346,9 @@ fn __axle_stdlib_net_Socket_getOutputStream(handle: i64, _err: *mut AxleExceptio
                     "Socket.getOutputStream(): socket not connected".to_string(),
                 ));
             }
-            Ok(handles::register(OutputStream {
-                stream: socket.clone_stream_arc(),
-            }))
+            Ok(handles::register(OutputStream::from_shared(
+                socket.clone_stream_arc(),
+            )))
         },
     )
 }
@@ -452,76 +377,6 @@ fn __axle_stdlib_net_Socket_close(handle: i64, _err: *mut AxleException) {
     if let Some(Err(e)) = res {
         AxleException::raise(exception_class_name::IO_EXCEPTION, &e.to_string());
     }
-}
-
-// ============================================================================
-// FFI — InputStream
-// ============================================================================
-
-#[axle_native]
-fn __axle_stdlib_net_InputStream_read(
-    handle: i64,
-    max: i32,
-    _err: *mut AxleException,
-) -> AxleString {
-    let s = handles::with_or_raise::<InputStream, _, _>(
-        handle,
-        handles::HandleRaise::io(INPUT_STREAM_CLASS),
-        String::new(),
-        |inp| inp.read(max as usize),
-    );
-    AxleString::from_rust(s)
-}
-
-#[axle_native]
-fn __axle_stdlib_net_InputStream_close(handle: i64, _err: *mut AxleException) {
-    // Best-effort shutdown of the read side — inform the peer of EOF on
-    // this direction without closing the write side.
-    handles::with::<InputStream, ()>(handle, |inp| {
-        if let Some(stream) = inp.stream.lock().as_ref() {
-            let _ = stream.shutdown(Shutdown::Read);
-        }
-    });
-    handles::release::<InputStream>(handle);
-}
-
-// ============================================================================
-// FFI — OutputStream
-// ============================================================================
-
-#[axle_native]
-fn __axle_stdlib_net_OutputStream_write(
-    handle: i64,
-    data: AxleString,
-    _err: *mut AxleException,
-) {
-    handles::with_or_raise::<OutputStream, _, _>(
-        handle,
-        handles::HandleRaise::io(OUTPUT_STREAM_CLASS),
-        (),
-        |out| out.write_data(data.as_bytes()),
-    );
-}
-
-#[axle_native]
-fn __axle_stdlib_net_OutputStream_flush(handle: i64, _err: *mut AxleException) {
-    handles::with_or_raise::<OutputStream, _, _>(
-        handle,
-        handles::HandleRaise::io(OUTPUT_STREAM_CLASS),
-        (),
-        |out| out.flush(),
-    );
-}
-
-#[axle_native]
-fn __axle_stdlib_net_OutputStream_close(handle: i64, _err: *mut AxleException) {
-    // Best-effort shutdown of the write side — sends a FIN to the peer.
-    handles::with::<OutputStream, ()>(handle, |out| {
-        if let Some(stream) = out.stream.lock().as_ref() {
-            let _ = stream.shutdown(Shutdown::Write);
-        }
-    });
-    handles::release::<OutputStream>(handle);
 }
 
 // ============================================================================
@@ -627,12 +482,8 @@ mod tests {
     /// `getOutputStream` on that socket must return non-zero handles.
     #[test]
     fn test_get_streams_on_connected_socket_returns_nonzero_handles() {
-        let listener =
-            std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-        let port = listener
-            .local_addr()
-            .expect("local_addr")
-            .port();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
+        let port = listener.local_addr().expect("local_addr").port();
 
         // Connect before accepting so the OS completes the handshake.
         let client_tcp =
@@ -656,56 +507,5 @@ mod tests {
         crate::native::handles::release::<InputStream>(is_h);
         crate::native::handles::release::<OutputStream>(os_h);
         crate::native::handles::release::<LockedSocket>(ch);
-    }
-
-    /// `InputStream::read` on a loopback pair returns exactly the bytes
-    /// written on the peer side.
-    #[test]
-    fn test_input_stream_read_returns_written_bytes() {
-        let listener =
-            std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-        let port = listener.local_addr().expect("local_addr").port();
-
-        let mut writer_tcp =
-            std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
-        let (reader_tcp, _addr) = listener.accept().expect("accept");
-
-        writer_tcp.write_all(b"hello").expect("write");
-        writer_tcp
-            .shutdown(Shutdown::Write)
-            .expect("shutdown write");
-
-        let inp = InputStream {
-            stream: Arc::new(Mutex::new(Some(reader_tcp))),
-        };
-        let got = inp.read(64).expect("read should succeed");
-        assert_eq!(got, "hello");
-    }
-
-    /// `OutputStream::write_data` then `flush` deliver bytes to a loopback
-    /// peer without error.
-    #[test]
-    fn test_output_stream_write_delivers_bytes() {
-        let listener =
-            std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
-        let port = listener.local_addr().expect("local_addr").port();
-
-        let writer_tcp =
-            std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
-        let (mut reader_tcp, _addr) = listener.accept().expect("accept");
-
-        let out = OutputStream {
-            stream: Arc::new(Mutex::new(Some(writer_tcp))),
-        };
-        out.write_data(b"world").expect("write_data");
-        out.flush().expect("flush");
-        // Shut down so the reader gets EOF.
-        if let Some(s) = out.stream.lock().as_ref() {
-            let _ = s.shutdown(Shutdown::Write);
-        }
-
-        let mut buf = Vec::new();
-        reader_tcp.read_to_end(&mut buf).expect("read_to_end");
-        assert_eq!(&buf, b"world");
     }
 }
