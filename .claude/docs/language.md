@@ -439,6 +439,13 @@ Supported patterns: integer / bool / char / null literals, ranges
 payload destructuring (`Shape::Rect(w, h)`), and struct destructuring
 (`Point { x: 0, y: _ }`).
 
+A pattern identifier that **resolves to a `const`** (a local / parameter /
+top-level constant of an integer, `bool`, or `char` type) is a
+*constant-equality* pattern — `match c { SPACE => … }` matches when
+`c == SPACE`, not a catch-all binding. Any other identifier introduces a
+binding, as before. So a name that happens to shadow a `const` resolves as a
+comparison; to bind, choose a different name.
+
 Not yet implemented (sema rejects with a diagnostic): tuple patterns,
 string / float literal patterns, and a binding inside an or-pattern
 branch.

@@ -46,6 +46,16 @@ pub enum HirPattern {
         hi: Box<HirExpr>,
         inclusive: bool,
     },
+    /// `CONST` — a pattern identifier that resolved to a `const`
+    /// (local, param, or global) rather than introducing a binding.
+    /// Matches when the scrutinee equals the constant's value. `value`
+    /// is the resolved constant reference (a `Local` / `Param` /
+    /// `Global` HIR expression); codegen evaluates it at the match site
+    /// and emits an `icmp eq` against the scrutinee — the runtime mirror
+    /// of the `c == CONST` test the source `if`-chain spelled out.
+    ConstEq {
+        value: Box<HirExpr>,
+    },
     /// `pat1 | pat2 | …` — matches when any sub-pattern matches.
     /// Each sub-pattern is lowered independently; codegen folds them
     /// with `or`. Bindings inside an or-pattern aren't supported yet
