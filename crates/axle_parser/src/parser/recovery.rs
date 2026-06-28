@@ -29,9 +29,14 @@ impl Parser {
         std::mem::take(&mut self.errors)
     }
 
-    /// Synchronize after an error by advancing until a statement-level
-    /// boundary (function/class/declaration start, control-flow
-    /// keyword, or `return`).
+    /// Synchronize after a top-level error by advancing until the next
+    /// token that can start a declaration. The set spans every
+    /// declaration head — `fn` / `class` / `struct` / `interface` /
+    /// `enum` / `type` / `use` plus the leading modifiers (`pub`,
+    /// `native`, `async`, `abstract`, `inline`) and an `@` annotation —
+    /// so a bad declaration is skipped without also dropping the
+    /// well-formed siblings that follow it. `const` / `let` keep their
+    /// place for a top-level variable declaration.
     pub(crate) fn synchronize(&mut self) {
         self.advance();
 
@@ -42,10 +47,17 @@ impl Parser {
                     | Token::Const
                     | Token::Let
                     | Token::Class
-                    | Token::If
-                    | Token::For
-                    | Token::While
-                    | Token::Return
+                    | Token::Struct
+                    | Token::Interface
+                    | Token::Enum
+                    | Token::TypeAlias
+                    | Token::Use
+                    | Token::Pub
+                    | Token::Native
+                    | Token::Async
+                    | Token::Abstract
+                    | Token::Inline
+                    | Token::At
             ) {
                 return;
             }
@@ -86,11 +98,17 @@ impl Parser {
     ///
     /// Unlike [`Self::synchronize`] (which resyncs to a top-level
     /// declaration for `parse_program` and is left unchanged), this
-    /// keeps recovery local to the block. It advances at least one
-    /// token first to guarantee forward progress past a token
-    /// `parse_statement` cannot begin with, so the loop cannot spin.
+    /// keeps recovery local to the block. It steps past the offending
+    /// token to guarantee forward progress — but never past the block's
+    /// own `}`: a missing `;` on the last statement leaves the cursor
+    /// exactly on that brace, and consuming it would make `parse_block`'s
+    /// closing `expect` fail and discard the whole block (and, for a
+    /// function body, the whole function). When already on the `}` the
+    /// loop below returns at once, so `parse_block` resumes on it.
     pub(crate) fn synchronize_in_block(&mut self) {
-        self.advance();
+        if !self.check(&Token::RBrace) {
+            self.advance();
+        }
 
         while !self.is_at_end() {
             if self.check(&Token::RBrace) || self.starts_statement() {
@@ -135,6 +153,56 @@ impl Parser {
                 | Token::Unsafe
                 | Token::LBrace
                 | Token::At
+        )
+    }
+
+    /// Synchronise after a malformed member *inside a type body* (class /
+    /// struct / interface / enum): advance to the next token that can start
+    /// a member, or to the body's `}` / end of input, without consuming
+    /// that boundary so the enclosing body loop resumes on it.
+    ///
+    /// The type-body analogue of [`Self::synchronize_in_block`]. It steps
+    /// past the offending token to guarantee forward progress — but never
+    /// past the body's own `}` (consuming it would make the body's closing
+    /// `expect` fail and discard the whole type, undoing the per-member
+    /// recovery). Keeping recovery local to the body is what stops one stray
+    /// character from discarding the whole class — and, transitively, every
+    /// reference to it.
+    pub(crate) fn synchronize_in_type_body(&mut self) {
+        if !self.check(&Token::RBrace) {
+            self.advance();
+        }
+
+        while !self.is_at_end() {
+            if self.check(&Token::RBrace) || self.starts_type_member() {
+                return;
+            }
+            self.advance();
+        }
+    }
+
+    /// Whether the current token can begin a class / struct / interface /
+    /// enum member — the resync target set for
+    /// [`Self::synchronize_in_type_body`]. Covers the reserved member
+    /// keywords (`constructor`, `drop`), the field/method modifiers, `fn`,
+    /// an `@` annotation, and a bare identifier (a field or method name).
+    fn starts_type_member(&self) -> bool {
+        matches!(
+            self.peek(),
+            Token::Constructor
+                | Token::Drop
+                | Token::Fn
+                | Token::Pub
+                | Token::Static
+                | Token::Abstract
+                | Token::Native
+                | Token::Inline
+                | Token::Async
+                | Token::Const
+                | Token::Readonly
+                | Token::Volatile
+                | Token::At
+                | Token::Identifier(_)
         )
     }
 

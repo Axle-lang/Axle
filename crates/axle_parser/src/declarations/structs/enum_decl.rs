@@ -21,41 +21,16 @@ impl Parser {
         let mut variants = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            let variant_start = self.current_span();
-            let variant_name = self.expect_identifier()?;
-
-            let fields = if self.check(&Token::LParen) {
-                self.advance();
-                let mut field_types = vec![];
-                if !self.check(&Token::RParen) {
-                    loop {
-                        field_types.push(self.parse_type()?);
-                        if !self.match_token(&Token::Comma) {
-                            break;
-                        }
-                    }
+            // Recover per variant: a malformed one is recorded and the body
+            // resyncs to the next member, so one stray token never discards
+            // the whole enum. See `parse_class_body`.
+            match self.parse_enum_variant() {
+                Ok(variant) => variants.push(variant),
+                Err(e) => {
+                    self.add_error(e);
+                    self.synchronize_in_type_body();
                 }
-                self.expect(Token::RParen)?;
-                field_types
-            } else {
-                vec![]
-            };
-
-            // Optional explicit discriminant: `Red = 5`.
-            let discriminant = if self.match_token(&Token::Assign) {
-                Some(self.parse_expression()?)
-            } else {
-                None
-            };
-
-            self.match_token(&Token::Comma);
-
-            variants.push(EnumVariant {
-                name: variant_name,
-                fields,
-                discriminant,
-                span: variant_start,
-            });
+            }
         }
 
         self.expect(Token::RBrace)?;
@@ -65,5 +40,44 @@ impl Parser {
             backing,
             variants,
         }))
+    }
+
+    /// Parse one enum variant: `Name [(T, …)] [= discriminant] [,]`.
+    fn parse_enum_variant(&mut self) -> Result<EnumVariant, ParseError> {
+        let variant_start = self.current_span();
+        let variant_name = self.expect_identifier()?;
+
+        let fields = if self.check(&Token::LParen) {
+            self.advance();
+            let mut field_types = vec![];
+            if !self.check(&Token::RParen) {
+                loop {
+                    field_types.push(self.parse_type()?);
+                    if !self.match_token(&Token::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(Token::RParen)?;
+            field_types
+        } else {
+            vec![]
+        };
+
+        // Optional explicit discriminant: `Red = 5`.
+        let discriminant = if self.match_token(&Token::Assign) {
+            Some(self.parse_expression()?)
+        } else {
+            None
+        };
+
+        self.match_token(&Token::Comma);
+
+        Ok(EnumVariant {
+            name: variant_name,
+            fields,
+            discriminant,
+            span: variant_start,
+        })
     }
 }

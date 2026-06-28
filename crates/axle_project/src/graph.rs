@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use axle_ast::DeclarationKind;
 use axle_diagnostics::SourceId;
-use axle_lexer::tokenize_with_source;
+use axle_lexer::tokenize_recovering;
 
 /// A lex / parse / read failure for one module, returned as data so the
 /// caller (CLI or LSP) renders it however it likes.
@@ -186,26 +186,17 @@ pub(crate) fn parse_file(
     // This parse only reads top-level `use` declarations for their byte
     // ranges; none of its spans reach a `SourceMap`, so the tokens carry
     // the anonymous (non-file) source id rather than a real file id.
-    let tokens = match tokenize_with_source(&source, SourceId::ANONYMOUS) {
-        Ok(t) => t,
-        Err(errors) => {
-            return Err(ResolveError::Lex {
-                path: file.to_path_buf(),
-                source,
-                errors,
-            });
-        }
-    };
-    let program = match axle_parser::parse(tokens) {
-        Ok(p) => p,
-        Err(errors) => {
-            return Err(ResolveError::Parse {
-                path: file.to_path_buf(),
-                source,
-                errors,
-            });
-        }
-    };
+    //
+    // It recovers from lex / parse errors instead of bailing: the `use`
+    // declarations sit at the head of the file and survive a typo deeper in
+    // the body, so a single bad token (a missing `;`, a stray character)
+    // must not hide the file's imports. Bailing here would drop every
+    // sibling module from the compilation unit, leaving the IDE to resolve
+    // the active file alone — which reddens every cross-file reference. The
+    // genuine syntax diagnostics are produced by the real compile / analysis
+    // pass over each file, not by this dependency-discovery scan.
+    let (tokens, _lex_errors) = tokenize_recovering(&source, SourceId::ANONYMOUS);
+    let (program, _parse_errors) = axle_parser::parse_recovering(tokens);
 
     let mut uses = Vec::new();
     let mut deps = Vec::new();
