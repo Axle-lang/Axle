@@ -264,6 +264,20 @@ fn build_with_ctx(
     SemaPipeline::new(ast, ctx, profiler).run()
 }
 
+/// Lower `ast` to HIR, **always** returning the lowered program plus any
+/// diagnostics — even when the program does not compile. Read-only tooling
+/// (the LSP) uses this so hover / go-to-definition / completion keep
+/// working on a mid-edit file. The returned HIR may carry `HirType::Error`
+/// nodes and skips the late analysis stamps; never feed it to codegen when
+/// the error list is non-empty. See [`pipeline::SemaPipeline::run_recovering`].
+pub fn build_hir_recovering_with_opts(
+    ast: &Program,
+    opts: AnalyzeOptions<'_>,
+) -> (HirProgram, Vec<SemanticError>) {
+    let ctx = ctx_from_opts(&opts);
+    SemaPipeline::new(ast, ctx, opts.profiler).run_recovering()
+}
+
 /// Workspace entry point — lower N dependency-ordered crates into one
 /// [`HirProgram`]. Each crate keeps its own namespace (two crates may
 /// declare the same bare name), cross-crate `use <dep>::Item` resolves

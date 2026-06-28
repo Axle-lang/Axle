@@ -23,6 +23,10 @@ pub(super) enum CompletionContext {
     /// Plain identifier in expression position. `prefix` is the
     /// partial word the user already typed.
     BareIdent { prefix: String },
+    /// Just after an `@` — a doc-comment tag (`@param`, `@return`, …)
+    /// or an annotation name (`@vectorize`, `@inline`, …). The partial
+    /// tag already typed is left to the client to filter on.
+    AfterAt,
     /// Inside a string literal — suppress completion.
     InString,
     /// Inside a comment — suppress completion.
@@ -39,13 +43,23 @@ pub(super) fn detect_context(rope: &Rope, pos: Position) -> CompletionContext {
     let line_start = rope.line_to_byte(line_idx);
     let prefix_text = rope.byte_slice(line_start..offset as usize).to_string();
 
-    // Comment / string detection on this line — `//` outside a
-    // string wins; otherwise count unescaped `"` for in-string.
-    if in_line_comment(&prefix_text) {
-        return CompletionContext::InComment;
-    }
+    // A string suppresses everything (including a `@` inside it).
     if in_open_string(&prefix_text) {
         return CompletionContext::InString;
+    }
+    // `@tag|` — a doc-comment tag or an annotation name. Checked before
+    // the comment suppression below so it fires inside `///` and
+    // `/** … */` doc comments as well as in code (annotations).
+    {
+        let pfx = trailing_identifier(&prefix_text);
+        let before = &prefix_text[..prefix_text.len() - pfx.len()];
+        if before.ends_with('@') {
+            return CompletionContext::AfterAt;
+        }
+    }
+    // Otherwise a `//` / `///` line comment suppresses completion.
+    if in_line_comment(&prefix_text) {
+        return CompletionContext::InComment;
     }
 
     let trimmed = prefix_text.trim_start();
@@ -89,6 +103,19 @@ pub(super) fn detect_context(rope: &Rope, pos: Position) -> CompletionContext {
     // `new ` or `new Pref` → AfterNew (only when prefix is short).
     let before_prefix_len = prefix_text.len() - prefix.len();
     let before_prefix = &prefix_text[..before_prefix_len];
+
+    // `Namespace::partial` — the cursor is mid-typing a member after `::`
+    // (`Console::pr|`). The `::`-immediately-before check above only fires
+    // on an empty partial; here the partial word is a client-side filter,
+    // so still route to the scope so completion proposes that namespace's
+    // members, NEVER the bare-identifier surface (which would dump every
+    // stdlib free function).
+    if let Some(head) = before_prefix.strip_suffix(crate::imports::PATH_SEP) {
+        let ns = trailing_identifier(head);
+        if !ns.is_empty() {
+            return CompletionContext::AfterScope { namespace_text: ns };
+        }
+    }
     if before_prefix.trim_end().ends_with("new") {
         return CompletionContext::AfterNew;
     }

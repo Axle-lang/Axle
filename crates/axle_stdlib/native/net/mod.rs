@@ -2,6 +2,7 @@
 //!
 //! Split into per-class submodules:
 //! * [`socket`]     — `Socket` (TCP client) + `ServerSocket` (TCP listener)
+//! * [`stream`]     — `InputStream` / `OutputStream` over a connected socket
 //! * [`http`]       — `HttpClient`, `HttpRequest`, `HttpResponse` (sync)
 //! * [`http_async`] — `HttpClient.getAsync` / `postAsync` (offloaded futures)
 //! * [`inet`]       — `InetAddress`
@@ -20,4 +21,5 @@ pub mod http;
 pub mod http_async;
 pub mod inet;
 pub mod socket;
+pub mod stream;
 pub mod timeout;

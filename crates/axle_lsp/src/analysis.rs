@@ -11,7 +11,7 @@
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::span_index::SpanIndex;
 use axle_hir::HirProgram;
-use axle_lexer::{tokenize_with_source, LexError};
+use axle_lexer::{tokenize_recovering, LexError};
 use axle_parser::ParseError;
 use axle_project::ProjectModel;
 use axle_sema::SemanticError;
@@ -32,7 +32,12 @@ pub struct AnalysisReport {
     pub lex_errors: Vec<LexError>,
     pub parse_errors: Vec<ParseError>,
     pub semantic_errors: Vec<SemanticError>,
-    /// `Some` iff every stage succeeded.
+    /// Partial HIR + span index for IDE queries. Populated whenever
+    /// tokenization yielded a stream (essentially always — lex and parse
+    /// both recover), carrying the recovered HIR even when the file has
+    /// lex / parse / semantic errors. Those errors are reported in the
+    /// vectors above, independently of this field; `None` only when the
+    /// compilation unit could not be assembled at all.
     pub analysis: Option<Analysis>,
 }
 
@@ -52,48 +57,27 @@ pub fn analyze_once(source: &str, path: &str) -> AnalysisReport {
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
-    let tokens = match tokenize_with_source(source, source_id) {
-        Ok(t) => t,
-        Err(lex_errors) => {
-            return AnalysisReport {
-                source_map,
-                source_id,
-                lex_errors,
-                ..Default::default()
-            };
-        }
-    };
-
-    let program = match axle_parser::parse(tokens) {
-        Ok(p) => p,
-        Err(parse_errors) => {
-            return AnalysisReport {
-                source_map,
-                source_id,
-                parse_errors,
-                ..Default::default()
-            };
-        }
-    };
+    // Recovering lex + parse: a syntax error never discards the valid
+    // tokens / declarations around it, so the HIR below is built from the
+    // partial AST and IDE queries keep working mid-edit. Each stage's
+    // errors travel in their own vector for diagnostics.
+    let (tokens, lex_errors) = tokenize_recovering(source, source_id);
+    let (program, parse_errors) = axle_parser::parse_recovering(tokens);
 
     let stdlib = crate::stdlib::stdlib();
     let opts = axle_sema::AnalyzeOptions::for_lsp(stdlib);
-    match axle_sema::analyze_with_opts(&program, opts) {
-        Ok(hir) => {
-            let span_index = SpanIndex::build(&hir);
-            AnalysisReport {
-                source_map,
-                source_id,
-                analysis: Some(Analysis { hir, span_index }),
-                ..Default::default()
-            }
-        }
-        Err(semantic_errors) => AnalysisReport {
-            source_map,
-            source_id,
-            semantic_errors,
-            ..Default::default()
-        },
+    // Recovering lowering: keep the (partial) HIR even when the file has
+    // semantic errors, so hover / go-to-definition / completion still work
+    // mid-edit. Diagnostics are carried separately in `semantic_errors`.
+    let (hir, semantic_errors) = axle_sema::analyze_recovering(&program, opts);
+    let span_index = SpanIndex::build(&hir);
+    AnalysisReport {
+        source_map,
+        source_id,
+        lex_errors,
+        parse_errors,
+        semantic_errors,
+        analysis: Some(Analysis { hir, span_index }),
     }
 }
 
@@ -108,8 +92,10 @@ use axle_project::canon;
 /// read from disk.
 ///
 /// Falls back to [`analyze_once`] on the active buffer alone when the
-/// unit can't be assembled or the active file itself doesn't parse, so a
-/// broken sibling never blanks the active file's own diagnostics.
+/// unit can't be assembled or doesn't contain the active file, so a
+/// broken sibling never blanks the active file's own diagnostics. Lex
+/// and parse recover per file, so every file always contributes its
+/// recovered declarations and the merged program always reaches sema.
 pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -> AnalysisReport {
     let active_canon = canon(active);
     let read = |p: &Path| -> std::io::Result<String> {
@@ -127,7 +113,6 @@ pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -
 
     let mut source_map = SourceMap::new();
     let mut active_id: Option<SourceId> = None;
-    let mut active_parsed = false;
     let mut lex_errors = Vec::new();
     let mut parse_errors = Vec::new();
     let mut declarations = Vec::new();
@@ -137,51 +122,39 @@ pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -
         if is_active {
             active_id = Some(sid);
         }
-        match tokenize_with_source(&uf.sema_source, sid) {
-            Ok(tokens) => match axle_parser::parse(tokens) {
-                Ok(mut program) => {
-                    declarations.append(&mut program.declarations);
-                    active_parsed |= is_active;
-                }
-                Err(errs) => parse_errors.extend(errs),
-            },
-            Err(errs) => lex_errors.extend(errs),
-        }
+        // Recovering lex + parse per file: each file always contributes
+        // its recovered declarations and surfaces its own lex / parse
+        // errors, so one broken sibling never blanks the whole unit.
+        let (tokens, lex_errs) = tokenize_recovering(&uf.sema_source, sid);
+        let (mut program, parse_errs) = axle_parser::parse_recovering(tokens);
+        lex_errors.extend(lex_errs);
+        parse_errors.extend(parse_errs);
+        declarations.append(&mut program.declarations);
     }
 
-    // No active id, or the active file itself failed to parse → give clean
-    // single-file diagnostics rather than sema noise from a partial unit.
+    // No active id (the active buffer wasn't part of the assembled unit) →
+    // give single-file diagnostics rather than sema noise from a partial
+    // unit that doesn't even contain the file being edited.
     let Some(source_id) = active_id else {
         return analyze_once(active_text, active.to_string_lossy().as_ref());
     };
-    if !active_parsed {
-        return analyze_once(active_text, active.to_string_lossy().as_ref());
-    }
 
     // The merged program spans several files, so it has no single source
     // range; sema reads per-declaration spans, never `Program.span`.
     let program = axle_ast::Program::new(declarations, Span::new(0, 0));
     let stdlib = crate::stdlib::stdlib();
     let opts = axle_sema::AnalyzeOptions::for_lsp(stdlib);
-    match axle_sema::analyze_with_opts(&program, opts) {
-        Ok(hir) => {
-            let span_index = SpanIndex::build(&hir);
-            AnalysisReport {
-                source_map,
-                source_id,
-                lex_errors,
-                parse_errors,
-                analysis: Some(Analysis { hir, span_index }),
-                ..Default::default()
-            }
-        }
-        Err(semantic_errors) => AnalysisReport {
-            source_map,
-            source_id,
-            lex_errors,
-            parse_errors,
-            semantic_errors,
-            ..Default::default()
-        },
+    // Recovering lowering — see `analyze_once`: keep the HIR even on
+    // semantic errors so IDE queries work across the whole compilation unit
+    // while it's mid-edit.
+    let (hir, semantic_errors) = axle_sema::analyze_recovering(&program, opts);
+    let span_index = SpanIndex::build(&hir);
+    AnalysisReport {
+        source_map,
+        source_id,
+        lex_errors,
+        parse_errors,
+        semantic_errors,
+        analysis: Some(Analysis { hir, span_index }),
     }
 }

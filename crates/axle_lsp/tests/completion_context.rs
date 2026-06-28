@@ -29,7 +29,7 @@ fn import_completion_lists_stdlib_root_segments() {
     let src = "use std::\n";
     let doc = doc_with(src);
     let pos = Position::new(0, 9); // after `::`
-    let items = completion::items(&doc, pos);
+    let items = completion::items(&doc, pos, false);
     let ls = labels(&items);
     let kinds: Vec<_> = items.iter().map(|i| i.kind).collect();
 
@@ -62,7 +62,7 @@ fn use_completion_drills_into_submodule_symbols() {
     // alongside the drill-down submodule segments.
     let src = "use std::collections::\n";
     let doc = doc_with(src);
-    let items = completion::items(&doc, Position::new(0, 22)); // after the last `::`
+    let items = completion::items(&doc, Position::new(0, 22), false); // after the last `::`
     let ls = labels(&items);
     assert!(
         ls.contains(&"HashMap"),
@@ -86,7 +86,7 @@ fn use_completion_root_lists_modules_not_every_symbol() {
     // `use std::|` — only module segments, not the whole library.
     let src = "use std::\n";
     let doc = doc_with(src);
-    let items = completion::items(&doc, Position::new(0, 9));
+    let items = completion::items(&doc, Position::new(0, 9), false);
     let ls = labels(&items);
     assert!(
         items
@@ -106,7 +106,7 @@ fn use_completion_root_lists_modules_not_every_symbol() {
 fn bare_context_proposes_keywords_and_snippets() {
     // Cursor at column 0 of an empty file → BareIdent context.
     let doc = doc_with("");
-    let items = completion::items(&doc, Position::new(0, 0));
+    let items = completion::items(&doc, Position::new(0, 0), false);
     let ls = labels(&items);
     assert!(ls.contains(&"fn"), "missing `fn` keyword in {:?}", ls);
     assert!(ls.contains(&"class"), "missing `class` keyword in {:?}", ls);
@@ -133,7 +133,7 @@ fn dot_context_suppresses_keywords() {
     let doc = doc_with(src);
     //                                                     0   ↑ column 43 is right after `.`
     let pos = Position::new(0, 43);
-    let items = completion::items(&doc, pos);
+    let items = completion::items(&doc, pos, false);
     let ls = labels(&items);
     assert!(
         !ls.contains(&"fn"),
@@ -159,7 +159,7 @@ fn dot_context_numeric_proposes_to_string() {
     let src = "fn main() : void { let n = 1; let s = n.toString(); }";
     let doc = doc_with(src);
     let dot = src.find("n.toString").unwrap() + 2; // right after `n.`
-    let items = completion::items(&doc, Position::new(0, dot as u32));
+    let items = completion::items(&doc, Position::new(0, dot as u32), false);
     let ls = labels(&items);
     assert!(
         ls.contains(&"toString"),
@@ -179,7 +179,7 @@ fn bare_completion_auto_imports_unimported_class() {
     // bare-identifier completion carries an auto-import edit.
     let src = "fn main() : void {  }";
     let doc = doc_with(src);
-    let items = completion::items(&doc, Position::new(0, 18)); // inside the body
+    let items = completion::items(&doc, Position::new(0, 18), false); // inside the body
     let hashmap = items
         .iter()
         .find(|i| i.label == "HashMap")
@@ -200,7 +200,7 @@ fn bare_completion_auto_imports_unimported_class() {
 fn bare_completion_skips_import_when_already_imported() {
     let src = "use std::collections::hashmap::HashMap;\nfn main() : void {  }";
     let doc = doc_with(src);
-    let items = completion::items(&doc, Position::new(1, 18));
+    let items = completion::items(&doc, Position::new(1, 18), false);
     let hashmap = items
         .iter()
         .find(|i| i.label == "HashMap")
@@ -219,7 +219,7 @@ fn bare_context_includes_in_scope_locals_and_params() {
         "fn add(left : i32, right : i32) : i32 {\n  let sum = left + right;\n  return sum;\n}\n";
     let doc = doc_with(src);
     // Line 2, column 2 → start of `return`, after `let sum = …;`.
-    let items = completion::items(&doc, Position::new(2, 2));
+    let items = completion::items(&doc, Position::new(2, 2), false);
     let ls = labels(&items);
     for want in ["left", "right", "sum"] {
         assert!(ls.contains(&want), "missing in-scope `{want}` in {:?}", ls);
@@ -236,22 +236,20 @@ fn bare_context_includes_in_scope_locals_and_params() {
 
 #[test]
 fn bare_context_falls_back_to_last_good_analysis() {
-    // The current edit doesn't compile (unbalanced brace), but the
-    // last good analysis still knows `helper` — completion must keep
-    // proposing it instead of going blank.
+    // When the current report carries no analysis at all (the rare case
+    // where the compilation unit can't be assembled into HIR), completion
+    // must fall back to the last good analysis, which still knows
+    // `helper`, instead of going blank.
     let path = "/tmp/scratch.axle";
     let good = analyze_once("fn helper() : void { }\n", path);
     let mut d = Document::new("fn helper() : void { broken", 2);
     d.last_good_analysis = good.analysis.clone();
-    d.report = Some(analyze_once("fn helper() : void { broken", path));
-    assert!(
-        d.report
-            .as_ref()
-            .and_then(|r| r.analysis.as_ref())
-            .is_none(),
-        "the broken edit must not produce a fresh analysis"
-    );
-    let items = completion::items(&d, Position::new(0, 21));
+    // Recovering lex/parse normally keeps a partial analysis even on a
+    // broken edit; force the no-analysis state to drive the fallback path.
+    let mut broken = analyze_once("fn helper() : void { broken", path);
+    broken.analysis = None;
+    d.report = Some(broken);
+    let items = completion::items(&d, Position::new(0, 21), false);
     let ls = labels(&items);
     assert!(
         ls.contains(&"helper"),
@@ -270,7 +268,7 @@ fn type_position_proposes_primitives_only() {
     // length 27 + leading "fn main() : void { " (19) = 27. Actually
     // measured: `fn main() : void { let x : ` = 27 chars.
     let pos = Position::new(0, 27);
-    let items = completion::items(&doc, pos);
+    let items = completion::items(&doc, pos, false);
     let ls = labels(&items);
     assert!(ls.contains(&"i32"), "missing i32 in type-pos {:?}", ls);
     assert!(

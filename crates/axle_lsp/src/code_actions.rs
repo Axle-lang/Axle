@@ -16,6 +16,8 @@
 //! added without touching the dispatcher — `candidates_for`
 //! centralises the per-code logic.
 
+mod unused;
+
 use crate::document::Document;
 use crate::imports::module_use_path;
 use crate::stdlib::stdlib;
@@ -55,6 +57,13 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
             }
             continue;
         }
+        // `_`-prefix / remove fixes for the unused-binding lint.
+        if code_str == crate::lints::UNUSED {
+            for action in unused::actions(doc, diag, &params.text_document.uri) {
+                out.push(CodeActionOrCommand::CodeAction(action));
+            }
+            continue;
+        }
         let undefined = resolve_undefined_name(diag);
         for action in candidates_for(
             &code_str,
@@ -67,6 +76,10 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
             out.push(CodeActionOrCommand::CodeAction(action));
         }
     }
+    // Generative fixes (fill args, generate constructor, implement interface
+    // methods) are cursor-driven, not diagnostic-driven, so they're collected
+    // independently of the diagnostics loop above.
+    out.extend(crate::code_actions_gen::context_actions(doc, params));
     out
 }
 

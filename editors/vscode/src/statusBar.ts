@@ -21,6 +21,7 @@ export interface StatusBarHandle extends vscode.Disposable {
 export function createStatusBar(
     context: vscode.ExtensionContext,
     client: LanguageClient,
+    extensionVersion: string,
 ): StatusBarHandle {
     const item = vscode.window.createStatusBarItem(
         vscode.StatusBarAlignment.Left,
@@ -29,11 +30,11 @@ export function createStatusBar(
     item.name = "Axle Language Server";
 
     // Render initial state (starting), then react to transitions.
-    render(item, client, State.Starting);
+    render(item, client, State.Starting, extensionVersion);
     item.show();
 
     const sub = client.onDidChangeState((event) => {
-        render(item, client, event.newState);
+        render(item, client, event.newState, extensionVersion);
     });
 
     const handle: StatusBarHandle = {
@@ -48,10 +49,37 @@ export function createStatusBar(
     return handle;
 }
 
+/// Parse `X.Y.Z` loosely → `[major, minor]`. Returns `undefined` when
+/// the string is not a recognisable semver (e.g. "unknown version"),
+/// so callers stay conservative rather than warn on garbage.
+function parseMajorMinor(v: string): [number, number] | undefined {
+    const m = /^(\d+)\.(\d+)/.exec(v.trim());
+    if (!m) {
+        return undefined;
+    }
+    return [Number(m[1]), Number(m[2])];
+}
+
+/// True when `server` is an older `major.minor` than `extension`.
+/// Conservatively false when either version cannot be parsed — a
+/// missing `serverInfo.version` must not raise a false alarm.
+export function isServerOlder(server: string, extension: string): boolean {
+    const s = parseMajorMinor(server);
+    const e = parseMajorMinor(extension);
+    if (!s || !e) {
+        return false;
+    }
+    if (s[0] !== e[0]) {
+        return s[0] < e[0];
+    }
+    return s[1] < e[1];
+}
+
 function render(
     item: vscode.StatusBarItem,
     client: LanguageClient,
     state: State,
+    extensionVersion: string,
 ): void {
     const version =
         client.initializeResult?.serverInfo?.version ?? "unknown version";
@@ -63,6 +91,17 @@ function render(
             item.backgroundColor = undefined;
             break;
         case State.Running:
+            if (isServerOlder(version, extensionVersion)) {
+                // A stale server is the one footgun the extension cannot
+                // self-heal: surface it persistently, not just once.
+                item.text = "$(warning) Axle";
+                item.tooltip = `axle-lsp ${version} is older than extension ${extensionVersion} — rebuild or reinstall the server.\nClick to open the log.`;
+                item.command = COMMAND_SHOW_LOG;
+                item.backgroundColor = new vscode.ThemeColor(
+                    "statusBarItem.warningBackground",
+                );
+                break;
+            }
             item.text = "$(check) Axle";
             item.tooltip = `axle-lsp ${version} ready.\nClick to open the log.`;
             item.command = COMMAND_SHOW_LOG;

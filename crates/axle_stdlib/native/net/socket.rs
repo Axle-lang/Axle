@@ -1,13 +1,17 @@
 //! `Socket` (TCP client) and `ServerSocket` (TCP listener).
 //!
-//! Both wrap stdlib `TcpStream` / `TcpListener` under
-//! `parking_lot::Mutex` at the handle registry so mutating methods
-//! (`connect`, `bind`, `close`, …) can take exclusive access.
+//! Both wrap stdlib `TcpStream` / `TcpListener` under `parking_lot::Mutex`
+//! at the handle registry so mutating methods (`connect`, `bind`, `close`,
+//! …) can take exclusive access.
+//!
+//! `Socket.getInputStream()` / `getOutputStream()` hand out the readable /
+//! writable stream objects defined in [`super::stream`]; each shares this
+//! socket's inner [`SharedStream`] so they all drive one live `TcpStream`.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
@@ -15,7 +19,7 @@ use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
 
-use crate::native::diagnostics;
+use super::stream::{InputStream, OutputStream};
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
@@ -25,13 +29,19 @@ pub(crate) const SERVER_SOCKET_CLASS: &str = "ServerSocket";
 pub(crate) type LockedSocket = Mutex<Socket>;
 pub(crate) type LockedServerSocket = Mutex<ServerSocket>;
 
+/// The inner `TcpStream` mutex shared between a `Socket` and the
+/// `InputStream` / `OutputStream` it hands out. `Option` because `close()`
+/// takes the stream to drop it; `Arc` so the streams keep it alive
+/// independently of the socket handle.
+pub(crate) type SharedStream = Arc<Mutex<Option<TcpStream>>>;
+
 // ============================================================================
 // Class impls
 // ============================================================================
 
 /// TCP client socket
 pub struct Socket {
-    stream: Arc<parking_lot::Mutex<Option<TcpStream>>>,
+    stream: SharedStream,
     host: String,
     port: u16,
     connected: bool,
@@ -88,7 +98,7 @@ impl Socket {
     /// Wrap a freshly `accept`ed peer stream (async accept path).
     pub(crate) fn from_accepted(stream: TcpStream, addr: std::net::SocketAddr) -> Self {
         Self {
-            stream: Arc::new(parking_lot::Mutex::new(Some(stream))),
+            stream: Arc::new(Mutex::new(Some(stream))),
             host: addr.ip().to_string(),
             port: addr.port(),
             connected: true,
@@ -99,12 +109,18 @@ impl Socket {
     /// Create a new socket (not yet connected)
     pub fn new(host: &str, port: u16) -> Self {
         Self {
-            stream: Arc::new(parking_lot::Mutex::new(None)),
+            stream: Arc::new(Mutex::new(None)),
             host: host.to_string(),
             port,
             connected: false,
             nonblocking: false,
         }
+    }
+
+    /// Clone the inner stream `Arc` so an `InputStream` or `OutputStream`
+    /// can share the live `TcpStream` without copying or owning it.
+    pub(crate) fn clone_stream_arc(&self) -> SharedStream {
+        Arc::clone(&self.stream)
     }
 
     /// Connect to remote host. Both DNS resolution and per-addr
@@ -186,7 +202,7 @@ impl Socket {
     /// `TcpStream`, which `close(2)`s the fd.
     pub fn close(&mut self) -> AxleResult<()> {
         if let Some(stream) = self.stream.lock().take() {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            let _ = stream.shutdown(Shutdown::Both);
         }
         self.connected = false;
         Ok(())
@@ -257,7 +273,7 @@ impl ServerSocket {
 
         let (stream, addr) = listener.accept()?;
         Ok(Socket {
-            stream: Arc::new(parking_lot::Mutex::new(Some(stream))),
+            stream: Arc::new(Mutex::new(Some(stream))),
             host: addr.ip().to_string(),
             port: addr.port(),
             connected: true,
@@ -298,43 +314,43 @@ fn __axle_stdlib_net_Socket_connect(handle: i64, _err: *mut AxleException) {
 }
 
 #[axle_native]
-fn __axle_stdlib_net_Socket_getInputStream(handle: i64, _err: *mut AxleException) -> i32 {
-    // A dedicated `InputStream` class with its own handle type is not yet
-    // implemented. Calling `getInputStream` would silently consume bytes
-    // from the socket receive buffer and discard them — data loss. Raise
-    // `UnsupportedOperationException` so the caller learns immediately that
-    // this path is not available, rather than losing data silently.
-    if handles::with::<LockedSocket, ()>(handle, |_| ()).is_none() {
-        AxleException::raise(
-            exception_class_name::IO_EXCEPTION,
-            &diagnostics::invalid_handle_for(SOCKET_CLASS),
-        );
-        return 0;
-    }
-    AxleException::raise(
-        exception_class_name::UNSUPPORTED_OPERATION,
-        "Socket.getInputStream(): InputStream is not yet implemented — read bytes directly via the Socket API",
-    );
-    0
+fn __axle_stdlib_net_Socket_getInputStream(handle: i64, _err: *mut AxleException) -> i64 {
+    handles::with_or_raise::<LockedSocket, _, _>(
+        handle,
+        handles::HandleRaise::io(SOCKET_CLASS),
+        0,
+        |s| {
+            let socket = s.lock();
+            if !socket.is_connected() {
+                return Err(AxleError::Network(
+                    "Socket.getInputStream(): socket not connected".to_string(),
+                ));
+            }
+            Ok(handles::register(InputStream::from_shared(
+                socket.clone_stream_arc(),
+            )))
+        },
+    )
 }
 
 #[axle_native]
-fn __axle_stdlib_net_Socket_getOutputStream(handle: i64, _err: *mut AxleException) -> i32 {
-    // A dedicated `OutputStream` class is not yet implemented. Raise
-    // `UnsupportedOperationException` rather than returning a stub 0 that
-    // silently accepts write calls and discards data.
-    if handles::with::<LockedSocket, ()>(handle, |_| ()).is_none() {
-        AxleException::raise(
-            exception_class_name::IO_EXCEPTION,
-            &diagnostics::invalid_handle_for(SOCKET_CLASS),
-        );
-        return 0;
-    }
-    AxleException::raise(
-        exception_class_name::UNSUPPORTED_OPERATION,
-        "Socket.getOutputStream(): OutputStream is not yet implemented — write bytes directly via the Socket API",
-    );
-    0
+fn __axle_stdlib_net_Socket_getOutputStream(handle: i64, _err: *mut AxleException) -> i64 {
+    handles::with_or_raise::<LockedSocket, _, _>(
+        handle,
+        handles::HandleRaise::io(SOCKET_CLASS),
+        0,
+        |s| {
+            let socket = s.lock();
+            if !socket.is_connected() {
+                return Err(AxleError::Network(
+                    "Socket.getOutputStream(): socket not connected".to_string(),
+                ));
+            }
+            Ok(handles::register(OutputStream::from_shared(
+                socket.clone_stream_arc(),
+            )))
+        },
+    )
 }
 
 #[axle_native]
@@ -436,35 +452,60 @@ mod tests {
         assert_eq!(server.get_local_port(), 9090);
     }
 
-    /// `getInputStream` must raise `UnsupportedOperationException` rather than
-    /// silently consuming bytes from the socket receive buffer and discarding them.
-    /// A null handle must raise `IOException` (invalid handle), not
-    /// `UnsupportedOperationException`.
+    /// `getInputStream` on a valid but unconnected socket must raise
+    /// `IOException` (not connected) and return the 0 sentinel.
     #[test]
-    fn test_get_input_stream_on_valid_handle_raises_unsupported() {
+    fn test_get_input_stream_on_unconnected_socket_raises_io_exception() {
         let h = crate::native::handles::register_locked(Socket::new("127.0.0.1", 0));
-        // We can't catch the Axle exception in Rust tests, but we can verify the
-        // call doesn't try to read from a disconnected socket (which would panic
-        // or return an error instead of raising). The call should return 0 (the
-        // sentinel) after raising.
         let result = __axle_stdlib_net_Socket_getInputStream(h, ptr::null_mut());
         assert_eq!(
             result, 0,
-            "getInputStream must return the 0 sentinel after raising"
+            "getInputStream must return the 0 sentinel when the socket is not connected"
         );
         crate::native::handles::release::<LockedSocket>(h);
     }
 
-    /// `getOutputStream` must raise `UnsupportedOperationException` on a valid
-    /// handle rather than returning a stub 0 that silently accepts writes.
+    /// `getOutputStream` on a valid but unconnected socket must raise
+    /// `IOException` (not connected) and return the 0 sentinel.
     #[test]
-    fn test_get_output_stream_on_valid_handle_raises_unsupported() {
+    fn test_get_output_stream_on_unconnected_socket_raises_io_exception() {
         let h = crate::native::handles::register_locked(Socket::new("127.0.0.1", 0));
         let result = __axle_stdlib_net_Socket_getOutputStream(h, ptr::null_mut());
         assert_eq!(
             result, 0,
-            "getOutputStream must return the 0 sentinel after raising"
+            "getOutputStream must return the 0 sentinel when the socket is not connected"
         );
         crate::native::handles::release::<LockedSocket>(h);
+    }
+
+    /// A loopback accept produces a connected socket; `getInputStream` and
+    /// `getOutputStream` on that socket must return non-zero handles.
+    #[test]
+    fn test_get_streams_on_connected_socket_returns_nonzero_handles() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
+        let port = listener.local_addr().expect("local_addr").port();
+
+        // Connect before accepting so the OS completes the handshake.
+        let client_tcp =
+            std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect to loopback");
+        let (server_tcp, _addr) = listener.accept().expect("accept");
+
+        // Build a connected Socket from the client side.
+        let mut client = Socket::new("127.0.0.1", port);
+        *client.stream.lock() = Some(client_tcp);
+        client.connected = true;
+        let ch = crate::native::handles::register_locked(client);
+
+        let is_h = __axle_stdlib_net_Socket_getInputStream(ch, ptr::null_mut());
+        let os_h = __axle_stdlib_net_Socket_getOutputStream(ch, ptr::null_mut());
+
+        assert!(is_h != 0, "getInputStream must return a non-zero handle");
+        assert!(os_h != 0, "getOutputStream must return a non-zero handle");
+
+        // Clean up: drop the peer tcp stream, then release handles.
+        drop(server_tcp);
+        crate::native::handles::release::<InputStream>(is_h);
+        crate::native::handles::release::<OutputStream>(os_h);
+        crate::native::handles::release::<LockedSocket>(ch);
     }
 }

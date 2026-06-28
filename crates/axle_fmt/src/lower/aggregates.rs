@@ -1,0 +1,344 @@
+//! Aggregate-type lowering: `class`, `struct`, `interface`, `enum` and
+//! their members.
+//!
+//! Each body is a brace-delimited member sequence laid out through the
+//! shared [`lower_seq`](crate::lower::lower_seq) helper, so interleaved
+//! comments and blank-line spacing are preserved the same way they are
+//! between top-level items. A member's start offset anchors that
+//! sequencing; the synthetic zero-width span carries only the position.
+
+use crate::doc::{concat, indent, text, Doc};
+use crate::lower::decls::{function_decl_doc, generic_params, params_doc, throws_doc};
+use crate::lower::exprs::lower_expr;
+use crate::lower::types::type_str;
+use crate::lower::{lower_block, lower_seq, LowerCtx};
+use axle_ast::{
+    AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, InterfaceDecl,
+    InterfaceMethod, Mutability, Span, StructDecl, StructField, Visibility,
+};
+
+/// Lower a `class` (or desugared `exception`) and its members.
+pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
+    let head = class_head(c);
+    let src = cx.src;
+    let inner = lower_seq(
+        cx,
+        &c.members,
+        |m| zero(member_start(src, m)),
+        member_doc,
+        body_end,
+    );
+    braced(cx, head, inner)
+}
+
+/// Lower a `struct` — its fields then its methods.
+pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
+    let mut items: Vec<StructItem> = Vec::new();
+    for f in &s.fields {
+        items.push(StructItem::Field(f));
+    }
+    for m in &s.methods {
+        items.push(StructItem::Method(m));
+    }
+    let head = text(format!(
+        "struct {}{}{}",
+        s.name,
+        generic_params(&s.generic_params),
+        implements_suffix(&s.implements)
+    ));
+    let src = cx.src;
+    let inner = lower_seq(
+        cx,
+        &items,
+        |it| zero(struct_item_start(src, it)),
+        struct_item_doc,
+        body_end,
+    );
+    braced(cx, head, inner)
+}
+
+/// Lower an `interface` and its method signatures.
+pub fn interface_doc(cx: &mut LowerCtx, i: &InterfaceDecl, body_end: u32) -> Doc {
+    let head = text(format!(
+        "interface {}{}{}",
+        i.name,
+        generic_params(&i.generic_params),
+        extends_suffix(&i.extends)
+    ));
+    let inner = lower_seq(
+        cx,
+        &i.methods,
+        |m| zero(m.span.start()),
+        interface_method_doc,
+        body_end,
+    );
+    braced(cx, head, inner)
+}
+
+/// Lower an `enum` and its variants.
+pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
+    let backing = match &e.backing {
+        Some(ty) => format!(" : {}", type_str(ty)),
+        None => String::new(),
+    };
+    let head = text(format!("enum {}{}", e.name, backing));
+    let inner = lower_seq(
+        cx,
+        &e.variants,
+        |v| zero(v.span.start()),
+        variant_doc,
+        body_end,
+    );
+    braced(cx, head, inner)
+}
+
+/// The `class …` / `exception …` head, with optional `extends` and
+/// `implements` clauses. An `exception`'s implicit `extends Exception` is
+/// left implicit.
+fn class_head(c: &ClassDecl) -> Doc {
+    let keyword = if c.is_exception {
+        "exception ".to_string()
+    } else if c.is_abstract {
+        "abstract class ".to_string()
+    } else {
+        "class ".to_string()
+    };
+    let mut s = format!("{}{}{}", keyword, c.name, generic_params(&c.generic_params));
+    if let Some(base) = &c.base_class {
+        if !(c.is_exception && is_plain_exception(base)) {
+            s.push_str(&format!(" extends {}", type_str(base)));
+        }
+    }
+    if !c.interfaces.is_empty() {
+        let impls: Vec<String> = c.interfaces.iter().map(type_str).collect();
+        s.push_str(&format!(" implements {}", impls.join(", ")));
+    }
+    text(s)
+}
+
+/// Lower one class member.
+fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
+    match m {
+        ClassMember::Field(f) => field_doc(f),
+        ClassMember::Method(fd) => function_decl_doc(cx, fd),
+        ClassMember::Constructor(c) => constructor_doc(cx, c),
+        ClassMember::Destructor(b) => {
+            let body = lower_block(cx, b);
+            attach_block(cx, text("drop()"), body)
+        }
+    }
+}
+
+/// A `constructor(params) [! throws]` followed by its body.
+fn constructor_doc(cx: &mut LowerCtx, c: &ConstructorDecl) -> Doc {
+    let head = concat(vec![
+        text("constructor"),
+        params_doc(cx, &c.params),
+        throws_doc(&c.throws),
+    ]);
+    let body = lower_block(cx, &c.body);
+    attach_block(cx, head, body)
+}
+
+/// A field declaration ending in `;`, with its annotations on their own
+/// preceding lines.
+fn field_doc(f: &StructField) -> Doc {
+    let mut parts: Vec<Doc> = Vec::new();
+    for ann in &f.annotations {
+        // Field annotations carry no arguments in the parsed surface, so
+        // the bare `@Name` form round-trips them.
+        parts.push(text(format!("@{}", ann.name)));
+        parts.push(Doc::HardLine);
+    }
+    let mut head = String::new();
+    if f.visibility == Visibility::Public {
+        head.push_str("pub ");
+    }
+    if f.mutability == Mutability::Const {
+        head.push_str("const ");
+    }
+    if f.is_readonly {
+        head.push_str("readonly ");
+    }
+    if f.is_volatile {
+        head.push_str("volatile ");
+    }
+    head.push_str(&f.name);
+    head.push_str(" : ");
+    if f.is_shared {
+        head.push_str("shared ");
+    }
+    head.push_str(&type_str(&f.field_type));
+    head.push(';');
+    parts.push(text(head));
+    concat(parts)
+}
+
+/// An interface method signature, terminated by `;`.
+fn interface_method_doc(cx: &mut LowerCtx, m: &InterfaceMethod) -> Doc {
+    concat(vec![
+        text(m.name.clone()),
+        params_doc(cx, &m.params),
+        text(format!(" : {}", type_str(&m.return_type))),
+        throws_doc(&m.throws),
+        text(";"),
+    ])
+}
+
+/// An enum variant, terminated by `,`.
+fn variant_doc(cx: &mut LowerCtx, v: &EnumVariant) -> Doc {
+    let mut head = v.name.clone();
+    if !v.fields.is_empty() {
+        let tys: Vec<String> = v.fields.iter().map(type_str).collect();
+        head.push_str(&format!("({})", tys.join(", ")));
+    }
+    let mut parts = vec![text(head)];
+    if let Some(disc) = &v.discriminant {
+        parts.push(text(" = "));
+        parts.push(lower_expr(cx, disc));
+    }
+    parts.push(text(","));
+    concat(parts)
+}
+
+/// A struct member — a field or a method — addressed for the sequencer.
+enum StructItem<'a> {
+    Field(&'a StructField),
+    Method(&'a axle_ast::FunctionDecl),
+}
+
+/// Lower one struct member.
+fn struct_item_doc(cx: &mut LowerCtx, it: &StructItem) -> Doc {
+    match it {
+        StructItem::Field(f) => field_doc(f),
+        StructItem::Method(m) => function_decl_doc(cx, m),
+    }
+}
+
+/// The source start offset of a struct member.
+fn struct_item_start(src: &str, it: &StructItem) -> u32 {
+    match it {
+        StructItem::Field(f) => f.span.start(),
+        StructItem::Method(m) => method_start(src, m),
+    }
+}
+
+/// The source start offset of a class member.
+fn member_start(src: &str, m: &ClassMember) -> u32 {
+    match m {
+        ClassMember::Field(f) => f.span.start(),
+        ClassMember::Method(fd) => method_start(src, fd),
+        ClassMember::Constructor(c) => c.body.span.start(),
+        ClassMember::Destructor(b) => b.span.start(),
+    }
+}
+
+/// A method's start offset for sequencing. A concrete method anchors on
+/// its body's `{`. A `native` / `abstract` method has an empty body whose
+/// span is the *next* token after the terminating `;` — and since the
+/// lexer skips doc comments, that token is the following member's
+/// declaration keyword, *past* its leading doc. Anchoring there would
+/// drain the next member's doc onto this one (breaking idempotency), so a
+/// no-body method anchors just after its own `;` instead, found by
+/// scanning back to the previous member boundary (skipping any block
+/// comment in between).
+fn method_start(src: &str, fd: &axle_ast::FunctionDecl) -> u32 {
+    let anchor = fd.body.span.start();
+    if fd.is_native || fd.is_abstract {
+        prev_boundary(src, anchor)
+    } else {
+        anchor
+    }
+}
+
+/// Scan back from `pos` to the byte just after the nearest member
+/// boundary (`;`, `{`, or `}`), stepping over any `/* … */` block so a
+/// `;` inside a doc comment is not mistaken for the terminator.
+fn prev_boundary(src: &str, pos: u32) -> u32 {
+    let b = src.as_bytes();
+    let mut i = (pos as usize).min(b.len());
+    while i > 0 {
+        i -= 1;
+        if i >= 1 && b[i] == b'/' && b[i - 1] == b'*' {
+            i = skip_block_back(b, i - 1);
+            continue;
+        }
+        if matches!(b[i], b';' | b'{' | b'}') {
+            return (i + 1) as u32;
+        }
+    }
+    0
+}
+
+/// Given `close` pointing at the `*` of a closing `*/`, return the index
+/// of the `/` opening the matching `/*` (or 0 if unterminated).
+fn skip_block_back(b: &[u8], close: usize) -> usize {
+    let mut i = close;
+    while i >= 1 {
+        i -= 1;
+        if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
+            return i;
+        }
+    }
+    0
+}
+
+/// Wrap a brace-delimited body around `head`, honouring the brace-
+/// placement config; an empty body collapses to ` {}`.
+fn braced(cx: &LowerCtx, head: Doc, inner: Doc) -> Doc {
+    if matches!(&inner, Doc::Concat(v) if v.is_empty()) {
+        return concat(vec![head, text(" {}")]);
+    }
+    let open = if cx.cfg.brace_on_same_line {
+        concat(vec![head, text(" {")])
+    } else {
+        concat(vec![head, Doc::HardLine, text("{")])
+    };
+    concat(vec![
+        open,
+        indent(concat(vec![Doc::HardLine, inner])),
+        Doc::HardLine,
+        text("}"),
+    ])
+}
+
+/// Attach an already-lowered block to `head`, honouring brace placement.
+fn attach_block(cx: &LowerCtx, head: Doc, body: Doc) -> Doc {
+    if cx.cfg.brace_on_same_line {
+        concat(vec![head, text(" "), body])
+    } else {
+        concat(vec![head, Doc::HardLine, body])
+    }
+}
+
+/// A zero-width span carrying only a position (the sequencer needs a
+/// start; member ends are not tracked).
+fn zero(pos: u32) -> Span {
+    Span::new(pos, pos)
+}
+
+/// `true` when `base` is the bare `Exception` type an `exception` derives
+/// implicitly.
+fn is_plain_exception(base: &AxleType) -> bool {
+    matches!(base, AxleType::Named { name, generic_args }
+        if name == "Exception" && generic_args.is_empty())
+}
+
+/// ` implements A, B` for a non-empty list, else nothing.
+fn implements_suffix(impls: &[String]) -> String {
+    if impls.is_empty() {
+        String::new()
+    } else {
+        format!(" implements {}", impls.join(", "))
+    }
+}
+
+/// ` extends A, B` for a non-empty interface-parent list, else nothing.
+fn extends_suffix(extends: &[AxleType]) -> String {
+    if extends.is_empty() {
+        String::new()
+    } else {
+        let names: Vec<String> = extends.iter().map(type_str).collect();
+        format!(" extends {}", names.join(", "))
+    }
+}

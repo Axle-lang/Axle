@@ -38,6 +38,38 @@ pub struct Manifest {
     pub dependencies: BTreeMap<String, Dependency>,
     #[serde(default)]
     pub link: LinkSection,
+    /// Source-formatter overrides (`axle fmt` / the LSP formatter). Every
+    /// key is optional; an absent key falls back to the formatter's
+    /// documented default. Plain optional data so this crate stays free of
+    /// a dependency on `axle_fmt` — the drivers (CLI / LSP) convert it to
+    /// an `axle_fmt::FmtConfig` at their own layer.
+    #[serde(default)]
+    pub fmt: FmtSection,
+}
+
+/// The `[fmt]` table of `axle.toml`. Mirrors `axle_fmt::FmtConfig`, but
+/// every field is optional (an absent key uses the formatter default).
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct FmtSection {
+    /// Maximum line width before a breakable construct wraps.
+    #[serde(default)]
+    pub max_line_width: Option<usize>,
+    /// Columns of indentation per nesting level.
+    #[serde(default)]
+    pub indent_width: Option<usize>,
+    /// Indent with hard tabs instead of spaces.
+    #[serde(default)]
+    pub use_tabs: Option<bool>,
+    /// Keep a construct's opening `{` on the same line (`true`) or move it
+    /// to its own line (`false`).
+    #[serde(default)]
+    pub brace_on_same_line: Option<bool>,
+    /// Emit a trailing comma on a broken brace-delimited list.
+    #[serde(default)]
+    pub trailing_comma: Option<bool>,
+    /// Upper bound on consecutive blank lines preserved between items.
+    #[serde(default)]
+    pub max_blank_lines: Option<usize>,
 }
 
 /// What a crate builds to.

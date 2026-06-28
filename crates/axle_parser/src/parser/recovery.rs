@@ -5,6 +5,7 @@
 
 use super::Parser;
 use crate::error::ParseError;
+use crate::messages::{ERR_EXPECTED_SEMICOLON, HINT_EXPECTED_SEMICOLON};
 use axle_lexer::Token;
 
 impl Parser {
@@ -28,9 +29,14 @@ impl Parser {
         std::mem::take(&mut self.errors)
     }
 
-    /// Synchronize after an error by advancing until a statement-level
-    /// boundary (function/class/declaration start, control-flow
-    /// keyword, or `return`).
+    /// Synchronize after a top-level error by advancing until the next
+    /// token that can start a declaration. The set spans every
+    /// declaration head — `fn` / `class` / `struct` / `interface` /
+    /// `enum` / `type` / `use` plus the leading modifiers (`pub`,
+    /// `native`, `async`, `abstract`, `inline`) and an `@` annotation —
+    /// so a bad declaration is skipped without also dropping the
+    /// well-formed siblings that follow it. `const` / `let` keep their
+    /// place for a top-level variable declaration.
     pub(crate) fn synchronize(&mut self) {
         self.advance();
 
@@ -41,15 +47,163 @@ impl Parser {
                     | Token::Const
                     | Token::Let
                     | Token::Class
-                    | Token::If
-                    | Token::For
-                    | Token::While
-                    | Token::Return
+                    | Token::Struct
+                    | Token::Interface
+                    | Token::Enum
+                    | Token::TypeAlias
+                    | Token::Use
+                    | Token::Pub
+                    | Token::Native
+                    | Token::Async
+                    | Token::Abstract
+                    | Token::Inline
+                    | Token::At
             ) {
                 return;
             }
             self.advance();
         }
+    }
+
+    /// Consume the statement-terminating `;`, recovering locally when
+    /// it is absent.
+    ///
+    /// The language has no automatic semicolon insertion: a statement
+    /// must end with `;`. When the terminator is present it is
+    /// consumed. When it is missing, the error is recorded — so
+    /// diagnostics still fire and the non-recovering [`crate::parse`]
+    /// still rejects the file — but the token stream is left untouched.
+    /// Treating the absent `;` as a synthetic terminator lets the
+    /// enclosing block keep parsing the following statements instead of
+    /// discarding the remainder of the block: one missing `;` costs one
+    /// local error, not the rest of the file.
+    pub(crate) fn expect_semicolon_recovering(&mut self) {
+        if self.check(&Token::Semicolon) {
+            self.advance();
+        } else {
+            // The terminator belongs at the end of the just-parsed
+            // statement, so the diagnostic points at that boundary.
+            self.add_error(ParseError::with_hint(
+                ERR_EXPECTED_SEMICOLON,
+                self.previous_span(),
+                HINT_EXPECTED_SEMICOLON,
+            ));
+        }
+    }
+
+    /// Synchronise after a statement error *inside a block*: advance to
+    /// the next token that can start a statement, or to the block's `}`
+    /// / end of input, without consuming that boundary so the enclosing
+    /// `parse_block` loop resumes on it.
+    ///
+    /// Unlike [`Self::synchronize`] (which resyncs to a top-level
+    /// declaration for `parse_program` and is left unchanged), this
+    /// keeps recovery local to the block. It steps past the offending
+    /// token to guarantee forward progress — but never past the block's
+    /// own `}`: a missing `;` on the last statement leaves the cursor
+    /// exactly on that brace, and consuming it would make `parse_block`'s
+    /// closing `expect` fail and discard the whole block (and, for a
+    /// function body, the whole function). When already on the `}` the
+    /// loop below returns at once, so `parse_block` resumes on it.
+    pub(crate) fn synchronize_in_block(&mut self) {
+        if !self.check(&Token::RBrace) {
+            self.advance();
+        }
+
+        while !self.is_at_end() {
+            if self.check(&Token::RBrace) || self.starts_statement() {
+                return;
+            }
+            self.advance();
+        }
+    }
+
+    /// Whether the current token can begin a statement — the resync
+    /// target set for [`Self::synchronize_in_block`]. Covers
+    /// variable-declaration starts (`let` / `const` / type-led /
+    /// identifier-led, via [`Self::is_variable_decl_start`]) plus every
+    /// statement-leading keyword and block opener.
+    fn starts_statement(&self) -> bool {
+        if self.is_variable_decl_start() {
+            return true;
+        }
+        matches!(
+            self.peek(),
+            Token::Fn
+                | Token::Class
+                | Token::Struct
+                | Token::Interface
+                | Token::Enum
+                | Token::TypeAlias
+                | Token::If
+                | Token::For
+                | Token::While
+                | Token::Do
+                | Token::Match
+                | Token::Return
+                | Token::Throw
+                | Token::Try
+                | Token::Break
+                | Token::Continue
+                | Token::Defer
+                | Token::Synchronized
+                | Token::Free
+                | Token::Super
+                | Token::This
+                | Token::Unsafe
+                | Token::LBrace
+                | Token::At
+        )
+    }
+
+    /// Synchronise after a malformed member *inside a type body* (class /
+    /// struct / interface / enum): advance to the next token that can start
+    /// a member, or to the body's `}` / end of input, without consuming
+    /// that boundary so the enclosing body loop resumes on it.
+    ///
+    /// The type-body analogue of [`Self::synchronize_in_block`]. It steps
+    /// past the offending token to guarantee forward progress — but never
+    /// past the body's own `}` (consuming it would make the body's closing
+    /// `expect` fail and discard the whole type, undoing the per-member
+    /// recovery). Keeping recovery local to the body is what stops one stray
+    /// character from discarding the whole class — and, transitively, every
+    /// reference to it.
+    pub(crate) fn synchronize_in_type_body(&mut self) {
+        if !self.check(&Token::RBrace) {
+            self.advance();
+        }
+
+        while !self.is_at_end() {
+            if self.check(&Token::RBrace) || self.starts_type_member() {
+                return;
+            }
+            self.advance();
+        }
+    }
+
+    /// Whether the current token can begin a class / struct / interface /
+    /// enum member — the resync target set for
+    /// [`Self::synchronize_in_type_body`]. Covers the reserved member
+    /// keywords (`constructor`, `drop`), the field/method modifiers, `fn`,
+    /// an `@` annotation, and a bare identifier (a field or method name).
+    fn starts_type_member(&self) -> bool {
+        matches!(
+            self.peek(),
+            Token::Constructor
+                | Token::Drop
+                | Token::Fn
+                | Token::Pub
+                | Token::Static
+                | Token::Abstract
+                | Token::Native
+                | Token::Inline
+                | Token::Async
+                | Token::Const
+                | Token::Readonly
+                | Token::Volatile
+                | Token::At
+                | Token::Identifier(_)
+        )
     }
 
     /// Skip all leading doc comments.

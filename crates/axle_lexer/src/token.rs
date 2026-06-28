@@ -349,6 +349,13 @@ pub mod primitive_ty {
     pub const BOOLEAN: &str = "bool";
     pub const CHAR: &str = "char";
     pub const STRING: &str = "string";
+
+    /// Every primitive type spelling, in declaration order. Downstream
+    /// consumers that enumerate the primitive surface (LSP type-position
+    /// completion) iterate this rather than re-typing the literal list, so
+    /// a new primitive can never be present in one place and missing from
+    /// another.
+    pub const ALL: &[&str] = &[I8, I16, I32, I64, F32, F64, BOOLEAN, CHAR, STRING];
 }
 
 /// Canonical Axle keyword spellings.
@@ -375,6 +382,10 @@ pub mod kw {
     pub const VOLATILE: &str = "volatile";
     pub const UNSAFE: &str = "unsafe";
     pub const READONLY: &str = "readonly";
+    /// The `void` return-type spelling. Not a value type — it appears only
+    /// in return position — so it lives here rather than in `primitive_ty`,
+    /// but completion offers it alongside the primitives in type position.
+    pub const VOID: &str = "void";
 }
 
 impl std::fmt::Display for Token {

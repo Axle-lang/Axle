@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::graph::{canon, collect_axle_files, parse_file, visit, FileInfo, ReadFn, ResolveError};
-use crate::manifest::Manifest;
+use crate::manifest::{FmtSection, Manifest};
 
 /// A discovered project: where `crate::` resolves from, the manifest
 /// entry, and its path dependencies. Cheap to clone; cached by the LSP.
@@ -24,6 +24,10 @@ pub struct ProjectModel {
     pub entry: PathBuf,
     /// Path dependencies as `(name, src-root)` from the manifest.
     pub deps: Vec<(String, PathBuf)>,
+    /// Formatter overrides from the manifest's `[fmt]` table. Default
+    /// (all-absent) when there is no manifest. The drivers convert this to
+    /// an `axle_fmt::FmtConfig`.
+    pub fmt: FmtSection,
 }
 
 /// Discover the project that owns `file`. Walks ancestors for an
@@ -55,6 +59,7 @@ fn discover_manifest(file: &Path) -> Option<ProjectModel> {
                     entry: canon(&src.join(crate::layout::ENTRY_FILE)),
                     root: canon(&src),
                     deps: Vec::new(),
+                    fmt: FmtSection::default(),
                 });
             };
             let entry = canon(&manifest.entry_path(d));
@@ -63,7 +68,13 @@ fn discover_manifest(file: &Path) -> Option<ProjectModel> {
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| d.to_path_buf());
             let deps = manifest.dependency_roots(d);
-            return Some(ProjectModel { root, entry, deps });
+            let fmt = manifest.fmt.clone();
+            return Some(ProjectModel {
+                root,
+                entry,
+                deps,
+                fmt,
+            });
         }
         dir = d.parent();
     }
@@ -89,6 +100,7 @@ fn fallback(file: &Path) -> ProjectModel {
                 root: d.to_path_buf(),
                 entry,
                 deps: Vec::new(),
+                fmt: FmtSection::default(),
             };
         }
         dir = d.parent();
@@ -101,6 +113,7 @@ fn fallback(file: &Path) -> ProjectModel {
         root,
         entry: file.to_path_buf(),
         deps: Vec::new(),
+        fmt: FmtSection::default(),
     }
 }
 

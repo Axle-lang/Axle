@@ -6,10 +6,14 @@
 //! reference (declaration included), and emits a `WorkspaceEdit`
 //! with one `TextEdit` per span.
 //!
-//! Only locals, parameters, and user-declared top-level functions
-//! are renameable. Methods, fields, stdlib symbols, and imports are
-//! refused — they cross module boundaries or live outside the user's
-//! source, which this pass can't rewrite safely.
+//! Locals, parameters, user-declared functions, methods, fields, and types
+//! (class / struct / interface / enum) are renameable; renames span every
+//! file in the compilation unit. A type rename rewrites the declaration head,
+//! every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant`, and
+//! every `: T` annotation. The synthetic constructor key (`T::__ctor`) is
+//! derived from the type name by sema, so it stays consistent on the next
+//! analysis with no edit of its own. Stdlib symbols and imports are refused —
+//! they live outside the user's source, which this pass can't rewrite safely.
 
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
@@ -25,16 +29,32 @@ pub fn prepare(doc: &Document, position: Position) -> Option<PrepareRenameRespon
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
     let offset = position_to_offset(&doc.rope, position)?;
-    let node = analysis
-        .span_index
-        .smallest_enclosing(report.source_id, offset)?;
-    // Only renameable symbols (locals, params, user functions) get a
-    // prepare response; refuse the rest by returning `None`.
-    classify_cursor(&analysis.hir, node)?;
     let (start, end, placeholder) = word_at_offset(&doc.rope, offset)?;
+    // Only renameable symbols (locals, params, functions, methods, fields,
+    // types) get a prepare response; refuse the rest by returning `None`.
+    // A type identifier is recognised by name when it carries no HIR node of
+    // its own (a `: T` annotation, a `class T` head, the `T` in `new T()`).
+    resolve_target(analysis, report.source_id, offset, &placeholder)?;
     let span = axle_diagnostics::Span::with_source(report.source_id, start, end);
     let range = to_tower_range(report.source_map.span_to_lsp_range(span)?);
     Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder })
+}
+
+/// Resolve the symbol to rename at `offset` / `word`: the precise HIR node
+/// first, then — when the position bears no node — a user type spelled
+/// `word`. Shared by [`prepare`] and [`rename`] so both agree on what's
+/// renameable.
+fn resolve_target(
+    analysis: &crate::analysis::Analysis,
+    source_id: axle_diagnostics::SourceId,
+    offset: u32,
+    word: &str,
+) -> Option<RefTarget> {
+    analysis
+        .span_index
+        .smallest_enclosing(source_id, offset)
+        .and_then(|node| classify_cursor(&analysis.hir, node))
+        .or_else(|| crate::type_refs::type_by_name(&analysis.hir, word).map(RefTarget::Type))
 }
 
 /// `textDocument/rename`. Returns either the workspace edit or a
@@ -51,6 +71,12 @@ pub fn rename(
             new_name
         )));
     }
+    if axle_lexer::KEYWORDS.contains(&new_name) {
+        return Err(invalid_params(format!(
+            "`{}` is a reserved keyword and can't be used as a name",
+            new_name
+        )));
+    }
 
     let Some(report) = doc.report.as_ref() else {
         return Ok(None);
@@ -61,15 +87,12 @@ pub fn rename(
     let Some(offset) = position_to_offset(&doc.rope, position) else {
         return Ok(None);
     };
-    let Some(node) = analysis
-        .span_index
-        .smallest_enclosing(report.source_id, offset)
-    else {
+    let Some((_, _, word)) = word_at_offset(&doc.rope, offset) else {
         return Ok(None);
     };
-    let Some(target) = classify_cursor(&analysis.hir, node) else {
+    let Some(target) = resolve_target(analysis, report.source_id, offset, &word) else {
         return Err(invalid_params(
-            "This symbol can't be renamed — only locals, parameters, and user-defined functions are supported.",
+            "This symbol can't be renamed — only locals, parameters, functions, methods, fields, and types are supported.",
         ));
     };
 
@@ -78,7 +101,7 @@ pub fn rename(
     // Group edits by their file: a renamed function may be called from
     // sibling modules in the same project unit, so every occurrence's URI
     // is resolved from its span's source (falling back to the active doc).
-    let spans = collect_reference_spans(&analysis.hir, target, true);
+    let spans = collect_reference_spans(&analysis.hir, &report.source_map, target, true);
     let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
     for span in spans {
         let Some(range) = report
@@ -137,22 +160,45 @@ fn word_at_offset(rope: &ropey::Rope, offset: u32) -> Option<(u32, u32, String)>
 
 /// Refuse renames on symbols that live outside the user's source —
 /// synthetic ctor/dtor functions, stdlib-mangled names, and
-/// anonymous-source declarations.
+/// anonymous-source declarations. Locals / parameters are always in the
+/// user's source, so they pass through; a function or method is checked
+/// against its resolved declaration.
 fn refuse_if_synthetic(hir: &HirProgram, target: RefTarget) -> Result<(), Error> {
-    if let RefTarget::Function(fid) = target {
-        let Some(f) = hir.functions.get(fid.0 as usize) else {
-            return Err(invalid_params("Function id out of range"));
-        };
-        if axle_hir::naming::is_synthetic_function(&f.name) {
-            return Err(invalid_params(
-                "Cannot rename compiler-synthesised functions (constructors / destructors).",
-            ));
+    let f = match target {
+        RefTarget::Local { .. } | RefTarget::Param { .. } => return Ok(()),
+        RefTarget::Function(fid) => hir.functions.get(fid.0 as usize),
+        RefTarget::Method { class, method } => hir.resolve_method(class, method),
+        RefTarget::Field { origin, .. } => {
+            // A field lives in its owning type's declaration; refuse when
+            // that type is stdlib / generated (no source span to rewrite).
+            return match hir.type_def_span(origin) {
+                Some(s) if !s.source().is_anonymous() => Ok(()),
+                _ => Err(invalid_params(
+                    "Cannot rename a field of a stdlib or generated type.",
+                )),
+            };
         }
-        if f.span.source().is_anonymous() {
-            return Err(invalid_params(
-                "Cannot rename a function that has no source location.",
-            ));
+        RefTarget::Type(id) => {
+            // A type is rewritable only when its declaration lives in user
+            // source — a stdlib / generated type has no head to rename.
+            return match hir.type_def_span(id) {
+                Some(s) if !s.source().is_anonymous() => Ok(()),
+                _ => Err(invalid_params("Cannot rename a stdlib or generated type.")),
+            };
         }
+    };
+    let Some(f) = f else {
+        return Err(invalid_params("Symbol declaration not found"));
+    };
+    if axle_hir::naming::is_synthetic_function(&f.name) {
+        return Err(invalid_params(
+            "Cannot rename compiler-synthesised functions (constructors / destructors).",
+        ));
+    }
+    if f.span.source().is_anonymous() {
+        return Err(invalid_params(
+            "Cannot rename a symbol that has no source location (stdlib or generated).",
+        ));
     }
     Ok(())
 }

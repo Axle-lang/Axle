@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+//
+// Loopback round-trip through InputStream / OutputStream.
+//
+// A ServerSocket binds an ephemeral port. A client Socket connects and
+// writes "hello" via OutputStream. The server-side Socket reads the
+// bytes back via InputStream and the main function asserts the received
+// string equals "hello".
+//
+// Exit codes:
+//   0 — received the expected payload
+//   1 — received the wrong payload
+//   2 — an IOException escaped
+
+use std::net::ServerSocket;
+use std::net::Socket;
+use std::net::InputStream;
+use std::net::OutputStream;
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        // Client connects to the ephemeral port.
+        let client : Socket = new Socket("127.0.0.1", port);
+        client.connect();
+
+        // Server accepts the incoming connection.
+        let peer : Socket = srv.accept();
+
+        // Get stream objects — they share the client's TcpStream Arc.
+        let out : OutputStream = client.getOutputStream();
+        let inp : InputStream  = peer.getInputStream();
+
+        // Send payload and close the write side (sends FIN to the peer).
+        out.write("hello");
+        out.flush();
+        out.close();
+
+        // Read blocks until the data arrives (loopback, deterministic).
+        let received : string = inp.read(64);
+        inp.close();
+
+        // Release all resources.
+        client.close();
+        peer.close();
+        srv.close();
+
+        if (received.equals("hello")) {
+            return 0;
+        }
+        return 1;
+    } catch e : IOException {
+        Console::println(e.message);
+        return 2;
+    }
+}

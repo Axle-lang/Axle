@@ -6,7 +6,8 @@ import { keysOf } from '@axle-lang/ui';
 
 const messages = {
   action: {
-    seeAllBenchmarks: 'See all benchmarks'
+    seeAllBenchmarks: 'See all benchmarks',
+    downloadPrebuilt: 'Or download a prebuilt release'
   },
   page: {
     benchmarks: {
@@ -23,6 +24,33 @@ const messages = {
       pendingTitle: 'Benchmarks for {version} — pending',
       pendingBody:
         'Numbers appear here only once axle bench has actually run in CI. Nothing on this page is hand-written.'
+    },
+    download: {
+      seoTitle: 'Download',
+      seoDesc:
+        'Download the latest Axle release — the Debian/Ubuntu package, the Windows installer, and the VS Code extension.',
+      eyebrow: 'Download',
+      title: 'Get the latest Axle release.',
+      lead: 'Every download below is the most recent release, published straight from CI. Pick your platform — the editor extension talks to the bundled language server.',
+      // Badge over the cards, e.g. “Latest — v0.3.1”.
+      latest: 'Latest — {version}',
+      linuxName: 'Linux',
+      linuxKind: 'Debian / Ubuntu · .deb',
+      linuxDesc:
+        'Installs the axle compiler and the axle-lsp language server. Open it with your package manager or run apt install ./<file>.deb.',
+      linuxCta: 'Download .deb',
+      windowsName: 'Windows',
+      windowsKind: 'x86-64 · .msi',
+      windowsDesc:
+        'Signed MSI installer. Adds axle and axle-lsp to your PATH so the VS Code extension finds the server automatically.',
+      windowsCta: 'Download .msi',
+      vscodeName: 'VS Code extension',
+      vscodeKind: 'Editor · .vsix',
+      vscodeDesc:
+        'Syntax, completion, hover, diagnostics, rename and formatting. Install with “Extensions: Install from VSIX…”, or search the Marketplace once published.',
+      vscodeCta: 'Download .vsix',
+      // Footer note under the cards.
+      sourceNote: 'Prefer building from source? See the install guide.'
     }
   }
 };

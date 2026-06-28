@@ -5,7 +5,7 @@ With a file open, try:
 - **Go to Definition** (`F12`) and **Go to Type Definition** — jump to a
   symbol, or to the declaration of its type.
 - **Go to Implementations** (`Ctrl+F12`) — list the subtypes /
-  implementors of a class or interface.
+  implementors of a class or trait.
 - **Find All References** (`Shift+F12`) and **document highlight** —
   every use of the symbol, across the project and within the file.
 - **Fold** blocks and **Expand Selection** (`Shift+Alt+→`) by syntax.

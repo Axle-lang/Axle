@@ -1,0 +1,260 @@
+//! Statement lowering.
+//!
+//! [`lower_stmt`] dispatches every statement form. Simple statements
+//! (`let`, `return`, expression statements, `throw`, …) carry their own
+//! terminating `;`; compound forms (`if`, loops, `try`, blocks) delegate
+//! their bodies to [`lower_block`] and place the opening brace per the
+//! `brace_on_same_line` config.
+
+use crate::doc::{concat, text, Doc};
+use crate::lower::decls::{lower_decl, var_decl_doc};
+use crate::lower::exprs::lower_expr;
+use crate::lower::types::type_str;
+use crate::lower::{lower_block, punctuated, LowerCtx};
+use axle_ast::{Block, CatchClause, ForPattern, ResourceDecl, Statement, StatementKind};
+
+/// Lower one statement.
+pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
+    match &stmt.kind {
+        StatementKind::VariableDecl(v) => var_decl_doc(cx, v, true),
+        StatementKind::Expression(e) => concat(vec![lower_expr(cx, e), text(";")]),
+        StatementKind::Return(opt) => match opt {
+            Some(e) => concat(vec![text("return "), lower_expr(cx, e), text(";")]),
+            None => text("return;"),
+        },
+        StatementKind::If {
+            condition,
+            then_block,
+            else_block,
+            else_if,
+        } => if_stmt(cx, condition, then_block, else_block, else_if),
+        StatementKind::ForLoop {
+            init,
+            condition,
+            update,
+            body,
+            ..
+        } => for_loop(cx, init, condition, update, body),
+        StatementKind::ForOf {
+            pattern,
+            iterable,
+            body,
+            ..
+        } => {
+            // Parenthesise the header: a bare `for x of expr {` lets the
+            // iterable swallow the body brace as a struct literal
+            // (`expr { … }`), so the parens are load-bearing.
+            let head = concat(vec![
+                text("for ("),
+                for_pattern(pattern),
+                text(" of "),
+                lower_expr(cx, iterable),
+                text(")"),
+            ]);
+            with_block(cx, head, body)
+        }
+        StatementKind::While {
+            condition, body, ..
+        } => {
+            let head = concat(vec![text("while ("), lower_expr(cx, condition), text(")")]);
+            with_block(cx, head, body)
+        }
+        StatementKind::DoWhile {
+            body, condition, ..
+        } => do_while(cx, body, condition),
+        StatementKind::Break => text("break;"),
+        StatementKind::Continue => text("continue;"),
+        StatementKind::Defer(inner) => concat(vec![text("defer "), lower_stmt(cx, inner)]),
+        StatementKind::Free(e) => concat(vec![text("free("), lower_expr(cx, e), text(");")]),
+        StatementKind::Throw(e) => concat(vec![text("throw "), lower_expr(cx, e), text(";")]),
+        StatementKind::SuperCall { args } => {
+            let docs: Vec<Doc> = args.iter().map(|a| lower_expr(cx, a)).collect();
+            concat(vec![
+                text("super"),
+                punctuated(cx, docs, "(", ")"),
+                text(";"),
+            ])
+        }
+        StatementKind::TryCatch {
+            try_block,
+            catches,
+            finally_block,
+        } => try_catch(cx, try_block, catches, finally_block),
+        StatementKind::TryResources { resources, body } => try_resources(cx, resources, body),
+        StatementKind::Synchronized { lock, body } => {
+            let head = match lock {
+                Some(e) => concat(vec![text("synchronized ("), lower_expr(cx, e), text(")")]),
+                None => text("synchronized"),
+            };
+            with_block(cx, head, body)
+        }
+        StatementKind::Block(b) => lower_block(cx, b),
+        StatementKind::Unsafe(b) => {
+            let body = lower_block(cx, b);
+            attach(cx, text("unsafe"), body)
+        }
+        StatementKind::Declaration(d) => lower_decl(cx, d),
+    }
+}
+
+/// An `if (cond) { … }` chain with its `else if` / `else` tails.
+fn if_stmt(
+    cx: &mut LowerCtx,
+    condition: &axle_ast::Expression,
+    then_block: &Block,
+    else_block: &Option<Block>,
+    else_if: &Option<Box<Statement>>,
+) -> Doc {
+    let head = concat(vec![text("if ("), lower_expr(cx, condition), text(")")]);
+    let mut doc = with_block(cx, head, then_block);
+    if let Some(eif) = else_if {
+        doc = concat(vec![doc, else_prefix(cx), lower_stmt(cx, eif)]);
+    }
+    if let Some(eb) = else_block {
+        doc = concat(vec![doc, else_prefix(cx), lower_block(cx, eb)]);
+    }
+    doc
+}
+
+/// A classic `for (init; cond; update) { … }` loop; any empty clause
+/// renders as nothing between its semicolons.
+fn for_loop(
+    cx: &mut LowerCtx,
+    init: &Option<Box<Statement>>,
+    condition: &Option<axle_ast::Expression>,
+    update: &Option<axle_ast::Expression>,
+    body: &Block,
+) -> Doc {
+    let init_d = match init {
+        Some(s) => for_init(cx, s),
+        None => Doc::Nil,
+    };
+    let cond_d = match condition {
+        Some(e) => lower_expr(cx, e),
+        None => Doc::Nil,
+    };
+    let upd_d = match update {
+        Some(e) => lower_expr(cx, e),
+        None => Doc::Nil,
+    };
+    let head = concat(vec![
+        text("for ("),
+        init_d,
+        text("; "),
+        cond_d,
+        text("; "),
+        upd_d,
+        text(")"),
+    ]);
+    with_block(cx, head, body)
+}
+
+/// A `for`-header initialiser, lowered without its trailing `;` (the loop
+/// header supplies the clause separators).
+fn for_init(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
+    match &stmt.kind {
+        StatementKind::VariableDecl(v) => var_decl_doc(cx, v, false),
+        StatementKind::Expression(e) => lower_expr(cx, e),
+        _ => lower_stmt(cx, stmt),
+    }
+}
+
+/// A `do { … } while (cond);` loop.
+fn do_while(cx: &mut LowerCtx, body: &Block, condition: &axle_ast::Expression) -> Doc {
+    let body_doc = lower_block(cx, body);
+    let head = attach(cx, text("do"), body_doc);
+    concat(vec![
+        head,
+        text(" while ("),
+        lower_expr(cx, condition),
+        text(");"),
+    ])
+}
+
+/// A `try { … }` with its `catch` clauses and optional `finally`.
+fn try_catch(
+    cx: &mut LowerCtx,
+    try_block: &Block,
+    catches: &[CatchClause],
+    finally_block: &Option<Block>,
+) -> Doc {
+    let mut doc = with_block(cx, text("try"), try_block);
+    for clause in catches {
+        let head = catch_head(clause);
+        let body = lower_block(cx, &clause.body);
+        doc = concat(vec![doc, attach(cx, head, body)]);
+    }
+    if let Some(fb) = finally_block {
+        let body = lower_block(cx, fb);
+        doc = concat(vec![doc, attach(cx, text(" finally"), body)]);
+    }
+    doc
+}
+
+/// The ` catch name [: T1 | T2]` head that follows a `try`/`catch` block.
+fn catch_head(clause: &CatchClause) -> Doc {
+    if clause.exception_types.is_empty() {
+        return text(format!(" catch {}", clause.variable_name));
+    }
+    let types: Vec<String> = clause.exception_types.iter().map(type_str).collect();
+    text(format!(
+        " catch {} : {}",
+        clause.variable_name,
+        types.join(" | ")
+    ))
+}
+
+/// A `try (res : T = init, …) { … }` resource block.
+fn try_resources(cx: &mut LowerCtx, resources: &[ResourceDecl], body: &Block) -> Doc {
+    let docs: Vec<Doc> = resources
+        .iter()
+        .map(|r| {
+            let init = lower_expr(cx, &r.initializer);
+            concat(vec![
+                text(format!("{} : {} = ", r.name, type_str(&r.resource_type))),
+                init,
+            ])
+        })
+        .collect();
+    let head = concat(vec![text("try "), punctuated(cx, docs, "(", ")")]);
+    with_block(cx, head, body)
+}
+
+/// Render a for-loop binding pattern.
+fn for_pattern(pattern: &ForPattern) -> Doc {
+    match pattern {
+        ForPattern::Identifier(name) => text(name.clone()),
+        ForPattern::Destructure(names) => text(format!("[{}]", join_names(names))),
+    }
+}
+
+/// Comma-join binding names.
+fn join_names(names: &[String]) -> String {
+    names.join(", ")
+}
+
+/// Attach a block to a head: a space (same-line braces) or a hard break
+/// (braces on their own line).
+fn with_block(cx: &mut LowerCtx, head: Doc, block: &Block) -> Doc {
+    let body = lower_block(cx, block);
+    attach(cx, head, body)
+}
+
+/// Join a head and an already-lowered block per the brace-placement
+/// config.
+fn attach(cx: &LowerCtx, head: Doc, body: Doc) -> Doc {
+    if cx.cfg.brace_on_same_line {
+        concat(vec![head, text(" "), body])
+    } else {
+        concat(vec![head, Doc::HardLine, body])
+    }
+}
+
+/// The ` else ` join between an `if` block and its tail.
+fn else_prefix(cx: &LowerCtx) -> Doc {
+    if cx.cfg.brace_on_same_line {
+        text(" else ")
+    } else {
+        concat(vec![Doc::HardLine, text("else ")])
+    }
+}

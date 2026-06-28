@@ -4,6 +4,10 @@
   "description": "Axle language support: precise semantic highlighting, context-aware completion, diagnostics, navigation, refactoring, inlay hints, and task runners.",
   "version": "0.2.0",
   "publisher": "axle-lang",
+  "galleryBanner": {
+    "color": "#0b1020",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://gitlab.com/axle-lang/axle.git",
@@ -56,55 +60,121 @@
         "path": "./syntaxes/axle.tmLanguage.json"
       }
     ],
-    "snippets": [
-      {
-        "language": "axle",
-        "path": "./snippets/axle.json"
-      }
-    ],
     "semanticTokenScopes": [
       {
         "language": "axle",
         "scopes": {
-          "namespace": ["entity.name.namespace"],
-          "class": ["entity.name.type.class"],
-          "interface": ["entity.name.type.interface"],
-          "enum": ["entity.name.type.enum"],
-          "enumMember": ["variable.other.enummember", "constant.other.enum"],
-          "type": ["entity.name.type"],
-          "function": ["entity.name.function"],
-          "method": ["entity.name.function.member"],
-          "parameter": ["variable.parameter"],
-          "variable": ["variable.other"],
-          "property": ["variable.other.property", "support.type.property-name"],
-          "keyword": ["keyword.control"],
-          "string": ["string.quoted"],
-          "number": ["constant.numeric"]
+          "namespace": [
+            "entity.name.namespace"
+          ],
+          "class": [
+            "entity.name.type.class"
+          ],
+          "interface": [
+            "entity.name.type.interface"
+          ],
+          "enum": [
+            "entity.name.type.enum"
+          ],
+          "enumMember": [
+            "variable.other.enummember",
+            "constant.other.enum"
+          ],
+          "type": [
+            "entity.name.type"
+          ],
+          "function": [
+            "entity.name.function"
+          ],
+          "method": [
+            "entity.name.function.member"
+          ],
+          "parameter": [
+            "variable.parameter"
+          ],
+          "variable": [
+            "variable.other"
+          ],
+          "property": [
+            "variable.other.property",
+            "support.type.property-name"
+          ],
+          "keyword": [
+            "keyword.control"
+          ],
+          "string": [
+            "string.quoted"
+          ],
+          "number": [
+            "constant.numeric"
+          ]
         }
       }
     ],
     "configurationDefaults": {
       "[axle]": {
         "editor.wordBasedSuggestions": "off",
-        "editor.suggest.showWords": false
+        "editor.suggest.showWords": false,
+        "editor.semanticHighlighting.enabled": true,
+        "editor.parameterHints.enabled": true,
+        "editor.suggestOnTriggerCharacters": true,
+        "editor.inlayHints.enabled": "on",
+        "editor.suggest.snippetSortOrder": "bottom"
       },
       "editor.semanticTokenColorCustomizations": {
-        "[Default Dark+]": {
-          "rules": {
-            "class:axle": { "foreground": "#4EC9B0" },
-            "interface:axle": { "foreground": "#B8D7A3" },
-            "enum:axle": { "foreground": "#4EC9B0" },
-            "enumMember:axle": { "foreground": "#4FC1FF" },
-            "namespace:axle": { "foreground": "#4EC9B0" }
+        "enabled": true,
+        "rules": {
+          "namespace:axle": "#4EC9B0",
+          "type:axle": "#4EC9B0",
+          "class:axle": "#4EC9B0",
+          "enum:axle": "#4EC9B0",
+          "interface:axle": {
+            "foreground": "#4EC9B0",
+            "fontStyle": "italic"
+          },
+          "function:axle": "#DCDCAA",
+          "method:axle": "#DCDCAA",
+          "variable:axle": "#D4D4D4",
+          "property:axle": "#D4D4D4",
+          "parameter:axle": {
+            "foreground": "#D4D4D4",
+            "fontStyle": "italic"
+          },
+          "keyword:axle": "#569CD6",
+          "enumMember:axle": "#569CD6",
+          "variable.readonly:axle": "#569CD6",
+          "string:axle": "#CE9178",
+          "number:axle": "#B5CEA8",
+          "*.deprecated:axle": {
+            "fontStyle": "strikethrough"
           }
         },
-        "[Default Light+]": {
+        "[Default Light+][Light Modern][Visual Studio Light][Light (Visual Studio)]": {
           "rules": {
-            "class:axle": { "foreground": "#267F99" },
-            "interface:axle": { "foreground": "#267F99" },
-            "enum:axle": { "foreground": "#267F99" },
-            "enumMember:axle": { "foreground": "#0070C1" },
-            "namespace:axle": { "foreground": "#267F99" }
+            "namespace:axle": "#267F99",
+            "type:axle": "#267F99",
+            "class:axle": "#267F99",
+            "enum:axle": "#267F99",
+            "interface:axle": {
+              "foreground": "#267F99",
+              "fontStyle": "italic"
+            },
+            "function:axle": "#795E26",
+            "method:axle": "#795E26",
+            "variable:axle": "#000000",
+            "property:axle": "#000000",
+            "parameter:axle": {
+              "foreground": "#000000",
+              "fontStyle": "italic"
+            },
+            "keyword:axle": "#0000FF",
+            "enumMember:axle": "#0000FF",
+            "variable.readonly:axle": "#0000FF",
+            "string:axle": "#A31515",
+            "number:axle": "#098658",
+            "*.deprecated:axle": {
+              "fontStyle": "strikethrough"
+            }
           }
         }
       }
@@ -112,15 +182,19 @@
     "taskDefinitions": [
       {
         "type": "axle",
-        "required": ["command"],
+        "required": [
+          "command"
+        ],
         "properties": {
           "command": {
             "type": "string",
-            "description": "axle subcommand (build, run, test, fmt, …)"
+            "description": "axle subcommand (build, run, check, bench, profile)"
           },
           "args": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "description": "Extra arguments appended after the subcommand."
           },
           "file": {
@@ -136,7 +210,7 @@
         "axle.server.path": {
           "type": "string",
           "default": "axle-lsp",
-          "description": "Path to the axle-lsp binary. Defaults to looking up `axle-lsp` on PATH. Use an absolute path to point at a custom build (e.g. `target/release/axle-lsp` for compiler hackers)."
+          "markdownDescription": "Path to the axle-lsp binary. When left at the default (`axle-lsp`), the extension first auto-discovers a workspace build at `target/release/axle-lsp` (then `target/debug/axle-lsp`) and uses it if present, otherwise falls back to looking up `axle-lsp` on `PATH`. Set an explicit path (absolute, relative, `~`, or `${workspaceFolder}/…`) to override auto-discovery and pin a specific binary."
         },
         "axle.server.extraArgs": {
           "type": "array",
@@ -198,6 +272,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show an Axle status-bar item with the language-server state. Click to open the log."
+        },
+        "axle.codeLens.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the language server's code lenses (reference counts above declarations). Toggle at runtime with the `Axle: Toggle Code Lens` command."
         }
       }
     },
@@ -211,8 +290,61 @@
         "command": "axle.showServerLog",
         "title": "Axle: Show Language Server Log",
         "category": "Axle"
+      },
+      {
+        "command": "axle.rename",
+        "title": "Axle: Rename Symbol",
+        "category": "Axle"
+      },
+      {
+        "command": "axle.findReferences",
+        "title": "Axle: Find References",
+        "category": "Axle"
+      },
+      {
+        "command": "axle.formatDocument",
+        "title": "Axle: Format Document",
+        "category": "Axle"
+      },
+      {
+        "command": "axle.toggleCodeLens",
+        "title": "Axle: Toggle Code Lens",
+        "category": "Axle"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "axle.rename",
+          "when": "resourceLangId == axle",
+          "group": "1_modification@1"
+        },
+        {
+          "command": "axle.findReferences",
+          "when": "resourceLangId == axle",
+          "group": "navigation@1"
+        },
+        {
+          "command": "axle.formatDocument",
+          "when": "resourceLangId == axle",
+          "group": "1_modification@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "axle.rename",
+          "when": "editorLangId == axle"
+        },
+        {
+          "command": "axle.findReferences",
+          "when": "editorLangId == axle"
+        },
+        {
+          "command": "axle.formatDocument",
+          "when": "editorLangId == axle"
+        }
+      ]
+    },
     "walkthroughs": [
       {
         "id": "axle.getStarted",
@@ -259,9 +391,11 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run bundle",
+    "bundle": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --target=node16 --minify",
+    "compile": "tsc -p ./ --noEmit && npm run bundle",
+    "typecheck": "tsc -p ./ --noEmit",
+    "watch": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --target=node16 --sourcemap --watch",
     "package": "vsce package --out axle-lang.vsix"
   },
   "dependencies": {
@@ -270,7 +404,8 @@
   "devDependencies": {
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.78.0",
-    "@vscode/vsce": "^2.24.0",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.1",
     "typescript": "^5.3.3"
   }
 }

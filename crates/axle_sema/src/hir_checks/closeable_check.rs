@@ -173,25 +173,29 @@ impl<'a> CloseableVisitor<'a> {
     }
 }
 
-/// `true` iff the method name's final segment is `member`, in either form
-/// a body carries: the dotted user form `Class.close`, or a stdlib
-/// method's FFI-mangled `__axle_stdlib_..._close` (final `_`-segment).
+/// `true` iff the method name's final segment is `member`, in any form a
+/// body carries: the bare source spelling `close` (a synthesised stdlib
+/// method now keeps its source name, the FFI symbol living in
+/// `link_name`), the dotted user form `Class.close`, or a legacy
+/// FFI-mangled `__axle_stdlib_..._close` (final `_`-segment).
 ///
-/// The `'_'` split is gated to the case where the name carries no
-/// [`LLVM_SEP`] — the FFI-mangled stdlib form. A dotted user method
-/// (`Mem.pre_close`) is matched only on the exact segment after the
-/// separator, so a `pre_close` / `auto_close` / `force_close` user method
-/// is **not** mistaken for the `Closeable` contract's `close()` (which
-/// would silently whiten a genuine resource leak, E0511).
+/// A name carrying [`LLVM_SEP`] is matched only on the exact segment
+/// after the separator, so a `pre_close` / `auto_close` / `force_close`
+/// user method is **not** mistaken for the `Closeable` contract's
+/// `close()` (which would silently whiten a genuine resource leak,
+/// E0511). A separator-free name matches `member` exactly first (the
+/// source-spelling case), then falls back to the trailing `_`-segment
+/// for the legacy mangled form.
 fn method_name_is(qualified: &str, member: &str) -> bool {
     let sep = axle_hir::naming::LLVM_SEP;
     match qualified.rsplit_once(sep) {
         // Dotted user form `Class.method`: the segment after the
         // separator is the exact method name — no re-split on '_'.
         Some((_, m)) => m == member,
-        // FFI-mangled stdlib form (`__axle_..._close`): no class
-        // separator, so the trailing `_`-segment carries the name.
-        None => qualified.rsplit_once('_').is_some_and(|(_, m)| m == member),
+        // Bare source spelling (`close`) or the legacy FFI-mangled form
+        // (`__axle_..._close`): match the whole name, then its trailing
+        // `_`-segment.
+        None => qualified == member || qualified.rsplit_once('_').is_some_and(|(_, m)| m == member),
     }
 }
 

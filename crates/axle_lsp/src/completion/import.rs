@@ -2,12 +2,12 @@
 //! and the project's own local module folders / files.
 
 use super::type_ref::format_type_ref;
-use super::{doc_markup, rank, ranked};
+use super::{class_data, fn_data, ranked, type_data, CompletionRank};
 use crate::document::Document;
 use crate::imports::module_use_path;
 use crate::stdlib::stdlib;
 use axle_hir::naming;
-use axle_hir::stdlib_metadata::{HirFunctionExport, StdlibModule};
+use axle_hir::stdlib_metadata::{HirFunctionExport, StdlibModule, Visibility};
 use std::collections::HashSet;
 use std::path::Path;
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
@@ -67,7 +67,7 @@ fn stdlib_import_items(segments: &[String]) -> Vec<CompletionItem> {
                         detail: Some(format!("module {}{}", module_use_path(&parent), next)),
                         ..Default::default()
                     },
-                    rank::USER,
+                    CompletionRank::User,
                 ));
             }
         }
@@ -87,16 +87,22 @@ fn append_import_symbols(
         if f.name.contains(naming::LLVM_SEP) || naming::is_internal(&f.name) {
             continue;
         }
+        // A `use a::b::|` import path may only name the public surface; a
+        // non-public free function is unimportable, so it is never offered.
+        if f.visibility != Visibility::Public {
+            continue;
+        }
         if seen.insert((0, f.name.clone())) {
             out.push(ranked(
                 CompletionItem {
                     label: f.name.clone(),
                     kind: Some(CompletionItemKind::FUNCTION),
                     detail: Some(describe_export_signature(f)),
-                    documentation: doc_markup(&f.doc),
+                    // Doc ships lazily via `completionItem/resolve`.
+                    data: Some(fn_data(&module.path, &f.name)),
                     ..Default::default()
                 },
-                rank::STDLIB,
+                CompletionRank::Stdlib,
             ));
         }
     }
@@ -107,10 +113,10 @@ fn append_import_symbols(
                     label: c.name.clone(),
                     kind: Some(CompletionItemKind::CLASS),
                     detail: Some(format!("class · {path}")),
-                    documentation: doc_markup(&c.doc),
+                    data: Some(class_data(&module.path, &c.name)),
                     ..Default::default()
                 },
-                rank::STDLIB,
+                CompletionRank::Stdlib,
             ));
         }
     }
@@ -123,7 +129,7 @@ fn append_import_symbols(
                     detail: Some(format!("interface · {path}")),
                     ..Default::default()
                 },
-                rank::STDLIB,
+                CompletionRank::Stdlib,
             ));
         }
     }
@@ -134,10 +140,10 @@ fn append_import_symbols(
                     label: t.name.clone(),
                     kind: Some(CompletionItemKind::STRUCT),
                     detail: Some(format!("type · {path}")),
-                    documentation: doc_markup(&t.doc),
+                    data: Some(type_data(&module.path, &t.name)),
                     ..Default::default()
                 },
-                rank::STDLIB,
+                CompletionRank::Stdlib,
             ));
         }
     }
@@ -217,7 +223,7 @@ fn local_module_item(name: &str, detail: &str) -> CompletionItem {
             detail: Some(detail.to_string()),
             ..Default::default()
         },
-        rank::USER,
+        CompletionRank::User,
     )
 }
 

@@ -11,9 +11,14 @@
 //     on `axle.inlayHints.*` / `axle.completion.snippets` settings
 //     via LSP middleware (no server change required to toggle).
 //
-// The binary is resolved from `axle.server.path` (default:
-// `axle-lsp` on PATH).
+// The binary is resolved from `axle.server.path`. When that is left at
+// its default (`axle-lsp`) the extension first auto-discovers a freshly
+// built server under the workspace's `target/{release,debug}/` before
+// falling back to a PATH lookup — a stale system install never shadows
+// the build under development.
 
+import * as cp from "child_process";
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import {
@@ -25,7 +30,7 @@ import {
 } from "vscode-languageclient/node";
 
 import { registerTasks } from "./tasks";
-import { createStatusBar, StatusBarHandle } from "./statusBar";
+import { createStatusBar, isServerOlder, StatusBarHandle } from "./statusBar";
 
 let client: LanguageClient | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
@@ -46,6 +51,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(
         vscode.commands.registerCommand("axle.showServerLog", () => {
             outputChannel?.show(true);
+        }),
+    );
+
+    // Palette / context-menu entries that delegate to the built-in editor
+    // actions (which drive the LSP rename / references / formatting requests).
+    context.subscriptions.push(
+        vscode.commands.registerCommand("axle.rename", () =>
+            vscode.commands.executeCommand("editor.action.rename"),
+        ),
+        vscode.commands.registerCommand("axle.findReferences", () =>
+            vscode.commands.executeCommand("references-view.findReferences"),
+        ),
+        vscode.commands.registerCommand("axle.formatDocument", () =>
+            vscode.commands.executeCommand("editor.action.formatDocument"),
+        ),
+        vscode.commands.registerCommand("axle.toggleCodeLens", async () => {
+            const cfg = getConfig();
+            const enabled = cfg.get<boolean>("codeLens.enable", true);
+            await cfg.update(
+                "codeLens.enable",
+                !enabled,
+                vscode.ConfigurationTarget.Global,
+            );
+            outputChannel?.appendLine(
+                `[axle] code lens ${!enabled ? "enabled" : "disabled"}`,
+            );
         }),
     );
 
@@ -142,6 +173,15 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
                     }
                 });
             },
+            provideCodeLenses: async (document, token, next) => {
+                // The server always computes lenses; the client suppresses
+                // them when `axle.codeLens.enable` is off (toggled at runtime
+                // via the `Axle: Toggle Code Lens` command).
+                if (!getConfig().get<boolean>("codeLens.enable", true)) {
+                    return [];
+                }
+                return next(document, token);
+            },
             provideCompletionItem: async (
                 document,
                 position,
@@ -190,19 +230,28 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
 
     // Status bar is wired BEFORE start so the spinner shows during
     // the initial handshake.
+    const extensionVersion = extensionVersionOf(context);
     if (config.get<boolean>("statusBar.enable", true)) {
         statusBar?.dispose();
-        statusBar = createStatusBar(context, client);
+        statusBar = createStatusBar(context, client, extensionVersion);
     }
 
     try {
         await client.start();
         outputChannel?.appendLine("[axle] server started");
+        await maybeWarnStaleServer(context, client, extensionVersion);
     } catch (err) {
         outputChannel?.appendLine(`[axle] failed to start server: ${err}`);
         await reportStartupFailure(resolved.display, err);
         client = undefined;
     }
+}
+
+// The extension's own version, the reference point for the staleness
+// check. Read off the live `Extension` record so it tracks package.json.
+function extensionVersionOf(context: vscode.ExtensionContext): string {
+    const version = context.extension.packageJSON?.version;
+    return typeof version === "string" ? version : "0.0.0";
 }
 
 async function stopClient(): Promise<void> {
@@ -230,15 +279,31 @@ interface ResolvedServer {
     display: string;
 }
 
-// Treats `${workspaceFolder}` / `~` / relative paths as expected. A
-// path with no separator is left untouched so the OS resolves it
-// through PATH (matches the apt/Docker install of Axle: the package
-// drops `axle-lsp` next to `axle` on PATH).
+// Resolves the server binary. An explicit configuration
+// (`${workspaceFolder}` / `~` / absolute / relative / custom bare name)
+// always wins. Only the default (`axle-lsp`) or an empty value triggers
+// auto-discovery of a workspace build, falling back to a PATH lookup —
+// so a stale system install never shadows the build under development.
 function resolveServerPath(raw: string): ResolvedServer {
-    if (!raw) {
-        return { command: "axle-lsp", display: "axle-lsp (PATH)" };
+    if (raw && raw !== "axle-lsp") {
+        return resolveConfiguredPath(raw);
     }
 
+    const discovered = discoverWorkspaceServer();
+    if (discovered) {
+        return {
+            command: discovered,
+            display: `${discovered} (workspace build)`,
+        };
+    }
+    return { command: "axle-lsp", display: "axle-lsp (PATH)" };
+}
+
+// Expands an explicitly-configured path. A path with no separator is
+// left untouched so the OS resolves it through PATH (matches the
+// apt/Docker install of Axle: the package drops `axle-lsp` next to
+// `axle` on PATH).
+function resolveConfiguredPath(raw: string): ResolvedServer {
     let expanded = raw;
     if (expanded.startsWith("~")) {
         const home = process.env.HOME || process.env.USERPROFILE || "";
@@ -253,29 +318,186 @@ function resolveServerPath(raw: string): ResolvedServer {
         );
     }
 
-    if (path.isAbsolute(expanded) || expanded.includes("/") || expanded.includes("\\")) {
+    if (path.isAbsolute(expanded)) {
+        return { command: expanded, display: expanded };
+    }
+
+    if (expanded.includes("/") || expanded.includes("\\")) {
+        // A *relative* path (e.g. `./target/release/axle-lsp`) must be
+        // resolved against the workspace folder — NOT the extension host's
+        // cwd, which is unpredictable, so spawning the verbatim relative
+        // path silently fails and the server never starts.
+        if (workspaceFolders.length > 0) {
+            const abs = path.resolve(workspaceFolders[0].uri.fsPath, expanded);
+            return { command: abs, display: abs };
+        }
         return { command: expanded, display: expanded };
     }
 
     return { command: expanded, display: `${expanded} (PATH)` };
 }
 
+// Looks for a workspace-local server build, preferring `release` over
+// `debug`, across all workspace folders (first hit wins). Returns the
+// absolute path to the binary, or `undefined` when none is present.
+function discoverWorkspaceServer(): string | undefined {
+    const exe = process.platform === "win32" ? "axle-lsp.exe" : "axle-lsp";
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    for (const folder of folders) {
+        const root = folder.uri.fsPath;
+        for (const profile of ["release", "debug"]) {
+            const candidate = path.join(root, "target", profile, exe);
+            if (fs.existsSync(candidate)) {
+                return candidate;
+            }
+        }
+    }
+    return undefined;
+}
+
 function mergeEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
     return { ...process.env, ...extra };
 }
 
-async function reportStartupFailure(serverPath: string, err: unknown): Promise<void> {
-    const detail = err instanceof Error ? err.message : String(err);
-    const installAction = "Install instructions";
-    const openLogAction = "Show log";
+// One-time warning when the running server is an older `major.minor`
+// than the extension: such a server silently lacks the newest features,
+// with no error to point at. Guarded per server version in workspace
+// state so a restart with the same stale binary does not nag.
+async function maybeWarnStaleServer(
+    context: vscode.ExtensionContext,
+    activeClient: LanguageClient,
+    extensionVersion: string,
+): Promise<void> {
+    const serverVersion = activeClient.initializeResult?.serverInfo?.version;
+    if (!serverVersion || !isServerOlder(serverVersion, extensionVersion)) {
+        return;
+    }
 
-    const selection = await vscode.window.showErrorMessage(
-        `Axle: could not start the language server (${serverPath}). ${detail}`,
-        installAction,
+    const key = `axle.staleServerNotified.${serverVersion}`;
+    if (context.workspaceState.get<boolean>(key)) {
+        return;
+    }
+    await context.workspaceState.update(key, true);
+
+    const rebuildAction = "Rebuild & Restart";
+    const openLogAction = "Show Log";
+    const selection = await vscode.window.showWarningMessage(
+        `The Axle language server (v${serverVersion}) is older than the extension (v${extensionVersion}). Rebuild it to get the latest features.`,
+        rebuildAction,
         openLogAction,
     );
 
-    if (selection === installAction) {
+    if (selection === rebuildAction) {
+        await rebuildAndRestart();
+    } else if (selection === openLogAction) {
+        outputChannel?.show(true);
+    }
+}
+
+// Rebuilds the server (`cargo build -p axle_lsp --release`) then drives
+// the existing restart command so the new binary is picked up. Failure
+// is surfaced with a handle to the log rather than thrown.
+async function rebuildAndRestart(): Promise<void> {
+    const ok = await runCargoBuild();
+    if (ok) {
+        await vscode.commands.executeCommand("axle.restartServer");
+        return;
+    }
+    const openLogAction = "Show Log";
+    const selection = await vscode.window.showErrorMessage(
+        "Axle: rebuilding the language server failed. See the log for details.",
+        openLogAction,
+    );
+    if (selection === openLogAction) {
+        outputChannel?.show(true);
+    }
+}
+
+// Runs the cargo build under a progress notification, streaming output
+// to the channel. Resolves to true on a zero exit code.
+function runCargoBuild(): Thenable<boolean> {
+    return vscode.window.withProgress(
+        {
+            location: vscode.ProgressLocation.Notification,
+            title: "Axle: rebuilding the language server…",
+            cancellable: false,
+        },
+        () => spawnCargoBuild(),
+    );
+}
+
+function spawnCargoBuild(): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+        const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        outputChannel?.appendLine(
+            "[axle] cargo build -p axle_lsp --release",
+        );
+        const child = cp.spawn(
+            "cargo",
+            ["build", "-p", "axle_lsp", "--release"],
+            { cwd, shell: process.platform === "win32" },
+        );
+        child.stdout?.on("data", (d: Buffer) =>
+            outputChannel?.append(d.toString()),
+        );
+        child.stderr?.on("data", (d: Buffer) =>
+            outputChannel?.append(d.toString()),
+        );
+        child.on("error", (err) => {
+            outputChannel?.appendLine(`[axle] cargo build error: ${err}`);
+            resolve(false);
+        });
+        child.on("close", (code) => {
+            outputChannel?.appendLine(
+                `[axle] cargo build exited with code ${code}`,
+            );
+            resolve(code === 0);
+        });
+    });
+}
+
+async function reportStartupFailure(
+    serverPath: string,
+    err: unknown,
+): Promise<void> {
+    const detail = err instanceof Error ? err.message : String(err);
+    const lower = detail.toLowerCase();
+    const notFound =
+        lower.includes("enoent") ||
+        lower.includes("not found") ||
+        lower.includes("no such file");
+
+    const useWorkspaceAction = "Use workspace build";
+    const rebuildAction = "Rebuild";
+    const installAction = "Install instructions";
+    const openLogAction = "Show log";
+
+    const discovered = notFound ? discoverWorkspaceServer() : undefined;
+    const actions: string[] = [];
+    if (notFound) {
+        if (discovered) {
+            actions.push(useWorkspaceAction);
+        }
+        actions.push(rebuildAction);
+    }
+    actions.push(installAction, openLogAction);
+
+    const message = notFound
+        ? `Axle: the language-server binary was not found (${serverPath}). ${detail}`
+        : `Axle: could not start the language server (${serverPath}). ${detail}`;
+
+    const selection = await vscode.window.showErrorMessage(message, ...actions);
+
+    if (selection === useWorkspaceAction && discovered) {
+        await getConfig().update(
+            "server.path",
+            discovered,
+            vscode.ConfigurationTarget.Workspace,
+        );
+        await vscode.commands.executeCommand("axle.restartServer");
+    } else if (selection === rebuildAction) {
+        await rebuildAndRestart();
+    } else if (selection === installAction) {
         await vscode.env.openExternal(
             vscode.Uri.parse("https://axle-lang.dev/install.html"),
         );

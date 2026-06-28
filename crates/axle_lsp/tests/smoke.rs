@@ -25,7 +25,11 @@ fn analyze_once_on_syntax_error_returns_parse_errors() {
         !report.parse_errors.is_empty() || !report.lex_errors.is_empty(),
         "expected parse/lex errors, got clean report"
     );
-    assert!(report.analysis.is_none());
+    // Recovering lex/parse keeps the partial AST flowing to sema, so the
+    // report still carries an `analysis` (the recovered HIR) for IDE
+    // queries; the parse errors are reported alongside it, not in place
+    // of it.
+    assert!(report.analysis.is_some());
 }
 
 #[test]

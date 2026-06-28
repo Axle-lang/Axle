@@ -8,3 +8,16 @@ const site = buildSite(env, 'landing');
 export const { origin, route } = site;
 // The lib holds no compiler version; fall back to the generated one.
 export const version = site.version || `v${VERSION}`;
+
+// Public origin for release artifacts: a Cloudflare R2 bucket fronted by a
+// custom domain. Latest-only — the release CI overwrites stable `latest/*`
+// keys each tag, so these URLs never change. Overridable per Cloudflare
+// project via PUBLIC_DOWNLOADS_ORIGIN.
+export const downloads = env.PUBLIC_DOWNLOADS_ORIGIN || 'https://dl.axle-lang.dev';
+
+// Stable R2 keys for the latest artifact of each platform.
+export const artifacts = {
+  linux: '/latest/axle-linux-amd64.deb',
+  windows: '/latest/axle-windows-x86_64.msi',
+  vscode: '/latest/axle-lang.vsix'
+};

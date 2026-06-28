@@ -154,6 +154,7 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                     .iter()
                     .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
                     .collect(),
+                param_names: f.params.iter().map(|p| p.name.clone()).collect(),
                 return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
                 throws: Vec::new(),
                 is_native: f.is_native,
@@ -202,16 +203,16 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                                 .unwrap_or_else(|| f.name.clone())
                         })
                         .collect();
+                    // A runtime-discovered class carries only its name, fields,
+                    // methods, and generics; the inheritance / ctor / doc slots
+                    // are filled by the authoritative metadata pass, so they
+                    // take their defaults here rather than restating each empty.
                     Some(HirClassExport {
                         name: name.clone(),
                         fields: export_fields,
                         methods: method_names,
-                        extends: Vec::new(),
-                        implements: Vec::new(),
-                        ctor_params: Vec::new(),
                         generic_params: type_params.clone(),
-                        method_docs: Vec::new(),
-                        doc: None,
+                        ..Default::default()
                     })
                 }
                 _ => None,

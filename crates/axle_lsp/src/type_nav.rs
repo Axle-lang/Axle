@@ -58,7 +58,7 @@ pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Optio
 
 /// Peel pointer / borrow / nullable / container wrappers down to the
 /// underlying user `TypeId`, if any.
-fn user_type_id(ty: &HirType) -> Option<TypeId> {
+pub(crate) fn user_type_id(ty: &HirType) -> Option<TypeId> {
     match ty {
         HirType::Task(inner) | HirType::Future(inner) | HirType::Range(inner) => {
             user_type_id(inner)
@@ -70,7 +70,7 @@ fn user_type_id(ty: &HirType) -> Option<TypeId> {
 /// The type an expression *names* (as opposed to the type it evaluates
 /// to): a struct literal's type, a scoped path's namespace, a cast /
 /// type-check target, or a constructor call's class.
-fn named_type_id(expr: &HirExpr) -> Option<TypeId> {
+pub(crate) fn named_type_id(expr: &HirExpr) -> Option<TypeId> {
     match &expr.kind {
         HirExprKind::StructInit(s) => Some(s.ty),
         HirExprKind::ScopedPath { namespace, .. } => Some(*namespace),
@@ -86,7 +86,7 @@ fn named_type_id(expr: &HirExpr) -> Option<TypeId> {
 
 /// Every type that implements / extends `target`: a class with `target`
 /// as its base or in its interface list, or an interface that extends it.
-fn implementors(hir: &HirProgram, target: TypeId) -> Vec<TypeId> {
+pub(crate) fn implementors(hir: &HirProgram, target: TypeId) -> Vec<TypeId> {
     let mut out = Vec::new();
     for (tid, def) in &hir.types {
         let hit = match def {

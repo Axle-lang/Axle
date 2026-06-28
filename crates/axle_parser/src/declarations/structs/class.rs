@@ -46,34 +46,46 @@ impl Parser {
         let mut members = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            self.skip_doc_comments();
-            // Annotations are parsed to consume them syntactically but
-            // not yet wired through ClassMember (struct fields keep theirs).
-            let _member_annotations = self.parse_annotations()?;
-
-            if self.check(&Token::Constructor) {
-                let ctor = self.parse_constructor()?;
-                members.push(ClassMember::Constructor(ctor));
-                continue;
-            }
-
-            if self.check(&Token::Drop) {
-                let body = self.parse_destructor()?;
-                members.push(ClassMember::Destructor(body));
-                continue;
-            }
-
-            match self.try_parse_method()? {
-                Some(DeclarationKind::Function(method)) => {
-                    members.push(ClassMember::Method(method));
+            // Recover per member: a malformed member is recorded and the
+            // body resyncs to the next member start, so one stray token
+            // never discards the whole class (which would unregister its
+            // name and redden every reference to it). The error still lands
+            // in the accumulator, so the non-recovering `parse` rejects the
+            // file. Mirrors `parse_block`'s per-statement recovery.
+            match self.parse_class_member() {
+                Ok(member) => members.push(member),
+                Err(e) => {
+                    self.add_error(e);
+                    self.synchronize_in_type_body();
                 }
-                Some(_) => return Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
-                None => members.push(ClassMember::Field(self.parse_class_field()?)),
             }
         }
 
         self.expect(Token::RBrace)?;
         Ok(members)
+    }
+
+    /// Parse exactly one class/exception body member — constructor,
+    /// destructor, method, or field. Leading doc comments and member
+    /// annotations are consumed (annotations are not yet wired through
+    /// `ClassMember`; struct fields keep theirs).
+    fn parse_class_member(&mut self) -> Result<ClassMember, ParseError> {
+        self.skip_doc_comments();
+        let _member_annotations = self.parse_annotations()?;
+
+        if self.check(&Token::Constructor) {
+            return Ok(ClassMember::Constructor(self.parse_constructor()?));
+        }
+
+        if self.check(&Token::Drop) {
+            return Ok(ClassMember::Destructor(self.parse_destructor()?));
+        }
+
+        match self.try_parse_method()? {
+            Some(DeclarationKind::Function(method)) => Ok(ClassMember::Method(method)),
+            Some(_) => Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
+            None => Ok(ClassMember::Field(self.parse_class_field()?)),
+        }
     }
 
     /// Parse a struct/class field: [visibility] [const] [volatile] name : [own|shared] type
@@ -192,8 +204,15 @@ mod destructor_tests {
 
     #[test]
     fn test_parse_class_drop_with_params_rejected() {
-        // A destructor takes no parameters — `drop(x : i32)` must fail.
-        assert!(parse_class("class C { drop(x : i32) { return; } }").is_err());
+        // A destructor takes no parameters — `drop(x : i32)` must fail. The
+        // class body recovers per member, so a malformed member surfaces
+        // through the error accumulator rather than the return value: the
+        // top-level `parse` rejects the file.
+        let tokens = tokenize("class C { drop(x : i32) { return; } }").expect("lex");
+        assert!(
+            crate::parse(tokens).is_err(),
+            "`drop(x : i32)` must be rejected as a parse error"
+        );
     }
 
     #[test]

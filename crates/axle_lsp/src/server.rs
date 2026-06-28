@@ -15,22 +15,27 @@ use tower_lsp::lsp_types::request::{GotoDeclarationParams, GotoDeclarationRespon
 use tower_lsp::lsp_types::{
     CallHierarchyIncomingCall, CallHierarchyIncomingCallsParams, CallHierarchyItem,
     CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsParams, CallHierarchyPrepareParams,
-    CodeActionOrCommand, CodeActionParams, CompletionParams, CompletionResponse,
-    DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
+    CodeActionOrCommand, CodeActionParams, CodeLens, CodeLensParams, CompletionItem,
+    CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
     DidChangeWatchedFilesRegistrationOptions, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentDiagnosticParams,
-    DocumentDiagnosticReportResult, DocumentHighlight, DocumentHighlightParams,
-    DocumentSymbolParams, DocumentSymbolResponse, FileSystemWatcher, FoldingRange,
-    FoldingRangeParams, GlobPattern, GotoDefinitionParams, GotoDefinitionResponse, Hover,
-    HoverParams, InitializeParams, InitializeResult, InitializedParams, InlayHint, InlayHintParams,
-    Location, MessageType, PrepareRenameResponse, ReferenceParams, Registration, RenameParams,
+    DocumentDiagnosticReportResult, DocumentFormattingParams, DocumentHighlight,
+    DocumentHighlightParams, DocumentLink, DocumentLinkParams, DocumentSymbolParams,
+    DocumentSymbolResponse, FileSystemWatcher, FoldingRange, FoldingRangeParams, GlobPattern,
+    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
+    InitializeResult, InitializedParams, InlayHint, InlayHintParams, Location, MessageType,
+    Position, PrepareRenameResponse, Range, ReferenceParams, Registration, RenameParams,
     SelectionRange, SelectionRangeParams, SemanticTokensParams, SemanticTokensRangeParams,
     SemanticTokensRangeResult, SemanticTokensResult, ServerInfo, SignatureHelp,
-    SignatureHelpParams, SymbolInformation, TextDocumentPositionParams, Url, WorkspaceEdit,
-    WorkspaceSymbolParams,
+    SignatureHelpParams, SymbolInformation, TextDocumentPositionParams, TextEdit,
+    TypeHierarchyItem, TypeHierarchyPrepareParams, TypeHierarchySubtypesParams,
+    TypeHierarchySupertypesParams, Url, WorkspaceEdit, WorkspaceSymbolParams,
 };
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
+
+use axle_fmt::{FmtConfig, FmtOverrides};
+use std::path::Path;
 
 pub struct AxleLanguageServer {
     pub client: Client,
@@ -40,6 +45,11 @@ pub struct AxleLanguageServer {
     /// out, so only the last edit in a burst is analysed. The debounced
     /// re-analysis + panic-guard machinery lives in [`crate::dispatch`].
     pub(crate) analysis_gen: DashMap<Url, u64>,
+    /// Whether the client advertised `completionItem.snippetSupport` at
+    /// `initialize`. Gates `${…}` call snippets: a client that can't
+    /// render them would otherwise show the raw tab-stop markers as
+    /// literal text, so we fall back to plain inserts when it's false.
+    pub(crate) snippet_support: std::sync::atomic::AtomicBool,
 }
 
 impl AxleLanguageServer {
@@ -48,6 +58,7 @@ impl AxleLanguageServer {
             client,
             documents: DashMap::new(),
             analysis_gen: DashMap::new(),
+            snippet_support: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -57,7 +68,20 @@ impl LanguageServer for AxleLanguageServer {
     // ── Lifecycle / notifications (own the document + analysis state) ──
 
     #[instrument(skip_all)]
-    async fn initialize(&self, _params: InitializeParams) -> LspResult<InitializeResult> {
+    async fn initialize(&self, params: InitializeParams) -> LspResult<InitializeResult> {
+        // Record whether the client can render `${…}` snippets. We only
+        // emit call snippets when it can; otherwise a non-snippet client
+        // would display the literal tab-stop markers in the buffer.
+        let snippets = params
+            .capabilities
+            .text_document
+            .as_ref()
+            .and_then(|td| td.completion.as_ref())
+            .and_then(|c| c.completion_item.as_ref())
+            .and_then(|ci| ci.snippet_support)
+            .unwrap_or(false);
+        self.snippet_support
+            .store(snippets, std::sync::atomic::Ordering::Relaxed);
         Ok(InitializeResult {
             capabilities: crate::capabilities::server_capabilities(),
             server_info: Some(ServerInfo {
@@ -97,6 +121,18 @@ impl LanguageServer for AxleLanguageServer {
             if let Err(e) = self.client.register_capability(vec![registration]).await {
                 tracing::warn!(error = %e, "axle-lsp: file-watcher registration failed");
             }
+        }
+        // Type hierarchy has no typed `ServerCapabilities` slot in
+        // lsp-types 0.94, so advertise it by dynamic registration. The
+        // handlers live in `requests`/`type_hierarchy`; on failure the
+        // feature is simply absent (the client never sends the request).
+        let th = Registration {
+            id: "axle-type-hierarchy".into(),
+            method: "textDocument/prepareTypeHierarchy".into(),
+            register_options: None,
+        };
+        if let Err(e) = self.client.register_capability(vec![th]).await {
+            tracing::warn!(error = %e, "axle-lsp: type-hierarchy registration failed");
         }
         self.client
             .log_message(MessageType::INFO, "axle-lsp ready")
@@ -215,6 +251,42 @@ impl LanguageServer for AxleLanguageServer {
         self.on_outgoing_calls(params)
     }
 
+    async fn prepare_type_hierarchy(
+        &self,
+        params: TypeHierarchyPrepareParams,
+    ) -> LspResult<Option<Vec<TypeHierarchyItem>>> {
+        self.on_prepare_type_hierarchy(params)
+    }
+
+    async fn supertypes(
+        &self,
+        params: TypeHierarchySupertypesParams,
+    ) -> LspResult<Option<Vec<TypeHierarchyItem>>> {
+        self.on_type_hierarchy_supertypes(params)
+    }
+
+    async fn subtypes(
+        &self,
+        params: TypeHierarchySubtypesParams,
+    ) -> LspResult<Option<Vec<TypeHierarchyItem>>> {
+        self.on_type_hierarchy_subtypes(params)
+    }
+
+    async fn code_lens(&self, params: CodeLensParams) -> LspResult<Option<Vec<CodeLens>>> {
+        self.on_code_lens(params)
+    }
+
+    async fn document_link(
+        &self,
+        params: DocumentLinkParams,
+    ) -> LspResult<Option<Vec<DocumentLink>>> {
+        self.on_document_link(params)
+    }
+
+    async fn code_lens_resolve(&self, lens: CodeLens) -> LspResult<CodeLens> {
+        self.on_code_lens_resolve(lens)
+    }
+
     async fn document_highlight(
         &self,
         params: DocumentHighlightParams,
@@ -269,6 +341,10 @@ impl LanguageServer for AxleLanguageServer {
         self.on_completion(params)
     }
 
+    async fn completion_resolve(&self, item: CompletionItem) -> LspResult<CompletionItem> {
+        self.on_completion_resolve(item)
+    }
+
     async fn diagnostic(
         &self,
         params: DocumentDiagnosticParams,
@@ -307,4 +383,52 @@ impl LanguageServer for AxleLanguageServer {
     ) -> LspResult<Option<Vec<SymbolInformation>>> {
         self.on_symbol(params)
     }
+
+    async fn formatting(
+        &self,
+        params: DocumentFormattingParams,
+    ) -> LspResult<Option<Vec<TextEdit>>> {
+        self.on_formatting(params)
+    }
+}
+
+/// Format a document into one whole-document [`TextEdit`], or `None` when
+/// the buffer does not parse (the editor keeps its text) or is already
+/// formatted. The config comes from the project that owns the file; an
+/// unsaved / non-file buffer uses the defaults.
+pub(crate) fn format_document(doc: &Document) -> Option<Vec<TextEdit>> {
+    let source = doc.text();
+    let formatted = axle_fmt::format_source(&source, &fmt_config_for(doc.path.as_deref())).ok()?;
+    if formatted == source {
+        return None;
+    }
+    let range = Range::new(Position::new(0, 0), rope_end(&doc.rope));
+    Some(vec![TextEdit {
+        range,
+        new_text: formatted,
+    }])
+}
+
+/// Resolve the formatter config for a document path from its owning
+/// project's `[fmt]` table, falling back to the documented defaults.
+fn fmt_config_for(path: Option<&Path>) -> FmtConfig {
+    let Some(path) = path else {
+        return FmtConfig::default();
+    };
+    let f = axle_project::discover(path).fmt;
+    FmtConfig::from_overrides(&FmtOverrides {
+        max_line_width: f.max_line_width,
+        indent_width: f.indent_width,
+        use_tabs: f.use_tabs,
+        brace_on_same_line: f.brace_on_same_line,
+        trailing_comma: f.trailing_comma,
+        max_blank_lines: f.max_blank_lines,
+    })
+}
+
+/// The end position of a rope: the (usually empty) line after the final
+/// newline, so `(0,0)..here` spans the whole document.
+fn rope_end(rope: &ropey::Rope) -> Position {
+    let last = rope.len_lines().saturating_sub(1);
+    Position::new(last as u32, rope.line(last).len_utf16_cu() as u32)
 }

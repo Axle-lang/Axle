@@ -28,12 +28,12 @@ pub fn highlights_at(doc: &Document, position: Position) -> Option<Vec<DocumentH
     let target = classify_cursor(&analysis.hir, node)?;
 
     let mut out = Vec::new();
-    if let Some(decl) = declaration_span(&analysis.hir, target) {
+    if let Some(decl) = declaration_span(&analysis.hir, &report.source_map, target) {
         if decl.source() == report.source_id {
             push(&mut out, decl, decl_kind(target), &report.source_map);
         }
     }
-    for span in collect_reference_spans(&analysis.hir, target, false) {
+    for span in collect_reference_spans(&analysis.hir, &report.source_map, target, false) {
         if span.source() == report.source_id {
             push(
                 &mut out,
@@ -52,7 +52,10 @@ pub fn highlights_at(doc: &Document, position: Position) -> Option<Vec<DocumentH
 fn decl_kind(target: RefTarget) -> DocumentHighlightKind {
     match target {
         RefTarget::Local { .. } | RefTarget::Param { .. } => DocumentHighlightKind::WRITE,
-        RefTarget::Function(_) => DocumentHighlightKind::TEXT,
+        RefTarget::Function(_)
+        | RefTarget::Method { .. }
+        | RefTarget::Field { .. }
+        | RefTarget::Type(_) => DocumentHighlightKind::TEXT,
     }
 }
 

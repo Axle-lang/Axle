@@ -38,6 +38,17 @@ impl DocComments {
         (!md.is_empty()).then_some(md)
     }
 
+    /// The `@param` `(name, description)` pairs of the doc block bound to
+    /// the declaration starting at byte `decl_start`. Empty when the
+    /// declaration carries no doc block, or its block declares no
+    /// parameters — the caller looks each name up by the parameter's raw
+    /// spelling, so order is incidental.
+    pub fn params_for(&self, source: &str, decl_start: u32) -> Vec<(String, String)> {
+        self.lines_for(source, decl_start)
+            .map(|lines| ParsedDoc::parse(lines).params)
+            .unwrap_or_default()
+    }
+
     /// Lines of the block bound to the declaration at `decl_start`. The
     /// closest block whose gap to the declaration holds only
     /// whitespace, annotations, and modifiers wins.
@@ -70,6 +81,16 @@ fn gap_attaches(gap: &str) -> bool {
 pub fn render_doc_text(raw: &str) -> String {
     let lines: Vec<String> = raw.lines().map(str::to_string).collect();
     render_markdown(&lines)
+}
+
+/// The `@param (name, description)` pairs parsed from raw stored doc text
+/// (the form the stdlib metadata carries). Mirrors [`render_doc_text`] but
+/// exposes the per-parameter bodies so signature help can bind each to its
+/// slot — used for a stdlib constructor whose doc lives in the metadata,
+/// not the open document.
+pub fn doc_text_params(raw: &str) -> Vec<(String, String)> {
+    let lines: Vec<String> = raw.lines().map(str::to_string).collect();
+    ParsedDoc::parse(&lines).params
 }
 
 /// Render doc lines (description + `@tags`) into hover Markdown.

@@ -22,13 +22,13 @@ use tower_lsp::lsp_types::{
     CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsParams, CallHierarchyPrepareParams,
     CodeActionOrCommand, CodeActionParams, CompletionItem, CompletionParams, CompletionResponse,
     DocumentDiagnosticParams, DocumentDiagnosticReport, DocumentDiagnosticReportResult,
-    DocumentHighlight, DocumentHighlightParams, DocumentSymbolParams, DocumentSymbolResponse,
-    FoldingRange, FoldingRangeParams, FullDocumentDiagnosticReport, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverParams, InlayHint, InlayHintParams, Location,
-    PrepareRenameResponse, ReferenceParams, RelatedFullDocumentDiagnosticReport, RenameParams,
-    SelectionRange, SelectionRangeParams, SemanticTokens, SemanticTokensParams,
+    DocumentFormattingParams, DocumentHighlight, DocumentHighlightParams, DocumentSymbolParams,
+    DocumentSymbolResponse, FoldingRange, FoldingRangeParams, FullDocumentDiagnosticReport,
+    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InlayHint, InlayHintParams,
+    Location, PrepareRenameResponse, ReferenceParams, RelatedFullDocumentDiagnosticReport,
+    RenameParams, SelectionRange, SelectionRangeParams, SemanticTokensParams,
     SemanticTokensRangeParams, SemanticTokensRangeResult, SemanticTokensResult, SignatureHelp,
-    SignatureHelpParams, SymbolInformation, TextDocumentPositionParams, WorkspaceEdit,
+    SignatureHelpParams, SymbolInformation, TextDocumentPositionParams, TextEdit, WorkspaceEdit,
     WorkspaceSymbolParams,
 };
 use tracing::instrument;
@@ -232,8 +232,19 @@ impl AxleLanguageServer {
         params: SemanticTokensParams,
     ) -> LspResult<Option<SemanticTokensResult>> {
         let uri = params.text_document.uri.clone();
-        let toks = self.with_doc(&uri, SemanticTokens::default(), semantic_tokens::tokens);
-        Ok(Some(SemanticTokensResult::Tokens(toks)))
+        // Return `None` — not an empty token set — when the document has no
+        // current analysis. An empty set tells the client "this document has
+        // zero tokens", which wipes every colour and drops the editor back to
+        // the TextMate grammar the instant a mid-edit keystroke fails to
+        // parse. `None` means "no update", so the client keeps the last good
+        // tokens until analysis recovers.
+        let toks = self.with_doc(&uri, None, |doc| {
+            doc.report
+                .as_ref()
+                .and_then(|r| r.analysis.as_ref())
+                .map(|_| semantic_tokens::tokens(doc))
+        });
+        Ok(toks.map(SemanticTokensResult::Tokens))
     }
 
     #[instrument(skip_all)]
@@ -243,10 +254,16 @@ impl AxleLanguageServer {
     ) -> LspResult<Option<SemanticTokensRangeResult>> {
         let uri = params.text_document.uri.clone();
         let range = params.range;
-        let toks = self.with_doc(&uri, SemanticTokens::default(), |doc| {
-            semantic_tokens::tokens_in_range(doc, range)
+        // Same contract as the full request: `None` (keep the client's last
+        // good tokens) rather than an empty set (wipe to the grammar) when
+        // the current analysis is absent mid-edit.
+        let toks = self.with_doc(&uri, None, |doc| {
+            doc.report
+                .as_ref()
+                .and_then(|r| r.analysis.as_ref())
+                .map(|_| semantic_tokens::tokens_in_range(doc, range))
         });
-        Ok(Some(SemanticTokensRangeResult::Tokens(toks)))
+        Ok(toks.map(SemanticTokensRangeResult::Tokens))
     }
 
     #[instrument(skip_all)]
@@ -272,9 +289,31 @@ impl AxleLanguageServer {
     ) -> LspResult<Option<CompletionResponse>> {
         let uri = params.text_document_position.text_document.uri.clone();
         let pos = params.text_document_position.position;
-        let items: Vec<CompletionItem> =
-            self.with_doc(&uri, Vec::new(), |doc| completion::items(doc, pos));
+        let snippets = self
+            .snippet_support
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let items: Vec<CompletionItem> = self.with_doc(&uri, Vec::new(), |doc| {
+            completion::items(doc, pos, snippets)
+        });
         Ok(Some(CompletionResponse::Array(items)))
+    }
+
+    #[instrument(skip_all)]
+    pub(crate) fn on_completion_resolve(&self, item: CompletionItem) -> LspResult<CompletionItem> {
+        // Resolve fills in the highlighted item's documentation from its
+        // `data` descriptor. It must never fail the request: a panic in the
+        // doc lookup falls back to the item as received (no doc), so the
+        // completion list stays usable.
+        let fallback = item.clone();
+        let resolved =
+            match std::panic::catch_unwind(AssertUnwindSafe(|| completion::resolve(item))) {
+                Ok(r) => r,
+                Err(panic) => {
+                    tracing::error!(?panic, "completionItem/resolve handler panicked");
+                    fallback
+                }
+            };
+        Ok(resolved)
     }
 
     #[instrument(skip_all)]
@@ -360,6 +399,18 @@ impl AxleLanguageServer {
         let uri = params.text_document.uri.clone();
         let pos = params.position;
         let out = self.with_doc(&uri, None, |doc| rename::prepare(doc, pos));
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    pub(crate) fn on_formatting(
+        &self,
+        params: DocumentFormattingParams,
+    ) -> LspResult<Option<Vec<TextEdit>>> {
+        // A formatter error (un-parseable buffer mid-edit) returns `None`
+        // rather than failing the request — the edit must never crash.
+        let uri = params.text_document.uri.clone();
+        let out = self.with_doc(&uri, None, crate::server::format_document);
         Ok(out)
     }
 

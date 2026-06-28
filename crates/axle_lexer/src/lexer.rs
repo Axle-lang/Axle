@@ -63,6 +63,27 @@ pub fn tokenize_with_source(
     source: &str,
     source_id: axle_diagnostics::SourceId,
 ) -> Result<Vec<SpannedToken>, Vec<LexError>> {
+    let (tokens, errors) = tokenize_recovering(source, source_id);
+    if errors.is_empty() {
+        Ok(tokens)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Tokenize `source` into the full token stream **and** every lexing
+/// error, returning both unconditionally.
+///
+/// Unlike [`tokenize_with_source`], an invalid character never discards
+/// the valid tokens lexed around it: the IDE recovery path needs the
+/// surviving token stream to keep parsing, hovering and completing while
+/// the buffer is mid-edit. The terminating EOF token and the `!is`
+/// fixup are applied just as on the batch path, so the recovered stream
+/// is structurally identical to a clean lex minus the rejected spans.
+pub fn tokenize_recovering(
+    source: &str,
+    source_id: axle_diagnostics::SourceId,
+) -> (Vec<SpannedToken>, Vec<LexError>) {
     let mut lexer = Token::lexer(source);
     let mut tokens = Vec::new();
     let mut errors = Vec::new();
@@ -101,11 +122,7 @@ pub fn tokenize_with_source(
 
     fixup_notis_glued_to_identifier(&mut tokens, source);
 
-    if errors.is_empty() {
-        Ok(tokens)
-    } else {
-        Err(errors)
-    }
+    (tokens, errors)
 }
 
 /// Logos's longest-match rule turns `!is_prime` into `[NotIs, Identifier("_prime")]`
