@@ -154,6 +154,21 @@ fn test_trailing_comments_skip_alignment_when_too_ragged() {
 }
 
 #[test]
+fn test_struct_field_colons_align_within_a_run() {
+    // Sibling fields pad their name part so the `:` (and the types after it)
+    // line up.
+    let src = "struct Pt { x : i32, yy : i32, zzz : i32 }\n";
+    let out = fmt(src);
+    let cols: Vec<usize> = out.lines().filter_map(|l| l.find(" : ")).collect();
+    assert_eq!(cols.len(), 3, "three field colons survive:\n{out}");
+    assert!(
+        cols.windows(2).all(|w| w[0] == w[1]),
+        "field `:` columns align in a run:\n{out}"
+    );
+    assert_eq!(fmt(&out), out, "field alignment is idempotent");
+}
+
+#[test]
 fn test_author_parentheses_are_preserved() {
     // `(a >> 1) & b` re-parses to the same tree without the parens, but the
     // formatter must keep the author's grouping rather than strip it.

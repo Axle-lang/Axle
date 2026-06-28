@@ -11,7 +11,7 @@ use crate::doc::{concat, indent, text, Doc};
 use crate::lower::decls::{function_decl_doc, generic_params, params_doc, throws_doc};
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
-use crate::lower::{lower_block, lower_seq, LowerCtx};
+use crate::lower::{blank_lines_before, lower_block, lower_seq, LowerCtx, ALIGN_MAX_SPREAD};
 use axle_ast::{
     AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, InterfaceDecl,
     InterfaceMethod, Mutability, Span, StructDecl, StructField, Visibility,
@@ -20,6 +20,7 @@ use axle_ast::{
 /// Lower a `class` (or desugared `exception`) and its members.
 pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
     let head = class_head(c);
+    populate_field_align_class(cx, &c.members);
     let src = cx.src;
     let inner = lower_seq(
         cx,
@@ -33,6 +34,7 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
 
 /// Lower a `struct` — its fields then its methods.
 pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
+    populate_field_align_struct(cx, &s.fields);
     let mut items: Vec<StructItem> = Vec::new();
     for f in &s.fields {
         items.push(StructItem::Field(f));
@@ -119,7 +121,7 @@ fn class_head(c: &ClassDecl) -> Doc {
 /// Lower one class member.
 fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
     match m {
-        ClassMember::Field(f) => field_doc(f),
+        ClassMember::Field(f) => field_doc(cx, f),
         ClassMember::Method(fd) => function_decl_doc(cx, fd),
         ClassMember::Constructor(c) => constructor_doc(cx, c),
         ClassMember::Destructor(b) => {
@@ -140,16 +142,10 @@ fn constructor_doc(cx: &mut LowerCtx, c: &ConstructorDecl) -> Doc {
     attach_block(cx, head, body)
 }
 
-/// A field declaration ending in `;`, with its annotations on their own
-/// preceding lines.
-fn field_doc(f: &StructField) -> Doc {
-    let mut parts: Vec<Doc> = Vec::new();
-    for ann in &f.annotations {
-        // Field annotations carry no arguments in the parsed surface, so
-        // the bare `@Name` form round-trips them.
-        parts.push(text(format!("@{}", ann.name)));
-        parts.push(Doc::HardLine);
-    }
+/// The text of a field declaration up to (but not including) the ` : ` — its
+/// visibility / mutability modifiers and name. The `:`-alignment pass pads
+/// this to a shared width across a run of sibling fields.
+fn field_prefix(f: &StructField) -> String {
     let mut head = String::new();
     if f.visibility == Visibility::Public {
         head.push_str("pub ");
@@ -164,7 +160,28 @@ fn field_doc(f: &StructField) -> Doc {
         head.push_str("volatile ");
     }
     head.push_str(&f.name);
-    head.push_str(" : ");
+    head
+}
+
+/// A field declaration ending in `;`, with its annotations on their own
+/// preceding lines. The name part is padded to `cx.field_align` (when the
+/// field is part of an aligned run) so a block of fields lines their `:` —
+/// and therefore their types — up.
+fn field_doc(cx: &LowerCtx, f: &StructField) -> Doc {
+    let mut parts: Vec<Doc> = Vec::new();
+    for ann in &f.annotations {
+        // Field annotations carry no arguments in the parsed surface, so
+        // the bare `@Name` form round-trips them.
+        parts.push(text(format!("@{}", ann.name)));
+        parts.push(Doc::HardLine);
+    }
+    let prefix = field_prefix(f);
+    let width = cx
+        .field_align
+        .get(&f.span.start())
+        .copied()
+        .unwrap_or_else(|| prefix.chars().count());
+    let mut head = format!("{prefix:<width$} : ");
     if f.is_shared {
         head.push_str("shared ");
     }
@@ -172,6 +189,58 @@ fn field_doc(f: &StructField) -> Doc {
     head.push(';');
     parts.push(text(head));
     concat(parts)
+}
+
+/// Populate `cx.field_align` for a class body: within each run of fields that
+/// are adjacent (no intervening method / constructor / destructor) and
+/// unbroken by a blank line, pad every name part to the run's widest so their
+/// `:` align. A run shorter than two fields, or whose width spread exceeds
+/// [`ALIGN_MAX_SPREAD`], is left at natural width ("within reason").
+fn populate_field_align_class(cx: &mut LowerCtx, members: &[ClassMember]) {
+    let mut group: Vec<(u32, usize)> = Vec::new();
+    for m in members {
+        match m {
+            ClassMember::Field(f) => group.push((f.span.start(), field_prefix(f).chars().count())),
+            _ => {
+                let g = std::mem::take(&mut group);
+                align_field_group(cx, &g);
+            }
+        }
+    }
+    align_field_group(cx, &group);
+}
+
+/// As [`populate_field_align_class`], for a struct's field list (the struct
+/// grammar groups fields together, so they form a single contiguous group).
+fn populate_field_align_struct(cx: &mut LowerCtx, fields: &[StructField]) {
+    let group: Vec<(u32, usize)> = fields
+        .iter()
+        .map(|f| (f.span.start(), field_prefix(f).chars().count()))
+        .collect();
+    align_field_group(cx, &group);
+}
+
+/// Split a contiguous field group into blank-line-separated runs and align
+/// each. Each entry is `(field source start, name-part width)`.
+fn align_field_group(cx: &mut LowerCtx, group: &[(u32, usize)]) {
+    let mut i = 0;
+    while i < group.len() {
+        let mut j = i + 1;
+        while j < group.len() && blank_lines_before(cx.src, group[j].0, 1) == 0 {
+            j += 1;
+        }
+        let run = &group[i..j];
+        if run.len() >= 2 {
+            let max = run.iter().map(|&(_, w)| w).max().unwrap_or(0);
+            let min = run.iter().map(|&(_, w)| w).min().unwrap_or(0);
+            if max - min <= ALIGN_MAX_SPREAD {
+                for &(start, _) in run {
+                    cx.field_align.insert(start, max);
+                }
+            }
+        }
+        i = j;
+    }
 }
 
 /// An interface method signature, terminated by `;`.
@@ -210,7 +279,7 @@ enum StructItem<'a> {
 /// Lower one struct member.
 fn struct_item_doc(cx: &mut LowerCtx, it: &StructItem) -> Doc {
     match it {
-        StructItem::Field(f) => field_doc(f),
+        StructItem::Field(f) => field_doc(cx, f),
         StructItem::Method(m) => function_decl_doc(cx, m),
     }
 }

@@ -17,17 +17,19 @@ pub mod exprs;
 pub mod stmts;
 pub mod types;
 
+use std::collections::HashMap;
+
 use crate::comments::{comment_doc, Comment, Trivia};
 use crate::config::FmtConfig;
 use crate::doc::{concat, group, if_break, indent, join, layout, text, Doc};
 use axle_ast::{Block, Program, Span};
 
-/// Largest code-width spread (longest minus shortest line) within a run of
-/// adjacent trailing-comment lines for which the comments are still aligned.
-/// Beyond it the padding on the short lines would be "abusive", so each
-/// comment falls back to a single leading space. Keeps `x = 1; // a` next to
+/// Largest width spread (longest minus shortest entry) within a run for which
+/// columns are still aligned — used both for trailing comments and for field
+/// `:` columns. Beyond it the padding on the short entries would be "abusive",
+/// so each falls back to its natural width. Keeps `x = 1; // a` next to
 /// `longCall(a, b); // b` from pushing the first comment 20 columns right.
-const ALIGN_MAX_SPREAD: usize = 24;
+pub(crate) const ALIGN_MAX_SPREAD: usize = 24;
 
 /// Threaded lowering state: the resolved config, the verbatim source (for
 /// blank-line gaps), and the source-ordered comment cursor.
@@ -39,6 +41,12 @@ pub struct LowerCtx<'a> {
     pub src: &'a str,
     /// The comment cursor, drained in source order as nodes are emitted.
     pub trivia: Trivia,
+    /// Field-declaration `:`-alignment: maps a field's source start offset to
+    /// the column its name part is padded to, so a run of sibling fields lines
+    /// their `:` up. Empty unless an aggregate body populated it (see
+    /// `aggregates::populate_field_align`); a field not present pads to its own
+    /// width (a single space before `:`).
+    pub field_align: HashMap<u32, usize>,
 }
 
 /// Lower a whole program to a document.
@@ -250,7 +258,7 @@ fn push_sep(parts: &mut Vec<Doc>, first: &mut bool, blanks: usize) {
 /// from the last non-blank byte: `n` newlines in that run means `n - 1`
 /// blank lines. Anchoring on `pos` alone keeps the count correct across a
 /// compound statement whose AST span under-covers its trailing block.
-fn blank_lines_before(src: &str, pos: u32, max: usize) -> usize {
+pub(crate) fn blank_lines_before(src: &str, pos: u32, max: usize) -> usize {
     let bytes = src.as_bytes();
     let mut i = (pos as usize).min(bytes.len());
     let mut newlines = 0usize;
@@ -312,6 +320,7 @@ mod tests {
             cfg: &cfg,
             src,
             trivia: Trivia::scan(src),
+            field_align: HashMap::new(),
         };
         layout(&lower_program(&mut cx, &program), &cfg)
     }
