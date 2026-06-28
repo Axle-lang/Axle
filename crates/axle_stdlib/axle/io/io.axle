@@ -465,9 +465,9 @@ class FileOutputStream implements OutputStream {
  * index; `len` is the number of valid bytes in `data`.
  */
 class ByteArrayInputStream implements InputStream {
-    data : i8[];
+    data   : i8[];
     cursor : i64;
-    len : i64;
+    len    : i64;
 
     /**
      * Wrap `data` treating the first `len` bytes as the stream content.

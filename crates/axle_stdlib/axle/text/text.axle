@@ -888,8 +888,8 @@ fn f64ToString(v : f64) : string {
  */
 class StringBuilder {
     data : i8[];
-    len : i64;
-    cap : i64;
+    len  : i64;
+    cap  : i64;
 
     /**
      * Create an empty builder with a 16-byte backing buffer.

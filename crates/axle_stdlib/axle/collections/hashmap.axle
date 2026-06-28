@@ -45,12 +45,12 @@
  * (compiler builtin → `@llvm.cttz.i32` → one `tzcnt` on x86).
  */
 class HashMap<K, V> {
-    meta : i8[];
-    keys : K[];
-    values : V[];
-    cap : i64;
-    mask : i64;
-    len : i64;
+    meta       : i8[];
+    keys       : K[];
+    values     : V[];
+    cap        : i64;
+    mask       : i64;
+    len        : i64;
     tombstones : i64;
 
     /**

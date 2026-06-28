@@ -15,7 +15,7 @@
  * construction and read back as plain fields.
  */
 class Pair<A, B> {
-    first : A;
+    first  : A;
     second : B;
 
     /**
@@ -40,7 +40,7 @@ class Pair<A, B> {
  */
 
 class Optional<T> {
-    has : bool;
+    has   : bool;
     value : T;
 
     /**

@@ -23,11 +23,11 @@
  */
 
 class HashSet<T> {
-    meta : i8[];
-    keys : T[];
-    cap : i64;
-    mask : i64;
-    len : i64;
+    meta       : i8[];
+    keys       : T[];
+    cap        : i64;
+    mask       : i64;
+    len        : i64;
     tombstones : i64;
 
     /**

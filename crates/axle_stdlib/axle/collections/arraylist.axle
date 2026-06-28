@@ -28,8 +28,8 @@
 
 class ArrayList<T> {
     data : T[];
-    len : i64;
-    cap : i64;
+    len  : i64;
+    cap  : i64;
 
     /**
      * Build an empty list with an 8-slot backing buffer pre-allocated,
