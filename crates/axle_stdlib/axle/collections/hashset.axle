@@ -23,22 +23,22 @@
  */
 
 class HashSet<T> {
-    meta       : i8[],
-    keys       : T[],
-    cap        : i64,
-    mask       : i64,
-    len        : i64,
-    tombstones : i64,
+    meta : i8[];
+    keys : T[];
+    cap : i64;
+    mask : i64;
+    len : i64;
+    tombstones : i64;
 
     /**
      * Build an empty set sized to one 16-slot SIMD group, its meta
      * array (plus 16-byte mirror) splatted to the empty sentinel.
      */
     constructor() {
-        let INITIAL_CAP  : i64 = 16;
+        let INITIAL_CAP : i64 = 16;
         let INITIAL_MASK : i64 = 15;
         let MIRROR_WIDTH : i64 = 16;
-        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_EMPTY : i8 = -128 as i8;
 
         this.cap = INITIAL_CAP;
         this.mask = INITIAL_MASK;
@@ -71,7 +71,7 @@ class HashSet<T> {
      */
     fn clear() : void {
         let MIRROR_WIDTH : i64 = 16;
-        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_EMPTY : i8 = -128 as i8;
 
         let i : i64 = 0;
         let metaLen : i64 = this.cap + MIRROR_WIDTH;
@@ -94,11 +94,11 @@ class HashSet<T> {
      * @param value  element to insert; `==` equality decides the slot
      */
     fn add(value : T) : bool {
-        let H2_MASK      : i64 = 0x7F;
-        let H2_SHIFT     : i64 = 7;
-        let GROUP_WIDTH  : i64 = 16;
+        let H2_MASK : i64 = 0x7F;
+        let H2_SHIFT : i64 = 7;
+        let GROUP_WIDTH : i64 = 16;
         let MIRROR_WIDTH : i64 = 16;
-        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_EMPTY : i8 = -128 as i8;
         let CTRL_EMPTY_I : i32 = -128;
 
         let LOAD_NUM : i64 = 7;
@@ -167,11 +167,11 @@ class HashSet<T> {
      * @param h      precomputed `hash_key(value)`, reused to avoid rehashing
      */
     fn __insertRaw(value : T, h : i64) : void {
-        let H2_MASK      : i64 = 0x7F;
-        let H2_SHIFT     : i64 = 7;
-        let GROUP_WIDTH  : i64 = 16;
+        let H2_MASK : i64 = 0x7F;
+        let H2_SHIFT : i64 = 7;
+        let GROUP_WIDTH : i64 = 16;
         let MIRROR_WIDTH : i64 = 16;
-        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_EMPTY : i8 = -128 as i8;
 
         let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
@@ -208,11 +208,11 @@ class HashSet<T> {
      */
     fn __rehashInto(newCap : i64) : void {
         let MIRROR_WIDTH : i64 = 16;
-        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_EMPTY : i8 = -128 as i8;
 
-        let oldCap  : i64  = this.cap;
+        let oldCap : i64 = this.cap;
         let oldMeta : i8[] = this.meta;
-        let oldKeys : T[]  = this.keys;
+        let oldKeys : T[] = this.keys;
 
         this.cap = newCap;
         this.mask = newCap - 1;
@@ -234,8 +234,8 @@ class HashSet<T> {
             // MSB clear → occupied (excludes empty AND tombstone, both
             // high-bit set). Tombstones are dropped on rehash.
             if ((metaByte as i32) >= 0) {
-                let value : T   = oldKeys[oldSlot];
-                let h     : i64 = hash_key(value);
+                let value : T = oldKeys[oldSlot];
+                let h : i64 = hash_key(value);
                 this.__insertRaw(value, h);
             }
             oldSlot = oldSlot + 1;
@@ -251,10 +251,10 @@ class HashSet<T> {
      * @param value  element to test for membership; matched by `==`
      */
     fn contains(value : T) : bool {
-        let H2_MASK     : i64 = 0x7F;
-        let H2_SHIFT    : i64 = 7;
+        let H2_MASK : i64 = 0x7F;
+        let H2_SHIFT : i64 = 7;
         let GROUP_WIDTH : i64 = 16;
-        let CTRL_EMPTY  : i8  = -128 as i8;
+        let CTRL_EMPTY : i8 = -128 as i8;
 
         let h : i64 = hash_key(value);
         let h2Bits : i32 = (h & H2_MASK) as i32;
@@ -300,12 +300,12 @@ class HashSet<T> {
      * @param value  element to delete; matched by `==`, no-op when absent
      */
     fn remove(value : T) : bool {
-        let H2_MASK      : i64 = 0x7F;
-        let H2_SHIFT     : i64 = 7;
-        let GROUP_WIDTH  : i64 = 16;
+        let H2_MASK : i64 = 0x7F;
+        let H2_SHIFT : i64 = 7;
+        let GROUP_WIDTH : i64 = 16;
         let MIRROR_WIDTH : i64 = 16;
-        let CTRL_EMPTY   : i8  = -128 as i8;
-        let CTRL_TOMB    : i8  = -2 as i8;
+        let CTRL_EMPTY : i8 = -128 as i8;
+        let CTRL_TOMB : i8 = -2 as i8;
 
         let h : i64 = hash_key(value);
         let h2Bits : i32 = (h & H2_MASK) as i32;
@@ -365,8 +365,14 @@ class HashSet<T> {
  */
 
 @link_name("__axle_stdlib_hashset_HashSet_i32_new")
-fn __hashset_new_i32() : HashSet<i32>       { return new HashSet<i32>(); }
+fn __hashset_new_i32() : HashSet<i32> {
+    return new HashSet<i32>();
+}
 @link_name("__axle_stdlib_hashset_HashSet_i64_new")
-fn __hashset_new_i64() : HashSet<i64>       { return new HashSet<i64>(); }
+fn __hashset_new_i64() : HashSet<i64> {
+    return new HashSet<i64>();
+}
 @link_name("__axle_stdlib_hashset_HashSet_string_new")
-fn __hashset_new_string() : HashSet<string> { return new HashSet<string>(); }
+fn __hashset_new_string() : HashSet<string> {
+    return new HashSet<string>();
+}

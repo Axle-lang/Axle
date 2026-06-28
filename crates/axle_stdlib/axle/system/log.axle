@@ -22,8 +22,8 @@
 enum LogLevel : i32 {
     TRACE = 0,
     DEBUG = 10,
-    INFO  = 20,
-    WARN  = 30,
+    INFO = 20,
+    WARN = 30,
     ERROR = 40,
 }
 
@@ -46,10 +46,18 @@ fn setLevel(level : LogLevel) : void {
 /** The current process-wide minimum level. */
 fn getLevel() : LogLevel {
     let raw : i32 = __getLevelRaw();
-    if (raw <= 0)  { return LogLevel::TRACE; }
-    if (raw <= 10) { return LogLevel::DEBUG; }
-    if (raw <= 20) { return LogLevel::INFO; }
-    if (raw <= 30) { return LogLevel::WARN; }
+    if (raw <= 0) {
+        return LogLevel::TRACE;
+    }
+    if (raw <= 10) {
+        return LogLevel::DEBUG;
+    }
+    if (raw <= 20) {
+        return LogLevel::INFO;
+    }
+    if (raw <= 30) {
+        return LogLevel::WARN;
+    }
     return LogLevel::ERROR;
 }
 

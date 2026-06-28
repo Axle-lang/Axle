@@ -22,7 +22,7 @@
  * per-input `Matcher`, or rewrite via `replaceAll` / `replaceFirst`.
  */
 class Pattern implements Closeable {
-    handle : i64,
+    handle : i64;
 
     /**
      * Compiles `regex` (Rust `regex`-crate syntax) into this pattern.
@@ -74,7 +74,7 @@ class Pattern implements Closeable {
      * returned as one string joined by `'\n'`.
      * @param input  the string to split on every match
      */
-    native fn split(input : string) : string;            // joined by `\n`
+    native fn split(input : string) : string; // joined by `\n`
 
     /**
      * The original regex source this pattern was compiled from.
@@ -96,7 +96,7 @@ class Pattern implements Closeable {
  * and `reset()` rewinds to the start.
  */
 class Matcher {
-    handle : i64,
+    handle : i64;
 
     /**
      * Advance to the next match in the input, returning `true` if one

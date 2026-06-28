@@ -33,19 +33,19 @@ native fn nanoTime() : i64;
 // ─── OS / runtime introspection ─────────────────────────────
 
 /** Host OS family — `"Windows"`, `"Linux"`, or `"macOS"`. */
-native fn osName() : string;          // "Windows" / "Linux" / "macOS"
+native fn osName() : string; // "Windows" / "Linux" / "macOS"
 
 /** CPU architecture — `"x86_64"`, `"aarch64"`, etc. */
-native fn osArch() : string;          // "x86_64" / "aarch64"
+native fn osArch() : string; // "x86_64" / "aarch64"
 
 /** Platform line ending — `"\n"` on Unix, `"\r\n"` on Windows. */
-native fn lineSeparator() : string;   // "\n" or "\r\n"
+native fn lineSeparator() : string; // "\n" or "\r\n"
 
 /** Platform path component separator — `"/"` on Unix, `"\\"` on Windows. */
-native fn fileSeparator() : string;   // "/" or "\\"
+native fn fileSeparator() : string; // "/" or "\\"
 
 /** Platform `$PATH` list separator — `":"` on Unix, `";"` on Windows. */
-native fn pathSeparator() : string;   // ":" or ";"
+native fn pathSeparator() : string; // ":" or ";"
 
 // ─── Process lifecycle ──────────────────────────────────────
 
@@ -115,62 +115,89 @@ native fn setProperty(key : string, value : string) : void;
  * facade over the process / time free functions.
  */
 class System {
-
     /** Wall-clock milliseconds since the Unix epoch. */
-    static fn now() : i64 { return now(); }
+    static fn now() : i64 {
+        return now();
+    }
 
     /** Monotonic nanosecond counter; only deltas are meaningful. */
-    static fn nanoTime() : i64 { return nanoTime(); }
+    static fn nanoTime() : i64 {
+        return nanoTime();
+    }
 
     /** Host OS family — `"Windows"`, `"Linux"`, or `"macOS"`. */
-    static fn osName() : string { return osName(); }
+    static fn osName() : string {
+        return osName();
+    }
 
     /** CPU architecture — `"x86_64"`, `"aarch64"`, etc. */
-    static fn osArch() : string { return osArch(); }
+    static fn osArch() : string {
+        return osArch();
+    }
 
     /** Best-effort host OS version string; format is host-dependent. */
-    static fn osVersion() : string { return osVersion(); }
+    static fn osVersion() : string {
+        return osVersion();
+    }
 
     /** Platform line ending — `"\n"` on Unix, `"\r\n"` on Windows. */
-    static fn lineSeparator() : string { return lineSeparator(); }
+    static fn lineSeparator() : string {
+        return lineSeparator();
+    }
 
     /** Platform path component separator — `"/"` on Unix, `"\\"` on Windows. */
-    static fn fileSeparator() : string { return fileSeparator(); }
+    static fn fileSeparator() : string {
+        return fileSeparator();
+    }
 
     /** Platform `$PATH` list separator — `":"` on Unix, `";"` on Windows. */
-    static fn pathSeparator() : string { return pathSeparator(); }
+    static fn pathSeparator() : string {
+        return pathSeparator();
+    }
 
     /**
      * Terminate the process immediately with status `code`.
      * @param code  exit status reported to the parent (`0` = success).
      */
-    static fn exit(code : i32) : void { exit(code); }
+    static fn exit(code : i32) : void {
+        exit(code);
+    }
 
     /**
      * Block the current thread for `ms` milliseconds.
      * @param ms  duration to sleep, in milliseconds.
      */
-    static fn sleep(ms : i64) : void { sleep(ms); }
+    static fn sleep(ms : i64) : void {
+        sleep(ms);
+    }
 
     /** No-op (Axle has no GC); accepted for source compatibility. */
-    static fn gc() : void { gc(); }
+    static fn gc() : void {
+        gc();
+    }
 
     /**
      * Read an in-process property; `""` if the key was never set.
      * @param key  property name to read from the in-process property map.
      */
-    static fn getProperty(key : string) : string { return getProperty(key); }
+    static fn getProperty(key : string) : string {
+        return getProperty(key);
+    }
 
     /**
      * True iff `key` has been set via `setProperty` in this process.
      * @param key  property name to test in the in-process property map.
      */
-    static fn hasProperty(key : string) : bool { return hasProperty(key); }
+    static fn hasProperty(key : string) : bool {
+        return hasProperty(key);
+    }
 
     /**
      * Set an in-process property (not inherited by child processes).
      * @param key    property name to assign in the in-process property map.
      * @param value  value to store for the lifetime of this process.
      */
-    static fn setProperty(key : string, value : string) : void { setProperty(key, value); }
+    static fn setProperty(key : string, value : string) : void {
+        setProperty(key, value);
+    }
 }

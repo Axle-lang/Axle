@@ -11,7 +11,8 @@
  * mutating method), where dereferencing a NULL buffer would be worse
  * than a clean, described abort.
  */
-@link_name("axle_panic_msg") native fn panicMsg(msg : string) : void;
+@link_name("axle_panic_msg")
+native fn panicMsg(msg : string) : void;
 
 // ─── Filesystem shims (`axle_runtime::fs_shims`) ─────────────
 //
@@ -24,38 +25,45 @@
  * What exists at `path`: 0 = nothing, 1 = regular file, 2 = directory.
  * Symlinks are followed; query failures report 0.
  */
-@link_name("axle_rt_path_kind") native fn pathKind(path : string) : i32;
+@link_name("axle_rt_path_kind")
+native fn pathKind(path : string) : i32;
 
 /**
  * Last-modification time of `path` in milliseconds since the Unix
  * epoch, or -1 when the path cannot be stat-ed.
  */
-@link_name("axle_rt_path_mtime_ms") native fn pathMtimeMs(path : string) : i64;
+@link_name("axle_rt_path_mtime_ms")
+native fn pathMtimeMs(path : string) : i64;
 
 /**
  * Create the directory at `path` (parent must exist). 0 on success.
  */
-@link_name("axle_rt_mkdir") native fn pathMkdir(path : string) : i32;
+@link_name("axle_rt_mkdir")
+native fn pathMkdir(path : string) : i32;
 
 /**
  * Create the directory at `path` and every missing ancestor. 0 on success.
  */
-@link_name("axle_rt_mkdirs") native fn pathMkdirs(path : string) : i32;
+@link_name("axle_rt_mkdirs")
+native fn pathMkdirs(path : string) : i32;
 
 /**
  * Remove `path` — recursively for a directory, as a single file
  * otherwise. 0 on success (missing path is a failure).
  */
-@link_name("axle_rt_remove_recursive") native fn pathRemoveRecursive(path : string) : i32;
+@link_name("axle_rt_remove_recursive")
+native fn pathRemoveRecursive(path : string) : i32;
 
 /**
  * Write the current working directory into `buf` (at most `cap`
  * bytes, no NUL). Returns the byte length written, or -1 on failure.
  */
-@link_name("axle_rt_getcwd") native fn getCwd(buf : ptr, cap : i64) : i64;
+@link_name("axle_rt_getcwd")
+native fn getCwd(buf : ptr, cap : i64) : i64;
 
 /**
  * Write the running executable's path into `buf` (at most `cap`
  * bytes, no NUL). Returns the byte length written, or -1 on failure.
  */
-@link_name("axle_rt_exe_path") native fn getExePath(buf : ptr, cap : i64) : i64;
+@link_name("axle_rt_exe_path")
+native fn getExePath(buf : ptr, cap : i64) : i64;

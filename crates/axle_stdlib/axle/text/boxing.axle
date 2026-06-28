@@ -38,10 +38,12 @@ use std::lang::ParseException;
  * @param width    number of low bits to render
  */
 fn __formatBinary(value : i64, width : i32) : string {
-    const ZERO_CHAR : i64 = 48;   // '0'
+    const ZERO_CHAR : i64 = 48; // '0'
 
     let hi : i32 = width - 1;
-    while (hi > 0 && ((value >> hi) & 1) == 0) { hi = hi - 1; }
+    while (hi > 0 && ((value >> hi) & 1) == 0) {
+        hi = hi - 1;
+    }
 
     let scratch : i32[32] = i32[32];
     let base : i64 = (&scratch) as i64;
@@ -53,7 +55,9 @@ fn __formatBinary(value : i64, width : i32) : string {
         out = out + 1;
         i = i - 1;
     }
-    unsafe { return stringFromBytes(base as ptr, out); }
+    unsafe {
+        return stringFromBytes(base as ptr, out);
+    }
 }
 
 /**
@@ -64,11 +68,13 @@ fn __formatBinary(value : i64, width : i32) : string {
  * @param nibbles  number of 4-bit hex digits to render
  */
 fn __formatHex(value : i64, nibbles : i32) : string {
-    const ZERO_CHAR    : i64 = 48;   // '0'
-    const LOWER_A_CHAR : i64 = 97;   // 'a' (digits 10..15 → 'a'..'f')
+    const ZERO_CHAR : i64 = 48;    // '0'
+    const LOWER_A_CHAR : i64 = 97; // 'a' (digits 10..15 → 'a'..'f')
 
     let hi : i32 = nibbles - 1;
-    while (hi > 0 && ((value >> (hi * 4)) & 15) == 0) { hi = hi - 1; }
+    while (hi > 0 && ((value >> (hi * 4)) & 15) == 0) {
+        hi = hi - 1;
+    }
 
     let scratch : i32[32] = i32[32];
     let base : i64 = (&scratch) as i64;
@@ -77,13 +83,17 @@ fn __formatHex(value : i64, nibbles : i32) : string {
     let i : i32 = hi;
     while (i >= 0) {
         let nib : i64 = (value >> (i * 4)) & 15;
-        let digit : i64 = ZERO_CHAR + nib;                  // '0'..'9'
-        if (nib >= 10) { digit = LOWER_A_CHAR + (nib - 10); }   // 'a'..'f'
+        let digit : i64 = ZERO_CHAR + nib; // '0'..'9'
+        if (nib >= 10) {
+            digit = LOWER_A_CHAR + (nib - 10); // 'a'..'f'
+        }
         putByte(base, out, digit as i32);
         out = out + 1;
         i = i - 1;
     }
-    unsafe { return stringFromBytes(base as ptr, out); }
+    unsafe {
+        return stringFromBytes(base as ptr, out);
+    }
 }
 
 /**
@@ -94,10 +104,12 @@ fn __formatHex(value : i64, nibbles : i32) : string {
  * @param groups   number of 3-bit octal digits to render
  */
 fn __formatOctal(value : i64, groups : i32) : string {
-    const ZERO_CHAR : i64 = 48;   // '0'
+    const ZERO_CHAR : i64 = 48; // '0'
 
     let hi : i32 = groups - 1;
-    while (hi > 0 && ((value >> (hi * 3)) & 7) == 0) { hi = hi - 1; }
+    while (hi > 0 && ((value >> (hi * 3)) & 7) == 0) {
+        hi = hi - 1;
+    }
 
     let scratch : i32[32] = i32[32];
     let base : i64 = (&scratch) as i64;
@@ -109,7 +121,9 @@ fn __formatOctal(value : i64, groups : i32) : string {
         out = out + 1;
         i = i - 1;
     }
-    unsafe { return stringFromBytes(base as ptr, out); }
+    unsafe {
+        return stringFromBytes(base as ptr, out);
+    }
 }
 
 // ─── Radix parsing + bit reinterpret (pure Axle) ──────────────
@@ -124,40 +138,58 @@ fn __formatOctal(value : i64, groups : i32) : string {
  * @param base     radix, `2`..=`36`
  */
 fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
-    const MINUS_CHAR    : i32 = 45;   // '-'
-    const PLUS_CHAR     : i32 = 43;   // '+'
-    const ZERO_CHAR     : i32 = 48;   // '0'
-    const NINE_CHAR     : i32 = 57;   // '9'
-    const LOWER_A_CHAR  : i32 = 97;   // 'a'
-    const LOWER_Z_CHAR  : i32 = 122;  // 'z'
-    const CASE_FOLD_BIT : i32 = 32;   // OR sets the ASCII lowercase bit
-    const BYTE_MASK     : i32 = 0xFF;
+    const MINUS_CHAR : i32 = 45;    // '-'
+    const PLUS_CHAR : i32 = 43;     // '+'
+    const ZERO_CHAR : i32 = 48;     // '0'
+    const NINE_CHAR : i32 = 57;     // '9'
+    const LOWER_A_CHAR : i32 = 97;  // 'a'
+    const LOWER_Z_CHAR : i32 = 122; // 'z'
+    const CASE_FOLD_BIT : i32 = 32; // OR sets the ASCII lowercase bit
+    const BYTE_MASK : i32 = 0xFF;
 
-    if (base < 2 || base > 36) { throw ParseException("radix base out of [2, 36]"); }
+    if (base < 2 || base > 36) {
+        throw ParseException("radix base out of [2, 36]");
+    }
     let len : i64 = strByteLen(s);
-    if (len == 0) { throw ParseException("empty string"); }
+    if (len == 0) {
+        throw ParseException("empty string");
+    }
 
     let i : i64 = 0;
     let neg : bool = false;
     let first : i32 = s.byteAt(0) & BYTE_MASK;
-    if (first == MINUS_CHAR) { neg = true; i = 1; }
-    if (first == PLUS_CHAR) { i = 1; }
-    if (i >= len) { throw ParseException("no digits after sign"); }
+    if (first == MINUS_CHAR) {
+        neg = true;
+        i = 1;
+    }
+    if (first == PLUS_CHAR) {
+        i = 1;
+    }
+    if (i >= len) {
+        throw ParseException("no digits after sign");
+    }
 
     let acc : i64 = 0;
     while (i < len) {
         let c : i32 = s.byteAt(i) & BYTE_MASK;
         let d : i32 = 0 - 1;
-        if (c >= ZERO_CHAR && c <= NINE_CHAR) { d = c - ZERO_CHAR; }   // '0'..'9'
-        else {
-            let lc : i32 = c | CASE_FOLD_BIT;                          // ASCII case fold
-            if (lc >= LOWER_A_CHAR && lc <= LOWER_Z_CHAR) { d = (lc - LOWER_A_CHAR) + 10; }   // 'a'..'z'
+        if (c >= ZERO_CHAR && c <= NINE_CHAR) {
+            d = c - ZERO_CHAR; // '0'..'9'
+        } else {
+            let lc : i32 = c | CASE_FOLD_BIT; // ASCII case fold
+            if (lc >= LOWER_A_CHAR && lc <= LOWER_Z_CHAR) {
+                d = (lc - LOWER_A_CHAR) + 10; // 'a'..'z'
+            }
         }
-        if (d < 0 || d >= base) { throw ParseException("invalid digit for radix"); }
+        if (d < 0 || d >= base) {
+            throw ParseException("invalid digit for radix");
+        }
         acc = (acc * (base as i64)) + (d as i64);
         i = i + 1;
     }
-    if (neg) { acc = 0 - acc; }
+    if (neg) {
+        acc = 0 - acc;
+    }
     return acc;
 }
 
@@ -248,12 +280,12 @@ class I32 {
 
     /** Smallest representable `i32` (`i32::MIN`). */
     static fn min() : i32 {
-        return (0 - 2147483647) - 1;   // i32::MIN
+        return (0 - 2147483647) - 1; // i32::MIN
     }
 
     /** Largest representable `i32` (`i32::MAX`). */
     static fn max() : i32 {
-        return 2147483647;             // i32::MAX
+        return 2147483647; // i32::MAX
     }
 }
 
@@ -312,12 +344,12 @@ class I64 {
 
     /** Smallest representable `i64` (`i64::MIN`). */
     static fn min() : i64 {
-        return (0 - 9223372036854775807) - 1;   // i64::MIN
+        return (0 - 9223372036854775807) - 1; // i64::MIN
     }
 
     /** Largest representable `i64` (`i64::MAX`). */
     static fn max() : i64 {
-        return 9223372036854775807;              // i64::MAX
+        return 9223372036854775807; // i64::MAX
     }
 }
 
@@ -363,7 +395,9 @@ class F64 {
      * @param v    `f64` to classify
      */
     static fn isInfinite(v : f64) : bool {
-        if (v != v) { return false; }   // exclude NaN
+        if (v != v) {
+            return false; // exclude NaN
+        }
         return (v - v) != 0.0;
     }
 
@@ -373,7 +407,9 @@ class F64 {
      * @param v    `f64` to classify
      */
     static fn isFinite(v : f64) : bool {
-        if (v != v) { return false; }   // NaN is not finite
+        if (v != v) {
+            return false; // NaN is not finite
+        }
         return (v - v) == 0.0;
     }
 
@@ -428,7 +464,9 @@ class Bool {
      * @param v    bool to render
      */
     static fn toString(v : bool) : string {
-        if (v) { return "true"; }
+        if (v) {
+            return "true";
+        }
         return "false";
     }
 }

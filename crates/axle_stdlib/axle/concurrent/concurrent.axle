@@ -18,7 +18,6 @@
  * blocks the OS thread.
  */
 class Async {
-
     /**
      * A `Future<void>` resolving after `ms` milliseconds — the event
      * loop's base awaitable. `await Async::sleep(ms)` is a cooperative
@@ -42,7 +41,7 @@ interface Runnable {
  * terminates. Handle-backed by a runtime registry id.
  */
 class Thread {
-    handle : i64,
+    handle : i64;
 
     /**
      * Threads are named at construction; the name flows into the
@@ -103,7 +102,7 @@ class Thread {
  * Methods take/release explicitly because Axle has no RAII guards.
  */
 class ReentrantLock {
-    handle : i64,
+    handle : i64;
 
     /** Acquire the lock, blocking until it is available. */
     native fn lock() : void;
@@ -188,7 +187,7 @@ interface Channel extends Closeable {
  * queue.
  */
 class UnboundedChannel implements Channel {
-    handle : i64,
+    handle : i64;
 
     /**
      * Enqueue a value; never blocks on capacity (the queue is unbounded).
@@ -221,7 +220,7 @@ class UnboundedChannel implements Channel {
  * full, giving back-pressure to the producer.
  */
 class BoundedChannel implements Channel {
-    handle : i64,
+    handle : i64;
 
     /**
      * @param capacity  maximum number of buffered values before `send`
@@ -278,7 +277,7 @@ interface Executor {
  * shared task queue.
  */
 class ThreadPoolExecutor implements Executor {
-    handle : i64,
+    handle : i64;
 
     /**
      * @param core  number of always-on worker threads.
@@ -323,7 +322,7 @@ class ThreadPoolExecutor implements Executor {
  * indivisible transition.
  */
 class AtomicI32 {
-    handle : i64,
+    handle : i64;
 
     /** @param initial  starting value of the counter. */
     constructor(initial : i32) {
@@ -365,7 +364,7 @@ class AtomicI32 {
  * use case; compare-and-swap / exchange variants are not exposed.
  */
 class AtomicI64 {
-    handle : i64,
+    handle : i64;
 
     /** @param initial  starting value of the counter. */
     constructor(initial : i64) {
@@ -407,7 +406,7 @@ class AtomicI64 {
  * different threads observe a single-step transition.
  */
 class AtomicBoolean {
-    handle : i64,
+    handle : i64;
 
     /** @param initial  starting value of the flag. */
     constructor(initial : bool) {
@@ -442,7 +441,7 @@ class AtomicBoolean {
  * until the count reaches zero.
  */
 class CountDownLatch {
-    handle : i64,
+    handle : i64;
 
     /** @param count  number of `countDown()` calls before the latch opens. */
     constructor(count : i32) {
@@ -479,7 +478,7 @@ class CountDownLatch {
  * RAII guards.
  */
 class ReadWriteLock {
-    handle : i64,
+    handle : i64;
 
     /** Acquire a shared read lock, blocking while a writer holds it. */
     native fn readLock() : void;
@@ -511,7 +510,7 @@ class ReadWriteLock {
  * no permit is available; `release()` returns one to the pool.
  */
 class Semaphore {
-    handle : i64,
+    handle : i64;
 
     /** @param permits  initial number of permits in the pool. */
     constructor(permits : i32) {

@@ -15,7 +15,7 @@
  * read side of the TCP connection.
  */
 class InputStream implements Closeable {
-    handle : i64,
+    handle : i64;
 
     /**
      * Read up to `max` bytes from the peer; returns the bytes as a
@@ -35,7 +35,7 @@ class InputStream implements Closeable {
  * write side of the TCP connection.
  */
 class OutputStream implements Closeable {
-    handle : i64,
+    handle : i64;
 
     /**
      * Write all bytes of `data` to the peer. Blocks until every byte
@@ -63,7 +63,7 @@ class OutputStream implements Closeable {
  * surfaced as `InputStream` / `OutputStream` handle-backed objects.
  */
 class Socket implements Closeable {
-    handle : i64,
+    handle : i64;
 
     /**
      * Records the target endpoint; opens no connection. Call `connect()`
@@ -137,7 +137,7 @@ class Socket implements Closeable {
  * as a connected `Socket`.
  */
 class ServerSocket implements Closeable {
-    handle : i64,
+    handle : i64;
 
     /**
      * Records the listen port; claims nothing until `bind()`.
@@ -178,7 +178,7 @@ class ServerSocket implements Closeable {
  * through `HttpRequest`.
  */
 class HttpClient {
-    handle : i64,
+    handle : i64;
 
     /**
      * Issues a blocking GET and returns the response body.
@@ -229,7 +229,7 @@ class HttpClient {
  * counterpart on the return side.
  */
 class HttpRequest {
-    handle : i64,
+    handle : i64;
 
     /**
      * Starts a request to `url`; method defaults to `"GET"` until
@@ -276,7 +276,7 @@ class HttpRequest {
  * The result of an `HttpClient::send`: status line, headers, and body.
  */
 class HttpResponse {
-    handle : i64,
+    handle : i64;
 
     /** Numeric HTTP status code (e.g. 200, 404). */
     native fn statusCode() : i32;
@@ -300,7 +300,7 @@ class HttpResponse {
  * zero-arg ctor + method dispatch (`new InetAddress().method`).
  */
 class InetAddress {
-    handle : i64,
+    handle : i64;
 
     // The factories below don't surface `throws IOException`: failure
     // surfaces as a zero handle, which the caller detects via

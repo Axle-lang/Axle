@@ -12,10 +12,10 @@
  * result raises `ParseException`, never a silently-corrupted value.
  */
 
-use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::utf8Valid;
 use std::core::ascii::{hexVal, hexLower, isWhitespace};
-use std::text::{bytesToString, bufferAddr};   // safe string-from-bytes bridges
+use std::text::{bytesToString, bufferAddr}; // safe string-from-bytes bridges
 use std::lang::ParseException;
 
 // ─── Alphabets ────────────────────────────────────────────────
@@ -28,24 +28,34 @@ use std::lang::ParseException;
  * @param urlSafe  use the `-_` URL-safe alphabet instead of `+/`
  */
 fn __b64Char(symbol : i32, urlSafe : bool) : i32 {
-    const UPPER_A    : i32 = 65;   // 'A'  (standard alphabet, symbols 0..25)
-    const LOWER_A    : i32 = 97;   // 'a'  (standard alphabet, symbols 26..51)
-    const ZERO_DIGIT : i32 = 48;   // '0'  (standard alphabet, symbols 52..61)
-    const PLUS_CHAR  : i32 = 43;   // '+'  (standard alphabet, symbol 62)
-    const SLASH_CHAR : i32 = 47;   // '/'  (standard alphabet, symbol 63)
-    const MINUS_CHAR : i32 = 45;   // '-'  (URL-safe, symbol 62)
-    const UNDER_CHAR : i32 = 95;   // '_'  (URL-safe, symbol 63)
+    const UPPER_A : i32 = 65;    // 'A'  (standard alphabet, symbols 0..25)
+    const LOWER_A : i32 = 97;    // 'a'  (standard alphabet, symbols 26..51)
+    const ZERO_DIGIT : i32 = 48; // '0'  (standard alphabet, symbols 52..61)
+    const PLUS_CHAR : i32 = 43;  // '+'  (standard alphabet, symbol 62)
+    const SLASH_CHAR : i32 = 47; // '/'  (standard alphabet, symbol 63)
+    const MINUS_CHAR : i32 = 45; // '-'  (URL-safe, symbol 62)
+    const UNDER_CHAR : i32 = 95; // '_'  (URL-safe, symbol 63)
 
-    if (symbol < 26) { return UPPER_A + symbol; }              // 'A'..'Z'
-    if (symbol < 52) { return LOWER_A + (symbol - 26); }       // 'a'..'z'
-    if (symbol < 62) { return ZERO_DIGIT + (symbol - 52); }    // '0'..'9'
+    if (symbol < 26) {
+        return UPPER_A + symbol; // 'A'..'Z'
+    }
+    if (symbol < 52) {
+        return LOWER_A + (symbol - 26); // 'a'..'z'
+    }
+    if (symbol < 62) {
+        return ZERO_DIGIT + (symbol - 52); // '0'..'9'
+    }
 
     if (symbol == 62) {
-        if (urlSafe) { return MINUS_CHAR; }
+        if (urlSafe) {
+            return MINUS_CHAR;
+        }
         return PLUS_CHAR;
     }
 
-    if (urlSafe) { return UNDER_CHAR; }
+    if (urlSafe) {
+        return UNDER_CHAR;
+    }
     return SLASH_CHAR;
 }
 
@@ -57,27 +67,41 @@ fn __b64Char(symbol : i32, urlSafe : bool) : i32 {
  * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
 fn __b64Symbol(ch : i32, urlSafe : bool) : i32 {
-    const UPPER_A    : i32 = 65;   // 'A'
-    const UPPER_Z    : i32 = 90;   // 'Z'
-    const LOWER_A    : i32 = 97;   // 'a'
-    const LOWER_Z    : i32 = 122;  // 'z'
-    const ZERO_DIGIT : i32 = 48;   // '0'
-    const NINE_DIGIT : i32 = 57;   // '9'
-    const PLUS_CHAR  : i32 = 43;   // '+'
-    const SLASH_CHAR : i32 = 47;   // '/'
-    const MINUS_CHAR : i32 = 45;   // '-'
-    const UNDER_CHAR : i32 = 95;   // '_'
+    const UPPER_A : i32 = 65;    // 'A'
+    const UPPER_Z : i32 = 90;    // 'Z'
+    const LOWER_A : i32 = 97;    // 'a'
+    const LOWER_Z : i32 = 122;   // 'z'
+    const ZERO_DIGIT : i32 = 48; // '0'
+    const NINE_DIGIT : i32 = 57; // '9'
+    const PLUS_CHAR : i32 = 43;  // '+'
+    const SLASH_CHAR : i32 = 47; // '/'
+    const MINUS_CHAR : i32 = 45; // '-'
+    const UNDER_CHAR : i32 = 95; // '_'
 
-    if (ch >= UPPER_A && ch <= UPPER_Z)    { return ch - UPPER_A; }            // 'A'..'Z'
-    if (ch >= LOWER_A && ch <= LOWER_Z)    { return ch - LOWER_A + 26; }       // 'a'..'z'
-    if (ch >= ZERO_DIGIT && ch <= NINE_DIGIT) { return ch - ZERO_DIGIT + 52; } // '0'..'9'
+    if (ch >= UPPER_A && ch <= UPPER_Z) {
+        return ch - UPPER_A; // 'A'..'Z'
+    }
+    if (ch >= LOWER_A && ch <= LOWER_Z) {
+        return ch - LOWER_A + 26; // 'a'..'z'
+    }
+    if (ch >= ZERO_DIGIT && ch <= NINE_DIGIT) {
+        return ch - ZERO_DIGIT + 52; // '0'..'9'
+    }
 
     if (urlSafe) {
-        if (ch == MINUS_CHAR) { return 62; }
-        if (ch == UNDER_CHAR) { return 63; }
+        if (ch == MINUS_CHAR) {
+            return 62;
+        }
+        if (ch == UNDER_CHAR) {
+            return 63;
+        }
     } else {
-        if (ch == PLUS_CHAR) { return 62; }
-        if (ch == SLASH_CHAR) { return 63; }
+        if (ch == PLUS_CHAR) {
+            return 62;
+        }
+        if (ch == SLASH_CHAR) {
+            return 63;
+        }
     }
 
     return -1;
@@ -92,7 +116,9 @@ fn __b64Symbol(ch : i32, urlSafe : bool) : i32 {
  */
 fn hexEncode(s : string) : string {
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) { return ""; }
+    if (srcLen == 0) {
+        return "";
+    }
 
     let buffer : i8[] = malloc<i8>(srcLen * 2);
 
@@ -114,8 +140,12 @@ fn hexEncode(s : string) : string {
  */
 fn hexDecode(s : string) : string ! ParseException {
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) { return ""; }
-    if (srcLen % 2 != 0) { throw ParseException("hexDecode: odd length"); }
+    if (srcLen == 0) {
+        return "";
+    }
+    if (srcLen % 2 != 0) {
+        throw ParseException("hexDecode: odd length");
+    }
 
     let bufferStore : i8[] = malloc<i8>(srcLen / 2);
     let buffer : i64 = bufferAddr(bufferStore);
@@ -153,10 +183,12 @@ fn hexDecode(s : string) : string ! ParseException {
  * @param urlSafe  use the `-_` alphabet and omit `=` padding
  */
 fn __b64Encode(s : string, urlSafe : bool) : string {
-    const PADDING_CHAR : i32 = 61;   // '='
+    const PADDING_CHAR : i32 = 61; // '='
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) { return ""; }
+    if (srcLen == 0) {
+        return "";
+    }
 
     // ceil(srcLen / 3) quartets — the padded upper bound is always
     // enough; the URL-safe (unpadded) form simply writes fewer tail
@@ -164,11 +196,12 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
     let cap : i64 = ((srcLen + 2) / 3) * 4;
     let buffer : i8[] = malloc<i8>(cap);
 
-    const SIX_BIT_MASK : i32 = 0x3F;   // low 6 bits of a base64 symbol
+    const SIX_BIT_MASK : i32 = 0x3F; // low 6 bits of a base64 symbol
 
     let pos : i64 = 0;
     let outLen : i64 = 0;
-    while (pos + 3 <= srcLen) {                // full 3-byte groups → 4 chars
+    while (pos + 3 <= srcLen) {
+        // full 3-byte groups → 4 chars
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
         let byte1 : i32 = s.byteAt(pos + 1) & 0xFF;
         let byte2 : i32 = s.byteAt(pos + 2) & 0xFF;
@@ -181,18 +214,20 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
     }
 
     let remaining : i64 = srcLen - pos;
-    if (remaining == 1) {                      // 1 byte → 2 chars (+ "==")
+    if (remaining == 1) {
+        // 1 byte → 2 chars (+ "==")
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
         buffer[outLen] = __b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe) as i8;
         buffer[outLen + 1] = __b64Char((byte0 << 4) & SIX_BIT_MASK, urlSafe) as i8;
         outLen = outLen + 2;
 
         if (!urlSafe) {
-            buffer[outLen] = PADDING_CHAR as i8;   // '='
-            buffer[outLen + 1] = PADDING_CHAR as i8;   // '='
+            buffer[outLen] = PADDING_CHAR as i8;     // '='
+            buffer[outLen + 1] = PADDING_CHAR as i8; // '='
             outLen = outLen + 2;
         }
-    } else if (remaining == 2) {               // 2 bytes → 3 chars (+ "=")
+    } else if (remaining == 2) {
+        // 2 bytes → 3 chars (+ "=")
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
         let byte1 : i32 = s.byteAt(pos + 1) & 0xFF;
         buffer[outLen] = __b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe) as i8;
@@ -201,7 +236,7 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
         outLen = outLen + 3;
 
         if (!urlSafe) {
-            buffer[outLen] = PADDING_CHAR as i8;       // '='
+            buffer[outLen] = PADDING_CHAR as i8; // '='
             outLen = outLen + 1;
         }
     }
@@ -219,16 +254,18 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
  * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
 fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
-    const PADDING_CHAR : i32 = 61;   // '='
+    const PADDING_CHAR : i32 = 61; // '='
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) { return ""; }
+    if (srcLen == 0) {
+        return "";
+    }
 
     // Phase 1 — collect the 6-bit symbol values, skipping ASCII
     // whitespace and `=` padding. `srcLen` bounds the kept-symbol count.
     let symbols : i8[] = malloc<i8>(srcLen);
 
-    const BYTE_MASK : i32 = 0xFF;   // low 8 bits of a reconstructed byte
+    const BYTE_MASK : i32 = 0xFF; // low 8 bits of a reconstructed byte
 
     let symbolCount : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
