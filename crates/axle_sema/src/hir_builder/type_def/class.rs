@@ -334,6 +334,15 @@ fn resolve_inherited_type(
             return Some(id);
         }
     }
+    // A stdlib *trait* named in the clause (`implements Eq`, pushed by
+    // `@derive`, or a hand-written `class C : Closeable`) must also be
+    // lazy-synthesised — otherwise the reference resolves to nothing and
+    // E0014 fires even though the trait exists in the stdlib metadata.
+    if ctx.stdlib_meta.find_trait_any_module(name).is_some() {
+        if let Some(id) = crate::hir_builder::stdlib_class::synthesize_trait(ctx, name, span) {
+            return Some(id);
+        }
+    }
     ctx.err(SemanticError::undefined_type(name, span));
     None
 }

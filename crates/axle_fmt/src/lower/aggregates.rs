@@ -365,7 +365,7 @@ fn zero(pos: u32) -> Span {
 /// `true` when `base` is the bare `Exception` type an `exception` derives
 /// implicitly.
 fn is_plain_exception(base: &AxleType) -> bool {
-    matches!(base, AxleType::Named { name, generic_args }
+    matches!(base, AxleType::Named { name, generic_args, .. }
         if name == "Exception" && generic_args.is_empty())
 }
 

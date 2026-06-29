@@ -11,7 +11,9 @@ use axle_ast::AxleType;
 /// `Range` / `Task` / `Tuple` / `Function` wrappers).
 pub(super) fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
     match ty {
-        AxleType::Named { name, generic_args } => {
+        AxleType::Named {
+            name, generic_args, ..
+        } => {
             out.push(name.clone());
             for g in generic_args {
                 collect_named_refs(g, out);
@@ -68,6 +70,7 @@ mod tests {
         AxleType::Named {
             name: n.to_string(),
             generic_args: vec![],
+            is_dyn: false,
         }
     }
 
@@ -83,6 +86,7 @@ mod tests {
         let ty = AxleType::Named {
             name: "ArrayList".to_string(),
             generic_args: vec![named("Bar")],
+            is_dyn: false,
         };
         let mut out = Vec::new();
         collect_named_refs(&ty, &mut out);

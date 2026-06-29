@@ -6,7 +6,7 @@
 //! in one width. Fields must be `i64`-castable (the numeric case); a
 //! non-numeric field surfaces as an `as`-cast error downstream.
 
-use super::build::{field_names, has_method};
+use super::build::{field_names, has_method, implement_trait};
 use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
@@ -26,6 +26,7 @@ impl Parser {
         let fields = field_names(class);
         let body = self.hash_body(&fields, span);
         self.synth_method_returning(class, "hashCode", None, AxleType::I64, body, span);
+        implement_trait(class, "Hashable");
         Ok(())
     }
 

@@ -111,7 +111,10 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // (or retrieve cached) the instantiation, and return a
     // `User(instantiation_id)` reference. Falls through to the
     // standard resolver for non-generic uses.
-    if let AxleType::Named { name, generic_args } = ty {
+    if let AxleType::Named {
+        name, generic_args, ..
+    } = ty
+    {
         if !generic_args.is_empty() {
             if let Some(instance) = stdlib_class::try_instantiate(ctx, name, generic_args, span) {
                 return instance;
@@ -146,9 +149,9 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
 /// (SwissTable HashMap, etc.).
 fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType> {
     match ty {
-        AxleType::Named { name, generic_args } if generic_args.is_empty() => {
-            ctx.lookup_type_param(name).map(HirType::TypeParam)
-        }
+        AxleType::Named {
+            name, generic_args, ..
+        } if generic_args.is_empty() => ctx.lookup_type_param(name).map(HirType::TypeParam),
         AxleType::Pointer(None) => Some(HirType::Ptr(None)),
         AxleType::Pointer(Some(inner)) => {
             resolve_with_type_params(ctx, inner).map(|i| HirType::Ptr(Some(Box::new(i))))
@@ -288,7 +291,9 @@ impl<'a> ResolveCtx<'a> {
                 is_variadic,
             } => self.resolve_function_type(params, return_type, *is_async, *is_variadic),
 
-            AxleType::Named { name, generic_args } => self.resolve_named(name, generic_args),
+            AxleType::Named {
+                name, generic_args, ..
+            } => self.resolve_named(name, generic_args),
 
             AxleType::Simd { lane, lanes } => {
                 let lane_hir = self.resolve(lane);

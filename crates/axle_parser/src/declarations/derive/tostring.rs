@@ -5,7 +5,7 @@
 //! usual `*ToString` coercion, so any field whose type renders to a string
 //! works (`"Class()"` for a field-less class).
 
-use super::build::{field_names, has_method};
+use super::build::{field_names, has_method, implement_trait};
 use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
@@ -26,6 +26,7 @@ impl Parser {
         let fields = field_names(class);
         let body = self.tostring_body(&class_name, &fields, span);
         self.synth_method_returning(class, "toString", None, AxleType::String, body, span);
+        implement_trait(class, "ToString");
         Ok(())
     }
 

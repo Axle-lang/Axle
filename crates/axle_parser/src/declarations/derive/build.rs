@@ -176,7 +176,22 @@ pub(super) fn class_self_type(class: &ClassDecl) -> AxleType {
     AxleType::Named {
         name: class.name.clone(),
         generic_args: vec![],
+        is_dyn: false,
     }
+}
+
+/// Record `implements <trait_name>` on `class`. Each `@derive`
+/// synthesiser calls this after injecting its method, so a derived
+/// class is a real implementer of the backing capability trait
+/// (`Eq` / `Ord` / `Hashable` / `ToString` / `Clone`) — its synthesised
+/// body satisfies the conformance obligation, rather than the class
+/// merely matching the contract structurally.
+pub(super) fn implement_trait(class: &mut ClassDecl, trait_name: &str) {
+    class.traits.push(AxleType::Named {
+        name: trait_name.to_string(),
+        generic_args: vec![],
+        is_dyn: false,
+    });
 }
 
 /// Field names in declaration order — what every derived method folds over.

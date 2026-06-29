@@ -30,6 +30,7 @@ impl Parser {
             Some(AxleType::Named {
                 name: "Exception".to_string(),
                 generic_args: vec![],
+                is_dyn: false,
             })
         };
 

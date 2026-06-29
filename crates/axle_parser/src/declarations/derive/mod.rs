@@ -2,9 +2,13 @@
 //!
 //! A `@derive(Trait)` annotation on a class is expanded — right after the
 //! class is parsed, while its annotations are in hand — into synthesised
-//! method members, so the generated code flows through the normal lowering,
-//! conformance, and codegen paths unchanged (a purely syntactic expansion,
-//! like a macro).
+//! method members plus an `implements <Trait>` conformance, so the generated
+//! code flows through the normal lowering, conformance, and codegen paths
+//! unchanged (a purely syntactic expansion, like a macro). Each synthesiser
+//! injects its method(s) and posts the matching capability trait
+//! (`Eq` / `Ord` / `Hashable` / `ToString` / `Clone`, declared in
+//! `runtime/lang`), so a derived class is a real trait implementer rather
+//! than only a structural match.
 //!
 //! ## Adding a derivable trait
 //!
@@ -157,6 +161,19 @@ mod tests {
             .collect()
     }
 
+    fn trait_names(kind: &DeclarationKind) -> Vec<String> {
+        let DeclarationKind::Class(c) = kind else {
+            return vec![];
+        };
+        c.traits
+            .iter()
+            .filter_map(|t| match t {
+                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn test_no_derive_leaves_class_untouched() {
         assert!(
@@ -173,6 +190,19 @@ mod tests {
             assert!(
                 methods.iter().any(|m| m == expected),
                 "deriving Eq+Ord+Hashable must inject `{expected}`"
+            );
+        }
+    }
+
+    #[test]
+    fn test_derive_posts_implements_for_each_trait() {
+        let kind = parse("@derive(Eq, Ord, Hashable, ToString, Clone) class P { x : i32, }")
+            .expect("parse");
+        let traits = trait_names(&kind);
+        for expected in ["Eq", "Ord", "Hashable", "ToString", "Clone"] {
+            assert!(
+                traits.iter().any(|t| t == expected),
+                "deriving `{expected}` must post `implements {expected}`"
             );
         }
     }

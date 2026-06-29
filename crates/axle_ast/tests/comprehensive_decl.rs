@@ -172,6 +172,7 @@ fn test_decl_class_with_base() {
         base_class: Some(AxleType::Named {
             name: "Animal".to_string(),
             generic_args: vec![],
+            is_dyn: false,
         }),
         traits: vec![],
         members: vec![],

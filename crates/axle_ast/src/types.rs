@@ -20,6 +20,11 @@ pub enum AxleType {
     Named {
         name: String,
         generic_args: Vec<AxleType>,
+        /// `true` when written `dyn Name` — the explicit trait-object
+        /// marker. A bare `Name` is `false`. Carried verbatim from the
+        /// parser; resolution treats both the same today, the marker is
+        /// the foundation a later `dyn` fat-pointer reads.
+        is_dyn: bool,
     },
 
     // === Compound ===
@@ -163,7 +168,9 @@ impl fmt::Display for AxleType {
             AxleType::Char => write!(f, "char"),
             AxleType::String => write!(f, "String"),
             AxleType::Void => write!(f, "void"),
-            AxleType::Named { name, generic_args } => {
+            AxleType::Named {
+                name, generic_args, ..
+            } => {
                 write!(f, "{}", name)?;
                 if !generic_args.is_empty() {
                     write!(f, "<")?;
@@ -251,6 +258,7 @@ mod tests {
         let custom = AxleType::Named {
             name: "MyClass".to_string(),
             generic_args: vec![],
+            is_dyn: false,
         };
         assert!(!custom.is_primitive());
         assert!(!AxleType::Pointer(Some(Box::new(AxleType::I32))).is_primitive());
@@ -297,6 +305,7 @@ mod tests {
         let named = AxleType::Named {
             name: "Point".to_string(),
             generic_args: vec![],
+            is_dyn: false,
         };
         assert!(!named.is_primitive());
     }
@@ -306,6 +315,7 @@ mod tests {
         let i32_type = AxleType::Named {
             name: "i32".to_string(),
             generic_args: vec![],
+            is_dyn: false,
         };
         let future = AxleType::Task(Box::new(i32_type));
         assert!(!future.is_primitive());

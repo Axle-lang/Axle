@@ -144,7 +144,9 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
     // through `try_instantiate`). Recurses into wrappers and aggregates.
     fn collect_named<'a>(ty: &'a AxleType, out: &mut Vec<(&'a str, Option<&'a [AxleType]>)>) {
         match ty {
-            AxleType::Named { name, generic_args } => {
+            AxleType::Named {
+                name, generic_args, ..
+            } => {
                 let args_slot = (!generic_args.is_empty()).then_some(generic_args.as_slice());
                 out.push((name.as_str(), args_slot));
                 for g in generic_args {

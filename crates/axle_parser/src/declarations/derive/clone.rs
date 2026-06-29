@@ -6,7 +6,7 @@
 //! common shape); a divergent constructor surfaces as an arity/type error
 //! downstream.
 
-use super::build::{class_self_type, field_names, has_method};
+use super::build::{class_self_type, field_names, has_method, implement_trait};
 use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
@@ -28,6 +28,7 @@ impl Parser {
         let body = self.clone_body(&class_name, &fields, span);
         let ret_ty = class_self_type(class);
         self.synth_method_returning(class, "clone", None, ret_ty, body, span);
+        implement_trait(class, "Clone");
         Ok(())
     }
 

@@ -4,7 +4,7 @@
 //! `==`, ANDed together (`true` for a field-less class). Dispatched from
 //! [`super`]; the shared node builders live in [`super::build`].
 
-use super::build::{class_self_type, field_names, has_method};
+use super::build::{class_self_type, field_names, has_method, implement_trait};
 use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
@@ -32,6 +32,7 @@ impl Parser {
             body,
             span,
         );
+        implement_trait(class, "Eq");
         Ok(())
     }
 

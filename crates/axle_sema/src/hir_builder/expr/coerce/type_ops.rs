@@ -521,6 +521,7 @@ mod tests {
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],
+            is_dyn: false,
         };
         let e = type_check(&mut ctx, &int(1), &ty, sp());
         assert_eq!(e.ty, HirType::Bool);
@@ -781,6 +782,7 @@ mod tests {
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],
+            is_dyn: false,
         };
         let e = type_check(&mut ctx, &bad, &ty, sp());
         assert_eq!(e.ty, HirType::Bool);

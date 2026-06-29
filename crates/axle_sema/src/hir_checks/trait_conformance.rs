@@ -131,7 +131,7 @@ fn check_class_against_trait(
                 &contract.name,
                 class_span,
             )),
-            Some(func) if !signature_matches(contract, func) => {
+            Some(func) if !signature_matches(contract, func, iface, class_id) => {
                 errors.push(SemanticError::trait_method_signature_mismatch(
                     class_name,
                     iface_name,
@@ -162,7 +162,7 @@ pub(crate) fn class_satisfies_trait(
         };
         for contract in methods {
             match resolve_class_method(program, class_id, &contract.name) {
-                Some(func) if signature_matches(contract, func) => {}
+                Some(func) if signature_matches(contract, func, iface, class_id) => {}
                 // A defaulted method the class omits is satisfied by the graft.
                 None if contract.has_default => {}
                 _ => return false,
@@ -194,7 +194,7 @@ pub(crate) fn class_provides_all_trait_methods(
         };
         for contract in methods {
             match resolve_class_method(program, class_id, &contract.name) {
-                Some(func) if signature_matches(contract, func) => {}
+                Some(func) if signature_matches(contract, func, iface, class_id) => {}
                 _ => return false,
             }
         }
@@ -244,18 +244,27 @@ fn simple_method_name(f: &HirFunction) -> &str {
 /// before its user-visible parameters (a static method carries none).
 const SELF_PARAM_SLOTS: usize = 1;
 
-/// Does the class method `func` honour the trait `contract`? The
-/// class method carries an implicit `self` at `params[0]`; the contract
-/// declares only the user-visible params.
+/// Does the class method `func` honour the `iface`-declared trait
+/// `contract`? The class method carries an implicit `self` at `params[0]`;
+/// the contract declares only the user-visible params.
 ///
-/// Matching is **invariant** — exact equality on every user param type and
-/// on the return type. This is intentional, not a missing subtype check:
-/// Axle dispatches a trait call by selecting the class body directly (no
-/// thunk), so a covariant return or contravariant param would need a
-/// bridging shim codegen does not emit. Exact match keeps the body the
-/// dispatcher selects ABI-identical to the contract the caller sees. A
-/// variance relaxation would have to land with that bridge.
-fn signature_matches(contract: &HirTraitMethod, func: &HirFunction) -> bool {
+/// Matching is **invariant** modulo `Self`: exact equality on every user
+/// param type and on the return type, except that a contract slot naming
+/// the trait itself (`Self`, which a trait resolves to as `User(iface_id)`)
+/// is honoured by the implementing class's own reference type
+/// (`HeapOwned(User(class_id))`). Invariance is intentional, not a missing
+/// subtype check: Axle dispatches a trait call by selecting the class body
+/// directly (no thunk), so a covariant return or contravariant param would
+/// need a bridging shim codegen does not emit. The `Self` relaxation is not
+/// variance — it rewrites the contract's `Self` to the one concrete type the
+/// body is selected for, keeping the selected body ABI-identical to the
+/// contract the caller sees.
+fn signature_matches(
+    contract: &HirTraitMethod,
+    func: &HirFunction,
+    iface_id: TypeId,
+    class_id: TypeId,
+) -> bool {
     // A trait method dispatches on a receiver, so its implementer must be an
     // instance method carrying a leading `self`. A static class method has no
     // receiver slot: were it selected as the dispatch body, the call-site's
@@ -273,14 +282,54 @@ fn signature_matches(contract: &HirTraitMethod, func: &HirFunction) -> bool {
     if user_params.len() != contract.params.len() {
         return false;
     }
-    if user_params
+    let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
+    let params_ok = user_params
         .iter()
         .zip(contract.params.iter())
-        .any(|(got, want)| **got != want.ty)
-    {
-        return false;
+        .all(|(got, want)| slot_matches(&want.ty, got, iface_id, &self_ty));
+    params_ok && slot_matches(&contract.return_type, &func.return_type, iface_id, &self_ty)
+}
+
+/// A class slot `got` honours a contract slot `want` when it equals it
+/// verbatim — a genuine trait-typed param the class also wrote as the trait —
+/// or equals it after rewriting `Self` (`User(iface_id)`) to the concrete
+/// class type. The verbatim branch is what keeps an existing trait whose
+/// method really takes another trait (`Collection.addAll(Collection)`) matched
+/// normally: only the trait *currently being verified* is the `Self` to remap.
+fn slot_matches(want: &HirType, got: &HirType, iface_id: TypeId, self_ty: &HirType) -> bool {
+    got == want || *got == subst_self(want, iface_id, self_ty)
+}
+
+/// Rewrite every `User(iface_id)` leaf in `ty` to `self_ty` (the concrete
+/// implementing class's reference type), descending through the type
+/// wrappers a contract slot can carry. Any other `User` — a sibling trait,
+/// a class — is left untouched.
+fn subst_self(ty: &HirType, iface_id: TypeId, self_ty: &HirType) -> HirType {
+    let rec = |inner: &HirType| Box::new(subst_self(inner, iface_id, self_ty));
+    match ty {
+        HirType::User(id) if *id == iface_id => self_ty.clone(),
+        HirType::ArenaRef(inner, arena) => HirType::ArenaRef(rec(inner), *arena),
+        HirType::HeapOwned(inner) => HirType::HeapOwned(rec(inner)),
+        HirType::HeapShared(inner) => HirType::HeapShared(rec(inner)),
+        HirType::HeapWeak(inner) => HirType::HeapWeak(rec(inner)),
+        HirType::Borrow(inner) => HirType::Borrow(rec(inner)),
+        HirType::Nullable(inner) => HirType::Nullable(rec(inner)),
+        HirType::Task(inner) => HirType::Task(rec(inner)),
+        HirType::Future(inner) => HirType::Future(rec(inner)),
+        HirType::Range(inner) => HirType::Range(rec(inner)),
+        HirType::Ptr(Some(inner)) => HirType::Ptr(Some(rec(inner))),
+        HirType::Array { elem, size } => HirType::Array {
+            elem: rec(elem),
+            size: *size,
+        },
+        HirType::Tuple(parts) => HirType::Tuple(
+            parts
+                .iter()
+                .map(|p| subst_self(p, iface_id, self_ty))
+                .collect(),
+        ),
+        other => other.clone(),
     }
-    func.return_type == contract.return_type
 }
 
 #[cfg(test)]

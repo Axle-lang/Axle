@@ -21,7 +21,9 @@ pub fn type_str(ty: &AxleType) -> String {
         AxleType::Char => "char".to_string(),
         AxleType::String => "string".to_string(),
         AxleType::Void => "void".to_string(),
-        AxleType::Named { name, generic_args } => format!("{}{}", name, generics(generic_args)),
+        AxleType::Named {
+            name, generic_args, ..
+        } => format!("{}{}", name, generics(generic_args)),
         AxleType::Pointer(None) => "ptr".to_string(),
         AxleType::Pointer(Some(inner)) => format!("ptr<{}>", type_str(inner)),
         AxleType::Array { element_type, size } => match size {
@@ -93,6 +95,7 @@ mod tests {
         let named = AxleType::Named {
             name: "Map".to_string(),
             generic_args: vec![AxleType::String, AxleType::I32],
+            is_dyn: false,
         };
         assert_eq!(type_str(&named), "Map<string, i32>");
     }
