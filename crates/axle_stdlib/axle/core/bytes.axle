@@ -199,9 +199,7 @@ fn byteRangeCompare(
         let ca : i32 = a.byteAt(ai) & 0xFF;
         let cb : i32 = b.byteAt(bi) & 0xFF;
         if (ca != cb) {
-            if (ca < cb) {
-                return -1;
-            }
+            if (ca < cb) { return -1; }
             return 1;
         }
         ai = ai + 1;
@@ -209,12 +207,8 @@ fn byteRangeCompare(
     }
     let aRem : i64 = aEnd - ai;
     let bRem : i64 = bEnd - bi;
-    if (aRem == 0 && bRem == 0) {
-        return 0;
-    }
-    if (aRem == 0) {
-        return -1;
-    }
+    if (aRem == 0 && bRem == 0) { return 0; }
+    if (aRem == 0) { return -1; }
     return 1;
 }
 
@@ -305,9 +299,7 @@ fn utf8Valid(buffer : i64, len : i64) : bool {
             return false;
         } else if (lead < UTF8_LEAD_3MIN) {
             // 0xC2..0xDF — 2-byte sequence
-            if (pos + 1 >= len) {
-                return false;
-            }
+            if (pos + 1 >= len) { return false; }
             let cont1 : i32 = getByte(buffer, pos + 1);
             if (cont1 < UTF8_CONT_MIN || cont1 > UTF8_CONT_MAX) {
                 return false;
@@ -315,9 +307,7 @@ fn utf8Valid(buffer : i64, len : i64) : bool {
             pos = pos + 2;
         } else if (lead < UTF8_LEAD_4MIN) {
             // 0xE0..0xEF — 3-byte sequence
-            if (pos + 2 >= len) {
-                return false;
-            }
+            if (pos + 2 >= len) { return false; }
             let cont1 : i32 = getByte(buffer, pos + 1);
             let cont2 : i32 = getByte(buffer, pos + 2);
             if (cont1 < UTF8_CONT_MIN || cont1 > UTF8_CONT_MAX) {
@@ -335,9 +325,7 @@ fn utf8Valid(buffer : i64, len : i64) : bool {
             pos = pos + 3;
         } else if (lead < UTF8_LEAD_MAX) {
             // 0xF0..0xF4 — 4-byte sequence
-            if (pos + 3 >= len) {
-                return false;
-            }
+            if (pos + 3 >= len) { return false; }
             let cont1 : i32 = getByte(buffer, pos + 1);
             let cont2 : i32 = getByte(buffer, pos + 2);
             let cont3 : i32 = getByte(buffer, pos + 3);

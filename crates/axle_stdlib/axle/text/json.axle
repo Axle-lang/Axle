@@ -98,9 +98,7 @@ fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
  */
 fn jsonEscapeString(s : string) : string {
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     // Worst case is a control byte → `\u00XX` (6 bytes).
     let bufferStore : i8[] = malloc<i8>(srcLen * 6);
@@ -149,9 +147,7 @@ fn jsonI64ToString(v : i64) : string {
     const ZERO_CHAR : i32 = 48;  // '0'
     const MINUS_CHAR : i32 = 45; // '-'
 
-    if (v == 0) {
-        return "0";
-    }
+    if (v == 0) { return "0"; }
 
     // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
     // byte-addressed through `putByte`); fits any i64 decimal + sign.
@@ -162,9 +158,7 @@ fn jsonI64ToString(v : i64) : string {
     let remaining : i64 = v;
     while (remaining != 0) {
         let digit : i64 = remaining % 10;
-        if (digit < 0) {
-            digit = 0 - digit;
-        }
+        if (digit < 0) { digit = 0 - digit; }
         putByte(buffer, pos, (ZERO_CHAR as i64 + digit) as i32);
         pos = pos + 1;
         remaining = remaining / 10;
@@ -208,9 +202,7 @@ native fn jsonF64ToString(v : f64) : string;
  * @param v   bool to render as a JSON literal
  */
 fn jsonBoolToString(v : bool) : string {
-    if (v) {
-        return "true";
-    }
+    if (v) { return "true"; }
     return "false";
 }
 

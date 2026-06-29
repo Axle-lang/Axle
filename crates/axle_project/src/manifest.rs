@@ -70,6 +70,10 @@ pub struct FmtSection {
     /// Upper bound on consecutive blank lines preserved between items.
     #[serde(default)]
     pub max_blank_lines: Option<usize>,
+    /// Column ceiling under which a single-statement `if` with no `else`
+    /// stays on one line. `0` disables the rule.
+    #[serde(default)]
+    pub single_line_if_max_width: Option<usize>,
 }
 
 /// What a crate builds to.

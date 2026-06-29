@@ -162,9 +162,7 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
         neg = true;
         i = 1;
     }
-    if (first == PLUS_CHAR) {
-        i = 1;
-    }
+    if (first == PLUS_CHAR) { i = 1; }
     if (i >= len) {
         throw ParseException("no digits after sign");
     }
@@ -187,9 +185,7 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
         acc = (acc * (base as i64)) + (d as i64);
         i = i + 1;
     }
-    if (neg) {
-        acc = 0 - acc;
-    }
+    if (neg) { acc = 0 - acc; }
     return acc;
 }
 
@@ -464,9 +460,7 @@ class Bool {
      * @param v    bool to render
      */
     static fn toString(v : bool) : string {
-        if (v) {
-            return "true";
-        }
+        if (v) { return "true"; }
         return "false";
     }
 }

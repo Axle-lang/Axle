@@ -40,9 +40,7 @@ fn __pathIsAlpha(b : i32) : bool {
 /** Copy bytes `[start, end)` of `s` into an owned `string`. */
 fn __pathSlice(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
-    if (len <= 0) {
-        return "";
-    }
+    if (len <= 0) { return ""; }
     let buf : i8[] = malloc<i8>(len);
     for (i of (0 as i64)..len) {
         buf[i] = (s.byteAt(start + i) & 0xFF) as i8;
@@ -76,9 +74,7 @@ fn __pathTrimEnd(s : string) : string {
     while (e > rl && __pathIsSep(s.byteAt(e - 1))) {
         e = e - 1;
     }
-    if (e == strByteLen(s)) {
-        return s;
-    }
+    if (e == strByteLen(s)) { return s; }
     return __pathSlice(s, 0, e);
 }
 
@@ -86,9 +82,7 @@ fn __pathTrimEnd(s : string) : string {
 fn __pathLastSep(s : string) : i64 {
     let i : i64 = strByteLen(s) - 1;
     while (i >= 0) {
-        if (__pathIsSep(s.byteAt(i))) {
-            return i;
-        }
+        if (__pathIsSep(s.byteAt(i))) { return i; }
         i = i - 1;
     }
     return -1;
@@ -99,13 +93,9 @@ fn __pathFileName(s : string) : string {
     let t : string = __pathTrimEnd(s);
     let l : i64 = strByteLen(t);
     let rl : i64 = __pathRootLen(t);
-    if (l <= rl) {
-        return "";
-    }
+    if (l <= rl) { return ""; }
     let start : i64 = __pathLastSep(t) + 1;
-    if (start < rl) {
-        start = rl;
-    }
+    if (start < rl) { start = rl; }
     return __pathSlice(t, start, l);
 }
 
@@ -118,9 +108,7 @@ fn __pathExtDot(name : string) : i64 {
     const DOT : i32 = 46; // '.'
     let i : i64 = strByteLen(name) - 1;
     while (i >= 1) {
-        if (name.byteAt(i) == DOT) {
-            return i;
-        }
+        if (name.byteAt(i) == DOT) { return i; }
         i = i - 1;
     }
     return -1;
@@ -128,9 +116,7 @@ fn __pathExtDot(name : string) : i64 {
 
 /** True when the last `/`-joined segment of `joined` is `..`. */
 fn __pathLastSegIsDotDot(joined : string) : bool {
-    if (joined.equals("..")) {
-        return true;
-    }
+    if (joined.equals("..")) { return true; }
     return joined.endsWith("/..");
 }
 
@@ -167,9 +153,7 @@ fn __pathNormalize(s : string) : string {
             i = i + 1;
         }
         let seg : string = __pathSlice(s, segStart, i);
-        if (seg.equals(".")) {
-            continue;
-        }
+        if (seg.equals(".")) { continue; }
         if (seg.equals("..")) {
             if (out.isEmpty() || __pathLastSegIsDotDot(out)) {
                 if (out.isEmpty()) {
@@ -194,13 +178,9 @@ fn __pathNormalize(s : string) : string {
         }
     }
 
-    if (rl > 0 && out.isEmpty()) {
-        return root;
-    }
+    if (rl > 0 && out.isEmpty()) { return root; }
     let result : string = root + out;
-    if (result.isEmpty()) {
-        return ".";
-    }
+    if (result.isEmpty()) { return "."; }
     return result;
 }
 
@@ -235,9 +215,7 @@ fn __pathOsQuery(wantExe : bool) : string {
     } else {
         n = getCwd(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
     }
-    if (n < 0) {
-        return "";
-    }
+    if (n < 0) { return ""; }
     return bytesToString(buf, n);
 }
 
@@ -250,9 +228,7 @@ fn __pathOsQuery(wantExe : bool) : string {
  */
 fn __pathWriteAll(out : FileOutputStream, content : string) : void ! IOException {
     let n : i64 = strByteLen(content);
-    if (n <= 0) {
-        return;
-    }
+    if (n <= 0) { return; }
     let buf : i8[] = malloc<i8>(n);
     let i : i64 = 0;
     while (i < n) {
@@ -331,9 +307,7 @@ class Path {
         if (cut < 0) {
             return p; // bare name
         }
-        if (cut < rl) {
-            cut = rl;
-        }
+        if (cut < rl) { cut = rl; }
         p.repr = __pathTrimEnd(__pathSlice(t, 0, cut + 1));
         return p;
     }
@@ -373,9 +347,7 @@ class Path {
     fn extension() : string {
         let name : string = __pathFileName(this.repr);
         let d : i64 = __pathExtDot(name);
-        if (d < 0) {
-            return "";
-        }
+        if (d < 0) { return ""; }
         return __pathSlice(name, d, strByteLen(name));
     }
 
@@ -452,9 +424,7 @@ class Path {
         fs::fseek(stream, 0, fs::SEEK_END());
         let size : i64 = fs::ftell(stream);
         fs::fclose(stream);
-        if (size < 0) {
-            return 0;
-        }
+        if (size < 0) { return 0; }
         return size;
     }
 

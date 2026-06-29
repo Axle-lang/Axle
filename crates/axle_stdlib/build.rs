@@ -51,7 +51,7 @@ pub(crate) struct ModuleOwnNames {
     /// `HirProgram.functions.name` carries before
     /// `rewrite_stdlib_names` post-processes them into their FFI form.
     pub(crate) functions: HashSet<String>,
-    pub(crate) interfaces: HashSet<String>,
+    pub(crate) traits: HashSet<String>,
     /// Enums declared in this module. A cross-module reference
     /// synthesises a copy into the consuming module's HIR, so the
     /// metadata builder must filter the `Enum` export by this set —
@@ -61,6 +61,8 @@ pub(crate) struct ModuleOwnNames {
 
 #[path = "build_modules/doc_index.rs"]
 mod doc_index;
+#[path = "build_modules/generic_body_refs.rs"]
+mod generic_body_refs;
 #[path = "build_modules/metadata.rs"]
 mod metadata;
 #[path = "build_modules/native_scan.rs"]
@@ -623,7 +625,7 @@ fn prediscover_stdlib_classes(
         let own = own_by_module.entry(m.module_path.clone()).or_default();
 
         for decl in &program.declarations {
-            // Capture free functions + interfaces too — these are
+            // Capture free functions + traits too — these are
             // needed by `build_stdlib_metadata` to filter out
             // synthesised stubs that sema dropped into a consuming
             // module's HIR (see `ModuleOwnNames`).
@@ -643,8 +645,11 @@ fn prediscover_stdlib_classes(
                         None,
                     ));
                 }
-                DeclarationKind::Interface(i) => {
-                    own.interfaces.insert(i.name.clone());
+                // A `trait` lowers to `HirTypeDef::Trait`, so it is exported
+                // through the metadata's trait list — track its name there
+                // so a sibling/user class naming it resolves the contract.
+                DeclarationKind::Trait(t) => {
+                    own.traits.insert(t.name.clone());
                 }
                 DeclarationKind::Enum(e) => {
                     // Export the enum so a SIBLING stdlib module can name
@@ -695,6 +700,18 @@ fn prediscover_stdlib_classes(
                     functions.push(function_export(f, qualified, None, Some(&c.name)));
                 }
             }
+            // A generic class's constructor body travels in the metadata so
+            // user compilation monomorphises it locally (no per-(K, V)
+            // factory). Register its canonical `Class::__ctor` HIR name as
+            // own so `build_stdlib_metadata` keeps the lowered ctor — body
+            // included — in the functions export.
+            if !c.generic_params.is_empty()
+                && c.members
+                    .iter()
+                    .any(|m| matches!(m, ClassMember::Constructor(_)))
+            {
+                own.functions.insert(axle_hir::naming::ctor_of(&c.name));
+            }
             let fields: Vec<HirFieldExport> = c
                 .members
                 .iter()
@@ -743,7 +760,7 @@ fn prediscover_stdlib_classes(
                 _ => Vec::new(),
             };
             let implements: Vec<String> = c
-                .interfaces
+                .traits
                 .iter()
                 .filter_map(|iface| match iface {
                     axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
@@ -761,6 +778,9 @@ fn prediscover_stdlib_classes(
                 ctor_doc: None,
                 generic_params: c.generic_params.iter().map(|g| g.name.clone()).collect(),
                 method_docs: Vec::new(),
+                // Prediscovery is AST-shallow; the lowered slot table is
+                // attached in `build_modules::metadata`.
+                method_slots: Vec::new(),
                 doc: None,
             });
         }
@@ -839,6 +859,11 @@ fn function_export(
         link_name,
         visibility: Visibility::Public,
         doc: None,
+        // Prediscovery exports are AST-shallow (no lowered HIR body here);
+        // the generic-method bodies + their ref tables are attached from
+        // the lowered HIR in `build_modules::metadata`.
+        generic_body: None,
+        generic_body_refs: None,
     }
 }
 

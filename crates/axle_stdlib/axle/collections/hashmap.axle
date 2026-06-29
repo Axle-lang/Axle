@@ -323,16 +323,12 @@ class HashMap<K, V> {
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
-                if (this.keys[slot] == key) {
-                    return true;
-                }
+                if (this.keys[slot] == key) { return true; }
                 matchMask = matchMask & (matchMask - 1);
             }
 
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
-            if (emptyMask != 0) {
-                return false;
-            }
+            if (emptyMask != 0) { return false; }
 
             pos = (pos + groupWidth) & this.mask;
             probed = probed + groupWidth;
@@ -377,9 +373,7 @@ class HashMap<K, V> {
             }
 
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
-            if (emptyMask != 0) {
-                return null;
-            }
+            if (emptyMask != 0) { return null; }
 
             pos = (pos + groupWidth) & this.mask;
             probed = probed + groupWidth;
@@ -427,9 +421,7 @@ class HashMap<K, V> {
             }
 
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
-            if (emptyMask != 0) {
-                return defaultValue;
-            }
+            if (emptyMask != 0) { return defaultValue; }
 
             pos = (pos + groupWidth) & this.mask;
             probed = probed + groupWidth;
@@ -483,82 +475,11 @@ class HashMap<K, V> {
             }
 
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
-            if (emptyMask != 0) {
-                return false;
-            }
+            if (emptyMask != 0) { return false; }
 
             pos = (pos + groupWidth) & this.mask;
             probed = probed + groupWidth;
         }
         return false;
     }
-}
-
-// ─── HashMap<K, V> factory shims — one per supported (K, V) pair ─
-
-/**
- * `HashMap` is pure Axle, so its body must be monomorphised and
- * emitted into stdlib bitcode at build time — there is no Rust shim
- * behind the FFI symbol. Each `new HashMap<K, V>()` site below
- * forces `try_instantiate` to clone every method for that (K, V)
- * pair; `rewrite_stdlib_names` then mangles each clone to
- * `__axle_stdlib_hashmap_HashMap_<K>_<V>_<method>`.
- *
- * The wrappers themselves carry an explicit `@link_name` so they
- * land at the canonical `_<K>_<V>_new` symbol the user-side
- * `stdlib_handle_new` codegen dispatches to. They allocate the
- * HashMap on the heap, run the in-place ctor, and return the
- * resulting pointer (interpreted as the handle's `i64` at the ABI).
- *
- * K ∈ {i32, i64, string}; V ∈ {i32, i64, f64, string}. K = f64 is
- * rejected by `hash_key`'s codegen dispatch (NaN-keys are unsafe).
- */
-
-@link_name("__axle_stdlib_hashmap_HashMap_i32_i32_new")
-fn __hashmap_new_i32_i32() : HashMap<i32, i32> {
-    return new HashMap<i32, i32>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_i32_i64_new")
-fn __hashmap_new_i32_i64() : HashMap<i32, i64> {
-    return new HashMap<i32, i64>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_i32_f64_new")
-fn __hashmap_new_i32_f64() : HashMap<i32, f64> {
-    return new HashMap<i32, f64>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_i32_string_new")
-fn __hashmap_new_i32_string() : HashMap<i32, string> {
-    return new HashMap<i32, string>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_i64_i32_new")
-fn __hashmap_new_i64_i32() : HashMap<i64, i32> {
-    return new HashMap<i64, i32>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_i64_i64_new")
-fn __hashmap_new_i64_i64() : HashMap<i64, i64> {
-    return new HashMap<i64, i64>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_i64_f64_new")
-fn __hashmap_new_i64_f64() : HashMap<i64, f64> {
-    return new HashMap<i64, f64>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_i64_string_new")
-fn __hashmap_new_i64_string() : HashMap<i64, string> {
-    return new HashMap<i64, string>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_string_i32_new")
-fn __hashmap_new_string_i32() : HashMap<string, i32> {
-    return new HashMap<string, i32>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_string_i64_new")
-fn __hashmap_new_string_i64() : HashMap<string, i64> {
-    return new HashMap<string, i64>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_string_f64_new")
-fn __hashmap_new_string_f64() : HashMap<string, f64> {
-    return new HashMap<string, f64>();
-}
-@link_name("__axle_stdlib_hashmap_HashMap_string_string_new")
-fn __hashmap_new_string_string() : HashMap<string, string> {
-    return new HashMap<string, string>();
 }

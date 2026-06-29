@@ -186,9 +186,7 @@ fn csvEncode(field : string) : string {
     const NEWLINE_CHAR : i32 = 10; // '\n'
 
     let srcLen : i64 = strByteLen(field);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     let needsQuoting : bool = false;
     for (scan of (0 as i64)..srcLen) {
@@ -197,9 +195,7 @@ fn csvEncode(field : string) : string {
             needsQuoting = true;
         }
     }
-    if (!needsQuoting) {
-        return field;
-    }
+    if (!needsQuoting) { return field; }
 
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.

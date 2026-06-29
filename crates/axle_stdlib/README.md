@@ -137,7 +137,7 @@ Highlights:
 3. `ReentrantLock.lock()` releases its parking_lot guard immediately — no per-thread bookkeeping across FFI.
    `isLocked()` always reads `false`.
 4. Lambda-driven `Optional.map` / Stream API — gated on lambdas.
-5. `interface InputStream` / `OutputStream` / `Reader` / `Writer` — gated on interface dispatch.
+5. `trait InputStream` / `OutputStream` / `Reader` / `Writer` — gated on trait dispatch.
 6. Enum payloads of owning **objects / arrays** — gated on tag-keyed drop for non-`string` owning fields. Tag-only,
    scalar-payload and `string`-payload enums all work (an `enum HttpMethod` is expressible today).
 7. `class Instant` / `class Duration` / `ZonedDateTime` — free-fn form covers the basics today.

@@ -72,9 +72,7 @@ class Optional<T> {
      * @return the contained value when present, otherwise `fallback`
      */
     fn orElse(fallback : T) : T {
-        if (this.has) {
-            return this.value;
-        }
+        if (this.has) { return this.value; }
         return fallback;
     }
 }
