@@ -36,7 +36,7 @@ impl Parser {
             Token::DotDot => Ok(BinaryOp::Range),
             Token::DotDotEq => Ok(BinaryOp::RangeInclusive),
             Token::QuestionQuestion => Ok(BinaryOp::NullCoalesce),
-            _ => Err(self.error(&format!("Not a binary operator: {:?}", token))),
+            _ => Err(self.error(&crate::messages::not_a_binary_operator(token))),
         }
     }
 
@@ -104,9 +104,20 @@ impl Parser {
             Ok(self.advance())
         } else {
             Err(ParseError::new(
-                format!("Expected {:?}, got {:?}", expected, self.peek()),
+                crate::messages::expected_token(&expected, &self.peek()),
                 self.current_span(),
             ))
+        }
+    }
+
+    /// Expect the arm arrow of a `match` / `match type` / trait `impl Self`
+    /// table / lambda — `=>` (canonical) or `->` (accepted alternative). Both
+    /// parse to the same arm; the surface accepts either spelling.
+    pub(crate) fn expect_arm_arrow(&mut self) -> Result<SpannedToken, ParseError> {
+        if self.check(&Token::FatArrow) || self.check(&Token::Arrow) {
+            Ok(self.advance())
+        } else {
+            Err(self.error(crate::messages::ERR_EXPECTED_ARM_ARROW))
         }
     }
 
@@ -144,7 +155,7 @@ impl Parser {
                 Ok(axle_lexer::token::kw::THIS.to_string())
             }
             _ => Err(ParseError::new(
-                format!("Expected identifier, got {:?}", self.peek()),
+                crate::messages::expected_identifier(&self.peek()),
                 self.current_span(),
             )),
         }
@@ -159,11 +170,14 @@ impl Parser {
                 Ok(name)
             }
             Token::Identifier(name) => Err(ParseError::new(
-                format!("Expected identifier '{}', got '{}'", expected, name),
+                crate::messages::expected_named_identifier(
+                    expected,
+                    &Token::Identifier(name.clone()),
+                ),
                 self.current_span(),
             )),
             _ => Err(ParseError::new(
-                format!("Expected identifier '{}', got {:?}", expected, self.peek()),
+                crate::messages::expected_named_identifier(expected, &self.peek()),
                 self.current_span(),
             )),
         }

@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{AxleType, GenericParam};
+use axle_ast::{AxleType, GenericParam, TypePattern};
 use axle_lexer::token::primitive_ty as prim;
 use axle_lexer::Token;
 
@@ -56,6 +56,26 @@ impl Parser {
 
     /// Parse base type (primitives or named)
     pub fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
+        // `dyn Trait` — the explicit trait-object marker. A trait-typed
+        // value already dispatches dynamically off the RTTI header (a
+        // trait lowers to the shared trait contract), so `dyn` is an
+        // optional clarity prefix that resolves to the named trait type;
+        // the dispatch and conformance machinery is reused unchanged.
+        //
+        // The modifier carries no AST representation yet, so it is
+        // validated and dropped here: a repeated `dyn dyn Trait` and a
+        // `dyn i32` over a primitive are nonsense and rejected, while a
+        // `dyn Trait` over a name resolves exactly as the bare trait.
+        if self.check(&Token::Dyn) {
+            self.advance();
+            if self.check(&Token::Dyn) {
+                return Err(self.error(crate::messages::ERR_DYN_REPEATED));
+            }
+            if Self::is_type_token(&self.peek()) {
+                return Err(self.error(crate::messages::ERR_DYN_ON_PRIMITIVE));
+            }
+            return self.parse_base_type();
+        }
         match self.peek().clone() {
             Token::TypeI8 => {
                 self.advance();
@@ -172,7 +192,7 @@ impl Parser {
             let name = self.expect_identifier()?;
             let span = self.current_span();
             let constraints = if self.match_token(&Token::Colon) {
-                self.parse_identifier_list()?
+                self.parse_bound_list()?
             } else {
                 vec![]
             };
@@ -187,6 +207,61 @@ impl Parser {
         }
         self.expect(Token::Greater)?;
         Ok(params)
+    }
+
+    /// Parse a type-level pattern — the left side of an `impl Self`
+    /// branch or a `match type` arm: `_`, `_ where Self: A + B`, or an
+    /// exact / constructor type (`i32`, `Vec<E>`, `HashMap<K, V>`).
+    ///
+    /// `_` is lexed as an identifier, so it is matched here before
+    /// falling through to [`Parser::parse_type`] (which would otherwise
+    /// read it as a `Named` type).
+    pub(crate) fn parse_type_pattern(&mut self) -> Result<TypePattern, ParseError> {
+        if matches!(self.peek(), Token::Identifier(s) if s == "_") {
+            self.advance();
+            // Optional blanket guard: `_ where Self: A + B`.
+            if matches!(self.peek(), Token::Identifier(s) if s == "where") {
+                self.advance();
+                let kw = self.expect_identifier()?;
+                if kw != "Self" {
+                    return Err(self.error(crate::messages::ERR_EXPECTED_SELF_IN_WHERE_GUARD));
+                }
+                self.expect(Token::Colon)?;
+                let mut bounds = vec![self.parse_type()?];
+                while self.match_token(&Token::Plus) {
+                    bounds.push(self.parse_type()?);
+                }
+                return Ok(TypePattern::WildcardWhere(bounds));
+            }
+            return Ok(TypePattern::Wildcard);
+        }
+        Ok(TypePattern::Type(self.parse_type()?))
+    }
+
+    /// Parse a `+`-separated trait-bound list: `A`, or `A + B + C`.
+    ///
+    /// Bounds are joined with `+` (not `,`) so the comma stays free to
+    /// separate generic parameters — `<T: A + B, U: C>` parses `T: A+B`
+    /// and `U: C` unambiguously. Each bound is a trait name resolved by
+    /// sema's bound-verification pass; here they are captured as raw
+    /// spellings on `GenericParam::constraints`.
+    pub fn parse_bound_list(&mut self) -> Result<Vec<String>, ParseError> {
+        let mut bounds = vec![self.parse_bound()?];
+        while self.match_token(&Token::Plus) {
+            bounds.push(self.parse_bound()?);
+        }
+        Ok(bounds)
+    }
+
+    /// Parse one trait bound: a trait name, optionally with type arguments
+    /// (`Iterable<E>`). The arguments are consumed so the bound list does
+    /// not stop at the `<`; only the trait's base name is retained, since
+    /// `GenericParam::constraints` (a `Vec<String>`) does not yet carry the
+    /// bound's type arguments — that enrichment is left to roadmap.
+    fn parse_bound(&mut self) -> Result<String, ParseError> {
+        let name = self.expect_identifier()?;
+        let _dropped_args = self.maybe_parse_type_args()?;
+        Ok(name)
     }
 
     /// Parse comma-separated identifier list
@@ -273,5 +348,66 @@ mod tests {
             }
             _ => panic!("Expected Named type"),
         }
+    }
+
+    #[test]
+    fn test_parse_generic_params_multi_bound_plus_separated() {
+        let tokens = tokenize("<T: A + B, U: C>").expect("Lexer failed");
+        let mut parser = Parser::new(tokens);
+        let params = parser.maybe_parse_generic_params().expect("Parse failed");
+        assert_eq!(params.len(), 2);
+        assert_eq!(params[0].name, "T");
+        assert_eq!(
+            params[0].constraints,
+            vec!["A".to_string(), "B".to_string()]
+        );
+        assert_eq!(params[1].name, "U");
+        assert_eq!(params[1].constraints, vec!["C".to_string()]);
+    }
+
+    #[test]
+    fn test_parse_generic_params_no_bounds() {
+        let tokens = tokenize("<T, U>").expect("Lexer failed");
+        let mut parser = Parser::new(tokens);
+        let params = parser.maybe_parse_generic_params().expect("Parse failed");
+        assert_eq!(params.len(), 2);
+        assert!(params[0].constraints.is_empty());
+    }
+
+    #[test]
+    fn test_parse_generic_params_bound_with_type_args_keeps_base_name() {
+        // `<T: Iterable<E>, U>` must not stop at the bound's `<`; its type
+        // arguments are consumed and dropped, the base name retained.
+        // (A bound whose `>` is immediately followed by the enclosing `>`
+        // — `<T: Iterable<E>>` — hits the shared `>>`-token limitation of
+        // the whole type parser, unrelated to bound parsing.)
+        let tokens = tokenize("<T: Iterable<E>, U>").expect("Lexer failed");
+        let mut parser = Parser::new(tokens);
+        let params = parser.maybe_parse_generic_params().expect("Parse failed");
+        assert_eq!(params.len(), 2);
+        assert_eq!(params[0].constraints, vec!["Iterable".to_string()]);
+        assert!(params[1].constraints.is_empty());
+    }
+
+    #[test]
+    fn test_parse_dyn_trait_resolves_to_named() {
+        let ty = parse_type_ok("dyn Drawable");
+        assert!(matches!(ty, AxleType::Named { ref name, .. } if name == "Drawable"));
+    }
+
+    fn parse_type_err(source: &str) -> ParseError {
+        let tokens = tokenize(source).expect("Lexer failed");
+        let mut parser = Parser::new(tokens);
+        parser.parse_type().expect_err("expected a parse error")
+    }
+
+    #[test]
+    fn test_parse_dyn_repeated_is_error() {
+        let _ = parse_type_err("dyn dyn Drawable");
+    }
+
+    #[test]
+    fn test_parse_dyn_on_primitive_is_error() {
+        let _ = parse_type_err("dyn i32");
     }
 }

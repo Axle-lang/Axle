@@ -1,59 +1,99 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
 use crate::error::ParseError;
-use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_FIELD_INITIALIZERS_NOT_SUPPORTED};
+use crate::messages::{
+    ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN,
+    ERR_FIELD_INITIALIZERS_NOT_SUPPORTED,
+};
 use crate::parser::Parser;
 use axle_ast::{
     Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
+    WhenBlock,
 };
 use axle_lexer::Token;
 
+/// One parsed class/exception body item: a regular member, or a
+/// `when T: Bound { … }` conditional-method group. Routed into the
+/// matching collection by `parse_class_body`'s recovering loop.
+enum BodyItem {
+    Member(ClassMember),
+    When(WhenBlock),
+}
+
 impl Parser {
     pub(crate) fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {
-        let is_abstract = self.match_token(&Token::Abstract);
         self.expect(Token::Class)?;
         let name = self.expect_identifier()?;
 
         let generic_params = self.maybe_parse_generic_params()?;
 
-        let base_class = if self.match_token(&Token::Extends) {
-            Some(self.parse_type()?)
-        } else {
-            None
-        };
+        // `class Foo : Base, Trait` (unified, sema-classified) or legacy
+        // `extends Base implements I1, I2`.
+        let (base_class, traits) = self.parse_supertypes()?;
 
-        let interfaces = self.parse_implements_list_as_types()?;
-
-        let members = self.parse_class_body()?;
+        let (members, when_blocks) = self.parse_class_body()?;
 
         Ok(DeclarationKind::Class(ClassDecl {
             name,
-            is_abstract,
             base_class,
-            interfaces,
+            traits,
             members,
             generic_params,
+            when_blocks,
             is_exception: false,
         }))
+    }
+
+    /// Parse a `when T: A + B { fn … }` conditional-method group. `when`
+    /// is contextual: a field literally named `when` (`when : T`) is not
+    /// a block — the caller only enters here when an identifier follows.
+    fn parse_when_block(&mut self) -> Result<WhenBlock, ParseError> {
+        let span = self.current_span();
+        let _when = self.expect_identifier()?; // "when"
+        let type_param = self.expect_identifier()?;
+        self.expect(Token::Colon)?;
+        let bounds = self.parse_bound_list()?;
+        self.expect(Token::LBrace)?;
+        let mut methods = vec![];
+        while !self.check(&Token::RBrace) && !self.is_at_end() {
+            self.skip_doc_comments();
+            let _member_annotations = self.parse_annotations()?;
+            match self.try_parse_method()? {
+                Some(DeclarationKind::Function(m)) => methods.push(m),
+                _ => return Err(self.error(ERR_EXPECTED_METHOD_IN_WHEN)),
+            }
+        }
+        self.expect(Token::RBrace)?;
+        Ok(WhenBlock {
+            type_param,
+            bounds,
+            methods,
+            span,
+        })
     }
 
     /// Parse a brace-delimited class body — fields, methods, and an
     /// explicit `constructor` — and return its members. Shared by
     /// `parse_class_decl` and `parse_exception_decl` so an `exception`
     /// body is parsed exactly like a `class` body.
-    pub(crate) fn parse_class_body(&mut self) -> Result<Vec<ClassMember>, ParseError> {
+    pub(crate) fn parse_class_body(
+        &mut self,
+    ) -> Result<(Vec<ClassMember>, Vec<WhenBlock>), ParseError> {
         self.expect(Token::LBrace)?;
         let mut members = vec![];
+        let mut when_blocks = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Recover per member: a malformed member is recorded and the
-            // body resyncs to the next member start, so one stray token
-            // never discards the whole class (which would unregister its
-            // name and redden every reference to it). The error still lands
-            // in the accumulator, so the non-recovering `parse` rejects the
-            // file. Mirrors `parse_block`'s per-statement recovery.
-            match self.parse_class_member() {
-                Ok(member) => members.push(member),
+            // Recover per body item: a malformed member / `when` block is
+            // recorded and the body resyncs to the next member start, so one
+            // stray token never discards the whole class (which would
+            // unregister its name and redden every reference to it). The
+            // error still lands in the accumulator, so the non-recovering
+            // `parse` rejects the file. Mirrors `parse_block`'s per-statement
+            // recovery.
+            match self.parse_class_body_item() {
+                Ok(BodyItem::Member(member)) => members.push(member),
+                Ok(BodyItem::When(block)) => when_blocks.push(block),
                 Err(e) => {
                     self.add_error(e);
                     self.synchronize_in_type_body();
@@ -62,29 +102,47 @@ impl Parser {
         }
 
         self.expect(Token::RBrace)?;
-        Ok(members)
+        Ok((members, when_blocks))
     }
 
-    /// Parse exactly one class/exception body member — constructor,
-    /// destructor, method, or field. Leading doc comments and member
-    /// annotations are consumed (annotations are not yet wired through
-    /// `ClassMember`; struct fields keep theirs).
-    fn parse_class_member(&mut self) -> Result<ClassMember, ParseError> {
+    /// Parse exactly one class/exception body item — a `when T: Bound { … }`
+    /// conditional-method group, or a member (constructor, destructor,
+    /// method, or field). Leading doc comments and member annotations are
+    /// consumed (annotations are not yet wired through `ClassMember`; struct
+    /// fields keep theirs).
+    fn parse_class_body_item(&mut self) -> Result<BodyItem, ParseError> {
         self.skip_doc_comments();
         let _member_annotations = self.parse_annotations()?;
 
+        // `when T: Bound { … }` — contextual. Only a `when` followed by an
+        // identifier (the gated type param) is a block; `when` followed by
+        // `:` is an ordinary field named `when`.
+        if matches!(self.peek(), Token::Identifier(s) if s == "when")
+            && matches!(self.peek_ahead(1), Token::Identifier(_))
+        {
+            return Ok(BodyItem::When(self.parse_when_block()?));
+        }
+
         if self.check(&Token::Constructor) {
-            return Ok(ClassMember::Constructor(self.parse_constructor()?));
+            return Ok(BodyItem::Member(ClassMember::Constructor(
+                self.parse_constructor()?,
+            )));
         }
 
         if self.check(&Token::Drop) {
-            return Ok(ClassMember::Destructor(self.parse_destructor()?));
+            return Ok(BodyItem::Member(ClassMember::Destructor(
+                self.parse_destructor()?,
+            )));
         }
 
         match self.try_parse_method()? {
-            Some(DeclarationKind::Function(method)) => Ok(ClassMember::Method(method)),
+            Some(DeclarationKind::Function(method)) => {
+                Ok(BodyItem::Member(ClassMember::Method(method)))
+            }
             Some(_) => Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
-            None => Ok(ClassMember::Field(self.parse_class_field()?)),
+            None => Ok(BodyItem::Member(ClassMember::Field(
+                self.parse_class_field()?,
+            ))),
         }
     }
 
@@ -222,5 +280,43 @@ mod destructor_tests {
         let tokens = tokenize("fn drop() : i32 { return 0; }").expect("lex");
         let mut parser = Parser::new(tokens);
         assert!(parser.parse_declaration().is_err());
+    }
+
+    #[test]
+    fn test_parse_class_when_block() {
+        let kind = parse_class(
+            "class Vec<T> { \
+               fn push(x : T) { return; } \
+               when T: Ord + Hashable { \
+                 fn sort() { return; } \
+                 fn max() : T { return this.get(0); } \
+               } \
+             }",
+        )
+        .expect("parse");
+        let DeclarationKind::Class(c) = kind else {
+            panic!("expected a class declaration");
+        };
+        assert_eq!(c.when_blocks.len(), 1);
+        assert_eq!(c.when_blocks[0].type_param, "T");
+        assert_eq!(
+            c.when_blocks[0].bounds,
+            vec!["Ord".to_string(), "Hashable".to_string()]
+        );
+        assert_eq!(c.when_blocks[0].methods.len(), 2);
+        // The gated methods are NOT flattened into the plain member list.
+        assert_eq!(c.members.len(), 1);
+    }
+
+    #[test]
+    fn test_field_named_when_is_not_a_block() {
+        // `when : i32` is an ordinary field, not a `when` block —
+        // disambiguated by the token after `when` (`:` vs an identifier).
+        let kind = parse_class("class C { when : i32 }").expect("parse");
+        let DeclarationKind::Class(c) = kind else {
+            panic!("expected a class declaration");
+        };
+        assert!(c.when_blocks.is_empty());
+        assert_eq!(c.members.len(), 1);
     }
 }

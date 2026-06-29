@@ -69,10 +69,9 @@ impl Parser {
             match self.peek() {
                 Token::Identifier(_) => path.push(self.parse_path_segment()?),
                 _ => {
-                    return Err(self.error(&format!(
-                        "Expected identifier or `{{` after `::` in use path, got {:?}",
-                        self.peek()
-                    )));
+                    return Err(
+                        self.error(&crate::messages::expected_use_path_segment(&self.peek()))
+                    );
                 }
             }
         }

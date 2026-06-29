@@ -22,7 +22,7 @@ pub enum ParseError { /* UnexpectedToken / UnterminatedBlock / InvalidPattern / 
 | Dir / file              | Role                                                                                 |
 |-------------------------|--------------------------------------------------------------------------------------|
 | `parser/`               | Cursor + lookahead + recovery primitives                                             |
-| `declarations/`         | `fn`, `class`, `interface`, `enum`, `struct`, `import`, top-level decls              |
+| `declarations/`         | `fn`, `class`, `trait`, `enum`, `struct`, `import`, top-level decls              |
 | `declarations/structs/` | Struct / class field & method parsing                                                |
 | `statements/`           | `let`, `if`, `while`, `for`, `return`, `throw`, `try/catch`, `synchronized`          |
 | `expressions/`          | Pratt parser (binary, unary, call, index, member, lambda, ternary)                   |
