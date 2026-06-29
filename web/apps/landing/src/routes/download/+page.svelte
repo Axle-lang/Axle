@@ -3,7 +3,8 @@
   // the public R2 bucket (stable `latest/*` keys, overwritten each tag by the
   // release CI). Static like the rest of the landing app; no version logic
   // beyond the build-time site version, which tracks the same tag.
-  import { PageShell, Seo, Eyebrow, Button, Icon } from '@axle-lang/ui';
+  import { Seo, Eyebrow, Button, Icon } from '@axle-lang/ui';
+  import Shell from '$lib/components/Shell.svelte';
   import { K } from '$lib/messages.js';
   import { downloads, artifacts, version, route } from '$lib/site.js';
   import { t } from 'svelte-i18n';
@@ -38,7 +39,7 @@
 
 <Seo title={$t(K.page.download.seoTitle)} description={$t(K.page.download.seoDesc)} />
 
-<PageShell>
+<Shell>
   <section class="max-w-[1000px] mx-auto px-6 pt-14 pb-24">
     <Eyebrow>{$t(K.page.download.eyebrow)}</Eyebrow>
     <h1 class="text-[clamp(30px,4vw,44px)] font-semibold tracking-[-0.02em] mt-3 leading-[1.1]">
@@ -73,4 +74,4 @@
       </a>
     </p>
   </section>
-</PageShell>
+</Shell>

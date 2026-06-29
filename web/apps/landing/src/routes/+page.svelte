@@ -2,7 +2,6 @@
   // Landing page — all copy lives in content/*.md, parsed at build
   // (see +page.server.js). Library components are content-agnostic shells.
   import {
-    PageShell,
     Hero,
     RecipeDeck,
     FeatureGrid,
@@ -19,6 +18,7 @@
     CopyCommand,
     Seo
   } from '@axle-lang/ui';
+  import Shell from '$lib/components/Shell.svelte';
   import { K } from '$lib/messages.js';
   import { route, version as siteVersion } from '$lib/site.js';
   import { t } from 'svelte-i18n';
@@ -26,24 +26,29 @@
   let { data } = $props();
   const L = data.landing;
 
-  // The landing teaser shows the first program in the same table view as
-  // /benchmarks (one program only); the full set lives at /benchmarks.
-  // Suppressed while the data is the placeholder sample so the home page
-  // never shows numbers that aren't real measurements.
-  const firstCategory = data.benchmarks.categories?.[0];
-  const previewBench =
-    !data.benchmarks.sample && firstCategory
-      ? {
-          metrics: data.benchmarks.metrics,
-          categories: [{ name: firstCategory.name, programs: [firstCategory.programs[0]] }]
-        }
-      : null;
+  // The landing teaser shows one representative program per category in the
+  // same table view as /benchmarks, switchable via tabs; the full set lives
+  // at /benchmarks. Suppressed while the data is the placeholder sample so
+  // the home page never shows numbers that aren't real measurements.
+  const benchTabs =
+    data.benchmarks.sample || !data.benchmarks.categories?.length
+      ? []
+      : data.benchmarks.categories
+          .filter((cat) => cat.programs?.length)
+          .map((cat) => ({
+            label: cat.name,
+            data: {
+              metrics: data.benchmarks.metrics,
+              categories: [{ name: cat.name, programs: [cat.programs[0]] }]
+            }
+          }));
+  let selectedTab = $state(0);
   const benchVersion = data.benchmarks.version ? `v${data.benchmarks.version}` : siteVersion;
 </script>
 
 <Seo title={L.seo.title} description={L.seo.description} />
 
-<PageShell>
+<Shell>
   <!-- HERO -->
   <Hero>
     {#snippet media()}
@@ -91,17 +96,35 @@
   <!-- BENCHMARKS -->
   <Section bordered>
     <SectionHeading eyebrow={L.bench.eyebrow} title={L.bench.title}>{L.bench.note}</SectionHeading>
-    {#if previewBench}
+    {#if benchTabs.length}
       <p class="mt-6 text-[13px] font-medium text-faint">
         {$t(K.page.benchmarks.runFor, { values: { version: benchVersion } })}
       </p>
-      <div class="mt-3 max-w-[880px]"><BenchExplorer data={previewBench} /></div>
+      <div class="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label={L.bench.eyebrow}>
+        {#each benchTabs as tab, i}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedTab === i}
+            onclick={() => (selectedTab = i)}
+            class={selectedTab === i
+              ? 'h-8 rounded-md border border-accent/40 bg-accent/10 px-3 text-[13px] font-medium text-accent transition-colors'
+              : 'h-8 rounded-md border border-line bg-surface px-3 text-[13px] text-muted hover:text-fg transition-colors'}
+            >{tab.label}</button
+          >
+        {/each}
+      </div>
+      <div class="mt-4 max-w-[880px]">
+        {#key selectedTab}
+          <BenchExplorer data={benchTabs[selectedTab].data} />
+        {/key}
+      </div>
     {:else}
       <p class="mt-6 max-w-[52ch] text-[14px] text-muted">
         {$t(K.page.benchmarks.pendingTitle, { values: { version: benchVersion } })}
       </p>
     {/if}
-    <div class="mt-5">
+    <div class="mt-6">
       <Button href={route('benchmarks')} variant="secondary"
         >{$t(K.action.seeAllBenchmarks)} <Icon name="arrow" stroke={2} /></Button
       >
@@ -124,4 +147,4 @@
       <Button href={route('repo')} variant="secondary"><Icon name="git" /> {L.cta.ctaRepo}</Button>
     </div>
   </CTASection>
-</PageShell>
+</Shell>

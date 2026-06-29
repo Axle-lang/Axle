@@ -9,6 +9,19 @@ const messages = {
     seeAllBenchmarks: 'See all benchmarks',
     downloadPrebuilt: 'Or download a prebuilt release'
   },
+  // Header label added by the in-app SiteHeader (not part of the design
+  // system's nav vocabulary), merged into the same locale.
+  nav: {
+    download: 'Download'
+  },
+  // Overrides for the @axle-lang/ui footer chrome, merged into the same
+  // locale so the footer speaks the product's own language rather than the
+  // design system's generic defaults.
+  footer: {
+    tagline:
+      'High-level classes and generics, compiled ahead of time to one native binary — no garbage collector, no borrow checker, no runtime.',
+    note: 'Pre-1.0 · moving fast'
+  },
   page: {
     benchmarks: {
       seoTitle: 'Benchmarks',
