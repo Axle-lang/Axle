@@ -4,9 +4,9 @@
 //! layout families:
 //!
 //! * **Normal class** — dispatched polymorphically by its runtime tag
-//!   (`x is T`, interface calls). The tag is the **leading** header field
+//!   (`x is T`, trait calls). The tag is the **leading** header field
 //!   at index 0, a position every such class shares regardless of field
-//!   count, so a receiver of unknown concrete class (interface-typed or
+//!   count, so a receiver of unknown concrete class (trait-typed or
 //!   upcast) can always read it. User fields shift up by one
 //!   ([`CLASS_HEADER_SLOTS`]).
 //! * **Throwable class** (`HirProgram::class_is_throwable`) — dispatched
@@ -19,7 +19,7 @@
 //! This module is the single owner of **where** the slot lives and **how**
 //! user fields shift around it, so the write sites
 //! (`alloc::heap::stamp_type_id`, `concurrency::thunk`) and the read sites
-//! (`expr::rtti::type_check`, interface dispatch) never drift on the
+//! (`expr::rtti::type_check`, trait dispatch) never drift on the
 //! layout. Structs / enums / coroutine frames carry no tag at all.
 
 use super::ProgramCodegen;
@@ -79,7 +79,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// GEP to the `__type_id` slot of `ptr` (a `st`-typed instance of
     /// class `ty`). The one place the slot offset is materialised — both
-    /// the stamp (allocation) and every load (`is` check, interface
+    /// the stamp (allocation) and every load (`is` check, trait
     /// dispatch) route here.
     pub(in crate::hir_codegen) fn tag_slot_ptr(
         &self,

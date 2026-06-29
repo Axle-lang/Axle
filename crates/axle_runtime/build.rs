@@ -136,9 +136,8 @@ fn rewrite_runtime_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
 
 fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>, String> {
     use axle_hir::stdlib_metadata::{
-        HirClassExport, HirFieldExport, HirFunctionExport, HirInterfaceExport,
-        HirInterfaceMethodExport, HirModuleExport, StdlibMetadata, StdlibModule, Visibility,
-        CURRENT_SCHEMA_VERSION,
+        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
+        HirTraitMethodExport, StdlibMetadata, StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
     };
     use axle_hir::HirTypeDef;
 
@@ -163,6 +162,9 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                 link_name: f.link_name.clone(),
                 visibility: Visibility::Public,
                 doc: None,
+                // Runtime exports are native FFI shims — no carried body.
+                generic_body: None,
+                generic_body_refs: None,
             })
             .collect();
 
@@ -219,19 +221,19 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
             })
             .collect();
 
-        let interfaces: Vec<HirInterfaceExport> = hir
+        let traits: Vec<HirTraitExport> = hir
             .types
             .iter()
             .filter_map(|(_, def)| match def {
-                HirTypeDef::Interface {
+                HirTypeDef::Trait {
                     name,
                     methods,
                     extends,
                     ..
                 } => {
-                    let method_exports: Vec<HirInterfaceMethodExport> = methods
+                    let method_exports: Vec<HirTraitMethodExport> = methods
                         .iter()
-                        .map(|m| HirInterfaceMethodExport {
+                        .map(|m| HirTraitMethodExport {
                             name: m.name.clone(),
                             params: m
                                 .params
@@ -247,9 +249,7 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                                     axle_hir::HirType::User(id) => {
                                         hir.types.get(id.0 as usize).and_then(|(_, d)| match d {
                                             HirTypeDef::Class { name, .. }
-                                            | HirTypeDef::Interface { name, .. } => {
-                                                Some(name.clone())
-                                            }
+                                            | HirTypeDef::Trait { name, .. } => Some(name.clone()),
                                             _ => None,
                                         })
                                     }
@@ -262,12 +262,12 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                         .iter()
                         .filter_map(|id| {
                             hir.types.get(id.0 as usize).and_then(|(_, d)| match d {
-                                HirTypeDef::Interface { name, .. } => Some(name.clone()),
+                                HirTypeDef::Trait { name, .. } => Some(name.clone()),
                                 _ => None,
                             })
                         })
                         .collect();
-                    Some(HirInterfaceExport {
+                    Some(HirTraitExport {
                         name: name.clone(),
                         methods: method_exports,
                         extends: extends_names,
@@ -283,7 +283,7 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                 types: Vec::new(),
                 functions,
                 classes,
-                interfaces,
+                traits,
             },
         });
     }
@@ -307,7 +307,7 @@ fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<Stri
     hir.types.get(id.0 as usize).map(|(_, def)| match def {
         axle_hir::HirTypeDef::Class { name, .. }
         | axle_hir::HirTypeDef::Struct { name, .. }
-        | axle_hir::HirTypeDef::Interface { name, .. }
+        | axle_hir::HirTypeDef::Trait { name, .. }
         | axle_hir::HirTypeDef::Enum { name, .. }
         | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
     })

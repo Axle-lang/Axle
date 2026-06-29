@@ -109,9 +109,8 @@ fn heap_alloc_invokes_registered_constructor() {
     // Type def — `class Box { value : i32 }`.
     let box_id = hir.add_type(HirTypeDef::Class {
         name: "Box".into(),
-        is_abstract: false,
         base: None,
-        interfaces: vec![],
+        traits: vec![],
         fields: vec![HirField {
             name: "value".into(),
             ty: HirType::I32,

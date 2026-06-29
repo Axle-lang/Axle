@@ -29,13 +29,13 @@ pub(crate) struct HirTypeMapper<'ctx> {
     /// by value. Records (`HirTypeDef::Struct`) are absent from this
     /// set and keep their by-value ABI.
     class_value_type_ids: HashSet<u32>,
-    /// TypeIds whose `HirTypeDef` is an `Interface`. An interface is a
+    /// TypeIds whose `HirTypeDef` is a `Trait`. A trait is a
     /// reference type with no layout of its own: a value typed as the
-    /// interface is a plain pointer to the concrete object (RTTI-backed
+    /// trait is a plain pointer to the concrete object (RTTI-backed
     /// dispatch, no fat pointer). Its LLVM struct stays opaque, so a
-    /// bare `User(interface)` lowers to an opaque pointer everywhere —
+    /// bare `User(trait)` lowers to an opaque pointer everywhere —
     /// never the bodyless struct by value.
-    interface_type_ids: HashSet<u32>,
+    trait_type_ids: HashSet<u32>,
 }
 
 impl<'ctx> HirTypeMapper<'ctx> {
@@ -45,7 +45,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             user_types: HashMap::new(),
             stdlib_handle_classes: HashSet::new(),
             class_value_type_ids: HashSet::new(),
-            interface_type_ids: HashSet::new(),
+            trait_type_ids: HashSet::new(),
         }
     }
 
@@ -65,10 +65,10 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 matches!(def, axle_hir::HirTypeDef::Class { .. }).then_some(id.0)
             })
             .collect();
-        self.interface_type_ids = types
+        self.trait_type_ids = types
             .iter()
             .filter_map(|(id, def)| {
-                matches!(def, axle_hir::HirTypeDef::Interface { .. }).then_some(id.0)
+                matches!(def, axle_hir::HirTypeDef::Trait { .. }).then_some(id.0)
             })
             .collect();
     }
@@ -82,7 +82,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             ty,
             HirType::User(id)
                 if (self.class_value_type_ids.contains(&id.0)
-                    || self.interface_type_ids.contains(&id.0))
+                    || self.trait_type_ids.contains(&id.0))
                     && !self.stdlib_handle_classes.contains(&id.0)
         )
     }
@@ -203,11 +203,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 if self.stdlib_handle_classes.contains(&id.0) {
                     return Ok(self.context.i64_type().as_basic_type_enum());
                 }
-                // An interface has no layout of its own — a value typed
-                // as the interface is a pointer to the concrete object.
+                // A trait has no layout of its own — a value typed
+                // as the trait is a pointer to the concrete object.
                 // Its named struct stays opaque, so map it straight to an
                 // opaque pointer rather than the bodyless struct.
-                if self.interface_type_ids.contains(&id.0) {
+                if self.trait_type_ids.contains(&id.0) {
                     return Ok(self.opaque_ptr_type().as_basic_type_enum());
                 }
                 match self.user_types.get(&id.0) {

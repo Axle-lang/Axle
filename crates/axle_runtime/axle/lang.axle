@@ -6,16 +6,15 @@
 // `handle : i32` field gives the type a layout slot; codegen reads
 // the slot to lay out a real type, the field itself is unused.
 class Object {
-    handle : i32,
+    handle : i32;
 }
 
 class Throwable {
-    message : string,
+    message : string;
 
     constructor(m : string) {
         this.message = m;
     }
-
     fn getMessage() : string {
         return this.message;
     }
@@ -49,8 +48,8 @@ class Error extends Throwable {
 // handle (file descriptor, socket, mutex guard, …). Implementers
 // promise that `close()` releases the resource and is idempotent.
 //
-// The interface is documentary: there is no runtime dispatch on the
-// interface itself — callers invoke `close()` on the concrete type.
-interface Closeable {
-    close() : void ! IOException;
+// The trait is documentary: there is no runtime dispatch on the
+// trait itself — callers invoke `close()` on the concrete type.
+trait Closeable {
+    fn close() : void ! IOException;
 }

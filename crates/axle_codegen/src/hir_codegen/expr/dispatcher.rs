@@ -138,6 +138,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirExprKind::Match(m) => match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
 
+        // `match type` is resolved entirely by sema; a residual one here
+        // means resolution was skipped — an internal error, never user-facing.
+        HirExprKind::MatchType(_) => Err(internal_err(msg::MATCH_TYPE_REACHED_CODEGEN)),
+
         HirExprKind::Lambda(_) => stubs::lambda(cg),
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, &nc.lhs, &nc.rhs, &expr.ty),

@@ -78,7 +78,7 @@ stamps lets `catch e : Exception` catch every subclass. **Constructor inheritanc
 | `class Throwable`                   | Base of thrown values. Field: `message : string`.                                                                                                                                                                                                                                                                                                                                                                           |
 | `class Exception extends Throwable` | Canonical base of every `exception`. Inherits `message` from `Throwable`; carries no `code` (an exception that needs one declares its own field).                                                                                                                                                                                                                                                                           |
 | `class Error extends Throwable`     | Unrecoverable failure.                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `interface Closeable`               | Marker for resources owning a releasable handle. `close()` is idempotent. Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `interface Channel extends Closeable` lifts the contract to every channel kind. |
+| `trait Closeable`               | Marker for resources owning a releasable handle. `close()` is idempotent. Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `trait Channel extends Closeable` lifts the contract to every channel kind. |
 
 ## Build
 
@@ -98,5 +98,5 @@ Linked by `axle_cli` into the final binary via `lld`. The `.axle` modules ship a
 - `crates/axle_runtime/axle/` — the `runtime/console` + `runtime/lang` surface (source of truth)
 - `.claude/docs/memory/runtime/` — allocator routing + destructors
 - `.claude/docs/memory/tiers/` — per-tier behaviour
-- `.claude/docs/codegen/runtime-interface/runtime-calls.md` — how codegen emits calls
+- `.claude/docs/codegen/runtime-trait/runtime-calls.md` — how codegen emits calls
 - `axle_common::abi` — canonical symbol names

@@ -23,9 +23,8 @@ use inkwell::context::Context;
 fn add_cell_class(hir: &mut HirProgram) -> axle_hir::TypeId {
     hir.add_type(HirTypeDef::Class {
         name: "Cell".into(),
-        is_abstract: false,
         base: None,
-        interfaces: vec![],
+        traits: vec![],
         fields: vec![HirField {
             name: "n".into(),
             ty: HirType::I32,
