@@ -12,6 +12,15 @@
 /// `checks::exception_check`) and by codegen (`expr::rtti` walk).
 pub const MAX_INHERITANCE_DEPTH: usize = 64;
 
+/// Hard cap on generic-instantiation recursion depth. A
+/// self-referential generic like `class Bad<T> { x: Bad<Box<T>> }`
+/// would otherwise recurse forever (each step adds a wrapper layer).
+/// 64 levels is well past any realistic nesting (`HashMap<i32,
+/// ArrayList<File>>` peaks at 3) and small enough to bound stack
+/// growth. Honoured by sema's `hir_builder::stdlib_class::instantiate`
+/// recursion guard.
+pub const MAX_INSTANTIATE_DEPTH: u32 = 64;
+
 /// Size in bytes above which an array literal initializer is routed
 /// to a heap allocation rather than an entry-block alloca. Below the
 /// threshold sema picks `HirAllocStrategy::StackAlloca` ; above, it

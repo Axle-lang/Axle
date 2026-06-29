@@ -23,7 +23,7 @@
 /// `@vectorize(width: N)` or `@unroll(N)`. A future combined form
 /// (`@vectorize(width: 8) @unroll(2)` stacked) would refactor this
 /// to a struct without breaking the AST/HIR field shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum VectorizeHint {
     /// `@vectorize` — force `llvm.loop.vectorize.enable = true`.
     Enable,

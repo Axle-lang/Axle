@@ -10,7 +10,7 @@
 //! `axle_ast` re-exports them so existing call sites continue to compile.
 
 /// Mutability qualifier on variable / parameter bindings.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mutability {
     /// `let`-declared or `var`-declared binding — writable.
     #[default]
@@ -27,7 +27,7 @@ pub enum Mutability {
 /// The three variants share the same machine representation; only
 /// the calling-convention contract differs. Refcounted handles are
 /// not an ownership kind — they are the `Shared<T>` type wrapper.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum OwnershipKind {
     /// Default — read-only borrow, caller retains ownership.
     #[default]
