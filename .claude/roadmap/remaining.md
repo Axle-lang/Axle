@@ -85,6 +85,17 @@ that still need investigation or are dependent on bigger fixes:
 Bugs surfaced by the public-book snippet-compilation sweep (each
 reproduced with a minimal program through `axle build` + run):
 
+- **Nested class-field of a heap object read across the `spawn`
+  boundary SIGSEGVs.** A worker thread (`spawn` → `*Job`) that reads a
+  *class-typed* field of a heap object composed on the spawning side
+  (e.g. `captured.dayState.x` inside the spawned closure) segfaults — a
+  nested class-typed slot is not correctly marshalled / kept live across
+  the spawn boundary when read from another thread. Field workaround:
+  inline the nested data as flat fields instead of a nested class field.
+  Repro/fix needed: a minimal `spawn` capturing a heap object and reading
+  `captured.nestedClassField.member` from the worker; likely a missing
+  escape/arena or capture-marshalling rule for a class-typed captured
+  field in `concurrency/{thunk,spawn}.rs`.
 - **Stale embedded stdlib metadata degrades `throws` contracts
   silently.** Re-diagnosed: native exceptions propagate correctly
   through callees AND coroutines at HEAD (pinned by
