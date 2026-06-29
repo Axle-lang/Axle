@@ -19,16 +19,17 @@
 //!   E0700/E0701/E0703/E0705 codes cover language-feature
 //!   "not yet implemented" diagnostics; E0702 is left open for a
 //!   future addition to that family.
-//! - **E0607 .. E0608** — reserved for the generics / traits family.
+//! - **E0607** — reserved for the generics / traits family.
 //!   The live codes there are E0601 (unsatisfied bound), E0602
 //!   (`match type` `unsupported` arm selected), E0603 (generic free-function
 //!   type argument uninferable), E0604 (owned/heap element in a generic
 //!   collection), E0605 (trait with no implementors used as a value type),
 //!   E0606 (a class relies on a trait default through structural conformance,
-//!   without an explicit `implements`) and E0609 (throwable implements a
-//!   trait). The remaining slots are open for future monomorphisation
-//!   diagnostics (ambiguous / orphan trait impl, non-dyn-compatible
-//!   `dyn Trait`, …) and carry no enum variant until one is minted.
+//!   without an explicit `implements`), E0608 (type arguments on a non-generic
+//!   function) and E0609 (throwable implements a trait). E0607 stays open for a
+//!   future monomorphisation diagnostic (ambiguous / orphan trait impl,
+//!   non-dyn-compatible `dyn Trait`, …) and carries no enum variant until
+//!   minted.
 //!
 //! ## E0001 — generic catch-all
 //!
@@ -154,8 +155,8 @@ pub enum ErrorCode {
     /// A generic free function call cannot infer a type parameter from its
     /// arguments — the parameter appears only in the return type
     /// (`fn make<T>() : T`) or in no inferable position, so there is nothing
-    /// to monomorphise against. Explicit type-argument calls are not yet a
-    /// surface, so such a function is uninstantiable.
+    /// to monomorphise against. Supply the type argument explicitly with a
+    /// turbofish call `f<Type>(…)`.
     E0603,
     /// A generic collection (`ArrayList<T>` / `HashMap<K, V>`, reconstructed
     /// from a carried Axle body) is instantiated with an owned / heap class
@@ -178,6 +179,11 @@ pub enum ErrorCode {
     /// lowered to `HirCallTarget::TraitMethod` would hit the dispatch default
     /// arm and abort at runtime. Rejected at the bound: declare `implements`.
     E0606,
+    /// A non-generic free function is called with explicit type arguments
+    /// (`f<i32>()` where `f` declares no type parameters). The turbofish form
+    /// is only meaningful for a generic function, so the type arguments have
+    /// nothing to bind. Rejected at the call site.
+    E0608,
     /// A throwable class (`extends Exception`, directly or transitively)
     /// implements a trait. Throwable classes are dispatched by name +
     /// `subclass_closure` and carry their `__type_id` RTTI tag in a
@@ -316,8 +322,9 @@ error_code_wire!(
     E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
     E0031, E0032, E0033, E0281, E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508,
     E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603, E0604, E0605, E0606,
-    E0609, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714, E0715, E0716,
-    E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729,
+    E0608, E0609, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714, E0715,
+    E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728,
+    E0729,
 );
 
 impl fmt::Display for ErrorCode {

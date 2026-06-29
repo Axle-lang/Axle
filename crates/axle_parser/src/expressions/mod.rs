@@ -46,6 +46,28 @@ impl Parser {
         self.parse_expression_bp(0)
     }
 
+    /// Parse a turbofish call `f<T, …>(args)` — the callee is already
+    /// parsed; this consumes the explicit `<…>` type arguments and the
+    /// argument list. Errors (which roll the speculation back) when the
+    /// `<…>` is not immediately followed by `(`.
+    fn try_parse_turbofish_call(&mut self, callee: Expression) -> Result<Expression, ParseError> {
+        let generic_args = self.maybe_parse_type_args()?;
+        if generic_args.is_empty() {
+            return Err(self.error(crate::messages::ERR_UNEXPECTED_POSTFIX));
+        }
+        self.expect(Token::LParen)?;
+        let args = self.parse_call_args_content()?;
+        let span = callee.span.merge(self.previous_span());
+        Ok(self.make_expr(
+            ExpressionKind::FunctionCall {
+                callee: Box::new(callee),
+                args,
+                generic_args,
+            },
+            span,
+        ))
+    }
+
     /// Parse expression with binding power (Pratt parser — main loop).
     pub fn parse_expression_bp(&mut self, min_bp: u8) -> Result<Expression, ParseError> {
         let start = self.current_span();
@@ -101,6 +123,23 @@ impl Parser {
                     span,
                 );
                 continue;
+            }
+
+            // Turbofish `f<T>(…)`: a generic call with explicit type
+            // arguments. Only attempted when `left` is a callable name and
+            // the `<…>` is immediately followed by `(`; otherwise the
+            // speculation rolls back and `<` stays the comparison operator.
+            if matches!(token, Token::Less)
+                && matches!(
+                    left.kind,
+                    ExpressionKind::Identifier(_) | ExpressionKind::ScopedPath { .. }
+                )
+            {
+                let callee = left.clone();
+                if let Ok(call) = self.with_speculation(|p| p.try_parse_turbofish_call(callee)) {
+                    left = call;
+                    continue;
+                }
             }
 
             if let Some((l_bp, r_bp)) = infix_binding_power(&token) {

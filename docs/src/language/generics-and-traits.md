@@ -12,13 +12,15 @@ compile-time type switch, and `@derive` boilerplate synthesis. For trait
 declaration basics and dynamic dispatch see
 [Object-oriented programming](../recipes/oop.md).
 
-> **Generic free functions infer their type arguments.** A free function
-> may be generic — `fn id<T>(v : T) : T` — and the type argument is
-> **inferred from the call** (`id(42)` instantiates `T = i32`); there is no
-> explicit `id<i32>(…)` call syntax. Every type parameter must appear in a
-> parameter so it can be inferred — one used only in the return type
-> (`fn make<T>() : T`) is rejected with `E0603`. Each distinct instantiation
-> is monomorphised, exactly like a generic class.
+> **Generic free functions infer their type arguments — or take them
+> explicitly.** A free function may be generic — `fn id<T>(v : T) : T` — and the
+> type argument is **inferred from the call** (`id(42)` instantiates `T = i32`).
+> When a type parameter can't be inferred — it appears only in the return type
+> or only in the body (`fn make<T>() : T`, `fn pick<T>() { match type T { … } }`)
+> — pass it explicitly with a **turbofish** call: `make<i32>()`. Inference with
+> no usable position and no turbofish is rejected with `E0603`; a turbofish on a
+> non-generic function is `E0608`. Each distinct instantiation is monomorphised,
+> exactly like a generic class.
 
 ## Generic classes
 

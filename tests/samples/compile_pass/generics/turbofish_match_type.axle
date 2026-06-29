@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 7
+// Turbofish `pick<i32>()` pins `T` explicitly. Without it `T` appears only in
+// the `match type` body and is uninferrable from the (empty) value arguments
+// (E0603); the explicit type argument makes the free generic fn callable. The
+// fold collapses the matching arm at instantiation.
+fn pick<T>() : i32 {
+    return match type T {
+        i32 => 7,
+        i64 => 9,
+    };
+}
+
+fn main() : i32 {
+    return pick<i32>();
+}

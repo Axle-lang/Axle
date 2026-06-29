@@ -59,9 +59,16 @@ impl SemanticError {
         cannot_infer_type_args(name: &str) = E0603,
         "cannot infer the type argument(s) of generic function `{name}` from its \
          arguments",
-        hint = "Each type parameter must appear in a parameter type so it can be \
-                inferred from a call argument. A type parameter used only in the \
-                return type (e.g. `fn make<T>() : T`) cannot be inferred."
+        hint = "Supply the type argument explicitly with a turbofish call \
+                `{name}<Type>(…)`, or make each type parameter appear in a \
+                parameter type so it can be inferred from a call argument."
+    );
+
+    def_error!(
+        type_args_on_non_generic(name: &str) = E0608,
+        "function `{name}` is not generic but is called with type arguments",
+        hint = "Remove the `<…>` type arguments — only a generic function \
+                `fn {name}<T>(…)` accepts them."
     );
 
     def_error!(

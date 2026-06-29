@@ -3,7 +3,7 @@
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{CallableResolution, LowerCtx};
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 
@@ -18,6 +18,7 @@ pub(crate) fn function_call(
     ctx: &mut LowerCtx,
     callee: &AstExpression,
     args: &[AstExpression],
+    generic_args: &[AxleType],
     span: Span,
 ) -> HirExpr {
     // Route by callee shape; an unresolvable callee yields a
@@ -42,6 +43,28 @@ pub(crate) fn function_call(
         }
     };
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    // Explicit type arguments from a turbofish call `f<T>(…)`. When present
+    // they pin the monomorphisation directly, so a free fn whose `T` appears
+    // only in the body (uninferrable from the value args) becomes callable.
+    let explicit: Vec<HirType> = generic_args
+        .iter()
+        .map(|t| crate::hir_builder::types::resolve_type(ctx, t, span))
+        .collect();
+    // Type arguments are only meaningful on a generic function; reject a
+    // turbofish on a non-generic callee (`f<i32>()` where `f` has no type
+    // params) rather than silently dropping the arguments.
+    if !explicit.is_empty() {
+        let is_generic = matches!(&target, HirCallTarget::Function(fid)
+            if ctx.program.functions.get(fid.0 as usize).is_some_and(|f| !f.type_params.is_empty()));
+        if !is_generic {
+            let name = match &callee.kind {
+                ExpressionKind::Identifier(n) => n.as_str(),
+                _ => "",
+            };
+            ctx.err(SemanticError::type_args_on_non_generic(name, span));
+            return ctx.make_error(span, HirType::Unit);
+        }
+    }
     // A generic free function (`fn id<T>(…)`) dispatches to a per-call
     // monomorphised copy: infer the concrete type arguments from the argument
     // types and retarget the call to the specialised function. The abstract
@@ -60,7 +83,11 @@ pub(crate) fn function_call(
                 }) =>
             {
                 match crate::hir_builder::stdlib_class::monomorphise_free_fn_call(
-                    ctx, fid, &hir_args, span,
+                    ctx,
+                    fid,
+                    &hir_args,
+                    (!explicit.is_empty()).then_some(explicit.as_slice()),
+                    span,
                 ) {
                     Some(specialised) => HirCallTarget::Function(specialised),
                     None => return ctx.make_error(span, HirType::Unit),

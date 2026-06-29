@@ -241,27 +241,28 @@ transform rewrites the body. See
 | E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
 | E0726 | `async fn` without a suspension point (`await` / `.join()` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |
 
-## Generics / traits (E0601-E0606, E0609)
+## Generics / traits (E0601-E0606, E0608, E0609)
 
-Monomorphisation-time rejections at the instantiation / call site. E0601 is minted by `stdlib_class/instantiate/bounds.rs`; E0602 by `hir_builder/expr/ctrl/match_type.rs`; E0603 by `stdlib_class/instantiate/free_fn.rs` (at the call site); E0604 by `stdlib_class/instantiate/bounds.rs`; E0605 by `hir_checks/value_trait_use`; E0606 by `stdlib_class/instantiate/bounds.rs`; E0609 by `hir_checks/trait_conformance`. See [`../sema/typing/traits-and-generics.md`](../sema/typing/traits-and-generics.md).
+Monomorphisation-time rejections at the instantiation / call site. E0601 is minted by `stdlib_class/instantiate/bounds.rs`; E0602 by `hir_builder/expr/ctrl/match_type.rs`; E0603 by `stdlib_class/instantiate/free_fn.rs` (at the call site); E0604 by `stdlib_class/instantiate/bounds.rs`; E0605 by `hir_checks/value_trait_use`; E0606 by `stdlib_class/instantiate/bounds.rs`; E0608 by `expr/dispatch/calls/free_function.rs`; E0609 by `hir_checks/trait_conformance`. See [`../sema/typing/traits-and-generics.md`](../sema/typing/traits-and-generics.md).
 
 | Code | Trigger |
 |---|---|
 | E0601 | A trait bound `<T: Trait>` is not satisfied by the concrete type argument supplied at the call site (`save(socket)` where `Socket` is not `Serialize`). The diagnostic points at the argument, not the generic definition. Satisfaction is by any of three paths — `class_implements`, the trait's `impl Self` table, or structural conformance. |
 | E0602 | A `match type` arm marked `unsupported "msg"` is selected — by a concrete scrutinee or at a generic instantiation. Raised in sema (carrying the author's message) so the residual node never reaches codegen. |
-| E0603 | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position. Explicit type-argument calls are not a surface, so such a function is uninstantiable. |
+| E0603 | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position. Hint: supply it explicitly with a turbofish call `make<Type>(…)`. |
 | E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with an element that is an owned / heap class (one carrying a destructor). A carried body's per-element cleanup is frozen and would never free those elements (a leak). Future resolution: per-instance re-derivation (the owned-collections workstream). Hint: use a value or primitive element type. |
 | E0605 | A trait with no implementing class at all (neither a primitive `impl Self` nor a box) is used as a value / parameter / field type. Its set of vtable rows is empty, so a value typed as that trait has nowhere to dispatch — the guard rejects it here rather than letting codegen ICE on the empty `trait_vtables`. Hint: add a class that implements the trait, or an `impl Self`. |
 | E0606 | A class satisfies a trait bound `<T: Trait>` structurally (it provides the required methods) but **omits a method the trait supplies a default for**, without declaring `implements Trait`. A default body is grafted only for an explicit implementor, so the structural class would carry no vtable row for that slot and a bounded call would abort at runtime. Rejected here. Hint: declare `implements Trait` on the class to inherit the default. |
+| E0608 | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form only binds against a generic function's type parameters, so the arguments have nothing to bind. Hint: remove the `<…>`. |
 | E0609 | A throwable class (`extends Exception`, directly or transitively) implements a trait. A throwable carries its `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload` ABI), whereas trait dispatch reads the tag from the *leading* header slot — so the combination would read the first user field as the tag and miscompile. Rejected in sema (and re-asserted at codegen by the trait-dispatch invariant, which reads the tag from offset 0). |
 
-**Reserved in this range** : E0604, E0605 and E0606 are now minted (see the table above); E0607–E0608 stay open for the generics / traits family. The reserved slots carry **no `ErrorCode` variant** (`axle_sema::error::code` has only the reserved comment). Some trait-correctness cases are already covered by existing codes, so no new code is minted for them:
+**Reserved in this range** : E0604, E0605, E0606 and E0608 are now minted (see the table above); only E0607 stays open for the generics / traits family. The reserved slot carries **no `ErrorCode` variant** (`axle_sema::error::code` has only the reserved comment). Some trait-correctness cases are already covered by existing codes, so no new code is minted for them:
 
 - A **static** class method offered against an **instance** trait contract is reported as a missing body — **E0026** (`trait_conformance::signature_matches` rejects a receiver-less method, since trait dispatch prepends a receiver with no parameter slot).
 - A trait-method **override / inherited signature mismatch** is **E0029** — conformance re-checks the full base chain, so an override whose signature drifts from the contract is caught.
 - A checked exception that escapes a **trait-typed call** is **E0005** — the call site enforces the trait method's declared `!` set exactly like a direct call.
 
-E0607 remains earmarked for the real `dyn` fat-pointer / heterogeneous-`dyn` case (a non-dyn-compatible `dyn Trait`); see `roadmap/remaining.md` §DyN-FP. The other slot (E0608) is unassigned. The previously-unguarded shape — a value typed as a trait with **zero implementing classes**, whose empty `trait_vtables` could ICE at codegen — is now caught upstream by **E0605**.
+E0607 remains earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/remaining.md`). The previously-unguarded shape — a value typed as a trait with **zero implementing classes**, whose empty `trait_vtables` could ICE at codegen — is now caught upstream by **E0605**.
 
 ## Codegen errors
 

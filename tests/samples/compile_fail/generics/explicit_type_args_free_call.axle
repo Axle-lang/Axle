@@ -1,7 +1,8 @@
-// Explicit type-argument calls on free functions do not parse: `f<i32>()`
-// is read as a comparison, not a generic instantiation, so the call site is
-// a syntax error with no Exxxx diagnostic code. No `// EXPECT_ERROR:` line —
-// the harness only requires that compilation fails.
+// EXPECT_ERROR: E0608
+// `f<i32>()` now parses as a turbofish call, but `f` is not generic — supplying
+// type arguments to a non-generic function is rejected (E0608) rather than
+// silently dropping them. (A generic `fn f<T>()` called with a turbofish is the
+// compile_pass case — see `compile_pass/generics/turbofish_match_type.axle`.)
 
 fn f() : i32 {
     return 0;

@@ -147,9 +147,11 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         }
         ExpressionKind::Await(future) => concurrency::await_expr(ctx, future, expr.span),
 
-        ExpressionKind::FunctionCall { callee, args, .. } => {
-            calls::function_call(ctx, callee, args, expr.span)
-        }
+        ExpressionKind::FunctionCall {
+            callee,
+            args,
+            generic_args,
+        } => calls::function_call(ctx, callee, args, generic_args, expr.span),
         ExpressionKind::MethodCall {
             object,
             method,

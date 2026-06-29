@@ -25,14 +25,24 @@ pub(in crate::hir_builder) fn monomorphise_call(
     ctx: &mut LowerCtx,
     template_fid: FunctionId,
     hir_args: &[HirExpr],
+    explicit: Option<&[HirType]>,
     span: Span,
 ) -> Option<FunctionId> {
     let template = ctx.program.function(template_fid);
     let arity = template.type_params.len();
-    let Some(concrete) = infer_type_args(template, hir_args, arity) else {
-        let name = template.name.clone();
-        ctx.err(SemanticError::cannot_infer_type_args(&name, span));
-        return None;
+    // A turbofish `f<T>(…)` pins the type arguments directly; otherwise infer
+    // them from the value arguments (and report E0603 if a parameter is left
+    // undetermined — e.g. `T` appears only in the body).
+    let concrete = match explicit {
+        Some(args) if args.len() == arity => args.to_vec(),
+        _ => {
+            let Some(concrete) = infer_type_args(template, hir_args, arity) else {
+                let name = template.name.clone();
+                ctx.err(SemanticError::cannot_infer_type_args(&name, span));
+                return None;
+            };
+            concrete
+        }
     };
     Some(instantiate(ctx, template_fid, &concrete))
 }
