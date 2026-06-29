@@ -44,7 +44,6 @@ fn test_visitor_walk_pattern() {
         fn visit_function(&mut self, _: &FunctionDecl) {}
         fn visit_class(&mut self, _: &ClassDecl) {}
         fn visit_struct(&mut self, _: &StructDecl) {}
-        fn visit_interface(&mut self, _: &InterfaceDecl) {}
         fn visit_statement(&mut self, _: &Statement) {}
         fn visit_expression(&mut self, _: &Expression) {}
         fn visit_type(&mut self, _: &AxleType) {}

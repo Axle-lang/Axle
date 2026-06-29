@@ -1,6 +1,6 @@
 use crate::declaration::{
     Annotation, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl, FunctionDecl,
-    InterfaceDecl, StructDecl,
+    ImplSelfBody, StructDecl, TraitDecl, TypePattern,
 };
 use crate::program::Program;
 
@@ -19,7 +19,7 @@ pub fn walk_declaration(visitor: &mut dyn AstVisitor, decl: &Declaration) {
         DeclarationKind::Function(f) => walk_function(visitor, f),
         DeclarationKind::Class(c) => walk_class(visitor, c),
         DeclarationKind::Struct(s) => walk_struct(visitor, s),
-        DeclarationKind::Interface(i) => walk_interface(visitor, i),
+        DeclarationKind::Trait(t) => walk_trait(visitor, t),
         DeclarationKind::Enum(e) => walk_enum(visitor, e),
         DeclarationKind::Variable(v) => {
             if let Some(ty) = &v.var_type {
@@ -69,6 +69,15 @@ pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
             }
         }
     }
+    // `when T: … { fn … }` conditional methods are real bodies gated on a
+    // bound; a walk that skipped them would silently miss their parameter
+    // / return types and statements (e.g. an LSP or bound-verification
+    // pass walking the AST).
+    for when_block in &class.when_blocks {
+        for method in &when_block.methods {
+            walk_function(visitor, method);
+        }
+    }
 }
 
 pub fn walk_struct(visitor: &mut dyn AstVisitor, strct: &StructDecl) {
@@ -81,13 +90,53 @@ pub fn walk_struct(visitor: &mut dyn AstVisitor, strct: &StructDecl) {
     }
 }
 
-pub fn walk_interface(visitor: &mut dyn AstVisitor, iface: &InterfaceDecl) {
-    visitor.visit_interface(iface);
-    for method in &iface.methods {
+pub fn walk_trait(visitor: &mut dyn AstVisitor, trait_decl: &TraitDecl) {
+    visitor.visit_trait(trait_decl);
+    // Supertraits are listed after `:` (`trait Display : Show`); each is a
+    // real type reference an LSP / bound-verification pass must see.
+    for supertrait in &trait_decl.supertraits {
+        walk_type(visitor, supertrait);
+    }
+    for method in &trait_decl.methods {
         for param in &method.params {
             walk_type(visitor, &param.param_type);
         }
         walk_type(visitor, &method.return_type);
+        for thrown in &method.throws {
+            walk_type(visitor, thrown);
+        }
+        if let Some(body) = &method.default_body {
+            walk_block(visitor, body);
+        }
+    }
+    // The central `impl Self { Type => body }` table: each branch carries a
+    // type pattern (with real type references) and either an inline
+    // expression or block body. A walk that skipped them would miss those
+    // sub-nodes entirely.
+    for branch in &trait_decl.impl_self {
+        walk_type_pattern(visitor, &branch.pattern);
+        match &branch.body {
+            ImplSelfBody::Expr(expr) => walk_expression(visitor, expr),
+            ImplSelfBody::Block(block) => walk_block(visitor, block),
+            // Delegation names a function and `unsupported` carries only a
+            // message string — neither holds a walkable sub-node.
+            ImplSelfBody::Delegate(_) | ImplSelfBody::Unsupported(_) => {}
+        }
+    }
+}
+
+/// Walk the type references held by a type-level pattern — the left side of
+/// an `impl Self` branch or a `match type` arm. `Wildcard` holds none; the
+/// other forms carry one or more bound types sema must resolve.
+pub fn walk_type_pattern(visitor: &mut dyn AstVisitor, pattern: &TypePattern) {
+    match pattern {
+        TypePattern::Type(ty) => walk_type(visitor, ty),
+        TypePattern::Wildcard => {}
+        TypePattern::WildcardWhere(bounds) => {
+            for bound in bounds {
+                walk_type(visitor, bound);
+            }
+        }
     }
 }
 

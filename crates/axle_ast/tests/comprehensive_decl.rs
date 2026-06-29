@@ -17,7 +17,6 @@ fn test_decl_function_simple() {
         is_native: false,
         is_inline: false,
         is_static: false,
-        is_abstract: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(
@@ -57,7 +56,6 @@ fn test_decl_function_with_params() {
         is_native: false,
         is_inline: false,
         is_static: false,
-        is_abstract: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(
@@ -151,12 +149,12 @@ fn test_decl_struct_with_fields() {
 #[test]
 fn test_decl_class_simple() {
     let class = ClassDecl {
-        is_abstract: false,
         name: "Animal".to_string(),
         base_class: None,
-        interfaces: vec![],
+        traits: vec![],
         members: vec![],
         generic_params: vec![],
+        when_blocks: vec![],
         is_exception: false,
     };
     let decl = Declaration::new(
@@ -170,15 +168,15 @@ fn test_decl_class_simple() {
 #[test]
 fn test_decl_class_with_base() {
     let class = ClassDecl {
-        is_abstract: false,
         name: "Dog".to_string(),
         base_class: Some(AxleType::Named {
             name: "Animal".to_string(),
             generic_args: vec![],
         }),
-        interfaces: vec![],
+        traits: vec![],
         members: vec![],
         generic_params: vec![],
+        when_blocks: vec![],
         is_exception: false,
     };
     let decl = Declaration::new(
@@ -193,19 +191,21 @@ fn test_decl_class_with_base() {
 }
 
 #[test]
-fn test_decl_interface() {
-    let interface = InterfaceDecl {
+fn test_decl_trait() {
+    let trait_decl = TraitDecl {
         name: "Drawable".to_string(),
-        methods: vec![],
         generic_params: vec![],
-        extends: vec![],
+        supertraits: vec![],
+        methods: vec![],
+        impl_self: vec![],
+        span: Span::new(0, 20),
     };
     let decl = Declaration::new(
-        DeclarationKind::Interface(interface),
+        DeclarationKind::Trait(trait_decl),
         Span::new(0, 20),
         NodeId::new(8),
     );
-    assert!(matches!(decl.kind, DeclarationKind::Interface(_)));
+    assert!(matches!(decl.kind, DeclarationKind::Trait(_)));
 }
 
 #[test]

@@ -32,9 +32,17 @@ fn test_class_keyword() {
 }
 
 #[test]
-fn test_interface_keyword() {
+fn test_trait_keyword() {
+    let tokens = tokenize("trait").unwrap();
+    assert_eq!(tokens[0].token, Token::Trait);
+}
+
+#[test]
+fn test_interface_is_not_a_keyword() {
+    // `interface` was removed as a keyword; it now lexes as a plain
+    // identifier (the language has only `trait`).
     let tokens = tokenize("interface").unwrap();
-    assert_eq!(tokens[0].token, Token::Interface);
+    assert_eq!(tokens[0].token, Token::Identifier("interface".to_string()));
 }
 
 #[test]
@@ -164,11 +172,10 @@ fn test_await_keyword() {
 
 #[test]
 fn test_qualifier_keywords() {
-    let tokens = tokenize("const static inline abstract").unwrap();
+    let tokens = tokenize("const static inline").unwrap();
     assert_eq!(tokens[0].token, Token::Const);
     assert_eq!(tokens[1].token, Token::Static);
     assert_eq!(tokens[2].token, Token::Inline);
-    assert_eq!(tokens[3].token, Token::Abstract);
 }
 
 #[test]

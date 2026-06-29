@@ -31,6 +31,7 @@ pub mod keywords;
 pub mod lexer;
 mod literals;
 pub mod token;
+mod token_display;
 
 pub use doc_scan::{clean_block_doc, scan_doc_blocks, scan_line_doc_blocks, DocBlock};
 pub use error::LexError;

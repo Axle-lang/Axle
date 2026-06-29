@@ -16,7 +16,6 @@ fn test_declaration_creation() {
         is_native: false,
         is_inline: false,
         is_static: false,
-        is_abstract: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(
@@ -83,7 +82,6 @@ fn test_function_decl() {
         is_native: false,
         is_inline: false,
         is_static: false,
-        is_abstract: false,
         generic_params: vec![],
     };
     assert_eq!(func.name, "add");
@@ -94,12 +92,12 @@ fn test_function_decl() {
 #[test]
 fn test_class_decl() {
     let class = ClassDecl {
-        is_abstract: false,
         name: "Animal".to_string(),
         base_class: None,
-        interfaces: vec![],
+        traits: vec![],
         members: vec![],
         generic_params: vec![],
+        when_blocks: vec![],
         is_exception: false,
     };
     assert_eq!(class.name, "Animal");

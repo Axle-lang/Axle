@@ -26,7 +26,7 @@ pub const KEYWORDS: &[&str] = &[
     "let",
     "class",
     "struct",
-    "interface",
+    "trait",
     "enum",
     "type",
     "exception",
@@ -48,10 +48,10 @@ pub const KEYWORDS: &[&str] = &[
     // Qualifiers
     "static",
     "inline",
-    "abstract",
     "mut",
     "own",
     "native",
+    "dyn",
     // Visibility
     "pub",
     // OOP

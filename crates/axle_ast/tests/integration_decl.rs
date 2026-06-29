@@ -15,7 +15,6 @@ fn test_declaration_function() {
         is_native: false,
         is_inline: false,
         is_static: false,
-        is_abstract: false,
         generic_params: vec![],
     };
 
@@ -60,12 +59,12 @@ fn test_declaration_struct() {
 #[test]
 fn test_declaration_class() {
     let class = ClassDecl {
-        is_abstract: false,
         name: "MyClass".to_string(),
         base_class: None,
-        interfaces: vec![],
+        traits: vec![],
         members: vec![],
         generic_params: vec![],
+        when_blocks: vec![],
         is_exception: false,
     };
 
@@ -97,28 +96,31 @@ fn test_declaration_enum() {
 }
 
 #[test]
-fn test_declaration_interface() {
-    let method = InterfaceMethod {
+fn test_declaration_trait() {
+    let method = TraitMethod {
         name: "draw".to_string(),
         params: vec![],
         return_type: AxleType::Void,
         throws: vec![],
+        default_body: None,
         span: Span::new(0, 4),
     };
 
-    let interface = InterfaceDecl {
+    let trait_decl = TraitDecl {
         name: "Drawable".to_string(),
-        methods: vec![method],
         generic_params: vec![],
-        extends: vec![],
+        supertraits: vec![],
+        methods: vec![method],
+        impl_self: vec![],
+        span: Span::new(0, 10),
     };
 
     let decl = Declaration::new(
-        DeclarationKind::Interface(interface),
+        DeclarationKind::Trait(trait_decl),
         Span::new(0, 10),
         NodeId::new(0),
     );
-    assert!(matches!(decl.kind, DeclarationKind::Interface(_)));
+    assert!(matches!(decl.kind, DeclarationKind::Trait(_)));
 }
 
 #[test]

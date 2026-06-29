@@ -23,8 +23,10 @@ pub enum Token {
     Class,
     #[token("struct")]
     Struct,
-    #[token("interface")]
-    Interface,
+    /// `trait Name { … }` — the named, open capability contract
+    /// (structural by default; `: Trait` opts into a checked impl).
+    #[token("trait")]
+    Trait,
     #[token("enum")]
     Enum,
     #[token("type")]
@@ -67,14 +69,16 @@ pub enum Token {
     Static,
     #[token("inline")]
     Inline,
-    #[token("abstract")]
-    Abstract,
     #[token("mut")]
     Mut,
     #[token("own")]
     Own,
     #[token("native")]
     Native,
+    /// `dyn Trait` — the runtime (vtable + boxed) trait-object type
+    /// modifier, as opposed to a static `<T: Trait>` bound.
+    #[token("dyn")]
+    Dyn,
 
     // === KEYWORDS: VISIBILITY ===
     /// Rust-style export marker — the canonical visibility keyword. On a
@@ -200,8 +204,15 @@ pub enum Token {
     Dot,
     #[token("?.")]
     SafeNav,
+    /// `=>` — the canonical arm arrow for `match` / `match type` / a trait
+    /// `impl Self` table / a lambda body. `->` (Arrow) is an accepted
+    /// alternative spelling; both parse to the same arm.
     #[token("=>")]
     FatArrow,
+    /// `->` — accepted alternative spelling of the arm arrow; `=>`
+    /// (FatArrow) is canonical. Both parse to the same arm.
+    #[token("->")]
+    Arrow,
     #[token("@")]
     At,
 
@@ -350,11 +361,10 @@ pub mod primitive_ty {
     pub const CHAR: &str = "char";
     pub const STRING: &str = "string";
 
-    /// Every primitive type spelling, in declaration order. Downstream
-    /// consumers that enumerate the primitive surface (LSP type-position
-    /// completion) iterate this rather than re-typing the literal list, so
-    /// a new primitive can never be present in one place and missing from
-    /// another.
+    /// Every primitive type spelling, in declaration order — for callers
+    /// (e.g. the LSP's type-name completion) that enumerate the set rather
+    /// than match one name. `void` is a separate keyword ([`super::kw::VOID`])
+    /// and is added by callers that accept it in type position.
     pub const ALL: &[&str] = &[I8, I16, I32, I64, F32, F64, BOOLEAN, CHAR, STRING];
 }
 
@@ -388,22 +398,58 @@ pub mod kw {
     pub const VOID: &str = "void";
 }
 
-impl std::fmt::Display for Token {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            // Literals: show their values
-            Token::Identifier(s) => write!(f, "'{}'", s),
-            Token::IntLiteral(n) => write!(f, "{}", n),
-            Token::FloatLiteral(n) => write!(f, "{}", n),
-            Token::StringLiteral(s) => write!(f, "\"{}\"", s.escape_default()),
-            Token::CharLiteral(c) => write!(f, "'{}'", c.escape_default()),
-            Token::DocComment(s) => write!(f, "///{}", s),
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tokenize;
 
-            // Special
-            Token::Eof => write!(f, "EOF"),
+    /// Lex `src`, asserting it is exactly one real token (ignoring the
+    /// trailing `Eof`), and return it.
+    fn single(src: &str) -> Token {
+        let toks = tokenize(src).expect("lex");
+        let real: Vec<Token> = toks
+            .into_iter()
+            .map(|t| t.token)
+            .filter(|t| *t != Token::Eof)
+            .collect();
+        assert_eq!(
+            real.len(),
+            1,
+            "`{src}` did not lex to a single token: {real:?}"
+        );
+        real[0].clone()
+    }
 
-            // Everything else: debug representation
-            other => write!(f, "{:?}", other),
-        }
+    /// Each `kw::` const must lex to its keyword token — the guard the
+    /// module doc promises, so a `#[token("…")]` rename that forgets the
+    /// mirror const (or vice-versa) fails here instead of silently drifting.
+    #[test]
+    fn kw_consts_lex_to_their_token() {
+        assert_eq!(single(kw::LET), Token::Let);
+        assert_eq!(single(kw::VOID), Token::Void);
+        assert_eq!(single(kw::CONST), Token::Const);
+        assert_eq!(single(kw::USE), Token::Use);
+        assert_eq!(single(kw::NEW), Token::New);
+        assert_eq!(single(kw::THIS), Token::This);
+        assert_eq!(single(kw::SUPER), Token::Super);
+        assert_eq!(single(kw::PTR), Token::Ptr);
+        assert_eq!(single(kw::SHARED), Token::Shared);
+        assert_eq!(single(kw::VOLATILE), Token::Volatile);
+        assert_eq!(single(kw::UNSAFE), Token::Unsafe);
+        assert_eq!(single(kw::READONLY), Token::Readonly);
+    }
+
+    /// Each `primitive_ty::` const must lex to its type token.
+    #[test]
+    fn primitive_ty_consts_lex_to_their_token() {
+        assert_eq!(single(primitive_ty::I8), Token::TypeI8);
+        assert_eq!(single(primitive_ty::I16), Token::TypeI16);
+        assert_eq!(single(primitive_ty::I32), Token::TypeI32);
+        assert_eq!(single(primitive_ty::I64), Token::TypeI64);
+        assert_eq!(single(primitive_ty::F32), Token::TypeF32);
+        assert_eq!(single(primitive_ty::F64), Token::TypeF64);
+        assert_eq!(single(primitive_ty::BOOLEAN), Token::TypeBoolean);
+        assert_eq!(single(primitive_ty::CHAR), Token::TypeChar);
+        assert_eq!(single(primitive_ty::STRING), Token::TypeString);
     }
 }
