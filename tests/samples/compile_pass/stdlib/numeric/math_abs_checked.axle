@@ -6,13 +6,15 @@ use std::numeric::math;
 
 fn main() : i32 ! ArithmeticException {
     // Normal magnitudes — Math facade.
-    if (Math::absCheckedI32(0 - 5) != 5)                     { return 1; }
-    if (Math::absCheckedI32(5) != 5)                         { return 2; }
-    if (Math::absCheckedI64(0 - 5000000000) != 5000000000)   { return 3; }
+    if (Math::absCheckedI32(0 - 5) != 5) { return 1; }
+    if (Math::absCheckedI32(5) != 5) { return 2; }
+    if (Math::absCheckedI64(0 - 5000000000) != 5000000000) {
+        return 3;
+    }
 
     // Math facade — same names.
-    if (Math::absCheckedI32(0 - 9) != 9)                { return 4; }
-    if (Math::absCheckedI64(0 - 9) != 9)                { return 5; }
+    if (Math::absCheckedI32(0 - 9) != 9) { return 4; }
+    if (Math::absCheckedI64(0 - 9) != 9) { return 5; }
 
     // i32::MIN overflow path throws ArithmeticException.
     let caught32 : i32 = 0;
@@ -21,7 +23,7 @@ fn main() : i32 ! ArithmeticException {
     } catch e : ArithmeticException {
         caught32 = 1;
     }
-    if (caught32 != 1)                                 { return 6; }
+    if (caught32 != 1) { return 6; }
 
     // i64::MIN overflow path throws ArithmeticException.
     let caught64 : i32 = 0;
@@ -30,7 +32,7 @@ fn main() : i32 ! ArithmeticException {
     } catch e : ArithmeticException {
         caught64 = 1;
     }
-    if (caught64 != 1)                                 { return 7; }
+    if (caught64 != 1) { return 7; }
 
     return 0;
 }

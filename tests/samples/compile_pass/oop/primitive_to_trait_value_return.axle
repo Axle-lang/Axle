@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// Primitive→trait coercion (§5.11.5) at the function-return slot. A primitive
+// `return` value flowing into a trait-typed return type (`fn make() : D`) is
+// boxed so it carries the `__type_id` RTTI header trait dispatch reads; the
+// caller dispatches `x.d()` through that box to the `i32` `impl Self` body
+// (which returns 5). The 50-iteration loop turns any use-after-free or
+// double-free into a SIGSEGV / wrong exit; a clean exit 0 proves the
+// per-return box is allocated, dispatched, and read back soundly.
+//
+// LIMITATION (documented, not a miscompile): the returned box escapes through
+// a trait-typed slot — a borrow-view in the type model — so the heap box is
+// conservatively *leaked* rather than freed once. A scalar box owns no inner
+// resource, so the leak is bounded and memory-safe (no dangle, no double
+// free); single-free under escape awaits an owned-trait representation.
+
+trait D {
+    fn d() : i32;
+    impl Self {
+        i32 => 5,
+    }
+}
+
+fn make(seed : i32) : D {
+    return seed;
+}
+
+fn main() : i32 {
+    let acc : i32 = 0;
+    for (i of 0..50) {
+        let x : D = make(7);
+        acc = acc + x.d();
+    }
+    if (acc != 250) {
+        return 1;
+    }
+    return 0;
+}

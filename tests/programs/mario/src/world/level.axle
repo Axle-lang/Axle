@@ -19,12 +19,11 @@ use crate::config::tFlag;
 
 /** Whether a tile code blocks movement (a pure check on the code). */
 fn isSolid(code : i32) : bool {
-    return code == tGround || code == tBrick || code == tQuestion
-        || code == tUsed || code == tPipe;
+    return code == tGround || code == tBrick || code == tQuestion || code == tUsed || code == tPipe;
 }
 
 class Level {
-    grid : i32[],
+    grid : i32[];
 
     constructor() {
         let w : i32 = levelWidth;
@@ -41,19 +40,16 @@ class Level {
         this.buildCoins();
         this.buildFlag();
     }
-
     fn at(x : i32, y : i32) : i32 {
         if (x < 0 || x >= levelWidth) { return tGround; }
         if (y < 0 || y >= levelHeight) { return tEmpty; }
         return this.grid[y * levelWidth + x];
     }
-
     fn setTile(x : i32, y : i32, v : i32) : void {
         if (x >= 0 && x < levelWidth && y >= 0 && y < levelHeight) {
             this.grid[y * levelWidth + x] = v;
         }
     }
-
     fn solidRow(col : i32, rTop : i32, rBot : i32) : bool {
         let r : i32 = rTop;
         while (r <= rBot) {
@@ -62,7 +58,6 @@ class Level {
         }
         return false;
     }
-
     fn solidCol(row : i32, cLeft : i32, cRight : i32) : bool {
         let c : i32 = cLeft;
         while (c <= cRight) {
@@ -91,9 +86,7 @@ class Level {
         let h : i32 = levelHeight;
         let x : i32 = 0;
         while (x < w) {
-            let pit : bool = (x >= 30 && x <= 33)
-                || (x >= 66 && x <= 69)
-                || (x >= 108 && x <= 111);
+            let pit : bool = (x >= 30 && x <= 33) || (x >= 66 && x <= 69) || (x >= 108 && x <= 111);
             if (!pit) {
                 this.setTile(x, h - 2, tGround);
                 this.setTile(x, h - 1, tGround);
@@ -113,7 +106,7 @@ class Level {
 
     /** Floating `?` blocks and bricks to bump from below. */
     fn buildBlocks() : void {
-        let r : i32 = levelHeight - 6;     // a comfortable jump above the floor
+        let r : i32 = levelHeight - 6; // a comfortable jump above the floor
         this.setTile(10, r, tQuestion);
         this.setTile(12, r, tBrick);
         this.setTile(13, r, tQuestion);
@@ -133,9 +126,9 @@ class Level {
         let r : i32 = levelHeight - 8;
         this.setTile(10, r, tCoin);
         this.setTile(13, r, tCoin);
-        this.fill(31, levelHeight - 5, 32, levelHeight - 5, tCoin);   // over pit 1
+        this.fill(31, levelHeight - 5, 32, levelHeight - 5, tCoin); // over pit 1
         this.setTile(42, r, tCoin);
-        this.fill(67, levelHeight - 5, 68, levelHeight - 5, tCoin);   // over pit 2
+        this.fill(67, levelHeight - 5, 68, levelHeight - 5, tCoin); // over pit 2
         this.setTile(85, r, tCoin);
         this.fill(109, levelHeight - 5, 110, levelHeight - 5, tCoin); // over pit 3
         this.setTile(121, r, tCoin);

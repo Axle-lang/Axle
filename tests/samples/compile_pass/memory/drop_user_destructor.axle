@@ -11,12 +11,11 @@ use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 
 class Guard {
-    cell : i64,
+    cell : i64;
 
     constructor(c : i64) {
         this.cell = c;
     }
-
     drop() {
         unsafe {
             let p : ptr<i32> = this.cell as ptr<i32>;
@@ -42,7 +41,9 @@ fn main() : i32 {
         let read : ptr<i32> = cell as ptr<i32>;
         seen = *read;
     }
-    unsafe { libc_free(cell as ptr); }
+    unsafe {
+        libc_free(cell as ptr);
+    }
 
     if (seen == 0) { return 1; }
     if (seen != 1) { return 2; }

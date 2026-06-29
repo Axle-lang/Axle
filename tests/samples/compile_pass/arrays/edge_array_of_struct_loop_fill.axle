@@ -7,8 +7,8 @@
 // `cells[i].sq`. This stresses the element stride (sizeof Cell) under
 // a runtime index on the store side.
 struct Cell {
-    id: i32,
-    sq: i32,
+    id : i32;
+    sq : i32;
 }
 
 fn main() : i32 {
@@ -28,7 +28,7 @@ fn main() : i32 {
     }
 
     for (i of 0..8) {
-        if (cells[i].id != i)     { exit(101); }
+        if (cells[i].id != i) { exit(101); }
         if (cells[i].sq != i * i) { exit(102); }
     }
 

@@ -8,14 +8,14 @@ fn main() : i32 {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
     m.put(1, 10);
     m.put(2, 0);
-    if (m.get(999) != null) { return 1; }   // absent -> null
-    if (m.get(1) == null)   { return 2; }   // present -> not null
-    if (m.get(1) != 10)     { return 3; }
+    if (m.get(999) != null) { return 1; } // absent -> null
+    if (m.get(1) == null) { return 2; }   // present -> not null
+    if (m.get(1) != 10) { return 3; }
     // A stored 0 is present, not a miss.
-    if (m.get(2) == null)   { return 4; }
-    if (m.get(2) != 0)      { return 5; }
+    if (m.get(2) == null) { return 4; }
+    if (m.get(2) != 0) { return 5; }
     // The map is still usable after a missed lookup.
-    if (m.get(3) != null)   { return 6; }
-    if (m.get(1) != 10)     { return 7; }
+    if (m.get(3) != null) { return 6; }
+    if (m.get(1) != 10) { return 7; }
     return 0;
 }

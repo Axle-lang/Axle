@@ -7,8 +7,8 @@
 // and is deliberately not used here.) A wrong element stride or
 // struct store would scramble the fields.
 struct Point {
-    x: i32,
-    y: i32,
+    x : i32;
+    y : i32;
 }
 
 fn main() : i32 {

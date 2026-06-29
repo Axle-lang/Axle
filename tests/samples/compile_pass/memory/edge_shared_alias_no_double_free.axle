@@ -6,17 +6,18 @@
 // count) would double-free and abort. The program just needs to run
 // clean and return 0.
 class Cell {
-    n: i32,
-    constructor(v: i32) {
+    n : i32;
+
+    constructor(v : i32) {
         this.n = v;
     }
 }
 
 fn main() : i32 {
     let c = new shared Cell(42);
-    let d = c;                     // alias — refcount must rise to 2
+    let d = c; // alias — refcount must rise to 2
 
-    let total : i32 = c.n + d.n;   // both reads see 42
+    let total : i32 = c.n + d.n; // both reads see 42
     if (total != 84) { return 1; }
 
     // A third alias inside a nested scope, dropped before the outer

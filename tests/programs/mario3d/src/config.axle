@@ -7,7 +7,7 @@ const screenW : i32 = 800;
 const screenH : i32 = 600;
 const tile : i32 = 32;
 const levelCols : i32 = 240;
-const levelRows : i32 = 18;  // 18 * 32 = 576 px tall
+const levelRows : i32 = 18; // 18 * 32 = 576 px tall
 const maxCoins : i32 = 128;
 const maxEnemies : i32 = 64;
 
@@ -24,7 +24,7 @@ const maxFall : f64 = 13.0;
 const moveAccel : f64 = 0.9;
 const maxRun : f64 = 4.6;
 const friction : f64 = 0.6;
-const jumpVel : f64 = 13.5;  // apex ≈ 4 tiles
+const jumpVel : f64 = 13.5; // apex ≈ 4 tiles
 const stompBounce : f64 = 10.0;
 const enemySpeed : f64 = 1.1;
 const jumpBufferFrames : i32 = 6;

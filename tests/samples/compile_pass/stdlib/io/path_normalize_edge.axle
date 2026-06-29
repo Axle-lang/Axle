@@ -4,12 +4,26 @@
 use std::io::path::Path;
 
 fn main() : i32 {
-    if (!Path::from("foo/..").normalize().toString().equals("."))        { return 1; }
-    if (!Path::from("").normalize().toString().equals("."))              { return 2; }
-    if (!Path::from("foo/../..").normalize().toString().equals(".."))    { return 3; }
-    if (!Path::from("../../a").normalize().toString().equals("../../a")) { return 4; }
-    if (!Path::from("/foo/..").normalize().toString().equals("/"))       { return 5; }
-    if (!Path::from("/..").normalize().toString().equals("/.."))         { return 6; }
-    if (!Path::from("a//b///c/./").normalize().toString().equals("a/b/c")) { return 7; }
+    if (!Path::from("foo/..").normalize().toString().equals(".")) {
+        return 1;
+    }
+    if (!Path::from("").normalize().toString().equals(".")) {
+        return 2;
+    }
+    if (!Path::from("foo/../..").normalize().toString().equals("..")) {
+        return 3;
+    }
+    if (!Path::from("../../a").normalize().toString().equals("../../a")) {
+        return 4;
+    }
+    if (!Path::from("/foo/..").normalize().toString().equals("/")) {
+        return 5;
+    }
+    if (!Path::from("/..").normalize().toString().equals("/..")) {
+        return 6;
+    }
+    if (!Path::from("a//b///c/./").normalize().toString().equals("a/b/c")) {
+        return 7;
+    }
     return 0;
 }

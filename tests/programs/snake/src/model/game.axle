@@ -7,10 +7,10 @@ use crate::config::boardWidth;
 use crate::config::boardHeight;
 
 class Game {
-    snake : Snake,
-    food : Point,
-    score : i32,
-    over : bool,
+    snake : Snake;
+    food  : Point;
+    score : i32;
+    over  : bool;
 
     /** A fresh game: snake centred, first food placed, score zero. */
     constructor() {

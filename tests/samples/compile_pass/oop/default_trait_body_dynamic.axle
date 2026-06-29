@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 7
+// A trait default body must be reachable through a *trait-typed* receiver
+// (dynamic dispatch), not only on a concrete value. `Counter` defaults
+// `doubled()`; `C` provides `base()` but omits `doubled()`, so the default
+// is grafted. `run` takes a `Counter`, and `c.doubled()` selects the body by
+// the receiver's runtime type id — `trait_vtables` fills the omitted slot
+// with the grafted default, so this dispatches instead of hitting an empty
+// row (which previously ICE'd in codegen). 3*2+1 = 7.
+trait Counter {
+    fn base() : i32;
+    fn doubled() : i32 {
+        return this.base() * 2 + 1;
+    }
+}
+
+class C : Counter {
+    n : i32,
+    constructor(n : i32) { this.n = n; }
+    fn base() : i32 { return this.n; }
+}
+
+fn run(c : Counter) : i32 {
+    return c.doubled();
+}
+
+fn main() : i32 {
+    return run(new C(3));
+}

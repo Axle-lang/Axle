@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0603
+// A generic free function whose type parameter `T` appears in no parameter
+// position cannot be inferred from a call (and explicit type-argument calls
+// are not a surface), so the call is rejected at E0603.
+fn ghost<T>(n : i32) : i32 {
+    return n;
+}
+
+fn main() : i32 {
+    return ghost(5);
+}

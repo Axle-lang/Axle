@@ -4,13 +4,15 @@
 fn main() : i32 {
     let src : bool[64] = bool[64];
     let dst : bool[64] = bool[64](true);
-    src[0]  = true;
+    src[0] = true;
     src[31] = true;
     src[63] = true;
-    for (i of 0..64) { dst[i] = src[i]; }       // memcpy
+    for (i of 0..64) {
+        dst[i] = src[i]; // memcpy
+    }
 
-    if (!dst[0])  { return 1; }
-    if (dst[1])   { return 2; }
+    if (!dst[0]) { return 1; }
+    if (dst[1]) { return 2; }
     if (!dst[31]) { return 3; }
     if (!dst[63]) { return 4; }
 

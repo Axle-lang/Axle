@@ -8,23 +8,23 @@
 // tests in `optimization::attrs::param_attrs::annotated`.
 
 class Pair {
-    a: i32,
-    b: i32,
+    a : i32;
+    b : i32;
 
-    constructor(a: i32, b: i32) {
+    constructor(a : i32, b : i32) {
         this.a = a;
         this.b = b;
     }
 }
 
-fn sum(@noalias x: Pair, @noalias y: Pair) : i32 {
+fn sum(@noalias x : Pair, @noalias y : Pair) : i32 {
     return x.a + x.b + y.a + y.b;
 }
 
 fn main() : i32 {
     let p : Pair = new Pair(1, 2);
     let q : Pair = new Pair(0, 3);
-    let total : i32 = sum(p, q);          // 1+2+0+3
+    let total : i32 = sum(p, q); // 1+2+0+3
     Console::println(total);
     if (total != 6) { exit(101); }
     return total;

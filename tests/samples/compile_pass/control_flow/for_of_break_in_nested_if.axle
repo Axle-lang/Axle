@@ -18,7 +18,7 @@ fn main() : i32 {
         count = count + 1;
         last_i = i;
     }
-    if (count != 5)  { return 1; }
+    if (count != 5) { return 1; }
     if (last_i != 4) { return 2; }
     return 0;
 }

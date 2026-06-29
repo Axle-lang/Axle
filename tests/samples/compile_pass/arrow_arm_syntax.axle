@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 22
+// `=>` is the canonical arm arrow for `match`, a trait `impl Self` table, and
+// a lambda; `->` stays accepted as an alternative spelling and the two may
+// even be mixed in one match. Both parse to the same arm.
+trait H {
+    fn hash() : i64;
+    impl Self {
+        i32 => this as i64,
+        i64 -> this,            // `->` still accepted alongside `=>`
+    }
+}
+
+fn weight(p : i32) : i32 {
+    return match p {
+        1 => 1,
+        2 => 2,
+        _ => 8,
+    };
+}
+
+fn mixed(p : i32) : i32 {
+    return match p {
+        1 => 10,
+        _ => 20,
+    }; // `->` and `=>` in one match
+}
+
+fn main() : i32 {
+    return weight(2) + mixed(5); // 2 + 20 = 22
+}

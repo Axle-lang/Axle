@@ -8,29 +8,37 @@ fn main() : i32 {
     let s : string = "Hello, Axle!";
 
     // ── Length / emptiness ──
-    if (s.length() != 12)            { return 1; }
-    if (s.isEmpty())                  { return 2; }
-    if (!"".isEmpty())                { return 3; }
-    if (!"   ".isBlank())             { return 4; }
+    if (s.length() != 12) { return 1; }
+    if (s.isEmpty()) { return 2; }
+    if (!"".isEmpty()) { return 3; }
+    if (!"   ".isBlank()) { return 4; }
 
     // ── Case / whitespace ──
-    if (!s.toUpperCase().equals("HELLO, AXLE!")) { return 5; }
-    if (!s.toLowerCase().equals("hello, axle!")) { return 6; }
-    if (!"  pad  ".trim().equals("pad"))         { return 7; }
+    if (!s.toUpperCase().equals("HELLO, AXLE!")) {
+        return 5;
+    }
+    if (!s.toLowerCase().equals("hello, axle!")) {
+        return 6;
+    }
+    if (!"  pad  ".trim().equals("pad")) { return 7; }
 
     // ── Search ──
-    if (!s.startsWith("Hello"))       { return 8; }
-    if (!s.endsWith("!"))             { return 9; }
-    if (!s.contains("Axle"))          { return 10; }
-    if (s.indexOf("Axle") != 7)       { return 11; }
+    if (!s.startsWith("Hello")) { return 8; }
+    if (!s.endsWith("!")) { return 9; }
+    if (!s.contains("Axle")) { return 10; }
+    if (s.indexOf("Axle") != 7) { return 11; }
 
     // ── Transformation ──
-    if (!s.replace("Axle", "World").equals("Hello, World!")) { return 12; }
-    if (!"ab".repeat(3).equals("ababab"))                    { return 13; }
+    if (!s.replace("Axle", "World").equals("Hello, World!")) {
+        return 12;
+    }
+    if (!"ab".repeat(3).equals("ababab")) {
+        return 13;
+    }
 
     // ── Comparison — literal-receiver form ──
-    if (!"abc".equals("abc"))         { return 14; }
-    if ("a".compareTo("b") >= 0)      { return 15; }
+    if (!"abc".equals("abc")) { return 14; }
+    if ("a".compareTo("b") >= 0) { return 15; }
 
     return 0;
 }

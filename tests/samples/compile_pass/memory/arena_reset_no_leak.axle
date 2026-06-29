@@ -9,14 +9,14 @@
 // program exits 0.
 
 class Box {
-    n: i32,
+    n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         this.n = v;
     }
 }
 
-fn iter(n: i32) : i32 {
+fn iter(n : i32) : i32 {
     let total : i32 = 0;
     for (i of 0..n) {
         let b : Box = new Box(i);

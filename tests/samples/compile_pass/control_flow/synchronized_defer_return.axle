@@ -9,13 +9,14 @@
 // verifies the program compiles and returns 0 cleanly.
 
 class Guard {
-    tag: i32,
-    constructor(t: i32) {
+    tag : i32;
+
+    constructor(t : i32) {
         this.tag = t;
     }
 }
 
-fn run(g: Guard, early: i32) : i32 {
+fn run(g : Guard, early : i32) : i32 {
     defer {
         // Outer-frame defer ; runs last on every exit path.
         let _outer : i32 = 1;

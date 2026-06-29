@@ -10,22 +10,24 @@ use std::time::datetime::LocalDateTime;
 
 fn main() : i32 {
     let ms : i64 = buildEpochMillis(2026, 5, 12, 14, 23, 45, 0);
-    if (yearOf(ms) != 2026)   { return 1; }
-    if (monthOf(ms) != 5)     { return 2; }
-    if (dayOf(ms) != 12)      { return 3; }
-    if (hourOf(ms) != 14)     { return 4; }
-    if (!formatIso8601(ms).equals("2026-05-12T14:23:45.000Z")) { return 5; }
+    if (yearOf(ms) != 2026) { return 1; }
+    if (monthOf(ms) != 5) { return 2; }
+    if (dayOf(ms) != 12) { return 3; }
+    if (hourOf(ms) != 14) { return 4; }
+    if (!formatIso8601(ms).equals("2026-05-12T14:23:45.000Z")) {
+        return 5;
+    }
 
     let dt : LocalDateTime = LocalDateTime::fromComponents(2026, 1, 15, 10, 30, 0);
-    if (dt.getMonth() != 1)   { return 6; }
-    if (dt.getDay() != 15)    { return 7; }
+    if (dt.getMonth() != 1) { return 6; }
+    if (dt.getDay() != 15) { return 7; }
 
     let later : LocalDateTime = dt.plusDays(20);
     if (later.getMonth() != 2) { return 8; }
-    if (later.getDay() != 4)   { return 9; }
+    if (later.getDay() != 4) { return 9; }
 
     let after_hours : LocalDateTime = dt.plusHours(36);
-    if (after_hours.getDay() != 16)  { return 10; }
+    if (after_hours.getDay() != 16) { return 10; }
     if (after_hours.getHour() != 22) { return 11; }
     return 0;
 }

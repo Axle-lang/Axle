@@ -6,7 +6,8 @@
 // method_dispatch.axle, pinned with explicit value assertions.
 
 class Accumulator {
-    total : i32,
+    total : i32;
+
     constructor(start : i32) {
         this.total = start;
     }

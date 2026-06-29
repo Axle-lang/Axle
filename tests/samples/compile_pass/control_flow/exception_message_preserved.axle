@@ -6,7 +6,7 @@
 //   - a stdlib exception propagated across a function call (the
 //     runtime native-throw path must carry the real message, not "").
 exception MyError {
-    constructor(message: string) {
+    constructor(message : string) {
         super(message);
     }
 }

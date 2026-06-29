@@ -7,7 +7,9 @@
 // or escapes the parent catch at runtime (exit 2).
 
 exception MyIO extends IOException {
-    constructor(message : string) { super(message); }
+    constructor(message : string) {
+        super(message);
+    }
 }
 
 fn boom() : void ! IOException {
@@ -17,8 +19,9 @@ fn boom() : void ! IOException {
 fn main() : i32 {
     try {
         boom();
-        return 2;            // not reached — boom always throws
-    } catch e : Exception {  // parent catch must match the user subtype
+        return 2; // not reached — boom always throws
+    } catch e : Exception {
+        // parent catch must match the user subtype
         return 0;
     }
 }

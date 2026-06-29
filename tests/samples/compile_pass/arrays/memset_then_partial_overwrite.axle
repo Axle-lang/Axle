@@ -5,12 +5,14 @@
 // their own values.
 fn main() : i32 {
     let arr : i32[8] = i32[8](999);
-    for (i of 0..8) { arr[i] = 0; }             // memset 0
+    for (i of 0..8) {
+        arr[i] = 0; // memset 0
+    }
     arr[3] = 77;
     arr[5] = 88;
-    if (arr[0] != 0)  { return 1; }             // post-memset reload
-    if (arr[3] != 77) { return 2; }             // forward
-    if (arr[5] != 88) { return 3; }             // forward
-    if (arr[7] != 0)  { return 4; }
+    if (arr[0] != 0) { return 1; }  // post-memset reload
+    if (arr[3] != 77) { return 2; } // forward
+    if (arr[5] != 88) { return 3; } // forward
+    if (arr[7] != 0) { return 4; }
     return 0;
 }

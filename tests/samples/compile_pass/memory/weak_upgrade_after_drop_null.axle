@@ -4,19 +4,22 @@
 // block survives (held by the Weak) until the Weak itself drops. Exit 0
 // proves upgrade-after-death is null-safe, no use-after-free.
 class Cell {
-    n: i32,
-    constructor(v: i32) { this.n = v; }
+    n : i32;
+
+    constructor(v : i32) {
+        this.n = v;
+    }
 }
 
 fn makeWeak() : Weak<Cell> {
     let s : Shared<Cell> = new shared Cell(7);
-    let w = Shared::downgrade(s);   // w aliases the same block
-    return w;                      // s dropped at scope exit → payload dead, block kept by w
+    let w = Shared::downgrade(s); // w aliases the same block
+    return w;                     // s dropped at scope exit → payload dead, block kept by w
 }
 
 fn main() : i32 {
     let w = makeWeak();
-    let r = Weak::upgrade(w);       // payload dead → null
+    let r = Weak::upgrade(w); // payload dead → null
     if (r != null) { return 1; }
     return 0;
 }

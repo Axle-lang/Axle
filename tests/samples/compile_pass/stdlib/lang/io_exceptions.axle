@@ -3,46 +3,94 @@
 // the standalone checked Interrupted/Timeout/Parse exceptions can be
 // thrown and caught by their own static type.
 
-fn raise_fnf() : void ! FileNotFoundException { throw FileNotFoundException("FileNotFoundException"); }
-fn raise_eof() : void ! EOFException { throw EOFException("EOFException"); }
-fn raise_sock() : void ! SocketException { throw SocketException("SocketException"); }
-fn raise_conn() : void ! ConnectException { throw ConnectException("ConnectException"); }
-fn raise_http() : void ! HttpException { throw HttpException("HttpException"); }
-fn raise_interrupted() : void ! InterruptedException { throw InterruptedException("InterruptedException"); }
-fn raise_timeout() : void ! TimeoutException { throw TimeoutException("TimeoutException"); }
-fn raise_parse() : void ! ParseException { throw ParseException("ParseException"); }
+fn raise_fnf() : void ! FileNotFoundException {
+    throw FileNotFoundException("FileNotFoundException");
+}
+fn raise_eof() : void ! EOFException {
+    throw EOFException("EOFException");
+}
+fn raise_sock() : void ! SocketException {
+    throw SocketException("SocketException");
+}
+fn raise_conn() : void ! ConnectException {
+    throw ConnectException("ConnectException");
+}
+fn raise_http() : void ! HttpException {
+    throw HttpException("HttpException");
+}
+fn raise_interrupted() : void ! InterruptedException {
+    throw InterruptedException("InterruptedException");
+}
+fn raise_timeout() : void ! TimeoutException {
+    throw TimeoutException("TimeoutException");
+}
+fn raise_parse() : void ! ParseException {
+    throw ParseException("ParseException");
+}
 
 fn main() : i32 {
     let a : i32 = 0;
-    try { raise_fnf(); } catch e : FileNotFoundException { a = 1; }
+    try {
+        raise_fnf();
+    } catch e : FileNotFoundException {
+        a = 1;
+    }
     if (a != 1) { return 1; }
 
     let b : i32 = 0;
-    try { raise_eof(); } catch e : EOFException { b = 1; }
+    try {
+        raise_eof();
+    } catch e : EOFException {
+        b = 1;
+    }
     if (b != 1) { return 2; }
 
     let c : i32 = 0;
-    try { raise_sock(); } catch e : SocketException { c = 1; }
+    try {
+        raise_sock();
+    } catch e : SocketException {
+        c = 1;
+    }
     if (c != 1) { return 3; }
 
     let d : i32 = 0;
-    try { raise_conn(); } catch e : ConnectException { d = 1; }
+    try {
+        raise_conn();
+    } catch e : ConnectException {
+        d = 1;
+    }
     if (d != 1) { return 4; }
 
     let f : i32 = 0;
-    try { raise_http(); } catch e : HttpException { f = 1; }
+    try {
+        raise_http();
+    } catch e : HttpException {
+        f = 1;
+    }
     if (f != 1) { return 5; }
 
     let g : i32 = 0;
-    try { raise_interrupted(); } catch e : InterruptedException { g = 1; }
+    try {
+        raise_interrupted();
+    } catch e : InterruptedException {
+        g = 1;
+    }
     if (g != 1) { return 6; }
 
     let h : i32 = 0;
-    try { raise_timeout(); } catch e : TimeoutException { h = 1; }
+    try {
+        raise_timeout();
+    } catch e : TimeoutException {
+        h = 1;
+    }
     if (h != 1) { return 7; }
 
     let i : i32 = 0;
-    try { raise_parse(); } catch e : ParseException { i = 1; }
+    try {
+        raise_parse();
+    } catch e : ParseException {
+        i = 1;
+    }
     if (i != 1) { return 8; }
     return 0;
 }

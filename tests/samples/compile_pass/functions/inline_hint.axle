@@ -13,20 +13,19 @@ inline fn clamp(x : i32, lo : i32, hi : i32) : i32 {
 }
 
 class Box {
-    value : i32,
+    value : i32;
 
     constructor(value : i32) {
         this.value = value;
     }
-
     inline fn doubled() : i32 {
         return this.value * 2;
     }
 }
 
 fn main() : i32 {
-    if (clamp(5, 0, 10)  != 5)  { exit(101); }
-    if (clamp(-3, 0, 10) != 0)  { exit(102); }
+    if (clamp(5, 0, 10) != 5) { exit(101); }
+    if (clamp(-3, 0, 10) != 0) { exit(102); }
     if (clamp(99, 0, 10) != 10) { exit(103); }
 
     let b : Box = new Box(21);

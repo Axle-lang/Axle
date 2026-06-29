@@ -6,11 +6,19 @@
 //   * tuple-style field layout across two distinct mono dimensions
 
 class Pair<K, V> {
-    key   : K,
-    value : V,
-    constructor(k : K, v : V) { this.key = k; this.value = v; }
-    fn getKey()   : K { return this.key; }
-    fn getValue() : V { return this.value; }
+    key   : K;
+    value : V;
+
+    constructor(k : K, v : V) {
+        this.key = k;
+        this.value = v;
+    }
+    fn getKey() : K {
+        return this.key;
+    }
+    fn getValue() : V {
+        return this.value;
+    }
 }
 
 fn main() : i32 {

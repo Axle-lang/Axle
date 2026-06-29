@@ -6,8 +6,8 @@
 // longer lies about the runtime width (CONV-001). The result must store
 // cleanly into the wider `i64` slot and round-trip its full value.
 fn main() : i32 {
-    let small : i8 = 0x0F;            // 15
-    let wide : i64 = 0xF0;            // 240
+    let small : i8 = 0x0F; // 15
+    let wide : i64 = 0xF0; // 240
 
     // i8 & i64 → i64: 15 & 240 = 0
     let m : i64 = small & wide;
@@ -24,8 +24,8 @@ fn main() : i32 {
     // The widened result keeps the full 64-bit value (no truncation to
     // the narrow LHS width): a high bit set only in the i64 operand
     // survives the AND/OR.
-    let hi : i64 = 0x1_0000_0000;     // bit 32, beyond i8/i32 range
-    let keep : i64 = hi | small;      // 0x1_0000_000F
+    let hi : i64 = 0x1_0000_0000; // bit 32, beyond i8/i32 range
+    let keep : i64 = hi | small;  // 0x1_0000_000F
     if (keep != 4294967311) { return 4; }
 
     return 0;

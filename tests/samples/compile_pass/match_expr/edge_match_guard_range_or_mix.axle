@@ -24,19 +24,19 @@
 fn classify(n : i32) : i32 {
     return match n {
         x if x < 0 => 1,
-        0 | 100    => 2,
-        1..=9      => 3,
-        _          => 4,
+        0 | 100 => 2,
+        1..=9 => 3,
+        _ => 4,
     };
 }
 
 fn main() : i32 {
     if (classify(0 - 5) != 1) { exit(101); }
-    if (classify(0)     != 2) { exit(102); }
-    if (classify(100)   != 2) { exit(103); }
-    if (classify(5)     != 3) { exit(104); }
-    if (classify(9)     != 3) { exit(105); }
-    if (classify(10)    != 4) { exit(106); }
-    if (classify(50)    != 4) { exit(107); }
+    if (classify(0) != 2) { exit(102); }
+    if (classify(100) != 2) { exit(103); }
+    if (classify(5) != 3) { exit(104); }
+    if (classify(9) != 3) { exit(105); }
+    if (classify(10) != 4) { exit(106); }
+    if (classify(50) != 4) { exit(107); }
     return 0;
 }

@@ -4,8 +4,8 @@
 // struct's own slot for the swap to come out right.
 
 struct Pair {
-    a: i32,
-    b: i32,
+    a : i32;
+    b : i32;
 }
 
 fn main() : i32 {
@@ -16,7 +16,7 @@ fn main() : i32 {
     p.b = tmp;
 
     if (p.a != 13) { return 1; }
-    if (p.b != 7)  { return 2; }
+    if (p.b != 7) { return 2; }
 
     return 0;
 }

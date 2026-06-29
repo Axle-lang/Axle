@@ -12,7 +12,7 @@ use std::text::StringBuilder;
 
 fn main() : i32 {
     let n : i64 = 1000000;
-    let chunk : string = "abcdefghijklmnop";   // 16 ASCII bytes
+    let chunk : string = "abcdefghijklmnop"; // 16 ASCII bytes
 
     let sb : StringBuilder = new StringBuilder();
     let i : i64 = 0;

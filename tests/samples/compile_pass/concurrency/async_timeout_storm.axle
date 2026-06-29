@@ -18,7 +18,7 @@ async fn fast(v : i32) : i32 {
 }
 
 async fn slow(v : i32) : i32 {
-    await Async::sleep(60000);          // never resolves within a short deadline
+    await Async::sleep(60000); // never resolves within a short deadline
     return v;
 }
 
@@ -46,12 +46,14 @@ async fn nested(base : i32) : i32 {
 fn main() : i32 {
     // 40 fast machines — every one must resolve within a generous deadline.
     let fasts : Future<i32>[40];
-    for (i of 0..40) { fasts[i] = fast(i); }
+    for (i of 0..40) {
+        fasts[i] = fast(i);
+    }
     let fastSum : i32 = 0;
     for (i of 0..40) {
         try {
             let r : i32 = fasts[i].timeout(5000);
-            fastSum = fastSum + r;    // 0+1+...+39 = 780
+            fastSum = fastSum + r; // 0+1+...+39 = 780
         } catch e : TimeoutException {
             return 1;
         }
@@ -59,12 +61,14 @@ fn main() : i32 {
 
     // 25 slow machines — every one must miss its deadline and throw.
     let slows : Future<i32>[25];
-    for (i of 0..25) { slows[i] = slow(i); }
+    for (i of 0..25) {
+        slows[i] = slow(i);
+    }
     let fellBack : i32 = 0;
     for (i of 0..25) {
         try {
             let r : i32 = slows[i].timeout(20);
-            return 2;                 // unreachable
+            return 2; // unreachable
         } catch e : TimeoutException {
             fellBack = fellBack + 1;
         }
@@ -73,12 +77,14 @@ fn main() : i32 {
 
     // 10 chained-timer machines resolve well inside the deadline.
     let chains : Future<i32>[10];
-    for (i of 0..10) { chains[i] = chained(i); }
+    for (i of 0..10) {
+        chains[i] = chained(i);
+    }
     let chainSum : i32 = 0;
     for (i of 0..10) {
         try {
             let r : i32 = chains[i].timeout(5000);
-            chainSum = chainSum + r;  // (0+1)+...+(9+1) = 45 + 10 = 55
+            chainSum = chainSum + r; // (0+1)+...+(9+1) = 45 + 10 = 55
         } catch e : TimeoutException {
             return 1;
         }
@@ -87,7 +93,7 @@ fn main() : i32 {
     // Nested timeout-inside-a-raced-machine.
     let n : Future<i32> = nested(50);
     let nv : i32 = n.timeout(5000);
-    if (nv != 49) { return 3; }       // 50 + (-1)
+    if (nv != 49) { return 3; } // 50 + (-1)
 
     if (fastSum != 780) { return 4; }
     if (chainSum != 55) { return 4; }

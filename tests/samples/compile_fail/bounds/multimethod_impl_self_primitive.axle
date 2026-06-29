@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0601
+// A MULTI-method trait's `impl Self` table cannot supply a dispatchable body
+// (the flat table maps one body per type, with no per-method mapping). A
+// `<T : Two>` bound on `i32` is therefore rejected with E0601 at the
+// instantiation, rather than reaching codegen with no body and ICEing on the
+// primitive receiver.
+trait Two {
+    fn a() : i32;
+    fn b() : i32;
+    impl Self {
+        i32 => 1,
+    }
+}
+class Use<T : Two> {
+    tag : i32;
+    constructor() { this.tag = 0; }
+}
+fn take(u : Use<i32>) : i32 { return 0; }
+fn main() : i32 { return 0; }

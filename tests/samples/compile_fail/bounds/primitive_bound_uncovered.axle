@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0601
+// `Marker`'s `impl Self` table covers only `i32`, so `Tagged<f64>` does
+// not satisfy `<K: Marker>` — the bound is rejected at instantiation.
+trait Marker {
+    fn mark() : i32;
+    impl Self {
+        i32 => markI32,
+    }
+}
+
+// The `i32 => markI32` delegate desugars to `markI32(this)`, so the target
+// takes an `i32` self (keeps the failure on the bound — E0601 — not arity).
+fn markI32(self : i32) : i32 {
+    return 1;
+}
+
+class Tagged<K: Marker> {
+    v : K,
+    constructor(v : K) { this.v = v; }
+}
+
+fn use_it(t : Tagged<f64>) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

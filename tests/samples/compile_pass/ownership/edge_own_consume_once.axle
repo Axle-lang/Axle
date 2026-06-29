@@ -4,8 +4,9 @@
 // drop (the callee's free is the canonical release). Reading the field
 // before the transfer is fine; the binding is live up to the call.
 class Box {
-    value: i32,
-    constructor(v: i32) {
+    value : i32;
+
+    constructor(v : i32) {
         this.value = v;
     }
 }
@@ -16,8 +17,8 @@ fn consume(own b : Box) : void {
 
 fn main() : i32 {
     let a : Box = new Box(7);
-    let snapshot : i32 = a.value;   // read while still owned
-    consume(a);                     // ownership transferred + freed once
+    let snapshot : i32 = a.value; // read while still owned
+    consume(a);                   // ownership transferred + freed once
     if (snapshot != 7) { return 1; }
 
     // A second, independent owned value down a different path.

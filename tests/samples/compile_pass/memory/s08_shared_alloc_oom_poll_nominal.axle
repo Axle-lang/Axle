@@ -18,9 +18,9 @@
 //              1 — the value was lost or a branch was mis-taken.
 
 class Cell {
-    n: i32,
+    n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         this.n = v;
     }
 }
@@ -29,8 +29,8 @@ fn main() : i32 {
     try {
         let direct : Shared<Cell> = new shared Cell(42);  // axle_shared_alloc site #1
         let owned = new Cell(direct.n);                   // own Cell
-        let wrapped : Shared<Cell> = Shared::wrap(owned);  // axle_shared_alloc site #2
-        let recovered = Shared::try_unwrap(wrapped);       // Nullable<own Cell>
+        let wrapped : Shared<Cell> = Shared::wrap(owned); // axle_shared_alloc site #2
+        let recovered = Shared::try_unwrap(wrapped);      // Nullable<own Cell>
         if (recovered != null) {
             return recovered.n;
         }

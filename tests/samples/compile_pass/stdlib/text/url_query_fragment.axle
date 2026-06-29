@@ -8,10 +8,16 @@ use std::text::url::urlDecodeForm;
 
 fn main() : i32 ! ParseException {
     let url : string = "https://example.com/p?k=v&x=y#sec";
-    if (!urlQuery(url).equals("k=v&x=y"))    { return 1; }
-    if (!urlFragment(url).equals("sec"))      { return 2; }
-    if (urlPort(url) != -1)                          { return 3; }
-    if (!urlEncodeForm("a b").equals("a+b"))  { return 4; }
-    if (!urlDecodeForm("a+b").equals("a b"))  { return 5; }
+    if (!urlQuery(url).equals("k=v&x=y")) {
+        return 1;
+    }
+    if (!urlFragment(url).equals("sec")) { return 2; }
+    if (urlPort(url) != -1) { return 3; }
+    if (!urlEncodeForm("a b").equals("a+b")) {
+        return 4;
+    }
+    if (!urlDecodeForm("a+b").equals("a b")) {
+        return 5;
+    }
     return 0;
 }

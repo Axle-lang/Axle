@@ -3,7 +3,7 @@
 // codegen, the thunk unpacks them before calling `add`, and
 // `axle_raw_free` releases the struct once the thread exits.
 
-fn add(a: i32, b: i32) : i32 {
+fn add(a : i32, b : i32) : i32 {
     return a + b;
 }
 

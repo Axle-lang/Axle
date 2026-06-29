@@ -8,16 +8,22 @@ use std::text::csv::csvJoin2;
 fn main() : i32 ! IndexOutOfBoundsException {
     // Quoted field containing a comma is one field.
     let row : string = "\"a,b\",c";
-    if (csvFieldCount(row) != 2)                          { return 1; }
-    if (!csvField(row, 0).equals("a,b"))           { return 2; }
-    if (!csvField(row, 1).equals("c"))             { return 3; }
+    if (csvFieldCount(row) != 2) { return 1; }
+    if (!csvField(row, 0).equals("a,b")) { return 2; }
+    if (!csvField(row, 1).equals("c")) { return 3; }
 
     // csvEncode wraps a field with a comma in quotes.
-    if (!csvEncode("x,y").equals("\"x,y\""))       { return 4; }
+    if (!csvEncode("x,y").equals("\"x,y\"")) {
+        return 4;
+    }
     // Plain field is left untouched.
-    if (!csvEncode("plain").equals("plain"))       { return 5; }
+    if (!csvEncode("plain").equals("plain")) {
+        return 5;
+    }
     // Inner quote is doubled.
-    if (!csvEncode("a\"b").equals("\"a\"\"b\""))   { return 6; }
+    if (!csvEncode("a\"b").equals("\"a\"\"b\"")) {
+        return 6;
+    }
 
     // A 4-field row composes csvJoin2 (or uses `+`); no csvJoin4.
     let row4 : string = csvJoin2(csvJoin2(csvJoin2("a", "b"), "c"), "d");

@@ -1,9 +1,9 @@
 // EXPECT_ERROR: E0026
 // A concrete class that declares `implements Reader` must provide a
-// body for every method the interface contract requires. `Mem` omits
+// body for every method the trait contract requires. `Mem` omits
 // `read`, so a call through a `Reader`-typed receiver would dispatch to
 // nothing — rejected at compile time.
-interface Reader {
+trait Reader {
     read() : i32;
 }
 

@@ -4,9 +4,17 @@
 // untouched.
 fn main() : i32 {
     let arr : i32[20] = i32[20](7);
-    for (i of 5..15) { arr[i] = 0; }
-    for (i of 0..5)   { if (arr[i] != 7) { return 1; } }   // prefix preserved
-    for (i of 5..15)  { if (arr[i] != 0) { return 2; } }   // middle zeroed
-    for (i of 15..20) { if (arr[i] != 7) { return 3; } }   // suffix preserved
+    for (i of 5..15) {
+        arr[i] = 0;
+    }
+    for (i of 0..5) {
+        if (arr[i] != 7) { return 1; } // prefix preserved
+    }
+    for (i of 5..15) {
+        if (arr[i] != 0) { return 2; } // middle zeroed
+    }
+    for (i of 15..20) {
+        if (arr[i] != 7) { return 3; } // suffix preserved
+    }
     return 0;
 }

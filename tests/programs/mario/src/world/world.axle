@@ -34,20 +34,20 @@ use crate::config::stWon;
 use crate::config::stOver;
 
 class World {
-    level : Level,
-    player : Player,
-    enemies : Enemies,
-    camX : i32,
-    score : i32,
-    coins : i32,
-    lives : i32,
-    state : i32,
-    startX : i32,
-    startY : i32,
-    inDir : i32,
-    inTimer : i32,
-    jumpBuffer : i32,
-    coyote : i32,
+    level      : Level;
+    player     : Player;
+    enemies    : Enemies;
+    camX       : i32;
+    score      : i32;
+    coins      : i32;
+    lives      : i32;
+    state      : i32;
+    startX     : i32;
+    startY     : i32;
+    inDir      : i32;
+    inTimer    : i32;
+    jumpBuffer : i32;
+    coyote     : i32;
 
     /** A fresh game: level built, hero and goombas placed. */
     constructor() {
@@ -80,7 +80,6 @@ class World {
         this.inDir = d;
         this.inTimer = moveCoyote;
     }
-
     fn inputJump() : void {
         this.jumpBuffer = jumpBufferFrames;
     }
@@ -94,7 +93,6 @@ class World {
         }
         this.updateCamera();
     }
-
     fn updatePlayer() : void {
         let dir : i32 = 0;
         if (this.inTimer > 0) {
@@ -261,7 +259,6 @@ class World {
             i = i + 1;
         }
     }
-
     fn killPlayer() : void {
         this.lives = this.lives - 1;
         if (this.lives <= 0) {
@@ -270,7 +267,6 @@ class World {
             this.player.placeAt(this.startX * fp, this.startY * fp);
         }
     }
-
     fn updateCamera() : void {
         let pcx : i32 = this.player.x / fp;
         let cam : i32 = pcx - viewWidth / 2;

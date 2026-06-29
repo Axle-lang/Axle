@@ -9,22 +9,26 @@ use std::ffi::libc::mem::libc_free;
 use std::ffi::libc::mem::libc_realloc;
 
 class Vec<T> {
-    data : i64,
-    len  : i32,
-    cap  : i32,
+    data : i64;
+    len  : i32;
+    cap  : i32;
 
     constructor() {
-        unsafe { this.data = libc_malloc(128) as i64; }
+        unsafe {
+            this.data = libc_malloc(128) as i64;
+        }
         this.len = 0;
         this.cap = 16;
     }
-
-    fn size() : i32 { return this.len; }
-
+    fn size() : i32 {
+        return this.len;
+    }
     fn add(value : T) : void {
         if (this.len >= this.cap) {
             this.cap = this.cap * 2;
-            unsafe { this.data = libc_realloc(this.data as ptr, (this.cap as i64) * 8) as i64; }
+            unsafe {
+                this.data = libc_realloc(this.data as ptr, (this.cap as i64) * 8) as i64;
+            }
         }
         unsafe {
             let slot : ptr<T> = (this.data + (this.len as i64) * 8) as ptr<T>;
@@ -32,16 +36,16 @@ class Vec<T> {
         }
         this.len = this.len + 1;
     }
-
     fn get(index : i32) : T {
         unsafe {
             let slot : ptr<T> = (this.data + (index as i64) * 8) as ptr<T>;
             return *slot;
         }
     }
-
     fn dispose() : void {
-        unsafe { libc_free(this.data as ptr); }
+        unsafe {
+            libc_free(this.data as ptr);
+        }
         this.data = 0;
     }
 }
@@ -51,8 +55,8 @@ fn main() : i32 {
     v.add(7);
     v.add(11);
     v.add(13);
-    if (v.size() != 3)  { return 1; }
-    if (v.get(0) != 7)  { return 2; }
+    if (v.size() != 3) { return 1; }
+    if (v.get(0) != 7) { return 2; }
     if (v.get(2) != 13) { return 3; }
 
     let w : Vec<i64> = new Vec<i64>();
@@ -66,9 +70,9 @@ fn main() : i32 {
         v.add(i * 3);
         i = i + 1;
     }
-    if (v.size() != 33)    { return 5; }
-    if (v.get(32) != 87)   { return 6; }   // 29 * 3
-    if (v.get(0) != 7)     { return 7; }   // survived resize
+    if (v.size() != 33) { return 5; }
+    if (v.get(32) != 87) { return 6; } // 29 * 3
+    if (v.get(0) != 7) { return 7; }   // survived resize
 
     v.dispose();
     w.dispose();

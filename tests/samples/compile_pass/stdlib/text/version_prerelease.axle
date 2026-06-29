@@ -5,12 +5,24 @@ use std::text::version::versionBuild;
 use std::text::version::versionCompare;
 
 fn main() : i32 ! ParseException {
-    if (!versionPrerelease("1.0.0-alpha").equals("alpha")) { return 1; }
-    if (!versionPrerelease("1.0.0").equals(""))            { return 2; }
-    if (!versionBuild("1.0.0+build5").equals("build5"))    { return 3; }
-    if (!versionBuild("1.0.0").equals(""))                 { return 4; }
+    if (!versionPrerelease("1.0.0-alpha").equals("alpha")) {
+        return 1;
+    }
+    if (!versionPrerelease("1.0.0").equals("")) {
+        return 2;
+    }
+    if (!versionBuild("1.0.0+build5").equals("build5")) {
+        return 3;
+    }
+    if (!versionBuild("1.0.0").equals("")) {
+        return 4;
+    }
     // prerelease sorts before release
-    if (versionCompare("1.0.0-alpha", "1.0.0") >= 0)              { return 5; }
-    if (versionCompare("1.0.0-alpha", "1.0.0-beta") >= 0)         { return 6; }
+    if (versionCompare("1.0.0-alpha", "1.0.0") >= 0) {
+        return 5;
+    }
+    if (versionCompare("1.0.0-alpha", "1.0.0-beta") >= 0) {
+        return 6;
+    }
     return 0;
 }

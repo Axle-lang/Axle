@@ -24,10 +24,10 @@ fn main() : void {
     // running sum threads through every operation so a regression in
     // any libm wrapper surfaces in the final checksum.
     let trig_sum : f64 = 0.0;
-    let exp_sum  : f64 = 0.0;
-    let mix_sum  : f64 = 0.0;
+    let exp_sum : f64 = 0.0;
+    let mix_sum : f64 = 0.0;
     for (i of 0..3400000) {
-        let x : f64 = ((i + 1) as f64) * 0.0001;     // 0.0001 .. 400.0
+        let x : f64 = ((i + 1) as f64) * 0.0001; // 0.0001 .. 400.0
         // `Math::sinCos(x)` calls libm's `sincos` — one transcendental
         // computation that produces both sin and cos. LLVM's IR-level
         // pipeline doesn't fuse separate Math::sin(x)/Math::cos(x) calls even at
@@ -40,32 +40,32 @@ fn main() : void {
         trig_sum = trig_sum + s * c + t * 0.001;
 
         let lg : f64 = Math::ln(x + 1.0);
-        let ex : f64 = Math::exp(0.0 - x * 0.001);          // 1.0 .. ~0.67
+        let ex : f64 = Math::exp(0.0 - x * 0.001); // 1.0 .. ~0.67
         exp_sum = exp_sum + lg + ex;
 
         let sq : f64 = Math::sqrt(x + 1.0);
         let cb : f64 = Math::cbrt(x + 1.0);
-        let h  : f64 = Math::hypot(s, c);                   // ≈ 1.0 every iter
-        let a2 : f64 = Math::atan2(s, c);                   // ≈ x mod 2π
+        let h : f64 = Math::hypot(s, c);  // ≈ 1.0 every iter
+        let a2 : f64 = Math::atan2(s, c); // ≈ x mod 2π
         mix_sum = mix_sum + sq - cb + h + a2;
     }
 
     // Cast ×1e9 → i64 to drop sub-nanounit noise while still letting
     // libm drift surface as a sum-of-ULP mismatch.
     Console::println(Math::truncToInt(trig_sum * 1000000000.0));
-    Console::println(Math::truncToInt(exp_sum  * 1000000000.0));
-    Console::println(Math::truncToInt(mix_sum  * 1000000000.0));
+    Console::println(Math::truncToInt(exp_sum * 1000000000.0));
+    Console::println(Math::truncToInt(mix_sum * 1000000000.0));
 
     // ── Specific sample points — sanity-pin libm vs the reference. ──
     // Cast ×1e15 → i64 so a single-ULP libm drift surfaces as a
     // unit-level mismatch.
-    Console::println(Math::truncToInt(Math::sin(1.0)    * 1000000000000000.0));
-    Console::println(Math::truncToInt(Math::cos(1.5)    * 1000000000000000.0));
-    Console::println(Math::truncToInt(Math::tan(0.5)    * 1000000000000000.0));
-    Console::println(Math::truncToInt(Math::sqrt(2.0)   * 1000000000000000.0));
-    Console::println(Math::truncToInt(Math::cbrt(27.0)  * 1000000000000000.0));
-    Console::println(Math::truncToInt(Math::exp(1.0)    * 1000000000000000.0));
-    Console::println(Math::truncToInt(Math::ln(2.0)     * 1000000000000000.0));
+    Console::println(Math::truncToInt(Math::sin(1.0) * 1000000000000000.0));
+    Console::println(Math::truncToInt(Math::cos(1.5) * 1000000000000000.0));
+    Console::println(Math::truncToInt(Math::tan(0.5) * 1000000000000000.0));
+    Console::println(Math::truncToInt(Math::sqrt(2.0) * 1000000000000000.0));
+    Console::println(Math::truncToInt(Math::cbrt(27.0) * 1000000000000000.0));
+    Console::println(Math::truncToInt(Math::exp(1.0) * 1000000000000000.0));
+    Console::println(Math::truncToInt(Math::ln(2.0) * 1000000000000000.0));
     Console::println(Math::truncToInt(Math::log10(1000.0) * 1000000000000000.0));
     Console::println(Math::truncToInt(Math::hypot(3.0, 4.0) * 1000000000000000.0));
     Console::println(Math::truncToInt(Math::atan2(1.0, 1.0) * 1000000000000000.0));
@@ -88,7 +88,7 @@ fn main() : void {
     // ── Floor / ceil / trunc / round on a swept input. ──
     let round_sum : i64 = 0;
     for (i of 0..1000000) {
-        let x : f64 = ((i as f64) - 500000.0) * 0.001;   // -500.0 .. +500.0
+        let x : f64 = ((i as f64) - 500000.0) * 0.001; // -500.0 .. +500.0
         round_sum = round_sum + Math::floorToInt(x);
         round_sum = round_sum + Math::ceilToInt(x);
         round_sum = round_sum + Math::truncToInt(x);

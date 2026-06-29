@@ -1,0 +1,12 @@
+// Explicit type-argument calls on free functions do not parse: `f<i32>()`
+// is read as a comparison, not a generic instantiation, so the call site is
+// a syntax error with no Exxxx diagnostic code. No `// EXPECT_ERROR:` line —
+// the harness only requires that compilation fails.
+
+fn f() : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return f<i32>();
+}

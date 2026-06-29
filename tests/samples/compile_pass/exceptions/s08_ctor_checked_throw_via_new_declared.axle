@@ -9,7 +9,7 @@
 // exit codes: 0 — the constructor's checked exception was caught.
 
 class Widget {
-    id : i32,
+    id : i32;
 
     constructor(id : i32) ! IOException {
         if (id < 0) {
@@ -26,7 +26,7 @@ fn make(id : i32) : Widget ! IOException {
 fn main() : i32 {
     try {
         let w : Widget = make(-1);
-        return 7;                 // not reached — the ctor throws here
+        return 7; // not reached — the ctor throws here
     } catch e : IOException {
         return 0;
     }

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 5
+// A trait default grafted onto a class must resolve even when the call is
+// lowered *before* the class is declared. `main` (and its `c.plus()` call)
+// comes before `class C`, yet `plus()` is a defaulted method `C` omits. Pass
+// 1 reserves the graft's FunctionId and records the dispatch entry, so the
+// call resolves the default instead of raising E0015; pass 3 fills the body.
+// 4 + 1 = 5.
+trait Counter {
+    fn base() : i32;
+    fn plus() : i32 {
+        return this.base() + 1;
+    }
+}
+
+fn main() : i32 {
+    let c : C = new C(4);
+    return c.plus();
+}
+
+class C : Counter {
+    n : i32,
+    constructor(n : i32) { this.n = n; }
+    fn base() : i32 { return this.n; }
+}

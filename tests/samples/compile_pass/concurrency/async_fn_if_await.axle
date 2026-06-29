@@ -26,9 +26,9 @@ async fn pick(flag : bool, x : i32) : i32 {
 }
 
 fn main() : i32 {
-    let a : i32 = await pick(true, 10);     // 21
+    let a : i32 = await pick(true, 10); // 21
     if (a != 21) { return 1; }
-    let b : i32 = await pick(false, 10);    // 31
+    let b : i32 = await pick(false, 10); // 31
     if (b != 31) { return 2; }
     return 0;
 }

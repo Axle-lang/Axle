@@ -10,7 +10,9 @@
 // buffer is reclaimed each call and the sum is correct.
 fn kernel() : i32 {
     let a : i32[1000] = i32[1000];
-    for (idx of 0..1000) { a[idx] = idx; }
+    for (idx of 0..1000) {
+        a[idx] = idx;
+    }
     return a[999];
 }
 

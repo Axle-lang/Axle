@@ -15,33 +15,34 @@ use config::tUsed;
 use config::tPipe;
 
 fn isSolid(code : i32) : bool {
-    return code == tGround || code == tBrick || code == tQuestion
-        || code == tUsed || code == tPipe;
+    return code == tGround || code == tBrick || code == tQuestion || code == tUsed || code == tPipe;
 }
 
 class Level {
-    grid : i32[],
+    grid : i32[];
 
     constructor() {
         let n : i32 = levelCols * levelRows;
         this.grid = malloc<i32>(n);
         let i : i32 = 0;
-        while (i < n) { this.grid[i] = tEmpty; i = i + 1; }
+        while (i < n) {
+            this.grid[i] = tEmpty;
+            i = i + 1;
+        }
         this.build();
     }
-
     fn at(col : i32, row : i32) : i32 {
         if (col < 0) { return tGround; }
-        if (col >= levelCols || row < 0 || row >= levelRows) { return tEmpty; }
+        if (col >= levelCols || row < 0 || row >= levelRows) {
+            return tEmpty;
+        }
         return this.grid[row * levelCols + col];
     }
-
     fn setTile(col : i32, row : i32, v : i32) : void {
         if (col >= 0 && col < levelCols && row >= 0 && row < levelRows) {
             this.grid[row * levelCols + col] = v;
         }
     }
-
     fn solidAt(col : i32, row : i32) : bool {
         return isSolid(this.at(col, row));
     }
@@ -65,16 +66,17 @@ class Level {
         }
         return false;
     }
-
     fn fillRect(c0 : i32, r0 : i32, c1 : i32, r1 : i32, v : i32) : void {
         let r : i32 = r0;
         while (r <= r1) {
             let c : i32 = c0;
-            while (c <= c1) { this.setTile(c, r, v); c = c + 1; }
+            while (c <= c1) {
+                this.setTile(c, r, v);
+                c = c + 1;
+            }
             r = r + 1;
         }
     }
-
     fn build() : void {
         let rows : i32 = levelRows;
         let g0 : i32 = rows - 2;
@@ -82,10 +84,7 @@ class Level {
         // Ground with pits.
         let col : i32 = 0;
         while (col < cols) {
-            let pit : bool = (col >= 40 && col <= 43)
-                || (col >= 78 && col <= 81)
-                || (col >= 120 && col <= 123)
-                || (col >= 160 && col <= 163);
+            let pit : bool = (col >= 40 && col <= 43) || (col >= 78 && col <= 81) || (col >= 120 && col <= 123) || (col >= 160 && col <= 163);
             if (!pit) {
                 this.setTile(col, g0, tGround);
                 this.setTile(col, g0 + 1, tGround);

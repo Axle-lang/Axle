@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 42
+// A method may be called on a value of a bounded type parameter: inside
+// `Caller<T : Marker>`, `item.mark()` (where `item : T`) resolves against the
+// bound trait `Marker`'s contract and dispatches to the type argument's
+// method. At the `Caller<Tag>` instantiation the call reaches `Tag.mark()`.
+// (The bound is no longer acceptance-only — its methods are callable through
+// the type parameter.)
+trait Marker {
+    fn mark() : i32;
+}
+
+class Tag : Marker {
+    n : i32,
+    constructor(n : i32) { this.n = n; }
+    fn mark() : i32 { return this.n; }
+}
+
+class Caller<T : Marker> {
+    base : i32,
+    constructor(base : i32) { this.base = base; }
+    fn apply(item : T) : i32 {
+        return this.base + item.mark();
+    }
+}
+
+fn main() : i32 {
+    let c : Caller<Tag> = new Caller<Tag>(10);
+    return c.apply(new Tag(32)); // 10 + 32 = 42
+}

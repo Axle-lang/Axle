@@ -11,7 +11,9 @@ const boardWidth : i32 = 24;
 const boardHeight : i32 = 16;
 
 /** Upper bound on snake length — the whole board plus slack. */
-fn maxCells() : i32 { return boardWidth * boardHeight + 8; }
+fn maxCells() : i32 {
+    return boardWidth * boardHeight + 8;
+}
 
 /** Frame period in milliseconds (the game's speed). */
 const tickMillis : i64 = 150;

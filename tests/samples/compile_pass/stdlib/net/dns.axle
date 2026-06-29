@@ -5,12 +5,12 @@ use std::net::dns::isIpv6Literal;
 use std::net::dns::isLoopback;
 
 fn main() : i32 {
-    if (!isIpv4Literal("127.0.0.1"))     { return 1; }
-    if (!isIpv4Literal("192.168.1.1"))   { return 2; }
-    if (isIpv4Literal("not.an.ip"))      { return 3; }
-    if (!isIpv6Literal("::1"))           { return 4; }
-    if (isIpv6Literal("127.0.0.1"))      { return 5; }
-    if (!isLoopback("localhost"))        { return 6; }
-    if (!isLoopback("127.0.0.1"))        { return 7; }
+    if (!isIpv4Literal("127.0.0.1")) { return 1; }
+    if (!isIpv4Literal("192.168.1.1")) { return 2; }
+    if (isIpv4Literal("not.an.ip")) { return 3; }
+    if (!isIpv6Literal("::1")) { return 4; }
+    if (isIpv6Literal("127.0.0.1")) { return 5; }
+    if (!isLoopback("localhost")) { return 6; }
+    if (!isLoopback("127.0.0.1")) { return 7; }
     return 0;
 }

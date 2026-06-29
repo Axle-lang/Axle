@@ -5,7 +5,7 @@
 // guarantees.
 use std::concurrent::AtomicI32;
 
-fn worker(ai: AtomicI32) : void {
+fn worker(ai : AtomicI32) : void {
     ai.incrementAndGet();
     ai.incrementAndGet();
     ai.incrementAndGet();

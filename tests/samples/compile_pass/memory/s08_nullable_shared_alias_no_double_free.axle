@@ -9,19 +9,20 @@
 // None). Exit 42 proves the inc/dec set stays balanced for the
 // Nullable<Shared> tier, not just strict Shared.
 class Cell {
-    n: i32,
-    constructor(v: i32) {
+    n : i32;
+
+    constructor(v : i32) {
         this.n = v;
     }
 }
 
 fn main() : i32 {
     let s : Shared<Cell> = new shared Cell(42);
-    let w = Shared::downgrade(s);   // Weak<Cell>
-    let r = Weak::upgrade(w);       // Nullable<Shared<Cell>> — payload alive
-    let r2 = r;                     // alias: strong count must rise to match its dec
+    let w = Shared::downgrade(s); // Weak<Cell>
+    let r = Weak::upgrade(w);     // Nullable<Shared<Cell>> — payload alive
+    let r2 = r;                   // alias: strong count must rise to match its dec
     if (r2 != null) {
-        let v : i32 = r2.n;         // both r and r2 still see the live Cell
+        let v : i32 = r2.n; // both r and r2 still see the live Cell
         if (r != null) {
             if (r.n != 42) { return 1; }
         }

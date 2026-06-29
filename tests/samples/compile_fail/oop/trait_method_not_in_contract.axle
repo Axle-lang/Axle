@@ -1,9 +1,9 @@
 // EXPECT_ERROR: E0030
-// A value typed as the interface `Reader` may only call methods the
-// interface contract declares. `Reader` has no `write`, so calling it
+// A value typed as the trait `Reader` may only call methods the
+// trait contract declares. `Reader` has no `write`, so calling it
 // through a `Reader`-typed parameter is rejected — even though the
 // concrete `Mem` happens to define one.
-interface Reader {
+trait Reader {
     read() : i32;
 }
 

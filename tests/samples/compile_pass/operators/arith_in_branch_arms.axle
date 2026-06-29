@@ -10,6 +10,6 @@ fn main() : i32 {
     } else {
         result = n * 11 - 5;
     }
-    if (result != 82) { return 1; }             // 7*11+5
+    if (result != 82) { return 1; } // 7*11+5
     return 0;
 }

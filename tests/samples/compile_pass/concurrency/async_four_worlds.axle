@@ -25,25 +25,25 @@ fn square(n : i32) : i32 {
 
 async fn server(srv : ServerSocket, n : i32) : i32 ! IOException {
     if (n == 0) { return 0; }
-    let peer : Socket = await srv.acceptAsync();    // IO dependency
+    let peer : Socket = await srv.acceptAsync(); // IO dependency
     let msg : string = await peer.readAsync(32);
-    await peer.writeAsync(msg);                      // zero-copy echo
+    await peer.writeAsync(msg); // zero-copy echo
     peer.close();
-    let rest : i32 = await server(srv, n - 1);       // coroutine dependency
+    let rest : i32 = await server(srv, n - 1); // coroutine dependency
     return rest + 1;
 }
 
 async fn client(port : i32, id : i32) : i32 ! IOException {
-    await Async::sleep(1);                             // timer dependency
-    let t : Task<i32> = spawn square(id);            // OS thread
-    let n : i32 = t.join();                          // thread dependency (suspension)
+    await Async::sleep(1);                // timer dependency
+    let t : Task<i32> = spawn square(id); // OS thread
+    let n : i32 = t.join();               // thread dependency (suspension)
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();                          // IO dependency
-    let msg : string = i64ToString(n);              // payload from the thread result
+    await s.connectAsync();            // IO dependency
+    let msg : string = i64ToString(n); // payload from the thread result
     await s.writeAsync(msg);
     let reply : string = await s.readAsync(16);
     s.close();
-    if (reply.equals(msg)) { return 1; }            // echoed our own id^2 back
+    if (reply.equals(msg)) { return 1; } // echoed our own id^2 back
     return 0;
 }
 
@@ -66,7 +66,7 @@ fn main() : i32 {
         let served : i32 = await serving;
         srv.close();
 
-        if (ok != 24)     { return 1; }
+        if (ok != 24) { return 1; }
         if (served != 24) { return 2; }
         return 0;
     } catch e : IOException {

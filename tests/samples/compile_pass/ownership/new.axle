@@ -10,16 +10,16 @@
 //  103 — instances aliased / clobbered each other
 
 class Point {
-    x: i32,
-    y: i32,
+    x : i32;
+    y : i32;
 
-    constructor(x: i32, y: i32) {
+    constructor(x : i32, y : i32) {
         this.x = x;
         this.y = y;
     }
 }
 
-fn manhattan(p: Point) : i32 {
+fn manhattan(p : Point) : i32 {
     let ax : i32 = p.x;
     let ay : i32 = p.y;
     if (ax < 0) { ax = 0 - ax; }
@@ -31,17 +31,17 @@ fn main() : i32 {
     let p : Point = new Point(5, -12);
     let q : Point = new Point(1, 2);
 
-    let dp : i32 = manhattan(p);     // 5 + 12 = 17
-    let dq : i32 = manhattan(q);     // 1 + 2  = 3
+    let dp : i32 = manhattan(p); // 5 + 12 = 17
+    let dq : i32 = manhattan(q); // 1 + 2  = 3
 
     Console::println(dp);
     Console::println(dq);
     Console::println(p.x);
     Console::println(q.x);
 
-    if (dp != 17)                    { exit(101); }
-    if (dq != 3)                     { exit(102); }
-    if (p.x != 5 || q.x != 1)        { exit(103); }
+    if (dp != 17) { exit(101); }
+    if (dq != 3) { exit(102); }
+    if (p.x != 5 || q.x != 1) { exit(103); }
 
     return 17;
 }

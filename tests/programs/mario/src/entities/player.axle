@@ -22,14 +22,14 @@ use crate::config::maxFall;
 use crate::config::stompBounce;
 
 class Player {
-    x : i32,
-    y : i32,
-    vx : i32,
-    vy : i32,
-    onGround : bool,
-    alive : bool,
-    bonkX : i32,
-    bonkY : i32,
+    x        : i32;
+    y        : i32;
+    vx       : i32;
+    vy       : i32;
+    onGround : bool;
+    alive    : bool;
+    bonkX    : i32;
+    bonkY    : i32;
 
     /** Place the player at subunit position `(sx, sy)`, at rest. */
     constructor(sx : i32, sy : i32) {
@@ -57,7 +57,9 @@ class Player {
         if (dir != 0) {
             this.vx = this.vx + moveAccel * dir;
             if (this.vx > maxRun) { this.vx = maxRun; }
-            if (this.vx < 0 - maxRun) { this.vx = 0 - maxRun; }
+            if (this.vx < 0 - maxRun) {
+                this.vx = 0 - maxRun;
+            }
         } else if (this.vx > 0) {
             this.vx = this.vx - friction;
             if (this.vx < 0) { this.vx = 0; }

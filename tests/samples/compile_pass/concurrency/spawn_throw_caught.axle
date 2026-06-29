@@ -30,7 +30,7 @@ fn main() : i32 {
     try {
         let bad : Task<i32> = spawn boom();
         let r : i32 = bad.join();
-        return 2;                 // unreachable: join must throw
+        return 2; // unreachable: join must throw
     } catch e : ArithmeticException {
         return 0;
     }

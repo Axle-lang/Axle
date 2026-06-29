@@ -39,9 +39,9 @@ fn main() : void {
     // ── Deterministic LCG (Knuth MMIX) → buf[i] = m_i / 1000, ──
     // ── m_i ∈ [0, 2^20). Keys fit in 20 bits so K = 2^20.      ──
     let state : i64 = 12345;
-    let mul   : i64 = 6364136223846793005;
-    let add   : i64 = 1442695040888963407;
-    let m      : i64 = 0;
+    let mul : i64 = 6364136223846793005;
+    let add : i64 = 1442695040888963407;
+    let m : i64 = 0;
     let sum_in : i64 = 0;
     for (i of 0..1048576) {
         state = state * mul + add;
@@ -62,15 +62,15 @@ fn main() : void {
     // ──      stored back in place so the histogram only truncates. ──
     // ── Both reuse the one loaded vector `v`; the FMA store is the ──
     // ── only added traffic and it streams sequentially.            ──
-    let max_val  : f64   = -1.0e30;
-    let chunk_hi : f64   = 0.0;
-    let v        : f64x8 = f64x8.splat(0.0);
-    let scaled   : f64x8 = f64x8.splat(0.0);
-    let scale    : f64x8 = f64x8.splat(1000.0);
-    let half     : f64x8 = f64x8.splat(0.5);
-    let c        : i32   = 0;
+    let max_val : f64 = -1000000000000000000000000000000.0;
+    let chunk_hi : f64 = 0.0;
+    let v : f64x8 = f64x8.splat(0.0);
+    let scaled : f64x8 = f64x8.splat(0.0);
+    let scale : f64x8 = f64x8.splat(1000.0);
+    let half : f64x8 = f64x8.splat(0.5);
+    let c : i32 = 0;
     while (c < 131072) {
-        v        = f64x8.load(buf, c * 8);
+        v = f64x8.load(buf, c * 8);
         chunk_hi = v.max();
         if (chunk_hi > max_val) {
             max_val = chunk_hi;
@@ -83,10 +83,10 @@ fn main() : void {
     // ── Counting sort.                                         ──
     // ── K bound derived from `max_val`; cap is 2^20 - 1 so the ──
     // ── 4 MiB count array fits comfortably in L2/L3.           ──
-    let key       : i32          = 0;
-    let bucket_sz : i32          = Math::truncToInt(max_val * 1000.0 + 0.5) as i32 + 1;
-    let counts    : i32[1048576] = i32[1048576];
-    let i         : i32          = 0;
+    let key : i32 = 0;
+    let bucket_sz : i32 = Math::truncToInt(max_val * 1000.0 + 0.5) as i32 + 1;
+    let counts : i32[1048576] = i32[1048576];
+    let i : i32 = 0;
     while (i < 1048576) {
         // buf[i] already holds m+0.5 from the SIMD FMA pass, so a bare
         // truncation lands in bucket m (the rounding bias that would
@@ -101,17 +101,17 @@ fn main() : void {
     // ── skipped with a single branch — most buckets are hit on  ──
     // ── this input (N = K, so the histogram is dense).          ──
     let out_pos : i32 = 0;
-    let k       : i32 = 0;
-    let n       : i32 = 0;
-    let j       : i32 = 0;
-    let val     : f64 = 0.0;
+    let k : i32 = 0;
+    let n : i32 = 0;
+    let j : i32 = 0;
+    let val : f64 = 0.0;
     let sum_out : i64 = 0;
     while (k < bucket_sz) {
         n = counts[k];
         if (n > 0) {
             sum_out = sum_out + (k as i64) * (n as i64);
             val = (k as f64) / 1000.0;
-            j   = 0;
+            j = 0;
             while (j < n) {
                 buf[out_pos] = val;
                 out_pos = out_pos + 1;
@@ -142,8 +142,8 @@ fn main() : void {
     // ── Cross-impl sanity prints — first / mid / last sorted   ──
     // ── slot, in micro-units so println-of-i64 matches the      ──
     // ── Rust reference output byte-for-byte.                    ──
-    Console::println(Math::truncToInt(buf[0]       * 1000000.0));
-    Console::println(Math::truncToInt(buf[524288]  * 1000000.0));
+    Console::println(Math::truncToInt(buf[0] * 1000000.0));
+    Console::println(Math::truncToInt(buf[524288] * 1000000.0));
     Console::println(Math::truncToInt(buf[1048575] * 1000000.0));
     Console::println("Done!");
 }

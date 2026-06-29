@@ -11,24 +11,24 @@ fn main() : i32 ! IndexOutOfBoundsException {
     lst.add(1);
     lst.add(5);
 
-    if (lst.size() != 5)        { return 1; }
-    if (lst.isEmpty())          { return 2; }
-    if (lst.get(0) != 3)        { return 3; }
-    if (lst.get(4) != 5)        { return 4; }
-    if (!lst.contains(4))       { return 5; }
-    if (lst.contains(99))       { return 6; }
-    if (lst.indexOf(1) != 1)    { return 7; }
+    if (lst.size() != 5) { return 1; }
+    if (lst.isEmpty()) { return 2; }
+    if (lst.get(0) != 3) { return 3; }
+    if (lst.get(4) != 5) { return 4; }
+    if (!lst.contains(4)) { return 5; }
+    if (lst.contains(99)) { return 6; }
+    if (lst.indexOf(1) != 1) { return 7; }
     if (lst.indexOf(99) != 0 - 1) { return 8; }
 
     let old : i32 = lst.set(0, 99);
-    if (old != 3)               { return 9; }
-    if (lst.get(0) != 99)       { return 10; }
+    if (old != 3) { return 9; }
+    if (lst.get(0) != 99) { return 10; }
 
     let removed : i32 = lst.removeAt(0);
-    if (removed != 99)          { return 11; }
-    if (lst.size() != 4)        { return 12; }
+    if (removed != 99) { return 11; }
+    if (lst.size() != 4) { return 12; }
 
     lst.clear();
-    if (!lst.isEmpty())         { return 13; }
+    if (!lst.isEmpty()) { return 13; }
     return 0;
 }

@@ -4,8 +4,8 @@
 //   - `f64x4.lane(v, k)` static form is gone — use the value receiver
 fn main() : i32 {
     let v : f64x4 = f64x4(10.0, 20.0, 30.0, 40.0);
-    let a : f64 = v[2];             // 30.0  (index form)
-    let b : f64 = v.lane(0);        // 10.0  (instance form)
-    let c : f64 = v.lane(3);        // 40.0  (instance form)
+    let a : f64 = v[2];      // 30.0  (index form)
+    let b : f64 = v.lane(0); // 10.0  (instance form)
+    let c : f64 = v.lane(3); // 40.0  (instance form)
     return 0;
 }

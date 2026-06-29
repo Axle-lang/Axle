@@ -1,0 +1,14 @@
+// `@derive(Bogus)` names a trait that is not in the derivable registry
+// (Eq, Ord, Hashable, ToString, Clone). The parser rejects the unknown
+// trait name instead of silently dropping the annotation.
+@derive(Bogus)
+class Point {
+    x : i32,
+    y : i32,
+    constructor(x : i32, y : i32) { this.x = x; this.y = y; }
+}
+
+fn main() : i32 {
+    let p : Point = new Point(3, 4);
+    return p.x;
+}

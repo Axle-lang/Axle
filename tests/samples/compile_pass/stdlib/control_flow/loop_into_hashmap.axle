@@ -7,7 +7,7 @@ fn main() : i32 ! NoSuchElementException {
     for (k of 0..40) {
         m.put(k, k * k);
     }
-    if (m.size() != 40)   { return 1; }
+    if (m.size() != 40) { return 1; }
     let i : i64 = 0;
     while (i < 40) {
         if (m.get(i) != i * i) { return 2; }

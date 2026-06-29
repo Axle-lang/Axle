@@ -17,9 +17,9 @@ async fn slow() : i32 {
 }
 
 async fn combined() : i32 {
-    let a : i32 = quick().timeout(2000);   // inline timeout -> 10
-    let b : i32 = await slow();            // real suspension: a must survive it
-    return a + b;                          // 42 iff `a` was frame-promoted
+    let a : i32 = quick().timeout(2000); // inline timeout -> 10
+    let b : i32 = await slow();          // real suspension: a must survive it
+    return a + b;                        // 42 iff `a` was frame-promoted
 }
 
 fn main() : i32 {

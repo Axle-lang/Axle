@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 42
+// A generic free function (`fn f<T>(…)`) is monomorphised per call: the
+// concrete type argument is inferred from the argument types and a specialised
+// copy is dispatched to. `id` is instantiated at `string` and `i32` here, and
+// `pick` at `i32`; the abstract templates carry `TypeParam` and are skipped by
+// codegen (only the instances emit).
+fn id<T>(v : T) : T {
+    return v;
+}
+
+fn pick<T>(a : T, b : T) : T {
+    return a;
+}
+
+fn main() : i32 {
+    let s : string = id("hi");
+    Console::println(s);
+    return pick(id(42), 0); // id<i32>(42) -> 42 ; pick<i32>(42, 0) -> 42
+}

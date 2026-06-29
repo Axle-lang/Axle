@@ -5,8 +5,8 @@
 // then read every field back. The sibling field stays untouched.
 
 struct Cell {
-    v: i32,
-    tag: i32,
+    v   : i32;
+    tag : i32;
 }
 
 fn main() : i32 {
@@ -23,7 +23,7 @@ fn main() : i32 {
     }
 
     // The writes must have persisted into the array elements.
-    if (cells[0].v != 7)  { exit(101); }
+    if (cells[0].v != 7) { exit(101); }
     if (cells[1].v != 17) { exit(102); }
     if (cells[2].v != 27) { exit(103); }
     if (cells[3].v != 37) { exit(104); }

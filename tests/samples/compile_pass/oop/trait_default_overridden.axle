@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 9
+// A class may override a trait's default body by providing its own method of
+// the same name and matching signature. `Counter`'s default `val()` returns
+// 1, but `C` overrides it to return 9, so `c.val()` runs the class's own
+// method (the override wins; no default is grafted when the class provides it).
+trait Counter {
+    fn val() : i32 {
+        return 1;
+    }
+}
+
+class C : Counter {
+    constructor() {}
+    fn val() : i32 {
+        return 9;
+    }
+}
+
+fn main() : i32 {
+    let c : C = new C();
+    return c.val();
+}

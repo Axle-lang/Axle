@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0005
+// `Reader.read` declares `! IOException` in its contract. A call through a
+// `Reader`-typed receiver must honour that checked-throws set; `use_it` neither
+// catches nor declares it, so the exception would cross the trait call silently
+// without this guard — E0005.
+trait Reader {
+    fn read() : i32 ! IOException;
+}
+class File implements Reader {
+    constructor() {}
+    fn read() : i32 ! IOException {
+        throw IOException("boom");
+    }
+}
+fn use_it(r : Reader) : i32 {
+    return r.read();
+}
+fn main() : i32 {
+    let f : File = new File();
+    return use_it(f);
+}

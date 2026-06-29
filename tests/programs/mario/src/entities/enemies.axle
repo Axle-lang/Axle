@@ -9,12 +9,12 @@ use crate::config::maxEnemies;
 use crate::config::enemySpeed;
 
 class Enemies {
-    ex : i32[],
-    ey : i32[],
-    evx : i32[],
-    evy : i32[],
-    live : i32[],
-    count : i32,
+    ex    : i32[];
+    ey    : i32[];
+    evx   : i32[];
+    evy   : i32[];
+    live  : i32[];
+    count : i32;
 
     constructor() {
         let m : i32 = maxEnemies;
@@ -36,7 +36,10 @@ class Enemies {
         this.live[i] = 1;
         this.count = this.count + 1;
     }
-
-    fn cellX(i : i32) : i32 { return this.ex[i] / fp; }
-    fn cellY(i : i32) : i32 { return this.ey[i] / fp; }
+    fn cellX(i : i32) : i32 {
+        return this.ex[i] / fp;
+    }
+    fn cellY(i : i32) : i32 {
+        return this.ey[i] / fp;
+    }
 }

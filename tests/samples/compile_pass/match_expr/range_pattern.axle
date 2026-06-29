@@ -13,27 +13,29 @@
 
 fn classify(n : i32) : i32 {
     return match n {
-        0..10   => 1,        // exclusive: matches 0..=9
-        10..=99 => 2,        // inclusive: matches 10..=99
-        _       => 3,
+        0..10 => 1,
+        10..=99 => 2,
+        _ => 3,
     };
+    // exclusive: matches 0..=9
+    // inclusive: matches 10..=99
 }
 
 fn main() : i32 {
-    let small  : i32 = classify(3);
+    let small : i32 = classify(3);
     let med_lo : i32 = classify(10);
     let med_hi : i32 = classify(99);
-    let large  : i32 = classify(200);
+    let large : i32 = classify(200);
 
     Console::println(small);
     Console::println(med_lo);
     Console::println(med_hi);
     Console::println(large);
 
-    if (small  != 1) { exit(101); }
+    if (small != 1) { exit(101); }
     if (med_lo != 2) { exit(102); }
     if (med_hi != 2) { exit(103); }
-    if (large  != 3) { exit(104); }
+    if (large != 3) { exit(104); }
 
-    return small + med_lo + med_hi + large + 16;   // 1 + 2 + 2 + 3 + 16 = 24
+    return small + med_lo + med_hi + large + 16; // 1 + 2 + 2 + 3 + 16 = 24
 }

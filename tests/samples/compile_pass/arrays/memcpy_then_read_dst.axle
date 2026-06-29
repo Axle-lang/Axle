@@ -4,12 +4,18 @@
 fn main() : i32 {
     let src : i32[8] = i32[8];
     let dst : i32[8] = i32[8];
-    for (i of 0..8) { src[i] = i + 1; }         // src = 1..=8
-    for (i of 0..8) { dst[i] = src[i]; }        // memcpy
+    for (i of 0..8) {
+        src[i] = i + 1; // src = 1..=8
+    }
+    for (i of 0..8) {
+        dst[i] = src[i]; // memcpy
+    }
     if (dst[0] != 1) { return 1; }
     if (dst[7] != 8) { return 2; }
     let sum : i32 = 0;
-    for (i of 0..8) { sum = sum + dst[i]; }
-    if (sum != 36) { return 3; }                // 1+2+...+8
+    for (i of 0..8) {
+        sum = sum + dst[i];
+    }
+    if (sum != 36) { return 3; } // 1+2+...+8
     return 0;
 }

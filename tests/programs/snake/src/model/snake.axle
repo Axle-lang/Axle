@@ -12,11 +12,11 @@ use crate::config::dirLeft;
 use crate::config::dirRight;
 
 class Snake {
-    xs : i32[],
-    ys : i32[],
-    len : i32,
-    dx : i32,
-    dy : i32,
+    xs  : i32[];
+    ys  : i32[];
+    len : i32;
+    dx  : i32;
+    dy  : i32;
 
     /** A length-1 snake at `(startX, startY)` heading right. */
     constructor(startX : i32, startY : i32) {
@@ -29,13 +29,20 @@ class Snake {
         this.dx = 1;
         this.dy = 0;
     }
-
-    fn headX() : i32 { return this.xs[this.len - 1]; }
-    fn headY() : i32 { return this.ys[this.len - 1]; }
+    fn headX() : i32 {
+        return this.xs[this.len - 1];
+    }
+    fn headY() : i32 {
+        return this.ys[this.len - 1];
+    }
 
     /** Where the head lands next tick under the current heading. */
-    fn nextHeadX() : i32 { return this.headX() + this.dx; }
-    fn nextHeadY() : i32 { return this.headY() + this.dy; }
+    fn nextHeadX() : i32 {
+        return this.headX() + this.dx;
+    }
+    fn nextHeadY() : i32 {
+        return this.headY() + this.dy;
+    }
 
     /**
      * Turn to `code`, ignoring a 180° reversal (a snake can't fold back

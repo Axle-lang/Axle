@@ -11,25 +11,28 @@
 // abort. Looping 30 times turns any rare corruption into a non-zero exit;
 // a clean exit 0 proves the contended release is leak- and crash-free.
 class Cell {
-    n: i32,
-    constructor(v: i32) { this.n = v; }
+    n : i32;
+
+    constructor(v : i32) {
+        this.n = v;
+    }
 }
 
 fn main() : i32 {
     let i : i32 = 0;
     while (i < 30) {
         let owned = new Cell(7);
-        let s : Shared<Cell> = Shared::wrap(owned);   // count 1
-        let keep = s;                                 // alias — count 2
+        let s : Shared<Cell> = Shared::wrap(owned); // count 1
+        let keep = s; // alias — count 2
 
         // `s` no longer holds the last reference, so try_unwrap releases
         // it and yields null. `keep` is still alive and owns the object.
         let recovered = Shared::try_unwrap(s);
         if (recovered != null) {
-            return 1;   // must NOT recover while `keep` is live
+            return 1; // must NOT recover while `keep` is live
         }
         if (keep.n != 7) {
-            return 2;   // the survivor must still see the live object
+            return 2; // the survivor must still see the live object
         }
         i = i + 1;
         // `keep` frees the object here at scope exit — exactly once.

@@ -6,7 +6,7 @@ fn main() : i32 {
     let acc : i32 = 0;
     for (i of 0..1000) {
         let s : string = "n=" + (i as i64);
-        acc = acc + (s.byteAt(0) as i32);     // 'n' = 110
+        acc = acc + (s.byteAt(0) as i32); // 'n' = 110
     }
     if (acc != 110000) { return 1; }
     return 0;

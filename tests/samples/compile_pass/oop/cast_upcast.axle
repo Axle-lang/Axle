@@ -7,17 +7,17 @@
 // rather than rejecting it.
 
 class Animal {
-    legs: i32,
+    legs : i32;
 
-    constructor(legs: i32) {
+    constructor(legs : i32) {
         this.legs = legs;
     }
 }
 
 class Dog extends Animal {
-    barks: i32,
+    barks : i32;
 
-    constructor(barks: i32) {
+    constructor(barks : i32) {
         this.barks = barks;
     }
 }

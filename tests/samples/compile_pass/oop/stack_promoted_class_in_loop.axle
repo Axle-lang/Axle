@@ -13,8 +13,8 @@
 // to match the actual reduction.
 
 class Point {
-    x: i32,
-    y: i32,
+    x : i32;
+    y : i32;
 
     constructor(x : i32, y : i32) {
         this.x = x;

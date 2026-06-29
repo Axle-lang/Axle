@@ -6,7 +6,7 @@ fn main() : i32 {
     let touched : i32 = 0;
     for (i of 0..8) {
         arr[i] = 0;
-        touched = touched + 1;          // proves loop body ran 8 times
+        touched = touched + 1; // proves loop body ran 8 times
     }
     if (touched != 8) { return 1; }
     for (i of 0..8) {

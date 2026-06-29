@@ -9,13 +9,13 @@ use crate::platform::term::esc;
 
 /** ANSI background-colour code for colour id 1..7, or `40` (black). */
 fn bgCode(id : i32) : string {
-    if (id == 1) { return "46"; }   // I — cyan
-    if (id == 2) { return "43"; }   // O — yellow
-    if (id == 3) { return "45"; }   // T — magenta
-    if (id == 4) { return "42"; }   // S — green
-    if (id == 5) { return "41"; }   // Z — red
-    if (id == 6) { return "44"; }   // J — blue
-    if (id == 7) { return "47"; }   // L — white
+    if (id == 1) { return "46"; } // I — cyan
+    if (id == 2) { return "43"; } // O — yellow
+    if (id == 3) { return "45"; } // T — magenta
+    if (id == 4) { return "42"; } // S — green
+    if (id == 5) { return "41"; } // Z — red
+    if (id == 6) { return "44"; } // J — blue
+    if (id == 7) { return "47"; } // L — white
     return "40";
 }
 

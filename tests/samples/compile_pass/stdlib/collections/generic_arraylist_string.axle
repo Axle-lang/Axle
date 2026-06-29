@@ -8,11 +8,11 @@ fn main() : i32 {
     lst.add("beta");
     lst.add("gamma");
 
-    if (lst.size() != 3)           { return 1; }
-    if (lst.get(0) != "alpha")     { return 2; }
-    if (lst.get(2) != "gamma")     { return 3; }
-    if (!lst.contains("beta"))     { return 4; }
-    if (lst.contains("missing"))   { return 5; }
+    if (lst.size() != 3) { return 1; }
+    if (lst.get(0) != "alpha") { return 2; }
+    if (lst.get(2) != "gamma") { return 3; }
+    if (!lst.contains("beta")) { return 4; }
+    if (lst.contains("missing")) { return 5; }
     if (lst.indexOf("gamma") != 2) { return 6; }
 
     return 0;

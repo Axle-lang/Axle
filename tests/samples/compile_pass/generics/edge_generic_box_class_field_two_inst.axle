@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 7
+// The class-typed `own` generic field at TWO distinct class
+// instantiations in one program (Box<Tag> and Box<Note>). Each
+// monomorphisation gets its own synthesised destructor freeing its own
+// concrete field type exactly once; the two moved-in heap objects stay
+// heap-resident and are each freed a single time at scope exit. Proves
+// the per-instance field cleanup does not alias across instantiations.
+
+class Box<T> {
+    value : T;
+
+    constructor(own value : T) {
+        this.value = value;
+    }
+    fn get() : T {
+        return this.value;
+    }
+}
+
+class Tag {
+    id : i32;
+
+    constructor(id : i32) {
+        this.id = id;
+    }
+}
+
+class Note {
+    n : i32;
+
+    constructor(n : i32) {
+        this.n = n;
+    }
+}
+
+fn main() : i32 {
+    let a : Box<Tag> = new Box<Tag>(new Tag(3));
+    let b : Box<Note> = new Box<Note>(new Note(4));
+    return a.get().id + b.get().n;
+}

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 8
+// A `match type T` arm may be `unsupported "msg"`: a compile-time failure
+// branch that aborts the build ONLY if the instantiation selects it. Here
+// the class is instantiated with `i64`, so the body-substitution rewriter
+// folds the switch to the `i64 => 8` arm; the `f32 => unsupported …` arm is
+// guarding a type that is never the scrutinee, so it is inert — proving the
+// failure branch is selected by sema per instantiation and an unchosen
+// `unsupported` arm does not poison a valid instantiation.
+
+class Width<T> {
+    value : T;
+
+    constructor(v : T) {
+        this.value = v;
+    }
+    fn bytes() : i32 {
+        return match type T {
+            i32 => 4,
+            i64 => 8,
+            f32 => unsupported "float width is not modelled here",
+            _ => 0,
+        };
+    }
+}
+
+fn main() : i32 {
+    let w : Width<i64> = new Width<i64>(100);
+    return w.bytes(); // i64 mono → 8; the f32 `unsupported` arm is never folded
+}

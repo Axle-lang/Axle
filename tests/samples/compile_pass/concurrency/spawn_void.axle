@@ -1,8 +1,7 @@
 // EXPECTED_EXIT: 7
 // Task<void> — thunk returns 0, discards.join().
 
-fn noop() : void {
-}
+fn noop() : void {}
 
 fn main() : i32 {
     let f : Task<void> = spawn noop();

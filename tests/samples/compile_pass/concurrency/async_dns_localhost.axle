@@ -9,7 +9,7 @@ fn main() : i32 {
         let f : Future<string> = dnsResolveAsync("localhost");
         let ip : string = await f;
         if (ip.equals("127.0.0.1")) { return 0; }
-        if (ip.equals("::1"))       { return 0; }
+        if (ip.equals("::1")) { return 0; }
         return 1;
     } catch e : IOException {
         return 2;

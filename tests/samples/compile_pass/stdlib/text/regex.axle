@@ -5,11 +5,15 @@ use std::text::regex::Pattern;
 
 fn main() : i32 {
     let p : Pattern = new Pattern("[a-z]+\\d+");
-    if (!p.matches("hello42"))           { return 1; }
-    if (p.matches("HELLO42"))            { return 2; }
-    if (!p.find("xyz abc123 end"))       { return 3; }
-    if (!p.replaceAll("a1 b22", "X").equals("X X"))    { return 4; }
-    if (!p.replaceFirst("a1 b22", "X").equals("X b22")) { return 5; }
+    if (!p.matches("hello42")) { return 1; }
+    if (p.matches("HELLO42")) { return 2; }
+    if (!p.find("xyz abc123 end")) { return 3; }
+    if (!p.replaceAll("a1 b22", "X").equals("X X")) {
+        return 4;
+    }
+    if (!p.replaceFirst("a1 b22", "X").equals("X b22")) {
+        return 5;
+    }
 
     let m : Matcher = p.matcher("foo7 bar99 baz");
     let count : i32 = 0;

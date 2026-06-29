@@ -11,12 +11,14 @@
 // exit codes: 0 — the constructor's exception was caught;
 //             7 — the exception was swallowed (the miscompile).
 
-exception Boom extends Exception {
-    constructor(message : string) { super(message); }
+exception Boom {
+    constructor(message : string) {
+        super(message);
+    }
 }
 
 class Widget {
-    id : i32,
+    id : i32;
 
     constructor(id : i32) ! Exception {
         if (id < 0) {
@@ -27,13 +29,13 @@ class Widget {
 }
 
 fn make(id : i32) : Widget ! Exception {
-    return new Widget(id);   // ctor throws when id < 0
+    return new Widget(id); // ctor throws when id < 0
 }
 
 fn main() : i32 {
     try {
         let w : Widget = make(-1);
-        return 7;                 // not reached — the ctor always throws here
+        return 7; // not reached — the ctor always throws here
     } catch e : Exception {
         return 0;
     }

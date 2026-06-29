@@ -6,7 +6,9 @@
 // machinery as `throws` (exit 1 if the catch is missed, 2 if no throw).
 
 exception ConfigError extends ParseException {
-    constructor(message : string) { super(message); }
+    constructor(message : string) {
+        super(message);
+    }
 }
 
 fn parseConfig(src : string) : i32 ! ConfigError {
@@ -18,9 +20,10 @@ fn parseConfig(src : string) : i32 ! ConfigError {
 
 fn main() : i32 {
     try {
-        let n : i32 = parseConfig("");   // throws ConfigError
-        return 2;                         // not reached
-    } catch e : Exception {               // parent catch matches ConfigError
+        let n : i32 = parseConfig(""); // throws ConfigError
+        return 2;                      // not reached
+    } catch e : Exception {
+        // parent catch matches ConfigError
         return 0;
     }
 }

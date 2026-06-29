@@ -52,7 +52,7 @@ fn main() : i32 {
         let served : i32 = await server;
         srv.close();
 
-        if (ok != 50)     { return 1; }
+        if (ok != 50) { return 1; }
         if (served != 50) { return 2; }
         return 0;
     } catch e : IOException {

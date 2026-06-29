@@ -29,7 +29,7 @@ async fn safe(n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let a : i32 = await safe(3);     // 6
-    let b : i32 = await safe(10);    // throws -> caught -> 99
-    return a + b;                     // 105
+    let a : i32 = await safe(3);  // 6
+    let b : i32 = await safe(10); // throws -> caught -> 99
+    return a + b;                 // 105
 }

@@ -10,29 +10,29 @@ use std::core::ascii::toUpperAscii;
 use std::core::ascii::toLowerAscii;
 
 fn main() : i32 {
-    if (!isDigit(48)) { return 1; }       // '0'
-    if (!isDigit(57)) { return 2; }       // '9'
-    if (isDigit(47))  { return 3; }       // '/'
+    if (!isDigit(48)) { return 1; } // '0'
+    if (!isDigit(57)) { return 2; } // '9'
+    if (isDigit(47)) { return 3; }  // '/'
 
-    if (!isAlpha(65)) { return 4; }       // 'A'
-    if (!isAlpha(122)) { return 5; }      // 'z'
-    if (isAlpha(64))  { return 6; }       // '@'
+    if (!isAlpha(65)) { return 4; }  // 'A'
+    if (!isAlpha(122)) { return 5; } // 'z'
+    if (isAlpha(64)) { return 6; }   // '@'
 
-    if (!isWhitespace(32)) { return 7; }  // ' '
-    if (!isWhitespace(9))  { return 8; }  // \t
+    if (!isWhitespace(32)) { return 7; } // ' '
+    if (!isWhitespace(9)) { return 8; }  // \t
 
-    if (!isHexDigit(70))  { return 9; }   // 'F'
-    if (!isHexDigit(102)) { return 10; }  // 'f'
-    if (isHexDigit(71))   { return 11; }  // 'G'
+    if (!isHexDigit(70)) { return 9; }   // 'F'
+    if (!isHexDigit(102)) { return 10; } // 'f'
+    if (isHexDigit(71)) { return 11; }   // 'G'
 
     if (!isPunctuation(33)) { return 12; } // '!'
-    if (isPunctuation(65))  { return 13; } // 'A' not punctuation
-    if (isPunctuation(32))  { return 14; } // space not punctuation
+    if (isPunctuation(65)) { return 13; }  // 'A' not punctuation
+    if (isPunctuation(32)) { return 14; }  // space not punctuation
 
-    if (toUpperAscii(97) != 65)  { return 15; }
+    if (toUpperAscii(97) != 65) { return 15; }
     if (toLowerAscii(90) != 122) { return 16; }
-    if (toUpperAscii(33) != 33)  { return 17; }
-    if (toUpperAscii(233) != 233) { return 18; }  // 'é' unchanged
+    if (toUpperAscii(33) != 33) { return 17; }
+    if (toUpperAscii(233) != 233) { return 18; } // 'é' unchanged
 
     return 0;
 }

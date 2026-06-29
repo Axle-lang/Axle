@@ -17,9 +17,9 @@
 use std::collections::HashSet;
 
 fn main() : i32 {
-    let inserts  : i64 = 2000000;
-    let probes   : i64 = 2000000;
-    let cycles   : i64 = 500000;
+    let inserts : i64 = 2000000;
+    let probes : i64 = 2000000;
+    let cycles : i64 = 500000;
     let keyspace : i64 = 800000;
     let probespace : i64 = 1600000;
 

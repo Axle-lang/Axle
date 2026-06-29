@@ -5,17 +5,21 @@ use std::text::parseF64;
 use std::text::parseBool;
 
 fn main() : i32 ! ParseException {
-    if (!"ABC".equalsIgnoreCase("abc"))     { return 1; }
-    if ("ab".equalsIgnoreCase("ba"))        { return 2; }
-    if ("a".compareTo("b") >= 0)              { return 3; }
-    if ("b".compareTo("a") <= 0)              { return 4; }
-    if ("x".compareTo("x") != 0)              { return 5; }
-    if (parseI64("9000000000") != 9000000000)      { return 6; }
-    if (parseF64("2.5") != 2.5)                    { return 7; }
-    if (!parseBool("true"))                        { return 8; }
-    if (parseBool("false"))                        { return 9; }
-    if (!123.toString().equals("123"))    { return 10; }
-    if (!0.5.toString().equals("0.5"))    { return 11; }
-    if (!true.toString().equals("true")) { return 12; }
+    if (!"ABC".equalsIgnoreCase("abc")) { return 1; }
+    if ("ab".equalsIgnoreCase("ba")) { return 2; }
+    if ("a".compareTo("b") >= 0) { return 3; }
+    if ("b".compareTo("a") <= 0) { return 4; }
+    if ("x".compareTo("x") != 0) { return 5; }
+    if (parseI64("9000000000") != 9000000000) {
+        return 6;
+    }
+    if (parseF64("2.5") != 2.5) { return 7; }
+    if (!parseBool("true")) { return 8; }
+    if (parseBool("false")) { return 9; }
+    if (!123.toString().equals("123")) { return 10; }
+    if (!0.5.toString().equals("0.5")) { return 11; }
+    if (!true.toString().equals("true")) {
+        return 12;
+    }
     return 0;
 }

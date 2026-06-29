@@ -8,14 +8,14 @@ fn main() : i32 {
     m.put(2, "two");
     m.put(3, "three");
 
-    if (m.size() != 3)       { return 1; }
-    if (m.get(1) != "one")   { return 2; }
+    if (m.size() != 3) { return 1; }
+    if (m.get(1) != "one") { return 2; }
     if (m.get(3) != "three") { return 3; }
-    if (!m.containsKey(2))   { return 4; }
-    if (m.containsKey(99))   { return 5; }
+    if (!m.containsKey(2)) { return 4; }
+    if (m.containsKey(99)) { return 5; }
 
-    if (!m.remove(2))        { return 6; }
-    if (m.containsKey(2))    { return 7; }
-    if (m.size() != 2)       { return 8; }
+    if (!m.remove(2)) { return 6; }
+    if (m.containsKey(2)) { return 7; }
+    if (m.size() != 2) { return 8; }
     return 0;
 }

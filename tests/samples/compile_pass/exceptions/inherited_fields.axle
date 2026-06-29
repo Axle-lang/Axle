@@ -6,9 +6,10 @@
 // `s.code` / `s.text`).
 
 class Message {
-    code: i32,
-    text: string,
-    constructor(c: i32, t: string) {
+    code : i32;
+    text : string;
+
+    constructor(c : i32, t : string) {
         this.code = c;
         this.text = t;
     }
@@ -16,7 +17,7 @@ class Message {
 
 // SpecialMessage declares no own fields — inherits Message's layout.
 class SpecialMessage extends Message {
-    constructor(c: i32, t: string) {
+    constructor(c : i32, t : string) {
         this.code = c;
         this.text = t;
     }

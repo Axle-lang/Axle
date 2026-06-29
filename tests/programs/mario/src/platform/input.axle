@@ -27,10 +27,10 @@ fn pollAction() : i32 {
         return actNone;
     }
 
-    if (k == 97 || k == 65) { return actLeft; }     // a / A
-    if (k == 100 || k == 68) { return actRight; }    // d / D
-    if (k == 119 || k == 87) { return actJump; }     // w / W
-    if (k == 32) { return actJump; }                 // space
-    if (k == 113 || k == 81) { return actQuit; }     // q / Q
+    if (k == 97 || k == 65) { return actLeft; }   // a / A
+    if (k == 100 || k == 68) { return actRight; } // d / D
+    if (k == 119 || k == 87) { return actJump; }  // w / W
+    if (k == 32) { return actJump; }              // space
+    if (k == 113 || k == 81) { return actQuit; }  // q / Q
     return actNone;
 }

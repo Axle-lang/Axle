@@ -4,7 +4,7 @@
 // both after the call → 42 + 5 = 47. Were the `finally` skipped on
 // the return path, `b.value` would still be 0 and the exit would be 5.
 class Box {
-    value: i32,
+    value : i32;
 
     constructor() {
         this.value = 0;

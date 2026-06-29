@@ -7,12 +7,12 @@ use std::net::ServerSocket;
 fn main() : i32 {
     // Socket ctor surfaces host/port through accessors.
     let sock : Socket = new Socket("127.0.0.1", 8080);
-    if (sock.getPort() != 8080)   { return 1; }
-    if (sock.isConnected())       { return 2; }
+    if (sock.getPort() != 8080) { return 1; }
+    if (sock.isConnected()) { return 2; }
 
     // ServerSocket ctor — bound port not assigned until bind().
     let server : ServerSocket = new ServerSocket(9090);
     let p : i32 = server.getLocalPort();
-    if (p < 0)                    { return 3; }
+    if (p < 0) { return 3; }
     return 0;
 }

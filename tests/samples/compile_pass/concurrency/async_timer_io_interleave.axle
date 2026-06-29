@@ -18,7 +18,7 @@ use std::net::Socket;
 async fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException {
     if (n == 0) { return 0; }
     await Async::sleep(1);                       // timer dependency
-    let peer : Socket = await srv.acceptAsync();  // IO dependency
+    let peer : Socket = await srv.acceptAsync(); // IO dependency
     let msg : string = await peer.readAsync(64);
     await peer.writeAsync(msg);
     peer.close();
@@ -27,7 +27,7 @@ async fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException {
 }
 
 async fn oneClient(port : i32) : i32 ! IOException {
-    await Async::sleep(1);                       // timer dependency
+    await Async::sleep(1); // timer dependency
     let s : Socket = new Socket("127.0.0.1", port);
     await s.connectAsync();
     await s.writeAsync("ping");
@@ -56,7 +56,7 @@ fn main() : i32 {
         let served : i32 = await server;
         srv.close();
 
-        if (ok != 30)     { return 1; }
+        if (ok != 30) { return 1; }
         if (served != 30) { return 2; }
         return 0;
     } catch e : IOException {

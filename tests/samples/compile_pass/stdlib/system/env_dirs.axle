@@ -8,10 +8,10 @@ use std::system::env::cacheDir;
 use std::system::env::dataDir;
 
 fn main() : i32 {
-    if (homeDir().length() == 0)   { return 1; }
-    if (tempDir().length() == 0)   { return 2; }
+    if (homeDir().length() == 0) { return 1; }
+    if (tempDir().length() == 0) { return 2; }
     if (configDir().length() == 0) { return 3; }
-    if (cacheDir().length() == 0)  { return 4; }
-    if (dataDir().length() == 0)   { return 5; }
+    if (cacheDir().length() == 0) { return 4; }
+    if (dataDir().length() == 0) { return 5; }
     return 0;
 }

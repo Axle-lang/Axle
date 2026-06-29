@@ -24,15 +24,15 @@ fn main() : i32 {
     let sum : i32 = 0;
     let inner_visits : i32 = 0;
     for (i of 0..4) {
-        if (i == 2) { continue; }           // outer continue
+        if (i == 2) { continue; } // outer continue
         for (j of 0..4) {
-            if (j == 1) { continue; }       // inner continue
+            if (j == 1) { continue; } // inner continue
             inner_visits = inner_visits + 1;
             sum = sum + i * 10 + j;
         }
     }
     // 3 outer passes (i != 2) * 3 inner visits (j != 1) = 9
-    if (sum != 135)         { exit(101); }
-    if (inner_visits != 9)  { exit(102); }
+    if (sum != 135) { exit(101); }
+    if (inner_visits != 9) { exit(102); }
     return 0;
 }

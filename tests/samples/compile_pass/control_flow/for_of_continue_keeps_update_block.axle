@@ -10,9 +10,9 @@ fn main() : i32 {
         arr[i] = i + 100;
     }
     if (arr[0] != 100) { return 1; }
-    if (arr[3] != 0)   { return 2; }            // skipped
+    if (arr[3] != 0) { return 2; } // skipped
     if (arr[5] != 105) { return 3; }
-    if (arr[7] != 0)   { return 4; }            // skipped
+    if (arr[7] != 0) { return 4; } // skipped
     if (arr[9] != 109) { return 5; }
     return 0;
 }

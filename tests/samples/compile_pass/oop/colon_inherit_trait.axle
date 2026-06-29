@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 9
+// `class Square : Drawable` — the `:` form replacing `implements`. Sema
+// classifies `Drawable` (not a class) as a trait, so `Square` implements
+// it and dispatches through a `Drawable`-typed receiver. 3*3 = 9.
+trait Drawable {
+    fn draw() : i32;
+}
+
+class Square implements Drawable {
+    side : i32;
+
+    constructor(side : i32) {
+        this.side = side;
+    }
+    fn draw() : i32 {
+        return this.side * this.side;
+    }
+}
+
+fn render(d : Drawable) : i32 {
+    return d.draw();
+}
+
+fn main() : i32 {
+    let s : Square = new Square(3);
+    return render(s);
+}

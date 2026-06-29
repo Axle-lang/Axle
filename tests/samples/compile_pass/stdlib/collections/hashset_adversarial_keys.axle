@@ -17,7 +17,9 @@ fn main() : i32 {
     }
     let b : i64 = 0;
     while (b < n) {
-        if (!ss.contains("common_prefix_payload_" + I64::toString(b))) { return 6; }
+        if (!ss.contains("common_prefix_payload_" + I64::toString(b))) {
+            return 6;
+        }
         b = b + 1;
     }
     if (ss.size() != n) { return 7; }

@@ -6,15 +6,23 @@ use std::text::escape::shellQuoteWindows;
 
 fn main() : i32 {
     // Attribute escape neutralises quotes / angle brackets.
-    if (htmlAttrEscape("a\"b").equals("a\"b"))    { return 1; }
+    if (htmlAttrEscape("a\"b").equals("a\"b")) {
+        return 1;
+    }
 
     // POSIX quoting wraps in single quotes.
-    if (!shellQuotePosix("hi").equals("'hi'"))    { return 2; }
+    if (!shellQuotePosix("hi").equals("'hi'")) {
+        return 2;
+    }
 
     // Windows quoting wraps in double quotes.
-    if (!shellQuoteWindows("hi").equals("\"hi\"")) { return 3; }
+    if (!shellQuoteWindows("hi").equals("\"hi\"")) {
+        return 3;
+    }
 
     // A string with a space is still a single quoted token.
-    if (shellQuotePosix("a b").equals("a b"))     { return 4; }
+    if (shellQuotePosix("a b").equals("a b")) {
+        return 4;
+    }
     return 0;
 }

@@ -6,14 +6,14 @@
 // reclaimed frame — `b.n` then reads garbage (or the heap free of a stack
 // pointer crashes). Looping makes any miscompile reliably wrong.
 class Box {
-    n: i32,
+    n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         this.n = v;
     }
 }
 
-fn pick(k: i32) : Box {
+fn pick(k : i32) : Box {
     return match k {
         0 => new Box(11),
         _ => new Box(22),

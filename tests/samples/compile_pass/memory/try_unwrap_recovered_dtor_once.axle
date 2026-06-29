@@ -13,9 +13,11 @@ use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 
 class Guard {
-    cell : i64,
-    constructor(c : i64) { this.cell = c; }
+    cell : i64;
 
+    constructor(c : i64) {
+        this.cell = c;
+    }
     drop() {
         unsafe {
             let p : ptr<i32> = this.cell as ptr<i32>;
@@ -33,11 +35,11 @@ fn main() : i32 {
     }
 
     {
-        let owned = new Guard(cell);                       // own Guard
-        let s : Shared<Guard> = Shared::wrap(owned);        // owned consumed
-        let recovered = Shared::try_unwrap(s);              // last ref → Some
+        let owned = new Guard(cell);                 // own Guard
+        let s : Shared<Guard> = Shared::wrap(owned); // owned consumed
+        let recovered = Shared::try_unwrap(s);       // last ref → Some
         if (recovered == null) {
-            return 1;   // we held the only reference; must recover it
+            return 1; // we held the only reference; must recover it
         }
         // `recovered` is an `own Guard`; it leaves scope at the `}` below
         // and its dtor must fire exactly once.
@@ -48,9 +50,11 @@ fn main() : i32 {
         let read : ptr<i32> = cell as ptr<i32>;
         seen = *read;
     }
-    unsafe { libc_free(cell as ptr); }
+    unsafe {
+        libc_free(cell as ptr);
+    }
 
-    if (seen == 0) { return 2; }   // dtor never ran
-    if (seen != 1) { return 3; }   // dtor ran more than once
+    if (seen == 0) { return 2; } // dtor never ran
+    if (seen != 1) { return 3; } // dtor ran more than once
     return 0;
 }

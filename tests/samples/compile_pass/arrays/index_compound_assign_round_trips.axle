@@ -5,14 +5,14 @@
 fn main() : i32 {
     let arr : i32[4] = i32[4];
     arr[0] = 5;
-    arr[0] = arr[0] + 1;                        // 6
+    arr[0] = arr[0] + 1; // 6
     if (arr[0] != 6) { return 1; }
 
     arr[1] = 10;
-    let pre : i32 = arr[1];                     // forwarded as 10
-    arr[1] = arr[1] + 5;                        // arr[1] = 15
-    let post : i32 = arr[1];                    // forwarded as 15
-    if (pre != 10)  { return 2; }
+    let pre : i32 = arr[1];  // forwarded as 10
+    arr[1] = arr[1] + 5;     // arr[1] = 15
+    let post : i32 = arr[1]; // forwarded as 15
+    if (pre != 10) { return 2; }
     if (post != 15) { return 3; }
     return 0;
 }

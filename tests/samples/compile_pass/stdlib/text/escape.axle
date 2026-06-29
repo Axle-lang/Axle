@@ -5,8 +5,14 @@ use std::text::escape::htmlUnescape;
 use std::text::escape::sqlEscapeLiteral;
 
 fn main() : i32 {
-    if (!htmlEscape("<x>").equals("&lt;x&gt;"))      { return 1; }
-    if (!htmlUnescape("&amp;").equals("&"))          { return 2; }
-    if (!sqlEscapeLiteral("O'Reilly").equals("O''Reilly")) { return 3; }
+    if (!htmlEscape("<x>").equals("&lt;x&gt;")) {
+        return 1;
+    }
+    if (!htmlUnescape("&amp;").equals("&")) {
+        return 2;
+    }
+    if (!sqlEscapeLiteral("O'Reilly").equals("O''Reilly")) {
+        return 3;
+    }
     return 0;
 }

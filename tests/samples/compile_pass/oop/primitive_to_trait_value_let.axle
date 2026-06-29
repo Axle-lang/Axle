@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 7
+// Primitive→trait coercion (§5.11.5) at a variable-init slot. A primitive
+// initialiser flowing into a trait-typed binding (`let x : D = 42;`) is boxed
+// in a one-field class so it carries the `__type_id` RTTI header trait
+// dispatch reads, then `x.d()` dispatches through that box to the `impl Self`
+// body for `i32` (which returns 7). The box does not escape, so the escape
+// analysis keeps it on the stack (no allocation, no drop).
+
+trait D {
+    fn d() : i32;
+    impl Self {
+        i32 => 7,
+    }
+}
+
+fn main() : i32 {
+    let x : D = 42;
+    return x.d();
+}

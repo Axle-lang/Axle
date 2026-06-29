@@ -5,8 +5,9 @@
 // `synchronized (lock)` again.
 
 class Guard {
-    tag: i32,
-    constructor(t: i32) {
+    tag : i32;
+
+    constructor(t : i32) {
         this.tag = t;
     }
 }

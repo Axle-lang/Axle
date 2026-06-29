@@ -5,9 +5,17 @@ use std::text::json::jsonQuoteString;
 use std::text::json::jsonF64ToString;
 
 fn main() : i32 {
-    if (!jsonEscapeString("a\"b").equals("a\\\"b"))      { return 1; }
-    if (!jsonQuoteString("hi").equals("\"hi\""))          { return 2; }
-    if (!jsonQuoteString("a\"b").contains("\\\""))        { return 3; }
-    if (!jsonF64ToString(1.5).equals("1.5"))              { return 4; }
+    if (!jsonEscapeString("a\"b").equals("a\\\"b")) {
+        return 1;
+    }
+    if (!jsonQuoteString("hi").equals("\"hi\"")) {
+        return 2;
+    }
+    if (!jsonQuoteString("a\"b").contains("\\\"")) {
+        return 3;
+    }
+    if (!jsonF64ToString(1.5).equals("1.5")) {
+        return 4;
+    }
     return 0;
 }

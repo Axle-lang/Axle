@@ -9,7 +9,7 @@
 // when we flip the switch to real unwinding).
 
 exception MyException {
-    constructor(message: string) {
+    constructor(message : string) {
         super(message);
     }
 }

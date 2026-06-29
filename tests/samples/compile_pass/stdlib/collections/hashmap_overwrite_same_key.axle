@@ -7,7 +7,7 @@ fn main() : i32 ! NoSuchElementException {
     m.put(5, 1);
     m.put(5, 2);
     m.put(5, 999);
-    if (m.size() != 1)      { return 1; }
-    if (m.get(5) != 999)    { return 2; }
+    if (m.size() != 1) { return 1; }
+    if (m.get(5) != 999) { return 2; }
     return 0;
 }

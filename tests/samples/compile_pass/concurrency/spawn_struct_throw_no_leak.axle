@@ -17,8 +17,8 @@
 //   3 — the join returned instead of throwing
 
 struct Pair {
-    a : i32,
-    b : i32,
+    a : i32;
+    b : i32;
 }
 
 fn make_pair(x : i32, y : i32) : Pair {
@@ -42,7 +42,7 @@ fn main() : i32 {
     try {
         let bad : Task<Pair> = spawn boom_pair();
         let _ : Pair = bad.join();
-        return 3;  // unreachable: join must throw
+        return 3; // unreachable: join must throw
     } catch e : ArithmeticException {
         return 0;
     }

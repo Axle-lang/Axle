@@ -19,7 +19,7 @@ fn weight(i : i32) : i32 {
     return match i {
         0..=2 => 1,
         3..=6 => 10,
-        _     => 100,
+        _ => 100,
     };
 }
 
@@ -30,7 +30,7 @@ fn main() : i32 {
         sum = sum + weight(i);
         iters = iters + 1;
     }
-    if (sum != 343)  { exit(101); }
+    if (sum != 343) { exit(101); }
     if (iters != 10) { exit(102); }
     return 0;
 }

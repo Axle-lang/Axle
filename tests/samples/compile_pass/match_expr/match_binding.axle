@@ -9,7 +9,7 @@
 fn main() : i32 {
     let x : i32 = 7;
     let y : i32 = match x {
-        n => n * 3
+        n => n * 3,
     };
     return y;
 }

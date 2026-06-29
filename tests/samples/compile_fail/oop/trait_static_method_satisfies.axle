@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0029
+// A `static fn` cannot satisfy an instance trait contract: trait dispatch
+// prepends a receiver with no parameter slot for it to land in. `Bad.read` is
+// static, so it does not honour `Reader.read` — E0029.
+trait Reader {
+    fn read() : i32;
+}
+class Bad implements Reader {
+    constructor() {}
+    static fn read() : i32 { return 1; }
+}
+fn main() : i32 { return 0; }

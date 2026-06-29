@@ -8,12 +8,16 @@ fn main() : i32 {
     let matC : i32[16] = i32[16];
 
     // matA = identity, matB = filled with index → matC = matB.
-    for (i of 0..16) { matA[i] = 0; }
-    matA[0]  = 1;
-    matA[5]  = 1;
+    for (i of 0..16) {
+        matA[i] = 0;
+    }
+    matA[0] = 1;
+    matA[5] = 1;
     matA[10] = 1;
     matA[15] = 1;
-    for (i of 0..16) { matB[i] = i + 1; }       // 1..=16
+    for (i of 0..16) {
+        matB[i] = i + 1; // 1..=16
+    }
 
     for (row of 0..4) {
         for (col of 0..4) {
@@ -26,7 +30,7 @@ fn main() : i32 {
     }
 
     for (i of 0..16) {
-        if (matC[i] != i + 1) { return i + 1; }     // mismatched → return idx+1
+        if (matC[i] != i + 1) { return i + 1; } // mismatched → return idx+1
     }
     return 0;
 }

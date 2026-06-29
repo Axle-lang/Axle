@@ -21,12 +21,12 @@ fn main() : i32 {
         outer_trips = outer_trips + 1;
         for (j of 0..3) {
             for (k of 0..100) {
-                if (k == 2) { break; }      // innermost only
+                if (k == 2) { break; } // innermost only
                 count = count + 1;
             }
         }
     }
-    if (count != 18)      { exit(101); }
+    if (count != 18) { exit(101); }
     if (outer_trips != 3) { exit(102); }
     return 0;
 }

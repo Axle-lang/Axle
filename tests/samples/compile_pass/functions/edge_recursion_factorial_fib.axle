@@ -27,7 +27,7 @@ fn fib(n : i32) : i32 {
 
 fn main() : i32 {
     if (factorial(5) != 120) { exit(101); }
-    if (fib(10) != 55)       { exit(102); }
-    if (factorial(0) != 1)   { exit(103); }
+    if (fib(10) != 55) { exit(102); }
+    if (factorial(0) != 1) { exit(103); }
     return 0;
 }

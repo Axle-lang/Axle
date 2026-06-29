@@ -7,17 +7,17 @@
 // iteration does not smear into the next and false-positive as a
 // use-after-consume (E0501). Returns 0 when all three turns run clean.
 class Box {
-    value: i32,
+    value : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         this.value = v;
     }
 }
 
 class Guard {
-    tag: i32,
+    tag : i32;
 
-    constructor(t: i32) {
+    constructor(t : i32) {
         this.tag = t;
     }
 }

@@ -30,10 +30,10 @@ fn pollDirection() : i32 {
     }
 
     // WASD (either case).
-    if (k == 119 || k == 87) { return dirUp; }     // w / W
-    if (k == 115 || k == 83) { return dirDown; }    // s / S
-    if (k == 97 || k == 65) { return dirLeft; }     // a / A
-    if (k == 100 || k == 68) { return dirRight; }   // d / D
-    if (k == 113 || k == 81) { return -1; }           // q / Q
+    if (k == 119 || k == 87) { return dirUp; }    // w / W
+    if (k == 115 || k == 83) { return dirDown; }  // s / S
+    if (k == 97 || k == 65) { return dirLeft; }   // a / A
+    if (k == 100 || k == 68) { return dirRight; } // d / D
+    if (k == 113 || k == 81) { return -1; }       // q / Q
     return dirNone;
 }

@@ -10,8 +10,9 @@
 // after the await still sees a live object (3 + 4 - 7 = 0).
 
 class Point {
-    x : i32,
-    y : i32,
+    x : i32;
+    y : i32;
+
     constructor(own x : i32, own y : i32) {
         this.x = x;
         this.y = y;

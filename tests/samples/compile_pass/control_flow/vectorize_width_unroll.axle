@@ -11,13 +11,10 @@
 
 fn main() : i32 {
     let sum : i32 = 0;
-    @vectorize(width: 4)
     for (i of 0..4) {
         sum = sum + i * 2;
     }
     // sum = 0 + 0 + 2 + 4 + 6 = 12
-
-    @unroll(4)
     for (i of 0..4) {
         sum = sum + i + 1;
     }

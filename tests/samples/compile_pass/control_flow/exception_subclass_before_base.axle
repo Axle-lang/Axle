@@ -7,25 +7,31 @@
 // decides whether inherited field access compiles.
 
 exception Derived extends Base {
-    extra: i32,
-    constructor(message: string, extra: i32) {
+    extra : i32;
+
+    constructor(message : string, extra : i32) {
         super(message);
         this.extra = extra;
     }
 }
 
 exception Base {
-    base: i32,
-    constructor(message: string) {
+    base : i32;
+
+    constructor(message : string) {
         super(message);
         this.base = 7;
     }
 }
 
-fn boom() : void ! Derived { throw Derived("d", 42); }
+fn boom() : void ! Derived {
+    throw Derived("d", 42);
+}
 
 fn main() : i32 {
-    try { boom(); } catch e : Derived {
+    try {
+        boom();
+    } catch e : Derived {
         if (e.extra != 42) { return 1; }
         if (e.base != 7) { return 2; }
         return 0;

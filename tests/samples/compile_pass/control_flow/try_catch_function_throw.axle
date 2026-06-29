@@ -5,8 +5,9 @@
 // post-call `axle_has_exception` check that routes into the try-scope's
 // dispatch BB, where the compile-time class-id matching runs.
 exception MyError {
-    code: i32,
-    constructor(message: string, code: i32) {
+    code : i32;
+
+    constructor(message : string, code : i32) {
         super(message);
         this.code = code;
     }

@@ -8,17 +8,17 @@ fn main() : i32 ! InterruptedException {
     if (latch.getCount() != 2) { return 1; }
     latch.countDown();
     latch.countDown();
-    latch.waitFor();                          // count == 0, returns immediately
+    latch.waitFor(); // count == 0, returns immediately
     if (latch.getCount() != 0) { return 2; }
 
     let sem : Semaphore = new Semaphore(2);
     if (sem.availablePermits() != 2) { return 3; }
     sem.acquire();
     if (sem.availablePermits() != 1) { return 4; }
-    if (!sem.tryAcquire())            { return 5; }
-    if (sem.availablePermits() != 0)  { return 6; }
-    if (sem.tryAcquire())             { return 7; }   // empty
+    if (!sem.tryAcquire()) { return 5; }
+    if (sem.availablePermits() != 0) { return 6; }
+    if (sem.tryAcquire()) { return 7; } // empty
     sem.release();
-    if (sem.availablePermits() != 1)  { return 8; }
+    if (sem.availablePermits() != 1) { return 8; }
     return 0;
 }

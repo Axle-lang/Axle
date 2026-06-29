@@ -6,24 +6,41 @@
 // Keyboard is read from `SDL_GetKeyboardState` (a scancode-indexed byte
 // array). Linked via the manifest: `[link] libs = ["SDL2"]`.
 
-@link_name("malloc") native fn cmalloc(n : i64) : ptr;
-@link_name("free")   native fn cfree(p : ptr) : void;
+@link_name("malloc")
+native fn cmalloc(n : i64) : ptr;
+@link_name("free")
+native fn cfree(p : ptr) : void;
 
-@link_name("SDL_Init")             native fn SDL_Init(flags : i32) : i32;
-@link_name("SDL_Quit")             native fn SDL_Quit() : void;
-@link_name("SDL_CreateWindow")     native fn SDL_CreateWindow(title : string, x : i32, y : i32, w : i32, h : i32, flags : i32) : ptr;
-@link_name("SDL_DestroyWindow")    native fn SDL_DestroyWindow(win : ptr) : void;
-@link_name("SDL_CreateRenderer")   native fn SDL_CreateRenderer(win : ptr, index : i32, flags : i32) : ptr;
-@link_name("SDL_DestroyRenderer")  native fn SDL_DestroyRenderer(ren : ptr) : void;
-@link_name("SDL_CreateTexture")    native fn SDL_CreateTexture(ren : ptr, format : i32, access : i32, w : i32, h : i32) : ptr;
-@link_name("SDL_DestroyTexture")   native fn SDL_DestroyTexture(tex : ptr) : void;
-@link_name("SDL_UpdateTexture")    native fn SDL_UpdateTexture(tex : ptr, rect : ptr, pixels : ptr, pitch : i32) : i32;
-@link_name("SDL_RenderClear")      native fn SDL_RenderClear(ren : ptr) : i32;
-@link_name("SDL_RenderCopy")       native fn SDL_RenderCopy(ren : ptr, tex : ptr, src : ptr, dst : ptr) : i32;
-@link_name("SDL_RenderPresent")    native fn SDL_RenderPresent(ren : ptr) : void;
-@link_name("SDL_PollEvent")        native fn SDL_PollEvent(ev : ptr) : i32;
-@link_name("SDL_GetKeyboardState") native fn SDL_GetKeyboardState(numkeys : ptr) : ptr;
-@link_name("SDL_Delay")            native fn SDL_Delay(ms : i32) : void;
+@link_name("SDL_Init")
+native fn SDL_Init(flags : i32) : i32;
+@link_name("SDL_Quit")
+native fn SDL_Quit() : void;
+@link_name("SDL_CreateWindow")
+native fn SDL_CreateWindow(title : string, x : i32, y : i32, w : i32, h : i32, flags : i32) : ptr;
+@link_name("SDL_DestroyWindow")
+native fn SDL_DestroyWindow(win : ptr) : void;
+@link_name("SDL_CreateRenderer")
+native fn SDL_CreateRenderer(win : ptr, index : i32, flags : i32) : ptr;
+@link_name("SDL_DestroyRenderer")
+native fn SDL_DestroyRenderer(ren : ptr) : void;
+@link_name("SDL_CreateTexture")
+native fn SDL_CreateTexture(ren : ptr, format : i32, access : i32, w : i32, h : i32) : ptr;
+@link_name("SDL_DestroyTexture")
+native fn SDL_DestroyTexture(tex : ptr) : void;
+@link_name("SDL_UpdateTexture")
+native fn SDL_UpdateTexture(tex : ptr, rect : ptr, pixels : ptr, pitch : i32) : i32;
+@link_name("SDL_RenderClear")
+native fn SDL_RenderClear(ren : ptr) : i32;
+@link_name("SDL_RenderCopy")
+native fn SDL_RenderCopy(ren : ptr, tex : ptr, src : ptr, dst : ptr) : i32;
+@link_name("SDL_RenderPresent")
+native fn SDL_RenderPresent(ren : ptr) : void;
+@link_name("SDL_PollEvent")
+native fn SDL_PollEvent(ev : ptr) : i32;
+@link_name("SDL_GetKeyboardState")
+native fn SDL_GetKeyboardState(numkeys : ptr) : ptr;
+@link_name("SDL_Delay")
+native fn SDL_Delay(ms : i32) : void;
 
 const SDL_INIT_VIDEO : i32 = 32;
 const SDL_WINDOWPOS_CENTERED : i32 = 805240832;
@@ -50,19 +67,27 @@ fn nullPtr() : ptr {
 }
 
 fn asPtr(addr : i64) : ptr {
-    unsafe { return addr as ptr; }
+    unsafe {
+        return addr as ptr;
+    }
 }
 
 fn isNull(p : ptr) : bool {
-    unsafe { return (p as i64) == 0; }
+    unsafe {
+        return (p as i64) == 0;
+    }
 }
 
 fn allocBytes(n : i64) : i64 {
-    unsafe { return cmalloc(n) as i64; }
+    unsafe {
+        return cmalloc(n) as i64;
+    }
 }
 
 fn keyboardBase() : i64 {
-    unsafe { return SDL_GetKeyboardState(nullPtr()) as i64; }
+    unsafe {
+        return SDL_GetKeyboardState(nullPtr()) as i64;
+    }
 }
 
 /** Write a 32-bit ARGB pixel at index `idx` of the buffer at `base`. */
