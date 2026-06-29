@@ -101,6 +101,12 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             HirExprKind::Call(c) => {
                 if let Some(fid) = self.callee_fid(&c.target) {
                     self.check_callee_throws(fid, expr.span);
+                } else if let HirCallTarget::TraitMethod {
+                    trait_id,
+                    method_index,
+                } = c.target
+                {
+                    self.check_trait_method_throws(trait_id, method_index, expr.span);
                 }
             }
             // `new Foo(args)` lowers to an allocation expression, not a
@@ -149,16 +155,55 @@ impl<'a> ExceptionVisitor<'a> {
         }
     }
 
-    /// Coverage check for every exception declared in `fid`'s `!` set:
-    /// each must be caught by an active frame or declared in the
-    /// enclosing function's own `!` set. Shared by the `Call` site and
-    /// the `new Foo()` allocation sites (whose ctor edge the `Call` arm
-    /// never sees), so one rule governs both.
+    /// Resolve `fid`'s declared `!` set and run the coverage check. The set
+    /// and name are cloned so the loop can borrow `self` mutably without
+    /// holding the `self.program` borrow `callee` carries (the sets are tiny).
     fn check_callee_throws(&mut self, fid: FunctionId, span: axle_diagnostics::Span) {
         let Some(callee) = self.program.functions.get(fid.0 as usize) else {
             return;
         };
-        for thrown in &callee.throws {
+        let throws = callee.throws.clone();
+        let callee_name = callee.name.clone();
+        self.check_throws_set(&throws, &callee_name, span);
+    }
+
+    /// A call through a trait-typed receiver has no single static callee, but
+    /// the trait *contract* declares the method's `!` set — the union every
+    /// implementer must honour. Checking it keeps a checked exception from
+    /// crossing a trait-typed call unhandled (total non-silence), though the
+    /// concrete body is selected only at runtime by `__type_id`.
+    fn check_trait_method_throws(
+        &mut self,
+        trait_id: TypeId,
+        method_index: u32,
+        span: axle_diagnostics::Span,
+    ) {
+        let (throws, callee_name) = {
+            let HirTypeDef::Trait { methods, name, .. } = self.program.type_def(trait_id) else {
+                return;
+            };
+            let Some(contract) = methods.get(method_index as usize) else {
+                return;
+            };
+            (
+                contract.throws.clone(),
+                format!("{}.{}", name, contract.name),
+            )
+        };
+        self.check_throws_set(&throws, &callee_name, span);
+    }
+
+    /// Coverage check for every exception in a declared `!` throws set: each
+    /// must be caught by an active frame or declared in the enclosing
+    /// function's own `!` set. Shared by the direct-call / `new` paths and the
+    /// trait-dispatch path, so one rule governs static and dynamic callees.
+    fn check_throws_set(
+        &mut self,
+        throws: &[HirType],
+        callee_name: &str,
+        span: axle_diagnostics::Span,
+    ) {
+        for thrown in throws {
             let Some(name) = type_name(self.program, thrown) else {
                 continue;
             };
@@ -181,7 +226,7 @@ impl<'a> ExceptionVisitor<'a> {
             if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
                 self.errors
                     .push(SemanticError::unhandled_exception_from_call(
-                        &callee.name,
+                        callee_name,
                         &name,
                         span,
                     ));
@@ -272,11 +317,11 @@ impl<'a> ExceptionVisitor<'a> {
                 }
             }
             HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
-            // An interface call has no single static callee — its
+            // A trait call has no single static callee — its
             // checked-throws clause is the union over implementors,
             // resolved when the dispatch table lands. No static
             // signature to inspect here.
-            HirCallTarget::InterfaceMethod { .. } => None,
+            HirCallTarget::TraitMethod { .. } => None,
             HirCallTarget::Builtin(_)
             | HirCallTarget::VectorBuiltin { .. }
             | HirCallTarget::Lambda(_)
@@ -393,7 +438,7 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
     match program.type_def(id) {
         HirTypeDef::Class { name, .. }
         | HirTypeDef::Struct { name, .. }
-        | HirTypeDef::Interface { name, .. }
+        | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => Some(name.clone()),
     }

@@ -317,10 +317,19 @@ impl Walker<'_> {
             self.stamp_throwing_calls(e, span);
         }
         match expr {
-            // POD value reading an owning binding: a scalar copy can't alias
-            // freed storage — hoist it, free EVERY owning binding, return
-            // the temp.
-            Some(e) if is_returnable_pod(&e.ty) && self.reads_owning_binding(&e) => {
+            // POD value reading through a local while owning bindings are
+            // live: a scalar copy can't alias freed storage — hoist it, free
+            // EVERY owning binding, return the temp. This fires not only for
+            // a direct read of an owning binding (`return c.n;`) but also for
+            // a read through a local that may *borrow-alias* one
+            // (`let p = b.get(); return p.x;`, where `p` shares `b`'s owned
+            // field) — a relation this conservative pass does not track, so
+            // hoisting the scalar before the frees is the sound default.
+            Some(e)
+                if is_returnable_pod(&e.ty)
+                    && self.has_owning_binding_in_scope()
+                    && !collect_locals(&e).is_empty() =>
+            {
                 let ty = e.ty.clone();
                 let (tmp, decl) = self.hoist_into_temp(e, span);
                 out.push(decl);

@@ -9,13 +9,12 @@
 
 use super::ctx::LowerCtx;
 use axle_ast::declaration::{
-    ClassDecl, EnumDecl, FunctionDecl, InterfaceDecl, StructDecl, TypeAliasDecl, UseDecl,
-    VariableDecl,
+    ClassDecl, EnumDecl, FunctionDecl, StructDecl, TraitDecl, TypeAliasDecl, UseDecl, VariableDecl,
 };
 use axle_ast::{Declaration, DeclarationKind, Program};
 use axle_diagnostics::Span;
 
-/// Visitor interface consumed by [`walk_declarations`]. Each method
+/// Visitor trait consumed by [`walk_declarations`]. Each method
 /// handles one `DeclarationKind` variant; defaults are no-ops so a
 /// visitor that only cares about functions can leave the rest alone.
 pub(super) trait DeclarationVisitor {
@@ -36,14 +35,7 @@ pub(super) trait DeclarationVisitor {
     ) {
     }
     fn on_class(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _c: &ClassDecl, _span: Span) {}
-    fn on_interface(
-        &mut self,
-        _ctx: &mut LowerCtx,
-        _decl: &Declaration,
-        _i: &InterfaceDecl,
-        _span: Span,
-    ) {
-    }
+    fn on_trait(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _t: &TraitDecl, _span: Span) {}
     fn on_enum(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _e: &EnumDecl, _span: Span) {}
     fn on_type_alias(
         &mut self,
@@ -91,7 +83,7 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
             DeclarationKind::Function(f) => visitor.on_function(ctx, decl, f, decl.span),
             DeclarationKind::Struct(s) => visitor.on_struct(ctx, decl, s, decl.span),
             DeclarationKind::Class(c) => visitor.on_class(ctx, decl, c, decl.span),
-            DeclarationKind::Interface(i) => visitor.on_interface(ctx, decl, i, decl.span),
+            DeclarationKind::Trait(t) => visitor.on_trait(ctx, decl, t, decl.span),
             DeclarationKind::Enum(e) => visitor.on_enum(ctx, decl, e, decl.span),
             DeclarationKind::TypeAlias(a) => visitor.on_type_alias(ctx, decl, a, decl.span),
             DeclarationKind::Variable(v) => visitor.on_variable(ctx, decl, v, decl.span),

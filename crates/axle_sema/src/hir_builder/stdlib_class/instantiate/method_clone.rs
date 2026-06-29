@@ -23,7 +23,9 @@ use axle_hir::visitor::HirVisitMut;
 use axle_hir::{HirFunction, HirType, NodeIdAllocator, TypeId};
 
 use super::body_subst::BodySubstituter;
+use super::match_type_fold::MatchTypeInstFailure;
 use super::subst::{remap_user_id, substitute};
+use crate::error::SemanticError;
 
 /// Per-instantiation context shared by every method clone within
 /// the same `ClassName<T1, T2, ...>` site. Bundles the five
@@ -214,6 +216,7 @@ fn substitute_body_types(
         template_id,
         instance_id,
         ids: &mut ids,
+        failures: Vec::new(),
     };
     subst.visit_block(&mut new_fn.body);
     // Param types were already substituted via `map_ty`; their ids carry
@@ -221,6 +224,9 @@ fn substitute_body_types(
     for l in &mut new_fn.locals {
         l.ty = subst.rewrite_ty(&l.ty);
     }
+    // A `match type` that selected an `unsupported` arm or fell through
+    // every arm at this instantiation is a sema error, not a codegen leak.
+    let failures = std::mem::take(&mut subst.failures);
     // Sync both the live `LowerCtx` counter and its published snapshot on
     // `HirProgram` so later `alloc_hir_node_id` calls keep handing out
     // fresh ids past the ones consumed here. Writing only
@@ -229,6 +235,17 @@ fn substitute_body_types(
     let next_id = ids.high_water();
     ctx.program.next_node_id = next_id;
     ctx.set_next_hir_node_id(next_id);
+    for failure in failures {
+        match failure {
+            MatchTypeInstFailure::Unsupported { msg, span } => {
+                ctx.err(SemanticError::match_type_unsupported(&msg, span));
+            }
+            MatchTypeInstFailure::NonExhaustive { scrutinee, span } => {
+                let pretty = ctx.pretty_type(&scrutinee);
+                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+            }
+        }
+    }
 }
 
 /// Swap a template class name for an instance pretty-name inside a

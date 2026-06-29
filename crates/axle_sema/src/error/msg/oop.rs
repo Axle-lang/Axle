@@ -1,49 +1,46 @@
-//! Object-orientation diagnostics — the `abstract` contract family
-//! (`E0022`..`E0025`), the static-access form (`E0027`), the
-//! interface-conformance family (`E0026`, `E0029`, `E0030`), the
+//! Object-orientation diagnostics — the static-access form (`E0027`),
+//! the trait-conformance family (`E0026`, `E0029`, `E0030`), the
 //! handle-class `new shared` rejection (`E0031`), and the inheritance
 //! graph guards (`E0032` cycle, plus the `E0001`
-//! `interface_extends_non_interface` parent-shape check). Abstract
-//! classes, abstract methods,
-//! and interface contracts are compile-time obligations: Axle
-//! resolves method calls statically, so an abstract base method can
-//! never be selected at runtime and an interface receiver may only
-//! call methods the contract declares. These factories turn each way
-//! of breaking those contracts into a span'd, hinted diagnostic
-//! routed through the standard `SemanticError::*` surface (CONV-008).
+//! `trait_extends_non_trait` supertype-shape check). A trait contract is
+//! a compile-time obligation: Axle resolves method calls statically, so
+//! a trait-typed receiver may only call methods the contract declares.
+//! These factories turn each way of breaking those contracts into a
+//! span'd, hinted diagnostic routed through the standard
+//! `SemanticError::*` surface (CONV-008).
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
 
 impl SemanticError {
     def_error!(
-        abstract_class_instantiated(name: &str) = E0022,
-        "cannot create an instance of abstract class `{name}`",
-        hint = "Abstract classes only define a contract. Instantiate a \
-                concrete subclass that implements its abstract methods."
+        multiple_base_classes(name: &str) = E0033,
+        "class `{name}` lists more than one base class in its `:` supertype list",
+        hint = "A class has at most one base class; the rest of the `:` list must be \
+                traits. Keep one base class and move the others to traits."
     );
 
     def_error!(
-        abstract_method_in_concrete_class(method: &str, class: &str) = E0023,
-        "abstract method `{method}` is declared in non-abstract class `{class}`",
-        hint = "Mark `{class}` as `abstract`, or give `{method}` a body."
+        trait_bound_not_satisfied(ty: &str, bound: &str) = E0601,
+        "`{ty}` does not satisfy the trait bound `{bound}`",
+        hint = "Make `{ty}` implement `{bound}` (e.g. `class {ty} : {bound} {{ ... }}`), \
+                or relax the bound on the type parameter."
     );
 
     def_error!(
-        abstract_method_not_implemented(class: &str, method: &str, base: &str) = E0024,
-        "class `{class}` is not abstract but leaves the abstract method \
-         `{method}` (inherited from `{base}`) unimplemented",
-        hint = "Provide a concrete `fn {method}(...)` in `{class}`, or declare \
-                `{class}` itself `abstract`."
+        match_type_unsupported(msg: &str) = E0602,
+        "this `match type` arm is marked unsupported: {msg}",
+        hint = "The selected type has no valid lowering here. Pass a type the \
+                `match type` handles, or add a supported arm for it."
     );
 
     def_error!(
-        abstract_method_called(method: &str, class: &str) = E0025,
-        "this call to `{method}` resolves to an abstract method on `{class}` — \
-         Axle has no virtual dispatch, so the concrete override cannot be \
-         selected through the abstract base type",
-        hint = "Call `{method}` on a value of the concrete subclass type (e.g. a \
-                concrete-typed field), not through the abstract base type."
+        cannot_infer_type_args(name: &str) = E0603,
+        "cannot infer the type argument(s) of generic function `{name}` from its \
+         arguments",
+        hint = "Each type parameter must appear in a parameter type so it can be \
+                inferred from a call argument. A type parameter used only in the \
+                return type (e.g. `fn make<T>() : T`) cannot be inferred."
     );
 
     def_error!(
@@ -55,26 +52,35 @@ impl SemanticError {
     );
 
     def_error!(
-        class_missing_interface_method(class: &str, interface: &str, method: &str) = E0026,
-        "class `{class}` declares `implements {interface}` but does not provide \
-         the method `{method}` that the interface requires",
+        class_missing_trait_method(class: &str, trait_name: &str, method: &str) = E0026,
+        "class `{class}` claims to implement trait `{trait_name}` but does not \
+         provide the method `{method}` that the trait requires",
         hint = "Add a concrete `fn {method}(...)` to `{class}` matching the \
-                signature declared in interface `{interface}`."
+                signature declared in trait `{trait_name}`."
     );
 
     def_error!(
-        interface_method_signature_mismatch(class: &str, interface: &str, method: &str) = E0029,
+        trait_method_signature_mismatch(class: &str, trait_name: &str, method: &str) = E0029,
         "method `{method}` on class `{class}` does not match the signature \
-         declared by interface `{interface}`",
+         declared by trait `{trait_name}`",
         hint = "Make the parameter types and return type of `{method}` on \
-                `{class}` match the contract in interface `{interface}`."
+                `{class}` match the contract in trait `{trait_name}`."
     );
 
     def_error!(
-        method_not_in_interface_contract(interface: &str, method: &str) = E0030,
-        "interface `{interface}` declares no method `{method}` — a value typed \
-         as `{interface}` can only call methods in the interface contract",
-        hint = "Add `{method}` to interface `{interface}`, or call it on a \
+        throwable_implements_trait(class: &str, trait_name: &str) = E0609,
+        "throwable class `{class}` cannot implement trait `{trait_name}` — an \
+         exception class carries its runtime type tag in a different slot than \
+         trait dispatch reads, so a trait call on it would misread its fields",
+        hint = "Split the behaviour out: put the trait methods on a plain \
+                (non-`Exception`) class, and keep `{class}` as the thrown type."
+    );
+
+    def_error!(
+        method_not_in_trait_contract(trait_name: &str, method: &str) = E0030,
+        "trait `{trait_name}` declares no method `{method}` — a value typed \
+         as `{trait_name}` can only call methods in the trait contract",
+        hint = "Add `{method}` to trait `{trait_name}`, or call it on a \
                 value of the concrete class type instead."
     );
 
@@ -96,10 +102,10 @@ impl SemanticError {
     );
 
     def_error!(
-        interface_extends_non_interface(name: &str) = E0001,
-        "interface parent `{name}` is not an interface — an `interface` may only \
-         extend other interfaces",
-        hint = "Replace `{name}` with an interface, or model the relationship with \
-                a class (`class … implements {name}`) instead."
+        trait_extends_non_trait(name: &str) = E0001,
+        "trait supertype `{name}` is not a trait — a `trait` may only extend \
+         other traits",
+        hint = "Replace `{name}` with a trait, or model the relationship with \
+                a class (`class … : {name}`) instead."
     );
 }

@@ -135,9 +135,8 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             id,
             HirTypeDef::Class {
                 name: format!("T{}", id.0),
-                is_abstract: false,
                 base: None,
-                interfaces: Vec::new(),
+                traits: Vec::new(),
                 fields: Vec::new(),
                 methods: Vec::new(),
                 type_params: Vec::new(),
@@ -296,9 +295,8 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
         base_id,
         HirTypeDef::Class {
             name: "Box".into(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: vec![FunctionId::new(0)],
             type_params: vec!["T".into()],
@@ -311,9 +309,8 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
         derived_id,
         HirTypeDef::Class {
             name: "IntBox".into(),
-            is_abstract: false,
             base: Some(base_id),
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -387,9 +384,8 @@ fn method_call_static_method_injects_no_receiver() {
         cls,
         HirTypeDef::Class {
             name: "Counters".into(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: vec![FunctionId::new(0)],
             type_params: Vec::new(),

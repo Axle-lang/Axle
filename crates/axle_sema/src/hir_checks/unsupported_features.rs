@@ -22,7 +22,7 @@
 //! * E0711 — `spawn` of a stdlib handle-class method
 //! * E0712 — `spawn new T(...)` where `T` is a stdlib handle class
 //! * E0713 — `spawn` target that is not a direct call / `new` (builtin,
-//!   interface method, lambda, import, constructor, …)
+//!   trait method, lambda, import, constructor, …)
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -59,7 +59,7 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
                     .map(|(_, def)| match def {
                         HirTypeDef::Class { .. } => "class",
                         HirTypeDef::Struct { .. } => "struct",
-                        HirTypeDef::Interface { .. } => "interface",
+                        HirTypeDef::Trait { .. } => "trait",
                         HirTypeDef::Enum { .. } => "enum",
                         HirTypeDef::Alias { .. } => "type alias",
                     })
@@ -136,7 +136,7 @@ impl<'a> UnsupportedCheck<'a> {
                     self.errors.push(SemanticError::spawn_builtin(span));
                 }
                 HirCallTarget::Constructor(_)
-                | HirCallTarget::InterfaceMethod { .. }
+                | HirCallTarget::TraitMethod { .. }
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
                     self.errors
@@ -256,9 +256,8 @@ mod tests {
         let mut program = HirProgram::new();
         let tid = program.push_type(HirTypeDef::Class {
             name: "Inner".into(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),

@@ -116,7 +116,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
     // The coroutine frame is a pure data layout — state word, moved-in
     // params, frame-resident locals, pending-handle slots — accessed only
     // through the frame pointer by the resume machine. It is never `new`'d,
-    // `is`-checked, or interface-dispatched, so it is a `Struct`, not a
+    // `is`-checked, or trait-dispatched, so it is a `Struct`, not a
     // `Class`: it carries no `__type_id` RTTI header, keeping its field
     // indices 0-based exactly as the coro lowering (`coro_create`, the
     // resume state machine) addresses them.

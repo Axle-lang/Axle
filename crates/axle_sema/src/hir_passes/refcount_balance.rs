@@ -106,6 +106,11 @@ pub fn run(program: &mut HirProgram) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
+        // A reconstructed generic stdlib body already carries its refcount
+        // statements from the stdlib build — see `HirFunction::carried_body`.
+        if f.carried_body {
+            continue;
+        }
         rewrite_function(f, &mut ids);
     }
     program.restore_node_id_allocator(ids);

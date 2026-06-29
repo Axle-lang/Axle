@@ -171,6 +171,13 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
+        // A body reconstructed from a precompiled generic stdlib class
+        // already carries its drop statements (inserted at stdlib build
+        // time, type-substituted per instance) — re-inserting them here
+        // would double-free.
+        if f.carried_body {
+            continue;
+        }
         rewrite_function(f, &mut ids, errors, tables, &mut unwind_stamps);
     }
     program.restore_node_id_allocator(ids);

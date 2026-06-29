@@ -16,7 +16,12 @@
 use axle_hir::{HirType, TypeId};
 
 /// `true` if `ty` contains any `TypeParam` anywhere in its tree.
-pub(super) fn contains_type_param(ty: &HirType) -> bool {
+///
+/// The single exhaustive (`no _` arm) `TypeParam`-detection predicate,
+/// shared by generic-class instantiation here and by the `match type`
+/// folder (`expr::ctrl::match_type`), which asks the same question to
+/// decide whether a type-switch scrutinee is abstract.
+pub(crate) fn contains_type_param(ty: &HirType) -> bool {
     match ty {
         HirType::TypeParam(_) => true,
         HirType::HeapOwned(i)
@@ -51,36 +56,37 @@ pub(super) fn contains_type_param(ty: &HirType) -> bool {
     }
 }
 
-/// Walk a `HirType` rewriting every `User(from)` reference to
-/// `User(to)`.
-pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
+/// Walk a `HirType` rewriting every `User(id)` reference through `f`.
+///
+/// Generalises [`remap_user_id`] to an arbitrary id map: the
+/// single-pair retarget is the special case `f = |id| if id == from {
+/// to } else { id }`, while synthesis-time stdlib→user remapping needs a
+/// many-class map applied in one pass (a successive single-pair walk
+/// would double-remap if a source id collided with a prior target).
+/// Enumerated (no `_`) so a new `HirType` variant breaks compilation
+/// instead of being silently left un-remapped.
+pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirType {
     match ty {
-        HirType::User(id) if *id == from => HirType::User(to),
-        HirType::HeapOwned(inner) => HirType::HeapOwned(Box::new(remap_user_id(inner, from, to))),
-        HirType::HeapShared(inner) => HirType::HeapShared(Box::new(remap_user_id(inner, from, to))),
-        HirType::HeapWeak(inner) => HirType::HeapWeak(Box::new(remap_user_id(inner, from, to))),
-        HirType::Borrow(inner) => HirType::Borrow(Box::new(remap_user_id(inner, from, to))),
+        HirType::User(id) => HirType::User(f(*id)),
+        HirType::HeapOwned(inner) => HirType::HeapOwned(Box::new(map_user_ids(inner, f))),
+        HirType::HeapShared(inner) => HirType::HeapShared(Box::new(map_user_ids(inner, f))),
+        HirType::HeapWeak(inner) => HirType::HeapWeak(Box::new(map_user_ids(inner, f))),
+        HirType::Borrow(inner) => HirType::Borrow(Box::new(map_user_ids(inner, f))),
         HirType::ArenaRef(inner, arena) => {
-            HirType::ArenaRef(Box::new(remap_user_id(inner, from, to)), *arena)
+            HirType::ArenaRef(Box::new(map_user_ids(inner, f)), *arena)
         }
-        HirType::Nullable(inner) => HirType::Nullable(Box::new(remap_user_id(inner, from, to))),
-        HirType::Range(inner) => HirType::Range(Box::new(remap_user_id(inner, from, to))),
-        HirType::Task(inner) => HirType::Task(Box::new(remap_user_id(inner, from, to))),
-        HirType::Future(inner) => HirType::Future(Box::new(remap_user_id(inner, from, to))),
+        HirType::Nullable(inner) => HirType::Nullable(Box::new(map_user_ids(inner, f))),
+        HirType::Range(inner) => HirType::Range(Box::new(map_user_ids(inner, f))),
+        HirType::Task(inner) => HirType::Task(Box::new(map_user_ids(inner, f))),
+        HirType::Future(inner) => HirType::Future(Box::new(map_user_ids(inner, f))),
         HirType::Array { elem, size } => HirType::Array {
-            elem: Box::new(remap_user_id(elem, from, to)),
+            elem: Box::new(map_user_ids(elem, f)),
             size: *size,
         },
-        HirType::Tuple(parts) => {
-            HirType::Tuple(parts.iter().map(|p| remap_user_id(p, from, to)).collect())
-        }
+        HirType::Tuple(parts) => HirType::Tuple(parts.iter().map(|p| map_user_ids(p, f)).collect()),
         HirType::Function(sig) => HirType::Function(axle_hir::FunctionSig {
-            params: sig
-                .params
-                .iter()
-                .map(|p| remap_user_id(p, from, to))
-                .collect(),
-            return_type: Box::new(remap_user_id(&sig.return_type, from, to)),
+            params: sig.params.iter().map(|p| map_user_ids(p, f)).collect(),
+            return_type: Box::new(map_user_ids(&sig.return_type, f)),
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         }),
@@ -89,22 +95,18 @@ pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
             lanes,
             signed,
         } => HirType::Vec {
-            elem: Box::new(remap_user_id(elem, from, to)),
+            elem: Box::new(map_user_ids(elem, f)),
             lanes: *lanes,
             signed: *signed,
         },
-        // `ptr<Self>` — `Ptr(Some(User(template)))` must retarget to the
-        // instance just like every other wrapper, or the cloned
-        // signature keeps naming the template's `TypeId` behind the
-        // pointer (a false fact in the HIR, mirrored by `substitute`).
-        HirType::Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(remap_user_id(inner, from, to)))),
+        // `ptr<Self>` — `Ptr(Some(User(template)))` must retarget just
+        // like every other wrapper, or the cloned signature keeps naming
+        // the source `TypeId` behind the pointer.
+        HirType::Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(map_user_ids(inner, f)))),
         HirType::Ptr(None) => HirType::Ptr(None),
-        // `User(from)` is captured by the first arm; `User(_)` here is a
-        // different class and stays put. Ground types carry no nested
-        // `TypeId`. Enumerated (no `_`) so a new `HirType` variant
-        // breaks compilation instead of being silently left un-remapped.
+        // Ground types carry no nested `TypeId`. Enumerated (no `_`) so a
+        // new `HirType` variant breaks compilation here.
         HirType::TypeParam(_)
-        | HirType::User(_)
         | HirType::I8
         | HirType::I16
         | HirType::I32
@@ -117,6 +119,12 @@ pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
         | HirType::String
         | HirType::Error => ty.clone(),
     }
+}
+
+/// Walk a `HirType` rewriting every `User(from)` reference to
+/// `User(to)`. Thin single-pair wrapper over [`map_user_ids`].
+pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
+    map_user_ids(ty, &|id| if id == from { to } else { id })
 }
 
 /// Walk a `HirType` substituting every `TypeParam(i)` with `args[i]`.

@@ -6,12 +6,11 @@
 //! * [`free_function`]      — `function_call` + scoped-path flattening
 //! * [`method`]             — `method_call`, `static_method_call`,
 //!                            method-resolution + overload-pick helpers
-//! * [`interface_dispatch`] — interface-typed receiver method calls
+//! * [`trait_dispatch`] — trait-typed receiver method calls
 //! * [`signature`]          — arity / arg-type checks + implicit widening
 //! * [`return_ty`]          — `resolve_return_type` / `fn_return_type`
 
 mod free_function;
-mod interface_dispatch;
 mod method;
 mod primitives;
 mod resolution;
@@ -20,6 +19,9 @@ mod safe_method;
 mod shared_call;
 mod signature;
 mod task_methods;
+mod trait_box;
+mod trait_dispatch;
+pub(crate) mod trait_fallback;
 pub(crate) mod vector_builtins;
 mod weak_call;
 
@@ -27,6 +29,7 @@ pub(crate) use free_function::function_call;
 pub(crate) use method::method_call;
 pub(crate) use safe_method::safe_method_call;
 pub(crate) use signature::wrap_implicit_widening;
+pub(crate) use trait_box::try_box_coercion;
 
 #[cfg(test)]
 #[path = "../calls_tests.rs"]

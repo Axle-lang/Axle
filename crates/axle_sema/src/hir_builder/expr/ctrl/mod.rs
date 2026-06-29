@@ -12,6 +12,7 @@
 pub mod catch_expr;
 pub mod lambda;
 pub mod match_expr;
+pub mod match_type;
 
 use super::convert_expression;
 use crate::assignability::AssignContext;

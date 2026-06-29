@@ -4,6 +4,7 @@
 //! `instance.method(args)` call. Constructor synthesis lives in the
 //! sibling [`super::register`].
 
+use super::generic_template::synthesise_generic_template_fn;
 use super::native_fn::synthesise_native_fn;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
@@ -50,15 +51,23 @@ pub(super) fn register_methods(
             continue;
         };
 
-        let fn_id = synthesise_native_fn(
-            ctx,
-            class_id,
-            module_path,
-            class_name,
-            method_name,
-            &export_fn,
-            span,
-        );
+        // A generic stdlib class (`HashMap` / `ArrayList` / …) carries its
+        // pure-Axle method body in the metadata: reconstruct the real
+        // (non-native) template method so user compilation monomorphises
+        // it locally. Native-FFI methods keep the empty extern stub.
+        let fn_id = if export_fn.generic_body.is_some() {
+            synthesise_generic_template_fn(ctx, class_id, class_name, &export_fn, span)
+        } else {
+            synthesise_native_fn(
+                ctx,
+                class_id,
+                module_path,
+                class_name,
+                method_name,
+                &export_fn,
+                span,
+            )
+        };
         let method_idx = method_ids.len();
         method_ids.push(fn_id);
         table

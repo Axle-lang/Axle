@@ -151,6 +151,14 @@ impl<'a> SemaPipeline<'a> {
             timed(prof, "synth-destructors", 1, || {
                 self.synthesize_destructors()
             });
+            // Retarget primitive-receiver `TraitMethod` calls left behind by
+            // generic instantiation (`Caller<i32>`'s `item.mark()`) to the
+            // primitive's static `impl Self` body — a primitive has no RTTI
+            // header for the trait-dispatch path. Runs after instantiation
+            // (done during lowering) and before the safety walkers / codegen.
+            timed(prof, "prim-bound-dispatch", 1, || {
+                transforms::prim_bound_dispatch::run(&mut self.ctx.program)
+            });
             if self.multi {
                 timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
             }
@@ -294,7 +302,7 @@ impl<'a> SemaPipeline<'a> {
                 }
                 DeclarationKind::Struct(_)
                 | DeclarationKind::Class(_)
-                | DeclarationKind::Interface(_)
+                | DeclarationKind::Trait(_)
                 | DeclarationKind::Enum(_)
                 | DeclarationKind::TypeAlias(_) => {
                     if let Some(name) = type_decl_name(&decl.kind) {

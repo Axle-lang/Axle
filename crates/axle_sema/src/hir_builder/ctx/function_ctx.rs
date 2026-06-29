@@ -16,7 +16,7 @@ use crate::hir_builder::bounds::BoundsScope;
 use crate::hir_builder::null_scope::NullScope;
 use crate::hir_builder::scope::ScopeEnv;
 use crate::hir_builder::type_scope::TypeScope;
-use axle_hir::{HirLocal, ParamId, TypeId};
+use axle_hir::{HirLocal, HirType, ParamId, TypeId};
 
 /// Per-function lowering state. Reset by `LowerCtx::begin_function`
 /// at the entry of every function body; snapshotted en bloc by
@@ -42,6 +42,14 @@ pub(crate) struct FunctionCtx {
     /// `lvalue::convert` permit `readonly`-field writes on `this` in the
     /// ctor and reject them everywhere else.
     pub(crate) current_ctor_class: Option<TypeId>,
+    /// `Some((param, ty))` while lowering a trait `impl Self` body whose
+    /// receiver is a **value type** (a primitive like `i32`, which has no
+    /// class `TypeId`). `this_expr` resolves `this` to a by-value `Param`
+    /// read of `ty` rather than the object-pointer `This` node — the only
+    /// `this` shape codegen can emit for a non-object receiver. Mutually
+    /// exclusive with `current_class` (a class receiver keeps the normal
+    /// object `this`).
+    pub(crate) current_value_self: Option<(ParamId, HirType)>,
     /// Compile-time integer-range table for the current function.
     pub(crate) bounds_scope: BoundsScope,
     /// Null-narrowing table for the current function.
@@ -57,6 +65,12 @@ pub(crate) struct FunctionCtx {
     pub(in crate::hir_builder) next_local_id: u32,
     /// Per-function `ParamId` counter.
     pub(in crate::hir_builder) next_param_id: u32,
+    /// Declared return type of the function currently being lowered, pinned
+    /// by `HirFunctionBuilder::build` around the body walk. `None` outside a
+    /// body (or for the rare builder path that doesn't set it). Read by
+    /// `stmt::return_stmt` to box a primitive `return` value flowing into a
+    /// trait-typed return slot (primitive→trait coercion, §5.11.5).
+    pub(crate) current_return_type: Option<HirType>,
     /// Lexical nesting depth of `unsafe { … }` blocks in the function
     /// currently being lowered. `> 0` means raw-pointer operations
     /// (deref of `ptr<T>`, `i64 ↔ ptr` casts) are permitted; at `0`
@@ -75,9 +89,11 @@ impl FunctionCtx {
             current_class: None,
             current_self_param: None,
             current_ctor_class: None,
+            current_value_self: None,
             bounds_scope: BoundsScope::new(),
             null_scope: NullScope::new(),
             type_scope: TypeScope::new(),
+            current_return_type: None,
             next_local_id: 0,
             next_param_id: 0,
             unsafe_depth: 0,

@@ -42,6 +42,32 @@ pub(crate) fn function_call(
         }
     };
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    // A generic free function (`fn id<T>(…)`) dispatches to a per-call
+    // monomorphised copy: infer the concrete type arguments from the argument
+    // types and retarget the call to the specialised function. The abstract
+    // template is skipped by codegen, so the call must reach the instance.
+    let target =
+        match target {
+            // Bounds-safe: a `fid` with no pushed `HirFunction` (a minimal /
+            // malformed program) degrades to "not generic" instead of panicking.
+            // Also require the arg count to match the param count: on an arity
+            // mismatch, fall through to `check_call_signature` so the call surfaces
+            // the truer `E0006 wrong number of arguments` rather than a spurious
+            // "cannot infer type argument" from zipping too-few args.
+            HirCallTarget::Function(fid)
+                if ctx.program.functions.get(fid.0 as usize).is_some_and(|f| {
+                    !f.type_params.is_empty() && f.params.len() == hir_args.len()
+                }) =>
+            {
+                match crate::hir_builder::stdlib_class::monomorphise_free_fn_call(
+                    ctx, fid, &hir_args, span,
+                ) {
+                    Some(specialised) => HirCallTarget::Function(specialised),
+                    None => return ctx.make_error(span, HirType::Unit),
+                }
+            }
+            other => other,
+        };
     // Arity + arg-type checks so callers with the wrong shape surface
     // E0006 / E0001 here rather than blowing up in codegen.
     // `check_call_signature` may also rewrite individual args with an
@@ -119,6 +145,15 @@ fn resolve_identifier_target(
             // observed. When import lowering ships (Lambda + Import are
             // jointly Unsupported today) this site allocates the real id.
             IdentTarget::Target(HirCallTarget::Import(axle_hir::ImportId::new(0)))
+        }
+        CallableResolution::MethodImport { class, method } => {
+            ctx.err(SemanticError::imported_name_is_method(
+                &method,
+                &class,
+                callee_span,
+            ));
+            ctx.walk_args_for_errors(args);
+            IdentTarget::Ready(ctx.make_error(span, HirType::Unit))
         }
         CallableResolution::Unknown => {
             ctx.err(SemanticError::undefined_function(name, callee_span));

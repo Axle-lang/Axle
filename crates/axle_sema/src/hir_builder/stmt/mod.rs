@@ -119,7 +119,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         // into a fresh top-level `HirFunction`, registered in
         // `functions_by_name` so subsequent calls resolve, and
         // represented at the nest point by a `NestedItem(Function)`
-        // marker. Nested types (class / struct / enum / interface /
+        // marker. Nested types (class / struct / enum / trait /
         // alias) and nested `let` / `use` are not part of the
         // language surface; reaching them here means the parser let
         // through something the language forbids, so we emit an
@@ -129,7 +129,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             axle_ast::DeclarationKind::Class(_)
             | axle_ast::DeclarationKind::Struct(_)
             | axle_ast::DeclarationKind::Enum(_)
-            | axle_ast::DeclarationKind::Interface(_)
+            | axle_ast::DeclarationKind::Trait(_)
             | axle_ast::DeclarationKind::TypeAlias(_)
             | axle_ast::DeclarationKind::Variable(_)
             | axle_ast::DeclarationKind::Use(_) => error_placeholder(ctx, stmt),

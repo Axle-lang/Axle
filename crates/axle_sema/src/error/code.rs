@@ -19,6 +19,13 @@
 //!   E0700/E0701/E0703/E0705 codes cover language-feature
 //!   "not yet implemented" diagnostics; E0702 is left open for a
 //!   future addition to that family.
+//! - **E0604 .. E0608** — reserved for the generics / traits family.
+//!   The live codes there are E0601 (unsatisfied bound), E0602
+//!   (`match type` `unsupported` arm selected), E0603 (generic free-function
+//!   type argument uninferable) and E0609 (throwable implements a trait). The
+//!   remaining slots are open for future monomorphisation diagnostics
+//!   (ambiguous / orphan trait impl, non-dyn-compatible `dyn Trait`, …) and
+//!   carry no enum variant until one is minted.
 //!
 //! ## E0001 — generic catch-all
 //!
@@ -50,17 +57,18 @@ pub enum ErrorCode {
     E0018, // Callee expression is not callable
     E0019, // Division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
-    E0022, // Cannot instantiate an abstract class
-    E0023, // Abstract method declared in a non-abstract class
-    E0024, // Non-abstract class does not implement an inherited abstract method
-    E0025, // Method call statically resolves to an abstract method (no virtual dispatch)
-    E0026, // Class implements an interface but is missing one of its methods
+    E0022, // retired — was: instantiate abstract class (the `abstract` keyword was removed)
+    E0023, // retired — was: abstract method in a non-abstract class
+    E0024, // retired — was: non-abstract class leaves an inherited abstract method unimplemented
+    E0025, // retired — was: call statically resolves to an abstract method
+    E0026, // Class implements a trait but is missing one of its methods
     E0027, // Cross-crate item does not exist in the named dependency
     E0028, // Cross-crate item exists but is not `pub`
-    E0029, // Class method signature does not match the interface contract
-    E0030, // Method called through an interface is not in its contract
+    E0029, // Class method signature does not match the trait contract
+    E0030, // Method called through a trait is not in its contract
     E0031, // `new shared` on a stdlib handle class (i64 handle can't be refcounted)
     E0032, // Inheritance cycle — a class's `extends` chain reaches itself
+    E0033, // Multiple base classes in a `:` supertype list (single inheritance only)
     // E0280 (own<T> consumed twice, counter-based) is retired in
     // favour of the branch-aware flow tracker E0501. The retired
     // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`
@@ -129,6 +137,31 @@ pub enum ErrorCode {
     /// non-integer range element has no valid lowering — sema rejects it
     /// here instead of letting codegen panic on `into_int_value`.
     E0518,
+    // ── Generics / traits / monomorphization (E0601) ─────────────────────────
+    /// A trait bound `<T: Trait>` is not satisfied by the concrete type
+    /// supplied at the call site (`save(socket)` where `Socket` is not
+    /// `Serialize`). The diagnostic points at the argument, not the
+    /// generic definition — the "diagnostics at the call site" model.
+    E0601,
+    /// A `match type` arm marked `unsupported "msg"` is selected — either by a
+    /// concrete scrutinee or at a generic instantiation. Raised in sema so the
+    /// residual `Error` node never reaches codegen (the end-to-end application
+    /// of CONV-001).
+    E0602,
+    /// A generic free function call cannot infer a type parameter from its
+    /// arguments — the parameter appears only in the return type
+    /// (`fn make<T>() : T`) or in no inferable position, so there is nothing
+    /// to monomorphise against. Explicit type-argument calls are not yet a
+    /// surface, so such a function is uninstantiable.
+    E0603,
+    /// A throwable class (`extends Exception`, directly or transitively)
+    /// implements a trait. Throwable classes are dispatched by name +
+    /// `subclass_closure` and carry their `__type_id` RTTI tag in a
+    /// *trailing* slot (the fixed `ExceptionPayload` ABI), whereas trait
+    /// dispatch reads the tag from the *leading* header slot — so a
+    /// throwable trait-implementor would have its first user field read as
+    /// the type tag and miscompile. Rejected here in sema.
+    E0609,
     /// Lambda / closure not yet implemented — sema rejects with a
     /// span before codegen sees the expression.
     E0700,
@@ -139,7 +172,7 @@ pub enum ErrorCode {
     /// `try (resource) { body }` (try-with-resources) not yet
     /// implemented — the RAII-style resource cleanup is queued.
     E0703,
-    /// Nested type declaration (`class` / `struct` / `interface`
+    /// Nested type declaration (`class` / `struct` / `trait`
     /// inside a function body) not yet implemented — only nested
     /// `fn` is lifted to a top-level item today.
     E0705,
@@ -257,10 +290,10 @@ macro_rules! error_code_wire {
 error_code_wire!(
     E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0013, E0014, E0015, E0016,
     E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
-    E0031, E0032, E0281, E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509,
-    E0510, E0511, E0512, E0513, E0517, E0518, E0700, E0701, E0703, E0705, E0707, E0710, E0711,
-    E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724,
-    E0725, E0726, E0727, E0728, E0729,
+    E0031, E0032, E0033, E0281, E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508,
+    E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603, E0609, E0700, E0701,
+    E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
+    E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729,
 );
 
 impl fmt::Display for ErrorCode {

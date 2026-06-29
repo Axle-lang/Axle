@@ -105,6 +105,14 @@ pub(super) fn check_call_signature_subst(
             .collect()
     };
     for (arg, pty) in args.iter_mut().zip(params.iter()) {
+        // Primitive→trait coercion (§5.11.5): a primitive flowing into a
+        // trait-typed slot with an `impl Self` body is boxed so it carries
+        // the `__type_id` RTTI header trait dispatch needs. The box wrap
+        // replaces the argument and stands in for the assignability check,
+        // so the numeric/nullable wraps below are skipped for it.
+        if super::trait_box::try_box_coercion(ctx, arg, pty) {
+            continue;
+        }
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;

@@ -8,11 +8,16 @@
 //! `stdlib_class::instantiate` has already cloned a fully-substituted
 //! instance per `Class<T1,…>` site, and only the instance is reachable.
 //!
+//! It also stamps `true` on a generic **free function** (`fn id<T>(…)`) whose
+//! own `type_params` are non-empty — the abstract template carries
+//! unsubstituted `TypeParam(i)` and is never emitted; the per-call instantiation
+//! (with empty `type_params`) is.
+//!
 //! Codegen's pass 3 reads the stamped flag to skip body emission, instead
-//! of re-deriving the "is this a template?" fact from the class shape at
-//! emit time — the shape decision stays in sema (CONV-001). A fully
-//! instantiated clone has its class carrying `type_args`, so it is stamped
-//! `false` and emitted normally; a free function is never a template body.
+//! of re-deriving the "is this a template?" fact from the shape at emit time —
+//! the shape decision stays in sema (CONV-001). A fully instantiated clone
+//! (class carrying `type_args`, or a free fn with empty `type_params`) is
+//! stamped `false` and emitted normally.
 
 use axle_hir::{HirProgram, HirTypeDef};
 use std::collections::HashSet;
@@ -44,7 +49,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         f.is_template_body = f
             .kind
             .class()
-            .is_some_and(|class| template_classes.contains(&class.0));
+            .is_some_and(|class| template_classes.contains(&class.0))
+            // A generic free function's abstract template carries its own
+            // `type_params`; only its per-call instantiations (empty
+            // `type_params`) emit.
+            || !f.type_params.is_empty();
     }
 }
 
@@ -69,9 +78,8 @@ mod tests {
     fn push_template_class(prog: &mut HirProgram) -> TypeId {
         prog.add_type(HirTypeDef::Class {
             name: "Box".into(),
-            is_abstract: false,
             base: None,
-            interfaces: vec![],
+            traits: vec![],
             fields: vec![],
             methods: vec![],
             type_params: vec!["T".into()],
@@ -86,9 +94,8 @@ mod tests {
     fn push_instance_class(prog: &mut HirProgram, template: TypeId) -> TypeId {
         prog.add_type(HirTypeDef::Class {
             name: "Box<i32>".into(),
-            is_abstract: false,
             base: None,
-            interfaces: vec![],
+            traits: vec![],
             fields: vec![],
             methods: vec![],
             type_params: vec![],

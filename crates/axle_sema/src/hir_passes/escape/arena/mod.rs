@@ -45,9 +45,10 @@
 //! - `promote.rs` — `ArenaPromoter` HirVisitMut.
 
 mod escape;
+mod frame_util;
 mod promote;
 
-use super::{CalleeAsyncMap, CalleeOwnershipMap, MethodFidMap};
+use super::{CalleeAsyncMap, CalleeOwnershipMap, CtorOwnershipMap, MethodFidMap};
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{HirFunctionKind, HirProgram, TypeId};
 use std::collections::HashSet;
@@ -64,6 +65,7 @@ pub(super) fn promote_arena_allocations(
     callee_ownership: &CalleeOwnershipMap,
     method_fids: &MethodFidMap,
     callee_async: &CalleeAsyncMap,
+    ctor_ownership: &CtorOwnershipMap,
 ) {
     let classes_with_dtor = collect_destructor_classes(program);
     let HirProgram {
@@ -80,7 +82,13 @@ pub(super) fn promote_arena_allocations(
         if f.is_async || f.is_native {
             continue;
         }
-        let frame = collect_frame_escape(&f.body, callee_ownership, method_fids, callee_async);
+        let frame = collect_frame_escape(
+            &f.body,
+            callee_ownership,
+            method_fids,
+            callee_async,
+            ctor_ownership,
+        );
         ArenaPromoter::new(frame, &classes_with_dtor, stdlib_handle_classes)
             .visit_block(&mut f.body);
     }
@@ -167,6 +175,10 @@ mod tests {
         prog.functions.iter().map(|f| f.is_async).collect()
     }
 
+    fn ctor_ownership(prog: &HirProgram) -> CtorOwnershipMap {
+        super::super::build_ctor_ownership(prog)
+    }
+
     /// Returned alloc must remain `HeapAlloc` — it crosses the
     /// function boundary so the arena reset would dangle the caller.
     #[test]
@@ -183,7 +195,8 @@ mod tests {
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
         let at = async_table(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at);
+        let cto = ctor_ownership(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -211,7 +224,8 @@ mod tests {
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
         let at = async_table(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at);
+        let cto = ctor_ownership(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -259,7 +273,8 @@ mod tests {
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
         let at = async_table(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at);
+        let cto = ctor_ownership(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -298,7 +313,8 @@ mod tests {
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
         let at = async_table(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at);
+        let cto = ctor_ownership(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -360,7 +376,8 @@ mod tests {
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
         let at = async_table(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at);
+        let cto = ctor_ownership(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -371,6 +388,164 @@ mod tests {
             matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
             "arg to async borrowed param must stay HeapAlloc; got {:?}",
             c.args[0].kind
+        );
+    }
+
+    /// Register an empty class `TypeId(idx)` so `build_ctor_ownership`'s
+    /// `TypeId.0`-indexed map has a slot for it.
+    fn push_empty_class(prog: &mut HirProgram, idx: u32, name: &str) {
+        prog.types.push((
+            TypeId::new(idx),
+            axle_hir::HirTypeDef::Class {
+                name: name.into(),
+                base: None,
+                traits: Vec::new(),
+                fields: Vec::new(),
+                methods: Vec::new(),
+                type_params: Vec::new(),
+                type_args: Vec::new(),
+                template_id: None,
+                span: sp(),
+            },
+        ));
+    }
+
+    /// Push a constructor for `class` with a single value parameter of the
+    /// given ownership (plus the implicit `self` receiver at index 0).
+    fn push_ctor(prog: &mut HirProgram, fid: u32, class: TypeId, value_own: OwnershipKind) {
+        use axle_hir::{HirParameter, ParamId};
+        prog.push_function(HirFunction {
+            kind: axle_hir::HirFunctionKind::Constructor {
+                class,
+                self_param: ParamId::new(0),
+            },
+            id: FunctionId::new(fid),
+            name: "Box::__ctor".into(),
+            params: vec![
+                HirParameter {
+                    id: ParamId::new(0),
+                    name: "self".into(),
+                    ty: HirType::HeapOwned(Box::new(HirType::User(class))),
+                    ownership: OwnershipKind::Borrowed,
+                    span: sp(),
+                    ..Default::default()
+                },
+                HirParameter {
+                    id: ParamId::new(1),
+                    name: "value".into(),
+                    ty: HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
+                    ownership: value_own,
+                    span: sp(),
+                    ..Default::default()
+                },
+            ],
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+    }
+
+    /// A `new Inner()` passed as the `own` argument of a `new Box(..)`
+    /// allocation must stay `HeapAlloc`: the box's destructor will
+    /// `libc::free` the field, so an arena pointer there would double-free
+    /// at the per-frame arena reset. Drives the `ctor_retains_arg` path.
+    #[test]
+    fn own_ctor_arg_child_stays_heap() {
+        let box_ty = TypeId::new(0);
+        let inner = heap_node(2, TypeId::new(1));
+        let box_alloc = HirExpr::new(
+            HirNodeId::new(3),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::User(box_ty))),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: box_ty,
+                args: vec![inner],
+                strategy: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(box_alloc), sp())],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        push_empty_class(&mut prog, 0, "Box");
+        push_empty_class(&mut prog, 1, "Inner");
+        push_ctor(&mut prog, 1, box_ty, OwnershipKind::Owned);
+        // A class owning an `own` field has a synthesised destructor, which
+        // keeps the container itself off the arena — register one so the
+        // fixture matches the real pipeline.
+        {
+            use axle_hir::ParamId;
+            prog.push_function(HirFunction {
+                kind: axle_hir::HirFunctionKind::Destructor {
+                    class: box_ty,
+                    self_param: ParamId::new(0),
+                },
+                id: FunctionId::new(2),
+                name: "Box::__dtor".into(),
+                body: HirBlock::new(vec![], sp()),
+                span: sp(),
+                ..Default::default()
+            });
+        }
+        let co = callee_ownership(&prog);
+        let mf = method_fids(&prog);
+        let at = async_table(&prog);
+        let cto = ctor_ownership(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("test fixture inserted an Expression statement above");
+        };
+        let HirExprKind::HeapAlloc(a) = &e.kind else {
+            unreachable!("a class with a destructor is never arena-promoted");
+        };
+        assert!(
+            matches!(a.args[0].kind, HirExprKind::HeapAlloc(_)),
+            "own ctor-arg child must stay HeapAlloc; got {:?}",
+            a.args[0].kind
+        );
+    }
+
+    /// A `new Inner()` passed as a `borrow` constructor argument is tied to
+    /// the (scope-only) container's lifetime and arena-promoted with it:
+    /// the box does not retain it, so no per-object free reclaims it.
+    #[test]
+    fn borrow_ctor_arg_child_promotes_to_arena() {
+        let box_ty = TypeId::new(0);
+        let inner = heap_node(2, TypeId::new(1));
+        let box_alloc = HirExpr::new(
+            HirNodeId::new(3),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::User(box_ty))),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: box_ty,
+                args: vec![inner],
+                strategy: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(box_alloc), sp())],
+            sp(),
+        );
+        let mut prog = make_program(body);
+        push_empty_class(&mut prog, 0, "Box");
+        push_empty_class(&mut prog, 1, "Inner");
+        push_ctor(&mut prog, 1, box_ty, OwnershipKind::Borrowed);
+        let co = callee_ownership(&prog);
+        let mf = method_fids(&prog);
+        let at = async_table(&prog);
+        let cto = ctor_ownership(&prog);
+        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("test fixture inserted an Expression statement above");
+        };
+        let HirExprKind::ArenaAlloc(a) = &e.kind else {
+            unreachable!("the container box alloc is a standalone scope-only alloc");
+        };
+        assert!(
+            matches!(a.args[0].kind, HirExprKind::ArenaAlloc(_)),
+            "borrow ctor-arg child shares the container arena; got {:?}",
+            a.args[0].kind
         );
     }
 }

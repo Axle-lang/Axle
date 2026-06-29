@@ -18,13 +18,20 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
 use crate::hir_builder::{function, type_def};
-use axle_ast::declaration::ClassMember;
+use axle_ast::declaration::{ClassMember, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir::naming;
+use std::collections::HashMap;
 
-pub(super) struct LowerDeclarationsVisitor;
+pub(super) struct LowerDeclarationsVisitor<'a> {
+    /// Trait declarations by name. A trait's default method bodies live on
+    /// its AST (not the HIR contract), so grafting a default onto an
+    /// implementing class that omits the method reaches the body through
+    /// this map. Borrows the AST that drives the pass.
+    pub(super) traits: HashMap<&'a str, &'a TraitDecl>,
+}
 
-impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
+impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_function(
         &mut self,
         ctx: &mut LowerCtx,
@@ -88,29 +95,58 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         // or `E0014` (user-mode), silently breaking generic
         // typechecking.
         let type_params: Vec<String> = c.generic_params.iter().map(|p| p.name.clone()).collect();
+        let traits = &self.traits;
         ctx.with_type_param_scope(&type_params, |ctx| {
             let def = type_def::class_def(ctx, id, c, span);
             ctx.program.set_type(id, def);
             lower_class_members(ctx, c, id, span);
+            // Lower each `when T : Bound { … }` group into a gated method
+            // template, recorded off the class's own method table so it is
+            // reachable only through an instantiation that satisfies the
+            // bound (§5.11.1). Runs after the class's own members so a gated
+            // method never shadows a declared one.
+            type_def::lower_when_methods(ctx, c, id, span);
+            // Fill the body of every defaulted trait method the class omits,
+            // into the `FunctionId` pass 1 reserved for it. Runs after the
+            // class's own members are lowered so `this.<member>` resolves;
+            // the decision (which to graft) was taken in pass 1.
+            type_def::fill_trait_default_bodies(ctx, c, id, traits, span);
         });
     }
 
-    fn on_interface(
+    fn on_trait(
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        i: &axle_ast::declaration::InterfaceDecl,
+        t: &axle_ast::declaration::TraitDecl,
         span: Span,
     ) {
-        let Some(id) = ctx.naming.ids.lookup_type(&i.name) else {
+        let Some(id) = ctx.naming.ids.lookup_type(&t.name) else {
             ctx.err(SemanticError::pre_pass_missing(
-                &pre_pass_label::interface(&i.name),
+                &pre_pass_label::trait_decl(&t.name),
                 span,
             ));
             return;
         };
-        let def = type_def::interface_def(ctx, i, span);
+        let def = type_def::trait_def(ctx, t, span);
         ctx.program.set_type(id, def);
+        // Record the exact types the trait's `impl Self` table covers, so
+        // a primitive (`i32`) can satisfy a `<K: ThisTrait>` bound. Gated to
+        // single-method traits, symmetric with `lower_impl_self_bodies`: only
+        // there does the flat `impl Self` table yield a dispatchable body, so
+        // recording satisfaction for a multi-method trait would accept a
+        // primitive that has no body to dispatch — a clean E0601 at the bound
+        // site beats a codegen ICE on the receiver.
+        if t.methods.len() == 1 {
+            let impl_self_types = type_def::resolve_impl_self_types(ctx, &t.impl_self, span);
+            if !impl_self_types.is_empty() {
+                ctx.trait_impl_self.insert(id, impl_self_types);
+            }
+        }
+        // Lower the `impl Self` bodies into the function slots reserved in
+        // pass 1, so a concrete receiver can dispatch the trait method
+        // statically (the bounds path for primitive keys).
+        type_def::lower_impl_self_bodies(ctx, t, id);
     }
 
     fn on_enum(

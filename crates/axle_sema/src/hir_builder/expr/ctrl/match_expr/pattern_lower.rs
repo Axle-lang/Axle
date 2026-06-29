@@ -80,14 +80,16 @@ pub(super) fn convert_pattern(
                 if !matches!(scrutinee_ty, HirType::Nullable(_) | HirType::Error) {
                     let pretty = ctx.pretty_type(scrutinee_ty);
                     ctx.err(SemanticError::null_pattern_on_non_nullable(&pretty, span));
-                    HirPattern::Unsupported(pat_msg::NULL_ON_NON_NULLABLE)
+                    HirPattern::Unsupported(pat_msg::NULL_ON_NON_NULLABLE.to_string())
                 } else {
                     HirPattern::NullLiteral
                 }
             }
-            AstKind::FloatLiteral(_) => HirPattern::Unsupported(pat_msg::FLOAT_LITERAL),
-            AstKind::StringLiteral(_) => HirPattern::Unsupported(pat_msg::STRING_LITERAL),
-            _ => HirPattern::Unsupported(pat_msg::NON_LITERAL_EXPR),
+            AstKind::FloatLiteral(_) => HirPattern::Unsupported(pat_msg::FLOAT_LITERAL.to_string()),
+            AstKind::StringLiteral(_) => {
+                HirPattern::Unsupported(pat_msg::STRING_LITERAL.to_string())
+            }
+            _ => HirPattern::Unsupported(pat_msg::NON_LITERAL_EXPR.to_string()),
         },
         AstPattern::Variant { name, bindings } => {
             convert_variant_pattern(ctx, name, bindings, scrutinee_ty, span)
@@ -164,7 +166,7 @@ fn convert_variant_pattern(
 ) -> HirPattern {
     // An already-errored scrutinee carries no usable enum — stay quiet.
     if matches!(scrutinee_ty, HirType::Error) {
-        return HirPattern::Unsupported(pat_msg::VARIANT);
+        return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
     }
     // Snapshot the scrutinee enum's (name, [(variant, discriminant)]) under
     // an immutable borrow, then drop it before any `ctx.err` (which needs
@@ -193,7 +195,7 @@ fn convert_variant_pattern(
     let Some((enum_id, enum_name, variants)) = snapshot else {
         let pretty = ctx.pretty_type(scrutinee_ty);
         ctx.err(SemanticError::variant_pattern_on_non_enum(&pretty, span));
-        return HirPattern::Unsupported(pat_msg::VARIANT);
+        return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
     };
     // `Enum::Variant` or bare `Variant` — the scrutinee fixes the enum, so
     // only the final segment selects the variant.
@@ -208,7 +210,7 @@ fn convert_variant_pattern(
             variant_name,
             span,
         ));
-        return HirPattern::Unsupported(pat_msg::VARIANT);
+        return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
     };
     // A binding list must match the variant's field count (a nullary
     // variant binds nothing; `Some(x)` binds its one field).
@@ -220,7 +222,7 @@ fn convert_variant_pattern(
             bindings.len(),
             span,
         ));
-        return HirPattern::Unsupported(pat_msg::VARIANT);
+        return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
     }
     let hir_bindings = bind_payload_locals(ctx, bindings, field_tys, span);
     HirPattern::EnumVariant {
@@ -281,7 +283,7 @@ fn convert_struct_pattern(
     // diagnostic — same path as `field_access`'s field-not-found.
     let Some(class_id) = ctx.naming.ids.lookup_type(name) else {
         ctx.err(SemanticError::struct_pattern_unknown_type(name, span));
-        return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_TYPE);
+        return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_TYPE.to_string());
     };
     // Scrutinee must peel down to the same class id; otherwise the
     // pattern can never match. Without RTTI we can't check at
@@ -292,7 +294,7 @@ fn convert_struct_pattern(
         ctx.err(SemanticError::struct_pattern_type_mismatch(
             name, &actual, span,
         ));
-        return HirPattern::Unsupported(pat_msg::STRUCT_TYPE_MISMATCH);
+        return HirPattern::Unsupported(pat_msg::STRUCT_TYPE_MISMATCH.to_string());
     }
     let mut hir_fields = Vec::with_capacity(fields.len());
     for (field_name, sub) in fields {
@@ -302,7 +304,7 @@ fn convert_struct_pattern(
                 field_name,
                 span,
             ));
-            return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_FIELD);
+            return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_FIELD.to_string());
         };
         let sub_hir = convert_pattern(ctx, sub, &field_ty, span);
         hir_fields.push((idx, sub_hir));
@@ -327,7 +329,7 @@ fn convert_or_pattern(
     for alt in alternatives {
         let sub = convert_pattern(ctx, alt, scrutinee_ty, span);
         if matches!(sub, HirPattern::Binding(_)) {
-            return HirPattern::Unsupported(pat_msg::OR_BINDING);
+            return HirPattern::Unsupported(pat_msg::OR_BINDING.to_string());
         }
         hir_branches.push(sub);
     }
@@ -349,10 +351,10 @@ fn convert_range_pattern(
     let lo = convert_expression(ctx, start);
     let hi = convert_expression(ctx, end);
     if !lo.ty.is_numeric() && !matches!(lo.ty, HirType::Error) {
-        return HirPattern::Unsupported(pat_msg::RANGE_LO_NOT_NUMERIC);
+        return HirPattern::Unsupported(pat_msg::RANGE_LO_NOT_NUMERIC.to_string());
     }
     if !hi.ty.is_numeric() && !matches!(hi.ty, HirType::Error) {
-        return HirPattern::Unsupported(pat_msg::RANGE_HI_NOT_NUMERIC);
+        return HirPattern::Unsupported(pat_msg::RANGE_HI_NOT_NUMERIC.to_string());
     }
     HirPattern::IntRange {
         lo: Box::new(lo),

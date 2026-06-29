@@ -1,13 +1,13 @@
-//! Per-interface synthesis — turn a `HirInterfaceExport` from the
-//! stdlib metadata into an in-program [`HirTypeDef::Interface`]
+//! Per-trait synthesis — turn a `HirTraitExport` from the
+//! stdlib metadata into an in-program [`HirTypeDef::Trait`]
 //! entry. Mirrors `synthesize::synthesize` for classes but skips the
-//! field layout / method table plumbing (interfaces carry only
+//! field layout / method table plumbing (traits carry only
 //! signatures; bodies live in implementing classes).
 //!
 //! Wired so `lower_type_ref` can resolve `User(name)` references
-//! that name a stdlib interface (`Runnable`, `Closeable`, …) instead
+//! that name a stdlib trait (`Runnable`, `Closeable`, …) instead
 //! of pushing `stdlib_metadata_unknown_type`. Enables stdlib
-//! functions taking an interface receiver (e.g.
+//! functions taking a trait receiver (e.g.
 //! `ThreadPoolExecutor.execute(Runnable)`) to type-check in user
 //! compilation units.
 
@@ -16,17 +16,17 @@ use super::type_ref::{lower_type_ref, resolve_throws_names};
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirTypeExportKind;
-use axle_hir::{HirEnumVariant, HirInterfaceMethod, HirParameter, HirTypeDef, TypeId};
+use axle_hir::{HirEnumVariant, HirParameter, HirTraitMethod, HirTypeDef, TypeId};
 
-/// Synthesise the interface named `iface_name` if the stdlib
+/// Synthesise the trait named `iface_name` if the stdlib
 /// metadata knows about it. Returns the newly-allocated [`TypeId`]
-/// on hit and `None` if no matching interface exists.
+/// on hit and `None` if no matching trait exists.
 ///
 /// Idempotent — if `types_by_name` already has the name, the
 /// existing id is returned (the name space is shared between
-/// classes and interfaces in stdlib metadata, so a prior class
+/// classes and traits in stdlib metadata, so a prior class
 /// synthesis under the same name wins).
-pub(in crate::hir_builder) fn synthesize_interface(
+pub(in crate::hir_builder) fn synthesize_trait(
     ctx: &mut LowerCtx,
     iface_name: &str,
     span: Span,
@@ -36,14 +36,14 @@ pub(in crate::hir_builder) fn synthesize_interface(
     }
     let export = ctx
         .stdlib_meta
-        .find_interface_any_module(iface_name)
+        .find_trait_any_module(iface_name)
         .map(|(_, i)| i.clone())?;
 
     // Reserve the TypeId and register the name early so recursive
     // method-signature lowering can resolve self-references (an
-    // interface method whose signature names the interface itself,
-    // or sibling interfaces that mutually reference each other).
-    let type_id = ctx.program.push_type(HirTypeDef::Interface {
+    // trait method whose signature names the trait itself,
+    // or sibling traits that mutually reference each other).
+    let type_id = ctx.program.push_type(HirTypeDef::Trait {
         name: iface_name.to_string(),
         methods: Vec::new(),
         extends: Vec::new(),
@@ -52,24 +52,24 @@ pub(in crate::hir_builder) fn synthesize_interface(
     ctx.naming.ids.insert_type(iface_name.to_string(), type_id);
 
     // Lower each method signature. `self` is reinjected at index 0
-    // typed as `User(type_id)` — `HirInterfaceMethodExport.params`
+    // typed as `User(type_id)` — `HirTraitMethodExport.params`
     // excludes self (mirrors the metadata extractor on the stdlib
     // build side).
     //
-    // `synthesize_interface` can run mid-lowering of a real
-    // function (a user `let` whose RHS's type names an interface),
+    // `synthesize_trait` can run mid-lowering of a real
+    // function (a user `let` whose RHS's type names a trait),
     // so each method's param-id allocation must save/restore the
     // caller's `next_param_id` / `next_local_id` — otherwise param
     // ids leak into the enclosing function and the next user `let`
     // collides on `LocalId(0)`. Same shape as
     // `register::register_synthetic_ctor` and
     // `native_fn::synthesise_native_fn`.
-    let mut methods: Vec<HirInterfaceMethod> = Vec::with_capacity(export.methods.len());
+    let mut methods: Vec<HirTraitMethod> = Vec::with_capacity(export.methods.len());
     for m in &export.methods {
         let method = with_saved_fn_counters(ctx, |ctx| {
-            // Interface method params are the contract arguments only;
-            // the receiver is implicit, exactly as the local-interface
-            // lowering (`type_def::interface`) records them. Injecting a
+            // Trait method params are the contract arguments only;
+            // the receiver is implicit, exactly as the local-trait
+            // lowering (`type_def::trait`) records them. Injecting a
             // synthetic `self` here would make the arg-count check at
             // every `recv.method()` call site expect one extra argument.
             let mut params: Vec<HirParameter> = Vec::with_capacity(m.params.len());
@@ -92,31 +92,34 @@ pub(in crate::hir_builder) fn synthesize_interface(
             // class nor a known type matches — keeping diagnostics
             // consistent with native methods carrying `throws`.
             let throws = resolve_throws_names(ctx, &m.throws, span);
-            HirInterfaceMethod {
+            HirTraitMethod {
                 name: m.name.clone(),
                 params,
                 return_type,
                 throws,
                 span,
+                // Trait default bodies are not carried in stdlib metadata;
+                // a metadata-reconstructed contract method has no default.
+                has_default: false,
             }
         });
         methods.push(method);
     }
 
-    // Parent interfaces: synthesise each transitively. Names in
+    // Parent traits: synthesise each transitively. Names in
     // `extends` are flat (immediate first), per
-    // `HirInterfaceExport.extends` contract. Each recursive call
+    // `HirTraitExport.extends` contract. Each recursive call
     // is itself idempotent and counter-safe.
     let mut extends: Vec<TypeId> = Vec::with_capacity(export.extends.len());
     for parent in &export.extends {
-        if let Some(pid) = synthesize_interface(ctx, parent, span) {
+        if let Some(pid) = synthesize_trait(ctx, parent, span) {
             extends.push(pid);
         }
     }
 
     // Back-fill the methods + extends now that every nested
     // signature is lowered.
-    if let Some(HirTypeDef::Interface {
+    if let Some(HirTypeDef::Trait {
         methods: m_slot,
         extends: e_slot,
         ..
@@ -130,11 +133,11 @@ pub(in crate::hir_builder) fn synthesize_interface(
 }
 
 /// Materialise every stdlib class that directly implements `iface_name`,
-/// so `interface_vtables` can build a dispatch row per concrete receiver.
-/// A dispatch may be the only mention of the interface (a decorator over
-/// an interface-typed field never names a concrete class), so nothing else
+/// so `trait_vtables` can build a dispatch row per concrete receiver.
+/// A dispatch may be the only mention of the trait (a decorator over
+/// a trait-typed field never names a concrete class), so nothing else
 /// pulls the implementors in. Called from the dispatch call site to stay
-/// scoped to this interface (no cascade into parents); already-registered
+/// scoped to this trait (no cascade into parents); already-registered
 /// classes are a no-op via `synthesize`.
 pub(in crate::hir_builder) fn synthesize_implementors(
     ctx: &mut LowerCtx,
@@ -158,7 +161,7 @@ pub(in crate::hir_builder) fn synthesize_implementors(
 /// type exports — registering an in-program [`HirTypeDef::Enum`] with
 /// its backing type and `(variant, discriminant)` table so user code
 /// can name the type, write `Enum::Variant`, and pass it to an
-/// enum-typed stdlib signature. Mirrors [`synthesize_interface`] but for
+/// enum-typed stdlib signature. Mirrors [`synthesize_trait`] but for
 /// a value type with no methods. Idempotent: a name already registered
 /// returns its existing id.
 pub(in crate::hir_builder) fn synthesize_enum(

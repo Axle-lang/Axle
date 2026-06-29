@@ -1,8 +1,9 @@
 //! Generic-class instantiation: `ArrayList<i32>` → fresh
 //! substituted `HirTypeDef::Class`, cached on
-//! `LowerCtx::generic_instances` keyed by `(template_id, mono_dims)`
-//! so `ArrayList<MyClass>` and `ArrayList<i32>` share one
-//! instantiation (both collapse to the i32 mono dim).
+//! `LowerCtx::generic_instances` keyed by `(template_id, concrete-arg
+//! identity)` — **full monomorphisation**: `ArrayList<File>` and
+//! `ArrayList<Socket>` are two distinct instances, each with its own
+//! exact `type_args`.
 //!
 //! - Fields: cloned with `TypeParam(i) → type_args[i]`.
 //! - Methods: cloned per-instantiation with FFI symbols mangled
@@ -18,25 +19,13 @@
 //! no flat ABI representation) and `None` when the name isn't a
 //! generic class (caller falls back to the standard resolver).
 //!
-//! ## Dimension erasure — a deliberate type-surface limitation
+//! ## Instances are per concrete type; the FFI dimension is per shim
 //!
-//! The cache key is `(template_id, mono_dims)`, so two instantiations
-//! whose type-args share an ABI dimension share **one** instance:
-//! `ArrayList<File>` and `ArrayList<Socket>` both collapse to
-//! `["i64"]` (every class is a 64-bit value), so the second reuses the
-//! first's `TypeId`. The cached instance froze `type_args` from the
-//! *first* site, and [`method_substitution`] returns that frozen
-//! `type_args` to type generic-method returns. Consequence: if
-//! `ArrayList<File>` is instantiated first, `socketList.get(0)` is
-//! typed statically as `File`, not `Socket`.
-//!
-//! This is sound at the **binary** level — `File` and `Socket` are both
-//! `i64`, identical GEP layout and sizeof — and intentional: the four
-//! FFI shims (`_i32`/`_i64`/`_f64`/`_string`) are the whole point of
-//! dimension collapse. The cost is a source-level type-surface
-//! limitation, not a miscompile. Closing it without breaking the shim
-//! ABI (indexing `method_substitution` on the call-site's real args
-//! rather than the frozen ones) is an `@architect`-scoped change.
+//! Cache identity keys on the concrete arguments ([`instantiation_key`]),
+//! so `ArrayList<File>` ≠ `ArrayList<Socket>` and each keeps its real
+//! `type_args` (the frozen-return hole closes). FFI mangling still
+//! collapses each arg to its mono dimension ([`mono_dimension_in`]) — both
+//! link the same `_i64` shim, since `File`/`Socket` are one 64-bit handle.
 //!
 //! Split into per-concern submodules:
 //! * [`subst`]        — `substitute`, `remap_user_id`,
@@ -45,33 +34,40 @@
 //!                      `parse_stdlib_method_symbol`.
 
 mod body_subst;
+mod bounds;
+mod free_fn;
+mod match_type_fold;
 mod method_clone;
 mod queries;
 mod subst;
+mod when_materialise;
+
+pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_fn_call;
 
 pub(crate) use queries::method_substitution;
 use queries::wrap_class_or_handle;
-pub(crate) use subst::substitute;
+pub(crate) use subst::{contains_type_param, map_user_ids, substitute};
 
 use super::synthesize;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::AxleType;
+use axle_common::limits::MAX_INSTANTIATE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, HirType, HirTypeDef, TypeId};
 
 use method_clone::clone_method_for_instance;
-use subst::contains_type_param;
 
-// Hard cap on `try_instantiate` recursion depth. A self-referential
-// generic like `class Bad<T> { x: Bad<Box<T>>; }` would otherwise
-// recurse forever (each step adds a `Box<_>` layer). 64 levels is
-// well past any realistic nesting (`HashMap<i32, ArrayList<File>>`
-// peaks at 3) and small enough to bound stack growth.
-const MAX_INSTANTIATE_DEPTH: u32 = 64;
+/// Identity key for a concrete type-argument list — keys the
+/// instantiation cache. `Debug` is identity-stable (it prints the
+/// `TypeId`), so `ArrayList<File>` ≠ `ArrayList<Socket>` even though both
+/// share the `i64` FFI dimension. Internal key only, never user-facing.
+fn instantiation_key(args: &[HirType]) -> String {
+    format!("{args:?}")
+}
 
-/// Context-aware mono dimension resolution.
+/// FFI mono dimension of a concrete type argument.
 ///
 /// Wraps [`HirType::mono_dimension`] for primitives and extends it
 /// for class types: any class id — whether an `i64`-handle stdlib
@@ -80,36 +76,31 @@ const MAX_INSTANTIATE_DEPTH: u32 = 64;
 /// (`stdlib_handle_classes` lower to an `i64` raw pointer; non-handle
 /// class ids are heap pointers, also 64-bit).
 ///
-/// - `User(id)` / `HeapOwned<User(id)>` / `HeapShared<User(id)>` /
-///   `Borrow<User(id)>` / `ArenaRef<User(id)>` → `Some("i64")`.
+/// - Any value that reduces to a **class** through ownership wrappers —
+///   `User(id)`, `HeapOwned<User>`, `HeapShared<HeapOwned<User>>`
+///   (`Shared<Point>`), `Weak<User>`, `Borrow<User>`, `ArenaRef<User>`,
+///   `User?` — → `Some("i64")`, since every such value is a 64-bit pointer
+///   at the ABI. [`HirType::peel_class_id`] is the canonical reducer.
 /// - Anything else falls through to [`HirType::mono_dimension`].
 ///
-/// Only a wrapper around a **class** (`Wrapper<User>`) is flattened.
-/// A wrapper around a primitive — `HeapShared<i32>`, `Borrow<i64>` —
-/// is *not* a class id, so it falls through to `mono_dimension`, which
-/// returns `None` for every wrapper. That is deliberate: a primitive is
-/// never passed by reference across the generic FFI boundary (the
-/// surface is `ArrayList<i32>`, never `ArrayList<shared i32>`), so such
-/// a type-arg is correctly rejected as "no flat ABI".
+/// Only a wrapper that bottoms out in a **class** is flattened. A wrapper
+/// around a primitive — `HeapShared<i32>`, `Borrow<i64>` — has no class id,
+/// so it falls through to `mono_dimension`, which returns `None` for every
+/// wrapper: a primitive is never passed by reference across the generic FFI
+/// boundary (the surface is `ArrayList<i32>`, never `ArrayList<Shared<i32>>`),
+/// so it is correctly rejected as "no flat ABI".
 ///
-/// Handle classes MUST collapse to `"i64"`, never `"i32"`: a
-/// 64-bit raw pointer routed through the `_i32` mono dimension
-/// would silently truncate every `ArrayList<File>` / `HashMap<…,
-/// Socket>` store at the call boundary.
+/// `Shared<Class>` is accepted (a refcounted class element) — the first step
+/// toward collections of co-owned elements (see
+/// `.claude/plans/owned-collections.md`). Per-element refcount release on
+/// collection drop is a later step; until it lands such a collection leaks
+/// (a leak, never a double-free).
+///
+/// Handle classes MUST collapse to `"i64"`, never `"i32"`: a 64-bit raw
+/// pointer routed through the `_i32` mono dimension would silently truncate
+/// every `ArrayList<File>` / `HashMap<…, Socket>` store at the call boundary.
 pub(crate) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
-    let user_id = match ty {
-        HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::HeapWeak(inner)
-        | HirType::Borrow(inner)
-        | HirType::ArenaRef(inner, _) => match inner.as_ref() {
-            HirType::User(id) => Some(*id),
-            _ => None,
-        },
-        _ => None,
-    };
-    if user_id.is_some() {
+    if ty.peel_class_id().is_some() {
         return Some("i64");
     }
     ty.mono_dimension()
@@ -230,34 +221,25 @@ fn try_instantiate_inner(
         .types
         .get(template_id.0 as usize)
         .map(|(_, def)| def.clone())?;
-    let (
-        template_params,
-        template_fields,
-        template_methods,
-        template_is_abstract,
-        template_base,
-        template_interfaces,
-    ) = match template_def {
-        HirTypeDef::Class {
-            type_params,
-            fields,
-            methods,
-            is_abstract,
-            base,
-            interfaces,
-            ..
-        } if !type_params.is_empty() => {
-            (type_params, fields, methods, is_abstract, base, interfaces)
-        }
-        HirTypeDef::Class { type_params, .. } if type_params.is_empty() => {
-            ctx.errors
-                .push(SemanticError::non_generic_class_with_type_args(name, span));
-            return Some(HirType::Error);
-        }
-        // Non-class named type — let the standard resolver handle
-        // it (e.g. `Task<T>` is a builtin wrapper).
-        _ => return None,
-    };
+    let (template_params, template_fields, template_methods, template_base, template_traits) =
+        match template_def {
+            HirTypeDef::Class {
+                type_params,
+                fields,
+                methods,
+                base,
+                traits,
+                ..
+            } if !type_params.is_empty() => (type_params, fields, methods, base, traits),
+            HirTypeDef::Class { type_params, .. } if type_params.is_empty() => {
+                ctx.errors
+                    .push(SemanticError::non_generic_class_with_type_args(name, span));
+                return Some(HirType::Error);
+            }
+            // Non-class named type — let the standard resolver handle
+            // it (e.g. `Task<T>` is a builtin wrapper).
+            _ => return None,
+        };
 
     if generic_args.len() != template_params.len() {
         ctx.errors.push(SemanticError::generic_arity_mismatch(
@@ -277,7 +259,7 @@ fn try_instantiate_inner(
     // Forwarded generic (`class ArrayList<T> implements List<T>`):
     // don't materialise — the real instantiation happens at user
     // sites with concrete args. The template itself is never allocated
-    // through this value (it only names an interface type *inside* the
+    // through this value (it only names a trait type *inside* the
     // template body), but route it through `wrap_class_or_handle` so its
     // representation matches every other success path: a class template
     // surfaces as `HeapOwned<User>`, a handle template stays bare.
@@ -306,7 +288,16 @@ fn try_instantiate_inner(
         }
     }
 
-    let cache_key = (template_id, mono_dims.clone());
+    // Verify each concrete argument satisfies its parameter's trait
+    // bounds (`class Cache<K: Hashable, V>` rejects a non-Hashable `K`).
+    if !bounds::verify(ctx, template_id, &resolved_args, span) {
+        return Some(HirType::Error);
+    }
+
+    // Cache on the CONCRETE arguments (identity), not the FFI dimension,
+    // so each concrete instance keeps its own exact `type_args` (closing
+    // the frozen-return hole — see the module doc).
+    let cache_key = (template_id, instantiation_key(&resolved_args));
     if let Some(&existing) = ctx.generic_instances.get(&cache_key) {
         return Some(wrap_class_or_handle(ctx, existing));
     }
@@ -320,15 +311,18 @@ fn try_instantiate_inner(
         })
         .collect();
 
-    let pretty_name = format!("{}<{}>", name, mono_dims.join(", "));
+    // Name by the concrete arguments (`ArrayList<File>`), not the FFI
+    // dimension (`ArrayList<i64>`) — distinct instances must read
+    // distinctly in diagnostics and `--emit=hir`.
+    let arg_names: Vec<String> = resolved_args.iter().map(|a| ctx.pretty_type(a)).collect();
+    let pretty_name = format!("{}<{}>", name, arg_names.join(", "));
 
     // Push first with empty `methods` — the per-method clones need
     // `instance_id` for their `HirFunctionKind::Method.class` field.
     let instance_id = ctx.program.push_type(HirTypeDef::Class {
         name: pretty_name,
-        is_abstract: template_is_abstract,
         base: template_base,
-        interfaces: template_interfaces,
+        traits: template_traits,
         fields: substituted_fields,
         methods: Vec::new(),
         type_params: Vec::new(),
@@ -373,6 +367,12 @@ fn try_instantiate_inner(
 
     clone_field_layout(ctx, template_id, instance_id, &resolved_args);
     rebuild_method_table(ctx, template_id, instance_id, &fid_map);
+
+    // Materialise each `when T : Bound` gated method whose bound is satisfied
+    // by this instantiation's concrete arguments — added to the instance's
+    // method table so a normal call resolves it (§5.11.1). A non-satisfying
+    // group is left out, so its call stays an ordinary `E0015`.
+    when_materialise::materialise(ctx, &inst);
 
     ctx.generic_instances.insert(cache_key, instance_id);
     Some(wrap_class_or_handle(ctx, instance_id))
@@ -466,6 +466,20 @@ mod tests {
             mono_dimension_in(&HirType::ArenaRef(user(), axle_hir::ArenaId::new(0))),
             Some("i64")
         );
+    }
+
+    #[test]
+    fn test_mono_dimension_in_shared_of_class_collapses_to_i64() {
+        // `Shared<Point>` lowers to `HeapShared<HeapOwned<User>>` — a nested
+        // ownership wrapping around a class. It is a 64-bit refcounted
+        // pointer, so it flattens to the `i64` dimension (the first step
+        // toward collections of `Shared` elements). The old one-level check
+        // rejected this shape as "no flat ABI"; `peel_class_id` reaches the
+        // class through the nesting.
+        let shared_owned_class = HirType::HeapShared(Box::new(HirType::HeapOwned(Box::new(
+            HirType::User(tid(5)),
+        ))));
+        assert_eq!(mono_dimension_in(&shared_owned_class), Some("i64"));
     }
 
     #[test]

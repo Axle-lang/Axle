@@ -178,9 +178,8 @@ mod tests {
             .collect();
         prog.add_type(HirTypeDef::Class {
             name: "T".into(),
-            is_abstract: false,
             base: None,
-            interfaces: vec![],
+            traits: vec![],
             fields: field_decls,
             methods: vec![],
             type_params: vec![],
@@ -243,9 +242,8 @@ mod tests {
         let base = make_class(&mut prog, 1);
         let derived = prog.add_type(HirTypeDef::Class {
             name: "D".into(),
-            is_abstract: false,
             base: Some(base),
-            interfaces: vec![],
+            traits: vec![],
             fields: vec![HirField {
                 name: "x".into(),
                 ty: HirType::I32,

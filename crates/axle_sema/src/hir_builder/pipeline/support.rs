@@ -20,13 +20,13 @@ pub(crate) struct CrateFront<'a> {
 }
 
 /// The declared name of a type-introducing declaration (struct / class /
-/// interface / enum / alias), or `None` for any other kind. Used by
+/// trait / enum / alias), or `None` for any other kind. Used by
 /// `record_exports` to key a crate's exported types.
 pub(crate) fn type_decl_name(kind: &DeclarationKind) -> Option<&str> {
     match kind {
         DeclarationKind::Struct(s) => Some(&s.name),
         DeclarationKind::Class(c) => Some(&c.name),
-        DeclarationKind::Interface(i) => Some(&i.name),
+        DeclarationKind::Trait(t) => Some(&t.name),
         DeclarationKind::Enum(e) => Some(&e.name),
         DeclarationKind::TypeAlias(t) => Some(&t.name),
         _ => None,

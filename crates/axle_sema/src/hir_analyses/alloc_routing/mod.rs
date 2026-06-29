@@ -104,6 +104,7 @@ impl HirVisitMut for AllocRouter {
             | HirExprKind::Block(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Assign(_)
             | HirExprKind::Compound(_)

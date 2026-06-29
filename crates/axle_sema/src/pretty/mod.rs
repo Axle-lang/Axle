@@ -91,6 +91,64 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
     }
 }
 
+/// Like [`pretty_type`] but resolves [`HirType::TypeParam`] indices against
+/// `names` — the declared generic type-parameter names of the enclosing
+/// function or class. Falls back to `T{idx}` when the index is out of range.
+///
+/// Used by the LSP to render generic-function signatures with their declared
+/// names (`fn id<T>(x: T) : T`) instead of positional placeholders (`T0`).
+/// The global [`pretty_type`] fallback stays in place for sema diagnostics
+/// where no name context is available.
+pub fn pretty_type_named(types: &[(TypeId, HirTypeDef)], ty: &HirType, names: &[String]) -> String {
+    match ty {
+        HirType::TypeParam(idx) => names
+            .get(*idx as usize)
+            .cloned()
+            .unwrap_or_else(|| format!("T{idx}")),
+        HirType::HeapOwned(inner) => format!("{}*", pretty_type_named(types, inner, names)),
+        HirType::HeapShared(inner) => {
+            format!("Shared<{}>", pretty_type_named(types, inner, names))
+        }
+        HirType::HeapWeak(inner) => {
+            format!("Weak<{}>", pretty_type_named(types, inner, names))
+        }
+        HirType::Borrow(inner) => format!("&{}", pretty_type_named(types, inner, names)),
+        HirType::ArenaRef(inner, _) => {
+            format!("arena<{}>", pretty_type_named(types, inner, names))
+        }
+        HirType::Nullable(inner) if matches!(**inner, HirType::Unit) => "null".into(),
+        HirType::Nullable(inner) => format!("{}?", pretty_type_named(types, inner, names)),
+        HirType::Array { elem, .. } => {
+            format!("Array<{}>", pretty_type_named(types, elem, names))
+        }
+        HirType::Tuple(elems) => {
+            let parts: Vec<String> = elems
+                .iter()
+                .map(|t| pretty_type_named(types, t, names))
+                .collect();
+            format!("({})", parts.join(", "))
+        }
+        HirType::Range(inner) => format!("Range<{}>", pretty_type_named(types, inner, names)),
+        HirType::Task(inner) => format!("Task<{}>", pretty_type_named(types, inner, names)),
+        HirType::Future(inner) => format!("Future<{}>", pretty_type_named(types, inner, names)),
+        HirType::Function(sig) => {
+            let params: Vec<String> = sig
+                .params
+                .iter()
+                .map(|t| pretty_type_named(types, t, names))
+                .collect();
+            format!(
+                "fn({}) : {}",
+                params.join(", "),
+                pretty_type_named(types, &sig.return_type, names)
+            )
+        }
+        HirType::Ptr(Some(inner)) => format!("ptr<{}>", pretty_type_named(types, inner, names)),
+        // Non-compound or numeric compound variants carry no TypeParam — delegate.
+        _ => pretty_type(types, ty),
+    }
+}
+
 /// Render a [`TypeId`] for user-facing diagnostics: declared name
 /// if available, `TypeId(N)` fallback if the id hasn't been
 /// registered yet.
@@ -112,7 +170,7 @@ pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
     Some(match def {
         HirTypeDef::Struct { name, .. }
         | HirTypeDef::Class { name, .. }
-        | HirTypeDef::Interface { name, .. }
+        | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name.as_str(),
     })
@@ -206,5 +264,30 @@ mod tests {
     fn test_pretty_type_tuple() {
         let ty = HirType::Tuple(vec![HirType::I32, HirType::Bool]);
         assert_eq!(pretty_type(&[], &ty), "(i32, bool)");
+    }
+
+    #[test]
+    fn test_pretty_type_named_resolves_type_param_by_name() {
+        let names = vec!["T".to_string(), "U".to_string()];
+        assert_eq!(pretty_type_named(&[], &HirType::TypeParam(0), &names), "T");
+        assert_eq!(pretty_type_named(&[], &HirType::TypeParam(1), &names), "U");
+    }
+
+    #[test]
+    fn test_pretty_type_named_falls_back_when_idx_out_of_range() {
+        assert_eq!(pretty_type_named(&[], &HirType::TypeParam(5), &[]), "T5");
+    }
+
+    #[test]
+    fn test_pretty_type_named_wraps_named_param_in_pointer() {
+        let names = vec!["T".to_string()];
+        assert_eq!(
+            pretty_type_named(
+                &[],
+                &HirType::HeapOwned(Box::new(HirType::TypeParam(0))),
+                &names,
+            ),
+            "T*"
+        );
     }
 }

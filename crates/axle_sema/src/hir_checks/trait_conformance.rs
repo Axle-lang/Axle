@@ -1,36 +1,30 @@
-//! Interface-conformance enforcement — `E0026`, `E0029`.
+//! Trait-conformance enforcement — `E0026`, `E0029`.
 //!
 //! A `class C implements I` promises a concrete body for every method
-//! `I` (and every interface `I` transitively `extends`) declares. Axle
+//! `I` (and every trait `I` transitively `extends`) declares. Axle
 //! has no virtual dispatch, so the promise is a compile-time
 //! obligation: a call through an `I`-typed receiver
-//! ([`HirCallTarget::InterfaceMethod`]) selects the class body by RTTI,
+//! ([`HirCallTarget::TraitMethod`]) selects the class body by RTTI,
 //! and a missing or mis-typed body would dispatch to nothing.
 //!
-//! This pass walks each **concrete** class (an `abstract` class is
-//! exempt — it cannot be instantiated, so no RTTI row is ever built for
-//! it) and, for every interface method in its `implements` closure:
+//! This pass walks each class and, for every trait method in its
+//! `implements` closure:
 //!
 //! - **E0026** — the class (or a base) provides no method of that name.
 //! - **E0029** — a same-named method exists but its parameter types or
 //!   return type do not match the contract.
 //!
-//! Runs after [`super::abstract_methods`]: an abstract class that
-//! legitimately leaves an interface method abstract is filtered here by
-//! the `is_abstract` skip, and the abstract-contract diagnostics have
-//! already fired for the concrete-subclass case.
-
 use crate::error::SemanticError;
 use axle_hir::naming::LLVM_SEP;
-use axle_hir::{HirFunction, HirInterfaceMethod, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::program::collect_trait_closure;
+use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId};
 
-/// Run the interface-conformance checks over `program`.
+/// Run the trait-conformance checks over `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for (id, def) in &program.types {
         let HirTypeDef::Class {
-            is_abstract: false,
             name: class_name,
-            interfaces,
+            traits,
             span: class_span,
             ..
         } = def
@@ -43,20 +37,52 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // form `resolve_class_method` matches on — so the lookup below
         // would spuriously report every contract method missing. Its
         // conformance was already verified when the stdlib itself compiled
-        // (local interface + real bodies). Skip it; a *user* class that
-        // implements a stdlib interface carries real dotted-name bodies and
+        // (local trait + real bodies). Skip it; a *user* class that
+        // implements a stdlib trait carries real dotted-name bodies and
         // is still checked.
         if is_synthesized_stdlib_class(program, *id) {
             continue;
         }
-        // The full implements closure: each directly-implemented
-        // interface plus everything it `extends`.
+        // A throwable class dispatches by name and stores its `__type_id`
+        // tag in a trailing slot (the fixed `ExceptionPayload` ABI), while
+        // trait dispatch reads the tag from the leading header slot. Letting
+        // an exception implement a trait would make a trait call misread its
+        // first user field as the type tag — a silent miscompile. Reject the
+        // combination outright (and skip conformance, which is moot).
+        if !traits.is_empty() && program.class_is_throwable(*id) {
+            for &i in traits {
+                errors.push(SemanticError::throwable_implements_trait(
+                    class_name,
+                    trait_name_of(program, i),
+                    *class_span,
+                ));
+            }
+            continue;
+        }
+        // The full implements closure over the *whole base chain*: each
+        // trait this class or any base implements, plus everything those
+        // traits `extends`. A subclass inherits its bases' contracts, and
+        // `trait_vtables` builds a `(trait, subclass)` row for every one of
+        // them keyed on the subclass's own `__type_id` — so an inherited
+        // contract whose method the subclass *overrides* with an
+        // incompatible signature must be re-verified here, or the row points
+        // at a body that disagrees with the contract the caller sees (an ABI
+        // miscompile with no diagnostic). Mirrors `implemented_traits` in the
+        // vtable build exactly.
         let mut ifaces: Vec<TypeId> = Vec::new();
-        for &i in interfaces {
-            collect_interface_closure(program, i, &mut ifaces);
+        for cls in program.base_chain(*id) {
+            let HirTypeDef::Class {
+                traits: cls_traits, ..
+            } = program.type_def(cls)
+            else {
+                continue;
+            };
+            for &i in cls_traits {
+                collect_trait_closure(program, i, &mut ifaces);
+            }
         }
         for iface in ifaces {
-            check_class_against_interface(program, *id, class_name, *class_span, iface, errors);
+            check_class_against_trait(program, *id, class_name, *class_span, iface, errors);
         }
     }
 }
@@ -76,38 +102,9 @@ fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
     })
 }
 
-/// Collect `start` and every interface reachable from it through
-/// `extends` into `out` (dedup-preserving). The `!out.contains(&i)`
-/// dedup already stops a cyclic `extends` graph; the only remaining
-/// guard needed is a hard ceiling against a malformed program, and the
-/// safe ceiling is the type count — a closure can never visit more
-/// distinct interfaces than there are types. Capping on the visited
-/// count (rather than a pop counter against `MAX_INHERITANCE_DEPTH`)
-/// avoids truncating a *wide* but shallow closure
-/// (`interface I extends A, B, C, …` with many direct parents), which a
-/// pop counter would abandon mid-way and silently drop contract methods
-/// from (a false-negative E0026).
-fn collect_interface_closure(program: &HirProgram, start: TypeId, out: &mut Vec<TypeId>) {
-    let mut stack = vec![start];
-    while let Some(i) = stack.pop() {
-        // A well-formed closure visits each interface once; exceeding the
-        // total type count means a malformed graph defeated the dedup —
-        // bail rather than spin.
-        if out.len() > program.types.len() {
-            return;
-        }
-        if let HirTypeDef::Interface { extends, .. } = program.type_def(i) {
-            if !out.contains(&i) {
-                out.push(i);
-            }
-            stack.extend_from_slice(extends);
-        }
-    }
-}
-
 /// Check that concrete class `class_id` provides a matching body for
 /// every method declared by `iface`.
-fn check_class_against_interface(
+fn check_class_against_trait(
     program: &HirProgram,
     class_id: TypeId,
     class_name: &str,
@@ -115,7 +112,7 @@ fn check_class_against_interface(
     iface: TypeId,
     errors: &mut Vec<SemanticError>,
 ) {
-    let HirTypeDef::Interface {
+    let HirTypeDef::Trait {
         name: iface_name,
         methods,
         ..
@@ -125,14 +122,17 @@ fn check_class_against_interface(
     };
     for contract in methods {
         match resolve_class_method(program, class_id, &contract.name) {
-            None => errors.push(SemanticError::class_missing_interface_method(
+            // A method the class omits but the trait supplies a default for
+            // is satisfied: lowering grafts the default body onto the class.
+            None if contract.has_default => {}
+            None => errors.push(SemanticError::class_missing_trait_method(
                 class_name,
                 iface_name,
                 &contract.name,
                 class_span,
             )),
             Some(func) if !signature_matches(contract, func) => {
-                errors.push(SemanticError::interface_method_signature_mismatch(
+                errors.push(SemanticError::trait_method_signature_mismatch(
                     class_name,
                     iface_name,
                     &contract.name,
@@ -144,10 +144,77 @@ fn check_class_against_interface(
     }
 }
 
+/// `true` when concrete class `class_id` structurally provides a matching
+/// body (name + signature) for every method in `iface_id`'s closure —
+/// the **structural conformance** predicate. Used by trait-bound checking
+/// so a class satisfies `<T: Trait>` by shape, with no explicit
+/// `implements`. A marker trait (no methods) is satisfied by any class.
+pub(crate) fn class_satisfies_trait(
+    program: &HirProgram,
+    class_id: TypeId,
+    iface_id: TypeId,
+) -> bool {
+    let mut ifaces: Vec<TypeId> = Vec::new();
+    collect_trait_closure(program, iface_id, &mut ifaces);
+    for iface in ifaces {
+        let HirTypeDef::Trait { methods, .. } = program.type_def(iface) else {
+            continue;
+        };
+        for contract in methods {
+            match resolve_class_method(program, class_id, &contract.name) {
+                Some(func) if signature_matches(contract, func) => {}
+                // A defaulted method the class omits is satisfied by the graft.
+                None if contract.has_default => {}
+                _ => return false,
+            }
+        }
+    }
+    true
+}
+
+/// `true` when concrete class `class_id` provides a **real body** for every
+/// method in `iface_id`'s closure — strictly stronger than
+/// [`class_satisfies_trait`], which also accepts a method the class omits
+/// when the trait supplies a default. Used by the generic-bound path to
+/// decide whether a structurally-conforming class can be grafted an implicit
+/// `implements`: only a class that resolves every contract slot to its own
+/// body yields a complete `(trait, class)` vtable row, since the default-graft
+/// (`trait_default_impls`) is keyed on *declared* implementers and would not
+/// fill an omitted slot for a structural one.
+pub(crate) fn class_provides_all_trait_methods(
+    program: &HirProgram,
+    class_id: TypeId,
+    iface_id: TypeId,
+) -> bool {
+    let mut ifaces: Vec<TypeId> = Vec::new();
+    collect_trait_closure(program, iface_id, &mut ifaces);
+    for iface in ifaces {
+        let HirTypeDef::Trait { methods, .. } = program.type_def(iface) else {
+            continue;
+        };
+        for contract in methods {
+            match resolve_class_method(program, class_id, &contract.name) {
+                Some(func) if signature_matches(contract, func) => {}
+                _ => return false,
+            }
+        }
+    }
+    true
+}
+
+/// The declared name of trait `iface`, or `""` when the id is not a
+/// trait (the conformance pass only ever passes real trait ids here).
+fn trait_name_of(program: &HirProgram, iface: TypeId) -> &str {
+    match program.type_def(iface) {
+        HirTypeDef::Trait { name, .. } => name,
+        _ => "",
+    }
+}
+
 /// Find the most-derived `HirFunction` named `method` reachable on
 /// `class_id` through its `base` chain, or `None` if no class in the
 /// chain declares it.
-fn resolve_class_method<'p>(
+pub(crate) fn resolve_class_method<'p>(
     program: &'p HirProgram,
     class_id: TypeId,
     method: &str,
@@ -173,16 +240,36 @@ fn simple_method_name(f: &HirFunction) -> &str {
     }
 }
 
-/// Does the class method `func` honour the interface `contract`? The
+/// Number of leading `self`-receiver slots an instance method carries
+/// before its user-visible parameters (a static method carries none).
+const SELF_PARAM_SLOTS: usize = 1;
+
+/// Does the class method `func` honour the trait `contract`? The
 /// class method carries an implicit `self` at `params[0]`; the contract
-/// declares only the user-visible params. Compatibility is exact on the
-/// user-visible param types and the return type — the same identity
-/// rule the abstract-override check uses.
-fn signature_matches(contract: &HirInterfaceMethod, func: &HirFunction) -> bool {
-    // Static class methods carry no `self`; instance methods do. The
-    // contract never lists `self`, so skip it on instance methods only.
-    let skip = if func.kind.is_static_method() { 0 } else { 1 };
-    let user_params: Vec<&HirType> = func.params.iter().skip(skip).map(|p| &p.ty).collect();
+/// declares only the user-visible params.
+///
+/// Matching is **invariant** — exact equality on every user param type and
+/// on the return type. This is intentional, not a missing subtype check:
+/// Axle dispatches a trait call by selecting the class body directly (no
+/// thunk), so a covariant return or contravariant param would need a
+/// bridging shim codegen does not emit. Exact match keeps the body the
+/// dispatcher selects ABI-identical to the contract the caller sees. A
+/// variance relaxation would have to land with that bridge.
+fn signature_matches(contract: &HirTraitMethod, func: &HirFunction) -> bool {
+    // A trait method dispatches on a receiver, so its implementer must be an
+    // instance method carrying a leading `self`. A static class method has no
+    // receiver slot: were it selected as the dispatch body, the call-site's
+    // prepended receiver would have no parameter to land in — an arity/ABI
+    // mismatch. A static method therefore never satisfies an instance contract.
+    if func.kind.is_static_method() {
+        return false;
+    }
+    let user_params: Vec<&HirType> = func
+        .params
+        .iter()
+        .skip(SELF_PARAM_SLOTS)
+        .map(|p| &p.ty)
+        .collect();
     if user_params.len() != contract.params.len() {
         return false;
     }
@@ -201,7 +288,7 @@ mod tests {
     use super::*;
     use crate::error::ErrorCode;
     use axle_diagnostics::Span;
-    use axle_hir::{FunctionId, HirBlock, HirInterfaceMethod, HirParameter, HirType, TypeId};
+    use axle_hir::{FunctionId, HirBlock, HirParameter, HirTraitMethod, HirType, TypeId};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -239,17 +326,11 @@ mod tests {
         }
     }
 
-    fn class(
-        name: &str,
-        is_abstract: bool,
-        interfaces: Vec<TypeId>,
-        methods: Vec<FunctionId>,
-    ) -> HirTypeDef {
+    fn class(name: &str, traits: Vec<TypeId>, methods: Vec<FunctionId>) -> HirTypeDef {
         HirTypeDef::Class {
             name: name.into(),
-            is_abstract,
             base: None,
-            interfaces,
+            traits,
             fields: Vec::new(),
             methods,
             type_params: Vec::new(),
@@ -259,8 +340,8 @@ mod tests {
         }
     }
 
-    fn iface(name: &str, methods: Vec<HirInterfaceMethod>) -> HirTypeDef {
-        HirTypeDef::Interface {
+    fn iface(name: &str, methods: Vec<HirTraitMethod>) -> HirTypeDef {
+        HirTypeDef::Trait {
             name: name.into(),
             methods,
             extends: Vec::new(),
@@ -268,8 +349,8 @@ mod tests {
         }
     }
 
-    fn contract(name: &str, params: Vec<HirType>, ret: HirType) -> HirInterfaceMethod {
-        HirInterfaceMethod {
+    fn contract(name: &str, params: Vec<HirType>, ret: HirType) -> HirTraitMethod {
+        HirTraitMethod {
             name: name.into(),
             params: params
                 .into_iter()
@@ -286,6 +367,7 @@ mod tests {
             return_type: ret,
             throws: Vec::new(),
             span: sp(),
+            has_default: false,
         }
     }
 
@@ -294,14 +376,14 @@ mod tests {
     }
 
     #[test]
-    fn test_class_missing_interface_method_emits_e0026() {
+    fn test_class_missing_trait_method_emits_e0026() {
         let mut p = HirProgram::new();
         let reader = p.push_type(iface(
             "Reader",
             vec![contract("read", vec![], HirType::I32)],
         ));
         // Class implements Reader but provides no `read`.
-        p.push_type(class("Mem", false, vec![reader], vec![]));
+        p.push_type(class("Mem", vec![reader], vec![]));
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert_eq!(codes(&errors), vec![ErrorCode::E0026], "{:?}", errors);
@@ -315,7 +397,7 @@ mod tests {
             vec![contract("read", vec![], HirType::I32)],
         ));
         let read = p.push_function(method_fn("Mem", "read", vec![], HirType::I32));
-        p.push_type(class("Mem", false, vec![reader], vec![read]));
+        p.push_type(class("Mem", vec![reader], vec![read]));
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(errors.is_empty(), "{:?}", errors);
@@ -330,19 +412,36 @@ mod tests {
         ));
         // Same name, wrong return type (i64 vs i32).
         let read = p.push_function(method_fn("Mem", "read", vec![], HirType::I64));
-        p.push_type(class("Mem", false, vec![reader], vec![read]));
+        p.push_type(class("Mem", vec![reader], vec![read]));
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
     }
 
-    /// A wide interface closure (`Combined extends A, B, C, …` with many
+    #[test]
+    fn test_throwable_class_implementing_trait_emits_e0609() {
+        let mut p = HirProgram::new();
+        let greet = p.push_type(iface(
+            "Greet",
+            vec![contract("greet", vec![], HirType::I32)],
+        ));
+        // A class that provides the body but whose base chain is throwable
+        // must be rejected outright — the body would never dispatch right.
+        let greet_fn = p.push_function(method_fn("Boom", "greet", vec![], HirType::I32));
+        let boom = p.push_type(class("Boom", vec![greet], vec![greet_fn]));
+        p.add_stdlib_exception_class(boom);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0609], "{:?}", errors);
+    }
+
+    /// A wide trait closure (`Combined extends A, B, C, …` with many
     /// direct parents) must be fully collected: a class implementing
     /// `Combined` that omits a method declared on the *last* parent still
     /// fires E0026. The earlier pop-counter cap could truncate such a wide
     /// closure and silently miss the contract method.
     #[test]
-    fn test_wide_interface_closure_is_fully_checked() {
+    fn test_wide_trait_closure_is_fully_checked() {
         let mut p = HirProgram::new();
         // Build more direct parents than the old `MAX_INHERITANCE_DEPTH`
         // pop budget would have tolerated, each declaring one method.
@@ -353,7 +452,7 @@ mod tests {
             parents.push(p.push_type(iface(&format!("I{i}"), vec![m])));
         }
         // `Combined` extends every parent directly (wide, depth 1).
-        let combined = p.push_type(HirTypeDef::Interface {
+        let combined = p.push_type(HirTypeDef::Trait {
             name: "Combined".into(),
             methods: Vec::new(),
             extends: parents,
@@ -362,7 +461,7 @@ mod tests {
         // The class implements only the FIRST parent's method, leaving the
         // rest missing — one E0026 per uncovered parent contract.
         let m0 = p.push_function(method_fn("Mem", "m0", vec![], HirType::I32));
-        p.push_type(class("Mem", false, vec![combined], vec![m0]));
+        p.push_type(class("Mem", vec![combined], vec![m0]));
         let mut errors = Vec::new();
         check(&p, &mut errors);
         // Every parent except the implemented `m0` must surface a miss —
@@ -372,19 +471,5 @@ mod tests {
             .filter(|c| **c == ErrorCode::E0026)
             .count();
         assert_eq!(missing, count - 1, "{:?}", errors);
-    }
-
-    #[test]
-    fn test_abstract_class_is_exempt() {
-        let mut p = HirProgram::new();
-        let reader = p.push_type(iface(
-            "Reader",
-            vec![contract("read", vec![], HirType::I32)],
-        ));
-        // Abstract class may leave the interface method unimplemented.
-        p.push_type(class("Base", true, vec![reader], vec![]));
-        let mut errors = Vec::new();
-        check(&p, &mut errors);
-        assert!(errors.is_empty(), "{:?}", errors);
     }
 }

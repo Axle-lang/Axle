@@ -252,7 +252,7 @@ impl IdTable {
             .copied()
     }
 
-    /// Look up a top-level type (struct / class / interface / enum /
+    /// Look up a top-level type (struct / class / trait / enum /
     /// alias) by name (`local` then `base`).
     pub(crate) fn lookup_type(&self, name: &str) -> Option<TypeId> {
         self.local

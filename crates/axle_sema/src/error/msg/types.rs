@@ -13,12 +13,12 @@ impl SemanticError {
         Self::new(crate::error::ErrorCode::E0001, message, span)
     }
 
-    /// E0001 — class base reference is not a named type (interface /
+    /// E0001 — class base reference is not a named type (trait /
     /// class). Raised by `type_def::class::resolve_inherited_type`.
     pub fn class_base_not_named(span: Span) -> Self {
         Self::new(
             crate::error::ErrorCode::E0001,
-            "class base must be a named type (interfaces or classes)",
+            "class base must be a named type (traits or classes)",
             span,
         )
     }
@@ -92,6 +92,20 @@ impl SemanticError {
         "Argument type mismatch: expected {expected}, found {found}"
     );
     def_error!(invalid_cast(from: &str, to: &str) = E0001, "invalid cast: cannot cast {from} to {to}");
+
+    def_error!(
+        cast_void_operand(to: &str) = E0001,
+        "the operand of this cast has type `void` — it produces no value to cast to `{to}`",
+        hint = "this is usually a call to a function with no return type; \
+                give that function a `: T` return annotation so it returns a value"
+    );
+
+    def_error!(
+        cast_void_call_operand(callee: &str, to: &str) = E0001,
+        "`{callee}(...)` returns `void` — there is no value to cast to `{to}`",
+        hint = "`{callee}` is declared with no return type (it defaults to \
+                `void`); add one, e.g. `fn {callee}(...) : {to}`"
+    );
 
     def_error!(
         float_to_int_cast_forbidden(from: &str, to: &str) = E0001,

@@ -25,7 +25,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
-    HirFieldInit, HirStructInit, HirType, HirTypeDef, TypeId,
+    HirFieldInit, HirStructInit, HirType, TypeId,
 };
 
 /// Shape of a named-class allocation — selects the outer HIR type
@@ -92,22 +92,6 @@ fn lower_named_alloc(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
-    // An abstract class is a contract, not a value — `new AbstractC(…)`
-    // has no concrete body to run. Reject every allocation shape here
-    // (heap / shared / arena) before the args are committed. The
-    // bounds-safe lookup tolerates a resolved-but-unregistered `ty_id`
-    // (partial-program fixtures) without panicking.
-    if let Some((
-        _,
-        HirTypeDef::Class {
-            is_abstract: true, ..
-        },
-    )) = ctx.program.types.get(ty_id.0 as usize)
-    {
-        ctx.err(SemanticError::abstract_class_instantiated(class_name, span));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
-    }
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {
@@ -291,6 +275,12 @@ fn check_arity(ctx: &mut LowerCtx, expected: usize, found: usize, span: Span) ->
 /// "Call parameter type does not match function signature!".
 fn check_arg_types(ctx: &mut LowerCtx, args: &mut [HirExpr], param_types: &[HirType]) {
     for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
+        // Primitive→trait coercion (§5.11.5) at the `new Class(args)` site —
+        // a primitive ctor argument flowing into a trait-typed field box is
+        // wrapped exactly as on a regular call (see `calls::trait_box`).
+        if calls::try_box_coercion(ctx, arg, pty) {
+            continue;
+        }
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;

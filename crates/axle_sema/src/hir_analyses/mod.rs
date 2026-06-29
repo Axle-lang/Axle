@@ -29,7 +29,6 @@ pub mod ctor_init;
 pub mod ffi_string_ownership;
 pub mod index_signedness;
 pub mod inline_decision;
-pub mod interface_vtables;
 pub mod intrinsic_lowering;
 pub mod load_abi_attrs;
 pub mod loop_arena_scope;
@@ -45,6 +44,8 @@ pub mod tail_call;
 pub mod tail_expr;
 pub mod template_body;
 pub mod termination;
+pub mod trait_box_synth;
+pub mod trait_vtables;
 pub mod zero_init;
 
 use axle_common::{timed, Profiler};
@@ -158,12 +159,17 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // the transitive `extends` closure per catch arm.
     analysis!("subclass_closure", subclass_closure::run(program));
     program.analyses_run.subclass_closure = true;
-    // Per-`(interface, class)` dispatch row — codegen's interface
-    // dispatch reads `interface_vtables[(iface, recv_class)]` instead of
+    // Per-`(trait, class)` dispatch row — codegen's trait
+    // dispatch reads `trait_vtables[(iface, recv_class)]` instead of
     // re-walking method tables per call site. Depends only on the type
     // table being finalised; conformance has already been checked.
-    analysis!("interface_vtables", interface_vtables::run(program));
-    program.analyses_run.interface_vtables = true;
+    analysis!("trait_vtables", trait_vtables::run(program));
+    program.analyses_run.trait_vtables = true;
+    // Primitive→trait coercion boxes — materialise one
+    // `trait_vtables[(trait, box_class)]` dispatch row per synthesised box.
+    // Must run AFTER `trait_vtables` (which clears and rebuilds the table
+    // from the concrete class set, dropping any earlier write).
+    analysis!("trait_box_synth", trait_box_synth::run(program));
     // Per-fn "is a generic-template body" stamp — codegen's pass 3 reads
     // `HirFunction::is_template_body` to skip emitting un-instantiated
     // template methods (those carry `TypeParam(i)` with no LLVM mapping).

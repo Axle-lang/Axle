@@ -4,7 +4,7 @@
 //! synthesis pipeline.
 
 use super::LowerCtx;
-use super::{synthesize, synthesize_enum, synthesize_interface};
+use super::{synthesize, synthesize_enum, synthesize_trait};
 use crate::error::SemanticError;
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
@@ -75,7 +75,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
 
 /// Resolve a metadata `User(name)` reference to a `HirType`, synthesising
 /// the named type from `stdlib_meta.bin` on demand when it isn't in the
-/// type table yet. The fallbacks run in order — class, interface, enum —
+/// type table yet. The fallbacks run in order — class, trait, enum —
 /// each materialising its kind so a forward / cross-module reference
 /// resolves to a real `User(TypeId)`; the `lookup_type` guard inside each
 /// synthesiser short-circuits any cycle. An unresolved name pushes
@@ -91,9 +91,9 @@ fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType 
             return ty;
         }
     }
-    // An interface receiver (`execute(Runnable)`, `Closeable`).
-    if ctx.stdlib_meta.find_interface_any_module(name).is_some() {
-        let _ = synthesize_interface(ctx, name, span);
+    // A trait receiver (`execute(Runnable)`, `Closeable`).
+    if ctx.stdlib_meta.find_trait_any_module(name).is_some() {
+        let _ = synthesize_trait(ctx, name, span);
         if let Some(ty) = ctx.naming.resolve_user_type(name) {
             return ty;
         }

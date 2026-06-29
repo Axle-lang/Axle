@@ -59,14 +59,14 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
 pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
     // Runs for both user and stdlib compiles. Stdlib compiles are safe
     // because the stdlib build filters synthesised classes / functions /
-    // interfaces out of `stdlib_meta.bin` (see `build_stdlib_metadata` in
+    // traits out of `stdlib_meta.bin` (see `build_stdlib_metadata` in
     // `axle_stdlib/build_modules/`). Running it here is also necessary:
     // any lazy synthesis triggered DURING lowering would push synthesised
     // classes onto `program.types` after `preregister_ids` has reserved
     // user-class TypeIds, shifting indices and breaking the name→id
     // invariant (cf. doc comment above).
 
-    // Locally-declared class / interface / struct names — skip
+    // Locally-declared class / trait / struct names — skip
     // synthesis for these so the file's own declaration (registered
     // by `preregister_ids`) wins. Without the skip a stdlib module
     // that declares `class Path` AND references `Path` in a sibling
@@ -81,8 +81,8 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
             DeclarationKind::Struct(s) => {
                 local_names.insert(s.name.as_str());
             }
-            DeclarationKind::Interface(i) => {
-                local_names.insert(i.name.as_str());
+            DeclarationKind::Trait(t) => {
+                local_names.insert(t.name.as_str());
             }
             _ => {}
         }
@@ -131,7 +131,7 @@ type TypeRef = (
     axle_diagnostics::Span,
 );
 
-/// Collect every type referenced by a class base / interface / member
+/// Collect every type referenced by a class base / trait / member
 /// or a free-function signature across `ast`, flattened to a list of
 /// [`TypeRef`]s for `synthesize_user_class_bases` to resolve. Recording
 /// the outermost `<...>` lets the caller materialise generic
@@ -189,7 +189,7 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                 if let Some(base) = &c.base_class {
                     push_type(base, decl.span, &mut to_resolve);
                 }
-                for iface in &c.interfaces {
+                for iface in &c.traits {
                     push_type(iface, decl.span, &mut to_resolve);
                 }
                 for memb in &c.members {
@@ -221,11 +221,11 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                     );
                 }
             }
-            DeclarationKind::Interface(i) => {
-                for parent in &i.extends {
+            DeclarationKind::Trait(t) => {
+                for parent in &t.supertraits {
                     push_type(parent, decl.span, &mut to_resolve);
                 }
-                for m in &i.methods {
+                for m in &t.methods {
                     collect_fn_signature_types(
                         &m.params,
                         &m.return_type,
@@ -260,7 +260,7 @@ fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
 
 /// Push every named type a function-like signature references (params,
 /// return, `throws`) into `sink`. Shared by free functions, struct /
-/// interface methods so the positional walk stays in one place.
+/// trait methods so the positional walk stays in one place.
 fn collect_fn_signature_types(
     params: &[axle_ast::declaration::Parameter],
     return_type: &axle_ast::AxleType,

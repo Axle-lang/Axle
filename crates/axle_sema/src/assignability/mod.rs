@@ -22,7 +22,7 @@ mod rules;
 
 use axle_hir::{HirType, HirTypeDef, TypeId};
 
-/// Re-export the canonical slice-based interface-implements walker from
+/// Re-export the canonical slice-based trait-implements walker from
 /// `axle_hir` so `assignability` and `HirProgram` share one
 /// implementation (and one depth cap) instead of two drifting copies.
 pub use axle_hir::program::class_implements;
@@ -34,16 +34,16 @@ pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
 /// The *subtype* relation, despite the name: returns `true` for
 /// identity (`sub == sup`), a (transitive) subclass of a class `sup`,
-/// OR — when `sup` names an interface — a class that implements it.
-/// Walks the `base` chain on `types[sub]`; on a `sup` interface it
+/// OR — when `sup` names a trait — a class that implements it.
+/// Walks the `base` chain on `types[sub]`; on a `sup` trait it
 /// consults the implements/extends graph via [`class_implements`].
 /// Non-class user types accept only the identity case otherwise. Bails
 /// after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
 ///
-/// **Scope of the interface case: class → interface only.** A
-/// sub-interface flowing into a super-interface it `extends`
-/// (interface → super-interface) is NOT recognised here beyond the
-/// identity case.
+/// **Trait target, two legs.** A class flows into a trait it implements
+/// (`class_implements`), and a *sub-trait* flows into a super-trait it
+/// transitively `extends` (`trait_chain_reaches`) — so a `Reader` value
+/// passes where a `Closeable` is expected when `trait Reader : Closeable`.
 ///
 /// Free-function form so both
 /// [`LowerCtx::is_subclass_or_same`](crate::hir_builder::ctx::LowerCtx::is_subclass_or_same)
@@ -53,14 +53,25 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
     if sub == sup {
         return true;
     }
-    // Interface target: a class flows into an interface-typed slot when
-    // it (or a base) implements that interface. The receiver stays a
-    // plain object pointer — interface assignability is RTTI-backed, no
-    // ABI change (see `HirCallTarget::InterfaceMethod`).
+    // Trait target: a class flows into a trait-typed slot when
+    // it (or a base) implements that trait. The receiver stays a
+    // plain object pointer — trait assignability is RTTI-backed, no
+    // ABI change (see `HirCallTarget::TraitMethod`).
     if matches!(
         types.get(sup.0 as usize).map(|(_, d)| d),
-        Some(HirTypeDef::Interface { .. })
+        Some(HirTypeDef::Trait { .. })
     ) {
+        // A *sub-trait* flows into a super-trait it transitively `extends`
+        // (`Reader` into `Closeable` when `trait Reader : Closeable`): the
+        // `extends` graph, not the class-implements graph, decides it. Share
+        // `trait_chain_reaches` with conformance/vtable-build so the two never
+        // disagree on which traits a trait reaches.
+        if matches!(
+            types.get(sub.0 as usize).map(|(_, d)| d),
+            Some(HirTypeDef::Trait { .. })
+        ) {
+            return axle_hir::program::trait_chain_reaches(types, sub, sup);
+        }
         return class_implements(types, sub, sup);
     }
     let mut cur = sub;

@@ -120,12 +120,17 @@ impl Walker<'_> {
         // is evaluated *before* those decs (bound into a temp first). The
         // same flag says whether this frame's owned locals are still live
         // if the result's call throws. Computed off the still-pushed frame.
+        // A returnable-POD tail reading through *any* local of this frame is
+        // hoisted too: the local may borrow-alias an owned binding's heap
+        // storage (`{ let p = b.get(); p.x }`), and a scalar copy bound
+        // before the decs cannot dangle — mirror of the `Return` POD hoist.
         let hoist = !ends_on_terminator
             && block.result.as_ref().is_some_and(|r| {
                 let read = collect_locals(r);
-                self.scopes
-                    .last()
-                    .is_some_and(|s| s.iter().any(|id| read.contains(id)))
+                self.scopes.last().is_some_and(|s| {
+                    s.iter().any(|id| read.contains(id))
+                        || (!s.is_empty() && !read.is_empty() && super::is_returnable_pod(&r.ty))
+                })
             });
 
         // Stamp the tail-expression's throwing call so its owned-local
@@ -305,12 +310,15 @@ impl Walker<'_> {
         (tmp, decl)
     }
 
-    /// `true` when `expr` reads at least one owning binding currently
-    /// registered for cleanup — i.e. freeing the scope before the read
-    /// would invalidate it. Drives the return-value hoist decision.
-    pub(super) fn reads_owning_binding(&self, expr: &HirExpr) -> bool {
-        let read = collect_locals(expr);
-        self.scopes.iter().flatten().any(|id| read.contains(id))
+    /// `true` when at least one owning binding is registered for
+    /// scope-exit cleanup. A returnable-POD return value is a scalar copy,
+    /// so hoisting it into a temp before those frees is always sound — and
+    /// necessary when the value reads through a local that *borrow-aliases*
+    /// an owning binding's heap storage (`let p = b.get(); return p.x;`),
+    /// an aliasing relation this conservative pass does not track. Drives
+    /// the return-value POD hoist.
+    pub(super) fn has_owning_binding_in_scope(&self) -> bool {
+        self.scopes.iter().flatten().next().is_some()
     }
 
     /// `true` when `expr` reads an owning binding that does **not** alias

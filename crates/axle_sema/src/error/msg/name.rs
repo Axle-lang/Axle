@@ -34,6 +34,26 @@ impl SemanticError {
         })
     }
 
+    /// E0002 — `use …::method;` brought in a name that exists only as a
+    /// class method, so it cannot be called as a bare free function. Names
+    /// the owning class (discovered from stdlib metadata) so the fix is a
+    /// `Class::method(...)` qualified call.
+    pub fn imported_name_is_method(method: &str, class: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0002,
+            format!(
+                "`{method}` is a method of `{class}` — it cannot be imported and \
+                 called as a bare function"
+            ),
+            span,
+            format!("call it as `{class}::{method}(...)`"),
+        )
+        .with_data(SemanticErrorData::UndefinedName {
+            name: method.to_string(),
+            kind: NameKind::Function,
+        })
+    }
+
     /// E0027 — a cross-crate reference names an item the dependency does
     /// not declare.
     pub fn crate_item_not_found(dep: &str, item: &str, span: Span) -> Self {

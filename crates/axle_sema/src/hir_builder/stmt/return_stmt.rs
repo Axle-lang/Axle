@@ -13,7 +13,14 @@ use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind};
 
 pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
-    let hir = value.map(|e| expr::convert_expression(ctx, e));
+    let mut hir = value.map(|e| expr::convert_expression(ctx, e));
+    // Primitive→trait coercion (§5.11.5): a primitive `return` value flowing
+    // into a trait-typed return slot is boxed so it carries the `__type_id`
+    // RTTI header trait dispatch needs. The declared return type is pinned by
+    // `HirFunctionBuilder::build`; the late return-type check is box-aware.
+    if let (Some(ret_expr), Some(ret_ty)) = (hir.as_mut(), ctx.fn_ctx.current_return_type.clone()) {
+        crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, ret_expr, &ret_ty);
+    }
     HirStmt::new(HirStmtKind::Return(hir), span)
 }
 
