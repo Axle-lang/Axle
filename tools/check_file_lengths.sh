@@ -34,8 +34,12 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_stdlib/build.rs'             # build pipeline
     'crates/axle_stdlib/native/system/process.rs'  # process-spawn shim — platform branches, split tracked in ledger
     'crates/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
+    'crates/axle_hir/src/stdlib_metadata/types.rs'  # stdlib metadata schema — cohesive export struct definitions, no natural split
     'crates/axle_bench/src/runner.rs'         # benchmark harness
     'crates/axle_sema/src/pretty/hir_dump/expr.rs'  # one render arm per HirExprKind — flat dispatcher, no natural split
+    'crates/axle_codegen/src/error/msg/invariants.rs'  # internal-invariant + unsupported message table — flat, no natural split
+    'crates/axle_hir/src/program/function.rs'  # the HirFunction struct definition — cohesive field set, no natural split
+    'crates/axle_sema/src/hir_builder/ctx/lower_ctx.rs'  # the LowerCtx state container — cohesive lowering state, no natural split
 )
 
 HITS=$(mktemp)
