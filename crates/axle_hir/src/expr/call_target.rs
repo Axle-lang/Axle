@@ -21,24 +21,21 @@ use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, Ty
 /// deliberately more expressive than the backend so closure
 /// conversion / link-time import resolution can land independently
 /// without retooling the IR shape.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HirCallTarget {
     /// Top-level function.
     Function(FunctionId),
-    /// Method on a class/interface.
+    /// Method on a class.
     Method { class: TypeId, method: MethodId },
-    /// Method invoked through an interface-typed receiver. Sema typed
-    /// the receiver as `User(interface)` and resolved the call to the
-    /// `method_index`-th entry of that interface's `methods` contract.
+    /// Method invoked through a trait-typed receiver. Sema typed
+    /// the receiver as `User(trait_id)` and resolved the call to the
+    /// `method_index`-th entry of that trait's `methods` contract.
     /// The concrete body to run is selected at codegen via the
-    /// receiver's runtime `__type_id` against `interface_vtables` —
+    /// receiver's runtime `__type_id` against `trait_vtables` —
     /// the receiver stays a plain object pointer (no fat pointer, zero
-    /// ABI change). `interface` indexes `HirProgram::types`;
-    /// `method_index` indexes `HirTypeDef::Interface.methods`.
-    InterfaceMethod {
-        interface: TypeId,
-        method_index: u32,
-    },
+    /// ABI change). `trait_id` indexes `HirProgram::types`;
+    /// `method_index` indexes `HirTypeDef::Trait.methods`.
+    TraitMethod { trait_id: TypeId, method_index: u32 },
     /// Built-in function (`print`, `println`, …).
     Builtin(BuiltinId),
     /// Constructor for a class.
@@ -66,7 +63,7 @@ impl HirCallTarget {
         match self {
             HirCallTarget::Function(id) => Some(*id),
             HirCallTarget::Method { .. }
-            | HirCallTarget::InterfaceMethod { .. }
+            | HirCallTarget::TraitMethod { .. }
             | HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }
@@ -77,7 +74,7 @@ impl HirCallTarget {
 }
 
 /// Left-hand side of an assignment / compound-assignment / inc-dec.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirLValue {
     Local(LocalId),
     Param(ParamId),
@@ -139,8 +136,8 @@ mod tests {
                 class: TypeId::new(1),
                 method: MethodId::new(0),
             },
-            HirCallTarget::InterfaceMethod {
-                interface: TypeId::new(1),
+            HirCallTarget::TraitMethod {
+                trait_id: TypeId::new(1),
                 method_index: 0,
             },
             HirCallTarget::Builtin(BuiltinId::new(0)),

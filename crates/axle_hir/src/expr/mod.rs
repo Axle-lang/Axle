@@ -45,8 +45,9 @@ pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
     HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary,
     HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr,
-    HirIndexExpr, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
-    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
+    HirIndexExpr, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
+    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirStructInit,
+    HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
@@ -57,7 +58,7 @@ use crate::ty::HirType;
 use axle_diagnostics::Span;
 
 /// A typed expression node.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirExpr {
     pub id: HirNodeId,
     pub span: Span,
@@ -85,7 +86,7 @@ impl HirExpr {
 
 /// Discriminant of the expression. `Box<HirExpr>` is used
 /// everywhere a sub-expression appears to keep variant size small.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirExprKind {
     // === Literals (type lives on HirExpr.ty) ===
     IntLiteral(i64),
@@ -217,6 +218,12 @@ pub enum HirExprKind {
     /// `Ternary`, so a walker handles one shape, not two.
     Ternary(HirConditional),
     Match(HirMatch),
+
+    /// `match type <T> { … }` — compile-time type switch, resolved by
+    /// sema before codegen (folded at lowering when concrete, or at
+    /// instantiation in a generic body). A residual one reaching codegen
+    /// is an internal error.
+    MatchType(HirMatchType),
     /// `lhs ?? rhs` — null coalesce. Evaluates `lhs` once; when it
     /// is non-null, returns it as-is, otherwise evaluates and
     /// returns `rhs`. Sema requires `lhs` to be pointer-like

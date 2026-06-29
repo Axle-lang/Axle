@@ -4,7 +4,7 @@
 
 /// Decision for an array index — picks `zext` vs `sext` when
 /// widening the i32 index to i64 for a GEP.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum IndexSignedness {
     /// Sema proved the index is ≥ 0 (literal ≥ 0, induction of a
     /// non-negative range, …). Codegen emits `zext` so SCEV /
@@ -22,7 +22,7 @@ pub enum IndexSignedness {
 /// (the only point the `BoundsScope` range info is live), read by
 /// codegen. Mirrors the sema-decides-codegen-transcribes idiom of
 /// [`crate::MallocRuntimeCheck`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum BoundsCheckPolicy {
     /// Conservative default — codegen emits `icmp uge idx, N → trap`
     /// against a statically-known length `N`. A missed elision only
@@ -36,7 +36,7 @@ pub enum BoundsCheckPolicy {
 
 /// Decision for the bounds of a `lo..hi` / `lo..=hi` expression.
 /// Picks ULT/ULE vs SLT/SLE for the loop's bounds compare.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum RangeSignedness {
     /// Both bounds proven ≥ 0 — codegen emits the unsigned
     /// predicate so the comparison feeds SCEV correctly.

@@ -16,14 +16,14 @@ use axle_diagnostics::Span;
 /// (the abort path doesn't need a class id, and the dispatch chain
 /// treats it as "doesn't match any catch"). Sema's `stmt::exceptions`
 /// is the sole writer.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirThrowStmt {
     pub value: HirExpr,
     pub thrown_class: Option<TypeId>,
 }
 
 /// Variable declaration payload — `let` / `const`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirVariableDecl {
     pub local: LocalId,
     pub name: String,
@@ -33,7 +33,7 @@ pub struct HirVariableDecl {
 }
 
 /// `if` statement payload with optional `else` / `else if` branches.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirIfStmt {
     pub condition: HirExpr,
     pub then_block: HirBlock,
@@ -42,7 +42,7 @@ pub struct HirIfStmt {
 }
 
 /// `while cond { body }` payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirWhileStmt {
     pub condition: HirExpr,
     pub body: HirBlock,
@@ -64,7 +64,7 @@ pub struct HirWhileStmt {
 }
 
 /// `do { body } while cond` payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirDoWhileStmt {
     pub body: HirBlock,
     pub condition: HirExpr,
@@ -76,7 +76,7 @@ pub struct HirDoWhileStmt {
 }
 
 /// C-style `for (init; cond; update) { body }` payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirForLoopStmt {
     pub init: Option<Box<HirStmt>>,
     pub condition: Option<HirExpr>,
@@ -90,7 +90,7 @@ pub struct HirForLoopStmt {
 }
 
 /// `for x of iterable { body }` payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirForOfStmt {
     pub pattern: HirForPattern,
     pub iterable: HirExpr,
@@ -116,7 +116,7 @@ pub struct HirForOfStmt {
 }
 
 /// `try { try_block } catch e : T { body } … finally { body }` payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirTryCatchStmt {
     pub try_block: HirBlock,
     pub catches: Vec<HirCatchClause>,
@@ -127,14 +127,14 @@ pub struct HirTryCatchStmt {
 }
 
 /// `try(resources) { body }` payload — try-with-resources.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirTryResourcesStmt {
     pub resources: Vec<HirResourceDecl>,
     pub body: HirBlock,
 }
 
 /// `synchronized (lock) { body }` payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirSynchronizedStmt {
     pub lock: Option<HirExpr>,
     pub body: HirBlock,
@@ -147,7 +147,7 @@ pub struct HirSynchronizedStmt {
 /// every site. `base_ctor` stays `Option` so a diagnostic-only path
 /// (e.g. `super(...)` outside a derived class — already E0001'd) can
 /// produce well-formed HIR with a `None` placeholder.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirSuperCall {
     pub args: Vec<HirExpr>,
     /// Resolved base-class constructor. `None` when the surrounding
@@ -165,7 +165,7 @@ pub struct HirSuperCall {
 ///   * `range.lo` / `range.hi` do not reference any local that was
 ///     introduced inside the original loop body — the bounds are
 ///     hoistable to the loop preheader.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirArrayFillStmt {
     pub dst: HirExpr,
     pub elem_ty: HirType,
@@ -186,7 +186,7 @@ pub struct HirArrayFillStmt {
 /// `dst` / `src` denote distinct buffers wherever statically
 /// observable; codegen still rejects same-SSA-pointer cases at
 /// emission time as a defensive guard.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirArrayCopyStmt {
     pub dst: HirExpr,
     pub src: HirExpr,
@@ -207,7 +207,7 @@ pub struct HirArrayCopyStmt {
 /// guarantees expansion to a fixed load+store sequence) ;
 /// `RuntimeIntrinsic` falls back to `@llvm.memcpy` where LLVM's
 /// own heuristics pick the form.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ArrayBulkMode {
     /// Static byte count `bytes ∈ 1..=MEMCPY_INLINE_MAX_BYTES`.
     Inline { bytes: u32 },
@@ -216,7 +216,7 @@ pub enum ArrayBulkMode {
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirForPattern {
     /// Single binding: `for x of items`.
     Identifier(LocalId),
@@ -228,7 +228,7 @@ pub enum HirForPattern {
 /// `exception_types` then holds each union member). The bound
 /// variable's type is the single type when there's one, else the
 /// common `Exception` base.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirCatchClause {
     pub exception_types: Vec<HirType>,
     pub variable: LocalId,
@@ -238,7 +238,7 @@ pub struct HirCatchClause {
 }
 
 /// One resource binding inside a `try(…) { … }`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirResourceDecl {
     pub local: LocalId,
     pub name: String,
@@ -253,7 +253,7 @@ pub struct HirResourceDecl {
 ///
 /// The specific kind (function / struct / class / …) is resolved
 /// via the respective id — only one of the optional ids is set.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NestedItemRef {
     Function(crate::ids::FunctionId),
     Type(crate::ids::TypeId),

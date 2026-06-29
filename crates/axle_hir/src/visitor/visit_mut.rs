@@ -300,6 +300,12 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_match_arm(arm);
             }
         }
+        // Scrutinee is a type; only the arm bodies are exprs to descend.
+        HirExprKind::MatchType(m) => {
+            for arm in m.arms.iter_mut() {
+                v.visit_expr(&mut arm.body);
+            }
+        }
         HirExprKind::Assign(a) => {
             v.visit_lvalue(&mut a.target);
             v.visit_expr(&mut a.value);

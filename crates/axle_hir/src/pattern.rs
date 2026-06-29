@@ -18,7 +18,7 @@ use crate::ids::LocalId;
 /// equality (calls / allocations carry effect-bearing payloads that
 /// don't compare meaningfully). Test sites that need to inspect a
 /// pattern use `matches!(...)` against the kind discriminator.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirPattern {
     /// `_` — matches anything, binds nothing.
     Wildcard,
@@ -91,7 +91,7 @@ pub enum HirPattern {
     /// literals, ranges with non-literal bounds, or bindings inside
     /// an or-pattern. The embedded string describes the specific
     /// feature for diagnostics.
-    Unsupported(&'static str),
+    Unsupported(String),
 }
 
 impl HirPattern {

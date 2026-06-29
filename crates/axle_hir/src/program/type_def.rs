@@ -1,6 +1,6 @@
-//! User-type definitions: `HirTypeDef` (struct / class / interface
+//! User-type definitions: `HirTypeDef` (struct / class / trait
 //! / enum / alias) plus the sub-shapes (`HirField`,
-//! `HirInterfaceMethod`, `HirEnumVariant`) and the top-level
+//! `HirTraitMethod`, `HirEnumVariant`) and the top-level
 //! `HirGlobal` binding type.
 
 use super::binding::HirParameter;
@@ -22,7 +22,7 @@ pub enum HirTypeDef {
     Struct {
         name: String,
         fields: Vec<HirField>,
-        /// Interfaces this struct implements.
+        /// Traits this struct implements.
         implements: Vec<TypeId>,
         /// Span of the type identifier in the source declaration.
         /// Used by LSP goto-definition / outline so navigation lands
@@ -31,9 +31,8 @@ pub enum HirTypeDef {
     },
     Class {
         name: String,
-        is_abstract: bool,
         base: Option<TypeId>,
-        interfaces: Vec<TypeId>,
+        traits: Vec<TypeId>,
         fields: Vec<HirField>,
         /// Method ids on this class (bodies live as top-level
         /// `HirFunction` entries after sema synthesis).
@@ -70,16 +69,16 @@ pub enum HirTypeDef {
         /// Span of the class identifier in the source declaration.
         span: Span,
     },
-    Interface {
+    Trait {
         name: String,
-        /// Method signatures the interface requires.
-        methods: Vec<HirInterfaceMethod>,
-        /// Parent interfaces (`interface X extends A, B { ... }`).
+        /// Method signatures the trait requires.
+        methods: Vec<HirTraitMethod>,
+        /// Supertraits (`trait X : A, B { ... }`).
         /// Method inheritance is not yet propagated — sema records
         /// the parents for future try-resources / Closeable
-        /// discovery and for cross-interface conformance checks.
+        /// discovery and for cross-trait conformance checks.
         extends: Vec<TypeId>,
-        /// Span of the interface identifier in the source declaration.
+        /// Span of the trait identifier in the source declaration.
         span: Span,
     },
     Enum {
@@ -102,14 +101,19 @@ pub enum HirTypeDef {
     },
 }
 
-/// One method signature on an `interface`.
+/// One method signature on a `trait`.
 #[derive(Debug, Clone)]
-pub struct HirInterfaceMethod {
+pub struct HirTraitMethod {
     pub name: String,
     pub params: Vec<HirParameter>,
     pub return_type: HirType,
     pub throws: Vec<HirType>,
     pub span: Span,
+    /// `true` when the trait supplies a default body for this method. A
+    /// class that omits it then satisfies conformance (the default is
+    /// grafted onto the class as its own method during lowering); the body
+    /// itself stays on the AST `TraitDecl`, lowered per implementing class.
+    pub has_default: bool,
 }
 
 /// One variant of an `enum`.

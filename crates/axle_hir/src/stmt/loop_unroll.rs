@@ -14,7 +14,7 @@ use std::num::NonZeroU32;
 /// Final unroll / vectorise directive. Codegen lowers each variant
 /// to a precise `!llvm.loop` metadata node — no inspection of the
 /// loop body is performed downstream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum LoopUnrollDirective {
     /// No directive — LLVM's UnrollPass decides freely.
     #[default]

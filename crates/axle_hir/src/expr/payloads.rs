@@ -14,7 +14,7 @@ use crate::ty::HirType;
 use axle_diagnostics::Span;
 
 /// Field-initialiser for a struct literal.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirFieldInit {
     pub index: u32,
     pub value: HirExpr,
@@ -24,7 +24,7 @@ pub struct HirFieldInit {
 /// Payload shared by `HeapAlloc`, `StackAlloc`, `SharedAlloc` — the
 /// allocation kind is discriminated by the enclosing `HirExprKind`
 /// variant.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
@@ -38,7 +38,7 @@ pub struct HirAllocation {
 
 /// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
 /// id the object is pinned to.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirArenaAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
@@ -49,7 +49,7 @@ pub struct HirArenaAllocation {
 }
 
 /// Eager arithmetic binary operator payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirArithBinary {
     pub op: ArithOp,
     pub lhs: Box<HirExpr>,
@@ -64,7 +64,7 @@ pub struct HirArithBinary {
 }
 
 /// Comparison binary operator payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirCmpBinary {
     pub op: CmpOp,
     pub lhs: Box<HirExpr>,
@@ -75,7 +75,7 @@ pub struct HirCmpBinary {
 }
 
 /// Short-circuit logical binary operator payload (`&&` / `||`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirLogicBinary {
     pub op: LogicOp,
     pub lhs: Box<HirExpr>,
@@ -83,7 +83,7 @@ pub struct HirLogicBinary {
 }
 
 /// Bit-wise binary operator payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirBitBinary {
     pub op: BitOp,
     pub lhs: Box<HirExpr>,
@@ -91,7 +91,7 @@ pub struct HirBitBinary {
 }
 
 /// Range expression payload — `lo..hi` or `lo..=hi`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirRangeBinary {
     pub inclusive: bool,
     pub lo: Box<HirExpr>,
@@ -106,7 +106,7 @@ pub struct HirRangeBinary {
 
 /// Field access payload — `receiver.field` where `index` is the
 /// position of the field within the type identified by `origin`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirFieldExpr {
     pub receiver: Box<HirExpr>,
     pub index: u32,
@@ -126,13 +126,13 @@ pub struct HirFieldExpr {
 /// `!noundef`, and `!dereferenceable` metadata. Only `nonnull` is
 /// currently populated ; the other two need pointee-size data the
 /// load site does not always carry today.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LoadAbiAttrs {
     pub nonnull: bool,
 }
 
 /// Array / pointer index payload — `receiver[idx]`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirIndexExpr {
     pub receiver: Box<HirExpr>,
     pub idx: Box<HirExpr>,
@@ -150,7 +150,7 @@ pub struct HirIndexExpr {
 /// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
 /// of `lhs` (the result feeds both the null check and the
 /// non-null path).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirNullCoalesce {
     pub lhs: Box<HirExpr>,
     pub rhs: Box<HirExpr>,
@@ -159,7 +159,7 @@ pub struct HirNullCoalesce {
 /// Payload of a `Ternary` expression — a condition plus two equal-typed
 /// branches. An `if` in value position lowers to `Ternary`, so this is
 /// the single carrier of every conditional value.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirConditional {
     pub cond: Box<HirExpr>,
     pub then_expr: Box<HirExpr>,
@@ -167,15 +167,52 @@ pub struct HirConditional {
 }
 
 /// `match scrutinee { arms… }` payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirMatch {
     pub scrutinee: Box<HirExpr>,
     pub arms: Vec<HirMatchArm>,
 }
 
+/// `match type <scrutinee> { Pattern => body, … }` payload — a
+/// compile-time type switch. Resolved entirely by sema and **never**
+/// reaches codegen: where the scrutinee is concrete it folds to the
+/// chosen arm at lowering; in a generic body it survives as this node
+/// until instantiation, where `BodySubstituter` substitutes
+/// `scrutinee_ty`, selects the matching arm, and replaces the node with
+/// that arm's body.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirMatchType {
+    pub scrutinee_ty: HirType,
+    pub arms: Vec<HirMatchTypeArm>,
+}
+
+/// One arm of a [`HirMatchType`]. When `unsupported` is `Some(msg)` the
+/// arm is an `unsupported "msg"` branch: selecting it (concretely or at a
+/// generic instantiation) is a compile-time rejection carrying `msg`, and
+/// `body` is an `HirExprKind::Error` placeholder.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirMatchTypeArm {
+    pub pattern: HirMatchTypePattern,
+    pub body: HirExpr,
+    /// `Some(msg)` ⇔ this is an `unsupported "msg"` arm. `#[serde(default)]`
+    /// keeps older `stdlib_meta.bin` blobs (which predate the field)
+    /// deserialisable — the metadata tripwire in `remaining.md` §14.
+    #[serde(default)]
+    pub unsupported: Option<String>,
+}
+
+/// Left side of a `match type` arm.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum HirMatchTypePattern {
+    /// Exact type — matches when the (substituted) scrutinee equals it.
+    Exact(HirType),
+    /// `_` — the catch-all.
+    Wildcard,
+}
+
 /// Call payload. `target` is already resolved by sema; codegen does
 /// no additional name lookup.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirCallExpr {
     pub target: call_target::HirCallTarget,
     pub args: Vec<HirExpr>,
@@ -194,7 +231,7 @@ pub struct HirCallExpr {
 }
 
 /// Struct literal payload — `StructName { field: value, … }`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirStructInit {
     pub ty: TypeId,
     pub fields: Vec<HirFieldInit>,
@@ -204,14 +241,14 @@ pub struct HirStructInit {
 }
 
 /// Assignment payload — `target = value`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirAssignExpr {
     pub target: HirLValue,
     pub value: Box<HirExpr>,
 }
 
 /// Compound assignment payload — `target <op>= value`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirCompoundExpr {
     pub op: CompoundOp,
     pub target: HirLValue,
@@ -227,28 +264,28 @@ pub struct HirCompoundExpr {
 /// desugaring would re-evaluate any side effects in the target's
 /// index / field path twice; the unified variant evaluates the
 /// lvalue once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CompoundOp {
     Arith(ArithOp),
     Bit(BitOp),
 }
 
 /// Increment / decrement payload — `x++`, `x--`, `++x`, `--x`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirIncDecExpr {
     pub target: HirLValue,
     pub op: IncDecOp,
 }
 
 /// Unary operator payload — `-x`, `!x`, `~x`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirUnaryExpr {
     pub op: UnaryOp,
     pub operand: Box<HirExpr>,
 }
 
 /// `malloc<T>(count)` — typed array allocation payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirMallocArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
@@ -262,7 +299,7 @@ pub struct HirMallocArray {
 }
 
 /// `expr as T` — type cast payload.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirCastExpr {
     pub expr: Box<HirExpr>,
     pub to: HirType,
@@ -274,7 +311,7 @@ pub struct HirCastExpr {
 /// Only the positive form is a node: the parser desugars `expr !is T`
 /// to `Unary(LogicalNot, TypeCheck(expr, T))`, so a negation is the
 /// logical-not of a positive check, never a distinct shape here.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirTypeCheck {
     pub expr: Box<HirExpr>,
     pub against: TypeId,
@@ -285,7 +322,7 @@ pub struct HirTypeCheck {
 /// (the state machine), `frame_type` its synthesised frame class,
 /// `args` the original call arguments, evaluated at the site and
 /// moved into the frame's parameter fields.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirCoroCreate {
     pub resume: crate::ids::FunctionId,
     pub frame_type: crate::ids::TypeId,
@@ -297,7 +334,7 @@ pub struct HirCoroCreate {
 /// case the future is cancelled and `TimeoutException` is thrown.
 /// Timeout is the async world's single error channel — caught by the
 /// same `try`/`catch` as any other async throw.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirAwaitTimeout {
     pub future: Box<HirExpr>,
     pub millis: Box<HirExpr>,
@@ -306,7 +343,7 @@ pub struct HirAwaitTimeout {
 /// Which runtime entry the `await` / `join` should call. Stamped by
 /// sema at HIR construction; codegen reads the field instead of
 /// re-inspecting the future's type (CONV-001).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum AwaitRuntime {
     /// `Future<T>` — drive the coroutine via `axle_coro_await`.
     #[default]
@@ -316,7 +353,7 @@ pub enum AwaitRuntime {
 }
 
 /// `await future` payload — also minted by `task.join()`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirAwait {
     pub future: Box<HirExpr>,
     /// Which runtime entry to call. Stamped by sema; read by codegen.
@@ -327,7 +364,7 @@ pub struct HirAwait {
 /// [`crate::pattern::HirPattern`] — the AST pattern is already
 /// lowered to HIR by `axle_sema::hir_builder::expr::match_expr`
 /// so codegen never touches `axle_ast::Pattern`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirMatchArm {
     pub pattern: crate::pattern::HirPattern,
     pub guard: Option<HirExpr>,
@@ -336,7 +373,7 @@ pub struct HirMatchArm {
 }
 
 /// Kind of pre/post increment or decrement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum IncDecOp {
     PreInc,
     PreDec,

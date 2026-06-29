@@ -157,14 +157,14 @@ impl HirProgram {
         match self.types.get(id.0 as usize)?.1 {
             HirTypeDef::Class { base, .. } => base,
             HirTypeDef::Struct { .. }
-            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Trait { .. }
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Alias { .. } => None,
         }
     }
 
     /// Span of the source-declaration identifier for `id` (the
-    /// `class Foo` / `struct Bar` / `interface I` / `enum E` /
+    /// `class Foo` / `struct Bar` / `trait I` / `enum E` /
     /// `type A = …` head). Returns `None` for out-of-range ids.
     /// Used by the LSP for goto-definition and outline so navigation
     /// lands on the type's declaration line rather than its first
@@ -174,7 +174,7 @@ impl HirProgram {
         Some(match def {
             HirTypeDef::Struct { span, .. }
             | HirTypeDef::Class { span, .. }
-            | HirTypeDef::Interface { span, .. }
+            | HirTypeDef::Trait { span, .. }
             | HirTypeDef::Enum { span, .. }
             | HirTypeDef::Alias { span, .. } => *span,
         })
@@ -190,7 +190,7 @@ impl HirProgram {
         let methods = match def {
             HirTypeDef::Class { methods, .. } => methods,
             HirTypeDef::Struct { .. }
-            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Trait { .. }
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Alias { .. } => return None,
         };
@@ -242,7 +242,7 @@ impl HirProgram {
     }
 
     /// `true` iff `class_id` (or any of its base classes) implements
-    /// `iface`, walking transitively through `interface … extends …`
+    /// `iface`, walking transitively through `trait … extends …`
     /// chains. A `class Pattern implements Closeable { … }` returns
     /// `true` for `iface = Closeable`; a `class Foo extends Pattern`
     /// also returns `true` (inherits the implementation).
@@ -257,30 +257,24 @@ impl HirProgram {
 }
 
 /// `true` iff `class_id` (or any base class) implements `iface`,
-/// walking transitively through `interface … extends …` chains.
+/// walking transitively through `trait … extends …` chains.
 ///
 /// Slice-based form — the single source of truth shared by
 /// [`HirProgram::class_implements`] and the late sema checkers that
 /// hold only the bare `&[(TypeId, HirTypeDef)]` type table. The class
-/// `base` chain and the interface `extends` graph are both depth-capped
-/// by `axle_common::limits::MAX_INHERITANCE_DEPTH` against a malformed
-/// cyclic HIR; the same idiom (`for _ in 0..MAX`) bounds both so no
-/// off-by-one creeps in between them.
+/// `base` chain is depth-capped by `axle_common::limits::MAX_INHERITANCE_DEPTH`
+/// against a malformed cyclic HIR; the trait `extends` graph terminates
+/// by visited-set in [`trait_chain_reaches`], matching
+/// [`collect_trait_closure`] so the two never disagree on trait reachability.
 pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface: TypeId) -> bool {
     let def = |id: TypeId| types.get(id.0 as usize).map(|(_, d)| d);
     let mut cur = Some(class_id);
     for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
         let Some(class) = cur else { return false };
-        let Some(HirTypeDef::Class {
-            interfaces, base, ..
-        }) = def(class)
-        else {
+        let Some(HirTypeDef::Class { traits, base, .. }) = def(class) else {
             return false;
         };
-        if interfaces
-            .iter()
-            .any(|&i| interface_chain_reaches(types, i, iface))
-        {
+        if traits.iter().any(|&i| trait_chain_reaches(types, i, iface)) {
             return true;
         }
         cur = *base;
@@ -288,26 +282,70 @@ pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface:
     false
 }
 
-/// `true` iff walking `extends` from interface `start` reaches
-/// `target` (reflexive). Slice-based companion to [`class_implements`],
-/// depth-capped against a malformed cyclic interface graph.
-pub fn interface_chain_reaches(
-    types: &[(TypeId, HirTypeDef)],
-    start: TypeId,
-    target: TypeId,
-) -> bool {
+/// `true` iff walking `extends` from trait `start` reaches
+/// `target` (reflexive). Slice-based companion to [`class_implements`].
+///
+/// Termination is by visited-set, matching [`collect_trait_closure`]
+/// exactly: the two MUST agree on which traits a starting trait reaches,
+/// or assignability/bound-checking (this) and conformance/vtable-build
+/// (the closure) disagree about "implements I" — a silent miscompile. A
+/// depth counter would diverge on a *wide* closure (`trait I : A, B, C, …`
+/// with >`MAX_INHERITANCE_DEPTH` parents), abandoning it mid-way; the
+/// visited-set is complete and still terminates on a cyclic graph (each
+/// trait is pushed once).
+pub fn trait_chain_reaches(types: &[(TypeId, HirTypeDef)], start: TypeId, target: TypeId) -> bool {
     let mut stack = vec![start];
-    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
-        let Some(i) = stack.pop() else { return false };
+    let mut visited: Vec<TypeId> = Vec::new();
+    while let Some(i) = stack.pop() {
         if i == target {
             return true;
         }
-        if let Some(HirTypeDef::Interface { extends, .. }) = types.get(i.0 as usize).map(|(_, d)| d)
-        {
+        if visited.contains(&i) {
+            continue;
+        }
+        visited.push(i);
+        if let Some(HirTypeDef::Trait { extends, .. }) = types.get(i.0 as usize).map(|(_, d)| d) {
             stack.extend_from_slice(extends);
         }
     }
     false
+}
+
+/// Collect `start` and every trait reachable from it through `extends`
+/// into `out` (visit order, each trait once) — the single source of truth
+/// shared by sema's conformance check (`hir_checks::trait_conformance`)
+/// and its trait-vtable build (`hir_analyses::trait_vtables`).
+///
+/// Both passes must agree on exactly which traits a starting trait pulls
+/// in transitively: conformance decides which contract methods a class
+/// must provide, and the vtable build emits one dispatch row per
+/// `(trait, class)` pair over the same set. A divergence is a silent
+/// miscompile — conformance accepts a class while the vtable omits a row,
+/// leaving codegen's per-row `switch` short of a dispatch line and
+/// indexing out of bounds. Funnelling both through this one function
+/// makes the divergence unrepresentable.
+///
+/// `out` doubles as the visited set: a trait already collected is skipped
+/// *before* its parents are pushed, so a cyclic `extends` graph
+/// (`trait A : B` / `trait B : A`) drains the stack instead of re-feeding
+/// it forever. The traversal is unbounded on purpose — a *wide* closure
+/// (`trait I : A, B, C, …` with many direct parents) is collected in
+/// full, where a depth-counter cap would abandon it mid-way and silently
+/// drop contract methods (a false-negative E0026, a missing dispatch row).
+pub fn collect_trait_closure(program: &HirProgram, start: TypeId, out: &mut Vec<TypeId>) {
+    let mut stack = vec![start];
+    while let Some(i) = stack.pop() {
+        if let HirTypeDef::Trait { extends, .. } = program.type_def(i) {
+            // Skip before re-pushing parents: this is the cycle guard —
+            // without it a back-edge re-queues an already-visited trait
+            // and the loop never terminates.
+            if out.contains(&i) {
+                continue;
+            }
+            out.push(i);
+            stack.extend_from_slice(extends);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -373,9 +411,8 @@ mod tests {
         });
         let shape = p.push_type(HirTypeDef::Class {
             name: "Shape".into(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: vec![area_fid],
             type_params: Vec::new(),
@@ -385,9 +422,8 @@ mod tests {
         });
         let circle = p.push_type(HirTypeDef::Class {
             name: "Circle".into(),
-            is_abstract: false,
             base: Some(shape),
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -588,7 +624,7 @@ mod tests {
     #[test]
     fn test_class_implements_transitive_through_base_chain() {
         let mut p = HirProgram::new();
-        let iface = p.push_type(HirTypeDef::Interface {
+        let iface = p.push_type(HirTypeDef::Trait {
             name: "Closeable".into(),
             extends: Vec::new(),
             methods: Vec::new(),
@@ -596,9 +632,8 @@ mod tests {
         });
         let base = p.push_type(HirTypeDef::Class {
             name: "Resource".into(),
-            is_abstract: false,
             base: None,
-            interfaces: vec![iface],
+            traits: vec![iface],
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -608,9 +643,8 @@ mod tests {
         });
         let derived = p.push_type(HirTypeDef::Class {
             name: "FileResource".into(),
-            is_abstract: false,
             base: Some(base),
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -623,5 +657,49 @@ mod tests {
             p.class_implements(derived, iface),
             "derived inherits the implementation through its base chain"
         );
+    }
+
+    fn trait_def(name: &str, extends: Vec<TypeId>) -> HirTypeDef {
+        HirTypeDef::Trait {
+            name: name.into(),
+            methods: Vec::new(),
+            extends,
+            span: Span::dummy(),
+        }
+    }
+
+    /// A wide closure (one trait extending many direct parents) is
+    /// collected in full — the property a depth cap would have broken,
+    /// silently dropping the last parents' contract methods.
+    #[test]
+    fn test_collect_trait_closure_wide_is_complete() {
+        let mut p = HirProgram::new();
+        let count = axle_common::limits::MAX_INHERITANCE_DEPTH + 4;
+        let parents: Vec<TypeId> = (0..count)
+            .map(|i| p.push_type(trait_def(&format!("I{i}"), Vec::new())))
+            .collect();
+        let combined = p.push_type(trait_def("Combined", parents.clone()));
+        let mut out = Vec::new();
+        collect_trait_closure(&p, combined, &mut out);
+        assert_eq!(out.len(), count + 1, "Combined itself plus every parent");
+        for parent in parents {
+            assert!(out.contains(&parent));
+        }
+    }
+
+    /// A cyclic `extends` graph terminates (each trait collected once)
+    /// instead of looping forever — the `out.contains` guard fires
+    /// before a back-edge re-queues an already-visited trait.
+    #[test]
+    fn test_collect_trait_closure_cycle_terminates() {
+        let mut p = HirProgram::new();
+        let a = p.push_type(trait_def("A", Vec::new()));
+        let b = p.push_type(trait_def("B", vec![a]));
+        // Close the cycle: A extends B, B extends A.
+        p.set_type(a, trait_def("A", vec![b]));
+        let mut out = Vec::new();
+        collect_trait_closure(&p, a, &mut out);
+        assert_eq!(out.len(), 2);
+        assert!(out.contains(&a) && out.contains(&b));
     }
 }

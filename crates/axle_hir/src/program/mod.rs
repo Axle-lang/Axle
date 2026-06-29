@@ -12,7 +12,9 @@
 //! `use axle_hir::program::HirFunction` paths keep working.
 
 mod alloc_strategy;
+mod analyses_run;
 mod binding;
+mod dispatch_tables;
 mod function;
 #[cfg(debug_assertions)]
 mod invariants;
@@ -20,13 +22,15 @@ mod queries;
 mod type_def;
 
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
+pub use analyses_run::AnalysesRun;
 pub use binding::{HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
+pub use dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
 pub use function::{
     FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
 };
-pub use queries::{class_implements, interface_chain_reaches, NodeIdAllocator};
+pub use queries::{class_implements, collect_trait_closure, trait_chain_reaches, NodeIdAllocator};
 pub use type_def::{
-    HirConstValue, HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef,
+    HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
 
 use crate::analysis::{LoopShapeInfo, PurityInfo, TerminationInfo};
@@ -42,7 +46,7 @@ pub struct HirProgram {
     /// to maintain it; pushing onto the field directly would shift
     /// the id↔slot mapping `axle_codegen::ProgramCodegen` relies on.
     pub functions: Vec<HirFunction>,
-    /// User-defined types (struct / class / interface / enum /
+    /// User-defined types (struct / class / trait / enum /
     /// alias). **Invariant**: each entry's `TypeId` matches its
     /// position in the vec. Use [`Self::add_type`] (or its
     /// historical alias [`Self::push_type`]) to append; the
@@ -167,15 +171,15 @@ pub struct HirProgram {
     /// Sema's `analysis::subclass_closure::run` is the sole writer.
     pub subclass_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
 
-    /// Interface dispatch table, keyed by `(interface, class)`. For a
-    /// class that implements `interface`, the entry lists the concrete
-    /// `FunctionId` to run for each interface method, indexed in the
-    /// same order as `HirTypeDef::Interface.methods`. Codegen selects
+    /// Trait dispatch table, keyed by `(trait, class)`. For a
+    /// class that implements `trait`, the entry lists the concrete
+    /// `FunctionId` to run for each trait method, indexed in the
+    /// same order as `HirTypeDef::Trait.methods`. Codegen selects
     /// the row by the receiver's runtime `__type_id` and indexes it by
-    /// the call's `method_index`. Empty until the interface-vtable
+    /// the call's `method_index`. Empty until the trait-vtable
     /// analysis fills it; the field exists ahead of that so call sites
-    /// don't churn. Sema's interface-vtable pass is the sole writer.
-    pub interface_vtables: std::collections::HashMap<(TypeId, TypeId), Vec<FunctionId>>,
+    /// don't churn. Sema's trait-vtable pass is the sole writer.
+    pub trait_vtables: std::collections::HashMap<(TypeId, TypeId), Vec<FunctionId>>,
 
     /// For each class `TypeId`, whether a fresh allocation of it needs
     /// a pre-ctor `memset(self, 0)`. `true` (the conservative value,
@@ -214,15 +218,13 @@ pub struct HirProgram {
     /// `__hash_key` call.
     pub uses_hash_key: bool,
 
-    /// Set by sema whenever a `throw` statement or a `try` / `catch`
-    /// block is built. Codegen's `main_prologue::emit_class_registry`
-    /// consults this flag and skips the per-throwable-class
-    /// `axle_register_exception_class` call sequence for programs
-    /// with no user-level exception handling. An uncaught native
-    /// throw still aborts cleanly via `axle_unhandled_exception` —
-    /// the registry is only consulted by `axle_native_throw` when a
-    /// catch site needs the class id, and without any `catch` block
-    /// the registration is dead weight.
+    /// Set by sema whenever a `throw` / `try` / `catch` block is built.
+    /// Codegen's `main_prologue::emit_class_registry` skips the
+    /// per-throwable-class `axle_register_exception_class` sequence for
+    /// programs with no user-level exception handling. An uncaught native
+    /// throw still aborts cleanly via `axle_unhandled_exception` — the
+    /// registry is only consulted by `axle_native_throw` when a catch site
+    /// needs the class id, and without any `catch` it is dead weight.
     pub uses_exceptions: bool,
 
     /// Strict error-model toggle (set in `pipeline::orchestrate`, read
@@ -232,6 +234,30 @@ pub struct HirProgram {
     /// code, off for the stdlib (lenient: only checked families).
     pub strict_error_model: bool,
 
+    /// Trait `impl Self` method bodies lowered to free functions, one per
+    /// branch of a single-method trait. Method-call resolution reads it to
+    /// dispatch a trait method statically on a concrete (notably primitive)
+    /// receiver, which has no RTTI header for the trait-switch path.
+    pub impl_self_methods: Vec<ImplSelfMethod>,
+
+    /// Trait default method bodies grafted onto an implementing class that
+    /// omitted the method. Each entry's `function` is a free `HirFunction`
+    /// (leading param `self : HeapOwned<User(class)>`, body = the lowered
+    /// `default_body`); method-call resolution reads it as a fallback when a
+    /// class declares no method of that name.
+    pub trait_default_impls: Vec<TraitDefaultImpl>,
+
+    /// `when T : Bound { … }` conditional-method templates (one per gated
+    /// method on a generic class). Each carries the `TypeParam`-typed template
+    /// `function` plus the gate (`param_idx`, `bound_trait_ids`);
+    /// `stdlib_class::instantiate` clones the method into a `Class<Arg>`
+    /// instance only when `Arg` satisfies every bound (else a call is `E0015`).
+    pub class_when_methods: Vec<WhenMethod>,
+
+    /// Primitive→trait coercion boxes (§5.11.5); `trait_box_synth`
+    /// materialises one `trait_vtables` row per entry. See [`TraitBoxRow`].
+    pub trait_box_rows: Vec<TraitBoxRow>,
+
     /// Per-analysis "has-run" flags. `assert_well_formed` consults
     /// this in debug builds to flag a HirProgram reaching codegen
     /// without every required sema analysis having executed —
@@ -240,40 +266,6 @@ pub struct HirProgram {
     /// so a missing analysis silently lets codegen consume the
     /// conservative-but-wrong default).
     pub analyses_run: AnalysesRun,
-}
-
-/// One bit per sema analysis. Defaults to `none` ; each analysis's
-/// `run` / `compute` entry point flips its bit. The bitmask is
-/// expanded as new analyses land — adding a new analysis means
-/// adding its bit AND its flip in the `run` site AND a check in
-/// [`HirProgram::assert_analyses_ran`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct AnalysesRun {
-    pub may_throw: bool,
-    pub tail_call: bool,
-    pub call_effects: bool,
-    pub purity: bool,
-    pub termination: bool,
-    pub cold_fn: bool,
-    pub arena_usage: bool,
-    pub returns_owned_string: bool,
-    pub ffi_string_ownership: bool,
-    pub ctor_init: bool,
-    pub zero_init: bool,
-    pub loop_shape: bool,
-    pub alloc_routing: bool,
-    pub loop_arena_scope: bool,
-    pub loop_unroll: bool,
-    pub index_signedness: bool,
-    pub main_signature: bool,
-    pub tail_expr: bool,
-    pub param_abi_attrs: bool,
-    pub load_abi_attrs: bool,
-    pub inline_decision: bool,
-    pub subclass_closure: bool,
-    pub interface_vtables: bool,
-    pub template_body: bool,
-    pub intrinsic_lowering: bool,
 }
 
 impl HirProgram {

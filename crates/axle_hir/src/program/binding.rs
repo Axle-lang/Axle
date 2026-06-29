@@ -21,7 +21,7 @@ use axle_diagnostics::Span;
 /// produces correct (if unoptimised) LLVM. Sema downgrades to
 /// `Direct` only after proving the param is read-only and not
 /// `&param`-taken.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SlotClass {
     /// Read-only, non-address-taken — keep on the register.
     Direct,
@@ -31,7 +31,7 @@ pub enum SlotClass {
 }
 
 /// One parameter of a function — resolved name, type, ownership, id.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirParameter {
     pub id: ParamId,
     pub name: String,
@@ -78,7 +78,7 @@ impl HirParameter {
 /// from the type + ownership rules and stamps them on every
 /// `HirParameter`; codegen lowers the booleans directly to LLVM
 /// attributes (`nonnull`, `noundef`, …).
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ParamAbiAttrs {
     /// LLVM `nonnull` — the parameter's pointer value is
     /// guaranteed non-null at every call site. True for the
@@ -103,7 +103,7 @@ pub struct ParamAbiAttrs {
 }
 
 /// One local binding introduced inside a function body.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirLocal {
     pub id: LocalId,
     pub name: String,

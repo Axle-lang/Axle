@@ -35,7 +35,7 @@ pub use tier::Tier;
 use crate::ids::{ArenaId, TypeId};
 
 /// Compile-time array size.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ArraySize {
     /// Fixed-size array known at compile time.
     Static(u64),
@@ -48,7 +48,7 @@ pub enum ArraySize {
 /// Note: this describes a first-class function value. The declared
 /// signature of a top-level function lives on [`crate::HirFunction`]
 /// directly.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FunctionSig {
     pub params: Vec<HirType>,
     pub return_type: Box<HirType>,
@@ -62,7 +62,7 @@ pub struct FunctionSig {
 /// `Vec<HirType>` so strict `Eq` on floating-point-embedded types
 /// would need more care. Callers that key maps on types should
 /// intern via [`TypeId`] instead.
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum HirType {
     // === Primitives ===
     I8,
@@ -144,7 +144,7 @@ pub enum HirType {
     },
 
     // === User-defined types ===
-    /// Reference to a Struct/Class/Interface/Enum/Alias by interned id.
+    /// Reference to a Struct/Class/Trait/Enum/Alias by interned id.
     User(TypeId),
 
     // === Generics ===
