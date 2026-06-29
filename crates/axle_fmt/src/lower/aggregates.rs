@@ -1,4 +1,4 @@
-//! Aggregate-type lowering: `class`, `struct`, `interface`, `enum` and
+//! Aggregate-type lowering: `class`, `struct`, `trait`, `enum` and
 //! their members.
 //!
 //! Each body is a brace-delimited member sequence laid out through the
@@ -11,10 +11,12 @@ use crate::doc::{concat, indent, text, Doc};
 use crate::lower::decls::{function_decl_doc, generic_params, params_doc, throws_doc};
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
-use crate::lower::{blank_lines_before, lower_block, lower_seq, LowerCtx, ALIGN_MAX_SPREAD};
+use crate::lower::{
+    blank_lines_before, lower_block, lower_seq, lower_seq_spaced, LowerCtx, ALIGN_MAX_SPREAD,
+};
 use axle_ast::{
-    AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, InterfaceDecl,
-    InterfaceMethod, Mutability, Span, StructDecl, StructField, Visibility,
+    AxleType, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, EnumVariant, Mutability, Span,
+    StructDecl, StructField, Visibility,
 };
 
 /// Lower a `class` (or desugared `exception`) and its members.
@@ -22,12 +24,16 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
     let head = class_head(c);
     populate_field_align_class(cx, &c.members);
     let src = cx.src;
-    let inner = lower_seq(
+    // Keep the field block visually distinct from the methods: a blank line
+    // is guaranteed at the field→non-field boundary even when the author
+    // glued them together.
+    let inner = lower_seq_spaced(
         cx,
         &c.members,
         |m| zero(member_start(src, m)),
         member_doc,
         body_end,
+        |prev, cur| matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_)),
     );
     braced(cx, head, inner)
 }
@@ -49,30 +55,13 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
         implements_suffix(&s.implements)
     ));
     let src = cx.src;
-    let inner = lower_seq(
+    let inner = lower_seq_spaced(
         cx,
         &items,
         |it| zero(struct_item_start(src, it)),
         struct_item_doc,
         body_end,
-    );
-    braced(cx, head, inner)
-}
-
-/// Lower an `interface` and its method signatures.
-pub fn interface_doc(cx: &mut LowerCtx, i: &InterfaceDecl, body_end: u32) -> Doc {
-    let head = text(format!(
-        "interface {}{}{}",
-        i.name,
-        generic_params(&i.generic_params),
-        extends_suffix(&i.extends)
-    ));
-    let inner = lower_seq(
-        cx,
-        &i.methods,
-        |m| zero(m.span.start()),
-        interface_method_doc,
-        body_end,
+        |prev, cur| matches!(prev, StructItem::Field(_)) && matches!(cur, StructItem::Method(_)),
     );
     braced(cx, head, inner)
 }
@@ -100,8 +89,6 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
 fn class_head(c: &ClassDecl) -> Doc {
     let keyword = if c.is_exception {
         "exception ".to_string()
-    } else if c.is_abstract {
-        "abstract class ".to_string()
     } else {
         "class ".to_string()
     };
@@ -111,8 +98,8 @@ fn class_head(c: &ClassDecl) -> Doc {
             s.push_str(&format!(" extends {}", type_str(base)));
         }
     }
-    if !c.interfaces.is_empty() {
-        let impls: Vec<String> = c.interfaces.iter().map(type_str).collect();
+    if !c.traits.is_empty() {
+        let impls: Vec<String> = c.traits.iter().map(type_str).collect();
         s.push_str(&format!(" implements {}", impls.join(", ")));
     }
     text(s)
@@ -243,17 +230,6 @@ fn align_field_group(cx: &mut LowerCtx, group: &[(u32, usize)]) {
     }
 }
 
-/// An interface method signature, terminated by `;`.
-fn interface_method_doc(cx: &mut LowerCtx, m: &InterfaceMethod) -> Doc {
-    concat(vec![
-        text(m.name.clone()),
-        params_doc(cx, &m.params),
-        text(format!(" : {}", type_str(&m.return_type))),
-        throws_doc(&m.throws),
-        text(";"),
-    ])
-}
-
 /// An enum variant, terminated by `,`.
 fn variant_doc(cx: &mut LowerCtx, v: &EnumVariant) -> Doc {
     let mut head = v.name.clone();
@@ -313,7 +289,7 @@ fn member_start(src: &str, m: &ClassMember) -> u32 {
 /// comment in between).
 fn method_start(src: &str, fd: &axle_ast::FunctionDecl) -> u32 {
     let anchor = fd.body.span.start();
-    if fd.is_native || fd.is_abstract {
+    if fd.is_native {
         prev_boundary(src, anchor)
     } else {
         anchor
@@ -399,15 +375,5 @@ fn implements_suffix(impls: &[String]) -> String {
         String::new()
     } else {
         format!(" implements {}", impls.join(", "))
-    }
-}
-
-/// ` extends A, B` for a non-empty interface-parent list, else nothing.
-fn extends_suffix(extends: &[AxleType]) -> String {
-    if extends.is_empty() {
-        String::new()
-    } else {
-        let names: Vec<String> = extends.iter().map(type_str).collect();
-        format!(" extends {}", names.join(", "))
     }
 }

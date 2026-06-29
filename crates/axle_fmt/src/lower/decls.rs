@@ -1,7 +1,7 @@
 //! Declaration lowering — the top-level dispatcher plus the
 //! function / variable / type-alias / use forms.
 //!
-//! Aggregate types (class, struct, interface, enum) and their members
+//! Aggregate types (class, struct, trait, enum) and their members
 //! live in [`crate::lower::aggregates`]; this module routes to them and
 //! owns everything else, including the leading annotations and the `pub`
 //! visibility marker shared by every declaration kind.
@@ -19,6 +19,16 @@ use axle_ast::{
 /// Lower one declaration: its annotations, then its `pub` marker, then
 /// the kind-specific body.
 pub fn lower_decl(cx: &mut LowerCtx, decl: &Declaration) -> Doc {
+    // A few declarations are re-emitted verbatim from source rather than
+    // reconstructed from the AST: a `trait` (its `impl Self` table is not
+    // rebuilt yet) and any `@derive` class (the parser expands the derives
+    // into in-place methods, so reconstructing the AST would emit those
+    // methods — which `@derive` then re-synthesises on recompile, a
+    // duplicate-method error). The verbatim slice already carries the
+    // annotations and `pub`, so it skips the shared prelude below.
+    if is_verbatim_decl(decl) {
+        return verbatim_decl(cx, decl.span);
+    }
     let mut parts: Vec<Doc> = Vec::new();
     for ann in &decl.annotations {
         parts.push(annotation_doc(cx, ann));
@@ -27,20 +37,44 @@ pub fn lower_decl(cx: &mut LowerCtx, decl: &Declaration) -> Doc {
     if decl.visibility == Visibility::Public {
         parts.push(text("pub "));
     }
-    parts.push(lower_decl_kind(cx, &decl.kind, decl.span.end()));
+    parts.push(lower_decl_kind(cx, &decl.kind, decl.span));
     concat(parts)
 }
 
-/// Route a declaration kind to its lowerer. `body_end` is the
-/// declaration's closing byte offset, used by aggregate bodies to drain
-/// the comments sitting before their `}`.
-fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, body_end: u32) -> Doc {
+/// Whether a declaration must be re-emitted verbatim from source rather
+/// than reconstructed: a `trait`, or a class carrying `@derive` (whose
+/// methods the parser already synthesised in place).
+fn is_verbatim_decl(decl: &Declaration) -> bool {
+    matches!(decl.kind, DeclarationKind::Trait(_))
+        || (matches!(decl.kind, DeclarationKind::Class(_))
+            && decl.annotations.iter().any(|a| a.name == "derive"))
+}
+
+/// Re-emit a declaration's exact source text, from its first token to the
+/// `}` that balances its body. Drains the interior comments from the cursor
+/// (the slice already contains them) so they are not re-emitted before the
+/// following declaration — which would break idempotency.
+fn verbatim_decl(cx: &mut LowerCtx, span: axle_ast::Span) -> Doc {
+    let start = span.start();
+    let end = crate::lower::brace_balanced_end(cx.src, start).unwrap_or(span.end());
+    let doc = crate::lower::verbatim_lines(cx, start, end);
+    let _ = cx.trivia.take_before(end);
+    doc
+}
+
+/// Route a declaration kind to its lowerer. `span` is the declaration's
+/// full source span; aggregate bodies use its end to drain the comments
+/// before their `}`, and a `trait` is re-emitted verbatim from it.
+fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Span) -> Doc {
+    let body_end = span.end();
     match kind {
         DeclarationKind::Function(f) => function_decl_doc(cx, f),
         DeclarationKind::Variable(v) => var_decl_doc(cx, v, true),
         DeclarationKind::Struct(s) => aggregates::struct_doc(cx, s, body_end),
         DeclarationKind::Class(c) => aggregates::class_doc(cx, c, body_end),
-        DeclarationKind::Interface(i) => aggregates::interface_doc(cx, i, body_end),
+        // A `trait` reaches here only through a direct call; `lower_decl`
+        // routes it (and `@derive` classes) to the verbatim path first.
+        DeclarationKind::Trait(_) => verbatim_decl(cx, span),
         DeclarationKind::Enum(e) => aggregates::enum_doc(cx, e, body_end),
         DeclarationKind::TypeAlias(t) => type_alias_doc(t),
         DeclarationKind::Use(u) => use_doc(u),
@@ -59,7 +93,7 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
         text(format!(" : {}", type_str(&f.return_type))),
         throws_doc(&f.throws),
     ]);
-    if f.is_native || f.is_abstract {
+    if f.is_native {
         return concat(vec![head, text(";")]);
     }
     let body = lower_block(cx, &f.body);
@@ -77,9 +111,6 @@ fn fn_modifiers(f: &FunctionDecl) -> String {
     let mut out = String::new();
     if f.is_static {
         out.push_str("static ");
-    }
-    if f.is_abstract {
-        out.push_str("abstract ");
     }
     if f.is_async {
         out.push_str("async ");

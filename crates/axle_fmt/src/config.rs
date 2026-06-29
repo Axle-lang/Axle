@@ -24,6 +24,12 @@ pub const DEFAULT_BRACE_ON_SAME_LINE: bool = true;
 pub const DEFAULT_TRAILING_COMMA: bool = true;
 /// Default cap on consecutive blank lines preserved between items.
 pub const DEFAULT_MAX_BLANK_LINES: usize = 1;
+/// Default ceiling, in printable columns, under which a single-statement
+/// `if` with no `else` is kept on one line (`if (cond) { stmt; }`). A
+/// guard clause or short side-effect stays compact; anything wider, or
+/// with an `else` tail, a nested block, or an interior comment, expands.
+/// `0` disables the rule (every `if` body breaks onto its own lines).
+pub const DEFAULT_SINGLE_LINE_IF_MAX_WIDTH: usize = 50;
 
 /// Fully-resolved formatter configuration consumed by the renderer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +49,9 @@ pub struct FmtConfig {
     /// Upper bound on the number of consecutive blank lines preserved
     /// between two items.
     pub max_blank_lines: usize,
+    /// Ceiling, in printable columns, under which a single-statement `if`
+    /// with no `else` stays on one line. `0` disables the rule.
+    pub single_line_if_max_width: usize,
 }
 
 impl Default for FmtConfig {
@@ -54,6 +63,7 @@ impl Default for FmtConfig {
             brace_on_same_line: DEFAULT_BRACE_ON_SAME_LINE,
             trailing_comma: DEFAULT_TRAILING_COMMA,
             max_blank_lines: DEFAULT_MAX_BLANK_LINES,
+            single_line_if_max_width: DEFAULT_SINGLE_LINE_IF_MAX_WIDTH,
         }
     }
 }
@@ -76,6 +86,8 @@ pub struct FmtOverrides {
     pub trailing_comma: Option<bool>,
     /// Override for [`FmtConfig::max_blank_lines`].
     pub max_blank_lines: Option<usize>,
+    /// Override for [`FmtConfig::single_line_if_max_width`].
+    pub single_line_if_max_width: Option<usize>,
 }
 
 impl FmtConfig {
@@ -90,6 +102,9 @@ impl FmtConfig {
             brace_on_same_line: o.brace_on_same_line.unwrap_or(d.brace_on_same_line),
             trailing_comma: o.trailing_comma.unwrap_or(d.trailing_comma),
             max_blank_lines: o.max_blank_lines.unwrap_or(d.max_blank_lines),
+            single_line_if_max_width: o
+                .single_line_if_max_width
+                .unwrap_or(d.single_line_if_max_width),
         }
     }
 }
@@ -107,6 +122,7 @@ mod tests {
         assert!(c.brace_on_same_line);
         assert!(c.trailing_comma);
         assert_eq!(c.max_blank_lines, 1);
+        assert_eq!(c.single_line_if_max_width, 50);
     }
 
     #[test]

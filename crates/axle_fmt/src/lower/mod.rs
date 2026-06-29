@@ -100,6 +100,22 @@ pub(crate) fn lower_seq<T>(
     lower_one: impl Fn(&mut LowerCtx, &T) -> Doc,
     end_pos: u32,
 ) -> Doc {
+    lower_seq_spaced(cx, items, span_of, lower_one, end_pos, |_, _| false)
+}
+
+/// [`lower_seq`] with an extra rule: when `force_blank_between(prev, cur)`
+/// holds for two adjacent items, a blank line is guaranteed before `cur`
+/// even if the author wrote none (a class separates its field block from
+/// its methods this way). The forced blank still honours `max_blank_lines`,
+/// so a project that bans blank lines is left untouched.
+pub(crate) fn lower_seq_spaced<T>(
+    cx: &mut LowerCtx,
+    items: &[T],
+    span_of: impl Fn(&T) -> Span,
+    lower_one: impl Fn(&mut LowerCtx, &T) -> Doc,
+    end_pos: u32,
+    force_blank_between: impl Fn(&T, &T) -> bool,
+) -> Doc {
     let max_blank = cx.cfg.max_blank_lines;
 
     // Phase 1 — lower every item in order, capturing its leading comments,
@@ -108,7 +124,7 @@ pub(crate) fn lower_seq<T>(
     // first pass so phase 2 can align a whole run of trailing comments to a
     // shared column before any of them is committed to the output.
     let mut entries: Vec<SeqEntry> = Vec::new();
-    for item in items {
+    for (k, item) in items.iter().enumerate() {
         let node_start = span_of(item).start();
         let mut leading = Vec::new();
         for c in cx.trivia.take_before(node_start) {
@@ -118,12 +134,14 @@ pub(crate) fn lower_seq<T>(
             ));
         }
         let node_blanks = blank_lines_before(cx.src, node_start, max_blank);
+        let force_blank_before = k > 0 && force_blank_between(&items[k - 1], item);
         let node = lower_one(cx, item);
         let width = flat_width(&node, cx.cfg);
         let trailing = cx.trivia.take_trailing(cx.src, span_of(item).end());
         entries.push(SeqEntry {
             leading,
             node_blanks,
+            force_blank_before,
             node,
             width,
             trailing,
@@ -146,11 +164,26 @@ pub(crate) fn lower_seq<T>(
     let mut parts: Vec<Doc> = Vec::new();
     let mut first = true;
     for (i, e) in entries.iter().enumerate() {
+        // A forced field/method separation applies to whichever separator
+        // comes first in the entry — the first leading comment if any, else
+        // the node itself — so the blank lands above the comment block, not
+        // between the comment and its node.
+        let mut forced = e.force_blank_before;
+        let bump = |blanks: usize, forced: &mut bool| -> usize {
+            if *forced {
+                *forced = false;
+                blanks.max(1).min(max_blank)
+            } else {
+                blanks
+            }
+        };
         for (blanks, doc) in &e.leading {
-            push_sep(&mut parts, &mut first, *blanks);
+            let b = bump(*blanks, &mut forced);
+            push_sep(&mut parts, &mut first, b);
             parts.push(doc.clone());
         }
-        push_sep(&mut parts, &mut first, e.node_blanks);
+        let nb = bump(e.node_blanks, &mut forced);
+        push_sep(&mut parts, &mut first, nb);
         let mut node_doc = e.node.clone();
         if let Some(c) = &e.trailing {
             // Pad to the run's shared column (one space minimum) so a block
@@ -178,6 +211,9 @@ struct SeqEntry {
     leading: Vec<(usize, Doc)>,
     /// Blank lines between the previous unit and this node.
     node_blanks: usize,
+    /// Force at least one blank line before this entry (a class field/method
+    /// boundary) regardless of what the author wrote.
+    force_blank_before: bool,
     /// The node's own document.
     node: Doc,
     /// Flat render width of `node`, or `None` when it spans several lines
@@ -230,7 +266,7 @@ fn align_columns(entries: &[SeqEntry]) -> Vec<usize> {
 /// breaks across lines (an unalignable trailing-comment host). Laid out in
 /// isolation, so the count is the bare content width, independent of the
 /// block indentation every sibling shares.
-fn flat_width(doc: &Doc, cfg: &FmtConfig) -> Option<usize> {
+pub(crate) fn flat_width(doc: &Doc, cfg: &FmtConfig) -> Option<usize> {
     let rendered = layout(doc, cfg);
     let line = rendered.trim_end_matches('\n');
     if line.contains('\n') {
@@ -271,6 +307,76 @@ pub(crate) fn blank_lines_before(src: &str, pos: u32, max: usize) -> usize {
         }
     }
     newlines.saturating_sub(1).min(max)
+}
+
+/// Byte offset just past the `}` that closes the first `{` at or after
+/// `start`, balancing nesting and ignoring braces inside `"…"` / `'…'`
+/// literals and `//` / `/* … */` comments. `None` if no balanced `{ … }`
+/// follows. Used to recover a declaration's full source extent when its AST
+/// span covers only the leading keyword.
+pub(crate) fn brace_balanced_end(src: &str, start: u32) -> Option<u32> {
+    let b = src.as_bytes();
+    let n = b.len();
+    let mut i = start as usize;
+    let mut depth: i32 = 0;
+    let mut opened = false;
+    while i < n {
+        match b[i] {
+            b'"' | b'\'' => {
+                let q = b[i];
+                i += 1;
+                while i < n && b[i] != q {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                i += 1;
+            }
+            b'/' if i + 1 < n && b[i + 1] == b'/' => {
+                while i < n && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < n && b[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < n && !(b[i] == b'*' && b[i + 1] == b'/') {
+                    i += 1;
+                }
+                i += 2;
+            }
+            b'{' => {
+                depth += 1;
+                opened = true;
+                i += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                i += 1;
+                if opened && depth == 0 {
+                    return Some(i as u32);
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// Emit the source bytes `start..end` verbatim, split into hard-broken
+/// lines so the [`Doc`] never carries an embedded newline. Used for surface
+/// constructs the formatter does not yet reconstruct (a `trait` body's
+/// `impl Self` table) — preserving them exactly rather than dropping them.
+pub(crate) fn verbatim_lines(cx: &LowerCtx, start: u32, end: u32) -> Doc {
+    let slice = match cx.src.get(start as usize..end as usize) {
+        Some(s) => s,
+        None => return Doc::Nil,
+    };
+    let mut parts: Vec<Doc> = Vec::new();
+    for (i, line) in slice.split('\n').enumerate() {
+        if i > 0 {
+            parts.push(Doc::HardLine);
+        }
+        parts.push(text(line.trim_end().to_string()));
+    }
+    concat(parts)
 }
 
 /// A comma-separated list inside `open`/`close` delimiters that lays out

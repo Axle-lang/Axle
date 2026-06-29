@@ -43,12 +43,14 @@ member's JSON entry (`@see` and any unrecognised tag are ignored):
 fn put(key : K, value : V) : void { … }
 ```
 
-## Generic factory shims are folded
+## Type-suffixed shim runs are folded
 
-A pure-Axle generic container ships one `@link_name`-annotated `new` shim per supported instantiation (
-`__hashmap_new_i32_i32`, `__hashmap_new_string_f64`, …). Rather than one entry per pair, `axle_doc` folds a run of `__`
--prefixed shims that differ only by a trailing type-suffix into a **single** synthetic constructor showing the generic
-signature (`new HashMap<K, V>()`) plus the concrete instantiations as a list (`render/group.rs`).
+When a module exposes a run of `__`-prefixed `@link_name` shims that differ only by a trailing type-suffix,
+`axle_doc` folds them into a **single** synthetic entry showing the generic signature plus the concrete
+instantiations as a list (`render/group.rs`), rather than one entry per suffix. (Pure-Axle generic containers
+such as `HashMap<K, V>` no longer ship per-instantiation `new` shims — they monomorphise in the user
+compilation from a body carried in the metadata — so the folding now applies to the remaining FFI shim
+families.)
 
 After the per-module files are written, the tool emits an `index.json` at the root of the output directory, listing
 every module (slug + label) sorted by label. Stale `*.json` files in the output root are deleted at the start of each
@@ -59,7 +61,7 @@ run, so module renames and removals converge.
 `axle_doc` deliberately stops at the token stream. It needs to recognise:
 
 - `///` doc-comment runs (tokens) and `/** … */` blocks (recovered from the raw source),
-- `class` / `interface` / `fn` / `native fn` / `constructor` declaration headers,
+- `class` / `trait` / `fn` / `native fn` / `constructor` declaration headers,
 - field declarations inside a class body.
 
 Going through the parser, sema or codegen would force `axle_doc` to drag in the full LLVM toolchain. Keeping it on the

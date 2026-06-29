@@ -16,7 +16,7 @@ use serde::Serialize;
 use super::doc_block::DocBlock;
 use super::group::{classify_free_functions, FactoryCtor};
 use super::util::{inline_md_html, SignatureParts};
-use crate::extract::{Class, Function, Interface, Module, Visibility};
+use crate::extract::{Class, Function, Module, Trait, Visibility};
 use crate::IndexEntry;
 
 /// Schema marker so the consumer can gate on shape changes.
@@ -34,7 +34,7 @@ struct ModuleJson {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     classes: Vec<ClassJson>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    interfaces: Vec<InterfaceJson>,
+    traits: Vec<TraitJson>,
 }
 
 #[derive(Serialize)]
@@ -57,7 +57,7 @@ struct ClassJson {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct InterfaceJson {
+struct TraitJson {
     name: String,
     generics: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -126,7 +126,7 @@ pub fn render_module_json(module: &Module, slug: &str) -> Result<String, String>
             .iter()
             .map(|c| class_json(c, factories.get(&c.name)))
             .collect(),
-        interfaces: module.interfaces.iter().map(interface_json).collect(),
+        traits: module.traits.iter().map(trait_json).collect(),
     };
     serde_json::to_string_pretty(&model).map_err(|e| format!("serialising {slug}: {e}"))
 }
@@ -187,8 +187,8 @@ fn class_json(class: &Class, factory: Option<&FactoryCtor>) -> ClassJson {
     }
 }
 
-fn interface_json(iface: &Interface) -> InterfaceJson {
-    InterfaceJson {
+fn trait_json(iface: &Trait) -> TraitJson {
+    TraitJson {
         name: iface.name.clone(),
         generics: iface.generics.clone(),
         header: iface.header.clone(),

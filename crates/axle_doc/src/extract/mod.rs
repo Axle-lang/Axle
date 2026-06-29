@@ -1,6 +1,6 @@
 //! Token-walker that turns a `.axle` source file into a
 //! [`Module`] containing one entry per top-level class /
-//! interface / free function, plus the doc-comment block that
+//! trait / free function, plus the doc-comment block that
 //! preceded each entry.
 //!
 //! Doc comments arrive on two channels. `///` line comments survive
@@ -19,12 +19,12 @@
 //! ## Layout
 //!
 //! - `mod.rs` — pub data types ([`Module`], [`Function`], [`Class`],
-//!   [`Interface`], [`Field`], [`Visibility`]), the `extract_module`
+//!   [`Trait`], [`Field`], [`Visibility`]), the `extract_module`
 //!   entry point, the [`Walker`] struct and the `clean_doc_line`
 //!   helper.
 //! - `walker.rs` — `impl Walker` block with the declaration parsers
-//!   (`walk`, `parse_fn_decl`, `parse_class`, `parse_interface`,
-//!   `parse_class_body`, `parse_interface_body`, `parse_ctor_or_dtor`).
+//!   (`walk`, `parse_fn_decl`, `parse_class`, `parse_trait`,
+//!   `parse_class_body`, `parse_trait_body`, `parse_ctor_or_dtor`).
 //! - `tokens.rs` — `impl Walker` block with the token-stream helpers
 //!   (`signature_until_body_or_semi`, `skip_body_or_semi`,
 //!   `skip_balanced_braces`, `try_parse_field`,
@@ -47,14 +47,14 @@ pub struct Module {
     pub doc: Vec<String>,
     pub free_functions: Vec<Function>,
     pub classes: Vec<Class>,
-    pub interfaces: Vec<Interface>,
+    pub traits: Vec<Trait>,
 }
 
 impl Module {
     pub fn is_empty(&self) -> bool {
         self.free_functions.is_empty()
             && self.classes.is_empty()
-            && self.interfaces.is_empty()
+            && self.traits.is_empty()
             && self.doc.is_empty()
     }
 }
@@ -92,7 +92,7 @@ pub struct Class {
     pub generics: String,
     /// Raw header text between the class name + generics and the
     /// opening `{` — usually `extends Foo` or `implements Bar, Baz`
-    /// or both. Empty when the class has no parent / no interfaces.
+    /// or both. Empty when the class has no parent / no traits.
     pub header: String,
     pub fields: Vec<Field>,
     pub constructors: Vec<Function>,
@@ -100,7 +100,7 @@ pub struct Class {
 }
 
 #[derive(Debug, Default)]
-pub struct Interface {
+pub struct Trait {
     pub doc: Vec<String>,
     pub name: String,
     pub generics: String,
@@ -255,15 +255,15 @@ mod tests {
     fn test_extract_first_block_is_header_even_when_adjacent() {
         // No blank line / `use` / banner between the header and the
         // first declaration: the block is still the module header, not
-        // the interface's doc.
+        // the trait's doc.
         let src = "/** The framework header. */\n\
-                   interface It { hasNext() : bool; }";
+                   trait It { hasNext() : bool; }";
         let module = extract_module("std/test", src).expect("extract");
         assert!(module.doc.iter().any(|l| l.contains("framework header")));
-        assert_eq!(module.interfaces.len(), 1);
+        assert_eq!(module.traits.len(), 1);
         assert!(
-            module.interfaces[0].doc.is_empty(),
-            "the header must not bleed into the interface"
+            module.traits[0].doc.is_empty(),
+            "the header must not bleed into the trait"
         );
     }
 

@@ -105,6 +105,14 @@ fn if_stmt(
     else_block: &Option<Block>,
     else_if: &Option<Box<Statement>>,
 ) -> Doc {
+    // A short, single-statement `if` with no else tail may stay on one line
+    // (`if (cond) { stmt; }`) when the project enables the rule and the flat
+    // form fits its width budget — a guard clause reads better compact.
+    if else_if.is_none() && else_block.is_none() {
+        if let Some(compact) = compact_if(cx, condition, then_block) {
+            return compact;
+        }
+    }
     let head = concat(vec![text("if ("), lower_expr(cx, condition), text(")")]);
     let mut doc = with_block(cx, head, then_block);
     if let Some(eif) = else_if {
@@ -114,6 +122,71 @@ fn if_stmt(
         doc = concat(vec![doc, else_prefix(cx), lower_block(cx, eb)]);
     }
     doc
+}
+
+/// Try to render `if (cond) { stmt; }` on a single line. The rule is
+/// one-directional — it preserves an author's inline `if`, never collapses
+/// a split one — so this returns `None` (deferring to the multi-line form)
+/// unless the rule is enabled, the body holds exactly one simple statement
+/// with no interior comment, the author already wrote it on a single line,
+/// and the whole flat form fits `single_line_if_max_width`. Lowering the
+/// condition and statement has no trivia side effects, so a `None` here is
+/// re-lowered safely by the caller.
+fn compact_if(
+    cx: &mut LowerCtx,
+    condition: &axle_ast::Expression,
+    then_block: &Block,
+) -> Option<Doc> {
+    let limit = cx.cfg.single_line_if_max_width;
+    if limit == 0 {
+        return None;
+    }
+    let [stmt] = then_block.statements.as_slice() else {
+        return None;
+    };
+    if !is_compactable_stmt(stmt) || cx.trivia.has_comment_before(then_block.span.end()) {
+        return None;
+    }
+    // One-directional: only keep an `if` inline when the author already
+    // wrote its body on a single line. A body the author split across lines
+    // stays split — the formatter collapses nothing, it only refrains from
+    // expanding what was already compact.
+    let written_start = condition.span.start() as usize;
+    let written_end = then_block.span.end() as usize;
+    if cx
+        .src
+        .get(written_start..written_end)
+        .is_none_or(|s| s.contains('\n'))
+    {
+        return None;
+    }
+    let doc = concat(vec![
+        text("if ("),
+        lower_expr(cx, condition),
+        text(") { "),
+        lower_stmt(cx, stmt),
+        text(" }"),
+    ]);
+    match crate::lower::flat_width(&doc, cx.cfg) {
+        Some(w) if w <= limit => Some(doc),
+        _ => None,
+    }
+}
+
+/// Whether a statement is simple enough to inline into a one-line `if`:
+/// a guard's `return` / `break` / `continue`, a single side-effecting
+/// expression, a `throw`, or a `free`. Anything that owns its own block
+/// (`if`, loops, `try`, a nested block) stays expanded.
+fn is_compactable_stmt(stmt: &Statement) -> bool {
+    matches!(
+        stmt.kind,
+        StatementKind::Return(_)
+            | StatementKind::Expression(_)
+            | StatementKind::Throw(_)
+            | StatementKind::Break
+            | StatementKind::Continue
+            | StatementKind::Free(_)
+    )
 }
 
 /// A classic `for (init; cond; update) { … }` loop; any empty clause
