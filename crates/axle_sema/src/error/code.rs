@@ -19,13 +19,16 @@
 //!   E0700/E0701/E0703/E0705 codes cover language-feature
 //!   "not yet implemented" diagnostics; E0702 is left open for a
 //!   future addition to that family.
-//! - **E0604 .. E0608** — reserved for the generics / traits family.
+//! - **E0607 .. E0608** — reserved for the generics / traits family.
 //!   The live codes there are E0601 (unsatisfied bound), E0602
 //!   (`match type` `unsupported` arm selected), E0603 (generic free-function
-//!   type argument uninferable) and E0609 (throwable implements a trait). The
-//!   remaining slots are open for future monomorphisation diagnostics
-//!   (ambiguous / orphan trait impl, non-dyn-compatible `dyn Trait`, …) and
-//!   carry no enum variant until one is minted.
+//!   type argument uninferable), E0604 (owned/heap element in a generic
+//!   collection), E0605 (trait with no implementors used as a value type),
+//!   E0606 (a class relies on a trait default through structural conformance,
+//!   without an explicit `implements`) and E0609 (throwable implements a
+//!   trait). The remaining slots are open for future monomorphisation
+//!   diagnostics (ambiguous / orphan trait impl, non-dyn-compatible
+//!   `dyn Trait`, …) and carry no enum variant until one is minted.
 //!
 //! ## E0001 — generic catch-all
 //!
@@ -154,6 +157,27 @@ pub enum ErrorCode {
     /// to monomorphise against. Explicit type-argument calls are not yet a
     /// surface, so such a function is uninstantiable.
     E0603,
+    /// A generic collection (`ArrayList<T>` / `HashMap<K, V>`, reconstructed
+    /// from a carried Axle body) is instantiated with an owned / heap class
+    /// element that carries a destructor. The per-element cleanup of a
+    /// carried-body collection is frozen to `ArrayElementCleanup::None`, so the
+    /// owned elements leak when the collection is dropped. Rejected at the
+    /// instantiation site until per-element cleanup is reclassified.
+    E0604,
+    /// A trait with no implementors anywhere in the program is used as a value
+    /// type (parameter / field / return / local). Trait dispatch selects the
+    /// concrete body by the receiver's runtime `__type_id`; with no dispatch
+    /// row in `trait_vtables` / `impl_self_methods` / `trait_box_rows` the call
+    /// has nothing to land on and codegen would ICE. Rejected in sema.
+    E0605,
+    /// A class satisfies a trait bound `<T: Trait>` only through *structural*
+    /// conformance (its method shapes match) yet leans on a trait *default* for
+    /// at least one method it omits, without ever declaring `implements Trait`.
+    /// The default body is grafted only for an explicit implementor, so the
+    /// structural class gets no `(Trait, class)` vtable row and a bounded call
+    /// lowered to `HirCallTarget::TraitMethod` would hit the dispatch default
+    /// arm and abort at runtime. Rejected at the bound: declare `implements`.
+    E0606,
     /// A throwable class (`extends Exception`, directly or transitively)
     /// implements a trait. Throwable classes are dispatched by name +
     /// `subclass_closure` and carry their `__type_id` RTTI tag in a
@@ -291,9 +315,9 @@ error_code_wire!(
     E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0013, E0014, E0015, E0016,
     E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
     E0031, E0032, E0033, E0281, E0282, E0292, E0293, E0294, E0501, E0504, E0505, E0506, E0508,
-    E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603, E0609, E0700, E0701,
-    E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
-    E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729,
+    E0509, E0510, E0511, E0512, E0513, E0517, E0518, E0601, E0602, E0603, E0604, E0605, E0606,
+    E0609, E0700, E0701, E0703, E0705, E0707, E0710, E0711, E0712, E0713, E0714, E0715, E0716,
+    E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729,
 );
 
 impl fmt::Display for ErrorCode {

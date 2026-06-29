@@ -7,7 +7,8 @@
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
-use axle_hir::{HirType, TypeId};
+use axle_hir::program::collect_trait_closure;
+use axle_hir::{ArraySize, HirFunctionKind, HirType, HirTypeDef, TypeId};
 
 /// Underlying class `TypeId` of a concrete type argument, unwrapping every
 /// memory-tier wrapper through the canonical [`HirType::peel_class_id`]
@@ -28,6 +29,19 @@ pub(super) fn verify(
     args: &[HirType],
     span: Span,
 ) -> bool {
+    // E0604: a carried-body generic collection (`ArrayList` / `HashMap` / …)
+    // freezes its per-element cleanup to `ArrayElementCleanup::None`, so an
+    // owned / heap class element that carries a destructor would leak. Reject
+    // the instantiation; value / primitive elements (no cleanup) pass through.
+    if let Some(bad) = owned_element_in_carried_collection(ctx, template_id, args) {
+        let elem = ctx.pretty_type(bad);
+        ctx.errors
+            .push(SemanticError::generic_owned_element_unsupported(
+                &elem, span,
+            ));
+        return false;
+    }
+
     let Some(param_bounds) = ctx.class_param_bounds.get(&template_id).cloned() else {
         return true;
     };
@@ -44,25 +58,39 @@ pub(super) fn verify(
                 ));
                 return false;
             }
+            if let Some(method) = structural_default_reliance(ctx, arg, bound) {
+                let class_name = arg_class_id(arg)
+                    .map(|c| ctx.pretty_type_id(c))
+                    .unwrap_or_else(|| ctx.pretty_type(arg));
+                let trait_name = ctx.pretty_type_id(bound);
+                ctx.errors.push(SemanticError::relies_on_structural_default(
+                    &class_name,
+                    &trait_name,
+                    &method,
+                    span,
+                ));
+                return false;
+            }
             graft_structural_impl(ctx, arg, bound);
         }
     }
     true
 }
 
-/// When a class argument satisfies `bound` only *structurally* (its method
-/// shapes match the contract, but it never wrote `implements Bound`), record
-/// the implicit `implements` so `hir_analyses::trait_vtables` builds a
-/// `(bound, class)` dispatch row for it. Without this a bounded call lowered
-/// to `HirCallTarget::TraitMethod` reaches codegen with no row for the
-/// receiver's `__type_id` and aborts at the dispatch's default arm — the
-/// satisfaction predicate accepting a class the vtable build can't dispatch.
+/// When a class argument provides a real body for *every* contract method of
+/// `bound` (`class_provides_all_trait_methods`) but never wrote
+/// `implements Bound`, record the implicit `implements` so
+/// `hir_analyses::trait_vtables` builds a complete `(bound, class)` dispatch
+/// row for it. Without this a bounded call lowered to
+/// `HirCallTarget::TraitMethod` reaches codegen with no row for the receiver's
+/// `__type_id` and aborts at the dispatch's default arm.
 ///
-/// Restricted to a class that provides a real body for *every* contract
-/// method (`class_provides_all_trait_methods`): a structural class relying on
-/// a trait default would get a short row (the default graft is keyed on
-/// declared implementers), so it is left to satisfy the bound without a graft
-/// rather than produce an incomplete row.
+/// A class that omits a contract method and leans on the trait's *default* is
+/// **not** grafted here — it never gets an implicit row, because the default
+/// body is grafted only for a *declared* implementor (`type_def/trait_default`).
+/// Such a class is rejected upstream in [`verify`] with E0606
+/// ([`structural_default_reliance`]), so the only structural class that reaches
+/// this graft provides a complete row.
 fn graft_structural_impl(ctx: &mut LowerCtx, arg: &HirType, bound: TypeId) {
     let Some(class_id) = arg_class_id(arg) else {
         return;
@@ -72,20 +100,159 @@ fn graft_structural_impl(ctx: &mut LowerCtx, arg: &HirType, bound: TypeId) {
     if axle_hir::program::class_implements(&ctx.program.types, class_id, bound) {
         return;
     }
-    if !crate::hir_checks::trait_conformance::class_provides_all_trait_methods(
+    let provides_all = crate::hir_checks::trait_conformance::class_provides_all_trait_methods(
         &ctx.program,
         class_id,
         bound,
-    ) {
+    );
+    if !provides_all {
         return;
     }
-    if let Some((_, axle_hir::HirTypeDef::Class { traits, .. })) =
+    if let Some((_, HirTypeDef::Class { traits, .. })) =
         ctx.program.types.get_mut(class_id.0 as usize)
     {
         if !traits.contains(&bound) {
             traits.push(bound);
         }
     }
+}
+
+/// `Some(method)` when class argument `arg` satisfies `bound` only through
+/// *structural* conformance and leans on a trait *default* for at least one
+/// method it omits, without an explicit `implements`. `method` names that
+/// omitted, defaulted slot.
+///
+/// Inheriting a trait default by pure structural shape is not permitted: the
+/// default body is lowered per-class only for a *declared* implementor
+/// (`type_def/trait_default`), so a structural class that omits the slot gets
+/// no `(bound, class)` vtable row. A bounded call lowered to
+/// `HirCallTarget::TraitMethod` would then reach the dispatch's default arm and
+/// abort at runtime with no diagnostic. [`verify`] rejects this with E0606.
+///
+/// `None` when `arg` is not a class, declares `implements bound` (the declared
+/// path grafts the default), does not conform structurally (E0601 already
+/// fired), or provides a real body for every contract method (a complete row
+/// grafts via [`graft_structural_impl`]).
+fn structural_default_reliance(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> Option<String> {
+    let class_id = arg_class_id(arg)?;
+    // A declared implementor inherits the default through the declared-graft
+    // path; only the implicit structural class is the hole.
+    if axle_hir::program::class_implements(&ctx.program.types, class_id, bound) {
+        return None;
+    }
+    let conforms =
+        crate::hir_checks::trait_conformance::class_satisfies_trait(&ctx.program, class_id, bound);
+    let provides_all = crate::hir_checks::trait_conformance::class_provides_all_trait_methods(
+        &ctx.program,
+        class_id,
+        bound,
+    );
+    if !conforms || provides_all {
+        return None;
+    }
+    first_defaulted_omitted_method(ctx, class_id, bound)
+}
+
+/// The name of the first contract method (across `bound`'s closure) that
+/// `class_id` omits while the trait supplies a default for it — the slot the
+/// structural conformance leans on. `None` when no such slot exists.
+fn first_defaulted_omitted_method(
+    ctx: &LowerCtx,
+    class_id: TypeId,
+    bound: TypeId,
+) -> Option<String> {
+    let mut ifaces: Vec<TypeId> = Vec::new();
+    collect_trait_closure(&ctx.program, bound, &mut ifaces);
+    for iface in ifaces {
+        let HirTypeDef::Trait { methods, .. } = ctx.program.type_def(iface) else {
+            continue;
+        };
+        for m in methods {
+            let omitted = crate::hir_checks::trait_conformance::resolve_class_method(
+                &ctx.program,
+                class_id,
+                &m.name,
+            )
+            .is_none();
+            if m.has_default && omitted {
+                return Some(m.name.clone());
+            }
+        }
+    }
+    None
+}
+
+/// `Some(elem)` when the template is a carried-body generic collection and one
+/// concrete type argument `elem` is an owned / heap class with a destructor —
+/// the `E0604` leak shape. `None` (no gate) for a value / primitive argument,
+/// which carries no per-element cleanup.
+fn owned_element_in_carried_collection<'a>(
+    ctx: &LowerCtx,
+    template_id: TypeId,
+    args: &'a [HirType],
+) -> Option<&'a HirType> {
+    if !template_is_carried_collection(ctx, template_id) {
+        return None;
+    }
+    args.iter().find(|a| element_needs_cleanup(ctx, a))
+}
+
+/// `true` when `template_id` is a generic class whose methods were
+/// reconstructed from a carried Axle body (`HirFunction::carried_body`) — the
+/// stdlib collections (`ArrayList` / `HashMap` / `HashSet`), whose per-element
+/// cleanup is not reclassified per instantiation.
+fn template_is_carried_collection(ctx: &LowerCtx, template_id: TypeId) -> bool {
+    let Some((_, HirTypeDef::Class { methods, .. })) =
+        ctx.program.types.get(template_id.0 as usize)
+    else {
+        return false;
+    };
+    methods.iter().any(|fid| {
+        ctx.program
+            .functions
+            .get(fid.0 as usize)
+            .is_some_and(|f| f.carried_body)
+    })
+}
+
+/// `true` when `ty` peels to a user class that owns a heap allocation — it
+/// declares a destructor or carries an owned heap field (so a destructor is
+/// synthesised for it). Mirrors the ownership predicate `synth_dtor` and
+/// `ArrayElementCleanup::classify` use to decide per-slot cleanup.
+fn element_needs_cleanup(ctx: &LowerCtx, ty: &HirType) -> bool {
+    let Some(class_id) = ty.peel_class_id() else {
+        return false;
+    };
+    class_declares_dtor(ctx, class_id) || class_owns_heap_field(ctx, class_id)
+}
+
+/// `true` when `class_id` has an explicit destructor function.
+fn class_declares_dtor(ctx: &LowerCtx, class_id: TypeId) -> bool {
+    ctx.program
+        .functions
+        .iter()
+        .any(|f| matches!(f.kind, HirFunctionKind::Destructor { class, .. } if class == class_id))
+}
+
+/// `true` when `class_id` carries a field that owns a heap allocation (a
+/// dynamic array, `Shared<T>`, single-object `HeapOwned<T>`, or `Weak<T>`) —
+/// the field shapes `synth_dtor` releases through a synthesised destructor.
+fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
+    let Some((_, HirTypeDef::Class { fields, .. })) = ctx.program.types.get(class_id.0 as usize)
+    else {
+        return false;
+    };
+    fields.iter().any(|f| {
+        matches!(
+            f.ty,
+            HirType::Array {
+                size: ArraySize::Dynamic,
+                ..
+            } | HirType::HeapShared(_)
+                | HirType::HeapOwned(_)
+                | HirType::HeapWeak(_)
+        )
+    })
 }
 
 /// Does concrete type `arg` satisfy trait `bound`? A type satisfies a bound

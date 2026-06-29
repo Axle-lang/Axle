@@ -142,20 +142,18 @@ impl<'a> SemaPipeline<'a> {
         self.errors = self.ctx.take_errors();
 
         if self.errors.is_empty() {
-            // Destructor synthesis must precede `stamp_crate_symbols`: the
-            // mangling step below only rewrites functions present when it
-            // runs, so stamping first would leave every synthesised dtor
-            // unmangled (`Foo::__dtor`) and two dependency crates with a
-            // homonymous heap-field class would collide at link time — or
-            // silently fuse onto one dtor that frees the wrong layout.
+            // Destructor synthesis must precede `stamp_crate_symbols`: mangling
+            // only rewrites functions present when it runs, so stamping first
+            // leaves synthesised dtors unmangled (`Foo::__dtor`) — two dependency
+            // crates with a homonymous heap-field class then collide at link (or
+            // silently fuse onto one dtor that frees the wrong layout).
             timed(prof, "synth-destructors", 1, || {
                 self.synthesize_destructors()
             });
-            // Retarget primitive-receiver `TraitMethod` calls left behind by
-            // generic instantiation (`Caller<i32>`'s `item.mark()`) to the
-            // primitive's static `impl Self` body — a primitive has no RTTI
-            // header for the trait-dispatch path. Runs after instantiation
-            // (done during lowering) and before the safety walkers / codegen.
+            // Retarget primitive-receiver `TraitMethod` calls left by generic
+            // instantiation (`Caller<i32>`'s `item.mark()`) to the primitive's
+            // static `impl Self` body (a primitive has no RTTI header for trait
+            // dispatch). After instantiation (lowering), before the safety walkers.
             timed(prof, "prim-bound-dispatch", 1, || {
                 transforms::prim_bound_dispatch::run(&mut self.ctx.program)
             });
@@ -188,27 +186,24 @@ impl<'a> SemaPipeline<'a> {
             self.ctx.program.strict_error_model =
                 self.ctx.strict_error_model || !self.ctx.is_stdlib_module;
             self.run_blocking_checks();
-            // FFI-string ownership MUST run before async lowering: it
-            // matches `let x : String = <native call>`, but lowering rewrites
-            // that into a frame-field store the matcher can't see. Flagging
-            // the locals here lets `async_lowering` record which frame fields
-            // own a string so the coroutine frees them at completion / cancel
-            // (otherwise every owned string in an `async fn` leaks). Read-only,
-            // so it is safe to run before the post-check gate even on a HIR a
-            // blocking check has rejected.
+            // FFI-string ownership MUST run before async lowering: it matches
+            // `let x : String = <native call>`, but lowering rewrites that into a
+            // frame-field store the matcher can't see. Flagging the locals here
+            // lets `async_lowering` free them at completion / cancel (else every
+            // owned string in an `async fn` leaks). Read-only, so safe before the
+            // post-check gate even on a HIR a blocking check has rejected.
             self.run_ffi_string_ownership();
 
-            // Once a blocking check reports an error the HIR is known invalid.
-            // The optimisation / analysis / assertion phases assume invariants
-            // those checks establish, so running them on a rejected program is
-            // wasted work at best and a debug-assert crash at worst. Nothing
-            // past this point runs unless `self.errors` is empty — when it is,
-            // the program is returned with every late phase having run.
+            // Once a blocking check reports an error the HIR is known invalid:
+            // the late phases assume invariants those checks establish, so they
+            // run only when `self.errors` is empty — a rejected program would
+            // waste work at best and trip a debug-assert at worst.
             if self.errors.is_empty() {
                 self.lower_async();
                 self.run_post_check();
                 self.run_analyses();
                 self.assert_invariants();
+                self.run_value_trait_check();
             }
         }
         sort_errors(&mut self.errors);
@@ -432,6 +427,14 @@ impl<'a> SemaPipeline<'a> {
         timed(prof, "analyses", 1, || {
             analysis::run_all(&mut self.ctx.program, prof);
         });
+    }
+
+    /// E0605, gated off the LSP/stdlib paths (cross-unit implementors).
+    /// Needs the analyses' `trait_vtables`; see `hir_checks::value_trait_use`.
+    fn run_value_trait_check(&mut self) {
+        if self.ctx.require_main && !self.ctx.is_stdlib_module {
+            crate::hir_checks::value_trait_use::check(&self.ctx.program, &mut self.errors);
+        }
     }
 
     /// Debug-only post-conditions: well-formedness, all analyses ran,

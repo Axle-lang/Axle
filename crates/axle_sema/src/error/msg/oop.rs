@@ -28,6 +28,27 @@ impl SemanticError {
     );
 
     def_error!(
+        relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
+        "class `{class}` relies on trait `{trait_name}`'s default method \
+         `{method}` through structural conformance",
+        hint = "declare `implements {trait_name}` on `{class}` to inherit the \
+                default — a default body is only grafted for an explicit implementor"
+    );
+
+    def_error!(
+        generic_owned_element_unsupported(ty: &str) = E0604,
+        "generic collection element `{ty}` must be a value or primitive type",
+        hint = "storing owned/heap-class elements in a generic collection is not yet \
+                supported — use a value/primitive element type."
+    );
+
+    def_error!(
+        trait_no_implementors(name: &str) = E0605,
+        "trait `{name}` has no implementors and cannot be used as a value type",
+        hint = "add a class that implements `{name}`, or a primitive `impl Self` for it."
+    );
+
+    def_error!(
         match_type_unsupported(msg: &str) = E0602,
         "this `match type` arm is marked unsupported: {msg}",
         hint = "The selected type has no valid lowering here. Pass a type the \

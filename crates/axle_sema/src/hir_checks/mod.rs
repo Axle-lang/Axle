@@ -34,6 +34,7 @@ pub mod range_check;
 pub mod return_type;
 pub mod trait_conformance;
 pub mod unsupported_features;
+pub mod value_trait_use;
 
 /// Shared fixtures for the `hir_checks` unit-test modules. Hosting the
 /// one `(stmts, locals) -> HirFunction` builder here keeps the flow

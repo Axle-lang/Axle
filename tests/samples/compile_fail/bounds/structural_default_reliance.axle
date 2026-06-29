@@ -1,0 +1,33 @@
+// EXPECT_ERROR: E0606
+// `Printable` requires `show()` and supplies a *default* body for `print()`.
+// `Label` provides `show()` but omits `print()` and never declares
+// `implements Printable`. It conforms only *structurally*, so it gets no
+// `(Printable, Label)` vtable row — the default body is grafted solely for a
+// declared implementor. A bounded `<T: Printable>` call through `T` would hit
+// the dispatch default arm and abort. Rejected at the bound: declare
+// `implements`. (Adding `: Printable` to `Label` makes this legal.)
+trait Printable {
+    fn show() : string;
+    fn print() : void {
+        Console::println(this.show());
+    }
+}
+
+class Label {
+    text : string,
+    constructor(t : string) { this.text = t; }
+    fn show() : string { return this.text; }
+}
+
+class Holder<T: Printable> {
+    item : T,
+    constructor(item : T) { this.item = item; }
+}
+
+fn use_it(h : Holder<Label>) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}
