@@ -49,18 +49,14 @@ impl CrateId {
 
 /// Identifier of a user-defined type (`struct`, `class`, `trait`,
 /// `enum`, alias) within a [`crate::HirProgram`].
+///
+/// `TypeId` deliberately does **not** derive `Default`: `TypeId(0)` is
+/// the reserved "unresolved" sentinel (CONV-025), so a silent
+/// `..Default::default()` that left a `TypeId` field at `0` would
+/// smuggle the sentinel past the watchdog. Every `TypeId` must be
+/// resolved through the naming table / stdlib metadata.
 #[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 pub struct TypeId(pub u32);
 

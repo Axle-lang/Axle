@@ -35,7 +35,9 @@ pub(super) fn materialise(ctx: &mut LowerCtx, inst: &Instantiation<'_>) {
         let Some(new_fid) = clone_method_for_instance(ctx, s.template_fid, inst) else {
             continue;
         };
-        let method_idx = append_instance_method(ctx, inst.instance_id, new_fid);
+        let Some(method_idx) = append_instance_method(ctx, inst.instance_id, new_fid) else {
+            continue;
+        };
         ctx.naming
             .sigs
             .method_tables
@@ -86,17 +88,18 @@ fn collect_satisfied(ctx: &LowerCtx, inst: &Instantiation<'_>) -> Vec<Satisfied>
 
 /// Append `fid` to the instance class's method list, returning its index —
 /// the `MethodId` codegen uses to index `class_defs[instance].methods`. The
-/// instance is always a class here (the caller just built it), so a missing
-/// class def is a no-op returning a benign `0`.
+/// instance is always a class here (the caller just built it); `None` on the
+/// degenerate "not a class" arm so the caller skips registering a bogus
+/// `MethodId::new(0)` (which would alias method slot 0) into `method_tables`.
 fn append_instance_method(
     ctx: &mut LowerCtx,
     instance_id: TypeId,
     fid: axle_hir::FunctionId,
-) -> u32 {
+) -> Option<u32> {
     if let Some(HirTypeDef::Class { methods, .. }) = ctx.program.types_def_mut(instance_id) {
         let idx = methods.len() as u32;
         methods.push(fid);
-        return idx;
+        return Some(idx);
     }
-    0
+    None
 }

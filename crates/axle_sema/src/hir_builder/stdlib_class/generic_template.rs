@@ -33,7 +33,8 @@ use axle_hir::visitor::HirVisitMut;
 use axle_hir::{FunctionId, HirFunctionKind, HirType, MethodId, NodeIdAllocator, StringId, TypeId};
 
 /// Reconstruct one template method (or constructor) from its
-/// `generic_body`, returning the new [`FunctionId`].
+/// `generic_body`, returning the new [`FunctionId`] — or `None` when the
+/// export carries no `generic_body`.
 ///
 /// The body's stdlib-relative ids are translated to the user program by
 /// name (the only stable key across two independent `HirProgram`s):
@@ -42,19 +43,17 @@ use axle_hir::{FunctionId, HirFunctionKind, HirType, MethodId, NodeIdAllocator, 
 /// through the function name table. `HirNodeId`s are re-allocated so the
 /// stored template owns a unique id range in the user program.
 ///
-/// Caller contract: `export.generic_body` is `Some` — checked at the
-/// call site, so this is `expect`-guarded by that invariant.
+/// Caller contract: both call sites gate on `export.generic_body.is_some()`,
+/// so the `None` arm is the defensive floor (the invariant moved into the
+/// signature), never a path they take.
 pub(super) fn synthesise_generic_template_fn(
     ctx: &mut LowerCtx,
     class_id: TypeId,
     class_name: &str,
     export: &HirFunctionExport,
     span: Span,
-) -> FunctionId {
-    let mut f = export
-        .generic_body
-        .clone()
-        .expect("synthesise_generic_template_fn requires export.generic_body to be Some");
+) -> Option<FunctionId> {
+    let mut f = export.generic_body.clone()?;
     let refs = export.generic_body_refs.clone().unwrap_or_default();
 
     // `build_type_map` may reentrantly `synthesize` sibling classes (e.g. an
@@ -107,7 +106,7 @@ pub(super) fn synthesise_generic_template_fn(
     let name = f.name.clone();
     let fid = ctx.program.push_function(f);
     ctx.naming.ids.insert_function(name, fid);
-    fid
+    Some(fid)
 }
 
 /// Build the `stdlib TypeId → user TypeId` remap from the body's name

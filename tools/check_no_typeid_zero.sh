@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reject `TypeId::new(0)` in production code.
+# Reject `TypeId::new(0)` / `TypeId::default()` in production code.
 #
 # `TypeId(0)` is the sentinel for "unresolved" / "synthetic placeholder"
 # in `axle_hir::ids`. It's legitimate inside the type-table seeding logic
@@ -8,6 +8,8 @@
 # means a sema lowering forgot to resolve a type and is about to feed
 # codegen a sentinel that aliases the "Object" / "Unit" pre-seeded slot
 # — silently corrupting GEPs, vtable lookups, or alignment computations.
+# `TypeId::default()` derives to that same index-0 sentinel, so it is
+# banned in production for the identical reason.
 #
 # Tolerated locations:
 #   * `crates/axle_hir/src/` — the definition + test helpers live here.
@@ -43,7 +45,7 @@ for dir in "${TARGETS[@]}"; do
         fi
         # Skip lines that are comments — doc-comments naming the
         # sentinel as an anti-pattern are tolerated.
-        line_hits=$(grep -nE 'TypeId::new\(0\)' "$file" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
+        line_hits=$(grep -nE 'TypeId::(new\(0\)|default\(\))' "$file" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
         if [[ -z "$line_hits" ]]; then continue; fi
 
         # Find the start of the inline test module, if any. Lines
@@ -61,7 +63,7 @@ for dir in "${TARGETS[@]}"; do
 done
 
 if (( found_any == 1 )); then
-    echo "TypeId::new(0) found outside #[cfg(test)] in production code:"
+    echo "TypeId::new(0) / TypeId::default() found outside #[cfg(test)] in production code:"
     cat "$HITS"
     echo
     echo "Resolve the type via the LowerCtx naming table or the stdlib"
@@ -71,4 +73,4 @@ if (( found_any == 1 )); then
     exit 1
 fi
 
-echo "OK: no TypeId::new(0) in production code under ${TARGETS[*]}."
+echo "OK: no TypeId::new(0) / TypeId::default() in production code under ${TARGETS[*]}."

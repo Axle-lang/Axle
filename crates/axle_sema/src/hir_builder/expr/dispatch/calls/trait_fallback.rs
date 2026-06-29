@@ -61,7 +61,7 @@ pub(super) fn try_impl_self_method(
         }
         let names_method = matches!(
             ctx.program.types.get(m.trait_id.0 as usize).map(|(_, d)| d),
-            Some(HirTypeDef::Trait { methods, .. }) if methods.first().is_some_and(|im| im.name == method)
+            Some(HirTypeDef::Trait { methods, .. }) if methods.iter().any(|im| im.name == method)
         );
         names_method.then_some(m.function)
     })?;

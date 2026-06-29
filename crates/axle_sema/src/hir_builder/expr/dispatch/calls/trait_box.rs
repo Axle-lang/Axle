@@ -59,10 +59,13 @@ pub(crate) fn try_box_coercion(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirT
 
     let box_id = get_or_synth_box(ctx, trait_id, &prim);
     let span = arg.span;
+    // Move the primitive operand out behind a placeholder; `inner` keeps its own
+    // node id. The wrapping `HeapAlloc` gets a FRESH id — reusing the operand's
+    // would make two distinct nodes share one identity and corrupt any id-keyed
+    // analysis (escape sets, per-node caches).
     let inner = std::mem::replace(arg, HirExpr::error(arg.id, span, prim.clone()));
-    let id = inner.id;
     *arg = HirExpr {
-        id,
+        id: ctx.alloc_hir_node_id(),
         span,
         ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
         kind: HirExprKind::HeapAlloc(HirAllocation {

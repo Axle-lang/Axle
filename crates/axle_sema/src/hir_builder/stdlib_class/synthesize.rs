@@ -225,11 +225,12 @@ pub(in crate::hir_builder) fn synthesize(
             .lookup_function(&module_path, &axle_hir::naming::ctor_of(class_name))
             .cloned();
         match ctor_export {
-            Some(export) if export.generic_body.is_some() => {
-                let fid = synthesise_generic_template_fn(ctx, type_id, class_name, &export, span);
+            Some(export) if export.generic_body.is_some() => synthesise_generic_template_fn(
+                ctx, type_id, class_name, &export, span,
+            )
+            .inspect(|&fid| {
                 register_ctor_table_entry(ctx, type_id, ctor_method_idx, fid);
-                Some(fid)
-            }
+            }),
             _ => Some(register_external_ctor(
                 ctx,
                 type_id,

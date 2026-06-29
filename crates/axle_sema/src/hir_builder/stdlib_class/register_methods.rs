@@ -56,7 +56,10 @@ pub(super) fn register_methods(
         // (non-native) template method so user compilation monomorphises
         // it locally. Native-FFI methods keep the empty extern stub.
         let fn_id = if export_fn.generic_body.is_some() {
-            synthesise_generic_template_fn(ctx, class_id, class_name, &export_fn, span)
+            match synthesise_generic_template_fn(ctx, class_id, class_name, &export_fn, span) {
+                Some(fid) => fid,
+                None => continue,
+            }
         } else {
             synthesise_native_fn(
                 ctx,
