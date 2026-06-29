@@ -292,6 +292,8 @@ mod tests {
                         params: vec![],
                         return_type: HirTypeRef::Void,
                         throws: vec![],
+                        default_body: None,
+                        default_body_refs: None,
                     }],
                     extends: vec![],
                 }],

@@ -9,8 +9,11 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// Current on-disk schema version. Increment on any breaking
-/// change to the shapes below.
-pub const CURRENT_SCHEMA_VERSION: u32 = 7;
+/// change to the shapes below. Bumped to 8 when
+/// [`HirTraitMethodExport`] gained `default_body` / `default_body_refs`
+/// so a stdlib trait's default method survives the round-trip into a
+/// user compilation.
+pub const CURRENT_SCHEMA_VERSION: u32 = 8;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -189,9 +192,12 @@ pub struct HirClassExport {
 /// type-check arguments to functions taking the trait
 /// (`ThreadPoolExecutor.execute(Runnable)`).
 ///
-/// Bodies aren't carried — stdlib traits don't have default
-/// methods today; if that changes the export gains an optional
-/// `default_body` field per method.
+/// A defaulted method's body **is** carried, per method, on
+/// [`HirTraitMethodExport::default_body`] (with its companion
+/// [`HirTraitMethodExport::default_body_refs`] name table). That lets a
+/// class in a user compilation that `implements` the trait and omits the
+/// method inherit the default body cross-crate, the same way an
+/// in-unit `TraitDecl` default is grafted.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HirTraitExport {
     pub name: String,
@@ -211,6 +217,26 @@ pub struct HirTraitMethodExport {
     pub params: Vec<HirTypeRef>,
     pub return_type: HirTypeRef,
     pub throws: Vec<String>,
+    /// Full lowered body of the trait's default method (`None` for a
+    /// required, signature-only method). It travels whole so a user
+    /// compilation can graft it onto a class that `implements` the trait
+    /// and omits the method — the cross-crate mirror of the in-unit
+    /// `TraitDecl` default graft (`type_def::trait_default`). The body's
+    /// `self`-receiver and embedded ids are stdlib-build-relative; the
+    /// companion `default_body_refs` records the names so user-side
+    /// synthesis can re-map them (see `HirFunctionExport::generic_body`
+    /// for the same mechanism on generic class methods). `#[serde(default)]`
+    /// only keeps the derive total — the blob is positional bincode, so a
+    /// field change is gated by the `CURRENT_SCHEMA_VERSION` bump, not by
+    /// this default.
+    #[serde(default)]
+    pub default_body: Option<crate::HirFunction>,
+    /// Name table for the stdlib-relative ids `default_body` references —
+    /// the analogue of `HirFunctionExport::generic_body_refs`. `None` (and
+    /// empty) whenever `default_body` is `None`. `#[serde(default)]` for the
+    /// same reason as `default_body`.
+    #[serde(default)]
+    pub default_body_refs: Option<GenericBodyRefs>,
 }
 
 /// Field of a struct or class, with visibility.

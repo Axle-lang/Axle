@@ -95,3 +95,32 @@ exception TimeoutException {}
 
 /** Input could not be parsed into the requested form. */
 exception ParseException {}
+
+// ─── Default-method carrier ───────────────────────────────────
+//
+// `Rankable` ships a default `rank()` body so a class in a *user*
+// compilation that `implements Rankable` and omits the method inherits
+// it cross-crate: the default body travels in the stdlib metadata
+// (`HirTraitMethodExport::default_body`) and is grafted by
+// `axle_sema::hir_builder::type_def::trait_default`. The body is
+// deliberately a self-referential primitive (the shape the metadata graft
+// relocates today). `DefaultRankable` implements the trait and omits
+// `rank()` so the stdlib build itself grafts — and thus carries — the body.
+
+/**
+ * A type with a ranking, defaulting to the lowest rank. Implementers may
+ * override `rank()`; those that omit it inherit this default.
+ */
+trait Rankable {
+    fn rank() : i32 {
+        return 0;
+    }
+}
+
+/** Minimal `Rankable` that keeps the default `rank()`. */
+class DefaultRankable implements Rankable {
+    handle : i32;
+    constructor() {
+        this.handle = 0;
+    }
+}

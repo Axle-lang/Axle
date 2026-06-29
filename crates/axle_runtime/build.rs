@@ -256,6 +256,11 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                                     _ => None,
                                 })
                                 .collect(),
+                            // Runtime-level traits (`Closeable`) carry no default
+                            // bodies; the stdlib build owns the default-graft path
+                            // (`axle_stdlib::build_modules::metadata`).
+                            default_body: None,
+                            default_body_refs: None,
                         })
                         .collect();
                     let extends_names: Vec<String> = extends

@@ -98,9 +98,12 @@ pub(in crate::hir_builder) fn synthesize_trait(
                 return_type,
                 throws,
                 span,
-                // Trait default bodies are not carried in stdlib metadata;
-                // a metadata-reconstructed contract method has no default.
-                has_default: false,
+                // A defaulted stdlib trait method carries its body in the
+                // metadata (`HirTraitMethodExport::default_body`); the body
+                // itself is grafted per implementing class by
+                // `type_def::trait_default`, so here we only stamp the flag
+                // conformance reads to accept a class that omits the method.
+                has_default: m.default_body.is_some(),
             }
         });
         methods.push(method);
