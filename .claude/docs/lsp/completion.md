@@ -35,7 +35,7 @@ completion as appropriate.
 
 | Variant | Trigger | Producer |
 |---|---|---|
-| `AfterDot { receiver_end }` | `<expr>.` | `member_items` — walks the receiver type for fields + methods (with inheritance through `base` + `interfaces`); primitive `string` receivers get the stdlib `stringX` method table |
+| `AfterDot { receiver_end }` | `<expr>.` | `member_items` — walks the receiver type for fields + methods (with inheritance through `base` + `traits`); primitive `string` receivers get the stdlib `stringX` method table |
 | `AfterScope { namespace_text }` | `<Ident>::` | `scoped_items` — enum variants (user enum), or stdlib-class method names |
 | `InImport { segments }` | line starts with `use ` | `import_items` — child modules at the typed prefix, then exports at the leaf level |
 | `AfterColon` | preceded by `:` (not `::`) | `type_position_items` — primitives + user types + stdlib types only; no statement keywords |
@@ -54,9 +54,9 @@ drives the producer:
 
 - `User(TypeId)` → resolve `hir.types[id]`, dispatch on the variant
   (`Class` returns fields + methods + inherited members up the
-  `base` chain and through each `interface`, capped at depth 8 to
-  avoid cyclic graphs; `Struct` returns fields; `Interface` returns
-  methods + inherited interface methods; `Enum` returns empty —
+  `base` chain and through each `trait`, capped at depth 8 to
+  avoid cyclic graphs; `Struct` returns fields; `Trait` returns
+  methods + inherited trait methods; `Enum` returns empty —
   variants are reached through `Enum::Variant`, not `e.Variant`).
 - `String` → hardcoded primitive-string method table (mirrors the
   `stringX` free functions registered by sema's

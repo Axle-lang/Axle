@@ -11,15 +11,15 @@ delta-compressed against the previous token.
 |---:|---|---|
 | 0 | `VARIABLE` | `HirExprKind::Local`, `Global` |
 | 1 | `PARAMETER` | `HirExprKind::Param` |
-| 2 | `FUNCTION` | `Call(Function)`, `Call(Builtin)`, `Call(VectorBuiltin)` — emitted on `callee_span` |
-| 3 | `METHOD` | `Call(Method { … })` — emitted on `callee_span` |
+| 2 | `FUNCTION` | `Call(Function)`, `Call(Builtin)`, `Call(VectorBuiltin)` — emitted on `callee_span` (a static-path callee splits, see "Static-path call split") |
+| 3 | `METHOD` | `Call(Method { … })`, `Call(TraitMethod { … })` — emitted on `callee_span` |
 | 4 | `PROPERTY` | `Field`, `SafeField`, scoped-path leaf when the namespace isn't an enum |
 | 5 | `TYPE` | `StructInit` of a struct, scoped-path namespace when it's a non-enum non-class type |
 | 6 | `STRING` | `StringLiteral`, `CharLiteral` |
 | 7 | `NUMBER` | `IntLiteral`, `FloatLiteral` |
 | 8 | `KEYWORD` | `BoolLiteral`, `NullLiteral`, `This` |
 | 9 | `CLASS` | `User(TypeId)` resolving to `HirTypeDef::Class`; emitted on `StructInit.name_span`, `Call(Constructor).callee_span`, scoped-path namespace |
-| 10 | `INTERFACE` | `User(TypeId)` resolving to `HirTypeDef::Interface` |
+| 10 | `trait` (custom) | `User(TypeId)` resolving to `HirTypeDef::Trait` |
 | 11 | `ENUM` | `User(TypeId)` resolving to `HirTypeDef::Enum`; scoped-path namespace when it's an enum |
 | 12 | `ENUM_MEMBER` | Scoped-path leaf when the namespace is an enum |
 | 13 | `NAMESPACE` | Reserved for `use std::…` path tokens. Not yet emitted — planned. |
@@ -47,11 +47,24 @@ covering `Type::Name`. The token-collector splits it rope-side on
 `::` so each segment becomes a distinct token (namespace token +
 leaf token). See `TokenCollector::push_scoped_path`.
 
+**Static-path call split.** A static-path callee (`Console::print`,
+`Math::abs`) has a `callee_span` that covers the whole `Type::method`
+run, so painting it as a single `FUNCTION` / `METHOD` token would
+mis-colour the type head the same as the method leaf. `push_callee`
+therefore splits the span at the **last** `::` rope-side: the head gets
+its own kind colour (`named_type_token` resolves `Console` to
+class / enum / trait, defaulting to `CLASS`) and the method leaf gets
+the call's `leaf_ty` (`FUNCTION` or `METHOD`). A bare callee
+(`add`, `print`) has no `::` and emits a single `leaf_ty` token. Both
+halves are rebuilt with `Span::with_source` carrying the original
+`SourceId` — a plain `Span::new` would stamp `SourceId::ANONYMOUS`,
+which the cross-source guard filters out, silently dropping the token.
+
 For nodes whose span already equals the identifier (`Local`,
 `Param`, `Field`, literals), the collector pushes `expr.span`
 directly.
 
-## Type classification (Class / Interface / Enum / Type)
+## Type classification (Class / Trait / Enum / Type)
 
 When the collector emits a type-shaped token for a `TypeId`, it
 resolves to the most specific category the legend offers:
@@ -59,14 +72,14 @@ resolves to the most specific category the legend offers:
 ```rust
 match self.hir.types.get(id.0 as usize).map(|(_, d)| d) {
     Some(HirTypeDef::Class { .. })     => T_CLASS,
-    Some(HirTypeDef::Interface { .. }) => T_INTERFACE,
+    Some(HirTypeDef::Trait { .. }) => T_TRAIT,
     Some(HirTypeDef::Enum { .. })      => T_ENUM,
     _                                  => T_TYPE, // Struct, Alias, out-of-range
 }
 ```
 
 Themes that distinguish `entity.name.type.class` from
-`entity.name.type.interface` from `entity.name.type.enum` pick up
+`entity.name.type.trait` from `entity.name.type.enum` pick up
 the difference automatically through `contributes.semanticTokenScopes`
 in the VS Code extension manifest. See
 [`vscode-extension.md`](vscode-extension.md).

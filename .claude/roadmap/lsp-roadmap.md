@@ -158,6 +158,89 @@ get-started walkthrough. Remaining:
 
 ---
 
+## Trait / generics surface — completed and deferred items
+
+The items below were audited and resolved.
+
+**Completed:**
+
+- **Generic type-param names in signatures.** `HirFunction.type_params` names are
+  now threaded through `axle_sema::pretty::pretty_type_named` (new) and wired
+  into `render.rs`: `param_labels`, `error_set_suffix`, and `signature_from_labels`.
+  A generic function now shows `fn id<T>(x: T) : T` instead of `fn id(x: T0) : T0`.
+  The `<T>` clause appears in hover and signature-help.
+
+- **Signature help on trait-method calls.** `HirCallTarget::TraitMethod` previously
+  returned `None` from `resolve_callee` (no backing `HirFunction`). The new
+  `signature_help::trait_method` sub-module builds the popup from `HirTraitMethod`'s
+  contract (params, return type, throws) directly.
+
+- **Goto on trait-method call.** Now navigates to the specific method's `span`
+  (from `HirTypeDef::Trait.methods[method_index]`) rather than the trait head.
+  Falls back to the trait head when the index is out of range.
+
+- **References on trait-method call.** Now returns `RefTarget::Type(trait_id)` —
+  navigates to the trait definition rather than returning nothing.
+
+- **Param-name inlay hints on trait-method calls.** The new
+  `collect_trait_method_param_hints` method in `Collector` looks up param names
+  from `HirTraitMethod.params`, skips the `self` receiver, and emits hints for
+  the user-facing arguments.
+
+- **Defaulted trait methods coloured `Abstract` despite a body.** `decls.rs` now
+  checks `m.has_default` and applies `Mod::Definition` for defaulted methods,
+  `Mod::Abstract` for contract-only ones.
+
+- **`TypeParameter` semantic-token type added to legend.** Appended at index 14
+  (`Tok::TypeParameter → SemanticTokenType::TYPE_PARAMETER`). The legend is a
+  wire contract; new types append. No emission sites yet — editors receive the
+  type in the advertised legend but no tokens carry it until emission is added.
+
+- **`dyn` keyword hover.** Added to `KEYWORD_DOCS` in `hover_keyword.rs` (it is a
+  real lexer keyword; the `keyword_docs_keys_lex` test passes).
+
+- **TextMate grammar: `interface` → `trait`, `dyn` added.**
+  - `storage.type.declaration.axle`: `interface` replaced by `trait`.
+  - Declarations head pattern: `interface` replaced by `trait`.
+  - `storage.modifier.axle`: `dyn` added alongside the other modifiers.
+
+**Deliberately deferred:**
+
+- **`HirType::Dyn` variant** (`dyn Trait` existential at the HIR level). Hover on
+  a `dyn Printable` type annotation currently shows the inner trait name via
+  `HirType::User`. A proper `HirType::Dyn(TypeId)` variant would let the LSP
+  surface the `dyn` prefix and enable `dyn`-receiver member completion. Blocked
+  on a sema change (new HIR type variant + substitution update); too invasive to
+  add in the LSP alone. Track in sema roadmap.
+
+- **Context-aware `type` keyword hover.** Hover on the `type` keyword inside
+  `match type T { … }` shows the generic type-alias doc entry. The keyword handler
+  has no HIR context to distinguish alias declaration from `match type`; fixing
+  it requires passing the enclosing expression kind down to the keyword fallback.
+  Deferred until the hover path carries per-token HIR context.
+
+- **`HirType::TypeParam` arm in member completion.** `completion/members.rs`
+  returns nothing for a receiver whose type is `TypeParam(n)` — the bound
+  information (`T : Trait`) is not stored on `HirFunction.type_params` (names
+  only). Offering the bound's methods requires new sema infrastructure: a
+  per-TypeParam bound list stamped on the HIR. Deferred until sema tracks
+  generic bounds in the type table.
+
+- **`when` / `impl` grammar keywords.** These contextual keywords are not in the
+  Axle lexer's reserved-word list (`Token::When` / `Token::Impl` do not exist),
+  so they cannot be added to `hover_keyword.rs` (the `keyword_docs_keys_lex` test
+  would fail) or to a keyword-class TextMate pattern without mis-coloring user
+  identifiers named `when` or `impl`. Deferred until the language finalises their
+  reserved status.
+
+- **`TypeParameter` semantic-token emission.** The legend now advertises
+  `typeParameter` (index 14), but no site emits tokens with it — `HirFunction.type_params`
+  carries names but no source spans for the `<T>` clause tokens. Emitting them
+  requires sema to stamp a span per type-param declaration. Deferred until sema
+  provides those spans.
+
+---
+
 ## Explicitly not planned
 
 Recorded so they aren't re-proposed (see `capabilities.md` for the

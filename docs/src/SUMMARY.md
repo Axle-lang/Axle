@@ -12,6 +12,7 @@
 
 - [Language tour](./language/tour.md)
 - [Concept index](./language/concept-index.md)
+- [Generics and traits](./language/generics-and-traits.md)
 - [Conventions](./language/conventions.md)
 
 # Memory and ownership

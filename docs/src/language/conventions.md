@@ -14,7 +14,7 @@ stdlib examples and the `axle` tooling output.
 
 | Kind | Convention | Example |
 |---|---|---|
-| Types (classes, interfaces) | `PascalCase` | `ArrayList`, `IOException`, `Runnable` |
+| Types (classes, traits) | `PascalCase` | `ArrayList`, `IOException`, `Runnable` |
 | Free functions, methods | `camelCase` | `parseInt`, `readLine`, `getName` |
 | Variables, parameters, fields | `camelCase` | `userName`, `lineCount` |
 | Boolean queries | `is…` / `has…` / `can…` | `isEmpty`, `hasNext`, `canRead` |
@@ -38,9 +38,9 @@ use std::io::File;
 // 2. Top-level constants
 const MAX_LINES : i32 = 1000;
 
-// 3. Types (interfaces before classes that implement them)
-interface Encoder {
-    encode(s : string) : string;
+// 3. Types (traits before classes that implement them)
+trait Encoder {
+    fn encode(s : string) : string;
 }
 
 class Base64 implements Encoder {

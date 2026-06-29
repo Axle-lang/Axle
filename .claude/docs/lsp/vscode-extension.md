@@ -10,9 +10,9 @@ LSP's wire surface into a useful editor experience.
 |---|---|
 | `contributes.languages` | Registers `.axle` file extension under language id `axle`, points at `language-configuration.json` (brackets, comments, indentation, on-enter rules for doc-comments). |
 | `contributes.grammars` | TextMate grammar (`syntaxes/axle.tmLanguage.json`). Used as a fallback before semantic tokens arrive and as a syntax layer when the LSP is unavailable. |
-| `contributes.snippets` | Snippets (`snippets/axle.json`) covering `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await`, generic class / fn, struct literal, lambda, multi-arm match, doc-comment template, etc. |
+| (LSP-served snippets) | Snippets are delivered by the server through `textDocument/completion` in bare-identifier position only (`axle_lsp::completion::snippets`), so they never pollute member / scoped / type positions — covering `fn main`, `class`, `trait`, `try / catch`, `defer`, `spawn` / `await`, generic class / fn, struct literal, multi-arm match, doc-comment template, etc. The native `contributes.snippets` / `snippets/axle.json` contribution was removed. |
 | `contributes.semanticTokenScopes` | Maps each of the 14 LSP semantic-token types onto its canonical TextMate scope (`entity.name.type.class`, `entity.name.function.member`, …) so existing themes colour Axle correctly without per-theme overrides. |
-| `contributes.configurationDefaults` | Ships `editor.semanticTokenColorCustomizations` defaults for the built-in Dark+ and Light+ themes, distinguishing classes / interfaces / enums / enum members / namespaces from the generic type colour. |
+| `contributes.configurationDefaults` | Ships `editor.semanticTokenColorCustomizations` defaults for the built-in Dark+ and Light+ themes, distinguishing classes / traits / enums / enum members / namespaces from the generic type colour. |
 | `contributes.taskDefinitions` | Declares the `axle` task type with `command` / `args` / `file` properties. |
 | `contributes.configuration` | 11 settings (see below). |
 | `contributes.commands` | `axle.restartServer`, `axle.showServerLog`. |

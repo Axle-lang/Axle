@@ -39,13 +39,13 @@ shows the server state:
 
 | Feature | What it does |
 |---|---|
-| **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Console::println("hi")` it colours the `Console` namespace and the `println` method, never the parens or the string argument. Classes, interfaces, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
+| **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Console::println("hi")` it colours the `Console` namespace and the `println` method, never the parens or the string argument. Classes, traits, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
 | **Contextual completion** | After `.` you only see fields and methods of the receiver type. After `::` you see enum variants or module exports. After `use std::` you walk the stdlib path tree. In a type position (`let x : `, `fn f(x : `) you only see types — never statement keywords like `if` or `let`. |
 | **Hover** | The expression's type plus a kind classification, the symbol's doc-comment (yours or the stdlib's), and — on locals and parameters — a **memory-behaviour summary**: which storage tier the compiler chose, the ownership contract, whether the binding is reassigned. |
-| **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration — **across project files**. `Go to Type Definition` and `Go to Implementations` (interface → implementing classes) work too. |
+| **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration — **across project files**. `Go to Type Definition` and `Go to Implementations` (trait → implementing classes) work too. |
 | **Find references** | Locals, parameters, and free functions — across project files. |
 | **Rename** | Locals, parameters, and free functions, project-wide: the edit touches every file that references the symbol. |
-| **Document outline** | Tree of every class, struct, interface, enum, and free function in the current file — navigable through `Outline:` view and `Ctrl+Shift+O`. |
+| **Document outline** | Tree of every class, struct, trait, enum, and free function in the current file — navigable through `Outline:` view and `Ctrl+Shift+O`. |
 | **Workspace symbols** | Substring search via `Ctrl+T` — covers the whole project once any of its files is open. |
 | **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](../errors/errors.md). |
 | **Editor lints** | Unused variables / parameters are greyed out; a `let` that's never reassigned gets a "consider `const`" hint — both with one-click fixes. |
@@ -96,7 +96,7 @@ Dark+ and Light+ themes. To override the colour of any token type
 "editor.semanticTokenColorCustomizations": {
     "rules": {
         "class:axle":      { "foreground": "#FFD580", "bold": true },
-        "interface:axle":  { "foreground": "#C9A0DC", "italic": true },
+        "trait:axle":  { "foreground": "#C9A0DC", "italic": true },
         "enum:axle":       { "foreground": "#A8E6CF" },
         "enumMember:axle": { "foreground": "#FFB6C1" },
         "namespace:axle":  { "foreground": "#87CEEB" }
@@ -105,7 +105,7 @@ Dark+ and Light+ themes. To override the colour of any token type
 ```
 
 Every token type you can target, scoped to Axle with `:axle` :
-`namespace`, `class`, `interface`, `enum`, `enumMember`, `type`,
+`namespace`, `class`, `trait`, `enum`, `enumMember`, `type`,
 `function`, `method`, `parameter`, `variable`, `property`,
 `keyword`, `string`, `number`.
 
@@ -172,7 +172,7 @@ recipe is:
 The protocol speaks plain LSP — no custom extensions, no proprietary
 methods. Semantic-token rendering depends on the editor mapping the
 14 token types the server advertises (`namespace`, `class`,
-`interface`, `enum`, `enumMember`, `type`, `function`, `method`,
+`trait`, `enum`, `enumMember`, `type`, `function`, `method`,
 `parameter`, `variable`, `property`, `keyword`, `string`, `number`)
 to its theme. The VS Code extension does this through
 `semanticTokenScopes`; other editors typically need a few lines of

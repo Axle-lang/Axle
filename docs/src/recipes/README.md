@@ -18,7 +18,7 @@ shape of the language and the style every recipe assumes.
 | Recipe | What you'll learn |
 |---|---|
 | [Collections](./collections.md) | `ArrayList`, `HashMap`, `HashSet`, iteration patterns |
-| [Object-oriented programming](./oop.md) | classes, inheritance, interfaces, generics |
+| [Object-oriented programming](./oop.md) | classes, inheritance, traits, generics |
 | [Files and I/O](./io-files.md) | `File`, `BufferedReader` / `Writer`, streams |
 | [Strings and text](./strings-text.md) | string ops, `StringBuilder`, parsing, regex, JSON |
 | [Numeric and time](./numeric-time.md) | `Math`, `Random`, `LocalDateTime`, timestamps |

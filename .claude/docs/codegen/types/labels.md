@@ -23,7 +23,11 @@ them:
   (`LL_ARENA_FAST_BB` / `LL_ARENA_SLOW_BB` / `LL_ARENA_DONE_BB`, …).
 - **Control flow** — `LL_IF_*` / `LL_IFX_*` (`if`-expr), `LL_WHILE_*`,
   `LL_FOR_*`, `LL_DO_*`, `LL_LOOP_*`, `LL_LOGIC_*` (short-circuit).
-- **Match / interface dispatch** — `LL_MATCH_*`, `LL_IFACE_*`.
+- **Match / trait dispatch** — `LL_MATCH_*`, `LL_TRAIT_*` (the
+  RTTI `switch` on the receiver's `__type_id`: `LL_TRAIT_TAG_LOAD`,
+  `LL_TRAIT_DISPATCH_{SLOT,MERGE,DEFAULT,VAL}`, the per-implementor
+  `ll_trait_case(i)` factory, and `LL_TRAIT_DISPATCH_ABORT` for the
+  vtable-drift trap on the default arm).
 - **Exceptions** — `LL_TRY_*` (try/catch dispatch), `LL_POST_CALL_*`
   (post-call unwind check), `LL_THROW_*`.
 - **Safe-field `?.`** — `LL_SAFE_*` (null-guard diamond).

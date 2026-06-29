@@ -28,26 +28,24 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 
 **Retired in this range** : E0007, E0011, E0012 (constructor helpers that no pass ever called). E0010 was retired and is now reused for the definite-assignment rule (read of a possibly-uninitialised local). E0020 was never minted (gap kept for symmetry with the pre-0021 unreachable diagnostic).
 
-## Abstract classes & methods (E0022-E0025)
+## Abstract classes & methods (E0022-E0025) — **retired**
 
-Axle resolves method calls statically (no virtual dispatch), so `abstract` is a compile-time contract. Enforced by `hir_checks::abstract_methods` (E0023/E0024/E0025) and the `new` lowering (E0022).
+The `abstract` keyword was removed: with no virtual dispatch it only ever
+expressed a compile-time obligation, which a `trait` (RTTI-backed
+dispatch) covers strictly better. E0022-E0025 are retired and their slots
+remain reserved. Required-method contracts now go through traits
+(E0026/E0029/E0030); a base class with a default body that subclasses
+override is a plain `class`.
 
-| Code | Trigger |
-|---|---|
-| E0022 | `new T(…)` where `T` is an `abstract class` — a contract has no concrete body to instantiate |
-| E0023 | `abstract fn` declared in a non-abstract class (also rejects `abstract` + `static`/`native`/`async`) |
-| E0024 | A non-abstract class inherits an abstract method without overriding it |
-| E0025 | A method call statically resolves to an abstract method (receiver typed as the abstract base) — call it on the concrete subclass type |
+## Trait conformance (E0026, E0029-E0030)
 
-## Interface conformance (E0026, E0029-E0030)
-
-Enforced by `hir_checks::interface_conformance` — a class that names an interface in its `implements` clause must satisfy the whole contract, and an interface-typed receiver only sees the contract.
+Enforced by `hir_checks::trait_conformance` (the trait contract lowers to the shared `HirTypeDef::Trait` representation) — a class that names a trait in its `implements` / `:` clause must satisfy the whole contract, and a trait-typed receiver only sees the contract.
 
 | Code | Trigger |
 |---|---|
-| E0026 | A class declares `implements I` but is missing one of `I`'s methods |
-| E0029 | A class method's signature does not match the interface contract (parameter / return types differ) |
-| E0030 | A method called through an interface-typed receiver is not in the interface's contract |
+| E0026 | A class declares `implements T` (or `: T`) but is missing one of `T`'s methods |
+| E0029 | A class method's signature does not match the trait contract (parameter / return types differ) |
+| E0030 | A method called through a trait-typed receiver is not in the trait's contract |
 
 ## Cross-crate resolution (E0027-E0028)
 
@@ -64,7 +62,7 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 |---|---|
 | E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
 
-## Inheritance graph (E0001 extends-Exception, E0032 cycle)
+## Inheritance graph (E0001 extends-Exception, E0032 cycle, E0033 multiple bases)
 
 Enforced by `hir_builder::passes::check_inheritance`, which runs once every
 class id is registered (after `preregister_field_layouts`) so it sees the
@@ -74,6 +72,7 @@ class id is registered (after `preregister_field_layouts`) so it sees the
 |---|---|
 | E0001 | A user `class` extends `Exception` (or transitively reaches it) — declare an exception type with `exception X { … }` instead. Order-independent: `class A extends B` / `class B extends Exception` is rejected whichever is declared first. The `exception`-form (`is_exception`) and stdlib modules are exempt. |
 | E0032 | An inheritance cycle — a class's `extends` chain reaches itself (`class A extends B` / `class B extends A`, or `class A extends A`). Each class that is genuinely part of the cycle is reported; a class merely descending into a cycle is not, so the error count is the cycle size, not multiplied by its tails. |
+| E0033 | More than one **base class** in a `:` supertype list — `class C : A, B` where both `A` and `B` are classes. Axle is single-inheritance; the `:` list may name at most one base class (plus any number of traits). Sema classifies each supertype via the `name → DeclarationKind` registry and rejects a second class. |
 
 ## Enums (E0001 factories)
 
@@ -166,7 +165,7 @@ These are sema-side rejections with a precise span for shapes the parser accepts
 | E0701 | `async { … }` block at expression position (`spawn fn(...)` + `future.await()` are supported) | SPEC ONLY |
 | E0703 | `try (resource) { … }` (try-with-resources) | SPEC ONLY |
 | E0704 | Retired — was the `unset(x)` placeholder; `unset` is not a keyword. The slot is not reused | RETIRED |
-| E0705 | Nested type declaration (nested `class` / `struct` / `interface` — only nested `fn` is lifted today) | SPEC ONLY |
+| E0705 | Nested type declaration (nested `class` / `struct` / `trait` — only nested `fn` is lifted today) | SPEC ONLY |
 | E0707 | Raw-pointer operation outside `unsafe` — dereference of a `ptr<T>` or an `i64 ↔ ptr<T>` cast performed outside an `unsafe { … }` block | ENFORCED |
 
 E0707 is not an unimplemented-feature placeholder: it is the active
@@ -242,9 +241,24 @@ transform rewrites the body. See
 | E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
 | E0726 | `async fn` without a suspension point (`await` / `.join()` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |
 
-## Reserved for GPU (E0600-E0610)
+## Generics / traits (E0601, E0602, E0603, E0609)
 
-Range reserved for `@gpu` kernel restrictions. **Not allocated until implementation starts**. See [`../gpu/kernel-restrictions.md`](../gpu/kernel-restrictions.md).
+Monomorphisation-time rejections at the instantiation / call site. E0601 is minted by `stdlib_class/instantiate/bounds.rs`; E0602 by `hir_builder/expr/ctrl/match_type.rs`; E0603 by `stdlib_class/instantiate/free_fn.rs` (at the call site); E0609 by `hir_checks/trait_conformance`. See [`../sema/typing/traits-and-generics.md`](../sema/typing/traits-and-generics.md).
+
+| Code | Trigger |
+|---|---|
+| E0601 | A trait bound `<T: Trait>` is not satisfied by the concrete type argument supplied at the call site (`save(socket)` where `Socket` is not `Serialize`). The diagnostic points at the argument, not the generic definition. Satisfaction is by any of three paths — `class_implements`, the trait's `impl Self` table, or structural conformance. |
+| E0602 | A `match type` arm marked `unsupported "msg"` is selected — by a concrete scrutinee or at a generic instantiation. Raised in sema (carrying the author's message) so the residual node never reaches codegen. |
+| E0603 | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position. Explicit type-argument calls are not a surface, so such a function is uninstantiable. |
+| E0609 | A throwable class (`extends Exception`, directly or transitively) implements a trait. A throwable carries its `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload` ABI), whereas trait dispatch reads the tag from the *leading* header slot — so the combination would read the first user field as the tag and miscompile. Rejected in sema (and re-asserted at codegen by the trait-dispatch invariant, which reads the tag from offset 0). |
+
+**Reserved in this range** : E0604–E0608 stay open for the generics / traits family. They carry **no `ErrorCode` variant** (`axle_sema::error::code` has only the reserved comment). The trait-correctness cases people reach for here are already covered by existing codes, so no new code is minted:
+
+- A **static** class method offered against an **instance** trait contract is reported as a missing body — **E0026** (`trait_conformance::signature_matches` rejects a receiver-less method, since trait dispatch prepends a receiver with no parameter slot).
+- A trait-method **override / inherited signature mismatch** is **E0029** — conformance re-checks the full base chain, so an override whose signature drifts from the contract is caught.
+- A checked exception that escapes a **trait-typed call** is **E0005** — the call site enforces the trait method's declared `!` set exactly like a direct call.
+
+E0607 remains earmarked for the real `dyn` fat-pointer / heterogeneous-`dyn` case (a non-dyn-compatible `dyn Trait`); see `roadmap/remaining.md` §DyN-FP. The other slots (E0604, E0605, E0606, E0608) are unassigned. One known **unguarded** shape: a value typed as a trait with **zero implementing classes** has an empty `trait_vtables` and could ICE at codegen on that uncommon path — a dedicated guard (and code) is a deferred roadmap item.
 
 ## Codegen errors
 

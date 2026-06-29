@@ -8,6 +8,8 @@ Internal compiler specs. Not an index of the whole project — per-crate
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
 3. **`overview/crate-layout.md`** — the 16 crates and the L1-L4 layering rules
+4. **`north-star.md`** — the coherent target surface (trait / `->` / bounds / `match type` / `dyn` / `@derive`) and what is shipped vs design-only
+5. **`language.md`** — the shipped user surface in detail
 
 ## Areas
 

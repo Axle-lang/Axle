@@ -1,18 +1,20 @@
 ---
 title: "Object-oriented programming"
-description: "Axle's class system: single inheritance, constructors and drop() destructors, abstract classes and interface contracts, with method resolution."
-tags: ["oop", "classes", "inheritance", "interfaces"]
+description: "Axle's class system: single inheritance, constructors and drop() destructors, trait contracts, with method resolution."
+tags: ["oop", "classes", "inheritance", "traits"]
 ---
 
 # Object-oriented programming
 
-Axle's class system is class-based : single inheritance, explicit
-constructors and an optional `drop()` destructor, `abstract` classes and
-methods, and `interface` contracts. Class-method calls resolve
-statically on the receiver's declared type; an `interface`-typed receiver
-dispatches dynamically through a runtime type tag (see below). Generics
-are monomorphised at compile time over four representations — `i32`,
-`i64`, `f64`, `string` — but feel like generic types in source.
+Axle's class system is class-based: single inheritance, explicit
+constructors and an optional `drop()` destructor, and `trait` contracts.
+Class-method calls resolve statically on the receiver's declared type; a
+`trait`-typed or `dyn Trait` receiver dispatches dynamically through a
+runtime type tag (see below). The canonical form `class Foo : Base, Trait`
+places the base class and any number of traits in one `:` list; the legacy
+`extends`/`implements` spelling is also accepted. Generics are monomorphised
+at compile time over four representations — `i32`, `i64`, `f64`, `string`
+— but feel like generic types in source.
 
 ## A class
 
@@ -96,18 +98,21 @@ class Square extends Shape {
   a base method calling `this.area()` runs the base version.
   There is no virtual dispatch through a base-typed *class* variable —
   to reach an override, narrow the binding with an `is` test (see
-  *Runtime type tests* below) or model the contract as an `interface`,
+  *Runtime type tests* below) or model the contract as a `trait`,
   which dispatches dynamically.
 
 ### Single inheritance only
 
 A class extends **one** base. Multiple inheritance is not
-supported — use interfaces for cross-cutting capabilities.
+supported — use traits for cross-cutting capabilities.
 
 ### Inheritance walks the field layout
 
 ```axle
-class A { x : i32, constructor(x : i32) { this.x = x; } }
+class A {
+    x : i32,
+    constructor(x : i32) { this.x = x; }
+}
 class B extends A {
     y : i32,
     constructor(x : i32, y : i32) {
@@ -133,30 +138,32 @@ The runtime layout of `C` is `[x, y, z]` — base fields come first,
 in declaration order. Field accesses go through stable offsets, so
 upcasts are free.
 
-## Interfaces
+## Traits
 
-An `interface` is a contract that classes opt into with `implements` —
-and, unlike class inheritance, it **is** a dispatch mechanism: a value
-can be held or passed **as** the interface type, and the call is resolved
-at runtime from the receiver's concrete type.
+A `trait` is the sole named capability contract. A class opts in with
+`implements` (or the unified `:` syntax below), and a trait-typed
+receiver dispatches at runtime from the instance's concrete type
+through its RTTI header.
+
+### Basic contract
 
 ```axle
-interface Reader {
-    read() : i32;
+trait Reader {
+    fn read() : i32;
 }
 
-class Mem implements Reader {
+class Mem : Reader {
     v : i32,
     constructor(v : i32) { this.v = v; }
     fn read() : i32 { return this.v; }
 }
 
-class Const implements Reader {
+class Const : Reader {
     constructor() {}
     fn read() : i32 { return 12; }
 }
 
-fn use_reader(r : Reader) : i32 {   // receiver held *as* the interface
+fn use_reader(r : Reader) : i32 {   // receiver held *as* the trait
     return r.read();                // dispatched at runtime from r's type
 }
 
@@ -167,21 +174,217 @@ fn main() : i32 {
 }
 ```
 
-- `interface` lists method signatures, no bodies.
-- `implements Interface1, Interface2` on a class — several interfaces may
-  be named.
-- The compiler **verifies conformance**: a class that names an interface
+- The compiler **verifies conformance**: a class that names a trait
   but omits one of its methods is **E0026**, and a provided method whose
-  signature doesn't match the contract is **E0029**.
-- Dispatch is dynamic: each instance carries a hidden type tag (a leading
-  RTTI header), and a call through an interface-typed receiver selects the
-  concrete class's body from it — `Mem` and `Const` flowing into the same
-  `Reader` slot run different `read` bodies. Calling, through an
-  interface, a method its contract doesn't declare is **E0030**.
+  signature doesn't match the contract is **E0029** (the check re-walks the
+  base chain, so a drifting override is caught too). A `static` method never
+  satisfies an instance contract — it has no receiver, so the contract method
+  reads as missing (E0026). Calling through a trait-typed receiver a method
+  not in its contract is **E0030**.
+- A trait may name **super-traits** (`trait Reader : Closeable`), and a
+  sub-trait value flows into a super-trait slot: a `Reader` is accepted
+  where a `Closeable` is expected.
+- Dispatch is dynamic: each instance carries a hidden type tag (a
+  leading RTTI header), and a call through a trait-typed receiver
+  selects the concrete class's body from it — `Mem` and `Const`
+  flowing into the same `Reader` slot run different `read` bodies.
+- A trait method's declared error set is part of the contract: a checked
+  exception that can escape a **trait-typed call** must be handled or
+  re-declared in the caller's `!` set, exactly like a direct call — **E0005**
+  otherwise.
 
-Interfaces are the runtime-polymorphism path; class-inheritance method
-calls stay static (resolved on the declared type). Take an interface
-parameter when one routine must run different bodies per concrete type.
+### Unified class header — `class Foo : Base, Trait`
+
+The `:` form unifies the supertype list: base class and traits are
+listed together, separated by commas, after a single `:`. Sema
+classifies each entry as a base class or a trait from its declaration;
+at most one base class is allowed (E0033 otherwise).
+
+```axle
+class Shape {
+    name : string,
+    constructor(name : string) { this.name = name; }
+    fn describe() : string { return this.name; }
+}
+
+trait Renderable {
+    fn render() : string;
+}
+
+trait Serialisable {
+    fn toJson() : string;
+}
+
+// Shape is the base class; Renderable and Serialisable are traits.
+class Sprite : Shape, Renderable, Serialisable {
+    x : i32,
+    y : i32,
+
+    constructor(name : string, x : i32, y : i32) {
+        super(name);
+        this.x = x;
+        this.y = y;
+    }
+
+    fn render() : string {
+        return this.name + " at " + this.x + "," + this.y;
+    }
+
+    fn toJson() : string {
+        return "{\"name\":\"" + this.name + "\"}";
+    }
+}
+```
+
+The legacy `extends`/`implements` spelling is also accepted and
+lowers to the same HIR.
+
+### Default method bodies
+
+A trait method may carry a **default body** — an implementation a class
+inherits when it does not supply its own:
+
+```axle
+trait Printable {
+    fn show() : string;
+
+    fn print() : void {                   // default body
+        Console::println(this.show());
+    }
+}
+
+class Label : Printable {
+    text : string,
+    constructor(text : string) { this.text = text; }
+    fn show() : string { return this.text; }
+    // `print()` is inherited from the trait default
+}
+
+fn main() : i32 {
+    let lbl : Label = new Label("hello");
+    lbl.print();          // prints "hello"
+    return 0;
+}
+```
+
+A class omitting a defaulted method satisfies the contract (the compiler
+grafts the trait body onto the class); a class may still override the
+default by providing its own method of the same name and matching
+signature. The inherited default is callable both on a **concrete**
+binding (`lbl.print()` above) and through a **trait-typed** receiver
+(`fn run(p : Printable) { p.print(); }`), and resolves regardless of
+declaration order — a defaulted method may be called *before* its class
+is declared in the file. One edge remains (see the roadmap): a default
+body on a trait imported from another crate / the stdlib is not grafted
+(the body is not carried in the package metadata).
+
+### `impl Self` — equipping types without `implements`
+
+An `impl Self` block inside a trait records concrete types that
+satisfy the trait **without** an `implements` clause — this is how a
+primitive (`i32`, `string`) can satisfy a user trait's bound. (`Hashable`
+and `Comparable` are illustrative trait names, not built-ins: the stdlib
+ships no such trait and uses no `impl Self` block of its own — a trait with
+an `impl Self` table is something you declare.)
+
+Each branch is `Type => body`, in one of three callable forms plus a
+rejection marker:
+
+- an **inline expression** (`i32 => this * 2`) — `this` is the receiver value;
+- a **`{ … }` block** (`i32 => { return …; }`);
+- a bare-name **delegation** (`i32 => someFn`), which desugars to
+  `someFn(this, <method params>)` — the target receives the value-self
+  first, then the trait method's parameters;
+- `unsupported "msg"`, which lets the type *satisfy a bound* but is not
+  callable (selecting it on a call is a compile error).
+
+For example, with the inline-expression form:
+
+```axle
+trait Describable {
+    fn describe() : string;
+
+    impl Self {
+        i32    => "an integer",
+        string => "a string",
+    }
+}
+
+fn main() : i32 {
+    let n : i32 = 42;
+    Console::println(n.describe());   // "an integer" — dispatched to the i32 branch
+    return 0;
+}
+```
+
+A method call on a concrete primitive (`n.describe()`) resolves
+statically to the matching `impl Self` branch, so `i32` carries the
+trait method without any `implements` clause.
+
+A primitive that satisfies a trait via `impl Self` can also be **used
+anywhere a trait-typed value is expected** — as a call argument
+(`fn take(x : Describable)` accepts `take(42)`), as a variable
+(`let x : Describable = 42;`), or as a return value
+(`fn make() : Describable { return 42; }`). The compiler boxes the
+primitive at each boundary (a tiny synthesised wrapper carrying the type
+tag) so the trait dispatch works unchanged. A *primitive* type argument
+can also receive a bound method *through a type parameter*
+(`item.describe()` where `item : T` and `T = i32`) — the same as a class
+type argument.
+
+> **One edge.** An escaping boxed primitive held through a trait-typed
+> binding (returned, or stored in a trait-typed field) is conservatively
+> kept alive rather than freed once — a small, bounded leak, never a
+> dangling read or double free. Single-free under escape is tracked in
+> the roadmap.
+
+### `dyn Trait` — explicit trait objects
+
+`dyn Trait` is an alternative spelling for a trait-typed receiver,
+familiar to Rust and TypeScript users. It resolves to the same trait
+type and uses the same RTTI-backed dynamic dispatch — there is no
+difference at runtime.
+
+```axle
+fn process(r : dyn Reader) : i32 {    // same as `fn process(r : Reader)`
+    return r.read();
+}
+```
+
+Use `dyn Trait` when you want to make the dynamic dispatch explicit
+in a signature, or to match conventions in a codebase that prefers the
+`dyn` prefix.
+
+### `when T : Bound` — conditional method groups
+
+A `when` block gates a group of methods on a generic: the methods exist on
+an instantiation **only when the named bound holds**. This lets a generic
+class expose richer behaviour for capable type arguments without making the
+bound mandatory for every use.
+
+```axle
+class Holder<T> {
+    item  : T,
+    count : i32,
+    constructor(it : T, c : i32) { this.item = it; this.count = c; }
+
+    when T : Printable {
+        fn describeCount() : i32 {
+            return this.count;   // only present when T : Printable
+        }
+    }
+}
+```
+
+`Holder<Label>` exposes `describeCount` (because `Label : Printable`);
+`Holder<i32>` does not — calling it on a non-satisfying instantiation is an
+`E0015` (method not found). The gated methods are materialised onto each
+satisfying instantiation during monomorphisation.
+
+Traits are the runtime-polymorphism path. Class-method calls resolve
+against the declared type at compile time; a trait-typed (or
+`dyn Trait`) receiver dispatches at runtime. Take a trait parameter
+when one routine must run different bodies per concrete type.
 
 ## Constructors and `super`
 
@@ -286,7 +489,10 @@ representation : `i32`, `i64`, `f64`, `string`. User-class type
 arguments (`Box<Point>`, `ArrayList<Task>`) all share the `i32`
 representation at run time — they reuse the same compiled methods,
 while the compiler still enforces the source-level types so a
-`Box<Point>` and a `Box<Task>` never mix.
+`Box<Point>` and a `Box<Task>` never mix. Storing a class-typed `T` in a
+field takes an `own` constructor parameter to move ownership into the
+field; the instance's synthesised destructor frees that concrete field
+exactly once at scope exit.
 
 ### Multiple type parameters
 
@@ -324,49 +530,81 @@ class Cache {
 }
 ```
 
-## Abstract classes and methods
+## `@derive(...)` — synthesised boilerplate
 
-`abstract` marks a class as non-instantiable and a method as a bodyless
-contract every concrete subclass must supply:
+Decorate a class with `@derive(Trait, …)` to have the compiler
+synthesise the standard implementation of each listed trait.
+The expansion is field-by-field and stays correct as the class evolves.
 
 ```axle
-abstract class Block {
-    abstract fn surface() : i32;        // no body — `abstract fn … ;`
-    fn rank() : i32 { return 10; }      // concrete, inherited unchanged
+@derive(Eq, ToString)
+class Vector2 {
+    x : f64,
+    y : f64,
+    constructor(x : f64, y : f64) {
+        this.x = x;
+        this.y = y;
+    }
+}
+
+fn main() : i32 {
+    let a : Vector2 = new Vector2(1.0, 2.0);
+    let b : Vector2 = new Vector2(1.0, 2.0);
+    if (a.equals(b)) {
+        Console::println(a.toString());
+    }
+    return 0;
+}
+```
+
+Derivable traits today: `Eq` (field-by-field `equals`), `Ord`
+(`compareTo`), `Hashable` (`hashCode`), `ToString` (`toString`),
+`Clone` (`clone`). A collision with a hand-written method of the same
+name is rejected at parse time. See
+[Generics and traits](../language/generics-and-traits.md) for the full
+derivable-trait table and generic bounds.
+
+## Method overriding & static dispatch
+
+A subclass method with the same name overrides the base method. There is
+**no virtual table** — a call resolves on the receiver's *declared* type
+at compile time. A base class may supply a default body that subclasses
+override:
+
+```axle
+class Block {
+    fn surface() : i32 { return 0; }    // default body
+    fn rank() : i32 { return 10; }      // inherited unchanged
 }
 
 class Dirt extends Block {
     depth : i32,
     constructor(depth : i32) { this.depth = depth; }
-    fn surface() : i32 { return 1; }
+    fn surface() : i32 { return 1; }    // override
 }
 ```
 
-- `new Block()` on an abstract class is **E0022** — a contract has no body
-  to run.
-- An `abstract fn` is written with a `;` and no block, and is legal only
-  inside an `abstract class` (**E0023** otherwise).
-- A concrete subclass that fails to override an inherited abstract method
-  is **E0024**.
-- Because class methods resolve on the *declared* type, calling an
-  abstract method through a base-typed binding (`let b : Block = dirt;
-  b.surface()`) would land on the bodyless base — that's **E0025**.
-  Recover the concrete type with an `is` narrowing (`if (b is Dirt) {
-  b.surface(); }`), or model the contract as an `interface` when you want
-  polymorphism through the base.
+`dirt.surface()` on a `Dirt` binding runs `Dirt.surface`; the same call
+through a `Block`-typed binding runs `Block.surface`. To dispatch on the
+concrete type behind a base-typed binding, narrow it with an `is` test
+(`if (b is Dirt) { b.surface(); }`), or model the capability as a
+[`trait`](#traits) — a trait-typed receiver dispatches at runtime off
+the RTTI header.
 
-## Comparing classes and interfaces
+## Comparing classes and traits
 
 | Want to … | Use |
 |---|---|
-| share fields + method bodies | base class with `extends` |
-| document a contract several classes satisfy | interface with `implements` |
-| runtime polymorphism (different body per concrete type) | an `interface` parameter (dynamically dispatched), or `is`-narrowing a base binding |
-| layered specialisation (Shape → Circle → ColoredCircle) | inheritance chain |
+| Share fields + method bodies | Base class (`class Child : Base` or `extends Base`) |
+| Document a contract several classes satisfy | A `trait`, satisfied with `: Trait` (or `implements Trait`) in the class header |
+| Runtime polymorphism (different body per concrete type) | A `trait`-typed or `dyn Trait` parameter (RTTI-dispatched), or `is`-narrowing a base binding |
+| Shared implementation that any type can opt into without `implements` | Trait `impl Self` table |
+| Layered specialisation (Shape → Circle → ColoredCircle) | Inheritance chain |
+| Synthesise `equals` / `compareTo` / `hashCode` / `toString` / `clone` | `@derive(Eq, Ord, Hashable, ToString, Clone)` |
 
 Class-method calls resolve against the declared type; for runtime
-polymorphism, take an `interface` parameter (dynamically dispatched) or
-narrow a base binding with `is`.
+polymorphism, take a `trait`-typed (or `dyn Trait`) parameter or narrow
+a base binding with `is`.
 
 ## Lifetime patterns
 
@@ -476,6 +714,7 @@ equality, add an `equals(other : Point) : bool` method.
 ## See also
 
 - [Language tour § Classes](../language/tour.md)
+- [Generics and traits](../language/generics-and-traits.md) — bounds `<T : A + B>`, `match type`, `@derive` full table, `when T : Bound`
 - [`std/collections` reference](../stdlib/reference/collections.md) — generic class examples
 - [Error handling](../errors/error-handling.md) — exception subclasses
 - [Memory model](../memory/memory.md) — heap vs shared decisions

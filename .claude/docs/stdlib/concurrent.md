@@ -37,15 +37,15 @@
   `ServerSocket.acceptAsync`, `readFileAsync`/`writeFileAsync`,
   `HttpClient::getAsync/postAsync`, `dnsResolveAsync` (see net.md / io.md).
 
-## Interfaces
+## Traits
 
-### `interface Runnable`
+### `trait Runnable`
 
 | Method | Signature |
 |---|---|
 | `run` | `() : void` |
 
-### `interface Condition`
+### `trait Condition`
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -53,7 +53,7 @@
 | `waitForMillis(millis)` | `(i64) : void` | `InterruptedException` |
 | `signal` / `signalAll` | `() : void` | — |
 
-### `interface Channel extends Closeable`
+### `trait Channel : Closeable`
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -63,7 +63,7 @@
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
-### `interface Executor`
+### `trait Executor`
 
 | Method | Signature | Throws |
 |---|---|---|

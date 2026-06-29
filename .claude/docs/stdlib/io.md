@@ -4,10 +4,10 @@ Class-based byte-stream + file API, all in `std/io`. Streaming only: there
 is **no** whole-file `readAll` / `writeAll` — content is read and written
 through the streams (optionally wrapped by the buffered/text classes), so a
 large file never has to live in memory at once. Every stream implements
-`Closeable`; polymorphism is at the interface boundary (`fn f(s : InputStream)`
+`Closeable`; polymorphism is at the trait boundary (`fn f(s : InputStream)`
 accepts any concrete stream).
 
-## `interface InputStream extends Closeable`
+## `trait InputStream : Closeable`
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -18,10 +18,10 @@ accepts any concrete stream).
 | `close` | `() : void` | `IOException` |
 
 `i32` for the single byte is deliberate: a signed `i8` cannot distinguish -1
-(EOF) from byte `0xFF`. `close()` is redeclared on the interface so a
+(EOF) from byte `0xFF`. `close()` is redeclared on the trait so a
 polymorphic `stream.close()` dispatches against `InputStream`'s own row.
 
-## `interface OutputStream extends Closeable`
+## `trait OutputStream : Closeable`
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -144,7 +144,7 @@ These await front-end / runtime work and are intentionally absent today:
   `native fn`. Tracked in `roadmap/remaining.md`.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
-  `own` / `shared` interface-typed fields, which parse but have no codegen
+  `own` / `shared` trait-typed fields, which parse but have no codegen
   lowering. The text wrappers above are the file-only alternative.
 
 ## `std/io/path` — `class Path`

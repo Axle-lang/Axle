@@ -29,8 +29,18 @@ class Counter {
     }
 }
 
-interface Greeter {                  // interface — the shape contract ;
-    greet(name : string) : string;   // classes opt in via `implements`
+trait Greeter {                  // trait — the capability contract
+    fn greet(name : string) : string;   // classes opt in via `: Greeter`
+}
+
+@derive(Eq, ToString)                // synthesises `equals` + `toString`
+class Point {
+    x : i32,
+    y : i32,
+    constructor(x : i32, y : i32) {
+        this.x = x;
+        this.y = y;
+    }
 }
 
 enum Shape {                         // value-type enums — access a variant
@@ -41,9 +51,24 @@ enum Shape {                         // value-type enums — access a variant
 ```
 
 Free functions, classes, [structs](#structs--value-semantics),
-interfaces, and `enum` declarations all live at the top level of a
-`.axle` file. Inside classes : fields first (each terminated by
+traits, and `enum` declarations all live at the top level of a
+`.axle` file. Inside classes: fields first (each terminated by
 `,`), then `constructor` / `destructor`, then methods.
+
+The canonical class header places the base class and any traits in one
+`:` list — `class Sprite : Shape, Renderable, Serialisable { … }`.
+The legacy `extends`/`implements` spelling is also accepted. A trait may
+carry **default method bodies** (inherited by an implementer that omits
+the method) and an `impl Self` table that equips primitives with the trait
+without an `implements` clause. Pass a trait parameter as `dyn Trait` to
+make the dynamic dispatch explicit:
+`fn process(r : dyn Reader) : i32 { return r.read(); }`.
+
+`@derive(Eq, Ord, Hashable, ToString, Clone)` on a class synthesises
+standard implementations field-by-field. See
+[Generics and traits](./generics-and-traits.md) for bounds
+(`<T : A + B>`), the `match type` compile-time type switch, and the
+full `@derive` table.
 
 An `enum` is a value type (a named integer tag, never heap-allocated). The
 optional `: T` annotation picks the backing integer type (`i8`–`i64`,
@@ -170,7 +195,8 @@ Iterating a collection or string directly is not supported —
 index over a range instead: `for (i of 0..items.size()) { … }`.
 
 `match` is an **expression** — its value can be returned, bound or
-passed directly:
+passed directly. Both `=>` and `->` are accepted as arm arrows and may
+be mixed:
 
 ```axle
 fn classify(x : i32) : string {
@@ -181,6 +207,29 @@ fn classify(x : i32) : string {
     };
 }
 ```
+
+`match type T` is the compile-time counterpart — inside a generic
+**class** method it selects an arm by the static identity of the class's
+type parameter, folded to the matching branch per instantiation:
+
+```axle
+class Tag<T> {
+    v : T,
+    constructor(v : T) { this.v = v; }
+    fn name() : string {
+        return match type T {
+            i32    => "integer",
+            f64    => "float",
+            string => "text",
+            _      => "other",
+        };
+    }
+}
+```
+
+See [Generics and traits](./generics-and-traits.md#match-type-t----compile-time-type-switch)
+for the complete rules. A free function can also be generic
+(`fn id<T>(v : T) : T`), with its type argument inferred from the call.
 
 ## Operators
 

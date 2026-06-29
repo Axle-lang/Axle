@@ -40,6 +40,18 @@ Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 - **`StackAlloc` of a user class with `drop()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
 - **`T[]` with refcounted or destructor-bearing element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd or destructed individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Element cleanup walk".
 
+**Generic stdlib collections — owned/`Shared` elements (not yet supported).**
+A `HashMap`/`HashSet`/`ArrayList` whose element needs per-element teardown
+does **not** compile today: a `Shared<U>` element is rejected at instantiation
+(no flat ABI shape) and an `own` class element's store-into-backing-array
+borrow escapes (E0513). Because the collection bodies are carried from the
+stdlib build (see [`../../sema/lowering/stdlib-generic-monomorphisation.md`](../../sema/lowering/stdlib-generic-monomorphisation.md)),
+their `FreeArray.element_cleanup` is frozen as `None` (the element was a
+`TypeParam`), so the element walk above never runs for them — the leak this
+would cause is therefore **unreachable**. The full design that lifts both
+blockers and re-derives the per-element `RefcountDec` / `DtorThenFree` per
+instance is in [`.claude/plans/owned-collections.md`](../../../plans/owned-collections.md).
+
 ### Arena objects
 
 Arena objects **do not** run their destructor on `axle_arena_reset` — the arena resets blindly. `hir_passes::escape::arena` refuses to promote classes that carry a user destructor for this reason ; they stay on the heap and follow the normal `dtor + free` path. A class owning an external resource (file handle, socket, mutex guard, …) is therefore allocated on the heap or behind `Shared<T>`, never in an arena.

@@ -62,8 +62,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    double_await::check      — E0510                        │
 │    async_check::check       — E0721-E0726 / E0729          │
 │    closeable_check::check   — E0511 / E0014                │
-│    abstract_methods::check  — E0023 / E0024 / E0025        │
-│    interface_conformance::check — E0026 / E0029            │
+│    trait_conformance::check — E0026 / E0029 / E0030        │
 │    unsupported_features::check  — E0700/E0701/E0703/E0705/ │
 │                                   E0710-E0713              │
 │    main_present::check      — E0001 (conditional)          │
@@ -87,7 +86,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
 │    loop_unroll · index_signedness · main_signature         │
 │    tail_expr · param_abi_attrs · load_abi_attrs            │
-│    inline_decision · subclass_closure · interface_vtables  │
+│    inline_decision · subclass_closure · trait_vtables  │
 │    template_body                                           │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
@@ -96,7 +95,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 └────────────────────────────────────────────────────────────┘
 ```
 
-Several diagnostics are raised during AST→HIR lowering rather than by a blocking-check pass, so they do not appear in the stage-3 list above: bounds analysis stamps E0293 / E0294 while lowering an index; `new T()` on an abstract class raises E0022; an interface call to a method outside the contract raises E0030; the two-worlds verb mismatch raises E0719 / E0728 during call dispatch; and a raw-pointer op outside `unsafe` raises E0707 in the lowering of `Deref` / `Cast`.
+Several diagnostics are raised during AST→HIR lowering rather than by a blocking-check pass, so they do not appear in the stage-3 list above: bounds analysis stamps E0293 / E0294 while lowering an index; a trait call to a method outside the contract raises E0030; the two-worlds verb mismatch raises E0719 / E0728 during call dispatch; and a raw-pointer op outside `unsafe` raises E0707 in the lowering of `Deref` / `Cast`.
 
 Two read-only analyses run **outside** `hir_analyses::run_all`, earlier in
 `orchestrate::run`, because their matcher needs a pre-rewrite HIR shape:
@@ -121,7 +120,7 @@ The three interleaved transforms sit inside the check block by design :
 - `drop_insertion` `requires(RefcountBalance)`: runs **after** `refcount_balance` and **before** `exception_check`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation. It is the one transform that also pushes errors.
 - `return_widening` `requires(ReturnType)`: widens return expressions only once the return type has been validated.
 
-Two further `requires` edges order the diagnostics without a hard data dependency: `async_check requires(DoubleAwait)` (groups the concurrency diagnostics) and `interface_conformance requires(AbstractMethods)` (an abstract class is exempt from conformance — its override obligation is diagnosed by the abstract-contract pass first).
+One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires(DoubleAwait)` (groups the concurrency diagnostics).
 
 `main_present` carries a `should_run` gate: it executes only when `require_main && !is_stdlib_module`, so stdlib modules and LSP / partial-edit analysis skip it.
 

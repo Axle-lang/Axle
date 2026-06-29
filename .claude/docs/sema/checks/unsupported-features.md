@@ -11,7 +11,7 @@ this check, codegen would surface a spanless
 | E0700 | Lambda / closure expression (`HirExprKind::Lambda`) |
 | E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`) |
 | E0703 | `try (resource) { … }` (try-with-resources, `HirStmtKind::TryResources`) |
-| E0705 | Nested type declaration (`class` / `struct` / `interface` / `enum` / type alias in a fn body, `NestedItemRef::Type`) |
+| E0705 | Nested type declaration (`class` / `struct` / `trait` / `enum` / type alias in a fn body, `NestedItemRef::Type`) |
 
 ### `spawn` target classification (E0710–E0713)
 

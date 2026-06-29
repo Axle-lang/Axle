@@ -1,12 +1,12 @@
 # Pre-passes — preregister + lower_declarations
 
-Five sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, an interface impl may precede the interface.
+Five sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, a trait impl may precede the trait.
 
 ## The 5 passes
 
 | Pass | Role |
 |---|---|
-| `preregister_ids` | Allocate `TypeId` for each struct/class/interface/enum/alias and `FunctionId` for each fn (incl. mangled class methods). Bodies untouched. |
+| `preregister_ids` | Allocate `TypeId` for each struct/class/trait/enum/alias and `FunctionId` for each fn (incl. mangled class methods). Bodies untouched. |
 | `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. A `static fn` records **no** implicit `self` (mirrors `convert_method`); the `self` it does record for instance methods is the canonical `HeapOwned<User(class)>` pointer form that `HirParameter::self_param` now emits. |
 | `preregister_field_layouts` | Compute the flattened, base-first field layout for each user class (`class B extends A` stores `[A's fields…, B's own…]`); `field.index` is the real layout offset every later pass and codegen GEP reads. |
 | `check_inheritance` | Validate the inheritance graph once every class id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
