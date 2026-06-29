@@ -423,6 +423,7 @@ fn fmt_config_for(path: Option<&Path>) -> FmtConfig {
         brace_on_same_line: f.brace_on_same_line,
         trailing_comma: f.trailing_comma,
         max_blank_lines: f.max_blank_lines,
+        single_line_if_max_width: f.single_line_if_max_width,
     })
 }
 

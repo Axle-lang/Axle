@@ -12,7 +12,7 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirFunctionKind, HirProgram, HirTypeDef};
 
 /// Colour every user type declaration head, plus its fields / variants /
-/// interface-method signatures.
+/// trait-method signatures.
 pub(super) fn color_type_defs(c: &mut TokenCollector, program: &HirProgram) {
     for (_, def) in &program.types {
         color_type_def(c, def);
@@ -22,14 +22,8 @@ pub(super) fn color_type_defs(c: &mut TokenCollector, program: &HirProgram) {
 fn color_type_def(c: &mut TokenCollector, def: &HirTypeDef) {
     let decl = Mod::Declaration.bit();
     match def {
-        HirTypeDef::Class {
-            is_abstract,
-            fields,
-            span,
-            ..
-        } => {
-            let mods = decl | if *is_abstract { Mod::Abstract.bit() } else { 0 };
-            c.push_mod(*span, Tok::Class, mods);
+        HirTypeDef::Class { fields, span, .. } => {
+            c.push_mod(*span, Tok::Class, decl);
             for f in fields {
                 c.push_mod(f.span, Tok::Property, decl);
             }
@@ -40,12 +34,16 @@ fn color_type_def(c: &mut TokenCollector, def: &HirTypeDef) {
                 c.push_mod(f.span, Tok::Property, decl);
             }
         }
-        HirTypeDef::Interface { methods, span, .. } => {
+        HirTypeDef::Trait { methods, span, .. } => {
             c.push_mod(*span, Tok::Interface, decl);
-            // An interface method is a signature only — body supplied by
-            // each implementor, so it reads as an abstract declaration.
-            let method_mods = decl | Mod::Abstract.bit();
             for m in methods {
+                // A defaulted method carries a body — mark it `Definition`
+                // so editors shade it differently from an abstract contract.
+                let method_mods = if m.has_default {
+                    decl | Mod::Definition.bit()
+                } else {
+                    decl | Mod::Abstract.bit()
+                };
                 c.push_mod(m.span, Tok::Method, method_mods);
             }
         }
@@ -152,15 +150,12 @@ fn name_token_kind(f: &HirFunction) -> Option<(Tok, u32)> {
         HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => return None,
     };
     let mut mods = Mod::Declaration.bit() | kind_mods;
-    // A body present (not `abstract`, not `native`) is a definition.
-    if !f.is_abstract && !f.is_native {
+    // A body present (not `native`) is a definition.
+    if !f.is_native {
         mods |= Mod::Definition.bit();
     }
     if f.is_async {
         mods |= Mod::Async.bit();
-    }
-    if f.is_abstract {
-        mods |= Mod::Abstract.bit();
     }
     Some((ty, mods))
 }

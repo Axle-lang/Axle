@@ -3,7 +3,7 @@
 //! Walks the top level of `HirProgram` and produces a flat
 //! `Vec<DocumentSymbol>`. Classes nest their methods and fields;
 //! everything else (top-level functions, structs, enums,
-//! interfaces, aliases) appears at the root. Symbols defined in
+//! traits, aliases) appears at the root. Symbols defined in
 //! anonymous source ids (synthetic ctors, etc.) are skipped.
 
 use crate::conversions::to_tower_range;
@@ -40,7 +40,7 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
         }
     }
 
-    // Types first — classes, structs, enums, interfaces.
+    // Types first — classes, structs, enums, traits.
     for (tid, def) in &analysis.hir.types {
         if analysis.hir.type_def_span(*tid).map(|s| s.source()) != Some(source) {
             continue;
@@ -141,7 +141,7 @@ fn type_symbol(
                 children: Some(children),
             })
         }
-        HirTypeDef::Interface { name, methods, .. } => {
+        HirTypeDef::Trait { name, methods, .. } => {
             let span = hir.type_def_span(id)?;
             let children: Vec<_> = methods
                 .iter()

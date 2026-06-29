@@ -70,7 +70,7 @@ fn collect_symbols(
         let (name, kind) = match def {
             HirTypeDef::Class { name, .. } => (name, SymbolKind::CLASS),
             HirTypeDef::Struct { name, .. } => (name, SymbolKind::STRUCT),
-            HirTypeDef::Interface { name, .. } => (name, SymbolKind::INTERFACE),
+            HirTypeDef::Trait { name, .. } => (name, SymbolKind::INTERFACE),
             HirTypeDef::Enum { name, .. } => (name, SymbolKind::ENUM),
             HirTypeDef::Alias { .. } => continue,
         };

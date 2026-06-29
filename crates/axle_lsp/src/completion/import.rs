@@ -76,7 +76,7 @@ fn stdlib_import_items(segments: &[String]) -> Vec<CompletionItem> {
 }
 
 /// Append a module's importable surface (free fns, classes, types,
-/// interfaces), deduped by `(kind, name)`, with signature detail + docs.
+/// traits), deduped by `(kind, name)`, with signature detail + docs.
 fn append_import_symbols(
     out: &mut Vec<CompletionItem>,
     module: &StdlibModule,
@@ -120,13 +120,13 @@ fn append_import_symbols(
             ));
         }
     }
-    for i in &module.hir.interfaces {
+    for i in &module.hir.traits {
         if seen.insert((2, i.name.clone())) {
             out.push(ranked(
                 CompletionItem {
                     label: i.name.clone(),
                     kind: Some(CompletionItemKind::INTERFACE),
-                    detail: Some(format!("interface · {path}")),
+                    detail: Some(format!("trait · {path}")),
                     ..Default::default()
                 },
                 CompletionRank::Stdlib,

@@ -3,7 +3,7 @@
 //! `typeDefinition` navigates from an expression to the declaration of
 //! *its type* (`obj` → `class Obj`). `implementation` navigates from a
 //! type under the cursor to every type that implements / extends it
-//! (`interface I` → its implementors). Both read the declaration head
+//! (`trait I` → its implementors). Both read the declaration head
 //! span via `HirProgram::type_def_span` and resolve cross-file URIs from
 //! the span's source.
 
@@ -85,15 +85,15 @@ pub(crate) fn named_type_id(expr: &HirExpr) -> Option<TypeId> {
 }
 
 /// Every type that implements / extends `target`: a class with `target`
-/// as its base or in its interface list, or an interface that extends it.
+/// as its base or in its trait list, or an trait that extends it.
 pub(crate) fn implementors(hir: &HirProgram, target: TypeId) -> Vec<TypeId> {
     let mut out = Vec::new();
     for (tid, def) in &hir.types {
         let hit = match def {
-            HirTypeDef::Class {
-                base, interfaces, ..
-            } => *base == Some(target) || interfaces.contains(&target),
-            HirTypeDef::Interface { extends, .. } => extends.contains(&target),
+            HirTypeDef::Class { base, traits, .. } => {
+                *base == Some(target) || traits.contains(&target)
+            }
+            HirTypeDef::Trait { extends, .. } => extends.contains(&target),
             HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => false,
         };
         if hit {

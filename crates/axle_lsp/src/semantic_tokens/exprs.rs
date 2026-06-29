@@ -24,7 +24,7 @@ pub(super) fn color_expr(c: &mut TokenCollector, expr: &HirExpr) {
             HirCallTarget::Function(_)
             | HirCallTarget::Builtin(_)
             | HirCallTarget::VectorBuiltin { .. } => c.push_callee(call.callee_span, Tok::Function),
-            HirCallTarget::Method { .. } | HirCallTarget::InterfaceMethod { .. } => {
+            HirCallTarget::Method { .. } | HirCallTarget::TraitMethod { .. } => {
                 c.push_callee(call.callee_span, Tok::Method)
             }
             HirCallTarget::Constructor(class) => c.push(call.callee_span, c.type_token_for(class)),

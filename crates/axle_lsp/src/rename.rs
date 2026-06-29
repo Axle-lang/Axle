@@ -7,7 +7,7 @@
 //! with one `TextEdit` per span.
 //!
 //! Locals, parameters, user-declared functions, methods, fields, and types
-//! (class / struct / interface / enum) are renameable; renames span every
+//! (class / struct / trait / enum) are renameable; renames span every
 //! file in the compilation unit. A type rename rewrites the declaration head,
 //! every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant`, and
 //! every `: T` annotation. The synthetic constructor key (`T::__ctor`) is

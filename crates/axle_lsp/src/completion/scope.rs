@@ -403,7 +403,7 @@ fn type_completion_entry(def: &HirTypeDef) -> (String, CompletionItemKind) {
     match def {
         HirTypeDef::Class { name, .. } => (name.clone(), CompletionItemKind::CLASS),
         HirTypeDef::Struct { name, .. } => (name.clone(), CompletionItemKind::STRUCT),
-        HirTypeDef::Interface { name, .. } => (name.clone(), CompletionItemKind::INTERFACE),
+        HirTypeDef::Trait { name, .. } => (name.clone(), CompletionItemKind::INTERFACE),
         HirTypeDef::Enum { name, .. } => (name.clone(), CompletionItemKind::ENUM),
         HirTypeDef::Alias { name, .. } => (name.clone(), CompletionItemKind::CLASS),
     }

@@ -76,7 +76,22 @@ fn call_target_span(target: &HirCallTarget, hir: &HirProgram) -> Option<Span> {
     match target {
         Function(id) => hir.functions.get(id.0 as usize).map(|f| f.span),
         Method { class, .. } => type_span(*class, hir),
-        InterfaceMethod { interface, .. } => type_span(*interface, hir),
+        TraitMethod {
+            trait_id,
+            method_index,
+        } => {
+            // Navigate to the specific method contract span when available;
+            // fall back to the trait head so goto always lands somewhere.
+            hir.types
+                .get(trait_id.0 as usize)
+                .and_then(|(_, def)| match def {
+                    HirTypeDef::Trait { methods, .. } => {
+                        methods.get(*method_index as usize).map(|m| m.span)
+                    }
+                    _ => None,
+                })
+                .or_else(|| type_span(*trait_id, hir))
+        }
         Constructor(id) => type_span(*id, hir),
         Builtin(_) | VectorBuiltin { .. } | Lambda(_) | Import(_) => None,
     }
@@ -86,7 +101,7 @@ fn field_span(class: TypeId, index: u32, hir: &HirProgram) -> Option<Span> {
     let (_, def) = hir.types.get(class.0 as usize)?;
     let fields = match def {
         HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => fields,
-        HirTypeDef::Interface { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+        HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
             return None;
         }
     };

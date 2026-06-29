@@ -1,5 +1,5 @@
 //! codeLens: a reference-count lens per function, an implementor-count
-//! lens per class/interface, resolved lazily with a showReferences command.
+//! lens per class/trait, resolved lazily with a showReferences command.
 
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::code_lens;

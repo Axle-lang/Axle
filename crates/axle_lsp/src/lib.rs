@@ -14,7 +14,7 @@
 //! - `textDocument/definition` — navigate to the source of locals,
 //!   params, functions, methods, fields, types,
 //! - `textDocument/documentSymbol` — outline (classes, structs,
-//!   enums, interfaces, top-level functions),
+//!   enums, traits, top-level functions),
 //! - `textDocument/completion` — context-aware (member / scoped-path /
 //!   import / type / `new` / bare-identifier); proposes in-scope
 //!   locals + params, user declarations, keywords, snippets, and the

@@ -31,12 +31,14 @@ pub(super) enum Tok {
     Enum,
     EnumMember,
     Namespace,
+    /// A generic type-parameter name (`T` in `fn id<T>` or `class Box<T>`).
+    TypeParameter,
 }
 
 impl Tok {
     /// Every kind in legend (= discriminant) order. The
     /// `tok_all_in_discriminant_order` test enforces `ALL[i] as u32 == i`.
-    const ALL: [Tok; 14] = [
+    const ALL: [Tok; 15] = [
         Tok::Variable,
         Tok::Parameter,
         Tok::Function,
@@ -51,6 +53,7 @@ impl Tok {
         Tok::Enum,
         Tok::EnumMember,
         Tok::Namespace,
+        Tok::TypeParameter,
     ];
 
     /// The LSP protocol token type this kind advertises in the legend.
@@ -70,6 +73,7 @@ impl Tok {
             Tok::Enum => SemanticTokenType::ENUM,
             Tok::EnumMember => SemanticTokenType::ENUM_MEMBER,
             Tok::Namespace => SemanticTokenType::NAMESPACE,
+            Tok::TypeParameter => SemanticTokenType::TYPE_PARAMETER,
         }
     }
 }

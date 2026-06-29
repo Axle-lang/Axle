@@ -1,5 +1,5 @@
 //! Type hierarchy: prepare resolves a type, subtypes lists implementors,
-//! supertypes lists the base / interfaces.
+//! supertypes lists the base / traits.
 
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;

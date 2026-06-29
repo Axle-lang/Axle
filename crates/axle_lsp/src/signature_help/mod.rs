@@ -19,6 +19,7 @@
 
 mod export;
 mod lexical;
+mod trait_method;
 
 use crate::conversions::position_to_offset;
 use crate::document::Document;
@@ -58,6 +59,20 @@ fn hir_signature(doc: &Document, offset: u32) -> Option<SignatureHelp> {
             doc_md,
             param_docs,
         ));
+    }
+    // A trait-method call: the concrete callee is selected at runtime via the
+    // vtable, but the contract (params, return type, throws) is known at
+    // compile time from the trait definition — render the popup from there.
+    if let HirCallTarget::TraitMethod {
+        trait_id,
+        method_index,
+    } = call.call.target
+    {
+        if let Some(h) =
+            trait_method::trait_method_signature_help(&analysis.hir, trait_id, method_index, active)
+        {
+            return Some(h);
+        }
     }
     // A complete call that resolved to a codegen builtin (`Console::println("x")`)
     // has no `HirFunction` body — its signature is recovered from the stdlib
@@ -275,7 +290,7 @@ pub(crate) fn resolve_callee<'a>(
             let name = match def {
                 axle_hir::HirTypeDef::Class { name, .. } => name,
                 axle_hir::HirTypeDef::Struct { .. }
-                | axle_hir::HirTypeDef::Interface { .. }
+                | axle_hir::HirTypeDef::Trait { .. }
                 | axle_hir::HirTypeDef::Enum { .. }
                 | axle_hir::HirTypeDef::Alias { .. } => return None,
             };
@@ -294,9 +309,9 @@ pub(crate) fn resolve_callee<'a>(
             let fid = methods.get(method.0 as usize).copied()?;
             hir.functions.get(fid.0 as usize)
         }
-        // An interface call resolves to a contract signature with no
+        // An trait call resolves to a contract signature with no
         // backing `HirFunction` body — no single callee to report here.
-        HirCallTarget::InterfaceMethod { .. } => None,
+        HirCallTarget::TraitMethod { .. } => None,
         HirCallTarget::Builtin(_)
         | HirCallTarget::VectorBuiltin { .. }
         | HirCallTarget::Lambda(_)

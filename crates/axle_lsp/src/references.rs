@@ -47,7 +47,7 @@ pub enum RefTarget {
         origin: TypeId,
         index: u32,
     },
-    /// A user type (class / struct / interface / enum), keyed on its
+    /// A user type (class / struct / trait / enum), keyed on its
     /// [`TypeId`]. Occurrences span the declaration head, every `new T()` /
     /// `T { … }` / `x as T` / `x is T` / `T::Variant`, and every `: T`
     /// annotation — collected by [`crate::type_refs`].
@@ -132,8 +132,11 @@ impl HirVisit for CursorClassifier {
                         Some(RefTarget::Method { class, method })
                     }
                     HirCallTarget::Constructor(id) => Some(RefTarget::Type(id)),
-                    HirCallTarget::InterfaceMethod { .. }
-                    | HirCallTarget::Builtin(_)
+                    // A trait-method call navigates to the trait definition —
+                    // the most meaningful single target for a dynamically
+                    // dispatched call.
+                    HirCallTarget::TraitMethod { trait_id, .. } => Some(RefTarget::Type(trait_id)),
+                    HirCallTarget::Builtin(_)
                     | HirCallTarget::VectorBuiltin { .. }
                     | HirCallTarget::Lambda(_)
                     | HirCallTarget::Import(_) => None,

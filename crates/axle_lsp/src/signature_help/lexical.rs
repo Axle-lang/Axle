@@ -230,7 +230,7 @@ pub(super) fn resolve_callee_by_name<'a>(
 /// receiver's declared type is looked up by name (the same resolution
 /// completion uses for `receiver.|`), peeled to its class id, and the
 /// instance method named `method` is found on the class or an inherited
-/// base / interface. `None` when the receiver type or the method can't be
+/// base / trait. `None` when the receiver type or the method can't be
 /// resolved — the help is declined rather than guessing a wrong overload.
 pub(super) fn resolve_method_callee<'a>(
     hir: &'a HirProgram,
@@ -282,7 +282,7 @@ pub(super) fn resolve_scoped_callee<'a>(
 }
 
 /// Find the instance method named `method` on type `id`, walking inherited
-/// bases and interfaces under the shared inheritance-depth cap so a
+/// bases and traits under the shared inheritance-depth cap so a
 /// malformed cycle can't loop. Static methods are skipped — a `receiver.`
 /// call is an instance dispatch.
 fn find_instance_method<'a>(
@@ -298,7 +298,7 @@ fn find_instance_method<'a>(
     let HirTypeDef::Class {
         methods,
         base,
-        interfaces,
+        traits,
         ..
     } = def
     else {
@@ -320,7 +320,7 @@ fn find_instance_method<'a>(
             return Some(f);
         }
     }
-    interfaces
+    traits
         .iter()
         .find_map(|iface| find_instance_method(hir, *iface, method, depth + 1))
 }
