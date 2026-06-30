@@ -133,15 +133,26 @@ fn check_class_against_trait(
     }
 }
 
-/// `true` when concrete class `class_id` structurally provides a matching
-/// body (name + signature) for every method in `iface_id`'s closure —
-/// the **structural conformance** predicate. Used by trait-bound checking
-/// so a class satisfies `<T: Trait>` by shape, with no explicit
-/// `implements`. A marker trait (no methods) is satisfied by any class.
-pub(crate) fn class_satisfies_trait(
+/// How strict a structural-conformance scan is about a contract method the
+/// class omits while the trait supplies a default body.
+enum Conformance {
+    /// A defaulted-but-omitted method is satisfied (lowering grafts the
+    /// default). The predicate used by trait-bound checking.
+    Structural,
+    /// Every contract slot must resolve to a real class body — a
+    /// defaulted-but-omitted method does NOT satisfy.
+    Complete,
+}
+
+/// Core scan shared by [`class_satisfies_trait`] and
+/// [`class_provides_all_trait_methods`]: every method in `iface_id`'s closure
+/// must resolve to a class body whose signature matches the contract; `mode`
+/// decides whether a defaulted-but-omitted method is accepted.
+fn class_conforms(
     program: &HirProgram,
     class_id: TypeId,
     iface_id: TypeId,
+    mode: Conformance,
 ) -> bool {
     let mut ifaces: Vec<TypeId> = Vec::new();
     collect_trait_closure(program, iface_id, &mut ifaces);
@@ -152,13 +163,25 @@ pub(crate) fn class_satisfies_trait(
         for contract in methods {
             match resolve_class_method(program, class_id, &contract.name) {
                 Some(func) if signature_matches(contract, func, iface, class_id) => {}
-                // A defaulted method the class omits is satisfied by the graft.
-                None if contract.has_default => {}
+                None if matches!(mode, Conformance::Structural) && contract.has_default => {}
                 _ => return false,
             }
         }
     }
     true
+}
+
+/// `true` when concrete class `class_id` structurally provides a matching
+/// body (name + signature) for every method in `iface_id`'s closure —
+/// the **structural conformance** predicate. Used by trait-bound checking
+/// so a class satisfies `<T: Trait>` by shape, with no explicit
+/// `implements`. A marker trait (no methods) is satisfied by any class.
+pub(crate) fn class_satisfies_trait(
+    program: &HirProgram,
+    class_id: TypeId,
+    iface_id: TypeId,
+) -> bool {
+    class_conforms(program, class_id, iface_id, Conformance::Structural)
 }
 
 /// `true` when concrete class `class_id` provides a **real body** for every
@@ -175,20 +198,7 @@ pub(crate) fn class_provides_all_trait_methods(
     class_id: TypeId,
     iface_id: TypeId,
 ) -> bool {
-    let mut ifaces: Vec<TypeId> = Vec::new();
-    collect_trait_closure(program, iface_id, &mut ifaces);
-    for iface in ifaces {
-        let HirTypeDef::Trait { methods, .. } = program.type_def(iface) else {
-            continue;
-        };
-        for contract in methods {
-            match resolve_class_method(program, class_id, &contract.name) {
-                Some(func) if signature_matches(contract, func, iface, class_id) => {}
-                _ => return false,
-            }
-        }
-    }
-    true
+    class_conforms(program, class_id, iface_id, Conformance::Complete)
 }
 
 /// The declared name of trait `iface`, or `""` when the id is not a
