@@ -24,10 +24,6 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 ### Sommaire (numéros = identifiants stables, non séquentiels)
 
-- **⏩ REPRISE DE SESSION** (tout en haut du corps) : refonte type-système livrée
-  + **chantier actif A1** (tuer l'explosion de factories HashMap via instanciation
-  côté-user). Le hand-off complet pour reprendre à froid sur `feat/type-system-refonte`.
-
 - **A — Bugs & correction** 🐛 : §0 teardown UAF/leak 🔴 · §2 open runtime bugs 🔴→🟡 · §4.1 handles lifecycle
 - **B — Features** ✨ : §3 native→Axle · §5 sema · §6.1 LLVM-EH · §8 SIMD · §11.2 stdlib modules · §19 multi-crate · §15.1/15.4/15.5/15.6 chantiers stratégiques
 - **C — Perf** ⚡ : §6.2 sema→HIR · §6.3 LLVM metadata · §6.4 codegen perf · §6.5 emission shape · §5.8 scalar-opt · §15.9 perf catalogue
@@ -38,277 +34,21 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 ---
 
-## ⏩ REPRISE DE SESSION — refonte type-système + A1 stdlib-generics
-
-> **Branche : `feat/type-system-refonte`.** Tout est **vert** au dernier
-> commit `cf04c65a` (workspace `cargo test` 2561/0, `cargo test -p axle_cli
-> --test integration` 11/11, 29 `tools/check_*.sh`). Build : `export
-> LLVM_SYS_181_PREFIX=/usr/lib/llvm-18`. Ce bloc est le hand-off complet pour
-> reprendre à froid — supprimer une fois A1 terminé et la stdlib migrée.
-
-### Ce qui est LIVRÉ et vert (cette série de commits)
-
-Refonte complète du système de types (les 5 workstreams U1–U5 du plan
-`.claude/plans/tingly-churning-blossom.md`) :
-
-- **Monomorphisation complète** (`a2432d64` et amont) — cache par tuple
-  d'args concrets, bug du type gelé mort.
-- **Traits** = `HirTypeDef::Trait` (un trait ≈ trait, une repr) ;
-  conformance structurelle ; bornes `<T:A+B>` vérifiées à l'instanciation
-  (E0601, 3 chemins : `class_implements` / `trait_impl_self` / structurel).
-- **`match type`** (`9b65a2e1`) — type-switch compile-time résolu par sema
-  (`expr/ctrl/match_type.rs` + `body_subst` à l'instanciation), jamais codegen.
-- **`dyn Trait`** (`caa53bfb`) — synonyme explicite du type-trait, réutilise
-  le dispatch RTTI ; PAS de fat-pointer (déféré, voir §DyN-FP ci-dessous).
-- **`@derive`** (`a312f34c`/`4ecba8b7`/`7d0000e2`) — module `parser/.../derive/`
-  data-driven (registre `DERIVABLES`, 1 fichier/trait) : **Eq, Ord, Hashable,
-  ToString, Clone**. Ajouter un dérivable = 1 fichier + 1 ligne.
-- **Dispatch `impl Self` sur receveur concret/primitif** (`ecff0029`) — le
-  déverrou clé : `x.double()` (x:i32) appelle le corps `impl Self for i32`.
-  Mécanisme : `this` sur value-receiver → lecture `Param` (pas deref objet)
-  via `FunctionCtx::current_value_self` + `HirFunctionBuilder::with_value_self`.
-  **Zéro changement codegen.** Table `HirProgram::impl_self_methods`
-  (`{trait_id, receiver, function}`), réservation passe-1 (`preregister_ids`
-  `on_trait`), lowering passe-3 (`type_def/trait_def.rs::lower_impl_self_bodies`,
-  traits **mono-méthode** seulement), résolution `calls/method.rs::try_impl_self_method`.
-  Samples : `impl_self_primitive_dispatch.axle`, `match_type_tag.axle`,
-  `dyn_trait_dispatch.axle`, `derive_methods.axle`.
-- **Docs** : `.claude/docs/sema/typing/traits-and-generics.md`.
-
-### CHANTIER ACTIF — A1 : tuer l'explosion de factories HashMap/ArrayList/HashSet
-
-**Le problème (vrai, pointé par l'utilisateur).** `hashmap.axle`/`arraylist.axle`/
-`hashset.axle` finissaient par une **explosion combinatoire de factories
-écrites à la main** (`@link_name("__axle_stdlib_hashmap_HashMap_i32_i64_new")
-fn …() { return new HashMap<i32,i64>(); }`, une par paire (K,V)). Cause
-diagnostiquée : la stdlib est **précompilée en `stdlib.bc`** et la métadonnée
-est **sans corps par design** (`stdlib_metadata/types.rs:53`) ; les corps des
-méthodes génériques pur-Axle ne vivent QUE dans `stdlib.bc`, **forcés** par ces
-factories (`new HashMap<K,V>()` y déclenche `try_instantiate`). Conséquence : O(K×V)
-factories **+ un plafond** (`HashMap<MaClasse,i32>` impossible).
-
-**Décisions tranchées (NE PAS re-débattre) :**
-- Le hashing **ne triche PAS** : `hash_key(key)` est un builtin codegen
-  (`codegen/builtins/hash.rs`) qui dispatche par type concret après mono
-  (string→FFI, i32/i64→SplitMix64 inline, classe→ptrtoint). **Ne pas y toucher.**
-- **Pas** de génération programmatique des factories (relocalise la puanteur +
-  garde le plafond) — explicitement rejeté.
-- Fix retenu = **A1** : porter les corps des templates génériques en métadonnée
-  et **instancier côté-user** (corps émis localement → inline runtime, plafond
-  levé). Optimise compile (blob +qq classes seulement, `stdlib.bc` rétrécit) ET
-  runtime (inline cross-boundary). A2 (embarquer la source + parser à la demande)
-  rejeté : coût parse par compilation.
-
-**Baseline perf à battre (avant A1, `./target/release/axle`) :**
-`axle bench tests/bench/collections/hashmap_int/hashmap_int.axle -O2` →
-**exec 142.99 ± 3.03 ms**, compile 218 ms, binaire 442872 B. Refaire le bench
-après #5 (attendre : inline → runtime ≤ baseline ; binaire user un peu plus gros).
-
-**Étapes A1 (chacune un commit vert) :**
-
-1. ✅ **#1 HIR sérialisable** (`98c8f40d`) — `Serialize/Deserialize` sur tout
-   l'arbre HIR (ids, `HirType`, ops, `HirPattern`, payloads expr/stmt,
-   `HirFunction`/`HirParameter`/`HirLocal`) + `Span` (axle_diagnostics, dép serde
-   ajoutée) + `OwnershipKind`/`Mutability`/`VectorizeHint` (axle_common, dép serde).
-   Vues empruntées `*Ref<'a>` laissées NON-serde. `HirPattern::Unsupported(&'static
-   str)` → `String`. Test roundtrip bincode dans `axle_hir/src/lib.rs`.
-
-2. ✅ **#2 Corps génériques en métadonnée** (`cf04c65a`) — champ
-   `HirFunctionExport::generic_body: Option<HirFunction>` (`stdlib_metadata/types.rs`),
-   peuplé dans `axle_stdlib/build_modules/metadata.rs` pour les méthodes
-   non-native des classes à `type_params` non-vide (ensemble `generic_method_names`).
-   Schéma bumpé **5→6**. Carry-only : rien ne le consomme encore, comportement
-   inchangé. **Autres sites `HirFunctionExport {…}`** ont reçu `generic_body: None`
-   (axle_runtime/build.rs, axle_stdlib/build.rs `function_export`).
-
-**A1 est LIVRÉ et vert** — `HashMap`/`ArrayList`/`HashSet` se monomorphisent
-**côté-user** depuis le corps porté en métadonnée, sans aucune factory. Build
-workspace + `clippy --all-targets` + `fmt` + `cargo test --workspace` + corpus
-d'intégration (compile-and-run, tripwire double-free) + 34 samples collections
-(build+run, exit 0) + tous les `tools/check_*.sh` : verts.
-
-3. ✅ **#3 Synthesize avec corps (remapping d'ids).** Nouveau module
-   `hir_builder/stdlib_class/generic_template.rs` :
-   `synthesise_generic_template_fn` reconstruit chaque méthode-template (et le
-   ctor) à partir de `generic_body` au lieu des stubs `is_native`+corps vide.
-   Le corps désérialisé porte **quatre catégories d'ids** relatifs au build
-   stdlib, toutes re-mappées **par nom** via une side-table portée en métadonnée
-   (`GenericBodyRefs { types, fns, strings }` + `HirClassExport.method_slots`,
-   schéma **6→7**, peuplées par `collect_generic_body_refs` côté build) :
-   - **TypeId** (`User`, `Constructor`, `Method{class}`, `TraitMethod`,
-     allocs, `Cast`, `TypeCheck`, `MallocArray.elem`, `CmpBinary.unified_ty`,
-     `Field.origin`) → nom (classe propre → `class_id` ; les autres comme
-     `IndexOutOfBoundsException` résolus/synthétisés à la demande) ;
-   - **FunctionId** (`Function(fid)`) → nom qualifié ;
-   - **StringId** (`StringLiteral`, ex. messages de `throw`) → ré-interné dans la
-     table de chaînes user (`build_string_map`) ;
-   - **MethodId** (slot d'appel interne `this.__rehashInto(…)`) → re-mappé par
-     nom dans une **passe post-backfill** `remap_template_method_slots` : le ctor
-     occupe un slot dans la table stdlib mais est filtré+appendé côté-user, donc
-     les slots glissent. `HirNodeId` ré-alloués (`NodeIdAllocator`).
-
-   Visiteur `StdlibBodyRemapper` (exhaustif, CONV-003/028) ; helper partagé
-   `subst::map_user_ids` (clé-closure, `remap_user_id` en devient un wrapper).
-   `is_template_body` stampé par `hir_analyses::template_body` (template→true,
-   instance→false). Branchements : `register_methods.rs` (méthodes),
-   `synthesize.rs` (ctor : remplace `register_external_ctor` quand un
-   `generic_body` de ctor existe ; appelle ensuite la passe de slots).
-   **Build** : `prediscover` enregistre `Class::__ctor` dans `own.functions` pour
-   les classes génériques (sinon le ctor n'était pas exporté).
-
-4. ✅ **#4 Émission locale côté-user — automatique via #3.** Pas de gate
-   `link_name` : reconstruit depuis `generic_body`, le template est
-   `is_native=false`, `link_name=None`. `clone_method_for_instance` clone donc
-   avec `link_name=None` et substitue le corps (branche `if !template_fn.is_native`)
-   → codegen émet `define` localement. La passe `template_body` remet
-   `is_template_body=false` sur l'instance. **Double-free évité** : le corps porté
-   tient déjà les `free_array`/refcount du build stdlib ; un flag
-   `HirFunction::carried_body` (posé à la synthèse, hérité par le clone d'instance)
-   fait **sauter** `hir_passes::{drop_insertion, refcount_balance,
-   escape::promote_stack_allocations}` sur ces corps, sinon ils ré-insèrent /
-   désynchronisent les drops (double-free au rehash, free d'un pointeur stack).
-   **Précondition contenu owned** : le cleanup par-élément d'un corps porté est
-   classé au niveau *template* (élément = `TypeParam` → `ArrayElementCleanup::None`) ;
-   la substitution de types ne le re-classe pas. Une collection générique stockant
-   des objets owned concrets ne libérerait donc jamais ses éléments → le chantier
-   collections-owned (§3.2/§4.1) devra ajouter une re-classification par-instance
-   avant de lever la restriction value/primitif. **Design complet (Shared d'abord,
-   own ensuite ; lift ABI + inc-on-store/dec-on-drop par instance) :**
-   [`.claude/plans/owned-collections.md`](../plans/owned-collections.md). Trois walkers re-mappent les ids
-   du corps porté (`metadata::BodyRefCollector` build, `body_remap::StdlibBodyRemapper`
-   synthèse, `instantiate::body_subst::BodySubstituter` instance) — tous exhaustifs
-   sur les sites id-portants (expr/stmt/pattern/call-target, dont `throw`/`catch`/
-   `with`/`super`), à garder en lockstep.
-
-5. ✅ **#5 Factories supprimées.** Blocs `@link_name("__axle_stdlib_…_new")`
-   retirés de `hashmap.axle` (12) / `arraylist.axle` (4) / `hashset.axle` (3) →
-   `stdlib.bc` ne définit plus aucune instance de collection ⇒ l'instanciation
-   user-locale est la seule définition (zéro doublon). Le build régénère
-   `stdlib_meta.bin` (schéma 7). Sample plafond :
-   `compile_pass/stdlib/collections/hashmap_uncovered_value_dim.axle`
-   (`HashMap<i32, i8>` — dimension V hors de l'ancienne matrice de factories).
-   *Type-arg classe-user* (`HashMap<i32, Point>`) reste bloqué non par A1 mais par
-   le trou d'ownership (`put` stocke un borrow dans le tableau heap → E0513) :
-   chantier §3.2 / §4.1, indépendant.
-
-**Garde-fous #3–#5 (tous verts)** : `trait_dispatch.axle` (exit 42) et le corpus
-d'intégration ; `tools/check_facade_delegates.sh` + le gate FFI de
-`axle_stdlib/build.rs` ; `stdlib_metadata()` panique sur blob invalide (régénérer
-après tout changement de schéma). Refs codegen : `should_skip_body_emission(f) =
-is_native || is_template_body` ; `declare.rs` `llvm_name = link_name.unwrap_or(name)`.
-
-### Restes DÉFÉRÉS (hors A1) issus de la refonte
-
-- **`extension X : Tr wraps C`** (C12) — reverté : le store-dans-champ d'un
-  param `own` double-free, sinon le borrow s'échappe (E0513). **Vrai trou du
-  modèle d'ownership**, à reprendre avec le modèle mémoire. Surface lexer/parser
-  retirée (token `extension` un-réservé car collision `io/path.axle`).
-- **`dyn` fat-pointer réel** (§DyN-FP ; D15/D16) — `dyn Trait` marche via RTTI
-  (dispatch hétérogène de **classes**). Le fat-pointer `{data,vtable}` n'est requis
-  que pour le `dyn` hétérogène de **primitifs** (`dyn Hashable[]` mêlant i32/string)
-  — rare. Plan turnkey complet dans `.claude/plans/codegen-trait-foundation.md`
-  (vtables globales → fat-pointer). E0607 réservé (pas encore frappé — il
-  reste dans la plage réservée E0604–E0608).
-- **`@derive` user-définis** — nécessite un système de macros / derive procédural
-  (recette de dérivation in-language). Le registre `DERIVABLES` + l'introspection
-  des champs à la compilation sont la fondation ; le futur **annotation-manager**
-  (idée utilisateur) en est la porte. `impl Self` multi-méthode aussi déféré
-  (table `impl_self` plate = 1 corps/type, mono-méthode seulement aujourd'hui).
-- **`@derive` pose la conformance `implements`** — aujourd'hui `@derive(Eq)`
-  injecte juste les méthodes (`equals`, …) ; aucun trait `Eq`/`Ord`/`Hashable`/
-  `ToString`/`Clone` n'existe (stdlib ni built-in), donc la classe ne déclare
-  pas `implements`. Elle satisfait quand même une borne `<T : Eq>` par
-  conformance structurelle — laquelle greffe désormais sa ligne `trait_vtables`
-  au site d'instanciation (cf. §5.11). À terme : ajouter un hook dans le parser
-  qui pose `implements <Trait>` pour le dérivable correspondant **le jour où un
-  trait `Eq`/`Ord`/… existe** (sinon le `implements` pointerait un type absent →
-  E0014).
-
-- **Cleanup par-élément d'un corps porté figé à `None`** — à la synthèse d'un
-  template générique stdlib, `carried_body` classe `ArrayElementCleanup` au niveau
-  *template* (élément = `TypeParam` → `None`) et la substitution de types à
-  l'instanciation ne le re-classe pas. Une collection générique stockant des objets
-  *owned* concrets ne libère donc jamais ses éléments : fuite silencieuse, sans
-  diagnostic. À gater en sema (rejet du contenu owned non-value) jusqu'à la
-  re-dérivation `ArrayElementCleanup` par instance — chantier collections-owned
-  (§3.2 / §4.1).
-
-- **Le modifieur `dyn` n'est pas préservé sur l'AST** — `dyn Trait` se résout au
-  parse en le type-trait nommé : le marqueur `dyn` est consommé puis jeté, donc rien
-  en aval ne distingue `dyn Trait` de `Trait`. Suffisant tant que le dispatch reste
-  RTTI homogène ; à porter sur `AxleType` quand le fat-pointer hétérogène (§DyN-FP)
-  en aura besoin.
-
----
-
 ## A. Bugs & correction 🐛
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
 
-### 0.1. Sprint-08 drop/refcount samples — deferred end-to-end proof
+### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
 The sprint-08 `hir_passes` audits (refcount_balance / drop_insertion /
-loop_misc / inline_trivial) are implemented at the pass level with unit
-tests locking each fix:
-
-- **Weak alias double-decrement (S1)** — `HeapWeak` is now collapsed like
-  an array buffer (`owned_weak_locals`, `peel_to_local`): one `WeakDec`
-  per weak slot, declaration alias and (nested) reassignment defused.
-  Unit-tested in `drop_insertion/mod.rs`.
-- **`FreeArray` declaration alias / `moved_out` / `explicit_freed`,
-  `try_unwrap` `explicit_freed` skip** — landed; unit-tested.
-- **Nested reassignment defuse** — `defuse_realiased_assigns` walks every
-  `Assign` in an expression statement, not only the statement root.
-- **`monotonic_break` dynamic-flag miscompile (S2)** — only `flag = true`
-  is monotone; any other value (incl. a dynamic boolean) disqualifies.
-- **`inline_trivial` arity guard (S2)** — an under-supplied call is no
-  longer inlined (would orphan a `Param`).
-
-Outstanding (deferred, behavioural / unverifiable without a build here):
-add `tests/samples/compile_pass` proofs for the `FreeArray` path
-(`fn make():T[]` + `let b = make(); let a = b;` single-free) and a weak
-alias (`let w2 = w1;` single weak-dec), once the surface syntax for a
-`T[]`-returning function and weak aliasing is confirmed expressible.
-These prove the unit-tested fixes end-to-end against the double-free
-tripwires (`cargo test -p axle_cli --test integration`). Owner: `@tests`.
-
-### 0.2. Sprint-08 hir_builder audits (type_def / types / stdlib_class / function) — landed
-
-The four sprint-08 `hir_builder` consolidation audits are implemented:
-
-- **Order-independent inheritance validation** — new pre-pass
-  `passes::check_inheritance` (runs after `preregister_field_layouts`)
-  rejects a user `class` transitively extending `Exception` (E0001) and
-  any inheritance cycle (new **E0032**) on the complete base chain,
-  regardless of source order. The order-dependent guard in
-  `type_def/class.rs` is removed. Unit-tested.
-- **`trait … extends <non-trait>`** now names the illegal form
-  (E0001 `trait_extends_non_trait`) instead of dropping it via a
-  bare `_ => None`; unknown names still defer to `resolve_type`'s E0014
-  to avoid double-reporting. Stdlib modules exempt.
-- **`HirParameter::self_param` is the SSOT** — it now emits the canonical
-  `HeapOwned<User(class)>` pointer form; the redundant `ty` overrides at
-  `builder.rs` / `ctor_init.rs` / `synth_dtor.rs` are dropped.
-  `register.rs::ctor_self_param` keeps its override (handle classes
-  genuinely need by-value `User`). `preregister_signatures` now skips the
-  synthetic `self` for `static fn` (arity matches `convert_method`).
-- **Malformed `@link_name`** is diagnosed (E0001 `malformed_link_name`)
-  instead of silently falling back to mangling.
-- **SSOT docs corrected** — `MONO_DIMS` (`abi/stdlib_symbol.rs`) and
-  `HirType::mono_dimension` (`ty/dimension.rs`) now say every Axle class
-  collapses to `i64` (was the false "i32 handle classes"); the sole
-  decider is documented as `mono_dimension_in`.
-- **Dimension-erasure contract documented** — `instantiate/mod.rs` head +
-  `method_substitution` describe the `(template, mono_dims)` cache
-  collapse (`ArrayList<File>` and `ArrayList<Socket>` share one instance;
-  the method return is typed on the first-seen class — sound at the
-  binary level, a source-surface limitation). The real fix (index
-  `method_substitution` on call-site args) stays `@architect`-scoped.
-- The forwarding branch in `try_instantiate` now routes through
-  `wrap_class_or_handle` for representation consistency. `synthesize.rs`
-  `is_regular_heap` is decoupled from `!fields.is_empty()`.
-- Unit tests added across `inheritance_check`, `instantiate/mod`,
-  `types/names`, `type_def/mod`, `function/mod` (incl. error cases).
+loop_misc / inline_trivial) are landed and unit-tested (git log). The only
+open tail is an end-to-end `compile_pass` proof of the `FreeArray`
+declaration-alias single-free (`let b = make(); let a = b;`) and the weak
+alias single weak-dec (`let w2 = w1;`). Blocked on surface syntax: a
+function returning a **dynamic** `T[]` is not cleanly expressible today
+(`malloc<T>(n)` yields a raw `T*`, a literal `[…]` yields an inline `T[N]`),
+so the heap-array-return path has no surface form to sample. Re-open when a
+`T[]`-returning surface lands.
 
 ### 0. ACTIVE WORKLIST — UAF / leak teardown blockers
 
@@ -370,13 +110,30 @@ reproduced with a minimal program through `axle build` + run):
   deferred from the sprint-08 exception consolidation because it widens
   a sema collector (a behavioural expansion) rather than an
   iso-semantic fix. The nominal (non-throwing) await path is unaffected.
-- **Enum owning payloads.** C-style enums (backing type, discriminants,
-  variant match patterns, exhaustiveness) and **scalar payload variants**
-  (`Circle(i32)`, `Rect(i32, i32)` — construction + destructuring via an
-  inline tagged union, no allocation) are implemented. The remaining gap is
-  **owning payloads** (`string`, objects, dynamic arrays): they need a
-  tag-keyed drop (`DropEnumPayload`) + escape integration, so the enum
-  declaration currently rejects a non-scalar payload field with E0001.
+- **Enum owning payloads — `Shared`/`Weak`/dynamic-array variants still
+  gated.** Scalars, `string`, and owning objects (`HeapOwned<User>`) are
+  done (tag-keyed `DropEnumPayload`, owning set keyed off
+  `HirType::enum_payload_owns_resource`). The remaining gap is **`Shared<T>`
+  / `Weak<T>` / dynamic arrays** as payloads: `Shared` needs an
+  inc-on-construct / dec-on-drop refcount balance (touches `refcount_balance`
+  at the `EnumCtor` site), and arrays need a per-element walk from a raw
+  union pointer (refactor `lower_free_array` to a pointer entry). Rejected
+  with E0001 until then.
+- **Owning collections (`Shared<U>` elements) — two deferred soundness gaps.**
+  `ArrayList`/`HashMap`/`HashSet<Shared<U>>` add/get/iterate/grow/rehash/set/
+  removeAt are sound (`instantiate::element_ownership` inc + destructor dec,
+  drop-counter samples). Remaining (memory-safe leaks, never double-free):
+  (a) **overwrite-without-move leaks** — `HashMap.put` over an existing key and
+  `clear` then re-`add` overwrite a still-live slot without decrementing the
+  displaced element, leaking it (the displaced co-ownership is never released).
+  Fix: a dec on the overwritten slot before the store. (b) **`internal_helper`
+  signal is reachability-based** (`element_ownership::internal_helper_fids`):
+  it assumes a method reached from a sibling only ever receives a moved
+  element. A future method that calls a public element-storing mutator
+  internally with a *fresh* element would lose its inc and under-count into a
+  double-free. Fix: test the *origin* of the stored value (a backing-store read
+  = move) rather than mere reachability. Both are guarded by comments at the
+  site.
 - **`std/io` async streams segfault at runtime.** `FileInputStream.readAsync`
   / `FileOutputStream.writeAsync` (instance `native fn` returning `Future<…>`
   via the `Offload` worker, mirroring `Socket.readAsync`) compile + link but
@@ -545,36 +302,27 @@ collections drifting native is the regression to undo.
   generic classes but not for array types — `T[N]` where `T` is a
   type parameter degrades. Need codegen-aware specialisation for
   array element types.
-- **Heap array-local teardown — the real scope of audit L-4 (OPEN,
-  soundness-critical).** Exploration corrected the audit: the leak is
-  **not** huge-only. `promote_array_size` (`hir_builder/stmt/var_decl`)
-  rewrites every heap-backed array local — `let a : T[N] = T[N](v)`
-  (`ArrayRepeat`) AND `let a : T[] = malloc<T>(n)` (`MallocArray`),
-  every tier — to type `HeapOwned<T>`. So `drop_insertion` never matches
-  `is_heap_array` (`Array{Dynamic}`) on them and **all heap array locals
-  leak** (libc *and* huge). Two complications make a correct fix the
-  unified tier+alias-aware teardown the audit describes, not a small
-  patch:
-  - **Two layouts.** `ArrayRepeat` allocates `count*elem` with **no**
-    header (free base = `ptr`); `MallocArray` writes a 16-byte
-    `[capacity|length]` header (free base = `ptr - 16`,
-    `ARRAY_CAP_OFFSET`). The free site must know which.
-  - **Tier ordering.** The libc-vs-huge tier (`HirAllocStrategy`) is
-    stamped by `alloc_routing` in phase 5, *after* `drop_insertion`
-    (phase 3). The exact huge byte-size is `static_buf_count * elem_size`
-    (+16 for `MallocArray`); `static_buf_count` is on `HirLocal` (Some
-    only for constant N — and huge only fires on constant N, so it is
-    always present where needed). Freeing an mmap'd huge buffer with
-    `libc::free` is the deallocator-mismatch UB; it needs
-    `__axle_runtime_huge_free(base, size)` (which self-routes munmap vs
-    free). No `HUGE_FREE` ABI const exists yet.
-  - **Alias/escape.** Registering these locals must reuse the existing
-    `owned_origins`/`is_alias` collapse (for `let b = a`), `moved_out`,
-    return-referenced, and `transition_consumed` skips — the same bar
-    `is_heap_array` already passes. A naive free double-frees (the
-    aliasing class `control_flow/match_nested_struct.axle` exercises).
-    This is the genuine L effort; do it on a fresh budget with the
-    anti-double-free tripwires as the merge gate.
+- **Heap array-local teardown — owning-element local arrays FIXED (commit in git log).**
+  `promote_array_size` types every heap-backed array local `HeapOwned<elem>`,
+  so `drop_insertion` registers it via `register_owned_object_cleanup` →
+  `array_drops`. POD-element locals were always freed (`DropArray[libc,header]`);
+  owning-element locals (`Shared<U>[]`, owned-class-with-dtor `[]`) now emit
+  `FreeArray` with the per-slot cleanup (classified off the peeled element) when
+  the buffer is the header-prefixed libc shape, balanced by a `RefcountInc` on
+  each `arr[i] = shared` store (co-ownership) — drop-counter + anti-double-free
+  corpus verified. **Remaining edges (memory-safe leaks / Phase 2):**
+  - **Huge / header-less `ArrayRepeat` owning-element buffers** keep the
+    cleanup-less `DropArray` and leak their elements — the unified
+    tier+header+per-element teardown (add `element_cleanup` to `DropArray` and a
+    tier-aware base free; no `HUGE_FREE` ABI const exists yet) is the remaining
+    L effort.
+  - **Value-position block tail store** (`{ …; arr[i]=p }`) pops an empty scope
+    in `finalize_block_tail` (`walker_ops`) — owning locals in a block-tail
+    position are never flushed (pre-existing, any owning local).
+  - **`stack`-promoted class with a destructor** (`stack Holder()`) gets no
+    `StackDtor`, so its array field + buffer leak (pre-existing).
+  - **`removeAt` / `set` / overwrite** of a `Shared` slot needs a paired dec on
+    the displaced element (Phase 2); the append path is sound.
 - *Remaining surface-safety follow-ups:* (a) a named bounds-checked
   `Buffer` resource over `u8[]`; (b) induction-range bounds-check
   elision for dynamic `T[]` (parity with raw `unsafe` on provable
@@ -709,36 +457,6 @@ mangling would need the generic-instance path; non-generic classes
 (Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
 — is shipped; closed items live in `git log`.)
 
-#### 5.2 Multi-day sema features
-
-- `consume::check` is **branch-blind**. False positive E0280 on
-  `if/else` branches that each consume an `own<T>` exactly once.
-  Make the flow-sensitive tracker default.
-- Flow-ownership loop tracker false positives on rebind in scope.
-- `spawn fn(&local, ...)` capture-borrow detection. Axle has no
-  surface `&` operator today; escape analysis may need extension
-  when stack-allocated args reach a thread.
-- Double `await` on the same future — sema linear analysis.
-
-#### 5.3 Checked vs unchecked exception refinement
-
-Sema accepts any `throw e` deriving from `Exception` without
-distinguishing checked / unchecked. Refine E0005 to require the
-`throws` clause on checked exceptions
-(`IOException` / `ParseException` / `InterruptedException`
-families). `RuntimeException` and descendants stay unchecked.
-
-#### 5.4 Definite-assignment check (E0502)
-
-Source (folded) : sprint-01 sema checks audit, item C5.
-
-Lattice-based dataflow (`Uninit` / `Init` / `MaybeInit`) over
-locals to catch reads of potentially-uninitialised values across
-branches. Unlocks E0502 (currently reserved but never emitted)
-and is a precondition for sprint-01 F-03 (ctor-throw with uninit
-fields). Touches `checks/ownership/flow/` and adds a new
-`checks/definite_assignment.rs`.
-
 #### 5.5 Type-test narrowing (`is T` pattern)
 
 Source (folded) : sprint-01 sema checks audit, item A6.
@@ -799,139 +517,33 @@ Open follow-ups:
   (`coro/consume.rs` teardown). Non-string heap held across a cancellable await
   leaks.
 
-#### 5.10 Trait → super-trait subtyping ✅
+#### 5.11 Trait / generics surface — residual edges 🟢
 
-`assignability::is_subclass_of` accepts a *sub-trait → super-trait* value:
-a value typed as `Reader` (where `trait Reader : Closeable`) flows into a
-`Closeable` slot. The trait-target case branches a trait `sub` onto
-`axle_hir::program::trait_chain_reaches` (the same walk conformance and the
-vtable build use), so the relation is consistent everywhere.
+The type-system refonte wired the trait / generics surfaces (landed work in
+`git log`). The residual edges below remain (not blockers); they are kept as
+**stable, non-sequential ids** so doc / sample cross-references stay valid.
 
-#### 5.11 Trait / generics surface — mostly wired, residual edges 🟢
+**Still deferred.** Owned-trait representation (single-free of an escaping boxed
+primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
+§5.11.5).
 
-The type-system refonte landed several surfaces whose grammar parsed but
-whose semantics were not wired. They are now **wired and compile-tested**
-(`compile_pass` + `compile_fail` samples), with the public docs
-(`docs/src/language/generics-and-traits.md`, `recipes/oop.md`) and internal
-docs (`sema/typing/traits-and-generics.md`, `language.md`) in sync. Shipped:
-`match type` clean diagnostics (E0602), `impl Self` delegation dispatch,
-default trait method bodies (graft), bound-method dispatch through a type
-parameter, generic free functions, `when T : Bound` conditional methods, and
-primitive→trait box-on-coercion. The items below are the **residual edges**
-that remain (not blockers); the items are kept as **stable, non-sequential
-ids** so doc / sample cross-references stay valid.
-
-**Landed (correctness, this sweep).** Now true and verified, kept here only as
-a record until the next consolidation prunes them: (a) a class satisfying a
-`<T : Trait>` bound **structurally** (no `implements`) gets its `trait_vtables`
-row grafted at the instantiation site (`bounds::graft_structural_impl`), so a
-call through the type parameter dispatches correctly instead of hitting an
-empty row; (b) **trait → super-trait** subtyping (§5.10); (c) a checked
-exception on a trait method's `!` set is enforced at a **trait-typed call
-site** (E0005); (d) trait conformance **re-checks the full base chain**, so a
-drifting inherited / override signature is caught (E0029); (e) a **static**
-class method never satisfies an instance contract (reported missing, E0026);
-(f) a **multi-method** trait's `impl Self` primitive is rejected at the bound
-(E0601) instead of producing a short vtable row. No new `E06xx` codes were
-minted — these reuse E0005 / E0026 / E0029 / E0601.
-
-**Still deferred (re-documented, not closed).** Owned-trait representation
-(single-free of an escaping boxed primitive, `String` boxing, `own`/`shared`
-trait-typed fields parse-only, per-element cleanup of a carried body — §5.11.5
-and the carried-body item above); the real `dyn` **fat pointer** +
-heterogeneous `dyn Trait[]` (§DyN-FP); **cross-crate / stdlib trait default
-bodies** (metadata schema bump, §5.11.2); `match type` driven by a **free**
-generic function's type parameter (`fn f<T>() { match type T { … } }` — the
-fold runs at class-method instantiation, the free-fn path is unverified;
-confirm the failing stage before wiring). New deferred item: a **zero-implementor
-trait used as a value** is unguarded — its `trait_vtables` row set is empty, so
-typing a value as such a trait could ICE at codegen; needs a sema guard and a
-dedicated code later.
-
-1. **`when T : Bound` conditional methods — wired, primitive edge closed.**
-   Wired: `when`-block methods are lowered to gated template methods
-   (`type_def::when_methods` → `HirProgram::class_when_methods`) and
-   materialised onto each satisfying instantiation
-   (`instantiate::when_materialise`, reusing the shared `bounds::satisfies`
-   predicate); a non-satisfying instantiation leaves the method out (a call
-   stays `E0015`). The former primitive edge — a trait-method call on a
-   *primitive* gated/bounded value lowering to a `TraitMethod` target with no
-   RTTI row — is closed: after instantiation the post-pass
-   `hir_passes::prim_bound_dispatch` retargets every primitive-receiver
-   `TraitMethod` call to the primitive's static `impl Self` function (mirroring
-   `try_impl_self_method`), so `Caller<i32>.apply` dispatching `item.mark()`
-   reaches the `i32` body. Class-typed values keep the RTTI `TraitMethod` path.
-
-2. **Default trait method bodies — one residual edge (cross-crate).** The
-   feature is wired for both dispatch shapes. A class may omit a defaulted
-   method and inherit it: conformance reads `HirTraitMethod.has_default`;
-   pass 1 (`preregister_ids` → `type_def::reserve_trait_default_grafts`)
-   reserves the graft `FunctionId` and records the
-   `program.trait_default_impls` entry from the AST, and pass 3
-   (`type_def::fill_trait_default_bodies`) lowers the body once the class's
-   members exist. **Static dispatch** (concrete receiver) falls back through
-   `trait_fallback::try_trait_default_method`; **dynamic dispatch** (a
-   trait-typed receiver) works because `hir_analyses::trait_vtables` fills an
-   omitted contract slot with the grafted default's fid (so a `TraitMethod`
-   call no longer hits an empty row and ICEs). Reserving the fid + entry in
-   pass 1 also makes the graft **order-independent**: a call lowered before
-   the class is declared resolves it (no longer E0015). Samples:
-   `compile_pass/oop/default_trait_body_{inherited,overridden,dynamic,forward}.axle`.
-   Residual edge: **cross-crate / stdlib traits** — the default *body* lives
-   on the AST `TraitDecl`, not in `stdlib_meta`, so a default on a trait
-   loaded from metadata is still not grafted (`has_default` reconstructs as
-   `false`, the body is absent). Carrying default bodies through the metadata
+2. **Default trait method bodies — cross-crate residual edge.** Wired for
+   static and dynamic dispatch (user-declared traits). Residual: **cross-crate
+   / stdlib traits** — the default *body* lives on the AST `TraitDecl`, not in
+   `stdlib_meta`, so a default on a trait loaded from metadata is not grafted
+   (`has_default` reconstructs as `false`). Carrying default bodies through the
    blob is a larger schema change (serialise the lowered body, bump
-   `stdlib_metadata` version); deferred, not a blocker (no shipped stdlib
-   trait currently declares a default body).
+   `stdlib_metadata` version); deferred, not a blocker (no shipped stdlib trait
+   declares a default body).
 
-4. ✅ **Generic class owning an `own` heap-class field — fixed.** A
-   `class W<T> { v : T, constructor(own v : T) { this.v = v; } }`
-   instantiated with a **class** argument (`W<Tag>`, `Box<Point>`) now
-   compiles and runs clean. Root cause was **not** the carried-body
-   per-element limitation but the **arena escape walker**: a `new T()`
-   passed as an `own` constructor argument was tied to the (stack/arena)
-   container's lifetime like an inline aggregate child, so it was
-   arena-promoted — then the synthesised destructor's `libc::free` and the
-   per-frame arena reset both reclaimed it (double free). Fix: the arena
-   walker now reads the constructor's parameter ownership
-   (`hir_passes::escape::build_ctor_ownership` → `ctor_retains_arg`) and
-   frame-escapes an `own` argument, exactly as the plain-call path does, so
-   the moved-in object stays heap-resident. A second, latent
-   use-after-free surfaced once the SIGABRT was gone (`let p = b.get();
-   return p.x;` freed `b` — whose owned field `p` aliases — before the
-   read): `drop_insertion` now hoists a returnable-POD return/tail value
-   into a temp before the scope-exit frees whenever any owning binding is
-   live (`has_owning_binding_in_scope`), so the scalar copy never reads
-   freed storage. Samples: `compile_pass/generics/edge_generic_box_class_
-   field_{single,two_inst}.axle`, `edge_generic_pair_class_fields.axle`
-   (run with `// EXPECTED_EXIT`).
-
-5. **Primitive→trait coercion — wired at every slot; one residual edge
-   (escaping single-free).** Wired via **box-on-coercion**
-   (`calls::trait_box::try_box_coercion`): a primitive flowing into a
-   trait-typed slot it satisfies via `impl Self` is wrapped in a synthesised
-   one-field box class (RTTI tag at offset 0) whose per-method unbox shims
-   tail-call the `impl Self` body; `hir_analyses::trait_box_synth` adds the
-   `trait_vtables` row, so `trait_dispatch.rs` is unchanged (class→trait stays
-   zero-cost). The coercion now fires at **every** primitive→trait slot: the
-   call-argument and ctor-argument boundary (`signature.rs`, `allocation.rs`),
-   the variable-init boundary (`stmt::var_decl`, `let x : D = 42;`) and the
-   function-return boundary (`stmt::return_stmt` against the pinned
-   `current_return_type`, `fn make() : D { return 42; }`); the late
-   return-type check is box-aware. The escape analysis stack-allocates a
-   non-escaping box (no drop) and heap-allocates an escaping one. **Residual
-   edge:** an escaping heap box reached through a *trait-typed binding* is
-   currently **conservatively leaked** (memory-safe — no double-free, no
-   use-after-free), because a trait-typed binding is a borrow-view
-   (`User(trait)`, not `HeapOwned`) that neither `drop_insertion` nor
-   `synth_dtor` claims. True single-free under escape needs an **owned-trait
-   representation** (`own D` / boxed-trait) — the documented follow-up.
-   Because the box carries no destructor, **`String` stays excluded from
-   `is_boxable`**: an escaping boxed `String` would free its computed buffer at
-   the creating scope while the box still points at it (use-after-free).
-   Re-enabling `String` is gated on the owned-trait representation landing
-   first (box owns + frees its field exactly once under escape).
+5. **Primitive→trait coercion — escaping single-free residual.** Box-on-coercion
+   is wired at every primitive→trait slot. Residual: an escaping heap box
+   reached through a *trait-typed binding* is **conservatively leaked**
+   (memory-safe), because a trait-typed binding is a borrow-view neither
+   `drop_insertion` nor `synth_dtor` claims. True single-free under escape needs
+   an **owned-trait representation** (`own D` / boxed-trait); `String` stays
+   excluded from `is_boxable` until then (an escaping boxed `String` would
+   use-after-free its buffer).
 
 Note: `dyn Trait` is a clarity marker over the RTTI path today (no real
 fat pointer); that is a deliberate impl note, not a bug — see
