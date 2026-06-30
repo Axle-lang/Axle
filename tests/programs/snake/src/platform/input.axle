@@ -1,39 +1,77 @@
-// input — translate a waiting keystroke into a direction (or quit).
+// input — translate a waiting keystroke into a Command.
 //
-// Returns a `config` direction code, `dirNone` when nothing is
-// waiting, or `-1` to signal quit. Arrow keys arrive on Windows as a
-// two-byte sequence: a `0` / `224` prefix followed by a scan code.
+// `Command` is the input vocabulary: a steering key, a quit request, or
+// nothing waiting. The decode is a `match` over key codes; `toDirection`
+// bridges a steering command to the model's `Direction`. Arrow keys
+// arrive on Windows as a two-byte sequence: a `0` / `224` prefix
+// followed by a scan code.
 
+use crate::model::direction::Direction;
 use crate::platform::term::keyWaiting;
 use crate::platform::term::readKeyRaw;
-use crate::config::dirNone;
-use crate::config::dirUp;
-use crate::config::dirDown;
-use crate::config::dirLeft;
-use crate::config::dirRight;
 
-/** A direction code, `dirNone`, or `-1` (quit). Never blocks. */
-fn pollDirection() : i32 {
+/** One decoded keystroke: steer, quit, or nothing this tick. */
+enum Command {
+    Idle,
+    Quit,
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/** Poll the keyboard without blocking; `Idle` when nothing waits. */
+fn pollInput() : Command {
     if (keyWaiting() == 0) {
-        return dirNone;
+        return Command::Idle;
     }
     let k : i32 = readKeyRaw();
 
-    // Arrow-key escape sequence: prefix then scan code.
+    // Arrow-key escape sequence: prefix byte then scan code.
     if (k == 0 || k == 224) {
-        let code : i32 = readKeyRaw();
-        if (code == 72) { return dirUp; }
-        if (code == 80) { return dirDown; }
-        if (code == 75) { return dirLeft; }
-        if (code == 77) { return dirRight; }
-        return dirNone;
+        return arrowCommand(readKeyRaw());
     }
+    return asciiCommand(k);
+}
 
-    // WASD (either case).
-    if (k == 119 || k == 87) { return dirUp; }    // w / W
-    if (k == 115 || k == 83) { return dirDown; }  // s / S
-    if (k == 97 || k == 65) { return dirLeft; }   // a / A
-    if (k == 100 || k == 68) { return dirRight; } // d / D
-    if (k == 113 || k == 81) { return -1; }       // q / Q
-    return dirNone;
+/** Decode an arrow-key scan code (after the escape prefix). */
+fn arrowCommand(code : i32) : Command {
+    return match code {
+        72 => Command::Up,
+        80 => Command::Down,
+        75 => Command::Left,
+        77 => Command::Right,
+        _ => Command::Idle,
+    };
+}
+
+/** Decode a WASD / Q keystroke, either case. */
+fn asciiCommand(k : i32) : Command {
+    return match k {
+        119 | 87 => Command::Up,
+        115 | 83 => Command::Down,
+        97 | 65 => Command::Left,
+        100 | 68 => Command::Right,
+        113 | 81 => Command::Quit,
+        _ => Command::Idle,
+    };
+}
+
+/** The heading a steering command requests (`None` for Idle / Quit). */
+fn toDirection(c : Command) : Direction {
+    return match c {
+        Command::Up => Direction::Up,
+        Command::Down => Direction::Down,
+        Command::Left => Direction::Left,
+        Command::Right => Direction::Right,
+        _ => Direction::None,
+    };
+}
+
+/** Whether `c` asks to quit the game. */
+fn isQuit(c : Command) : bool {
+    return match c {
+        Command::Quit => true,
+        _ => false,
+    };
 }

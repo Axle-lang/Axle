@@ -1,8 +1,9 @@
-// config — board geometry, timing, and direction codes.
+// config — board geometry and timing.
 //
-// Every tunable is exposed as a zero-argument function so every module
-// reads one source of truth (Axle has no cross-module constants; a
-// function returning a literal is the idiom — see `std::ffi::libc::fs`).
+// Geometry and speed are `const`s shared across modules; the upper
+// bound on snake length is a function of the two (a derived tunable).
+// Directions are no longer integer codes here — they live in
+// `model::direction` as a named `Direction` enum.
 
 /** Playable width of the board, in cells (excludes the border). */
 const boardWidth : i32 = 24;
@@ -17,10 +18,3 @@ fn maxCells() : i32 {
 
 /** Frame period in milliseconds (the game's speed). */
 const tickMillis : i64 = 150;
-
-// Direction codes. `dirNone` means "no change this tick".
-const dirNone : i32 = 0;
-const dirUp : i32 = 1;
-const dirDown : i32 = 2;
-const dirLeft : i32 = 3;
-const dirRight : i32 = 4;

@@ -3,20 +3,21 @@
 // The body lives in two parallel `i32[]` buffers, tail-first: index 0
 // is the tail, index `len - 1` the head. Growing appends a head;
 // moving without growing shifts every segment down one and writes the
-// new head. Heading is a unit vector `(dx, dy)`; `y` grows downward.
+// new head. The heading is a `Direction`; its `dirDx`/`dirDy` give the
+// per-tick step (`y` grows downward).
 
 use crate::config::maxCells;
-use crate::config::dirUp;
-use crate::config::dirDown;
-use crate::config::dirLeft;
-use crate::config::dirRight;
+use crate::model::direction::Direction;
+use crate::model::direction::dirDx;
+use crate::model::direction::dirDy;
+use crate::model::direction::isIdle;
+use crate::model::direction::isReverse;
 
 class Snake {
     xs  : i32[];
     ys  : i32[];
     len : i32;
-    dx  : i32;
-    dy  : i32;
+    dir : Direction;
 
     /** A length-1 snake at `(startX, startY)` heading right. */
     constructor(startX : i32, startY : i32) {
@@ -26,8 +27,7 @@ class Snake {
         this.xs[0] = startX;
         this.ys[0] = startY;
         this.len = 1;
-        this.dx = 1;
-        this.dy = 0;
+        this.dir = Direction::Right;
     }
     fn headX() : i32 {
         return this.xs[this.len - 1];
@@ -38,32 +38,16 @@ class Snake {
 
     /** Where the head lands next tick under the current heading. */
     fn nextHeadX() : i32 {
-        return this.headX() + this.dx;
+        return this.headX() + dirDx(this.dir);
     }
     fn nextHeadY() : i32 {
-        return this.headY() + this.dy;
+        return this.headY() + dirDy(this.dir);
     }
 
-    /**
-     * Turn to `code`, ignoring a 180° reversal (a snake can't fold back
-     * onto its own neck).
-     */
-    fn setDirection(code : i32) : void {
-        if (code == dirUp && this.dy != 1) {
-            this.dx = 0;
-            this.dy = -1;
-        }
-        if (code == dirDown && this.dy != -1) {
-            this.dx = 0;
-            this.dy = 1;
-        }
-        if (code == dirLeft && this.dx != 1) {
-            this.dx = -1;
-            this.dy = 0;
-        }
-        if (code == dirRight && this.dx != -1) {
-            this.dx = 1;
-            this.dy = 0;
+    /** Turn to `d`, ignoring the no-op heading and any 180° reversal. */
+    fn setDirection(own d : Direction) : void {
+        if (!isIdle(d) && !isReverse(d, this.dir)) {
+            this.dir = d;
         }
     }
 

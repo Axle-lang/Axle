@@ -3,13 +3,51 @@
 // The whole frame is built into a single string and printed in one
 // write from the cursor-home position. Every frame has identical
 // dimensions, so overdrawing from home replaces the previous frame
-// without a full clear — no flicker.
+// without a full clear — no flicker. Each cell is classified to a
+// `Cell` enum, then a `match` picks its two-character glyph.
 
 use crate::model::game::Game;
+use crate::model::point::pointAt;
 use crate::config::boardWidth;
 use crate::config::boardHeight;
 use crate::platform::term::cursorHome;
 use std::text::StringBuilder;
+
+/** What occupies a board cell, for rendering. */
+enum Cell {
+    Empty,
+    Body,
+    Head,
+    Food,
+}
+
+/** Classify cell `(x, y)` of `game` by what sits on it. */
+fn cellAt(game : Game, x : i32, y : i32) : Cell {
+    if (pointAt(game.food, x, y)) {
+        return Cell::Food;
+    }
+    if (game.snake.isHead(x, y)) {
+        return Cell::Head;
+    }
+    if (game.snake.occupies(x, y)) {
+        return Cell::Body;
+    }
+    return Cell::Empty;
+}
+
+/**
+ * The two-character glyph drawn for `c`. Two columns per cell read
+ * roughly square in a terminal (a glyph is about twice as tall as it
+ * is wide), so horizontal and vertical motion feel the same speed.
+ */
+fn glyph(c : Cell) : string {
+    return match c {
+        Cell::Food => "()",
+        Cell::Head => "@@",
+        Cell::Body => "oo",
+        Cell::Empty => "  ",
+    };
+}
 
 /** Append `n` copies of `cell` to `sb`. */
 fn repeat(sb : StringBuilder, cell : string, n : i32) : void {
@@ -34,19 +72,7 @@ fn render(game : Game) : void {
         sb.append("#");
         let x : i32 = 0;
         while (x < w) {
-            // Each cell is two characters wide so it reads roughly
-            // square in a terminal (where a glyph is about twice as
-            // tall as it is wide) — that keeps horizontal and vertical
-            // motion feeling like the same speed.
-            if (game.food.at(x, y)) {
-                sb.append("()");
-            } else if (game.snake.isHead(x, y)) {
-                sb.append("@@");
-            } else if (game.snake.occupies(x, y)) {
-                sb.append("oo");
-            } else {
-                sb.append("  ");
-            }
+            sb.append(glyph(cellAt(game, x, y)));
             x = x + 1;
         }
         sb.append("#\n");
