@@ -220,6 +220,15 @@ fn template_is_carried_collection(ctx: &LowerCtx, template_id: TypeId) -> bool {
 /// synthesised for it). Mirrors the ownership predicate `synth_dtor` and
 /// `ArrayElementCleanup::classify` use to decide per-slot cleanup.
 fn element_needs_cleanup(ctx: &LowerCtx, ty: &HirType) -> bool {
+    // A `Shared<U>` element is refcount-managed and sound under a carried
+    // collection: the per-instance `element_ownership` pass inc's each
+    // public-mutator element store, and the synthesised destructor decs each
+    // live slot — a balanced co-ownership. So it is not gated here. A by-value
+    // owned class element (`DtorThenFree`) still has no per-element store-inc
+    // and would leak, so that shape is the one this gate rejects (E0604).
+    if matches!(ty, HirType::HeapShared(_)) {
+        return false;
+    }
     let Some(class_id) = ty.peel_class_id() else {
         return false;
     };

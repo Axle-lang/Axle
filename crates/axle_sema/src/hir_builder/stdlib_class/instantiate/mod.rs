@@ -35,11 +35,13 @@
 
 mod body_subst;
 mod bounds;
+mod element_ownership;
 mod free_fn;
 mod match_type_fold;
 mod method_clone;
 mod queries;
 mod subst;
+mod table_rebuild;
 mod when_materialise;
 
 pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_fn_call;
@@ -90,11 +92,12 @@ fn instantiation_key(args: &[HirType]) -> String {
 /// boundary (the surface is `ArrayList<i32>`, never `ArrayList<Shared<i32>>`),
 /// so it is correctly rejected as "no flat ABI".
 ///
-/// `Shared<Class>` is accepted (a refcounted class element) — the first step
-/// toward collections of co-owned elements (see
-/// `.claude/plans/owned-collections.md`). Per-element refcount release on
-/// collection drop is a later step; until it lands such a collection leaks
-/// (a leak, never a double-free).
+/// `Shared<Class>` is accepted (a refcounted class element): a carried
+/// collection co-owns each element soundly. The per-instance
+/// `element_ownership` pass inc's each public-mutator element store, and the
+/// instance's synthesised destructor decs each live slot once — balanced
+/// co-ownership across grows / rehashes (see
+/// `.claude/plans/owned-collections.md`).
 ///
 /// Handle classes MUST collapse to `"i64"`, never `"i32"`: a 64-bit raw
 /// pointer routed through the `_i32` mono dimension would silently truncate
@@ -336,12 +339,18 @@ fn try_instantiate_inner(
     // dispatch-table rebuild below: re-parsing the mangled name would
     // mis-split `…_ArrayList_i32_add` and assign the method to the
     // key "i32_add" instead of "add".
+    // Structural call-graph signal (no name match): which template methods are
+    // reached only via a sibling method of this collection — their per-element
+    // store-inc is suppressed (they move, not co-own). Computed once per site.
+    let internal_helpers =
+        element_ownership::internal_helper_fids(ctx, template_id, &template_methods);
     let inst = method_clone::Instantiation {
         template_class_name: name,
         mono_dims: &mono_dims,
         resolved_args: &resolved_args,
         template_id,
         instance_id,
+        internal_helpers: &internal_helpers,
     };
     let mut fid_map: std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId> =
         std::collections::HashMap::new();
@@ -365,8 +374,8 @@ fn try_instantiate_inner(
         ctx.naming.sigs.class_type_ids.insert(instance_id);
     }
 
-    clone_field_layout(ctx, template_id, instance_id, &resolved_args);
-    rebuild_method_table(ctx, template_id, instance_id, &fid_map);
+    table_rebuild::clone_field_layout(ctx, template_id, instance_id, &resolved_args);
+    table_rebuild::rebuild_method_table(ctx, template_id, instance_id, &fid_map);
 
     // Materialise each `when T : Bound` gated method whose bound is satisfied
     // by this instantiation's concrete arguments — added to the instance's
@@ -376,71 +385,6 @@ fn try_instantiate_inner(
 
     ctx.generic_instances.insert(cache_key, instance_id);
     Some(wrap_class_or_handle(ctx, instance_id))
-}
-
-/// Clone the template's field layout into the instantiation, mapping
-/// each entry type through the type-argument substitution.
-fn clone_field_layout(
-    ctx: &mut LowerCtx,
-    template_id: TypeId,
-    instance_id: TypeId,
-    resolved_args: &[HirType],
-) {
-    let Some(layout) = ctx.naming.sigs.field_layouts.get(&template_id).cloned() else {
-        return;
-    };
-    let substituted_layout: Vec<_> = layout
-        .into_iter()
-        .map(|entry| crate::hir_builder::ctx::FieldLayoutEntry {
-            name: entry.name,
-            ty: substitute(&entry.ty, resolved_args),
-            visibility: entry.visibility,
-            is_readonly: entry.is_readonly,
-        })
-        .collect();
-    ctx.naming
-        .sigs
-        .field_layouts
-        .insert(instance_id, substituted_layout);
-}
-
-/// Build the instantiation's dispatch table from the template's: the
-/// template keys on the unmangled short method names (`"add"`, `"get"`),
-/// so reuse those keys and rewrite each `MethodEntry`'s `FunctionId`
-/// through `fid_map`. Re-parsing the mangled clone name would mis-split
-/// `…_ArrayList_i32_add` into the key `"i32_add"`.
-fn rebuild_method_table(
-    ctx: &mut LowerCtx,
-    template_id: TypeId,
-    instance_id: TypeId,
-    fid_map: &std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId>,
-) {
-    let template_table = ctx
-        .naming
-        .sigs
-        .method_tables
-        .get(&template_id)
-        .cloned()
-        .unwrap_or_default();
-    let mut table: std::collections::HashMap<String, Vec<crate::hir_builder::ctx::MethodEntry>> =
-        std::collections::HashMap::new();
-    for (short, entries) in template_table {
-        let remapped: Vec<_> = entries
-            .into_iter()
-            .filter_map(|e| {
-                fid_map
-                    .get(&e.function)
-                    .map(|&new_fid| crate::hir_builder::ctx::MethodEntry {
-                        method: e.method,
-                        function: new_fid,
-                    })
-            })
-            .collect();
-        if !remapped.is_empty() {
-            table.insert(short, remapped);
-        }
-    }
-    ctx.naming.sigs.method_tables.insert(instance_id, table);
 }
 
 #[cfg(test)]

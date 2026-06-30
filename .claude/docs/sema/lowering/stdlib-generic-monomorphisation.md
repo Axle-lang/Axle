@@ -86,20 +86,39 @@ inherited by every instance clone) makes
 `hir_passes::{drop_insertion, refcount_balance, escape::promote_stack_allocations}`
 skip the body.
 
-**Known limitation.** Per-element cleanup (`FreeArray.element_cleanup`) is
-frozen at template time as `None` (the element was a `TypeParam`, not a known
-owned/shared type) and not re-classified per instance. A generic collection of
-elements needing teardown would therefore leak — but such a collection does
-not compile yet: the element-store borrow (`add(value)` storing into a
-backing-array slot that outlives the call) escapes its owner for both a
-`Shared<U>` and an `own` class element (E0513). The type itself flattens fine
-— `mono_dimension_in` peels `HeapShared<…>` / `HeapOwned<…>` to the inner
-`User(id)` and returns `i64` — and the nested type now parses (the parser
-splits the fused `>>` close), so the store-escape is the live blocker, not the
-ABI or the syntax. The leak is currently unreachable. The design that lifts the
-blocker and re-derives the per-element cleanup / refcount per instance is in
-[`.claude/plans/owned-collections.md`](../../../plans/owned-collections.md)
-(tracked in `.claude/roadmap/remaining.md`).
+**`Shared<U>` elements — re-derived per instance.** A `carried_body` collection
+skips `refcount_balance`, so a `Shared<U>` element store in its carried body
+gets no `RefcountInc` (the element was an abstract `TypeParam` at the stdlib
+build). The per-instance pass
+[`instantiate::element_ownership`](../../../../crates/axle_sema/src/hir_builder/stdlib_class/instantiate/element_ownership.rs)
+restores it: after `BodySubstituter` makes the element type concrete, it
+prepends a `RefcountInc` before each backing-array store whose value is a
+parameter read (`this.data[i] = value`). The instance's synthesised destructor
+already classifies the `Shared<U>[]` backing field as `RefcountDec` and
+releases each live slot once — so the inc + the per-slot dec balance.
+
+Two filters keep it sound, neither hard-coding a collection name:
+- **Per store** — only a *parameter*-valued store co-owns a fresh element. An
+  internal buffer copy (`this.data[i] = oldData[i]`, an `Index`-valued store
+  during grow) is a move; the old buffer is freed without a per-slot dec, so it
+  is left un-inc'd.
+- **Per method** — the inc is applied only to a *public mutator*, never an
+  *internal helper*. `internal_helper_fids` computes, from the call graph, which
+  collection methods are invoked by a sibling method: `HashMap.__insertRaw` is
+  reached from `__rehashInto` with an element moved out of the old buffer, so
+  incing there would double-count once per rehash. Only `put` / `add` (reached
+  solely from user code) is a genuine co-ownership entry point.
+
+This makes `ArrayList<Shared<U>>` / `HashMap<K, Shared<U>>` /
+`HashSet<Shared<U>>` sound across grows and rehashes (drop-counter samples in
+`tests/samples/compile_pass/memory/`).
+
+**Still gated (E0604).** A *by-value owned class* element (`ArrayList<Point>`
+where `Point` has a destructor or owns a heap field) has no per-element
+store-inc and per-instance `DtorThenFree` cleanup is still frozen as `None`, so
+it would leak — `bounds::owned_element_in_carried_collection` rejects it. The
+design that lifts this is in
+[`.claude/plans/owned-collections.md`](../../../plans/owned-collections.md).
 
 This `carried_body` limitation is **distinct** from a *user-defined*
 generic class owning a single `own` class-typed field (`class Box<T> {
@@ -119,7 +138,7 @@ per-element cleanup of a *stdlib collection* remains open.
   `crates/axle_stdlib/build_modules/generic_body_refs.rs` (collector + guard).
 - User side: `crates/axle_sema/src/hir_builder/stdlib_class/`
   `{generic_template, body_remap}.rs`, `instantiate/{body_subst, method_clone,
-  subst}.rs`.
+  subst, element_ownership, bounds}.rs`.
 - Flag: `axle_hir::HirFunction::carried_body`.
 
 ## See also

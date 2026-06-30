@@ -43,6 +43,13 @@ pub(super) struct Instantiation<'a> {
     pub(super) resolved_args: &'a [HirType],
     pub(super) template_id: TypeId,
     pub(super) instance_id: TypeId,
+    /// Template `FunctionId`s of methods reached only via a sibling method
+    /// of the same collection (internal helpers like `HashMap.__insertRaw`).
+    /// The per-element store-inc is suppressed for these — their store is fed
+    /// a moved element, not a fresh co-owner. Computed once per site by
+    /// [`super::element_ownership::internal_helper_fids`]; empty for a
+    /// non-collection generic class.
+    pub(super) internal_helpers: &'a std::collections::HashSet<axle_hir::FunctionId>,
 }
 
 /// Clone a template method per-instantiation: signature substituted,
@@ -60,6 +67,7 @@ pub(super) fn clone_method_for_instance(
         resolved_args,
         template_id,
         instance_id,
+        internal_helpers,
     } = *inst;
     let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
 
@@ -156,7 +164,21 @@ pub(super) fn clone_method_for_instance(
     // Stdlib `native fn` bodies are empty, so substitution only runs
     // for user-declared generic class methods carrying a real body.
     if !template_fn.is_native {
-        substitute_body_types(ctx, &mut new_fn, resolved_args, template_id, instance_id);
+        // The per-element store-inc is sound only in a *public mutator*
+        // (`ArrayList.add`, `HashMap.put`) — a store fed a fresh
+        // user-supplied co-owner. An internal helper (`HashMap.__insertRaw`,
+        // reached from `__rehashInto` with a moved element) must not inc, or it
+        // double-counts across every rehash. The set is computed structurally
+        // from the call graph, never from a collection's name.
+        let store_inc_allowed = !internal_helpers.contains(&template_fid);
+        substitute_body_types(
+            ctx,
+            &mut new_fn,
+            resolved_args,
+            template_id,
+            instance_id,
+            store_inc_allowed,
+        );
     }
 
     let new_fid = ctx.program.push_function(new_fn);
@@ -209,6 +231,7 @@ fn substitute_body_types(
     resolved_args: &[HirType],
     template_id: TypeId,
     instance_id: TypeId,
+    store_inc_allowed: bool,
 ) {
     let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
     let mut subst = BodySubstituter {
@@ -227,6 +250,18 @@ fn substitute_body_types(
     // A `match type` that selected an `unsupported` arm or fell through
     // every arm at this instantiation is a sema error, not a codegen leak.
     let failures = std::mem::take(&mut subst.failures);
+    // A carried collection body skipped `refcount_balance` at the stdlib build
+    // (element was an abstract `TypeParam`); now that the element type is
+    // concrete, insert the `RefcountInc` on each `Shared<U>` element store so
+    // the synthesised destructor's per-element `RefcountDec` is balanced. Gated
+    // on `carried_body` (a non-carried user generic method runs the real
+    // `refcount_balance` and must not be inc'd twice) AND on `store_inc_allowed`
+    // (a public mutator, not an internal rehash/grow helper — see
+    // `element_ownership::internal_helper_fids`). Runs after `subst` (it
+    // released its `&mut ids` borrow) and before `high_water` (it mints ids).
+    if new_fn.carried_body && store_inc_allowed {
+        super::element_ownership::insert_element_incs(&mut new_fn.body, &mut ids);
+    }
     // Sync both the live `LowerCtx` counter and its published snapshot on
     // `HirProgram` so later `alloc_hir_node_id` calls keep handing out
     // fresh ids past the ones consumed here. Writing only

@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// `HashSet<Shared<U>>` co-owns each element soundly across rehashes — the same
+// structural rule as `HashMap`: the `RefcountInc` lands in the public `add`
+// mutator, never in the internal rehash helper reached with a moved element.
+// The instance destructor decs each live slot once over the zero-initialised
+// backing array.
+//
+// Rigorous probe: 30 distinct `Shared<Guard>` over one shared drop cell are
+// added, forcing a rehash; each is dropped at loop-scope exit, and the set's
+// drop decs each live slot → exactly 30 drops. Over-count on rehash → read
+// > 30; missing inc → early free.
+
+use std::collections::HashSet;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    constructor(c : i64) { this.cell = c; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    {
+        let s : HashSet<Shared<Guard>> = new HashSet<Shared<Guard>>();
+        let i : i32 = 0;
+        while (i < 30) {
+            let g : Shared<Guard> = new shared Guard(cell);
+            s.add(g);
+            i = i + 1;
+        }
+        let z : i32 = 0;
+    }
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+    return seen - 30;
+}
