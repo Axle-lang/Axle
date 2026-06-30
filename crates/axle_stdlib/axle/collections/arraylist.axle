@@ -139,8 +139,7 @@ class ArrayList<T> {
             throw IndexOutOfBoundsException("ArrayList.removeAt: index out of bounds");
         }
         let slot : i64 = index as i64;
-        let oldData : T[] = this.data;
-        let removed : T = oldData[slot];
+        let removed : T = this.data[slot];
 
         // Compact into a fresh buffer rather than shifting in place. An
         // in-place left-shift (`data[i] = data[i+1]`) leaves the old last
@@ -152,6 +151,7 @@ class ArrayList<T> {
         // buffer free without a per-element decrement (a move) leaves exactly
         // one live reference per element; `removed` carries the sole reference
         // to the element leaving the list.
+        let oldData : T[] = this.data;
         this.data = malloc<T>(this.cap);
         let w : i64 = 0;
         let rd : i64 = 0;
