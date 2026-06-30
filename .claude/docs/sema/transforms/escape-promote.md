@@ -21,10 +21,15 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks if in an escap
 - Return (return / throw)
 - Argument of a retaining callee (`own` param, `Shared<T>` arg, unknown)
 - Stored in struct field
+- Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its teardown)
 - Pushed to a collection (`ArrayInit`, `TupleInit`)
 - Bound to try-resources
 - Materialised as `Ternary` / `If` branch
 - `spawn` argument (auto-promoted shared)
+- Field or index read whose value escapes (`obj.field`, `arr[i]`) — `peel_escape_receiver`
+  peels to the container, which escapes instead (the container owns the field's
+  allocation; a stack/arena promotion would free it before the escapee — the UAF
+  guard for a class-typed field read across a `spawn` boundary)
 
 Borrowed (default) / `mut` parameters do **not** cause escape.
 

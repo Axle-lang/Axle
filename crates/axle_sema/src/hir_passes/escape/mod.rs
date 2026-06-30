@@ -51,6 +51,36 @@ use axle_hir::{HirFunctionKind, HirProgram, HirVisitMut};
 use collector::collect_escaped_block;
 use promoter::StackPromoter;
 
+/// Peel a field / element read to the container it projects out of, when the
+/// read's value could dangle if the container were freed: `obj.field` /
+/// `arr[i]` (and the null-safe `obj?.field`) yield the `receiver`; anything
+/// else — or a value that cannot dangle — yields `None`. Both escape walkers
+/// (the stack-promotion `collector::mark_if_heap` and the arena `FrameWalker`)
+/// recurse into this receiver so a field value that escapes — returned,
+/// thrown, or captured by `spawn` — keeps its *container* heap-resident: the
+/// container owns the field's allocation, and a stack/arena promotion would
+/// fire its destructor at scope exit and free that allocation while the
+/// escapee still points at it (a use-after-free, e.g. a worker thread reading
+/// `job.dayState` after `job` was dropped).
+///
+/// The guard is the field value's type: a **by-value scalar** read
+/// (`i32`/`f64`/`bool`/`char`/…) copies a self-contained value that cannot
+/// alias the container's storage, so the container stays promotable — the
+/// `escape_runs_before_slot_class` invariant locks this (`return b.value` over
+/// a scalar field must still stack-promote `new Box(42)`). Only a
+/// pointer-/buffer-bearing value (a class pointer, `string`, array, …) can
+/// outlive the container as a dangling reference, so only those peel.
+pub(super) fn peel_escape_receiver(expr: &axle_hir::HirExpr) -> Option<&axle_hir::HirExpr> {
+    if expr.ty.is_by_value_scalar() {
+        return None;
+    }
+    match &expr.kind {
+        axle_hir::HirExprKind::Field(f) | axle_hir::HirExprKind::SafeField(f) => Some(&f.receiver),
+        axle_hir::HirExprKind::Index(i) => Some(&i.receiver),
+        _ => None,
+    }
+}
+
 /// Per-callee ownership map indexed by `FunctionId.0`. Built once
 /// per pass so the per-function inner loop can answer "is param i
 /// of callee f Borrowed?" in O(1) without re-borrowing the

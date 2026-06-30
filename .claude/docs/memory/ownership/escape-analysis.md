@@ -21,6 +21,16 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
 - Bound to a `try-resources` declaration
 - Materialised as either branch of `Ternary` / `If`
 - Passed to `spawn` (auto-promoted shared)
+- **Read out through a field / index of a container, where that value
+  then escapes.** A `obj.field` / `arr[i]` read whose value reaches an
+  escape position (returned, thrown, `spawn`-captured) carries the
+  *container's* ownership: the container owns the field's allocation, so it
+  must stay heap-resident — a stack/arena promotion would fire its
+  destructor at scope exit and free the allocation the escapee still points
+  at (a worker thread reading `job.dayState` after `job` was dropped). The
+  shared helper `escape::peel_escape_receiver` peels the receiver; both the
+  stack collector (`mark_if_heap`) and the arena `FrameWalker`
+  (`collect_alloc_ids` / `record_escaped_slot`) recurse into it.
 - **Laundered through a reassigned local then escaped.** The shared
   `OriginMap` records a binding's heap origin only at its
   `VariableDecl` (`let q = p`), never at a later `Assign`. So a value

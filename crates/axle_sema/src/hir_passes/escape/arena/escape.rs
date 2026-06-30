@@ -49,6 +49,10 @@ impl<'a> FrameWalker<'a> {
     /// the "direct frame escape" path and the dependency-edge
     /// builders.
     fn collect_alloc_ids(set: &mut HashSet<HirNodeId>, expr: &HirExpr, origins: &OriginMap) {
+        // Field/element read: peel to the container (see `peel_escape_receiver`).
+        if let Some(recv) = super::super::peel_escape_receiver(expr) {
+            return Self::collect_alloc_ids(set, recv, origins);
+        }
         match &expr.kind {
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
@@ -78,6 +82,10 @@ impl<'a> FrameWalker<'a> {
     /// Record the local slot of an escaping read (peeling `Cast` /
     /// `AddrOf`), so reassignment-laundered values into it escape too.
     fn record_escaped_slot(&mut self, expr: &HirExpr) {
+        // Field/element read: peel to the container slot.
+        if let Some(recv) = super::super::peel_escape_receiver(expr) {
+            return self.record_escaped_slot(recv);
+        }
         match &expr.kind {
             HirExprKind::Local(id) => {
                 self.escaped_local_slots.insert(id.0);

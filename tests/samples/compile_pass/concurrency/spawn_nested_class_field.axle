@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 42
+// A `spawn` that captures a *class-typed field* of a heap object composed in
+// a narrower scope. `spawn worker(job.dayState)` extracts the `DayState*` out
+// of `job`'s field into the thunk's capture struct; the worker reads
+// `ds.x` from another thread after the inner scope has exited.
+//
+// Regression guard: escape analysis must peel the `job.dayState` field read
+// to its receiver and mark `job` as escaping, so `job` is NOT stack/arena
+// promoted and its destructor does not fire at the inner-scope exit — which
+// would free the `DayState` the worker still points at (a use-after-free that
+// surfaced as a garbage exit code / SIGSEGV). The receiver-peel lives in
+// `escape::collector::mark_if_heap` and `escape::arena::FrameWalker`.
+// The worker burns a long loop so the inner scope exits well before `join`.
+
+class DayState {
+    x : i32;
+    constructor(x : i32) { this.x = x; }
+}
+
+class Job {
+    dayState : DayState;
+    constructor(own ds : DayState) { this.dayState = ds; }
+}
+
+fn worker(ds : DayState) : i32 {
+    let s : i64 = 0;
+    let i : i64 = 0;
+    while (i < 10000000) {
+        s = s + i;
+        i = i + 1;
+    }
+    return ds.x;
+}
+
+fn main() : i32 {
+    let f : Task<i32>;
+    {
+        let job : Job = new Job(new DayState(42));
+        f = spawn worker(job.dayState);
+    }
+    return f.join();
+}

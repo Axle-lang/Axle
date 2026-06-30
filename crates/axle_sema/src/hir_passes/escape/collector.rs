@@ -67,6 +67,12 @@ impl<'a> EscapeCollector<'a> {
     /// would let `StackPromoter` rewrite the `HeapAlloc` even though
     /// its pointer escapes the frame.
     fn mark_if_heap(&mut self, expr: &HirExpr) {
+        // A field / element read whose value escapes carries its container's
+        // ownership — peel to the receiver and escape it too (see
+        // `super::peel_escape_receiver`).
+        if let Some(recv) = super::peel_escape_receiver(expr) {
+            return self.mark_if_heap(recv);
+        }
         match &expr.kind {
             HirExprKind::HeapAlloc(_) => {
                 self.escaped.insert(expr.id);
