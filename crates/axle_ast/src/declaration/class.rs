@@ -4,16 +4,32 @@ use super::function::{FunctionDecl, GenericParam, Parameter};
 use super::struct_decl::StructField;
 use crate::statement::Block;
 use crate::types::AxleType;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct ClassDecl {
     pub name: String,
-    pub is_abstract: bool,
     pub base_class: Option<AxleType>,
-    pub interfaces: Vec<AxleType>,
+    pub traits: Vec<AxleType>,
     pub members: Vec<ClassMember>,
     pub generic_params: Vec<GenericParam>,
+    /// Conditional method groups: `when T: Ord { … }` — methods that
+    /// exist on an instantiation only when the gated type parameter
+    /// satisfies the listed bounds. Empty for a non-generic class or one
+    /// with no `when` block. Sema's bound-verification pass gates them.
+    pub when_blocks: Vec<WhenBlock>,
     pub is_exception: bool,
+}
+
+/// A `when T: A + B { fn … }` conditional-method group inside a generic
+/// class body. The methods are available only on instantiations whose
+/// `type_param` argument satisfies every bound.
+#[derive(Debug, Clone)]
+pub struct WhenBlock {
+    pub type_param: String,
+    pub bounds: Vec<String>,
+    pub methods: Vec<FunctionDecl>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]

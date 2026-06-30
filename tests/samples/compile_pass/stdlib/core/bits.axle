@@ -10,15 +10,15 @@ use std::core::bits::isPowerOfTwo32;
 use std::core::bits::nextPowerOfTwo32;
 
 fn main() : i32 {
-    if (popcount32(15) != 4)        { return 1; }
-    if (popcount32(0) != 0)         { return 2; }
-    if (leadingZeros32(1) != 31)    { return 3; }
-    if (trailingZeros32(8) != 3)    { return 4; }
-    if (byteSwap32(1) != 16777216)  { return 5; }
-    if (rotateLeft32(1, 4) != 16)   { return 6; }
-    if (rotateRight32(16, 4) != 1)  { return 7; }
-    if (!isPowerOfTwo32(16))        { return 8; }
-    if (isPowerOfTwo32(17))         { return 9; }
+    if (popcount32(15) != 4) { return 1; }
+    if (popcount32(0) != 0) { return 2; }
+    if (leadingZeros32(1) != 31) { return 3; }
+    if (trailingZeros32(8) != 3) { return 4; }
+    if (byteSwap32(1) != 16777216) { return 5; }
+    if (rotateLeft32(1, 4) != 16) { return 6; }
+    if (rotateRight32(16, 4) != 1) { return 7; }
+    if (!isPowerOfTwo32(16)) { return 8; }
+    if (isPowerOfTwo32(17)) { return 9; }
     if (nextPowerOfTwo32(10) != 16) { return 10; }
     if (nextPowerOfTwo32(33) != 64) { return 11; }
     return 0;

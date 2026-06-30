@@ -42,7 +42,7 @@ impl SemanticError {
         "nested {kind} declaration inside a function body is not yet implemented",
         hint = "Move the type to module scope. Only nested `fn` is \
                 lifted to a top-level item today; nested `class` / \
-                `struct` / `interface` / `enum` are queued."
+                `struct` / `trait` / `enum` are queued."
     );
 
     def_error!(

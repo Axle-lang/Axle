@@ -18,7 +18,19 @@
 /// [`CrateId::ROOT`]; a multi-crate workspace assigns each member its own
 /// id so two crates that declare the same bare name (`fn add`, `struct
 /// Point`) stay distinct through name resolution and symbol mangling.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct CrateId(pub u32);
 
 impl CrateId {
@@ -35,9 +47,17 @@ impl CrateId {
     }
 }
 
-/// Identifier of a user-defined type (`struct`, `class`, `interface`,
+/// Identifier of a user-defined type (`struct`, `class`, `trait`,
 /// `enum`, alias) within a [`crate::HirProgram`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+///
+/// `TypeId` deliberately does **not** derive `Default`: `TypeId(0)` is
+/// the reserved "unresolved" sentinel (CONV-025), so a silent
+/// `..Default::default()` that left a `TypeId` field at `0` would
+/// smuggle the sentinel past the watchdog. Every `TypeId` must be
+/// resolved through the naming table / stdlib metadata.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct TypeId(pub u32);
 
 impl TypeId {
@@ -48,7 +68,19 @@ impl TypeId {
 
 /// Identifier of a local binding (`let x = …`) within a
 /// [`crate::HirFunction`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct LocalId(pub u32);
 
 impl LocalId {
@@ -58,7 +90,19 @@ impl LocalId {
 }
 
 /// Identifier of a function parameter within a [`crate::HirFunction`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct ParamId(pub u32);
 
 impl ParamId {
@@ -68,7 +112,19 @@ impl ParamId {
 }
 
 /// Identifier of a top-level function in a [`crate::HirProgram`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct FunctionId(pub u32);
 
 impl FunctionId {
@@ -77,10 +133,22 @@ impl FunctionId {
     }
 }
 
-/// Identifier of a method declared on a class/interface. Scoped to
+/// Identifier of a method declared on a class/trait. Scoped to
 /// its owner [`TypeId`], so the same `MethodId` value is legal on
 /// two different classes.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct MethodId(pub u32);
 
 impl MethodId {
@@ -93,7 +161,19 @@ impl MethodId {
 /// from `NodeId` (which is assigned by the parser on the AST) so that
 /// HIR nodes synthesised by sema (constructors, desugared string
 /// interpolation, …) have their own id space.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct HirNodeId(pub u32);
 
 impl HirNodeId {
@@ -105,7 +185,19 @@ impl HirNodeId {
 /// Identifier of an interned string literal stored on the
 /// [`crate::HirProgram`]. Lets HIR nodes stay Copy-friendly for
 /// lookups.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct StringId(pub u32);
 
 impl StringId {
@@ -116,7 +208,19 @@ impl StringId {
 
 /// Identifier of an arena scope. Scopes nest; the drop ordering is
 /// computed by Pass 6 (memory analysis).
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct ArenaId(pub u32);
 
 impl ArenaId {
@@ -128,7 +232,19 @@ impl ArenaId {
 /// Identifier of a built-in function (`print`, `println`, `exit`,
 /// `sleep`, `now`, `spawn`, …). Resolved to the FFI declaration by
 /// codegen.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct BuiltinId(pub u32);
 
 impl BuiltinId {
@@ -139,7 +255,19 @@ impl BuiltinId {
 
 /// Identifier of an imported symbol — resolved at link time rather
 /// than during codegen.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct ImportId(pub u32);
 
 impl ImportId {
@@ -151,7 +279,19 @@ impl ImportId {
 /// Identifier of a lambda expression's body. Bodies are stored
 /// separately on [`crate::HirProgram`] so a `Lambda` expression
 /// stays Copy-friendly.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct LambdaId(pub u32);
 
 impl LambdaId {
@@ -163,7 +303,19 @@ impl LambdaId {
 /// Identifier of a top-level `let` / `const` global variable. Used
 /// by [`crate::HirExprKind::Global`]. The numeric value is the
 /// index into the naming table populated by `preregister_ids`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct GlobalId(pub u32);
 
 impl GlobalId {

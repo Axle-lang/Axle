@@ -40,7 +40,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // that silently wraps before widening.
     let declared_ty: Option<HirType> = declared.map(|t| resolve_type(ctx, t, span));
 
-    let init = decl.initializer.as_ref().map(|e| {
+    let mut init = decl.initializer.as_ref().map(|e| {
         // Propagate the declared type into the initializer as target
         // context. An `IntLiteral` adopts the declared int width; an
         // `ArrayRepeat` (`T[N]` / `T[N](v)`) re-types its fill literal
@@ -68,9 +68,17 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 
     // Explicit `let x : T = init` requires `init.ty` to be assignable to T.
     if declared.is_some() {
-        if let Some(init_expr) = &init {
-            check_assignability(ctx, init_expr, &ty, span);
-            check_const_overflow(ctx, init_expr, &ty);
+        if let Some(init_expr) = init.as_mut() {
+            // Primitive→trait coercion (§5.11.5): a primitive initialiser
+            // flowing into a trait-typed slot (`let x : D = 42;`) is boxed so
+            // it carries the `__type_id` RTTI header trait dispatch needs. The
+            // box wrap replaces `init_expr` and stands in for the
+            // assignability check — a boxed primitive is no longer a numeric
+            // literal, so the overflow check is moot too.
+            if !crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, init_expr, &ty) {
+                check_assignability(ctx, init_expr, &ty, span);
+                check_const_overflow(ctx, init_expr, &ty);
+            }
         }
     }
 

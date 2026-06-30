@@ -8,8 +8,8 @@ fn main() : i32 {
     l.add(2);
     l.add(3);
     l.clear();
-    if (!l.isEmpty())   { return 1; }
+    if (!l.isEmpty()) { return 1; }
     l.add(42);
-    if (l.size() != 1)  { return 2; }
+    if (l.size() != 1) { return 2; }
     return 0;
 }

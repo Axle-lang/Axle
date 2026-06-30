@@ -25,7 +25,7 @@ fn main() : i32 {
     // exact value is allowed to vary, but `h` must be different from
     // its seed (1000003) and from `state` (which iterates separately).
     if (h == 1000003) { return 1; }
-    if (h == 12345)   { return 2; }
+    if (h == 12345) { return 2; }
     if (state == 12345) { return 3; }
     return 0;
 }

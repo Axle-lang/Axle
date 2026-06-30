@@ -7,7 +7,7 @@ use crate::config::boardWidth;
 use crate::config::boardHeight;
 
 class Board {
-    cells : i32[],
+    cells : i32[];
 
     /** An empty well. */
     constructor() {
@@ -19,15 +19,12 @@ class Board {
             i = i + 1;
         }
     }
-
     fn at(x : i32, y : i32) : i32 {
         return this.cells[y * boardWidth + x];
     }
-
     fn setCell(x : i32, y : i32, v : i32) : void {
         this.cells[y * boardWidth + x] = v;
     }
-
     fn occupied(x : i32, y : i32) : bool {
         return this.at(x, y) != 0;
     }

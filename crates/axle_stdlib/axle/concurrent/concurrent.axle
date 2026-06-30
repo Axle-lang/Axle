@@ -31,8 +31,8 @@ class Async {
  * A unit of work a `Thread` runs. Implemented by user code; the
  * runtime invokes `run()` once the thread is scheduled.
  */
-interface Runnable {
-    run() : void;
+trait Runnable {
+    fn run() : void;
 }
 
 /**
@@ -124,26 +124,26 @@ class ReentrantLock {
  * Wait/notify primitive paired with a lock: a thread blocks in
  * `waitFor` until another signals the condition.
  */
-interface Condition {
+trait Condition {
     /**
      * Atomically release the lock and block until signalled, then
      * re-acquire the lock before returning.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    waitFor() : void ! InterruptedException;
+    fn waitFor() : void ! InterruptedException;
 
     /**
      * Like `waitFor`, but also returns once the deadline elapses.
      * @param millis  maximum time to wait, in milliseconds.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    waitForMillis(millis : i64) : void ! InterruptedException;
+    fn waitForMillis(millis : i64) : void ! InterruptedException;
 
     /** Wake one thread waiting on this condition. */
-    signal() : void;
+    fn signal() : void;
 
     /** Wake all threads waiting on this condition. */
-    signalAll() : void;
+    fn signalAll() : void;
 }
 
 // ─── Channels ─────────────────────────────────────────────────
@@ -152,34 +152,34 @@ interface Condition {
  * Thread-safe message queue carrying `i32` values. `send` / `receive`
  * block; `trySend` / `tryReceive` are the non-blocking variants.
  */
-interface Channel extends Closeable {
+trait Channel : Closeable {
     /**
      * Enqueue a value, blocking if the channel is bounded and full.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    send(value : i32) : void ! InterruptedException;
+    fn send(value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    receive() : i32 ! InterruptedException;
+    fn receive() : i32 ! InterruptedException;
 
     /**
      * Non-blocking enqueue.
      * @return `true` if the value was accepted, `false` if the channel
      *         is full or closed.
      */
-    trySend(value : i32) : bool;
+    fn trySend(value : i32) : bool;
 
     /**
      * Non-blocking dequeue; returns immediately whether or not a value
      * is ready.
      */
-    tryReceive() : i32;
+    fn tryReceive() : i32;
 
     /** Close the channel; subsequent sends fail and pending receives drain. */
-    close() : void ! IOException;
+    fn close() : void ! IOException;
 }
 
 /**
@@ -263,13 +263,13 @@ class BoundedChannel implements Channel {
  * Accepts `Runnable` work for execution on some thread-management
  * policy decided by the implementation.
  */
-interface Executor {
+trait Executor {
     /**
      * Submit a `Runnable` to be run under the executor's threading policy.
      * @throws UnsupportedOperationException if the implementation cannot
      *         route the Runnable callback.
      */
-    execute(task : Runnable) : void ! UnsupportedOperationException;
+    fn execute(task : Runnable) : void ! UnsupportedOperationException;
 }
 
 /**

@@ -43,8 +43,7 @@ fn render(world : World) : void {
             let wy : i32 = sy;
             let dx : i32 = wx - pcx;
             let dy : i32 = wy - pcy;
-            let onPlayer : bool = world.player.alive
-                && dx >= 0 && dx < playerW && dy >= 0 && dy < playerH;
+            let onPlayer : bool = world.player.alive && dx >= 0 && dx < playerW && dy >= 0 && dy < playerH;
             if (onPlayer) {
                 sb.append(playerCell(dx, dy));
             } else {

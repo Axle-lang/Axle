@@ -33,11 +33,13 @@ fn test_function_with_params_is_normalised() {
 
 #[test]
 fn test_class_with_field_and_method_lays_out() {
+    // A blank line separates the field block from the methods, even though
+    // the source glued them together.
     let src = "class Point{x:i32 y:i32 fn sum():i32{return this.x+this.y;}}\n";
     let out = fmt(src);
     let expected = "class Point {\n    \
         x : i32;\n    \
-        y : i32;\n    \
+        y : i32;\n\n    \
         fn sum() : i32 {\n        return this.x + this.y;\n    }\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out, "class formatting is idempotent");
@@ -91,10 +93,48 @@ fn test_long_call_wraps_at_max_line_width() {
 
 #[test]
 fn test_nested_blocks_indent_progressively() {
-    let src = "fn f() : void { if (a) { if (b) { c = 1; } } }\n";
+    // Two statements in the innermost body so the compact single-line `if`
+    // rule does not apply — this test is about progressive indentation.
+    let src = "fn f() : void { if (a) { if (b) { c = 1; d = 2; } } }\n";
     let out = fmt(src);
-    let expected = "fn f() : void {\n    if (a) {\n        if (b) {\n            c = 1;\n        }\n    }\n}\n";
+    let expected = "fn f() : void {\n    if (a) {\n        if (b) {\n            c = 1;\n            d = 2;\n        }\n    }\n}\n";
     assert_eq!(out, expected);
+    assert_eq!(fmt(&out), out);
+}
+
+#[test]
+fn test_short_guard_if_stays_on_one_line() {
+    // A single-statement `if` with no else, under the width budget, is kept
+    // compact; idempotent on a second pass.
+    let out = fmt("fn f() : i32 { if (r1 != 30) { exit(101); } return 0; }\n");
+    assert!(
+        out.contains("    if (r1 != 30) { exit(101); }\n"),
+        "short guard stays on one line: {out:?}"
+    );
+    assert_eq!(fmt(&out), out);
+}
+
+#[test]
+fn test_if_with_else_never_compacts() {
+    // An `else` tail forces the multi-line form even when both arms are tiny.
+    let out = fmt("fn f() : void { if (x > 0) { y = 1; } else { y = 2; } }\n");
+    assert!(
+        out.contains("if (x > 0) {\n"),
+        "else keeps the if broken: {out:?}"
+    );
+}
+
+#[test]
+fn test_author_split_if_is_never_collapsed() {
+    // The compaction is one-directional: an `if` the author wrote across
+    // lines stays split even though it would fit on one line.
+    let src =
+        "fn f() : i32 {\n    if (data == value) {\n        return 1;\n    }\n    return 0;\n}\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("if (data == value) {\n        return 1;\n    }"),
+        "an author's split if stays split: {out:?}"
+    );
     assert_eq!(fmt(&out), out);
 }
 
@@ -151,6 +191,19 @@ fn test_trailing_comments_skip_alignment_when_too_ragged() {
         "the short line keeps a single space when the run is too ragged:\n{out}"
     );
     assert_eq!(fmt(&out), out, "no-align case is idempotent");
+}
+
+#[test]
+fn test_class_blank_line_inserted_between_fields_and_methods() {
+    // The author wrote no blank line between the last field and the first
+    // method; the formatter inserts one and is idempotent.
+    let src = "class C {\n    a : i32;\n    fn m() : i32 { return this.a; }\n}\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("    a : i32;\n\n    fn m()"),
+        "a blank line separates fields from methods: {out:?}"
+    );
+    assert_eq!(fmt(&out), out, "the inserted blank is idempotent");
 }
 
 #[test]

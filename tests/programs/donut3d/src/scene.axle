@@ -3,9 +3,6 @@
 // frame). Same maths as the terminal donut, but the framebuffer is real
 // pixels and the depth buffer is a `f64[]`.
 
-use std::numeric::math::sin;
-use std::numeric::math::cos;
-use std::numeric::math::floorToInt;
 use sdl::putPixel;
 use sdl::rgb;
 use sdl::getF64;
@@ -25,9 +22,9 @@ const twoPi : f64 = 6.283185307;
 fn shade(lum : f64) : i32 {
     let l : f64 = lum;
     if (l > 1.0) { l = 1.0; }
-    let r : i32 = floorToInt(40.0 + 215.0 * l) as i32;
-    let g : i32 = floorToInt(20.0 + 180.0 * l * l) as i32;
-    let b : i32 = floorToInt(25.0 + 90.0 * l * l * l) as i32;
+    let r : i32 = Math::floorToInt(40.0 + 215.0 * l) as i32;
+    let g : i32 = Math::floorToInt(20.0 + 180.0 * l * l) as i32;
+    let b : i32 = Math::floorToInt(25.0 + 90.0 * l * l * l) as i32;
     return rgb(r, g, b);
 }
 
@@ -49,10 +46,10 @@ fn clearFrame(pixels : i64, zbuf : i64, w : i32, h : i32) : void {
  * the pixel buffer, depth-tested against `zbuf`.
  */
 fn renderTorus(pixels : i64, zbuf : i64, w : i32, h : i32, a : f64, b : f64) : void {
-    let sA : f64 = sin(a);
-    let cA : f64 = cos(a);
-    let sB : f64 = sin(b);
-    let cB : f64 = cos(b);
+    let sA : f64 = Math::sin(a);
+    let cA : f64 = Math::cos(a);
+    let sB : f64 = Math::sin(b);
+    let cB : f64 = Math::cos(b);
     let r1 : f64 = tubeR;
     let r2 : f64 = ringR;
     let k2 : f64 = viewDist;
@@ -62,26 +59,25 @@ fn renderTorus(pixels : i64, zbuf : i64, w : i32, h : i32, a : f64, b : f64) : v
 
     let theta : f64 = 0.0;
     while (theta < twoPi) {
-        let ct : f64 = cos(theta);
-        let st : f64 = sin(theta);
+        let ct : f64 = Math::cos(theta);
+        let st : f64 = Math::sin(theta);
         let circleX : f64 = r2 + r1 * ct;
         let circleY : f64 = r1 * st;
 
         let phi : f64 = 0.0;
         while (phi < twoPi) {
-            let cp : f64 = cos(phi);
-            let sp : f64 = sin(phi);
+            let cp : f64 = Math::cos(phi);
+            let sp : f64 = Math::sin(phi);
 
             let x : f64 = circleX * (cB * cp + sA * sB * sp) - circleY * cA * sB;
             let y : f64 = circleX * (sB * cp - sA * cB * sp) + circleY * cA * cB;
             let z : f64 = k2 + cA * circleX * sp + circleY * sA;
             let ooz : f64 = 1.0 / z;
 
-            let px : i32 = floorToInt(cx + scale * ooz * x) as i32;
-            let py : i32 = floorToInt(cy - scale * ooz * y) as i32;
+            let px : i32 = Math::floorToInt(cx + scale * ooz * x) as i32;
+            let py : i32 = Math::floorToInt(cy - scale * ooz * y) as i32;
 
-            let lum : f64 = cp * ct * sB - cA * ct * sp - sA * st
-                + cB * (cA * st - ct * sA * sp);
+            let lum : f64 = cp * ct * sB - cA * ct * sp - sA * st + cB * (cA * st - ct * sA * sp);
 
             if (lum > 0.0 && px >= 0 && px < w && py >= 0 && py < h) {
                 let idx : i32 = py * w + px;

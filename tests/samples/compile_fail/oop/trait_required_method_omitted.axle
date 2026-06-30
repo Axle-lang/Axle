@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0026
+// A trait method WITHOUT a default body is a required obligation. `Sink`
+// declares `emit()` with no default, so a class that names `Sink` but omits
+// `emit()` fails conformance — E0026. (Contrast with a defaulted method,
+// which a class may omit and inherit; this guards that the default-body
+// acceptance does not over-admit a genuinely missing required method.)
+trait Sink {
+    fn emit() : i32;
+}
+
+class Drain : Sink {
+    constructor() {}
+}
+
+fn main() : i32 {
+    return 0;
+}

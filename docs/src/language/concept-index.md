@@ -18,7 +18,16 @@ section covers it.
 | `let` (mutable binding) | [Language tour → Variables](./tour.md#variables) |
 | `const` (immutable binding) | [Language tour → Variables](./tour.md#variables) |
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
-| `class` / `interface` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
+| `class` / `trait` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
+| `class Foo : Base, Trait` (unified supertype list) | [OOP recipe → Unified class header](../recipes/oop.md#unified-class-header----class-foo--base-trait) |
+| `dyn Trait` (explicit trait-object receiver) | [OOP recipe → dyn Trait](../recipes/oop.md#dyn-trait----explicit-trait-objects) |
+| Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
+| `impl Self` (equip types without `implements`) | [OOP recipe → impl Self](../recipes/oop.md#impl-self----equipping-types-without-implements) |
+| `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound----conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods----when-t--bound) |
+| `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds----t--a--b) |
+| `match type T` (compile-time type switch) | [Language tour → Control flow](./tour.md#control-flow) · [Generics and traits → match type](./generics-and-traits.md#match-type-t----compile-time-type-switch) |
+| `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive----synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive----synthesised-boilerplate) |
+| `=>` / `->` (arm arrows — both accepted in `match`, `impl Self`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
 | `enum` (named integer tags + optional scalar/`string` payloads, `Color::Red`) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
@@ -124,6 +133,7 @@ section covers it.
 | `E0517` | `for … of` non-`Range<T>` iterable | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0526` | *(reserved, not emitted)* dynamic-array alias origin | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds----t--a--b) |
 | `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |

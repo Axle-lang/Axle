@@ -4,7 +4,7 @@
 //! synthesis pipeline.
 
 use super::LowerCtx;
-use super::{synthesize, synthesize_enum, synthesize_interface};
+use super::{synthesize, synthesize_enum, synthesize_trait};
 use crate::error::SemanticError;
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
@@ -75,7 +75,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
 
 /// Resolve a metadata `User(name)` reference to a `HirType`, synthesising
 /// the named type from `stdlib_meta.bin` on demand when it isn't in the
-/// type table yet. The fallbacks run in order — class, interface, enum —
+/// type table yet. The fallbacks run in order — class, trait, enum —
 /// each materialising its kind so a forward / cross-module reference
 /// resolves to a real `User(TypeId)`; the `lookup_type` guard inside each
 /// synthesiser short-circuits any cycle. An unresolved name pushes
@@ -86,20 +86,30 @@ fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType 
     }
     // A sibling class named by a signature (`Pattern.matcher() : Matcher`).
     if ctx.stdlib_meta.find_class_any_module(name).is_some() {
+        // Best-effort: the synthesis result is intentionally dropped — success
+        // is observed by the `resolve_user_type` re-check just below, and a
+        // failure degrades to the `stdlib_metadata_unknown_type` diagnostic at
+        // the end of this function rather than aborting here.
         let _ = synthesize(ctx, name, span);
         if let Some(ty) = ctx.naming.resolve_user_type(name) {
             return ty;
         }
     }
-    // An interface receiver (`execute(Runnable)`, `Closeable`).
-    if ctx.stdlib_meta.find_interface_any_module(name).is_some() {
-        let _ = synthesize_interface(ctx, name, span);
+    // A trait receiver (`execute(Runnable)`, `Closeable`).
+    if ctx.stdlib_meta.find_trait_any_module(name).is_some() {
+        // Best-effort (see the class branch): the result is dropped; the
+        // `resolve_user_type` re-check confirms success and the trailing
+        // diagnostic covers a miss.
+        let _ = synthesize_trait(ctx, name, span);
         if let Some(ty) = ctx.naming.resolve_user_type(name) {
             return ty;
         }
     }
     // An enum-typed signature (`FileOutputStream(path, FileOpenMode)`).
     if ctx.stdlib_meta.find_enum_any_module(name).is_some() {
+        // Best-effort (see the class branch): the result is dropped; the
+        // `resolve_user_type` re-check confirms success and the trailing
+        // diagnostic covers a miss.
         let _ = synthesize_enum(ctx, name, span);
         if let Some(ty) = ctx.naming.resolve_user_type(name) {
             return ty;
@@ -137,6 +147,9 @@ pub(super) fn resolve_throws_names(
                 return ty;
             }
             if ctx.stdlib_meta.find_class_any_module(short).is_some() {
+                // Best-effort: the synthesis result is dropped; the
+                // `resolve_user_type` re-check below observes success, and a
+                // miss falls through to `stdlib_metadata_unknown_type`.
                 let _ = synthesize(ctx, short, span);
                 if let Some(ty) = ctx.naming.resolve_user_type(short) {
                     return ty;

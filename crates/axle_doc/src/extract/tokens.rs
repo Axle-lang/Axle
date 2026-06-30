@@ -9,7 +9,7 @@ use super::{Field, Visibility, Walker};
 
 impl<'a> Walker<'a> {
     /// Read tokens until we hit `{` (function body) or `;`
-    /// (native / interface method). Returns the slice as the
+    /// (native / trait method). Returns the slice as the
     /// signature string (sans the leading `fn` keyword which the
     /// caller adds back).
     pub(super) fn signature_until_body_or_semi(&mut self) -> Option<String> {

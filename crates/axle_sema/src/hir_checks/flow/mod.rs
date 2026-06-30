@@ -34,13 +34,6 @@ use axle_hir::HirProgram;
 /// `build_with_ctx`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in program.iter_user_functions() {
-        // An `abstract fn` is a bodyless contract — it never executes,
-        // so the control-flow rules (missing return, bare return, …)
-        // don't apply. The override obligation is enforced by
-        // `abstract_methods` instead.
-        if f.is_abstract {
-            continue;
-        }
         if is_non_unit(&f.return_type) {
             bare_return::check_function(f, errors);
             reachable_return::check_function(f, &program.types, errors);

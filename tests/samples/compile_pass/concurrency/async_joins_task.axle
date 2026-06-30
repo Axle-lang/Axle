@@ -19,5 +19,5 @@ async fn orchestrate(n : i32) : i32 {
 
 fn main() : i32 {
     let f : Future<i32> = orchestrate(100);
-    return (await f) - 4951;     // 0+1+…+99 = 4950, +1
+    return (await f) - 4951; // 0+1+…+99 = 4950, +1
 }

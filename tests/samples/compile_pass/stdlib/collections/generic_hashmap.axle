@@ -8,17 +8,17 @@ fn main() : i32 ! NoSuchElementException {
     m.put("bob", 2);
     m.put("carol", 3);
 
-    if (m.size() != 3)              { return 1; }
-    if (m.get("alice") != 1)        { return 2; }
-    if (m.get("carol") != 3)        { return 3; }
-    if (!m.containsKey("bob"))      { return 4; }
-    if (m.containsKey("absent"))    { return 5; }
+    if (m.size() != 3) { return 1; }
+    if (m.get("alice") != 1) { return 2; }
+    if (m.get("carol") != 3) { return 3; }
+    if (!m.containsKey("bob")) { return 4; }
+    if (m.containsKey("absent")) { return 5; }
 
-    if (!m.remove("bob"))           { return 6; }
-    if (m.containsKey("bob"))       { return 7; }
-    if (m.size() != 2)              { return 8; }
+    if (!m.remove("bob")) { return 6; }
+    if (m.containsKey("bob")) { return 7; }
+    if (m.size() != 2) { return 8; }
 
     m.clear();
-    if (!m.isEmpty())               { return 9; }
+    if (!m.isEmpty()) { return 9; }
     return 0;
 }

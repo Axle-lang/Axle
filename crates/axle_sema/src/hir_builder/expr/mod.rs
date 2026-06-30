@@ -28,7 +28,7 @@ pub use binary::logic as logic_binary;
 pub use binary::range as range_binary;
 pub use coerce::{string_concat, type_ops, unary};
 pub use ctrl as control;
-pub use ctrl::{lambda, match_expr};
+pub use ctrl::{lambda, match_expr, match_type};
 pub use dispatch::{calls, concurrency};
 pub use leaves::{identifier, literals, scoped_path, this_expr};
 pub use mem::{allocation, collections};
@@ -147,9 +147,11 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         }
         ExpressionKind::Await(future) => concurrency::await_expr(ctx, future, expr.span),
 
-        ExpressionKind::FunctionCall { callee, args, .. } => {
-            calls::function_call(ctx, callee, args, expr.span)
-        }
+        ExpressionKind::FunctionCall {
+            callee,
+            args,
+            generic_args,
+        } => calls::function_call(ctx, callee, args, generic_args, expr.span),
         ExpressionKind::MethodCall {
             object,
             method,
@@ -186,6 +188,10 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         } => allocation::struct_init(ctx, name, fields, expr.span, *name_span),
 
         ExpressionKind::Match { value, arms } => match_expr::check(ctx, value, arms, expr.span),
+
+        ExpressionKind::MatchType { scrutinee, arms } => {
+            match_type::check(ctx, scrutinee, arms, expr.span)
+        }
 
         ExpressionKind::Lambda {
             params,

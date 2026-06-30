@@ -39,6 +39,26 @@ pub(crate) fn cast(
     if matches!(source.kind, HirExprKind::Error) || matches!(source.ty, HirType::Error) {
         return ctx.make_error(span, to);
     }
+    // A `void`/`Unit` operand has no value to cast. The common cause is a
+    // call to a function with no `: T` return clause (which defaults to
+    // `void`) — point at that instead of the generic "invalid cast", which
+    // misleadingly blames the cast site rather than the missing return type.
+    if matches!(source.ty, HirType::Unit) {
+        let to_p = ctx.pretty_type(&to);
+        // Name the callee when the void operand is a call — the usual case
+        // (`floorToInt(...) as i32` where `floorToInt` has no return type),
+        // so the fix points at the function even when it lives in another
+        // file whose own return-mismatch diagnostic the editor doesn't show.
+        match callee_name(inner) {
+            Some(name) => {
+                ctx.err(crate::error::SemanticError::cast_void_call_operand(
+                    name, &to_p, span,
+                ));
+            }
+            None => ctx.err(crate::error::SemanticError::cast_void_operand(&to_p, span)),
+        }
+        return ctx.make_error(span, to);
+    }
     // `enum as <int>` — unwrap the discriminant to the backing-width
     // integer. Lets a pure-Axle facade hand the raw tag to a `native fn`
     // taking the backing int (an enum can't cross the FFI boundary as a
@@ -139,6 +159,21 @@ pub(crate) fn cast(
             kind,
         }),
     )
+}
+
+/// The callee name of a call expression — `floorToInt` in
+/// `floorToInt(...)`, the method name in `x.m(...)` — for a pointed
+/// void-operand cast diagnostic. `None` for any non-call operand.
+fn callee_name(inner: &AstExpression) -> Option<&str> {
+    use axle_ast::ExpressionKind;
+    match &inner.kind {
+        ExpressionKind::FunctionCall { callee, .. } => match &callee.kind {
+            ExpressionKind::Identifier(name) => Some(name),
+            _ => None,
+        },
+        ExpressionKind::MethodCall { method, .. } => Some(method),
+        _ => None,
+    }
 }
 
 /// `true` when `id` names an `enum` type def.
@@ -486,6 +521,7 @@ mod tests {
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],
+            is_dyn: false,
         };
         let e = type_check(&mut ctx, &int(1), &ty, sp());
         assert_eq!(e.ty, HirType::Bool);
@@ -548,9 +584,8 @@ mod tests {
     ) -> axle_hir::TypeId {
         ctx.program.push_type(axle_hir::HirTypeDef::Class {
             name: name.into(),
-            is_abstract: false,
             base,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -747,6 +782,7 @@ mod tests {
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],
+            is_dyn: false,
         };
         let e = type_check(&mut ctx, &bad, &ty, sp());
         assert_eq!(e.ty, HirType::Bool);

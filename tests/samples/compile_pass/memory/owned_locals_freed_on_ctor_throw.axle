@@ -9,9 +9,9 @@
 // single release.
 
 class Bomb {
-    n: i32,
+    n : i32;
 
-    constructor(v: i32) ! RuntimeException {
+    constructor(v : i32) ! RuntimeException {
         if (v > 0) {
             throw RuntimeException("ctor boom");
         }
@@ -31,8 +31,7 @@ fn main() : i32 {
     while (i < 200) {
         try {
             holder();
-        } catch e : RuntimeException {
-        }
+        } catch e : RuntimeException {}
         i = i + 1;
     }
     return 0;

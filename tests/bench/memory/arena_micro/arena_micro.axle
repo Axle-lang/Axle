@@ -14,13 +14,17 @@
 use std::system::process::argc;
 
 class Wrap {
-    value : i64,
-    constructor(v : i64) { this.value = v; }
+    value : i64;
+
+    constructor(v : i64) {
+        this.value = v;
+    }
 }
 
 class Pair {
-    a : Wrap,
-    b : Wrap,
+    a : Wrap;
+    b : Wrap;
+
     // Build the two Wraps in place from their seed values. A nested
     // `new Wrap(...)` here is owned by the Pair from birth, so the
     // arena-promotion pass can route all three allocations to the same
@@ -35,15 +39,15 @@ class Pair {
 // stays at ~64 KiB regardless of how often we call `one_step`.
 fn one_step(seed : i64, acc : i64) : i64 {
     let r1 : i64 = seed * 6364136223846793005 + 1442695040888963407;
-    let r2 : i64 = r1   * 6364136223846793005 + 1442695040888963407;
-    let p  : Pair = new Pair(r1, r2);
+    let r2 : i64 = r1 * 6364136223846793005 + 1442695040888963407;
+    let p : Pair = new Pair(r1, r2);
     return acc + p.a.value + p.b.value;
 }
 
 fn main() : i32 {
     let n : i64 = 5000000 + (argc() as i64);
     let total : i64 = 0;
-    let i     : i64 = 0;
+    let i : i64 = 0;
     let state : i64 = 88172645463325252;
     while (i < n) {
         state = state * 6364136223846793005 + 1442695040888963407;

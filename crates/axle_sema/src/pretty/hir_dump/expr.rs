@@ -203,6 +203,9 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             write_expr(out, program, &m.scrutinee);
             let _ = write!(out, " {{ {} arm(s) }}", m.arms.len());
         }
+        HirExprKind::MatchType(m) => {
+            let _ = write!(out, "match type <…> {{ {} arm(s) }}", m.arms.len());
+        }
         HirExprKind::NullCoalesce(c) => {
             write_expr(out, program, &c.lhs);
             out.push_str(" ?? ");
@@ -328,12 +331,12 @@ fn call_target_str(program: &HirProgram, t: &HirCallTarget) -> String {
             pretty_type_id(&program.types, *class),
             method.0
         ),
-        HirCallTarget::InterfaceMethod {
-            interface,
+        HirCallTarget::TraitMethod {
+            trait_id,
             method_index,
         } => format!(
-            "{}::iface#{}",
-            pretty_type_id(&program.types, *interface),
+            "{}::trait#{}",
+            pretty_type_id(&program.types, *trait_id),
             method_index
         ),
         HirCallTarget::Builtin(id) => format!("@builtin#{:?}", id),

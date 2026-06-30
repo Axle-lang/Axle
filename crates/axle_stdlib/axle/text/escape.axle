@@ -64,9 +64,7 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
     const SURROGATE_LO : i32 = 55296;  // U+D800
     const SURROGATE_HI : i32 = 57343;  // U+DFFF
 
-    if (len <= 0) {
-        return -1;
-    }
+    if (len <= 0) { return -1; }
 
     let isHex : bool = false;
     let pos : i64 = start;
@@ -76,9 +74,7 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
         isHex = true;
         pos = start + 1;
         remaining = len - 1;
-        if (remaining <= 0) {
-            return -1;
-        }
+        if (remaining <= 0) { return -1; }
     }
 
     let value : i64 = 0;
@@ -95,18 +91,14 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
             // 'A'..'F'
             digit = ch - UPPER_A_CHAR + HEX_LETTER_VALUE;
         }
-        if (digit < 0) {
-            return -1;
-        }
+        if (digit < 0) { return -1; }
 
         if (isHex) {
             value = value * 16 + digit;
         } else {
             value = value * 10 + digit;
         }
-        if (value > MAX_SCALAR) {
-            return -1;
-        }
+        if (value > MAX_SCALAR) { return -1; }
     }
 
     if (value >= SURROGATE_LO && value <= SURROGATE_HI) {
@@ -132,9 +124,7 @@ fn htmlEscape(s : string) : string {
     const APOSTROPHE_CHAR : i32 = 39;   // '\''
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     // Worst case is `"` → `&quot;` (6 bytes per input byte).
     let bufferStore : i8[] = malloc<i8>(srcLen * 6);
@@ -191,9 +181,7 @@ fn htmlUnescape(s : string) : string {
     const HASH_CHAR : i32 = 35;         // '#'
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     // Every reference decodes to no more bytes than it occupies, so
     // the input length is a sufficient upper bound.
@@ -357,9 +345,7 @@ fn sqlEscapeLiteral(s : string) : string {
     const SINGLE_QUOTE_CHAR : i32 = 39; // '\''
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     // Worst case is every byte being `'` → `''` (2 bytes).
     let buffer : i8[] = malloc<i8>(srcLen * 2);

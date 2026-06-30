@@ -5,7 +5,7 @@
 // caller reads the final `value` field.
 
 class Box {
-    value : i32,
+    value : i32;
 
     constructor(v : i32) {
         this.value = v;

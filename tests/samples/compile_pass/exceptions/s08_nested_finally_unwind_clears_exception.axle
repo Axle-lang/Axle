@@ -17,11 +17,14 @@
 //             2 — the exception was lost on the way up.
 
 class Counter {
-    n : i32,
+    n : i32;
 
-    constructor() { this.n = 0; }
-
-    fn bump() : void { this.n = this.n + 1; }   // a call inside a finally
+    constructor() {
+        this.n = 0;
+    }
+    fn bump() : void {
+        this.n = this.n + 1; // a call inside a finally
+    }
 }
 
 fn inner(c : Counter) : void ! Exception {
@@ -29,10 +32,10 @@ fn inner(c : Counter) : void ! Exception {
         try {
             throw Exception("boom");
         } finally {
-            c.bump();        // runs inline on the no-try-scope unwind edge
+            c.bump(); // runs inline on the no-try-scope unwind edge
         }
     } finally {
-        c.bump();            // enclosing finally — must still run
+        c.bump(); // enclosing finally — must still run
     }
 }
 
@@ -40,11 +43,11 @@ fn main() : i32 {
     let c : Counter = new Counter();
     try {
         inner(c);
-        return 2;            // not reached — inner always throws
+        return 2; // not reached — inner always throws
     } catch e : Exception {
         if (c.n == 2) {
-            return 0;        // both finallies ran, exception propagated
+            return 0; // both finallies ran, exception propagated
         }
-        return 1;            // an enclosing finally was skipped
+        return 1; // an enclosing finally was skipped
     }
 }

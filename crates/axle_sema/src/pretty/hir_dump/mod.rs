@@ -100,7 +100,6 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
         }
         HirTypeDef::Class {
             name,
-            is_abstract,
             base,
             fields,
             methods,
@@ -109,9 +108,8 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
         } => {
             let _ = write!(
                 out,
-                "Class {{ name: {:?}{}{}",
+                "Class {{ name: {:?}{}",
                 name,
-                if *is_abstract { " (abstract)" } else { "" },
                 base.map(|b| format!(", base: TypeId({})", b.0))
                     .unwrap_or_default(),
             );
@@ -127,10 +125,10 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
             }
             let _ = write!(out, "], methods: [{} fns] }}", methods.len());
         }
-        HirTypeDef::Interface { name, methods, .. } => {
+        HirTypeDef::Trait { name, methods, .. } => {
             let _ = write!(
                 out,
-                "Interface {{ name: {:?}, methods: [{} sigs] }}",
+                "Trait {{ name: {:?}, methods: [{} sigs] }}",
                 name,
                 methods.len()
             );

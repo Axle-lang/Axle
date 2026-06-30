@@ -18,6 +18,15 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub(crate) fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
+    // A value-self receiver (a primitive `impl Self` body) has no class
+    // `TypeId` and no object pointer: `this` is just the leading by-value
+    // parameter, so it lowers to a `Param` read of the receiver type
+    // rather than the object `This` node codegen would try to dereference.
+    if ctx.fn_ctx.current_class.is_none() {
+        if let Some((param, ty)) = ctx.fn_ctx.current_value_self.clone() {
+            return ctx.make_expr(span, ty, HirExprKind::Param(param));
+        }
+    }
     let ty = match ctx.fn_ctx.current_class {
         Some(class_id) => HirType::HeapOwned(Box::new(HirType::User(class_id))),
         None => {

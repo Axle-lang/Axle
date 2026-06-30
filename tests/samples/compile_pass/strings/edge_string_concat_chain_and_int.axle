@@ -6,10 +6,10 @@ fn main() : i32 {
     let joined : string = "a" + "b" + "c" + "d";
     if (!joined.equals("abcd")) { exit(101); }
 
-    let v : string = "v" + 1;          // string + i32
+    let v : string = "v" + 1; // string + i32
     if (!v.equals("v1")) { exit(102); }
 
-    let full : string = v + "." + 2;   // (string + string) + i32
+    let full : string = v + "." + 2; // (string + string) + i32
     if (!full.equals("v1.2")) { exit(103); }
     return 0;
 }

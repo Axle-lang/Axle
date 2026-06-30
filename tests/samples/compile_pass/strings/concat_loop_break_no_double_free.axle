@@ -12,11 +12,11 @@ fn main() : i32 {
     let acc : i32 = 0;
     for (i of 0..10) {
         let s : string = "aaaaa" + "bbbbb" + "ccccc";
-        acc = acc + (s.byteAt(0) as i32);     // 'a' = 97
+        acc = acc + (s.byteAt(0) as i32); // 'a' = 97
         if (i == 3) {
             break;
         }
     }
-    if (acc != 388) { return 1; }             // 4 iterations × 97
+    if (acc != 388) { return 1; } // 4 iterations × 97
     return 0;
 }

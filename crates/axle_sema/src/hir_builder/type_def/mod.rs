@@ -1,6 +1,6 @@
 //! AST type declarations → `HirTypeDef`.
 //!
-//! Handles `StructDecl`, `ClassDecl`, `InterfaceDecl`, `EnumDecl`,
+//! Handles `StructDecl`, `ClassDecl`, `TraitDecl`, `EnumDecl`,
 //! `TypeAliasDecl`. The `TypeId` for each definition is allocated
 //! by `build_hir`'s pre-pass; these converters receive both the
 //! AST declaration and the id its stub already occupies, so the
@@ -14,15 +14,23 @@
 mod alias;
 mod class;
 mod enum_;
-mod interface;
 pub(in crate::hir_builder) mod layout;
 mod struct_;
+mod trait_def;
+mod trait_default;
+mod when_methods;
 
 pub(in crate::hir_builder) use alias::alias_def;
 pub(in crate::hir_builder) use class::class_def;
 pub(in crate::hir_builder) use enum_::enum_def;
-pub(in crate::hir_builder) use interface::interface_def;
 pub(in crate::hir_builder) use struct_::struct_def;
+pub(in crate::hir_builder) use trait_def::{
+    lower_impl_self_bodies, resolve_impl_self_types, trait_def,
+};
+pub(in crate::hir_builder) use trait_default::{
+    fill_trait_default_bodies, reserve_trait_default_grafts,
+};
+pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
 use super::ctx::{FieldLayoutEntry, LowerCtx};
 use super::types::resolve_type;
@@ -44,7 +52,7 @@ pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> H
 
 /// Peel a `Named { name, .. }` AST type to its name. Returns `None`
 /// for any other shape (tuple, function, etc.) — callers use that to
-/// reject non-named base classes / interface references.
+/// reject non-named base classes / trait references.
 pub(super) fn as_named(t: &axle_ast::AxleType) -> Option<&str> {
     match t {
         axle_ast::AxleType::Named { name, .. } => Some(name),
@@ -233,27 +241,29 @@ mod tests {
     }
 
     #[test]
-    fn test_interface_def_non_interface_extends_emits_e0001() {
-        use axle_ast::declaration::InterfaceDecl;
+    fn test_trait_def_non_trait_supertype_emits_e0001() {
+        use axle_ast::declaration::TraitDecl;
         let mut ctx = LowerCtx::new();
-        // `interface Foo extends i32` — a scalar parent is illegal.
-        let decl = InterfaceDecl {
+        // `trait Foo : i32` — a scalar supertype is illegal.
+        let decl = TraitDecl {
             name: "Foo".into(),
-            methods: vec![],
-            extends: vec![AxleType::I32],
             generic_params: vec![],
+            supertraits: vec![AxleType::I32],
+            methods: vec![],
+            impl_self: vec![],
+            span: sp(),
         };
-        let def = interface_def(&mut ctx, &decl, sp());
-        let HirTypeDef::Interface { extends, .. } = def else {
+        let def = trait_def(&mut ctx, &decl, sp());
+        let HirTypeDef::Trait { extends, .. } = def else {
             panic!();
         };
-        // The illegal parent is dropped, not retained.
+        // The illegal supertype is dropped, not retained.
         assert!(extends.is_empty());
         let errs = ctx.take_errors();
         assert!(
             errs.iter()
                 .any(|e| e.code == crate::error::ErrorCode::E0001),
-            "expected E0001 for the non-interface extends, got {errs:?}"
+            "expected E0001 for the non-trait supertype, got {errs:?}"
         );
     }
 }

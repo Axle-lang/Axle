@@ -221,7 +221,7 @@ impl HirVisit for AsyncRules<'_> {
 impl AsyncRules<'_> {
     /// Whether a spawned call target resolves to an `async fn` — the
     /// `spawn async_fn()` composition E0724 rejects. Covers a free function
-    /// and a method receiver (`spawn obj.asyncMethod()`) alike; an interface
+    /// and a method receiver (`spawn obj.asyncMethod()`) alike; a trait
     /// method cannot be `async` today, so it never matches.
     fn spawn_target_is_async(&self, target: &HirCallTarget) -> bool {
         match target {

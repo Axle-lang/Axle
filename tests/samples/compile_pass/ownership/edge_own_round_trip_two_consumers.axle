@@ -8,8 +8,9 @@
 // rebinds a fresh `b` each turn, which the loop fixpoint recognises as
 // clean.
 class Box {
-    value: i32,
-    constructor(v: i32) {
+    value : i32;
+
+    constructor(v : i32) {
         this.value = v;
     }
 }

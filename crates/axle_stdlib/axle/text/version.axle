@@ -69,9 +69,7 @@ fn __rangeAllDigits(s : string, start : i64, end : i64) : bool {
 fn __headEnd(s : string, srcLen : i64) : i64 {
     const PLUS_CHAR : i32 = 43; // '+'
     let plus : i64 = findByte(s, 0, srcLen, PLUS_CHAR);
-    if (plus < 0) {
-        return srcLen;
-    }
+    if (plus < 0) { return srcLen; }
     return plus;
 }
 
@@ -86,9 +84,7 @@ fn __numericEnd(s : string, srcLen : i64) : i64 {
     const DASH_CHAR : i32 = 45; // '-'
     let headEnd : i64 = __headEnd(s, srcLen);
     let dash : i64 = findByte(s, 0, headEnd, DASH_CHAR);
-    if (dash < 0) {
-        return headEnd;
-    }
+    if (dash < 0) { return headEnd; }
     return dash;
 }
 
@@ -109,9 +105,7 @@ fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
     const U32_MAX : i64 = 4294967295; // SemVer numeric ids are u32
 
     let len : i64 = end - start;
-    if (len <= 0) {
-        return -1;
-    }
+    if (len <= 0) { return -1; }
     if (len > 1 && (s.byteAt(start) & BYTE_MASK) == ZERO_CHAR) {
         return -1; // leading zero
     }
@@ -119,13 +113,9 @@ fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
     let value : i64 = 0;
     for (pos of start..end) {
         let byte : i32 = s.byteAt(pos) & BYTE_MASK;
-        if (!isDigit(byte)) {
-            return -1;
-        }
+        if (!isDigit(byte)) { return -1; }
         value = value * 10 + (byte - ZERO_CHAR);
-        if (value > U32_MAX) {
-            return -1;
-        }
+        if (value > U32_MAX) { return -1; }
     }
     return value;
 }
@@ -159,12 +149,8 @@ fn __validateIds(s : string, start : i64, end : i64, isPrerelease : bool) : bool
             let allDigits : bool = true;
             for (scan of segStart..pos) {
                 let byte : i32 = s.byteAt(scan) & BYTE_MASK;
-                if (!__isAlnumDash(byte)) {
-                    return false;
-                }
-                if (!isDigit(byte)) {
-                    allDigits = false;
-                }
+                if (!__isAlnumDash(byte)) { return false; }
+                if (!isDigit(byte)) { allDigits = false; }
             }
             if (isPrerelease && allDigits) {
                 let segLen : i64 = pos - segStart;
@@ -190,9 +176,7 @@ fn __semverValid(s : string, srcLen : i64) : bool {
     const DASH_CHAR : i32 = 45; // '-'
     const DOT_CHAR : i32 = 46;  // '.'
 
-    if (srcLen == 0) {
-        return false;
-    }
+    if (srcLen == 0) { return false; }
 
     let plus : i64 = findByte(s, 0, srcLen, PLUS_CHAR);
     let headEnd : i64 = srcLen;
@@ -223,13 +207,9 @@ fn __semverValid(s : string, srcLen : i64) : bool {
 
     // The numeric core must be exactly three dot-separated numeric ids.
     let dot1 : i64 = findByte(s, 0, numericEnd, DOT_CHAR);
-    if (dot1 < 0) {
-        return false;
-    }
+    if (dot1 < 0) { return false; }
     let dot2 : i64 = findByte(s, dot1 + 1, numericEnd, DOT_CHAR);
-    if (dot2 < 0) {
-        return false;
-    }
+    if (dot2 < 0) { return false; }
     if (findByte(s, dot2 + 1, numericEnd, DOT_CHAR) >= 0) {
         return false; // a fourth part
     }
@@ -281,9 +261,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     const BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
 
     let len : i64 = end - start;
-    if (len <= 0) {
-        return "";
-    }
+    if (len <= 0) { return ""; }
 
     let bufferStore : i8[] = malloc<i8>(len);
     let buffer : i64 = bufferAddr(bufferStore);
@@ -323,9 +301,7 @@ fn __cmpPreId(a : string, aStart : i64, aEnd : i64, b : string, bStart : i64, bE
         let aLen : i64 = aEnd - aStart;
         let bLen : i64 = bEnd - bStart;
         if (aLen != bLen) {
-            if (aLen < bLen) {
-                return -1;
-            }
+            if (aLen < bLen) { return -1; }
             return 1;
         }
         return byteRangeCompare(a, aStart, aEnd, b, bStart, bEnd);
@@ -333,9 +309,7 @@ fn __cmpPreId(a : string, aStart : i64, aEnd : i64, b : string, bStart : i64, bE
     if (aNum) {
         return -1; // numeric < alphanumeric
     }
-    if (bNum) {
-        return 1;
-    }
+    if (bNum) { return 1; }
     return byteRangeCompare(a, aStart, aEnd, b, bStart, bEnd);
 }
 
@@ -367,29 +341,17 @@ fn __cmpPreRanges(
     while (true) {
         let aHas : bool = ai < aEnd;
         let bHas : bool = bi < bEnd;
-        if (!aHas && !bHas) {
-            return 0;
-        }
-        if (aHas && !bHas) {
-            return 1;
-        }
-        if (!aHas && bHas) {
-            return -1;
-        }
+        if (!aHas && !bHas) { return 0; }
+        if (aHas && !bHas) { return 1; }
+        if (!aHas && bHas) { return -1; }
 
         let aIdEnd : i64 = findByte(a, ai, aEnd, DOT_CHAR);
-        if (aIdEnd < 0) {
-            aIdEnd = aEnd;
-        }
+        if (aIdEnd < 0) { aIdEnd = aEnd; }
         let bIdEnd : i64 = findByte(b, bi, bEnd, DOT_CHAR);
-        if (bIdEnd < 0) {
-            bIdEnd = bEnd;
-        }
+        if (bIdEnd < 0) { bIdEnd = bEnd; }
 
         let ordering : i32 = __cmpPreId(a, ai, aIdEnd, b, bi, bIdEnd);
-        if (ordering != 0) {
-            return ordering;
-        }
+        if (ordering != 0) { return ordering; }
 
         ai = aIdEnd + 1;
         bi = bIdEnd + 1;
@@ -452,9 +414,7 @@ fn versionPrerelease(v : string) : string ! ParseException {
     }
     let headEnd : i64 = __headEnd(v, srcLen);
     let dash : i64 = findByte(v, 0, headEnd, DASH_CHAR);
-    if (dash < 0) {
-        return "";
-    }
+    if (dash < 0) { return ""; }
     return __substr(v, dash + 1, headEnd);
 }
 
@@ -471,9 +431,7 @@ fn versionBuild(v : string) : string ! ParseException {
         throw ParseException("versionBuild: invalid version");
     }
     let plus : i64 = findByte(v, 0, srcLen, PLUS_CHAR);
-    if (plus < 0) {
-        return "";
-    }
+    if (plus < 0) { return ""; }
     return __substr(v, plus + 1, srcLen);
 }
 
@@ -509,9 +467,7 @@ fn versionCompare(a : string, b : string) : i32 ! ParseException {
         let na : i64 = __numComponent(a, lenA, which);
         let nb : i64 = __numComponent(b, lenB, which);
         if (na != nb) {
-            if (na < nb) {
-                return -1;
-            }
+            if (na < nb) { return -1; }
             return 1;
         }
     }
@@ -524,15 +480,11 @@ fn versionCompare(a : string, b : string) : i32 ! ParseException {
 
     let aEmpty : bool = (dashA < 0) || (dashA + 1 >= headEndA);
     let bEmpty : bool = (dashB < 0) || (dashB + 1 >= headEndB);
-    if (aEmpty && bEmpty) {
-        return 0;
-    }
+    if (aEmpty && bEmpty) { return 0; }
     if (aEmpty) {
         return 1; // release > prerelease
     }
-    if (bEmpty) {
-        return -1;
-    }
+    if (bEmpty) { return -1; }
 
     return __cmpPreRanges(a, dashA + 1, headEndA, b, dashB + 1, headEndB);
 }

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 22
+// `=>` is the single canonical arm arrow for `match`, a trait `impl Self`
+// table, and a lambda.
+trait H {
+    fn hash() : i64;
+    impl Self {
+        i32 => this as i64,
+        i64 => this,
+    }
+}
+
+fn weight(p : i32) : i32 {
+    return match p {
+        1 => 1,
+        2 => 2,
+        _ => 8,
+    };
+}
+
+fn mixed(p : i32) : i32 {
+    return match p {
+        1 => 10,
+        _ => 20,
+    };
+}
+
+fn main() : i32 {
+    return weight(2) + mixed(5); // 2 + 20 = 22
+}

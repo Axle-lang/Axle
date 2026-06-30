@@ -55,7 +55,7 @@ impl<'hir> TypeIndices<'hir> {
         let mut indices = Self::default();
 
         // Pass 1 — index every class by name / base / def. Non-class
-        // variants (Struct, Interface, Enum, Alias) only contribute
+        // variants (Struct, Trait, Enum, Alias) only contribute
         // to `class_defs` via the shared map (kept global so callers
         // asking "is there a HirTypeDef for this TypeId" get O(1)).
         for (type_id, def) in &program.types {
@@ -149,9 +149,8 @@ mod tests {
 
         let parent_id = p.push_type(HirTypeDef::Class {
             name: "Animal".into(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -161,9 +160,8 @@ mod tests {
         });
         let child_id = p.push_type(HirTypeDef::Class {
             name: "Cat".into(),
-            is_abstract: false,
             base: Some(parent_id),
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),

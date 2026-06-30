@@ -25,7 +25,7 @@ pub(crate) const CTOR_KEY: &str = "constructor";
 /// against the metadata exports.
 #[derive(Default)]
 pub(crate) struct ModuleDocs {
-    /// Free function / class / interface name → raw doc text.
+    /// Free function / class / trait name → raw doc text.
     pub(crate) by_name: HashMap<String, String>,
     /// `(class, method)` → raw doc text.
     pub(crate) by_method: HashMap<(String, String), String>,
@@ -42,7 +42,7 @@ impl ModuleDocs {
         .cloned()
     }
 
-    /// Doc for a class / interface declaration by name.
+    /// Doc for a class / trait declaration by name.
     pub(crate) fn for_type(&self, name: &str) -> Option<String> {
         self.by_name.get(name).cloned()
     }
@@ -76,13 +76,13 @@ pub(crate) fn scan_module_docs(source: &str) -> ModuleDocs {
     // Class bodies currently open, with the brace depth their body sits
     // at — the last entry is the enclosing class of any `fn` we meet.
     let mut class_stack: Vec<(String, i32)> = Vec::new();
-    // A class/interface header parsed, awaiting its opening `{`.
+    // A class/trait header parsed, awaiting its opening `{`.
     let mut pending_class: Option<String> = None;
 
     let mut i = 0;
     while i < tokens.len() {
         match &tokens[i].token {
-            Token::Class | Token::Interface | Token::Exception => {
+            Token::Class | Token::Trait | Token::Exception => {
                 let kw_start = tokens[i].span.start() as usize;
                 if let Some(name) = next_identifier(&tokens, i + 1) {
                     if let Some(doc) = doc_before(source, &blocks, kw_start) {

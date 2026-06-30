@@ -7,10 +7,10 @@ fn main() : i32 ! NoSuchElementException {
     m.put("alpha", 1);
     m.put("beta", 2);
     m.put("gamma", 3);
-    if (m.get("alpha") != 1)        { return 1; }
-    if (m.get("gamma") != 3)        { return 2; }
-    if (!m.containsKey("beta"))     { return 3; }
-    if (m.containsKey("delta"))     { return 4; }
-    if (m.size() != 3)             { return 5; }
+    if (m.get("alpha") != 1) { return 1; }
+    if (m.get("gamma") != 3) { return 2; }
+    if (!m.containsKey("beta")) { return 3; }
+    if (m.containsKey("delta")) { return 4; }
+    if (m.size() != 3) { return 5; }
     return 0;
 }

@@ -9,19 +9,33 @@ use std::text::encoding::base64UrlDecode;
 
 fn main() : i32 ! ParseException {
     // Hex roundtrip on a longer string.
-    if (!hexDecode(hexEncode("Axle!")).equals("Axle!"))  { return 1; }
+    if (!hexDecode(hexEncode("Axle!")).equals("Axle!")) {
+        return 1;
+    }
 
     // Base64 padding variants: 1, 2, 0 leftover bytes.
-    if (!base64Decode(base64Encode("f")).equals("f"))    { return 2; }
-    if (!base64Decode(base64Encode("fo")).equals("fo"))  { return 3; }
-    if (!base64Decode(base64Encode("foo")).equals("foo")) { return 4; }
+    if (!base64Decode(base64Encode("f")).equals("f")) {
+        return 2;
+    }
+    if (!base64Decode(base64Encode("fo")).equals("fo")) {
+        return 3;
+    }
+    if (!base64Decode(base64Encode("foo")).equals("foo")) {
+        return 4;
+    }
 
     // Known base64 vector with double padding.
-    if (!base64Encode("f").equals("Zg=="))               { return 5; }
+    if (!base64Encode("f").equals("Zg==")) {
+        return 5;
+    }
 
     // URL-safe encode strips padding.
-    if (!base64UrlEncode("f").equals("Zg"))              { return 6; }
+    if (!base64UrlEncode("f").equals("Zg")) {
+        return 6;
+    }
     // URL-safe roundtrip preserves +/ producing bytes.
-    if (!base64UrlDecode(base64UrlEncode("foo")).equals("foo")) { return 7; }
+    if (!base64UrlDecode(base64UrlEncode("foo")).equals("foo")) {
+        return 7;
+    }
     return 0;
 }

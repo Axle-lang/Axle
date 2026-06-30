@@ -93,6 +93,7 @@ fn config_for(path: &Path) -> FmtConfig {
         brace_on_same_line: model.fmt.brace_on_same_line,
         trailing_comma: model.fmt.trailing_comma,
         max_blank_lines: model.fmt.max_blank_lines,
+        single_line_if_max_width: model.fmt.single_line_if_max_width,
     })
 }
 

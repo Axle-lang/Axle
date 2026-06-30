@@ -46,10 +46,40 @@ pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 
 use axle_common::OwnershipKind;
 use axle_hir::expr::HirCallTarget;
-use axle_hir::{HirProgram, HirVisitMut};
+use axle_hir::{HirFunctionKind, HirProgram, HirVisitMut};
 
 use collector::collect_escaped_block;
 use promoter::StackPromoter;
+
+/// Peel a field / element read to the container it projects out of, when the
+/// read's value could dangle if the container were freed: `obj.field` /
+/// `arr[i]` (and the null-safe `obj?.field`) yield the `receiver`; anything
+/// else — or a value that cannot dangle — yields `None`. Both escape walkers
+/// (the stack-promotion `collector::mark_if_heap` and the arena `FrameWalker`)
+/// recurse into this receiver so a field value that escapes — returned,
+/// thrown, or captured by `spawn` — keeps its *container* heap-resident: the
+/// container owns the field's allocation, and a stack/arena promotion would
+/// fire its destructor at scope exit and free that allocation while the
+/// escapee still points at it (a use-after-free, e.g. a worker thread reading
+/// `job.dayState` after `job` was dropped).
+///
+/// The guard is the field value's type: a **by-value scalar** read
+/// (`i32`/`f64`/`bool`/`char`/…) copies a self-contained value that cannot
+/// alias the container's storage, so the container stays promotable — the
+/// `escape_runs_before_slot_class` invariant locks this (`return b.value` over
+/// a scalar field must still stack-promote `new Box(42)`). Only a
+/// pointer-/buffer-bearing value (a class pointer, `string`, array, …) can
+/// outlive the container as a dangling reference, so only those peel.
+pub(super) fn peel_escape_receiver(expr: &axle_hir::HirExpr) -> Option<&axle_hir::HirExpr> {
+    if expr.ty.is_by_value_scalar() {
+        return None;
+    }
+    match &expr.kind {
+        axle_hir::HirExprKind::Field(f) | axle_hir::HirExprKind::SafeField(f) => Some(&f.receiver),
+        axle_hir::HirExprKind::Index(i) => Some(&i.receiver),
+        _ => None,
+    }
+}
 
 /// Per-callee ownership map indexed by `FunctionId.0`. Built once
 /// per pass so the per-function inner loop can answer "is param i
@@ -64,6 +94,52 @@ pub(super) type CalleeOwnershipMap = Vec<Vec<OwnershipKind>>;
 /// `FunctionId` and consult [`CalleeOwnershipMap`] uniformly with
 /// the `Function` case.
 pub(super) type MethodFidMap = Vec<Vec<u32>>;
+
+/// Per-class constructor *value*-parameter ownership, indexed by
+/// `TypeId.0`. The implicit `self` receiver (param 0) is dropped, so
+/// `args[i]` of a `new Class(..)` allocation maps to entry `[i]`. The
+/// inner vec is empty for a class with no constructor (a degenerate
+/// shape an allocation never targets). A `new Class(..)` allocation
+/// carries no static call target, so the arena escape walker reads this
+/// to apply the same ownership convention to a constructor argument that
+/// [`callee_retains_arg`] applies to a plain call: an `own` argument
+/// moved into the new object is freed by `libc::free` (the object's
+/// destructor, or the constructor itself), so it must stay heap-resident
+/// and never be tied to the (possibly arena/stack) container's lifetime.
+pub(super) type CtorOwnershipMap = Vec<Vec<OwnershipKind>>;
+
+/// Snapshot each class's constructor value-parameter ownership, indexed
+/// by `TypeId.0`. Built once per arena-pass invocation so the
+/// per-allocation lookup is O(1). See [`CtorOwnershipMap`].
+pub(super) fn build_ctor_ownership(program: &HirProgram) -> CtorOwnershipMap {
+    let mut map: CtorOwnershipMap = vec![Vec::new(); program.types.len()];
+    for f in &program.functions {
+        let HirFunctionKind::Constructor { class, .. } = f.kind else {
+            continue;
+        };
+        if let Some(slot) = map.get_mut(class.0 as usize) {
+            // Param 0 is the implicit `self` receiver; the value
+            // arguments of a `new Class(..)` allocation start at param 1.
+            *slot = f.params.iter().skip(1).map(|p| p.ownership).collect();
+        }
+    }
+    map
+}
+
+/// `true` when the constructor of `class` keeps ownership of value
+/// argument `i` past return — its parameter is `own`
+/// ([`OwnershipKind::retains_argument`]). A class with no recorded
+/// constructor entry, or an out-of-range index, is `false`: the value is
+/// a `borrow` / inline aggregate child that may share the container's
+/// (arena/stack) lifetime. The arena escape walker reads this exactly as
+/// [`callee_retains_arg`] reads a plain call's ownership.
+pub(super) fn ctor_retains_arg(class: u32, i: usize, ctor_ownership: &CtorOwnershipMap) -> bool {
+    ctor_ownership
+        .get(class as usize)
+        .and_then(|params| params.get(i))
+        .map(|k| k.retains_argument())
+        .unwrap_or(false)
+}
 
 /// Per-callee "is this function `async`?" flag indexed by
 /// `FunctionId.0`. An `async` callee materialises its parameters into a
@@ -197,6 +273,15 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
             if function.is_async {
                 continue;
             }
+            // A body reconstructed from a precompiled generic stdlib class
+            // already had escape analysis run at stdlib build time; its drop
+            // statements were placed against the un-promoted shape. Promoting
+            // a `HeapAlloc` to `StackAlloc` here would desync that cleanup
+            // (free of a stack pointer / missing drop) — same reason
+            // `drop_insertion` / `refcount_balance` skip it.
+            if function.carried_body {
+                continue;
+            }
             let escaped = collect_escaped_block(
                 &function.body,
                 &callee_ownership,
@@ -213,6 +298,15 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
     }
 
     // Second pass: surviving HeapAllocs whose only escape is
-    // scope-local → ArenaAlloc. Reuses the same lookup tables.
-    promote_arena_allocations(program, &callee_ownership, &method_fids, &callee_async);
+    // scope-local → ArenaAlloc. Reuses the same lookup tables, plus the
+    // per-class constructor ownership a `new Class(..)` allocation needs
+    // (it carries no static call target to resolve through `method_fids`).
+    let ctor_ownership = build_ctor_ownership(program);
+    promote_arena_allocations(
+        program,
+        &callee_ownership,
+        &method_fids,
+        &callee_async,
+        &ctor_ownership,
+    );
 }

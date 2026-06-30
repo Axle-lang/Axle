@@ -54,9 +54,7 @@ class Math {
      * @param x  value whose magnitude is taken
      */
     static fn absI32(x : i32) : i32 {
-        if (x < 0) {
-            return -x;
-        }
+        if (x < 0) { return -x; }
         return x;
     }
     /**
@@ -65,9 +63,7 @@ class Math {
      * @param x  value whose magnitude is taken
      */
     static fn absI64(x : i64) : i64 {
-        if (x < 0) {
-            return -x;
-        }
+        if (x < 0) { return -x; }
         return x;
     }
     /**
@@ -76,9 +72,7 @@ class Math {
      * @param x  value whose magnitude is taken
      */
     static fn absF32(x : f32) : f32 {
-        if (x < 0.0) {
-            return -x;
-        }
+        if (x < 0.0) { return -x; }
         return x;
     }
     /**
@@ -87,9 +81,7 @@ class Math {
      * @param x  value whose magnitude is taken
      */
     static fn absF64(x : f64) : f64 {
-        if (x < 0.0) {
-            return -x;
-        }
+        if (x < 0.0) { return -x; }
         return x;
     }
 
@@ -103,9 +95,7 @@ class Math {
         if (x == 0 - 0x7FFFFFFF - 1) {
             throw ArithmeticException("absolute value overflow");
         }
-        if (x < 0) {
-            return -x;
-        }
+        if (x < 0) { return -x; }
         return x;
     }
     /**
@@ -120,9 +110,7 @@ class Math {
         if (x == 0 - 0x7FFFFFFFFFFFFFFF - 1) {
             throw ArithmeticException("absolute value overflow");
         }
-        if (x < 0) {
-            return -x;
-        }
+        if (x < 0) { return -x; }
         return x;
     }
 
@@ -132,9 +120,7 @@ class Math {
      * @param b  second operand
      */
     static fn minI32(a : i32, b : i32) : i32 {
-        if (a < b) {
-            return a;
-        }
+        if (a < b) { return a; }
         return b;
     }
     /**
@@ -143,9 +129,7 @@ class Math {
      * @param b  second operand
      */
     static fn maxI32(a : i32, b : i32) : i32 {
-        if (a > b) {
-            return a;
-        }
+        if (a > b) { return a; }
         return b;
     }
     /**
@@ -154,9 +138,7 @@ class Math {
      * @param b  second operand
      */
     static fn minI64(a : i64, b : i64) : i64 {
-        if (a < b) {
-            return a;
-        }
+        if (a < b) { return a; }
         return b;
     }
     /**
@@ -165,9 +147,7 @@ class Math {
      * @param b  second operand
      */
     static fn maxI64(a : i64, b : i64) : i64 {
-        if (a > b) {
-            return a;
-        }
+        if (a > b) { return a; }
         return b;
     }
     /**
@@ -177,9 +157,7 @@ class Math {
      * @param b  second operand; returned when either operand is `NaN`
      */
     static fn minF64(a : f64, b : f64) : f64 {
-        if (a < b) {
-            return a;
-        }
+        if (a < b) { return a; }
         return b;
     }
     /**
@@ -189,9 +167,7 @@ class Math {
      * @param b  second operand; returned when either operand is `NaN`
      */
     static fn maxF64(a : f64, b : f64) : f64 {
-        if (a > b) {
-            return a;
-        }
+        if (a > b) { return a; }
         return b;
     }
 
@@ -417,12 +393,8 @@ class Math {
         if (x != x) {
             return x; // NaN passes through
         }
-        if (x > 0.0) {
-            return 1.0;
-        }
-        if (x < 0.0) {
-            return -1.0;
-        }
+        if (x > 0.0) { return 1.0; }
+        if (x < 0.0) { return -1.0; }
         return 0.0;
     }
     /**

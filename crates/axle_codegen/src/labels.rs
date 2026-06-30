@@ -137,15 +137,19 @@ pub const LL_MATCH_VAL: &str = "match.val";
 pub const LL_MATCH_BIND: &str = "match.bind";
 pub const LL_MATCH_NONEXHAUSTIVE_ABORT: &str = "match.nonexhaustive.abort";
 
-// ── Interface dispatch (RTTI switch on the receiver's `__type_id`) ───────────
-pub const LL_IFACE_TAG_LOAD: &str = "iface.tag";
-pub const LL_IFACE_DISPATCH_SLOT: &str = "iface.slot";
-pub const LL_IFACE_DISPATCH_MERGE: &str = "iface.merge";
-pub const LL_IFACE_DISPATCH_DEFAULT: &str = "iface.default";
-pub const LL_IFACE_DISPATCH_VAL: &str = "iface.val";
+// ── Trait dispatch (RTTI switch on the receiver's `__type_id`) ───────────
+pub const LL_TRAIT_TAG_LOAD: &str = "trait.tag";
+pub const LL_TRAIT_DISPATCH_SLOT: &str = "trait.slot";
+pub const LL_TRAIT_DISPATCH_MERGE: &str = "trait.merge";
+pub const LL_TRAIT_DISPATCH_DEFAULT: &str = "trait.default";
+pub const LL_TRAIT_DISPATCH_VAL: &str = "trait.val";
+/// Call-site label for the `axle_panic_msg` abort emitted on the
+/// switch's default arm (a receiver tag outside the implementor set —
+/// `trait_vtables` drift).
+pub const LL_TRAIT_DISPATCH_ABORT: &str = "trait.dispatch.abort";
 
-pub fn ll_iface_case(i: usize) -> String {
-    format!("iface.case{}", i)
+pub fn ll_trait_case(i: usize) -> String {
+    format!("trait.case{}", i)
 }
 
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────

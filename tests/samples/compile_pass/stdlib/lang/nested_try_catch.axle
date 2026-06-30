@@ -17,6 +17,6 @@ fn main() : i32 {
     } catch outer : IOException {
         log = log + 10;
     }
-    if (log != 11)   { return 1; }
+    if (log != 11) { return 1; }
     return 0;
 }

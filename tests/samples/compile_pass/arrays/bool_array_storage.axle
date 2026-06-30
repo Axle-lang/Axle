@@ -22,9 +22,9 @@ fn main() : i32 {
     Console::println(count);
     if (count != 5) { exit(101); }
     if (!flags[0]) { exit(102); }
-    if (flags[1])  { exit(103); }
+    if (flags[1]) { exit(103); }
     if (!flags[5]) { exit(104); }
-    if (flags[8])  { exit(105); }
+    if (flags[8]) { exit(105); }
 
-    return count + 2;          // 5 + 2 = 7
+    return count + 2; // 5 + 2 = 7
 }

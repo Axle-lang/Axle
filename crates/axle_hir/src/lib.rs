@@ -27,7 +27,7 @@
 //! - [`pattern`] — `HirPattern`, the match-arm pattern model.
 //! - [`program`] — `HirProgram` top-level container plus
 //!   `HirFunction`, `HirParameter`, `HirLocal`, `HirLambda`,
-//!   `HirField`, `HirTypeDef`, `HirInterfaceMethod`,
+//!   `HirField`, `HirTypeDef`, `HirTraitMethod`,
 //!   `HirEnumVariant`.
 //! - [`analysis`] — result shapes for the sema analyses
 //!   (`PurityInfo`, `TerminationInfo`, `LoopShapeInfo`, `MemoryEffect`)
@@ -73,10 +73,10 @@ pub use expr::{
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirAwaitTimeout,
     HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr,
     HirConditional, HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr,
-    HirIndexExpr, HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
-    HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
-    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, OperatorRef, PlaceRef, RangeSignedness,
-    TailPosition, VectorElem, VectorOp, VectorShape,
+    HirIndexExpr, HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
+    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirStructInit,
+    HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef,
+    OperatorRef, PlaceRef, RangeSignedness, TailPosition, VectorElem, VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
@@ -87,9 +87,9 @@ pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
     FpMode, HirAllocStrategy, HirConstValue, HirEnumVariant, HirField, HirFunction,
-    HirFunctionKind, HirGlobal, HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram,
-    HirTypeDef, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs,
-    SlotClass,
+    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirTraitMethod,
+    HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
+    ParamAbiAttrs, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
 };
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
@@ -194,5 +194,46 @@ mod tests {
         let mut counter = StmtCounter::default();
         counter.visit_program(&p);
         assert_eq!(counter.n, 2);
+    }
+
+    /// The HIR node tree is serialisable end to end — the foundation for
+    /// carrying a generic stdlib template's method bodies in the metadata
+    /// so a user compilation can monomorphise them locally. Round-trips a
+    /// `HirFunction` (signature + body) through bincode and checks the
+    /// shape survives.
+    #[test]
+    fn hir_function_serde_round_trips_through_bincode() {
+        let body_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(7),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(body_expr)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            name: "seven".into(),
+            return_type: HirType::I32,
+            body,
+            ..Default::default()
+        };
+
+        let cfg = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(&f, cfg).expect("encode");
+        let (back, _): (HirFunction, usize) =
+            bincode::serde::decode_from_slice(&bytes, cfg).expect("decode");
+
+        assert_eq!(back.name, "seven");
+        assert_eq!(back.return_type, HirType::I32);
+        assert_eq!(back.body.stmts.len(), 1);
+        let HirStmtKind::Return(Some(e)) = &back.body.stmts[0].kind else {
+            panic!("expected a return of an expression");
+        };
+        assert!(matches!(e.kind, HirExprKind::IntLiteral(7)));
     }
 }

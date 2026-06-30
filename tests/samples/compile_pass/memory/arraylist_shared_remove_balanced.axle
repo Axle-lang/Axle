@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// `ArrayList<Shared<U>>.removeAt` releases each element exactly once across a
+// removal. `removeAt` compacts the kept elements into a fresh
+// zero-initialised buffer (rather than an in-place left-shift, which would
+// leave the old last element duplicated in the vacated tail slot — an owning
+// pointer the capacity-spanning destructor walk would then decrement twice,
+// a double-free). The old buffer frees as a move (no per-element dec), the
+// fresh buffer holds each kept element once, and the removed element leaves
+// via the return value.
+//
+// Rigorous probe: three distinct `Shared<Guard>` over one drop cell are added;
+// one is removed (and dropped via the returned binding's scope exit), the
+// other two by the list's destructor. Exactly three drops total. A stale tail
+// duplicate would push the count past three and corrupt the heap
+// (double-free); a missing release would drop fewer.
+
+use std::collections::ArrayList;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    constructor(c : i64) { this.cell = c; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    {
+        let list : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+        let a : Shared<Guard> = new shared Guard(cell);
+        let b : Shared<Guard> = new shared Guard(cell);
+        let c : Shared<Guard> = new shared Guard(cell);
+        list.add(a);
+        list.add(b);
+        list.add(c);
+        try {
+            let removed : Shared<Guard> = list.removeAt(0);
+        } catch e : IndexOutOfBoundsException {
+        }
+    }
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+    return seen - 3;
+}

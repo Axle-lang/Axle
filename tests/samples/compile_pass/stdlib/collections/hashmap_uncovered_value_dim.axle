@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Ceiling lifted: a (K, V) combination the stdlib never shipped a factory
+// for. Before user-local generic instantiation, only the fixed primitive
+// matrix (K in {i32, i64, string}, V in {i32, i64, f64, string}) could be
+// built — `HashMap<i32, i8>` had no `_new` symbol and was impossible. The
+// carried generic body now monomorphises locally for any type argument,
+// so an uncovered value dimension just works.
+//
+// (A *user-class* type argument additionally needs the deferred
+// store-into-collection ownership work — `put` would store a borrow into
+// the collection's heap array, which escape analysis rejects with E0513.
+// That is the §3.2 / §4.1 chantier, independent of this one.)
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<i32, i8> = new HashMap<i32, i8>();
+    let i : i32 = 0;
+    while (i < 20) {
+        m.put(i, (i * 2) as i8);
+        i = i + 1;
+    }
+
+    if (m.size() != 20) { return 1; }
+    if (m.get(5) != (10 as i8)) { return 2; }
+    if (m.get(19) != (38 as i8)) { return 3; }
+    if (m.get(99) != null) { return 4; }
+
+    return 0;
+}

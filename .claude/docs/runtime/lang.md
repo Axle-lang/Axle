@@ -32,7 +32,7 @@ Method: `constructor(m : string)`.
 
 Unrecoverable failure. Field: `message : string`. Method: `constructor(m : string)`.
 
-### `interface Closeable`
+### `trait Closeable`
 
 Marker for resources that own a releasable handle (file descriptor, socket, mutex guard, …). Implementations promise that `close()` releases the resource and is idempotent.
 
@@ -40,7 +40,7 @@ Used by the future `try (let r = …) { … }` resource-management sugar; every 
 
 Method: `close() : void ! IOException` (the `!` effect annotation marks `close()` as able to throw `IOException`).
 
-Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `interface Channel extends Closeable` lifts the contract to every channel kind.
+Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `trait Channel : Closeable` lifts the contract to every channel kind.
 
 ## See also
 

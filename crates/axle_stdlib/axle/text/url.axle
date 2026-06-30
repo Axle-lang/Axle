@@ -63,9 +63,7 @@ fn __isSchemeByte(byte : i32) : bool {
  */
 fn __substr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
-    if (len <= 0) {
-        return "";
-    }
+    if (len <= 0) { return ""; }
 
     let buffer : i8[] = malloc<i8>(len);
 
@@ -93,9 +91,7 @@ fn __pctEncode(s : string, plusForSpace : bool) : string {
     const SPACE_CHAR : i32 = 32;   // ' '
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     // Worst case is every byte becoming `%HH` (3 bytes).
     let buffer : i8[] = malloc<i8>(srcLen * 3);
@@ -136,9 +132,7 @@ fn __pctDecode(s : string, plusIsSpace : bool) : string ! ParseException {
     const SPACE_CHAR : i32 = 32;   // ' '
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     // Decoding only ever shrinks (or copies), so the input length is a
     // sufficient bound.
@@ -256,9 +250,7 @@ fn __schemeColon(url : string, srcLen : i64) : i64 {
  */
 fn __afterScheme(url : string, srcLen : i64) : i64 {
     let colon : i64 = __schemeColon(url, srcLen);
-    if (colon < 0) {
-        return 0;
-    }
+    if (colon < 0) { return 0; }
     return colon + 1;
 }
 
@@ -272,9 +264,7 @@ fn __afterScheme(url : string, srcLen : i64) : i64 {
 fn __hasAuthority(url : string, srcLen : i64, from : i64) : bool {
     const SLASH_CHAR : i32 = 47; // '/'
 
-    if (from + 1 >= srcLen) {
-        return false;
-    }
+    if (from + 1 >= srcLen) { return false; }
     return (url.byteAt(from) & 0xFF) == SLASH_CHAR && (url.byteAt(from + 1) & 0xFF) == SLASH_CHAR;
 }
 
@@ -310,9 +300,7 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
     const I32_MAX : i64 = 2147483647;     // i32::MAX
     const I32_ABS_MIN : i64 = 2147483648; // |i32::MIN|
 
-    if (end <= start) {
-        return -1;
-    }
+    if (end <= start) { return -1; }
 
     let digitsStart : i64 = start;
     let negative : bool = false;
@@ -332,14 +320,10 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
             return -1; // not '0'..'9'
         }
         value = value * 10 + (byte - ZERO_CHAR);
-        if (value > I32_ABS_MIN) {
-            return -1;
-        }
+        if (value > I32_ABS_MIN) { return -1; }
     }
 
-    if (negative) {
-        value = 0 - value;
-    }
+    if (negative) { value = 0 - value; }
     if (value > I32_MAX || value < (0 - I32_ABS_MIN)) {
         return -1;
     }
@@ -354,9 +338,7 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
 fn urlScheme(url : string) : string {
     let srcLen : i64 = strByteLen(url);
     let colon : i64 = __schemeColon(url, srcLen);
-    if (colon < 0) {
-        return "";
-    }
+    if (colon < 0) { return ""; }
     return __substr(url, 0, colon);
 }
 
@@ -381,15 +363,11 @@ fn urlHost(url : string) : string {
 
     let at : i64 = rfindByte(url, authStart, authEnd, AT_CHAR); // last '@'
     let userStart : i64 = authStart;
-    if (at >= 0) {
-        userStart = at + 1;
-    }
+    if (at >= 0) { userStart = at + 1; }
 
     let colon : i64 = findByte(url, userStart, authEnd, COLON_CHAR); // first ':'
     let hostEnd : i64 = authEnd;
-    if (colon >= 0) {
-        hostEnd = colon;
-    }
+    if (colon >= 0) { hostEnd = colon; }
 
     return __substr(url, userStart, hostEnd);
 }
@@ -414,14 +392,10 @@ fn urlPort(url : string) : i32 {
 
     let at : i64 = rfindByte(url, authStart, authEnd, AT_CHAR);
     let userStart : i64 = authStart;
-    if (at >= 0) {
-        userStart = at + 1;
-    }
+    if (at >= 0) { userStart = at + 1; }
 
     let colon : i64 = rfindByte(url, userStart, authEnd, COLON_CHAR); // last ':'
-    if (colon < 0) {
-        return -1;
-    }
+    if (colon < 0) { return -1; }
     return __parseI32OrNeg(url, colon + 1, authEnd) as i32;
 }
 
@@ -457,16 +431,12 @@ fn urlQuery(url : string) : string {
 
     let srcLen : i64 = strByteLen(url);
     let q : i64 = findByte(url, 0, srcLen, QUESTION_CHAR);
-    if (q < 0) {
-        return "";
-    }
+    if (q < 0) { return ""; }
 
     let qStart : i64 = q + 1;
     let hash : i64 = findByte(url, qStart, srcLen, HASH_CHAR);
     let qEnd : i64 = srcLen;
-    if (hash >= 0) {
-        qEnd = hash;
-    }
+    if (hash >= 0) { qEnd = hash; }
     return __substr(url, qStart, qEnd);
 }
 
@@ -480,8 +450,6 @@ fn urlFragment(url : string) : string {
 
     let srcLen : i64 = strByteLen(url);
     let hash : i64 = findByte(url, 0, srcLen, HASH_CHAR);
-    if (hash < 0) {
-        return "";
-    }
+    if (hash < 0) { return ""; }
     return __substr(url, hash + 1, srcLen);
 }

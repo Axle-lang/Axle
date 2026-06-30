@@ -59,6 +59,7 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         Block(_) => "block expression".into(),
         Ternary(_) => "ternary expression".into(),
         Match(_) => "match expression".into(),
+        MatchType(_) => "match type (compile-time type switch)".into(),
         Assign(_) => "assignment".into(),
         Compound(_) => "compound assignment".into(),
         IncDec(_) => "increment / decrement".into(),
@@ -98,9 +99,9 @@ fn describe_call_target(target: &HirCallTarget, hir: &HirProgram) -> String {
             "call — method on {}",
             crate::render::render_type_id(hir, *class)
         ),
-        InterfaceMethod { interface, .. } => format!(
-            "call — interface method on {}",
-            crate::render::render_type_id(hir, *interface)
+        TraitMethod { trait_id, .. } => format!(
+            "call — trait method on {}",
+            crate::render::render_type_id(hir, *trait_id)
         ),
         Builtin(id) => match axle_hir::builtins::name_for(*id) {
             Some(n) => format!(

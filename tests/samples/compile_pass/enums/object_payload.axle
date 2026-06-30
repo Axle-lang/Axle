@@ -1,0 +1,70 @@
+// EXPECTED_EXIT: 0
+// An enum payload that owns a heap object (`HeapOwned<User>`). `Slot::Full(g)`
+// moves the owned `Guard` into the inline tagged union; the binding's
+// scope-exit `DropEnumPayload` runs `Guard::drop()` then frees the object —
+// exactly once. Two double-free traps are exercised:
+//   * the source local `g` is moved into the payload, so it must NOT be
+//     dropped a second time at scope exit (move tracking);
+//   * the by-value pass into `peek` copies the union but must NOT drop the
+//     object (the callee param is not an owner).
+// `Guard::drop()` bumps a heap cell; after the inner scope it must read 1:
+//   * a missing drop leaves it 0 → return 1
+//   * a doubled drop leaves it 2 → return 2
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        this.cell = c;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+enum Slot {
+    Full(Guard),
+    Empty,
+}
+
+fn peek(s : Slot) : i32 {
+    return match s {
+        Slot::Full(g) => 1,
+        Slot::Empty => 0,
+    };
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    {
+        let g : Guard = new Guard(cell);
+        let s : Slot = Slot::Full(g);
+        let tag : i32 = peek(s);
+        if (tag != 1) { return 3; }
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+
+    if (seen == 0) { return 1; }
+    if (seen != 1) { return 2; }
+    return 0;
+}

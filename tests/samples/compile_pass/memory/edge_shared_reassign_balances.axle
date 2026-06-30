@@ -7,9 +7,9 @@
 // missing inc would double-free the survivor (abort); a missing dec
 // would leak the old object.
 class Cell {
-    n: i32,
+    n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         this.n = v;
     }
 }
@@ -18,7 +18,7 @@ fn main() : i32 {
     let a = new shared Cell(11);
     let b = new shared Cell(22);
 
-    a = b;                      // a's old Cell(11) released; a, b alias Cell(22)
+    a = b; // a's old Cell(11) released; a, b alias Cell(22)
 
     if (a.n != 22) { return 1; }
     if (b.n != 22) { return 2; }

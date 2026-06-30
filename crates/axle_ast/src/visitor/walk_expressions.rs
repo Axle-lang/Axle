@@ -136,6 +136,18 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                 walk_expression(visitor, &arm.body);
             }
         }
+        // The scrutinee is the matched type; each arm carries a type
+        // pattern (with its own type references) and, for `Expr` arms, a
+        // value body. `Unsupported` arms hold only a message string.
+        ExpressionKind::MatchType { scrutinee, arms } => {
+            walk_type(visitor, scrutinee);
+            for arm in arms {
+                super::walk_type_pattern(visitor, &arm.pattern);
+                if let crate::expression::MatchTypeBody::Expr(e) = &arm.body {
+                    walk_expression(visitor, e);
+                }
+            }
+        }
         ExpressionKind::ArenaAllocate { args, .. } => {
             for arg in args {
                 walk_expression(visitor, arg);
@@ -243,7 +255,6 @@ mod tests {
         fn visit_function(&mut self, _: &FunctionDecl) {}
         fn visit_class(&mut self, _: &crate::declaration::ClassDecl) {}
         fn visit_struct(&mut self, _: &crate::declaration::StructDecl) {}
-        fn visit_interface(&mut self, _: &crate::declaration::InterfaceDecl) {}
         fn visit_statement(&mut self, _: &crate::statement::Statement) {}
         fn visit_expression(&mut self, _: &Expression) {
             self.expression_count += 1;

@@ -28,7 +28,7 @@ use super::ctx::LowerCtx;
 use super::types::resolve_type;
 use crate::error::SemanticError;
 use axle_ast::declaration::{
-    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl,
+    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl, TraitMethod,
 };
 use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
@@ -90,29 +90,36 @@ pub(crate) fn convert(
     annotations: &[Annotation],
     span: Span,
 ) -> HirFunction {
-    let return_type = resolve_type(ctx, &decl.return_type, span);
-    let throws = resolve_throws(ctx, &decl.throws, span);
-    // A present-but-malformed `@link_name` is rejected rather than
-    // silently mangled — the user asked for a specific symbol, so an
-    // undefined-symbol link error (or a wrong binding) must not pass
-    // unreported.
-    let link_name = match extract_link_name(annotations) {
-        LinkName::Resolved(s) => Some(s),
-        LinkName::Absent => None,
-        LinkName::Malformed => {
-            ctx.err(SemanticError::malformed_link_name(span));
-            None
-        }
-    };
-    HirFunctionBuilder::new(ctx, decl.name.clone(), span)
-        .with_params(&decl.params)
-        .with_return_type(return_type)
-        .with_throws(throws)
-        .async_flag(decl.is_async)
-        .native_flag(decl.is_native)
-        .inline_flag(decl.is_inline)
-        .with_link_name(link_name)
-        .build(&decl.body)
+    // A generic free function (`fn id<T>(…)`) binds its type parameters in a
+    // scope so `T` in the signature/body resolves to `HirType::TypeParam`
+    // instead of E0014 — the same mechanism a generic class uses for its body.
+    let type_params: Vec<String> = decl.generic_params.iter().map(|p| p.name.clone()).collect();
+    ctx.with_type_param_scope(&type_params, |ctx| {
+        let return_type = resolve_type(ctx, &decl.return_type, span);
+        let throws = resolve_throws(ctx, &decl.throws, span);
+        // A present-but-malformed `@link_name` is rejected rather than
+        // silently mangled — the user asked for a specific symbol, so an
+        // undefined-symbol link error (or a wrong binding) must not pass
+        // unreported.
+        let link_name = match extract_link_name(annotations) {
+            LinkName::Resolved(s) => Some(s),
+            LinkName::Absent => None,
+            LinkName::Malformed => {
+                ctx.err(SemanticError::malformed_link_name(span));
+                None
+            }
+        };
+        HirFunctionBuilder::new(ctx, decl.name.clone(), span)
+            .with_params(&decl.params)
+            .with_return_type(return_type)
+            .with_throws(throws)
+            .async_flag(decl.is_async)
+            .native_flag(decl.is_native)
+            .inline_flag(decl.is_inline)
+            .with_link_name(link_name)
+            .with_type_params(type_params.clone())
+            .build(&decl.body)
+    })
 }
 
 /// Build a `HirFunction` for one `ClassMember::Method`. The
@@ -142,7 +149,6 @@ pub(crate) fn convert_method(
             .async_flag(decl.is_async)
             .native_flag(decl.is_native)
             .inline_flag(decl.is_inline)
-            .abstract_flag(decl.is_abstract)
             .pin_class(mc.class_type_id);
     // `static fn` declared inside a class body: no implicit `self`,
     // no `with_self` injection. Call-site dispatch in
@@ -170,6 +176,62 @@ pub(crate) fn convert_method(
 /// Super-call arguments are lowered as `HirStmtKind::SuperCall`
 /// statements inside the body (see `stmt::misc::super_call`); they
 /// do not appear in the function signature.
+/// Lower a trait `impl Self` branch into a free `HirFunction` keyed by
+/// `key`, with the receiver injected as a leading by-value `self` parameter
+/// (referenced as `this` in the body) followed by the trait method's own
+/// parameters. The signature mirrors the single trait method (`method`);
+/// the body is the branch's expression/block. Used by
+/// [`crate::hir_builder::type_def::lower_impl_self_bodies`] so a concrete
+/// receiver — notably a primitive — can dispatch the trait method as an
+/// ordinary static call.
+pub(crate) fn convert_impl_self_method(
+    ctx: &mut LowerCtx,
+    key: &str,
+    receiver: HirType,
+    method: &TraitMethod,
+    body: &AstBlock,
+    span: Span,
+) -> HirFunction {
+    let return_type = resolve_type(ctx, &method.return_type, span);
+    let throws = resolve_throws(ctx, &method.throws, span);
+    HirFunctionBuilder::new(ctx, key.to_string(), span)
+        .with_value_self(receiver)
+        .with_params(&method.params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        .build(body)
+}
+
+/// Lower a trait's default method body grafted onto an implementing class
+/// `class_type_id` that omitted the method. The synthesised function takes
+/// an implicit `self : HeapOwned<User(class)>` and is `pin`ned on the class,
+/// so the default body's `this.<method>()` / `this.<field>` references
+/// resolve against the implementing class (the same mechanism a real class
+/// method uses). The call site dispatches it as a free `Function` with the
+/// receiver prepended (see `try_trait_default_method`).
+pub(crate) fn convert_default_method(
+    ctx: &mut LowerCtx,
+    key: &str,
+    class_type_id: TypeId,
+    method: &TraitMethod,
+    default_body: &AstBlock,
+    span: Span,
+) -> HirFunction {
+    let return_type = resolve_type(ctx, &method.return_type, span);
+    let throws = resolve_throws(ctx, &method.throws, span);
+    HirFunctionBuilder::new(ctx, key.to_string(), span)
+        .with_self(class_type_id, true)
+        .with_params(&method.params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        .pin_class(class_type_id)
+        // `Method` kind (like `convert_method`) so codegen binds the leading
+        // `self` to `Param(0)` and `this` resolves; the call site dispatches
+        // it as a free `Function` with the receiver passed as that param.
+        .with_kind(KindTemplate::Method(class_type_id))
+        .build(default_body)
+}
+
 pub(crate) fn convert_constructor(
     ctx: &mut LowerCtx,
     class_name: &str,
@@ -265,7 +327,6 @@ mod tests {
             is_native: false,
             is_inline: false,
             is_static: false,
-            is_abstract: false,
             generic_params: vec![],
         }
     }

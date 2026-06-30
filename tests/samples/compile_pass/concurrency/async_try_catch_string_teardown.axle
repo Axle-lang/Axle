@@ -9,10 +9,10 @@ exception Boom {}
 
 async fn forge(unit : string, n : i32) : string ! Boom {
     await Async::sleep(1);
-    let s : string = unit.repeat(n);   // owned, lives across the next await
+    let s : string = unit.repeat(n); // owned, lives across the next await
     await Async::sleep(1);
     if (n > 100) {
-        throw Boom();                  // throw while owning `s` across a suspend
+        throw Boom(); // throw while owning `s` across a suspend
     }
     return s.concat("!");
 }
@@ -28,9 +28,9 @@ async fn safe(unit : string, n : i32) : i32 {
 
 fn main() : i32 {
     let total : i32 = 0;
-    total = total + await safe("ab", 3);     // "ababab!" -> 7
-    total = total + await safe("xy", 200);   // throws -> 0
-    total = total + await safe("z", 5);      // "zzzzz!" -> 6
-    total = total + await safe("qq", 500);   // throws -> 0
-    return total;                             // 13
+    total = total + await safe("ab", 3); // "ababab!" -> 7
+    total = total + await safe("xy", 200); // throws -> 0
+    total = total + await safe("z", 5); // "zzzzz!" -> 6
+    total = total + await safe("qq", 500); // throws -> 0
+    return total; // 13
 }

@@ -53,8 +53,45 @@ pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
     // stdlib-synthesised native fn occupies (which would point the
     // user's callers at the wrong target). No counter to seed — the id
     // is the table length at push time.
-    let mut v = preregister_ids::RegisterVisitor;
+    //
+    // The trait + class maps let pass 1 reserve a `FunctionId` for every
+    // defaulted trait method a class omits (the graft decision), so a call
+    // lowered before the class resolves the default.
+    let mut v = preregister_ids::RegisterVisitor {
+        traits: trait_decl_map(ast),
+        classes: class_decl_map(ast),
+    };
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
+}
+
+/// Index the unit's `trait` declarations by name (whole-unit, not
+/// declaration order) so the graft passes reach a trait's AST-only default
+/// bodies regardless of where the implementing class sits.
+fn trait_decl_map(
+    ast: &Program,
+) -> std::collections::HashMap<&str, &axle_ast::declaration::TraitDecl> {
+    ast.declarations
+        .iter()
+        .filter_map(|d| match &d.kind {
+            axle_ast::declaration::DeclarationKind::Trait(t) => Some((t.name.as_str(), t)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Index the unit's `class` declarations by name so the graft decision can
+/// walk a class's AST base chain to tell whether a method is provided
+/// (inherited) before grafting a trait default for it.
+fn class_decl_map(
+    ast: &Program,
+) -> std::collections::HashMap<&str, &axle_ast::declaration::ClassDecl> {
+    ast.declarations
+        .iter()
+        .filter_map(|d| match &d.kind {
+            axle_ast::declaration::DeclarationKind::Class(c) => Some((c.name.as_str(), c)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Pass 2 — fill pre-reserved placeholders with resolved return-type
@@ -70,7 +107,10 @@ pub(super) fn preregister_signatures(ctx: &mut LowerCtx, ast: &Program) {
 /// the placeholder pushed in pass 1 via
 /// [`axle_hir::HirProgram::set_function`].
 pub(super) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
-    let mut v = lower_decls::LowerDeclarationsVisitor;
+    // Index trait declarations by name so a class's omitted-but-defaulted
+    // trait method can reach the (AST-only) default body when it is grafted.
+    let traits = trait_decl_map(ast);
+    let mut v = lower_decls::LowerDeclarationsVisitor { traits };
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
 
@@ -133,7 +173,7 @@ pub(super) fn register_import_binding(
     span: Span,
 ) {
     let is_stdlib_synth = stdlib.find_class_any_module(orig).is_some()
-        || stdlib.find_interface_any_module(orig).is_some()
+        || stdlib.find_trait_any_module(orig).is_some()
         || stdlib.find_enum_any_module(orig).is_some()
         || stdlib
             .modules

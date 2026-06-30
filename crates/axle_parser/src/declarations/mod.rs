@@ -1,5 +1,5 @@
 //! Declaration parsing — functions, structs, classes, enums,
-//! interfaces, `use` directives, and annotations.
+//! traits, `use` directives, and annotations.
 //!
 //! All parsing is implemented as methods on `Parser` via `impl`
 //! blocks. Entry point is `Parser::parse_declaration()` which
@@ -8,7 +8,7 @@
 //! - **Functions**: `parse_fn_function_decl`, `build_function_decl`
 //! - **Structs / Classes**: `parse_struct_decl`, `parse_class_decl`,
 //!   `parse_struct_field`, `parse_class_field`
-//! - **Other types**: `parse_enum_decl`, `parse_interface_decl`,
+//! - **Other types**: `parse_enum_decl`, `parse_trait_decl`,
 //!   `parse_type_alias`
 //! - **Modules**: `parse_use`
 //! - **Annotations**: `parse_annotations`, `parse_annotation_arg`
@@ -17,6 +17,7 @@
 //! `parser.errors` without panicking.
 
 pub(crate) mod annotations;
+pub(crate) mod derive;
 pub(crate) mod functions;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
@@ -70,10 +71,7 @@ impl Parser {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
                 DeclarationKind::Variable(self.parse_variable_decl()?)
             }
-            // `abstract` only ever introduces a class; `parse_class_decl`
-            // consumes the leading `abstract` keyword and stamps
-            // `is_abstract` on the `ClassDecl`.
-            Token::Class | Token::Abstract => {
+            Token::Class => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
                 self.parse_class_decl()?
             }
@@ -85,9 +83,9 @@ impl Parser {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
                 self.parse_struct_decl()?
             }
-            Token::Interface => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_INTERFACE)?;
-                self.parse_interface_decl()?
+            Token::Trait => {
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_TRAIT)?;
+                self.parse_trait_decl()?
             }
             Token::Enum => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_ENUM)?;
@@ -106,7 +104,17 @@ impl Parser {
                 let var_decl = self.parse_variable_decl()?;
                 DeclarationKind::Variable(var_decl)
             }
-            _ => return Err(self.error(&format!("Expected declaration, got {:?}", self.peek()))),
+            // A well-formed statement that is simply in the wrong place
+            // (`test(5);` / `if …` / an assignment at file scope) gets an
+            // actionable diagnostic rather than the cryptic generic one,
+            // which stays reserved for genuinely malformed input.
+            _ if self.starts_statement() => {
+                return Err(self.error_hint(
+                    messages::ERR_STATEMENT_AT_TOP_LEVEL,
+                    messages::HINT_STATEMENT_AT_TOP_LEVEL,
+                ))
+            }
+            _ => return Err(self.error(&messages::expected_declaration(&self.peek()))),
         };
 
         // `pub` only names an exportable item; `use` defines none.
@@ -116,10 +124,51 @@ impl Parser {
             }
         }
 
+        let mut kind = kind;
+        self.expand_derives(&mut kind, &annotations, start)?;
+
         let mut decl = Declaration::new(kind, start, id);
         decl.annotations = annotations;
         decl.visibility = visibility;
         Ok(decl)
+    }
+
+    /// Whether the upcoming token begins a *statement* — a recognizable
+    /// construct (a call / assignment, `if`, `for`, `while`, `return`,
+    /// `match`, a block, …) that is valid inside a function body but
+    /// misplaced at the top level. Declaration-leading tokens are handled
+    /// by the dispatch above, so reaching here with one of these means the
+    /// user wrote runnable code at file scope.
+    fn starts_statement(&self) -> bool {
+        matches!(
+            self.peek(),
+            Token::Identifier(_)
+                | Token::IntLiteral(_)
+                | Token::FloatLiteral(_)
+                | Token::StringLiteral(_)
+                | Token::True
+                | Token::False
+                | Token::Null
+                | Token::If
+                | Token::For
+                | Token::While
+                | Token::Do
+                | Token::Match
+                | Token::Return
+                | Token::Break
+                | Token::Continue
+                | Token::Throw
+                | Token::Try
+                | Token::Defer
+                | Token::Unsafe
+                | Token::This
+                | Token::Super
+                | Token::New
+                | Token::Spawn
+                | Token::Await
+                | Token::LBrace
+                | Token::LParen
+        )
     }
 
     /// Consume an optional leading visibility marker on a top-level item.
@@ -157,6 +206,23 @@ mod visibility_tests {
     fn test_parse_bare_function_defaults_crate_private() {
         let decl = parse_one("fn helper() : i32 { return 0; }").expect("parse");
         assert_eq!(decl.visibility, Visibility::Private);
+    }
+
+    #[test]
+    fn test_top_level_statement_gets_actionable_diagnostic() {
+        // A well-formed call at file scope is recognizable, just misplaced:
+        // it must report the body-placement rule, not "expected declaration".
+        let tokens = tokenize("test(5);").expect("lex");
+        let mut parser = crate::Parser::new(tokens);
+        let err = parser
+            .parse_declaration()
+            .expect_err("statement at top level");
+        assert!(
+            err.message.contains("inside a function body"),
+            "unexpected message: {}",
+            err.message
+        );
+        assert!(err.hint.is_some(), "diagnostic must carry a fix hint");
     }
 
     #[test]

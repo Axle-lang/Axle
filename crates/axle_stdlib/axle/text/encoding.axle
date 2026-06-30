@@ -47,15 +47,11 @@ fn __b64Char(symbol : i32, urlSafe : bool) : i32 {
     }
 
     if (symbol == 62) {
-        if (urlSafe) {
-            return MINUS_CHAR;
-        }
+        if (urlSafe) { return MINUS_CHAR; }
         return PLUS_CHAR;
     }
 
-    if (urlSafe) {
-        return UNDER_CHAR;
-    }
+    if (urlSafe) { return UNDER_CHAR; }
     return SLASH_CHAR;
 }
 
@@ -89,19 +85,11 @@ fn __b64Symbol(ch : i32, urlSafe : bool) : i32 {
     }
 
     if (urlSafe) {
-        if (ch == MINUS_CHAR) {
-            return 62;
-        }
-        if (ch == UNDER_CHAR) {
-            return 63;
-        }
+        if (ch == MINUS_CHAR) { return 62; }
+        if (ch == UNDER_CHAR) { return 63; }
     } else {
-        if (ch == PLUS_CHAR) {
-            return 62;
-        }
-        if (ch == SLASH_CHAR) {
-            return 63;
-        }
+        if (ch == PLUS_CHAR) { return 62; }
+        if (ch == SLASH_CHAR) { return 63; }
     }
 
     return -1;
@@ -116,9 +104,7 @@ fn __b64Symbol(ch : i32, urlSafe : bool) : i32 {
  */
 fn hexEncode(s : string) : string {
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     let buffer : i8[] = malloc<i8>(srcLen * 2);
 
@@ -140,9 +126,7 @@ fn hexEncode(s : string) : string {
  */
 fn hexDecode(s : string) : string ! ParseException {
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) {
         throw ParseException("hexDecode: odd length");
     }
@@ -186,9 +170,7 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
     const PADDING_CHAR : i32 = 61; // '='
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     // ceil(srcLen / 3) quartets — the padded upper bound is always
     // enough; the URL-safe (unpadded) form simply writes fewer tail
@@ -257,9 +239,7 @@ fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
     const PADDING_CHAR : i32 = 61; // '='
 
     let srcLen : i64 = strByteLen(s);
-    if (srcLen == 0) {
-        return "";
-    }
+    if (srcLen == 0) { return ""; }
 
     // Phase 1 — collect the 6-bit symbol values, skipping ASCII
     // whitespace and `=` padding. `srcLen` bounds the kept-symbol count.

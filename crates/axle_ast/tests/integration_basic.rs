@@ -13,7 +13,6 @@ fn test_create_simple_program() {
         is_native: false,
         is_inline: false,
         is_static: false,
-        is_abstract: false,
         generic_params: vec![],
     };
 
@@ -88,7 +87,6 @@ fn test_create_function_with_parameters() {
         is_native: false,
         is_inline: false,
         is_static: false,
-        is_abstract: false,
         generic_params: vec![],
     };
 
@@ -111,12 +109,12 @@ fn test_create_class_with_members() {
     };
 
     let class = ClassDecl {
-        is_abstract: false,
         name: "Point".to_string(),
         base_class: None,
-        interfaces: vec![],
+        traits: vec![],
         members: vec![ClassMember::Field(field)],
         generic_params: vec![],
+        when_blocks: vec![],
         is_exception: false,
     };
 
@@ -171,7 +169,6 @@ fn test_visitor_trait() {
         fn visit_function(&mut self, _: &FunctionDecl) {}
         fn visit_class(&mut self, _: &ClassDecl) {}
         fn visit_struct(&mut self, _: &StructDecl) {}
-        fn visit_interface(&mut self, _: &InterfaceDecl) {}
         fn visit_statement(&mut self, _: &Statement) {}
         fn visit_expression(&mut self, _: &Expression) {}
         fn visit_type(&mut self, _: &AxleType) {}

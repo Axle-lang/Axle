@@ -146,6 +146,7 @@ fn named_unknown_emits_e0014_and_returns_error() {
         &AxleType::Named {
             name: "Point".into(),
             generic_args: vec![],
+            is_dyn: false,
         },
         sp(),
     );
@@ -165,6 +166,7 @@ fn named_known_resolves_from_table() {
         &AxleType::Named {
             name: "Point".into(),
             generic_args: vec![],
+            is_dyn: false,
         },
         sp(),
     );
@@ -183,6 +185,7 @@ fn named_class_resolves_to_heap_owned() {
         &AxleType::Named {
             name: "Counter".into(),
             generic_args: vec![],
+            is_dyn: false,
         },
         sp(),
     );
@@ -201,6 +204,7 @@ fn named_struct_stays_user_type() {
         &AxleType::Named {
             name: "Point".into(),
             generic_args: vec![],
+            is_dyn: false,
         },
         sp(),
     );

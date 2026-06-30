@@ -12,7 +12,7 @@
 /// Finalised allocation mode. Each variant maps 1:1 onto a precise
 /// LLVM emission path — no codegen-side fallback, no post-hoc
 /// inference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HirAllocStrategy {
     /// Entry-block `alloca [N x T]` (+ optional memset). Reserved
     /// for `T[N](v)` arrays where N is constant and
@@ -72,7 +72,7 @@ impl Default for HirAllocStrategy {
 /// Runtime guard for `malloc<T>(count)`. Sema decides whether a
 /// dynamic `count > 0` check must be emitted; codegen reads the
 /// field and elides the guard when sema marked it [`Self::None`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MallocRuntimeCheck {
     /// No runtime guard — sema proved `count` is non-zero (typically
     /// a positive literal).

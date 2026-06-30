@@ -22,6 +22,6 @@ fn main() : i32 {
     m.put(7, 500);
     m.put(9, 50);
     let r : i64 = first_over(m, 100);
-    if (r != 7)   { return 1; }
+    if (r != 7) { return 1; }
     return 0;
 }

@@ -52,9 +52,9 @@ newline.
 |---|---|
 | `lower/mod.rs` | `LowerCtx`, the program / block sequencer (`lower_seq`), blank-line preservation, the `punctuated` list helpers |
 | `lower/decls.rs` | functions, variables, type aliases, `use`, annotations, the `pub` marker |
-| `lower/aggregates.rs` | `class` / `struct` / `interface` / `enum` and their members |
+| `lower/aggregates.rs` | `class` / `struct` / `trait` / `enum` and their members |
 | `lower/stmts.rs` | `let`/`if`/`while`/`for`/`match`/`try`/`return`/`defer`/blocks/… |
-| `lower/exprs/` | expressions (`mod.rs` dispatcher) + operator precedence / literal escaping (`atoms.rs`) |
+| `lower/exprs/` | expressions (`mod.rs` dispatcher) + operator precedence / literal escaping (`atoms.rs`); `exprs/matching.rs` reconstructs a `match type T { Pattern => body, … }` arm-by-arm |
 | `lower/types.rs` | type syntax (surface spelling, generics, SIMD, nullable, …) |
 
 Because parentheses are **not** stored on the AST, the expression lowerer
@@ -75,6 +75,7 @@ live as `const`s:
 | `brace_on_same_line` | bool | `true` | `if (cond) {` on one line; `false` = brace on its own line |
 | `trailing_comma` | bool | `true` | trailing comma on a broken array / struct-literal list |
 | `max_blank_lines` | usize | `1` | cap on consecutive blank lines kept between items |
+| `single_line_if_max_width` | usize | `50` | ceiling, in printable columns, under which an author's single-line `if (cond) { stmt; }` (no `else`) is kept compact; `0` disables the rule |
 
 Project overrides arrive as `FmtOverrides` (all optional). `axle_project`
 parses the `[fmt]` table into a plain-data `FmtSection` and exposes it on
@@ -82,6 +83,51 @@ parses the `[fmt]` table into a plain-data `FmtSection` and exposes it on
 and call `FmtConfig::from_overrides`. This keeps `axle_project` free of a
 dependency on `axle_fmt` — the conversion lives at the call sites
 (`axle_cli::commands::fmt`, `axle_lsp::requests`).
+
+## Layout rules
+
+Beyond width-driven wrapping, the lowerer applies a few shape rules:
+
+- **Compact guard `if`** (`stmts::compact_if`) — a single-statement `if`
+  with no `else` is kept on one line (`if (cond) { stmt; }`) when the rule
+  is enabled (`single_line_if_max_width > 0`), the body holds exactly one
+  *simple* statement (`return` / `break` / `continue` / `throw` / `free` /
+  a bare expression — anything owning its own block stays expanded), the
+  flat form fits the width budget, **and the author already wrote it on one
+  line**. The rule is one-directional: it never collapses an `if` the
+  author split across lines, and an interior comment forces the multi-line
+  form (`Trivia::has_comment_before`).
+- **Field/method separation** (`lower_seq_spaced`) — a class guarantees a
+  blank line at the field→non-field boundary even when the author glued the
+  blocks together; a struct does the same at the field→method boundary. The
+  forced blank still honours `max_blank_lines`, so a project banning blank
+  lines is left untouched. The blank lands above any leading comment block,
+  not between a comment and its node.
+- **`match type`** (`exprs/matching.rs`) — the compile-time type switch is
+  rebuilt arm-by-arm (`Pattern => body,`) rather than sliced verbatim, so a
+  nested switch re-indents and the output stays idempotent. A `_ where
+  Self: A + B` blanket guard and an `unsupported "msg"` failure arm are
+  rendered in their surface spelling.
+
+## Verbatim re-emission (`lower/decls.rs`)
+
+Two declaration kinds are re-emitted **verbatim** from their source slice
+rather than reconstructed from the AST (`is_verbatim_decl` →
+`verbatim_decl`, using `brace_balanced_end` to recover the full extent
+when the AST span covers only the leading keyword):
+
+- a **`trait`** — its `impl Self` table is not rebuilt from the AST yet, so
+  slicing preserves it exactly instead of dropping it.
+- a **`@derive` class** — the parser expands the derives into in-place
+  methods, so reconstructing the AST would print those synthesised methods,
+  which `@derive` then re-synthesises on the next compile (a
+  duplicate-method error). The verbatim slice starts before the
+  annotations and `pub`, so it carries them and skips the shared decl
+  prelude.
+
+The verbatim path drains the interior comments from the trivia cursor (the
+slice already contains them) so they are not double-emitted before the
+following declaration, keeping the pass idempotent.
 
 ## Comment preservation (`comments.rs`)
 

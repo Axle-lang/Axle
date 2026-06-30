@@ -12,7 +12,6 @@ pub mod casts;
 pub mod control;
 pub mod diamond;
 pub mod dispatcher;
-pub mod interface_dispatch;
 pub mod leaves;
 pub mod logic;
 mod match_enum;
@@ -23,6 +22,7 @@ pub mod rtti;
 pub mod strings;
 pub mod stubs;
 pub mod super_call;
+pub mod trait_dispatch;
 
 // ── Compat re-exports so descendants can keep using `super::Foo` ──
 // The lowering files in this directory reach sibling helpers

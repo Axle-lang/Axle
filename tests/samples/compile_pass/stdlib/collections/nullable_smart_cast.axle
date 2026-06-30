@@ -15,10 +15,10 @@ fn main() : i32 {
     let k : i64 = 0;
     while (k < 4) {
         let v : i64 | null = m.get(k);
-        if (v != null) { sum = sum + v; }   // v reads as i64 inside the guard
+        if (v != null) { sum = sum + v; } // v reads as i64 inside the guard
         k = k + 1;
     }
-    if (sum != 10) { return 1; }            // 10 (key 1) + 0 (key 2)
+    if (sum != 10) { return 1; } // 10 (key 1) + 0 (key 2)
 
     // Smart-cast feeding a cast operator.
     let n : i64 | null = m.get(1);

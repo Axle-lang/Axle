@@ -121,6 +121,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
 | RTTI | `TypeCheck(t)` | `rtti::type_check` (positive `is`; `!is` is the `LogicalNot` of this node) |
 | Match | `Match(m)` | `match_expr::match_expr` |
+| Match-type | `MatchType(_)` | `internal_err` — the compile-time type switch is resolved entirely by sema; a residual `MatchType` means resolution was skipped (never user-facing) |
 | Lambda | `Lambda(_)` | `stubs::lambda` (`internal_err`, E0700) |
 | Error | `Error` | `internal_err` |
 
@@ -132,7 +133,7 @@ specialisation), `calls.rs`, `casts.rs`, `logic.rs`, `numeric.rs`
 (numeric coercion + promote-pair helpers), `range_value.rs`, `rtti.rs`
 (positive `is` only — `!is` lowers as `LogicalNot(TypeCheck)`;
 `CastKind::Downcast` is rejected as `Unsupported` in
-`casts.rs`), `interface_dispatch.rs` (interface-method dispatch over the
+`casts.rs`), `trait_dispatch.rs` (trait-method dispatch over the
 implementor closure), `strings.rs`, `super_call.rs`, `args.rs`
 (argument lowering — used by `calls.rs` and the allocators), `stubs.rs`.
 
@@ -180,6 +181,42 @@ When `Some(kind)`, it routes to `ops::float_intrinsic`, which emits
 single `f64` argument instead of a `call @<sym>` into libm — one native
 `sqrtsd` / `vroundsd` in the hot loop. Codegen reads the stamped fact,
 never the symbol name (CONV-001).
+
+### `Call(TraitMethod { trait_id, method_index })` — RTTI trait dispatch
+
+`calls::lower_call` routes a `HirCallTarget::TraitMethod` to
+`trait_dispatch::lower`. Sema typed the receiver as the trait and
+resolved the call to the `method_index`-th slot of the trait contract;
+the concrete body is selected here at runtime by the receiver's
+`__type_id`. The receiver is a plain object pointer (no fat pointer,
+zero ABI change): sema's E0609 gate forbids a throwable class from
+implementing a trait, so every implementer is a normal (header) class
+whose tag is the **leading** `i32` at offset 0 (a throwable would
+prepend its exception header and shift the tag — see
+[`../lowering/exceptions.md`](../lowering/exceptions.md) and `rtti_tag`).
+
+`trait_dispatch::lower` loads that tag and emits a `switch` with one
+case block per implementing class, keyed by `TypeId.0` and sorted for a
+bit-reproducible build. Each case calls the concrete `FunctionId` read
+from `program.trait_vtables[(trait, class)][method_index]` (filled by
+sema's `trait_vtables` analysis); a non-Unit result funnels through a
+stack slot the cases store into and the merge reads back, sidestepping a
+phi. After the merge, `exceptions::emit_post_call_unwind_check` polls
+once for an exception any case body may have stashed.
+
+**The drift trap.** Conformance (`hir_checks::trait_conformance`) makes
+the implementor set exhaustive, so no live tag reaches the `switch`
+default arm. Should `trait_vtables` ever drift from the live class set,
+the default arm aborts through the canonical `call_builder::emit_panic_msg`
+(message `msg::TRAIT_DISPATCH_NO_MATCH_PANIC`, label
+`LL_TRAIT_DISPATCH_ABORT`) — which prints the diagnostic and aborts via
+`axle_panic_msg` then terminates the block with `unreachable` — rather
+than a bare `build_unreachable` (silent UB: `ud2` at `-O0`,
+`undef`-poisoned control flow at `-O1+`). Two internal-error guards
+precede the `switch`: an empty implementor table
+(`TRAIT_DISPATCH_NO_IMPLEMENTORS`) and a receiver that did not lower to a
+pointer (`TRAIT_DISPATCH_NO_RECEIVER` / `_RECEIVER_NOT_PTR`) each return
+an `internal_err` — a sema↔codegen drift, unreachable in a clean compile.
 
 ## CONV-002 — `match &x.kind` whitelist
 

@@ -13,5 +13,5 @@ fn sink(buf : i8[]) : i32 {
 }
 
 fn main() : i32 {
-    return sink(malloc<i8>(4));   // HeapOwned<i8> → i8[] as a call argument
+    return sink(malloc<i8>(4)); // HeapOwned<i8> → i8[] as a call argument
 }

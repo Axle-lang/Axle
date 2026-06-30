@@ -4,12 +4,11 @@
 // walk handles it alongside user args, no special
 // receiver-capture code path needed.
 class Counter {
-    value : i32,
+    value : i32;
 
     constructor(initial : i32) {
         this.value = initial;
     }
-
     fn add(delta : i32) : i32 {
         return this.value + delta;
     }

@@ -6,10 +6,17 @@
 // and retrieve it through both to prove the two monos don't alias.
 
 class Box<T> {
-    value : T,
-    constructor(v : T) { this.value = v; }
-    fn get() : T { return this.value; }
-    fn set(v : T) : void { this.value = v; }
+    value : T;
+
+    constructor(v : T) {
+        this.value = v;
+    }
+    fn get() : T {
+        return this.value;
+    }
+    fn set(v : T) : void {
+        this.value = v;
+    }
 }
 
 fn main() : i32 {
@@ -24,7 +31,7 @@ fn main() : i32 {
     if (bl.get() != 20) { exit(102); }
 
     // Widen the i32 result and combine with the i64 value.
-    let sum : i64 = (bi.get() as i64) + bl.get();   // 42 + 20 = 62
+    let sum : i64 = (bi.get() as i64) + bl.get(); // 42 + 20 = 62
     if (sum != 62) { exit(103); }
 
     return 0;

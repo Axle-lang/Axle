@@ -5,8 +5,10 @@
 //! [`super::register`].
 
 use super::free_function;
+use super::generic_template::{remap_template_method_slots, synthesise_generic_template_fn};
 use super::register::{
-    register_empty_ctor, register_exception_ctor, register_external_ctor, register_synthetic_ctor,
+    register_ctor_table_entry, register_empty_ctor, register_exception_ctor,
+    register_external_ctor, register_synthetic_ctor,
 };
 use super::register_methods::register_methods;
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
@@ -81,27 +83,26 @@ pub(in crate::hir_builder) fn synthesize(
         span,
     );
 
-    // Re-link the interfaces the metadata records this class as
+    // Re-link the traits the metadata records this class as
     // implementing, resolving each name to its `TypeId` (synthesising
-    // the interface first if a user reference hasn't already). Without
-    // this the synthesised class would carry an empty `interfaces`
+    // the trait first if a user reference hasn't already). Without
+    // this the synthesised class would carry an empty `traits`
     // list, so assignability (`class_implements`) and the
-    // interface-vtable pass would deny that e.g. a `FileInputStream` is
+    // trait-vtable pass would deny that e.g. a `FileInputStream` is
     // an `InputStream` — the subtype relation the source declares.
-    let interfaces: Vec<TypeId> = class_export
+    let traits: Vec<TypeId> = class_export
         .implements
         .iter()
         .filter_map(|iface_name| {
             ctx.naming
                 .ids
                 .lookup_type(iface_name)
-                .or_else(|| super::synthesize_interface(ctx, iface_name, span))
+                .or_else(|| super::synthesize_trait(ctx, iface_name, span))
         })
         .collect();
 
     let type_id = ctx.program.push_type(HirTypeDef::Class {
         name: class_name.to_string(),
-        is_abstract: false,
         // Carry the immediate parent's `TypeId` so the whole synthesised
         // stdlib hierarchy shares one coherent `base` chain: `class_extends`
         // / `base_chain` reach the root, `subclass_closure` links each
@@ -110,7 +111,7 @@ pub(in crate::hir_builder) fn synthesize(
         // immediate type. The flattened `fields` below already hold every
         // inherited field, so `base` drives RTTI / dispatch only, never layout.
         base: parent_id,
-        interfaces,
+        traits,
         fields: fields.clone(),
         methods: Vec::new(),
         type_params: class_export.generic_params.clone(),
@@ -212,17 +213,34 @@ pub(in crate::hir_builder) fn synthesize(
             )),
         }
     } else if is_regular_heap {
-        // Body-bearing stdlib class: bind to the `__ctor` symbol compiled
-        // into `stdlib.bc` via an extern Constructor (no Axle-side body).
-        Some(register_external_ctor(
-            ctx,
-            type_id,
-            class_name,
-            &module_path,
-            ctor_method_idx,
-            &class_export.ctor_params,
-            span,
-        ))
+        // Body-bearing stdlib class. A *generic* one (`HashMap<K, V>`)
+        // carries its ctor body in the metadata: reconstruct it as a local
+        // template (id-remapped, then monomorphised per instance) so the
+        // user binary defines the ctor instead of linking a per-(K, V)
+        // factory out of `stdlib.bc`. A non-generic one (`StringBuilder`),
+        // or any class whose ctor isn't carried, still binds the extern
+        // `__ctor` compiled into `stdlib.bc`.
+        let ctor_export = ctx
+            .stdlib_meta
+            .lookup_function(&module_path, &axle_hir::naming::ctor_of(class_name))
+            .cloned();
+        match ctor_export {
+            Some(export) if export.generic_body.is_some() => synthesise_generic_template_fn(
+                ctx, type_id, class_name, &export, span,
+            )
+            .inspect(|&fid| {
+                register_ctor_table_entry(ctx, type_id, ctor_method_idx, fid);
+            }),
+            _ => Some(register_external_ctor(
+                ctx,
+                type_id,
+                class_name,
+                &module_path,
+                ctor_method_idx,
+                &class_export.ctor_params,
+                span,
+            )),
+        }
     } else {
         register_synthetic_ctor(
             ctx,
@@ -241,6 +259,13 @@ pub(in crate::hir_builder) fn synthesize(
     // Back-fill the method list now that every method FunctionId is known.
     if let Some(HirTypeDef::Class { methods: slot, .. }) = ctx.program.types_def_mut(type_id) {
         *slot = method_ids;
+    }
+
+    // A generic class's carried bodies address internal `this.method(…)`
+    // calls by the stdlib build's method slots; now that the user method
+    // table is final, re-map those slots by name (the ctor shifts them).
+    if !class_export.method_slots.is_empty() {
+        remap_template_method_slots(ctx, type_id, &class_export.method_slots);
     }
 
     Some(type_id)

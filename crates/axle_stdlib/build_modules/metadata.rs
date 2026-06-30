@@ -6,6 +6,7 @@
 //! `axle/prelude.toml`, and the `internal_functions` map of intrinsic
 //! roles to their stdlib symbols.
 
+use super::generic_body_refs::collect_generic_body_refs;
 use super::{doc_index, ModuleOwnNames, ModuleThrows};
 use std::fs;
 use std::path::PathBuf;
@@ -21,9 +22,9 @@ pub(crate) fn build_stdlib_metadata(
     docs_by_module: &std::collections::HashMap<String, doc_index::ModuleDocs>,
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
-        HirClassExport, HirFieldExport, HirFunctionExport, HirInterfaceExport,
-        HirInterfaceMethodExport, HirModuleExport, HirTypeExport, HirTypeExportKind, PreludeSpec,
-        QualifiedName, StdlibMetadata, StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
+        HirClassExport, HirFunctionExport, HirModuleExport, HirTraitExport, HirTraitMethodExport,
+        HirTypeExport, HirTypeExportKind, PreludeSpec, QualifiedName, StdlibMetadata, StdlibModule,
+        Visibility, CURRENT_SCHEMA_VERSION,
     };
     use axle_hir::HirTypeDef;
     use std::collections::HashMap;
@@ -52,37 +53,70 @@ pub(crate) fn build_stdlib_metadata(
             own.functions.contains(hir_name)
         };
         let is_own_class = |name: &str| -> bool { own.classes.contains(name) };
-        let is_own_interface = |name: &str| -> bool { own.interfaces.contains(name) };
+        let is_own_trait = |name: &str| -> bool { own.traits.contains(name) };
+        // Names of every method (incl. ctor/dtor) of a **generic** class
+        // (`type_params` non-empty). Their full lowered `HirFunction` —
+        // body included — travels in the metadata so a user compilation can
+        // monomorphise the class locally for any type argument, with no
+        // hand-written per-(K, V) factory shim in `stdlib.bc`.
+        let generic_method_names: std::collections::HashSet<String> = hir
+            .types
+            .iter()
+            .filter_map(|(_, def)| match def {
+                HirTypeDef::Class {
+                    methods,
+                    type_params,
+                    ..
+                } if !type_params.is_empty() => Some(methods),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+            .map(|f| f.name.clone())
+            .collect();
         let functions: Vec<HirFunctionExport> = hir
             .functions
             .iter()
             .filter(|f| is_own_fn(&f.name))
-            .map(|f| HirFunctionExport {
-                name: f.name.clone(),
-                params: f
-                    .params
-                    .iter()
-                    .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
-                    .collect(),
-                param_names: f.params.iter().map(|p| p.name.clone()).collect(),
-                return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
-                // `throws` is a `Vec<String>` of exception class
-                // names, sourced from the AST (`collect_throws_names`
-                // in build.rs) rather than the HIR: each stdlib
-                // module is compiled in isolation, so a cross-module
-                // exception class degrades to `HirType::Error` in
-                // `f.throws` and would be lost. The user-compilation
-                // sema re-resolves each name to a `HirType` (see
-                // `resolve_throws_names`) where the full stdlib
-                // metadata IS available — keeping a native method's
-                // declared `throws` contract alive for `may_throw`.
-                throws: throws_by_fn.get(&f.name).cloned().unwrap_or_default(),
-                is_native: f.is_native,
-                is_static: matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }),
-                ffi_symbol: Some(f.name.clone()),
-                link_name: f.link_name.clone(),
-                visibility: Visibility::Public,
-                doc: module_docs.and_then(|d| d.for_function(&f.name)),
+            .map(|f| {
+                // A generic class's pure-Axle method body travels whole so
+                // user compilation monomorphises it locally; the companion
+                // name table lets synthesis re-map the body's stdlib-build
+                // ids onto the user program (see `collect_generic_body_refs`).
+                let generic_body = (!f.is_native && generic_method_names.contains(&f.name))
+                    .then(|| synthesize_generic_body_spans(f.clone()));
+                let generic_body_refs = generic_body
+                    .as_ref()
+                    .map(|bf| collect_generic_body_refs(hir, bf));
+                HirFunctionExport {
+                    name: f.name.clone(),
+                    params: f
+                        .params
+                        .iter()
+                        .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                        .collect(),
+                    param_names: f.params.iter().map(|p| p.name.clone()).collect(),
+                    return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
+                    // `throws` is a `Vec<String>` of exception class
+                    // names, sourced from the AST (`collect_throws_names`
+                    // in build.rs) rather than the HIR: each stdlib
+                    // module is compiled in isolation, so a cross-module
+                    // exception class degrades to `HirType::Error` in
+                    // `f.throws` and would be lost. The user-compilation
+                    // sema re-resolves each name to a `HirType` (see
+                    // `resolve_throws_names`) where the full stdlib
+                    // metadata IS available — keeping a native method's
+                    // declared `throws` contract alive for `may_throw`.
+                    throws: throws_by_fn.get(&f.name).cloned().unwrap_or_default(),
+                    is_native: f.is_native,
+                    is_static: matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }),
+                    ffi_symbol: Some(f.name.clone()),
+                    link_name: f.link_name.clone(),
+                    visibility: Visibility::Public,
+                    doc: module_docs.and_then(|d| d.for_function(&f.name)),
+                    generic_body,
+                    generic_body_refs,
+                }
             })
             .collect();
 
@@ -97,165 +131,72 @@ pub(crate) fn build_stdlib_metadata(
             .types
             .iter()
             .filter_map(|(_, def)| match def {
-                HirTypeDef::Class {
-                    name,
-                    fields,
-                    base,
-                    interfaces,
-                    methods,
-                    type_params,
-                    ..
-                } if is_own_class(name) => {
-                    let export_fields: Vec<HirFieldExport> = fields
-                        .iter()
-                        .map(|f| HirFieldExport {
-                            name: f.name.clone(),
-                            ty: hir_type_to_ref_with_hir(hir, &f.ty),
-                            visibility: Visibility::Public,
-                        })
-                        .collect();
-                    // Class method names in the stdlib's function
-                    // table are mangled as `ClassName.methodName`.
-                    // Surface the unqualified method names so the
-                    // user-compilation synthesiser can rebuild the
-                    // qualified lookup with `format!("{class}.{m}")`.
-                    //
-                    // The constructor (`__ctor`) is filtered out — the
-                    // user-compilation sema synthesises it through
-                    // `register_synthetic_ctor` directly from the
-                    // factory function's signature, not from the
-                    // class.methods list. Leaving `__ctor` in this
-                    // list would re-trigger the lookup
-                    // `<Class>.__ctor` which has no entry in
-                    // module.functions and produces a spurious
-                    // "missing from metadata" diagnostic (E0015).
-                    let method_names: Vec<String> = methods
-                        .iter()
-                        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
-                        .filter(|f| !f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
-                        .filter(|f| f.name != axle_hir::naming::CTOR_NAME)
-                        .map(|f| {
-                            f.name
-                                .split_once('.')
-                                .map(|(_, m)| m.to_string())
-                                .unwrap_or_else(|| f.name.clone())
-                        })
-                        .collect();
-                    // Transitive — first entry is the immediate
-                    // parent, then up the chain. The user-compilation
-                    // sema uses this to classify a class as part of
-                    // the exception (heap-pointer) hierarchy without
-                    // a hardcoded name list; the immediate parent
-                    // alone (`IOException -> RuntimeException`) would
-                    // miss the `Throwable` ancestor.
-                    let extends: Vec<String> = transitive_extends(hir, *base);
-                    let implements: Vec<String> = interfaces
-                        .iter()
-                        .filter_map(|i| type_name_of(hir, *i))
-                        .collect();
-                    // Locate the explicit constructor (HIR name
-                    // `<Class>::__ctor`) and surface its parameter
-                    // types so user-compilation sema can drive the
-                    // synthetic ctor straight from the class
-                    // declaration — no factory function needed.
-                    // Skip the synthetic `self` parameter that the
-                    // HIR builder injects on every method (first
-                    // param when present).
-                    // The constructor's user-facing parameters (the
-                    // synthetic `self` at index 0 dropped). Both the types
-                    // (for sema's synthetic ctor) and the names (for the
-                    // LSP's `new ClassName(` popup) are read off the same
-                    // slots, so they stay index-aligned.
-                    let ctor_user_params: Vec<&_> = methods
-                        .iter()
-                        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
-                        .find(|f| f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
-                        .map(|f| {
-                            f.params
-                                .iter()
-                                .enumerate()
-                                .filter(|(i, p)| {
-                                    *i != 0 || p.name != axle_hir::naming::SELF_PARAM_NAME
-                                })
-                                .map(|(_, p)| p)
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    let ctor_params: Vec<axle_hir::stdlib_metadata::HirTypeRef> = ctor_user_params
-                        .iter()
-                        .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
-                        .collect();
-                    let ctor_param_names: Vec<String> =
-                        ctor_user_params.iter().map(|p| p.name.clone()).collect();
-                    let ctor_doc = module_docs.and_then(|d| d.for_ctor(name));
-                    let method_docs: Vec<Option<String>> = method_names
-                        .iter()
-                        .map(|m| module_docs.and_then(|d| d.for_method(name, m)))
-                        .collect();
-                    Some(HirClassExport {
-                        name: name.clone(),
-                        fields: export_fields,
-                        methods: method_names,
-                        extends,
-                        implements,
-                        ctor_params,
-                        ctor_param_names,
-                        ctor_doc,
-                        generic_params: type_params.clone(),
-                        method_docs,
-                        doc: module_docs.and_then(|d| d.for_type(name)),
-                    })
+                HirTypeDef::Class { name, .. } if is_own_class(name) => {
+                    class_export(hir, def, module_docs)
                 }
                 HirTypeDef::Class { .. }
                 | HirTypeDef::Struct { .. }
                 | HirTypeDef::Enum { .. }
-                | HirTypeDef::Interface { .. }
+                | HirTypeDef::Trait { .. }
                 | HirTypeDef::Alias { .. } => None,
             })
             .collect();
 
-        // Interface declarations are surfaced so user-compilation
+        // Trait declarations are surfaced so user-compilation
         // sema can validate `class X implements Y` and type-check
-        // arguments of stdlib functions taking interface receivers.
-        let interfaces: Vec<HirInterfaceExport> = hir
+        // arguments of stdlib functions taking trait receivers.
+        let traits: Vec<HirTraitExport> = hir
             .types
             .iter()
             .filter_map(|(_, def)| match def {
-                HirTypeDef::Interface {
+                HirTypeDef::Trait {
                     name,
                     methods,
                     extends,
                     ..
-                } if is_own_interface(name) => {
-                    let method_exports: Vec<HirInterfaceMethodExport> = methods
+                } if is_own_trait(name) => {
+                    let method_exports: Vec<HirTraitMethodExport> = methods
                         .iter()
-                        .map(|m| HirInterfaceMethodExport {
-                            name: m.name.clone(),
-                            params: m
-                                .params
-                                .iter()
-                                .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
-                                .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
-                                .collect(),
-                            return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
-                            throws: m
-                                .throws
-                                .iter()
-                                .map(|t| match t {
-                                    axle_hir::HirType::User(id) => {
-                                        type_name_of(hir, *id).unwrap_or_default()
-                                    }
-                                    _ => String::new(),
-                                })
-                                .filter(|s| !s.is_empty())
-                                .collect(),
+                        .map(|m| {
+                            // A defaulted trait method carries its lowered body
+                            // (the one the stdlib build grafted onto an
+                            // implementing stdlib class) so a user compilation
+                            // can graft it onto its own implementing class.
+                            let (default_body, default_body_refs) = if m.has_default {
+                                trait_default_body_export(hir, &m.name)
+                            } else {
+                                (None, None)
+                            };
+                            HirTraitMethodExport {
+                                name: m.name.clone(),
+                                params: m
+                                    .params
+                                    .iter()
+                                    .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+                                    .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                                    .collect(),
+                                return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
+                                throws: m
+                                    .throws
+                                    .iter()
+                                    .map(|t| match t {
+                                        axle_hir::HirType::User(id) => {
+                                            type_name_of(hir, *id).unwrap_or_default()
+                                        }
+                                        _ => String::new(),
+                                    })
+                                    .filter(|s| !s.is_empty())
+                                    .collect(),
+                                default_body,
+                                default_body_refs,
+                            }
                         })
                         .collect();
                     let extends_names: Vec<String> = extends
                         .iter()
                         .filter_map(|id| type_name_of(hir, *id))
                         .collect();
-                    Some(HirInterfaceExport {
+                    Some(HirTraitExport {
                         name: name.clone(),
                         methods: method_exports,
                         extends: extends_names,
@@ -302,7 +243,7 @@ pub(crate) fn build_stdlib_metadata(
                 types,
                 functions,
                 classes,
-                interfaces,
+                traits,
             },
         });
     }
@@ -351,14 +292,312 @@ pub(crate) fn build_stdlib_metadata(
     m
 }
 
+/// Metadata export for one own stdlib class.
+fn class_export(
+    hir: &axle_hir::HirProgram,
+    def: &axle_hir::HirTypeDef,
+    module_docs: Option<&doc_index::ModuleDocs>,
+) -> Option<axle_hir::stdlib_metadata::HirClassExport> {
+    let axle_hir::HirTypeDef::Class {
+        name,
+        fields,
+        base,
+        traits,
+        methods,
+        type_params,
+        ..
+    } = def
+    else {
+        return None;
+    };
+    let method_names = class_method_names(hir, methods);
+    let method_docs: Vec<Option<String>> = method_names
+        .iter()
+        .map(|m| module_docs.and_then(|d| d.for_method(name, m)))
+        .collect();
+    let (ctor_params, ctor_param_names) = class_ctor_params(hir, methods);
+    Some(axle_hir::stdlib_metadata::HirClassExport {
+        name: name.clone(),
+        fields: export_fields(hir, fields),
+        methods: method_names,
+        extends: transitive_extends(hir, *base),
+        implements: traits
+            .iter()
+            .filter_map(|i| type_name_of(hir, *i))
+            .collect(),
+        ctor_params,
+        ctor_param_names,
+        ctor_doc: module_docs.and_then(|d| d.for_ctor(name)),
+        generic_params: type_params.clone(),
+        method_docs,
+        method_slots: generic_method_slots(hir, methods, type_params),
+        doc: module_docs.and_then(|d| d.for_type(name)),
+    })
+}
+
+fn export_fields(
+    hir: &axle_hir::HirProgram,
+    fields: &[axle_hir::HirField],
+) -> Vec<axle_hir::stdlib_metadata::HirFieldExport> {
+    fields
+        .iter()
+        .map(|f| axle_hir::stdlib_metadata::HirFieldExport {
+            name: f.name.clone(),
+            ty: hir_type_to_ref_with_hir(hir, &f.ty),
+            visibility: axle_hir::stdlib_metadata::Visibility::Public,
+        })
+        .collect()
+}
+
+/// Unqualified method names (the HIR mangles them `Class.method`). The ctor is
+/// excluded: user sema rebuilds it from the factory signature, and a `__ctor`
+/// entry here would trigger a spurious `<Class>.__ctor` lookup (E0015).
+fn class_method_names(hir: &axle_hir::HirProgram, methods: &[axle_hir::FunctionId]) -> Vec<String> {
+    methods
+        .iter()
+        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+        .filter(|f| !f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
+        .filter(|f| f.name != axle_hir::naming::CTOR_NAME)
+        .map(|f| {
+            f.name
+                .split_once('.')
+                .map(|(_, m)| m.to_string())
+                .unwrap_or_else(|| f.name.clone())
+        })
+        .collect()
+}
+
+/// The constructor's user-facing parameter types and names, index-aligned, with
+/// the synthetic `self` at index 0 dropped.
+fn class_ctor_params(
+    hir: &axle_hir::HirProgram,
+    methods: &[axle_hir::FunctionId],
+) -> (Vec<axle_hir::stdlib_metadata::HirTypeRef>, Vec<String>) {
+    let user_params: Vec<&axle_hir::HirParameter> = methods
+        .iter()
+        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+        .find(|f| f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
+        .map(|f| {
+            f.params
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| *i != 0 || p.name != axle_hir::naming::SELF_PARAM_NAME)
+                .map(|(_, p)| p)
+                .collect()
+        })
+        .unwrap_or_default();
+    let types = user_params
+        .iter()
+        .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+        .collect();
+    let names = user_params.iter().map(|p| p.name.clone()).collect();
+    (types, names)
+}
+
+/// Slot→method-name table for a generic class (empty otherwise) — user-side
+/// synthesis re-maps the carried body's `MethodId` slots against it.
+fn generic_method_slots(
+    hir: &axle_hir::HirProgram,
+    methods: &[axle_hir::FunctionId],
+    type_params: &[String],
+) -> Vec<String> {
+    if type_params.is_empty() {
+        return Vec::new();
+    }
+    let mut slots = vec![String::new(); methods.len()];
+    for (slot, &fid) in methods.iter().enumerate() {
+        if let Some(f) = hir.functions.get(fid.0 as usize) {
+            slots[slot] = axle_hir::naming::short_method_name(&f.name).to_string();
+        }
+    }
+    slots
+}
+
+/// Re-root every span carried by a generic method body on a single
+/// source-anonymous synthetic span. The body travels whole in
+/// `stdlib_meta.bin` and is re-injected into a user compilation, where
+/// the `SourceId`s it accumulated during the stdlib build would point
+/// ariadne diagnostics and debug-info at byte ranges of the wrong
+/// (stdlib) source file. `Span::RuntimeSynth` marks each node as having
+/// no user-source origin — never `Span::dummy()` (CONV-024).
+fn synthesize_generic_body_spans(mut f: axle_hir::HirFunction) -> axle_hir::HirFunction {
+    use axle_diagnostics::{SourceId, SourceSpan};
+    use axle_hir::HirVisitMut;
+    let function = SourceSpan::new(SourceId::ANONYMOUS, 0, 0);
+    // The function declaration itself, its parameters and its locals
+    // are not reached by `HirVisitMut` (which descends only the body),
+    // so re-root them explicitly.
+    f.span = axle_diagnostics::Span::RuntimeSynth { function };
+    for p in &mut f.params {
+        p.span = axle_diagnostics::Span::RuntimeSynth { function };
+    }
+    for l in &mut f.locals {
+        l.span = axle_diagnostics::Span::RuntimeSynth { function };
+    }
+    GenericBodySpanSynth { function }.visit_function(&mut f);
+    f
+}
+
+/// Carry a defaulted stdlib trait method's lowered body so a user
+/// compilation can graft it onto a class that `implements` the trait and
+/// omits the method (the cross-crate mirror of the in-unit
+/// `type_def::trait_default` graft). The body source is the one the stdlib
+/// build itself already grafted onto an implementing stdlib class —
+/// recorded in `trait_default_impls` — re-rooted onto synthetic spans and
+/// accompanied by the name table user-side synthesis re-maps its
+/// stdlib-relative ids through (mirror of `generic_body` on a generic
+/// class method).
+///
+/// Returns `(None, None)` when no stdlib class grafts the method: the
+/// contract is still carried, the default body simply links nowhere yet —
+/// the carry-only state (behaviour unchanged) for a trait whose only
+/// implementer is in a downstream user compilation.
+fn trait_default_body_export(
+    hir: &axle_hir::HirProgram,
+    method_name: &str,
+) -> (
+    Option<axle_hir::HirFunction>,
+    Option<axle_hir::stdlib_metadata::GenericBodyRefs>,
+) {
+    let Some(graft) = hir
+        .trait_default_impls
+        .iter()
+        .find(|d| d.method_name == method_name)
+    else {
+        return (None, None);
+    };
+    let Some(f) = hir.functions.get(graft.function.0 as usize) else {
+        return (None, None);
+    };
+    let body = synthesize_generic_body_spans(f.clone());
+    if !default_body_graftable(&body) {
+        panic!(
+            "axle_stdlib build pipeline: trait default method `{}` has a body \
+             the cross-crate graft cannot relocate yet — it references a field, \
+             call, allocation, cast or other id-bearing construct. The metadata \
+             trait-default graft currently supports only self-referential \
+             primitive bodies (`type_def::trait_default`); lift `axle_sema`'s \
+             `StdlibBodyRemapper` into a shared helper and widen the graft \
+             before adding a richer stdlib trait default.",
+            method_name
+        );
+    }
+    let refs = collect_generic_body_refs(hir, &body);
+    (Some(body), Some(refs))
+}
+
+/// Whether `body` is within the shape the user-side metadata graft can
+/// relocate today: a self-referential primitive body (literals / locals /
+/// params / `this` / primitive operators, returned or evaluated) carrying
+/// no field access, call, allocation, cast or other construct whose
+/// embedded id the minimal user-side remap leaves untouched. A `false`
+/// here turns into an actionable build error (see
+/// [`trait_default_body_export`]) rather than a silent cross-crate
+/// miscompile.
+fn default_body_graftable(body: &axle_hir::HirFunction) -> bool {
+    let mut chk = GraftableCheck { ok: true };
+    axle_hir::HirVisit::visit_block(&mut chk, &body.body);
+    chk.ok
+}
+
+/// Read-only walker backing [`default_body_graftable`]. Conservative by
+/// construction: any expression / statement outside the primitive
+/// allow-set, and any call target or field lvalue, flips `ok` to `false`.
+struct GraftableCheck {
+    ok: bool,
+}
+
+impl axle_hir::HirVisit for GraftableCheck {
+    fn visit_stmt(&mut self, stmt: &axle_hir::HirStmt) {
+        use axle_hir::stmt::HirStmtKind as S;
+        match &stmt.kind {
+            S::Return(_)
+            | S::Expression(_)
+            | S::If(_)
+            | S::While(_)
+            | S::DoWhile(_)
+            | S::Block(_)
+            | S::Break
+            | S::Continue => {}
+            _ => self.ok = false,
+        }
+        axle_hir::visitor::walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &axle_hir::HirExpr) {
+        use axle_hir::HirExprKind as K;
+        match &expr.kind {
+            K::IntLiteral(_)
+            | K::FloatLiteral(_)
+            | K::BoolLiteral(_)
+            | K::CharLiteral(_)
+            | K::NullLiteral
+            | K::Local(_)
+            | K::Param(_)
+            | K::This
+            | K::ArithBinary(_)
+            | K::LogicBinary(_)
+            | K::BitBinary(_)
+            | K::RangeBinary(_)
+            | K::Unary(_)
+            | K::Ternary(_)
+            | K::NullCoalesce(_) => {}
+            // Any other expression may embed an id the minimal graft does not
+            // re-map; reject conservatively (a future variant lands here too).
+            _ => self.ok = false,
+        }
+        axle_hir::visitor::walk_hir_expr(self, expr);
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &axle_hir::HirLValue) {
+        if let axle_hir::HirLValue::Field { .. } = lvalue {
+            self.ok = false;
+        }
+        axle_hir::visitor::walk_hir_lvalue(self, lvalue);
+    }
+
+    fn visit_call_target(&mut self, _target: &axle_hir::HirCallTarget) {
+        self.ok = false;
+    }
+}
+
+/// `HirVisitMut` that stamps a `RuntimeSynth` span on every block,
+/// statement and expression of a generic body before descending.
+struct GenericBodySpanSynth {
+    function: axle_diagnostics::SourceSpan,
+}
+
+impl axle_hir::HirVisitMut for GenericBodySpanSynth {
+    fn visit_block(&mut self, block: &mut axle_hir::HirBlock) {
+        block.span = axle_diagnostics::Span::RuntimeSynth {
+            function: self.function,
+        };
+        axle_hir::walk_hir_block_mut(self, block);
+    }
+
+    fn visit_stmt(&mut self, stmt: &mut axle_hir::HirStmt) {
+        stmt.span = axle_diagnostics::Span::RuntimeSynth {
+            function: self.function,
+        };
+        axle_hir::walk_hir_stmt_mut(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &mut axle_hir::HirExpr) {
+        expr.span = axle_diagnostics::Span::RuntimeSynth {
+            function: self.function,
+        };
+        axle_hir::walk_hir_expr_mut(self, expr);
+    }
+}
+
 /// Look up the declared name of a user TypeId inside a HirProgram.
 /// Returns `None` for an out-of-range id — callers treat that as
 /// "opaque" and downgrade to `Void` in the exported type ref.
-fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
+pub(crate) fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
     hir.types.get(id.0 as usize).map(|(_, def)| match def {
         axle_hir::HirTypeDef::Class { name, .. }
         | axle_hir::HirTypeDef::Struct { name, .. }
-        | axle_hir::HirTypeDef::Interface { name, .. }
+        | axle_hir::HirTypeDef::Trait { name, .. }
         | axle_hir::HirTypeDef::Enum { name, .. }
         | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
     })

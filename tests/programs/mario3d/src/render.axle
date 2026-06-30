@@ -3,7 +3,6 @@
 // hero is a little multi-colour sprite. A small HUD shows coins, lives
 // and the outcome banner.
 
-use std::numeric::math::floorToInt;
 use sdl::putPixel;
 use sdl::getF64;
 use sdl::rgb;
@@ -26,7 +25,16 @@ use config::stWon;
 use config::stOver;
 
 /** Fill an axis-aligned rectangle (screen pixels), clipped to the view. */
-fn fillRect(pixels : i64, w : i32, h : i32, x : i32, y : i32, rw : i32, rh : i32, color : i32) : void {
+fn fillRect(
+    pixels : i64,
+    w : i32,
+    h : i32,
+    x : i32,
+    y : i32,
+    rw : i32,
+    rh : i32,
+    color : i32
+) : void {
     let x0 : i32 = x;
     let y0 : i32 = y;
     let x1 : i32 = x + rw;
@@ -53,7 +61,9 @@ fn tileColor(code : i32, grassy : bool) : i32 {
         return rgb(150, 100, 60);
     }
     if (code == tBrick) { return rgb(176, 100, 64); }
-    if (code == tQuestion) { return rgb(228, 180, 50); }
+    if (code == tQuestion) {
+        return rgb(228, 180, 50);
+    }
     if (code == tUsed) { return rgb(120, 110, 96); }
     if (code == tPipe) { return rgb(60, 170, 80); }
     return rgb(0, 0, 0);
@@ -63,7 +73,7 @@ fn tileColor(code : i32, grassy : bool) : i32 {
 fn render(world : World, pixels : i64, w : i32, h : i32) : void {
     fillRect(pixels, w, h, 0, 0, w, h, rgb(112, 168, 240));
     let t : i32 = tile;
-    let camI : i32 = floorToInt(world.camX) as i32;
+    let camI : i32 = Math::floorToInt(world.camX) as i32;
     let c0 : i32 = camI / t;
     let c1 : i32 = c0 + w / t + 2;
     let rows : i32 = levelRows;
@@ -91,19 +101,19 @@ fn render(world : World, pixels : i64, w : i32, h : i32) : void {
     }
 
     // Goal flag.
-    let gx : i32 = floorToInt(world.goalX) as i32 - camI;
-    let gy : i32 = floorToInt(world.goalY) as i32;
-    let gh : i32 = floorToInt(world.goalH) as i32;
+    let gx : i32 = Math::floorToInt(world.goalX) as i32 - camI;
+    let gy : i32 = Math::floorToInt(world.goalY) as i32;
+    let gh : i32 = Math::floorToInt(world.goalH) as i32;
     fillRect(pixels, w, h, gx, gy, 4, gh, rgb(220, 220, 230));
     fillRect(pixels, w, h, gx + 4, gy, 26, 16, rgb(50, 200, 90));
 
     // Coins.
-    let cs : i32 = floorToInt(coinSize) as i32;
+    let cs : i32 = Math::floorToInt(coinSize) as i32;
     let i : i32 = 0;
     while (i < world.nCoins) {
         if (world.cAlive[i] == 1) {
-            let x : i32 = floorToInt(getF64(world.cx, i)) as i32 - camI;
-            let y : i32 = floorToInt(getF64(world.cy, i)) as i32;
+            let x : i32 = Math::floorToInt(getF64(world.cx, i)) as i32 - camI;
+            let y : i32 = Math::floorToInt(getF64(world.cy, i)) as i32;
             fillRect(pixels, w, h, x, y, cs, cs, rgb(248, 216, 72));
             fillRect(pixels, w, h, x + cs / 2 - 2, y + 3, 4, cs - 6, rgb(200, 150, 30));
         }
@@ -111,16 +121,16 @@ fn render(world : World, pixels : i64, w : i32, h : i32) : void {
     }
 
     // Enemies (goombas).
-    let ew : i32 = floorToInt(enemyW) as i32;
-    let eh : i32 = floorToInt(enemyH) as i32;
+    let ew : i32 = Math::floorToInt(enemyW) as i32;
+    let eh : i32 = Math::floorToInt(enemyH) as i32;
     let e : i32 = 0;
     while (e < world.nEnemies) {
         if (world.eAlive[e] == 1) {
-            let x : i32 = floorToInt(getF64(world.eX, e)) as i32 - camI;
-            let y : i32 = floorToInt(getF64(world.eY, e)) as i32;
+            let x : i32 = Math::floorToInt(getF64(world.eX, e)) as i32 - camI;
+            let y : i32 = Math::floorToInt(getF64(world.eY, e)) as i32;
             fillRect(pixels, w, h, x, y, ew, eh, rgb(150, 92, 50));
-            fillRect(pixels, w, h, x, y + eh - 6, ew, 6, rgb(70, 44, 24));   // feet
-            fillRect(pixels, w, h, x + 5, y + 7, 5, 6, rgb(245, 245, 245));  // eyes
+            fillRect(pixels, w, h, x, y + eh - 6, ew, 6, rgb(70, 44, 24));  // feet
+            fillRect(pixels, w, h, x + 5, y + 7, 5, 6, rgb(245, 245, 245)); // eyes
             fillRect(pixels, w, h, x + ew - 10, y + 7, 5, 6, rgb(245, 245, 245));
             fillRect(pixels, w, h, x + 7, y + 9, 2, 3, rgb(20, 20, 20));
             fillRect(pixels, w, h, x + ew - 8, y + 9, 2, 3, rgb(20, 20, 20));
@@ -134,18 +144,18 @@ fn render(world : World, pixels : i64, w : i32, h : i32) : void {
 
 /** A small Mario sprite: red cap, skin face, red shirt, blue overalls. */
 fn drawPlayer(world : World, pixels : i64, w : i32, h : i32, camI : i32) : void {
-    let pw : i32 = floorToInt(playerW) as i32;
-    let ph : i32 = floorToInt(playerH) as i32;
-    let x : i32 = floorToInt(world.player.x) as i32 - camI;
-    let y : i32 = floorToInt(world.player.y) as i32;
+    let pw : i32 = Math::floorToInt(playerW) as i32;
+    let ph : i32 = Math::floorToInt(playerH) as i32;
+    let x : i32 = Math::floorToInt(world.player.x) as i32 - camI;
+    let y : i32 = Math::floorToInt(world.player.y) as i32;
     let red : i32 = rgb(216, 56, 44);
     let skin : i32 = rgb(244, 200, 158);
     let blue : i32 = rgb(48, 80, 200);
-    fillRect(pixels, w, h, x, y, pw, 9, red);                       // cap
-    fillRect(pixels, w, h, x + 2, y + 9, pw - 4, 11, skin);         // face
+    fillRect(pixels, w, h, x, y, pw, 9, red); // cap
+    fillRect(pixels, w, h, x + 2, y + 9, pw - 4, 11, skin); // face
     fillRect(pixels, w, h, x + pw - 7, y + 12, 3, 3, rgb(20, 20, 20)); // eye
-    fillRect(pixels, w, h, x, y + 20, pw, 9, red);                  // shirt
-    fillRect(pixels, w, h, x, y + 29, pw, ph - 29, blue);           // overalls
+    fillRect(pixels, w, h, x, y + 20, pw, 9, red); // shirt
+    fillRect(pixels, w, h, x, y + 29, pw, ph - 29, blue); // overalls
 }
 
 fn drawHud(world : World, pixels : i64, w : i32, h : i32) : void {

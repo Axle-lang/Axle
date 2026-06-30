@@ -78,11 +78,11 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
                 ));
             }
             let _ = stdlib_class::synthesize(ctx, &name, span);
-        } else if let Some((module_path, _)) = ctx.stdlib_meta.find_interface_any_module(&name) {
-            // Lazy synthesis for an interface-typed annotation
+        } else if let Some((module_path, _)) = ctx.stdlib_meta.find_trait_any_module(&name) {
+            // Lazy synthesis for a trait-typed annotation
             // (`fn drain(s : InputStream)`), inside the stdlib too so a
-            // module can name a sibling module's interface as a field /
-            // param type. A locally-declared interface is already
+            // module can name a sibling module's trait as a field /
+            // param type. A locally-declared trait is already
             // registered by `preregister_ids`, so the `lookup_type` guard
             // above short-circuits it here — no second copy shadows it.
             if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.is_stdlib_module {
@@ -94,7 +94,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
                     span,
                 ));
             }
-            let _ = stdlib_class::synthesize_interface(ctx, &name, span);
+            let _ = stdlib_class::synthesize_trait(ctx, &name, span);
         }
     }
     // Type-param scope intercept: walk the AST tree and rewrite
@@ -111,7 +111,10 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // (or retrieve cached) the instantiation, and return a
     // `User(instantiation_id)` reference. Falls through to the
     // standard resolver for non-generic uses.
-    if let AxleType::Named { name, generic_args } = ty {
+    if let AxleType::Named {
+        name, generic_args, ..
+    } = ty
+    {
         if !generic_args.is_empty() {
             if let Some(instance) = stdlib_class::try_instantiate(ctx, name, generic_args, span) {
                 return instance;
@@ -146,9 +149,9 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
 /// (SwissTable HashMap, etc.).
 fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType> {
     match ty {
-        AxleType::Named { name, generic_args } if generic_args.is_empty() => {
-            ctx.lookup_type_param(name).map(HirType::TypeParam)
-        }
+        AxleType::Named {
+            name, generic_args, ..
+        } if generic_args.is_empty() => ctx.lookup_type_param(name).map(HirType::TypeParam),
         AxleType::Pointer(None) => Some(HirType::Ptr(None)),
         AxleType::Pointer(Some(inner)) => {
             resolve_with_type_params(ctx, inner).map(|i| HirType::Ptr(Some(Box::new(i))))
@@ -288,7 +291,9 @@ impl<'a> ResolveCtx<'a> {
                 is_variadic,
             } => self.resolve_function_type(params, return_type, *is_async, *is_variadic),
 
-            AxleType::Named { name, generic_args } => self.resolve_named(name, generic_args),
+            AxleType::Named {
+                name, generic_args, ..
+            } => self.resolve_named(name, generic_args),
 
             AxleType::Simd { lane, lanes } => {
                 let lane_hir = self.resolve(lane);

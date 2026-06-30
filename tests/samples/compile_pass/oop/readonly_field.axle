@@ -4,18 +4,16 @@
 // and only read elsewhere, while the plain `count` field stays writable.
 
 class Counter {
-    readonly start : i32,
-    count : i32,
+    readonly start : i32;
+    count          : i32;
 
     constructor(start : i32) {
-        this.start = start;            // OK: readonly write inside the ctor
+        this.start = start; // OK: readonly write inside the ctor
         this.count = start;
     }
-
     fn advance() : void {
-        this.count = this.count + 1;   // plain field — writable anywhere
+        this.count = this.count + 1; // plain field — writable anywhere
     }
-
     fn delta() : i32 {
         return this.count - this.start; // readonly field read — always fine
     }

@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0001
+// A `match type T` inside a generic class method with no `_` wildcard, where
+// the instantiation picks a type no arm covers. The switch lists only `i64`,
+// but `W<i32>` resolves `T` to `i32`, which falls through every arm. Sema
+// raises the non-exhaustive error at the instantiation (not just on the
+// concrete-scrutinee path), so no unresolved `match type` node reaches codegen.
+class W<T> {
+    constructor() {}
+    fn pick() : i32 {
+        return match type T {
+            i64 => 8,
+        };
+    }
+}
+
+fn main() : i32 {
+    let w : W<i32> = new W<i32>();
+    return w.pick();
+}

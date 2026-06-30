@@ -27,7 +27,7 @@ pub trait VisitorMut { fn visit_*_mut(&mut self, node: &mut T); ... }
 | Dir / file     | Role                                                                                 |
 |----------------|--------------------------------------------------------------------------------------|
 | `program.rs`   | `Program` + top-level `Item`                                                         |
-| `declaration/` | `FunctionDecl`, `ClassDecl`, `InterfaceDecl`, `EnumDecl`, `StructDecl`, `ImportDecl` |
+| `declaration/` | `FunctionDecl`, `ClassDecl`, `TraitDecl`, `EnumDecl`, `StructDecl`, `ImportDecl` |
 | `expression/`  | `Expression` variants (literal, binary, call, member, lambda, ternary, …)            |
 | `statement.rs` | `Statement` variants (let, if, while, for, return, throw, try, synchronized, defer)  |
 | `pattern.rs`   | `Pattern` variants for match arms                                                    |

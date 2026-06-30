@@ -7,8 +7,11 @@
 // correct; the attribute-absence itself is asserted in the codegen unit
 // tests in `optimization::attrs::param_attrs::annotated`.
 class Box {
-    n: i32,
-    constructor(v: i32) { this.n = v; }
+    n : i32;
+
+    constructor(v : i32) {
+        this.n = v;
+    }
 }
 
 fn sum2(own a : Box, own b : Box) : i32 {

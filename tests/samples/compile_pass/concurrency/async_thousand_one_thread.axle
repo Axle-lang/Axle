@@ -29,7 +29,7 @@ fn main() : i32 {
     }
 
     let elapsed : i64 = System::now() - started;
-    if (sum != 499500)   { return 1; }
-    if (elapsed > 5000)  { return 2; }
+    if (sum != 499500) { return 1; }
+    if (elapsed > 5000) { return 2; }
     return 0;
 }

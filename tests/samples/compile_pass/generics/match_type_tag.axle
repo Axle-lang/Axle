@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// `match type T` inside a generic method: a compile-time type switch over
+// the class's own type parameter. In the un-instantiated template the
+// scrutinee is the abstract `TypeParam(T)`, so sema carries a
+// `HirExprKind::MatchType` node; at each `Tagged<C>` instantiation the
+// body-substitution rewriter folds the node to the arm matching the
+// concrete `C` (exact type first, then `_`). Two distinct instantiations
+// in one program force the fold to run per dimension and select different
+// arms — proving the switch is resolved by sema and never reaches codegen.
+
+class Tagged<T> {
+    value : T;
+
+    constructor(v : T) {
+        this.value = v;
+    }
+    fn tag() : i32 {
+        return match type T {
+            i32 => 1,
+            i64 => 2,
+            _ => 0,
+        };
+    }
+}
+
+fn main() : i32 {
+    let a : Tagged<i32> = new Tagged<i32>(5);
+    let b : Tagged<i64> = new Tagged<i64>(9);
+
+    if (a.tag() != 1) { exit(101); } // i32 mono → arm 1
+    if (b.tag() != 2) { exit(102); } // i64 mono → arm 2
+
+    return 0;
+}

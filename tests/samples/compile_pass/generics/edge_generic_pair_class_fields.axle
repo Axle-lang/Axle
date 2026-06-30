@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 30
+// A two-type-parameter generic class owning TWO `own` class-typed fields
+// (Pair<Tag, Note>). Both constructor arguments move ownership into their
+// fields; the instance destructor frees each concrete field exactly once.
+// Both moved-in heap objects stay heap-resident (no arena promotion under
+// a destructor that frees them), and each field is read back into a
+// separate local and used — the returned scalars are hoisted before the
+// destructor runs, so neither reads freed storage.
+
+class Pair<K, V> {
+    key   : K;
+    value : V;
+
+    constructor(own key : K, own value : V) {
+        this.key = key;
+        this.value = value;
+    }
+    fn getKey() : K {
+        return this.key;
+    }
+    fn getValue() : V {
+        return this.value;
+    }
+}
+
+class Tag {
+    id : i32;
+
+    constructor(id : i32) {
+        this.id = id;
+    }
+}
+
+class Note {
+    n : i32;
+
+    constructor(n : i32) {
+        this.n = n;
+    }
+}
+
+fn main() : i32 {
+    let p : Pair<Tag, Note> = new Pair<Tag, Note>(new Tag(10), new Note(20));
+    let k : Tag = p.getKey();
+    let v : Note = p.getValue();
+    return k.id + v.n;
+}

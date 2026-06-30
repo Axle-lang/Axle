@@ -40,7 +40,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Borrow the class definition for `id` when the type id refers
     /// to a `HirTypeDef::Class`. Returns `None` for structs, enums,
-    /// interfaces, aliases — or an out-of-range id.
+    /// traits, aliases — or an out-of-range id.
     pub(in crate::hir_codegen) fn class_def(
         &self,
         id: axle_hir::TypeId,

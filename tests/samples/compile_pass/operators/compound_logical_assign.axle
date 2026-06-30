@@ -28,16 +28,16 @@ fn boomBox(code : i32) : Box {
 fn main() : i32 {
     // `&&=` — true target takes the RHS value; false target keeps false.
     let a : bool = true;
-    a &&= false;             // true && false = false
+    a &&= false; // true && false = false
     if (a) { exit(101); }
-    a &&= boom(111);         // a is false — RHS must not run
+    a &&= boom(111); // a is false — RHS must not run
     if (a) { exit(101); }
 
     // `||=` — false target takes the RHS; true target skips it.
     let b : bool = false;
-    b ||= true;              // false || true = true
+    b ||= true; // false || true = true
     if (!b) { exit(102); }
-    b ||= boom(112);         // b is true — RHS must not run
+    b ||= boom(112); // b is true — RHS must not run
     if (!b) { exit(102); }
 
     // `??=` — null target takes the RHS; non-null target skips it.
@@ -46,7 +46,7 @@ fn main() : i32 {
     let s : Box | null = null;
     s ??= filler;
     if (s == null) { exit(103); }
-    s ??= boomBox(113);      // s is non-null — RHS must not run
+    s ??= boomBox(113); // s is non-null — RHS must not run
     if (s == null) { exit(103); }
 
     return 30;

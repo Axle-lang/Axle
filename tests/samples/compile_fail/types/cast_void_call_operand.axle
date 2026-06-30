@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// Casting the result of a `void` call has no value to convert. `record`
+// declares no return type, so it returns `void`; `record(1) as i32` is
+// rejected with a message that names the callee (so the fix points at the
+// function, not the cast) rather than the cryptic generic "invalid cast".
+fn record(x : i32) {
+    let y : i32 = x;
+}
+
+fn main() : i32 {
+    let r : i32 = record(1) as i32;
+    return r;
+}

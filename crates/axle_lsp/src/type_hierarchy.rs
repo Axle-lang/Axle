@@ -5,7 +5,7 @@
 //!   the type a name refers to, or the declaration head under the cursor)
 //!   and returns one [`TypeHierarchyItem`] whose `data` stashes the
 //!   `TypeId` for the follow-ups.
-//! - *supertypes* reads a class's base + interfaces, or an interface's
+//! - *supertypes* reads a class's base + traits, or an trait's
 //!   parents.
 //! - *subtypes* reuses [`crate::type_nav::implementors`] — the same
 //!   relation `textDocument/implementation` surfaces.
@@ -36,25 +36,18 @@ pub fn prepare(doc: &Document, uri: &Url, position: Position) -> Option<Vec<Type
 }
 
 /// The direct supertypes of the item's type: a class's base class and
-/// implemented interfaces, or an interface's parent interfaces.
+/// implemented traits, or an trait's parent traits.
 pub fn supertypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchyItem> {
     relatives(doc, item, |hir, tid| match hir.types.get(tid.0 as usize) {
-        Some((
-            _,
-            HirTypeDef::Class {
-                base, interfaces, ..
-            },
-        )) => base
-            .iter()
-            .copied()
-            .chain(interfaces.iter().copied())
-            .collect(),
-        Some((_, HirTypeDef::Interface { extends, .. })) => extends.clone(),
+        Some((_, HirTypeDef::Class { base, traits, .. })) => {
+            base.iter().copied().chain(traits.iter().copied()).collect()
+        }
+        Some((_, HirTypeDef::Trait { extends, .. })) => extends.clone(),
         _ => Vec::new(),
     })
 }
 
-/// The direct subtypes of the item's type — every class/interface that
+/// The direct subtypes of the item's type — every class/trait that
 /// extends or implements it.
 pub fn subtypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchyItem> {
     relatives(doc, item, crate::type_nav::implementors)
@@ -169,7 +162,7 @@ fn item_for(
 fn kind_of(hir: &HirProgram, tid: TypeId) -> SymbolKind {
     match hir.types.get(tid.0 as usize).map(|(_, d)| d) {
         Some(HirTypeDef::Class { .. }) => SymbolKind::CLASS,
-        Some(HirTypeDef::Interface { .. }) => SymbolKind::INTERFACE,
+        Some(HirTypeDef::Trait { .. }) => SymbolKind::INTERFACE,
         Some(HirTypeDef::Enum { .. }) => SymbolKind::ENUM,
         Some(HirTypeDef::Struct { .. }) => SymbolKind::STRUCT,
         _ => SymbolKind::CLASS,

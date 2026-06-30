@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 5
+// A `Sub`-typed value flows into a `Base`-typed slot because `trait Sub : Base`
+// — the trait → super-trait subtyping leg. `take_base(s)` passes the `Sub`
+// receiver where `Base` is expected. take_base→base()=0, plus s.sub()=5 → 5.
+trait Base {
+    fn base() : i32;
+}
+trait Sub : Base {
+    fn sub() : i32;
+}
+class Impl implements Sub {
+    constructor() {}
+    fn sub() : i32 { return 5; }
+    fn base() : i32 { return 0; }
+}
+fn take_base(b : Base) : i32 { return b.base(); }
+fn use_sub(s : Sub) : i32 {
+    return take_base(s) + s.sub();
+}
+fn main() : i32 {
+    let i : Impl = new Impl();
+    return use_sub(i);
+}

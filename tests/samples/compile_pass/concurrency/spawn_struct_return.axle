@@ -7,8 +7,8 @@
 // because both sides agree on `size_of(target_ty)`.
 
 struct Pair {
-    a : i32,
-    b : i32,
+    a : i32;
+    b : i32;
 }
 
 fn make_pair(x : i32, y : i32) : Pair {

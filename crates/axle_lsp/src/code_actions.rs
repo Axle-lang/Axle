@@ -5,7 +5,7 @@
 //! **E0002** — *Undefined name* ("Undefined variable / function",
 //! "`X` is not in scope"). Two complementary fixes are offered:
 //!
-//! - *Add import* — when `X` names a stdlib class / interface /
+//! - *Add import* — when `X` names a stdlib class / trait /
 //!   function / type, insert `use std::…::X;` after the last existing
 //!   `use`. The path is the full module path the compiler's own
 //!   diagnostic hint suggests, so the inserted import always resolves.
@@ -76,7 +76,7 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
             out.push(CodeActionOrCommand::CodeAction(action));
         }
     }
-    // Generative fixes (fill args, generate constructor, implement interface
+    // Generative fixes (fill args, generate constructor, implement trait
     // methods) are cursor-driven, not diagnostic-driven, so they're collected
     // independently of the diagnostics loop above.
     out.extend(crate::code_actions_gen::context_actions(doc, params));
@@ -234,8 +234,8 @@ fn import_actions(name: &str, uri: &Url, import_at: Position) -> Vec<CodeAction>
     if let Some((path, _)) = meta.find_class_any_module(name) {
         targets.push(("class", path.to_string()));
     }
-    if let Some((path, _)) = meta.find_interface_any_module(name) {
-        targets.push(("interface", path.to_string()));
+    if let Some((path, _)) = meta.find_trait_any_module(name) {
+        targets.push(("trait", path.to_string()));
     }
     for module in &meta.modules {
         if module.hir.functions.iter().any(|f| f.name == name) {

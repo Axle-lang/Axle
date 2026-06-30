@@ -23,7 +23,7 @@ async fn throwsSoon(n : i32) : i32 ! ArithmeticException {
 
 async fn throwsLate() : i32 ! ArithmeticException {
     await Async::sleep(60000);
-    throw ArithmeticException("late");   // unreachable under a short deadline
+    throw ArithmeticException("late"); // unreachable under a short deadline
 }
 
 // Propagates whatever `throwsSoon` does, across its own suspension.
@@ -40,7 +40,7 @@ fn main() : i32 ! ArithmeticException {
     try {
         let a : i32 = await throwsSoon(4);
         if (a != 25) { return 1; }
-        total = total + a;                 // 25
+        total = total + a; // 25
     } catch e : ArithmeticException {
         return 2;
     }
@@ -48,9 +48,9 @@ fn main() : i32 ! ArithmeticException {
     // 2. Throw caught at the await site.
     try {
         let b : i32 = await throwsSoon(0);
-        return 3;                          // unreachable
+        return 3; // unreachable
     } catch e : ArithmeticException {
-        total = total + 5;                 // 30
+        total = total + 5; // 30
     }
 
     // 3. A late throw is cancelled by its deadline before it ever fires;
@@ -58,9 +58,9 @@ fn main() : i32 ! ArithmeticException {
     let lateF : Future<i32> = throwsLate();
     try {
         let g : i32 = lateF.timeout(20);
-        return 4;                          // unreachable (should time out)
+        return 4; // unreachable (should time out)
     } catch e : TimeoutException {
-        total = total + 1;                 // 31
+        total = total + 1; // 31
     }
 
     // 4. A soon throw under a generous deadline throws (resolves) in time,
@@ -68,24 +68,24 @@ fn main() : i32 ! ArithmeticException {
     try {
         let h0 : Future<i32> = throwsSoon(0);
         let h : i32 = h0.timeout(5000);
-        return 5;                          // unreachable (should re-raise)
+        return 5; // unreachable (should re-raise)
     } catch e : ArithmeticException {
-        total = total + 9;                 // 40
+        total = total + 9; // 40
     }
 
     // 5. A throw propagates out of a nested async fn to this await.
     try {
         let w : i32 = await wrapper(0);
-        return 6;                          // unreachable
+        return 6; // unreachable
     } catch e : ArithmeticException {
-        total = total + 10;                // 50
+        total = total + 10; // 50
     }
 
     // 6. The nested fn's happy path still works.
     try {
-        let w2 : i32 = await wrapper(5);   // 100/5 = 20, +1 = 21
+        let w2 : i32 = await wrapper(5); // 100/5 = 20, +1 = 21
         if (w2 != 21) { return 1; }
-        total = total + w2;                // 71
+        total = total + w2; // 71
     } catch e : ArithmeticException {
         return 2;
     }

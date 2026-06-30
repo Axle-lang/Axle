@@ -22,7 +22,7 @@ impl Parser {
         params: Vec<LambdaParam>,
         start: Span,
     ) -> Result<Expression, ParseError> {
-        self.expect(Token::FatArrow)?;
+        self.expect_arm_arrow()?;
         let body_expr = self.parse_expression()?;
         Ok(self.make_expr(
             ExpressionKind::Lambda {

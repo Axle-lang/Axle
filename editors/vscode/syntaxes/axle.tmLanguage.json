@@ -147,11 +147,11 @@
                 },
                 {
                     "name": "storage.type.declaration.axle",
-                    "match": "\\b(fn|class|interface|enum|struct|exception|type|constructor|drop|use)\\b"
+                    "match": "\\b(fn|class|trait|enum|struct|exception|type|constructor|drop|use)\\b"
                 },
                 {
                     "name": "storage.modifier.axle",
-                    "match": "\\b(pub|static|inline|abstract|readonly|volatile|async|native|new|shared|own|mut|extends|implements|const|let)\\b"
+                    "match": "\\b(pub|static|inline|abstract|readonly|volatile|async|native|new|shared|own|mut|extends|implements|dyn|const|let)\\b"
                 },
                 {
                     "name": "constant.language.axle",
@@ -205,8 +205,8 @@
                     }
                 },
                 {
-                    "comment": "Class / interface / enum / struct / exception head: `class Foo { ... }`.",
-                    "match": "\\b(class|interface|enum|struct|exception)\\s+([A-Z][A-Za-z0-9_]*)",
+                    "comment": "Class / trait / enum / struct / exception head: `class Foo { ... }`.",
+                    "match": "\\b(class|trait|enum|struct|exception)\\s+([A-Z][A-Za-z0-9_]*)",
                     "captures": {
                         "1": { "name": "storage.type.declaration.axle" },
                         "2": { "name": "entity.name.type.class.axle" }

@@ -8,17 +8,17 @@
 // reading `42` back proves the copy + refcount + free path is sound.
 
 class Cell {
-    n: i32,
+    n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         this.n = v;
     }
 }
 
 fn main() : i32 {
     let owned = new Cell(42);                        // own Cell
-    let shared : Shared<Cell> = Shared::wrap(owned);  // owned consumed
-    let recovered = Shared::try_unwrap(shared);       // Nullable<own Cell>
+    let shared : Shared<Cell> = Shared::wrap(owned); // owned consumed
+    let recovered = Shared::try_unwrap(shared);      // Nullable<own Cell>
     if (recovered != null) {
         return recovered.n;
     }

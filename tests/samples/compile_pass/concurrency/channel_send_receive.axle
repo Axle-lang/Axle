@@ -4,7 +4,7 @@
 // - Main thread receives it and returns the value as exit code.
 use std::concurrent::UnboundedChannel;
 
-fn producer(ch: UnboundedChannel) : void ! InterruptedException {
+fn producer(ch : UnboundedChannel) : void ! InterruptedException {
     ch.send(123);
 }
 

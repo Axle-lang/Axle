@@ -7,24 +7,26 @@ use std::net::dns::isLoopback;
 
 fn main() : i32 {
     // IPv4 boundary values.
-    if (!isIpv4Literal("0.0.0.0"))          { return 1; }
-    if (!isIpv4Literal("255.255.255.255"))  { return 2; }
-    if (isIpv4Literal(""))                  { return 3; }
-    if (isIpv4Literal("256.0.0.1"))         { return 4; }
+    if (!isIpv4Literal("0.0.0.0")) { return 1; }
+    if (!isIpv4Literal("255.255.255.255")) {
+        return 2;
+    }
+    if (isIpv4Literal("")) { return 3; }
+    if (isIpv4Literal("256.0.0.1")) { return 4; }
 
     // IPv6 forms.
-    if (!isIpv6Literal("::"))               { return 5; }
-    if (isIpv6Literal("hello"))             { return 6; }
-    if (isIpv6Literal(""))                  { return 7; }
+    if (!isIpv6Literal("::")) { return 5; }
+    if (isIpv6Literal("hello")) { return 6; }
+    if (isIpv6Literal("")) { return 7; }
 
     // An IPv4 literal is not an IPv6 literal and vice versa.
-    if (isIpv6Literal("10.0.0.1"))          { return 8; }
-    if (isIpv4Literal("::1"))               { return 9; }
+    if (isIpv6Literal("10.0.0.1")) { return 8; }
+    if (isIpv4Literal("::1")) { return 9; }
 
     // Loopback classification.
-    if (!isLoopback("127.0.0.1"))           { return 10; }
-    if (!isLoopback("::1"))                 { return 11; }
-    if (isLoopback("8.8.8.8"))              { return 12; }
-    if (isLoopback("example.com"))          { return 13; }
+    if (!isLoopback("127.0.0.1")) { return 10; }
+    if (!isLoopback("::1")) { return 11; }
+    if (isLoopback("8.8.8.8")) { return 12; }
+    if (isLoopback("example.com")) { return 13; }
     return 0;
 }

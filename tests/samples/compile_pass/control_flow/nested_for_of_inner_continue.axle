@@ -7,7 +7,7 @@ fn main() : i32 {
     let count : i32 = 0;
     for (r of 0..5) {
         for (c of 0..5) {
-            if (c == 2) { continue; }           // inner-only
+            if (c == 2) { continue; } // inner-only
             count = count + 1;
         }
     }

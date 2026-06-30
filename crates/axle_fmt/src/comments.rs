@@ -82,6 +82,14 @@ impl Trivia {
     pub fn has_remaining(&self) -> bool {
         self.next < self.comments.len()
     }
+
+    /// Whether the next undrained comment begins before byte offset `pos`,
+    /// without consuming it. Lets a caller that would re-emit a span itself
+    /// (a compacted single-line block) detect interior comments it cannot
+    /// preserve and defer to the multi-line form that drains them properly.
+    pub fn has_comment_before(&self, pos: u32) -> bool {
+        self.comments.get(self.next).is_some_and(|c| c.start < pos)
+    }
 }
 
 /// Render one comment as a document: each cleaned line on its own line.

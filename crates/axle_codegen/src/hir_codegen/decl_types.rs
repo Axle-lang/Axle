@@ -31,7 +31,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
             .opaque_struct_type(&crate::labels::ll_user_struct_name(type_name(def)));
         cg.mcg.type_mapper.register_user_type(id.0, st);
     }
-    // Phase 2 — set each concrete body. Interfaces carry no stored
+    // Phase 2 — set each concrete body. Traits carry no stored
     // fields (vtable lowering is a later pass) and stay opaque; every
     // other variant resolves its Phase-1 struct and fills it.
     for (id, def) in &hir.types {
@@ -48,7 +48,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
 }
 
 /// LLVM field types for a type def's body, or `None` when the type is
-/// left opaque (interfaces). Field order is preserved so
+/// left opaque (traits). Field order is preserved so
 /// `HirFieldExpr.index` stays a 0-based user-visible offset.
 ///
 /// Per variant: `Class` carries the hidden `__type_id : i32` RTTI slot —
@@ -83,7 +83,7 @@ fn body_field_types<'ctx>(
             backing, variants, ..
         } => enum_body(cg, backing, variants)?,
         HirTypeDef::Alias { target, .. } => vec![cg.mcg.type_mapper.map(target)?],
-        HirTypeDef::Interface { .. } => return Ok(None),
+        HirTypeDef::Trait { .. } => return Ok(None),
     };
     Ok(Some(body))
 }
@@ -161,7 +161,7 @@ fn def_kind(def: &HirTypeDef) -> &'static str {
         HirTypeDef::Class { .. } => "class",
         HirTypeDef::Enum { .. } => "enum",
         HirTypeDef::Alias { .. } => "alias",
-        HirTypeDef::Interface { .. } => "interface",
+        HirTypeDef::Trait { .. } => "trait",
     }
 }
 
@@ -169,7 +169,7 @@ fn type_name(def: &HirTypeDef) -> &str {
     match def {
         HirTypeDef::Struct { name, .. }
         | HirTypeDef::Class { name, .. }
-        | HirTypeDef::Interface { name, .. }
+        | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name,
     }

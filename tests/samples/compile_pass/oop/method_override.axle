@@ -1,0 +1,52 @@
+// A base class provides a default method body; each subclass overrides
+// it. Axle resolves calls statically on the receiver's concrete type, so
+// calling through a `Dirt` / `Grass` binding selects that class's own
+// `surface` override. A concrete method on the base (`rank`) is inherited
+// unchanged.
+
+class Block {
+    fn surface() : i32 {
+        return 0;
+    }
+    fn rank() : i32 {
+        return 10;
+    }
+}
+
+class Dirt extends Block {
+    depth : i32;
+
+    constructor(depth : i32) {
+        this.depth = depth;
+    }
+    fn surface() : i32 {
+        return 1;
+    }
+}
+
+class Grass extends Block {
+    blades : i32;
+
+    constructor(blades : i32) {
+        this.blades = blades;
+    }
+    fn surface() : i32 {
+        return 2;
+    }
+}
+
+fn main() : void {
+    let d : Dirt = new Dirt(3);
+    let g : Grass = new Grass(7);
+
+    Console::println("Dirt.surface expected 1:");
+    Console::println(d.surface());
+
+    Console::println("Grass.surface expected 2:");
+    Console::println(g.surface());
+
+    Console::println("inherited rank expected 10:");
+    Console::println(d.rank());
+
+    Console::println("Ended successfully");
+}

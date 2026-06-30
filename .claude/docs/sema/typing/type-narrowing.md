@@ -5,14 +5,15 @@ subclass an `is` test proves, for the scope where the proof holds.
 
 ## The need
 
-Dispatch is static (no vtable), so a subclass member reached through a
-base-typed binding is **E0025**:
+Dispatch is static (no vtable), so a member call through a base-typed
+binding resolves on the base — to reach a subclass override on a
+base-typed binding, narrow it first:
 
 ```axle
 fn measure(s : Shape) {
-    s.area()                // E0025: Shape.area is abstract / base-typed
+    s.area()                // resolves to Shape.area (the base body)
     if (s is Square) {
-        s.area()            // OK: s is seen as Square here
+        s.area()            // s is seen as Square here → Square.area()
     }
 }
 ```

@@ -13,10 +13,10 @@
 
 fn classify(x : i32) : string {
     return match x {
-        0       => "zero",
-        1..=10  => "small",
-        20..30  => "twenties",
-        _       => "large",
+        0 => "zero",
+        1..=10 => "small",
+        20..30 => "twenties",
+        _ => "large",
     };
 }
 

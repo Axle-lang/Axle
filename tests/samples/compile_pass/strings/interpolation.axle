@@ -1,5 +1,5 @@
 // String interpolation example
-fn main() {
+fn main() : void {
     let name : string = "World";
     let count : i32 = 42;
     Console::println("Hello, World!");

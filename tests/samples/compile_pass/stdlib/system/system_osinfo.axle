@@ -10,8 +10,8 @@ use std::system::sleep;
 use std::system::gc;
 
 fn main() : i32 {
-    if (osArch().length() == 0)       { return 1; }
-    if (osVersion().length() == 0)    { return 2; }
+    if (osArch().length() == 0) { return 1; }
+    if (osVersion().length() == 0) { return 2; }
     if (lineSeparator().length() == 0) { return 3; }
     if (fileSeparator().length() == 0) { return 4; }
     if (pathSeparator().length() == 0) { return 5; }

@@ -80,7 +80,7 @@ impl OwnershipTables {
 
     /// Resolve a call target to its `FunctionId.0`, or `None` for a
     /// target with no static parameter list (constructor / builtin /
-    /// interface method / vector builtin / lambda / import).
+    /// trait method / vector builtin / lambda / import).
     fn resolve_fid(&self, target: &HirCallTarget) -> Option<u32> {
         match target {
             HirCallTarget::Function(fid) => Some(fid.0),
@@ -89,7 +89,7 @@ impl OwnershipTables {
                 .get(class.0 as usize)
                 .and_then(|m| m.get(method.0 as usize))
                 .copied(),
-            HirCallTarget::InterfaceMethod { .. }
+            HirCallTarget::TraitMethod { .. }
             | HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }

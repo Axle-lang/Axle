@@ -162,6 +162,59 @@ impl HirType {
         }
     }
 
+    /// `true` for a payload field type whose value owns a heap resource
+    /// the enum's tag-keyed `DropEnumPayload` must release at scope exit:
+    /// `String` (freed by `axle_string_free`) and an owning object
+    /// pointer `HeapOwned<User>` (freed by its dtor-then-free). A scalar
+    /// payload owns nothing and returns `false`. `HeapShared` / `HeapWeak`
+    /// / `Array` payloads are not yet carried by an enum — they need a
+    /// refcount-decrement / per-element walk the `DropEnumPayload` lowering
+    /// does not emit — so they answer `false` here and are rejected at the
+    /// enum declaration (E0001).
+    ///
+    /// Single source of truth: the enum-declaration gate
+    /// (`type_def::enum_`), the `drop_insertion` owning-enum collector, and
+    /// the codegen `drop_enum` variant collector all key off this one
+    /// predicate, so the three sites can never disagree on which payload
+    /// fields carry a resource (a disagreement would leak or double-free).
+    ///
+    /// Enumerated (no wildcard) so a future pointer variant must be
+    /// classified here explicitly before it can slip into a payload.
+    pub fn enum_payload_owns_resource(&self) -> bool {
+        match self {
+            HirType::String => true,
+            // An owning object pointer carries a heap allocation (and a
+            // possible destructor); a boxed non-class `HeapOwned` is not a
+            // representable payload, so only `HeapOwned<User>` qualifies.
+            HirType::HeapOwned(inner) => matches!(inner.as_ref(), HirType::User(_)),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::ArenaRef(..)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
+        }
+    }
+
     /// `true` when `self` lowers to an LLVM pointer Axle's ownership
     /// rules prove is never null. The five owning / borrowing pointer
     /// wrappers qualify; `Nullable<T>` and non-pointer primitives do
@@ -540,6 +593,39 @@ mod tests {
         assert!(!HirType::String.is_freeable());
         // A plain scalar is not freeable.
         assert!(!HirType::I32.is_freeable());
+    }
+
+    /// `enum_payload_owns_resource` is the single predicate the enum
+    /// declaration gate, the drop-insertion owning-enum collector, and the
+    /// codegen `drop_enum` variant collector all read. It must answer `true`
+    /// for exactly the payload fields a `DropEnumPayload` can free — `string`
+    /// and an owning object `HeapOwned<User>` — and `false` for scalars (own
+    /// nothing) and for the still-gated `HeapShared` / `HeapWeak` / `Array`
+    /// (they need refcount / per-element teardown the lowering does not emit).
+    #[test]
+    fn enum_payload_owns_resource_string_and_owning_object_only() {
+        let owned_obj = HirType::HeapOwned(Box::new(HirType::User(crate::ids::TypeId::new(3))));
+        assert!(HirType::String.enum_payload_owns_resource());
+        assert!(owned_obj.enum_payload_owns_resource());
+        // Scalars own nothing.
+        assert!(!HirType::I32.enum_payload_owns_resource());
+        assert!(!HirType::Bool.enum_payload_owns_resource());
+        // A boxed non-class `HeapOwned` is not a representable object payload.
+        assert!(!HirType::HeapOwned(Box::new(HirType::I32)).enum_payload_owns_resource());
+        // Still-gated owning shapes.
+        assert!(
+            !HirType::HeapShared(Box::new(HirType::User(crate::ids::TypeId::new(3))))
+                .enum_payload_owns_resource()
+        );
+        assert!(
+            !HirType::HeapWeak(Box::new(HirType::User(crate::ids::TypeId::new(3))))
+                .enum_payload_owns_resource()
+        );
+        assert!(!HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        }
+        .enum_payload_owns_resource());
     }
 
     #[test]

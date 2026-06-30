@@ -182,23 +182,23 @@ impl StdlibMetadata {
         m.hir.classes.iter().find(|c| c.name == name)
     }
 
-    /// Locate an interface by module + name. Used by user-compilation
+    /// Locate a trait by module + name. Used by user-compilation
     /// sema to validate `class X implements Y` against the stdlib
     /// declaration and to type-check arguments of functions taking
-    /// an interface receiver.
-    pub fn lookup_interface(&self, module: &str, name: &str) -> Option<&HirInterfaceExport> {
+    /// a trait receiver.
+    pub fn lookup_trait(&self, module: &str, name: &str) -> Option<&HirTraitExport> {
         let m = self.modules.iter().find(|m| m.path == module)?;
-        m.hir.interfaces.iter().find(|i| i.name == name)
+        m.hir.traits.iter().find(|i| i.name == name)
     }
 
-    /// Walk every module looking for an interface matching `name`.
+    /// Walk every module looking for a trait matching `name`.
     /// Same shadowing rule as [`Self::find_class_any_module`] —
-    /// first match wins. Linear scan; interfaces are far rarer than
+    /// first match wins. Linear scan; traits are far rarer than
     /// classes so the per-module index built for classes isn't
     /// worth replicating here.
-    pub fn find_interface_any_module(&self, name: &str) -> Option<(&str, &HirInterfaceExport)> {
+    pub fn find_trait_any_module(&self, name: &str) -> Option<(&str, &HirTraitExport)> {
         for m in &self.modules {
-            if let Some(i) = m.hir.interfaces.iter().find(|i| i.name == name) {
+            if let Some(i) = m.hir.traits.iter().find(|i| i.name == name) {
                 return Some((m.path.as_str(), i));
             }
         }
@@ -206,7 +206,7 @@ impl StdlibMetadata {
     }
 
     /// Walk every module looking for an `enum` type export matching
-    /// `name`. Same first-match shadowing as the class/interface
+    /// `name`. Same first-match shadowing as the class/trait
     /// lookups; enums are rare, so a linear scan suffices.
     pub fn find_enum_any_module(&self, name: &str) -> Option<(&str, &HirTypeExport)> {
         for m in &self.modules {
@@ -281,15 +281,19 @@ mod tests {
                     link_name: None,
                     visibility: Visibility::Public,
                     doc: None,
+                    generic_body: None,
+                    generic_body_refs: None,
                 }],
                 classes: vec![],
-                interfaces: vec![HirInterfaceExport {
+                traits: vec![HirTraitExport {
                     name: "Runnable".into(),
-                    methods: vec![HirInterfaceMethodExport {
+                    methods: vec![HirTraitMethodExport {
                         name: "run".into(),
                         params: vec![],
                         return_type: HirTypeRef::Void,
                         throws: vec![],
+                        default_body: None,
+                        default_body_refs: None,
                     }],
                     extends: vec![],
                 }],
@@ -390,9 +394,11 @@ mod tests {
                     link_name: None,
                     visibility: Visibility::Public,
                     doc: None,
+                    generic_body: None,
+                    generic_body_refs: None,
                 }],
                 classes: vec![],
-                interfaces: vec![],
+                traits: vec![],
             },
         });
         let bytes = m.encode().expect("serialize");
@@ -406,26 +412,26 @@ mod tests {
     }
 
     #[test]
-    fn roundtrip_preserves_interfaces() {
+    fn roundtrip_preserves_traits() {
         let original = fixture();
         let bytes = original.encode().expect("serialize");
         let restored = StdlibMetadata::decode(&bytes).expect("deserialize");
         let runnable = restored
-            .lookup_interface("std/io", "Runnable")
+            .lookup_trait("std/io", "Runnable")
             .expect("Runnable survives roundtrip");
         assert_eq!(runnable.methods.len(), 1);
         assert_eq!(runnable.methods[0].name, "run");
     }
 
     #[test]
-    fn find_interface_any_module_walks_modules() {
+    fn find_trait_any_module_walks_modules() {
         let m = fixture();
         let (path, iface) = m
-            .find_interface_any_module("Runnable")
+            .find_trait_any_module("Runnable")
             .expect("Runnable found across modules");
         assert_eq!(path, "std/io");
         assert_eq!(iface.name, "Runnable");
-        assert!(m.find_interface_any_module("Ghost").is_none());
+        assert!(m.find_trait_any_module("Ghost").is_none());
     }
 
     #[test]
@@ -473,9 +479,10 @@ mod tests {
                     ctor_doc: None,
                     generic_params: vec![],
                     method_docs: vec![],
+                    method_slots: vec![],
                     doc: None,
                 }],
-                interfaces: vec![],
+                traits: vec![],
             },
         });
         m.modules.push(StdlibModule {
@@ -494,9 +501,10 @@ mod tests {
                     ctor_doc: None,
                     generic_params: vec![],
                     method_docs: vec![],
+                    method_slots: vec![],
                     doc: None,
                 }],
-                interfaces: vec![],
+                traits: vec![],
             },
         });
 

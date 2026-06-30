@@ -53,7 +53,12 @@ fn main() : void {
     }
     let win : ptr = SDL_CreateWindow(
         "Axle 3D — SDL2 (close window to quit)",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, SDL_WINDOW_SHOWN);
+        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED,
+        w,
+        h,
+        SDL_WINDOW_SHOWN
+    );
     if (isNull(win)) {
         Console::println("SDL_CreateWindow failed");
         SDL_Quit();
@@ -67,7 +72,12 @@ fn main() : void {
         return;
     }
     let tex : ptr = SDL_CreateTexture(
-        ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+        ren,
+        SDL_PIXELFORMAT_ARGB8888,
+        SDL_TEXTUREACCESS_STREAMING,
+        w,
+        h
+    );
     if (isNull(tex)) {
         Console::println("SDL_CreateTexture failed");
         SDL_DestroyRenderer(ren);

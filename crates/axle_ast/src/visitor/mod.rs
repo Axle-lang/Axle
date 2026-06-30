@@ -1,4 +1,4 @@
-use crate::declaration::{ClassDecl, Declaration, InterfaceDecl, StructDecl};
+use crate::declaration::{ClassDecl, Declaration, StructDecl};
 use crate::expression::Expression;
 use crate::pattern::Pattern;
 use crate::program::Program;
@@ -10,8 +10,8 @@ pub mod walk_expressions;
 pub mod walk_statements;
 
 pub use walk_declarations::{
-    walk_annotation, walk_class, walk_declaration, walk_enum, walk_function, walk_interface,
-    walk_program, walk_struct,
+    walk_annotation, walk_class, walk_declaration, walk_enum, walk_function, walk_program,
+    walk_struct, walk_trait, walk_type_pattern,
 };
 pub use walk_expressions::{walk_expression, walk_type};
 pub use walk_statements::{
@@ -27,7 +27,7 @@ pub trait AstVisitor {
     fn visit_function(&mut self, func: &crate::declaration::FunctionDecl);
     fn visit_class(&mut self, _class: &ClassDecl) {}
     fn visit_struct(&mut self, _strct: &StructDecl) {}
-    fn visit_interface(&mut self, _iface: &InterfaceDecl) {}
+    fn visit_trait(&mut self, _trait_decl: &crate::declaration::TraitDecl) {}
     fn visit_enum(&mut self, _enum_decl: &crate::declaration::EnumDecl) {}
     fn visit_use(&mut self, _use_decl: &crate::declaration::UseDecl) {}
     fn visit_statement(&mut self, stmt: &Statement);

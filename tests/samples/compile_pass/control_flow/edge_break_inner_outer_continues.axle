@@ -30,7 +30,7 @@ fn main() : i32 {
         }
         tails = tails + 1;
     }
-    if (hits != 3)  { exit(101); }
+    if (hits != 3) { exit(101); }
     if (tails != 3) { exit(102); }
     return 0;
 }

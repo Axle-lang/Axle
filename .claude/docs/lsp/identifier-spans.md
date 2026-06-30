@@ -20,7 +20,7 @@ declaration.
 |---|---|---|---|
 | `HirCallExpr.callee_span` | `Span` | AST `Expression::FunctionCall { callee }.span` for free fns / constructors / builtins; AST `MethodCall.method_span` for `obj.m(args)` | Span of the callee identifier alone (e.g. `print` in `print("hi")`, `m` in `obj.m(x)`, `Foo` in `new Foo()`). |
 | `HirStructInit.name_span` | `Span` | AST `ExpressionKind::StructInit { name_span }` (parser captures it before `expect_identifier()` consumes the name token) | Span of the type identifier in `Foo { … }`. |
-| `HirTypeDef::{Struct,Class,Interface,Enum,Alias}.span` | `Span` | The declaration's span as passed by `passes/lower_decls.rs` | Source span covering the declaration head, exposed via `HirProgram::type_def_span`. The intent is goto-def landing position and outline range / selection-range; the current `goto.rs` and `document_symbols.rs` handlers do **not** yet read it — they fall back to the first-member span (see "Consumption status" below). |
+| `HirTypeDef::{Struct,Class,Trait,Enum,Alias}.span` | `Span` | The declaration's span as passed by `passes/lower_decls.rs` | Source span covering the declaration head, exposed via `HirProgram::type_def_span`. The intent is goto-def landing position and outline range / selection-range; the current `goto.rs` and `document_symbols.rs` handlers do **not** yet read it — they fall back to the first-member span (see "Consumption status" below). |
 
 For sema-synthesised call nodes (refcount inc/dec, ctor / dtor
 inserts, the trivial inliner, string-concat lowering, abs idiom,
@@ -69,7 +69,7 @@ Each sema lowering site that builds a `HirCallExpr` populates
 
 `HirTypeDef.span` is populated by each of the type-def lowering
 files in `hir_builder/type_def/` (`class.rs`, `struct_.rs`,
-`interface.rs`, `enum_.rs`, `alias.rs`), reusing the `span`
+`trait.rs`, `enum_.rs`, `alias.rs`), reusing the `span`
 parameter the `lower_decls` pre-pass already passes down.
 
 ## Helpers on `HirProgram`
@@ -115,7 +115,12 @@ calls this rather than open-coding `name.contains("::__")`.
 
 `callee_span` and `name_span` are fully consumed: `semantic_tokens.rs`
 paints calls / constructors / struct literals strictly on the
-identifier, never on the parentheses or arguments.
+identifier, never on the parentheses or arguments. A static-path callee
+(`Console::print`) keeps a `callee_span` covering the whole
+`Type::method` run; `semantic_tokens::push_callee` splits it rope-side
+at the last `::` so the type head and the method leaf colour
+independently (see [`semantic-tokens.md`](semantic-tokens.md)
+§"Static-path call split").
 
 `HirTypeDef.span` (via `type_def_span`) **is** consumed: `goto.rs`,
 `document_symbols.rs`, `workspace_symbols.rs` and `type_nav.rs` all

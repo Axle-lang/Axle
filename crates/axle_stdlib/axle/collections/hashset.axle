@@ -125,9 +125,7 @@ class HashSet<T> {
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
-                if (this.keys[slot] == value) {
-                    return false;
-                }
+                if (this.keys[slot] == value) { return false; }
                 matchMask = matchMask & (matchMask - 1);
             }
 
@@ -273,16 +271,12 @@ class HashSet<T> {
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
-                if (this.keys[slot] == value) {
-                    return true;
-                }
+                if (this.keys[slot] == value) { return true; }
                 matchMask = matchMask & (matchMask - 1);
             }
 
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
-            if (emptyMask != 0) {
-                return false;
-            }
+            if (emptyMask != 0) { return false; }
 
             pos = (pos + GROUP_WIDTH) & this.mask;
             probed = probed + GROUP_WIDTH;
@@ -337,9 +331,7 @@ class HashSet<T> {
             }
 
             let emptyMask : i32 = group.eq(emptyNeedle).movemask();
-            if (emptyMask != 0) {
-                return false;
-            }
+            if (emptyMask != 0) { return false; }
 
             pos = (pos + GROUP_WIDTH) & this.mask;
             probed = probed + GROUP_WIDTH;
@@ -347,32 +339,4 @@ class HashSet<T> {
 
         return false;
     }
-}
-
-// ─── HashSet<T> factory shims — one per hashable mono dimension ───
-
-/**
- * As with `HashMap`, the pure-Axle generic body must be
- * monomorphised into stdlib bitcode at build time. Each
- * `new HashSet<T>()` site forces `try_instantiate` to clone every
- * method for that `T`; `rewrite_stdlib_names` mangles each clone to
- * `__axle_stdlib_hashset_HashSet_<T>_<method>`, and the explicit
- * `@link_name` lands the wrapper at the canonical `_<T>_new` symbol
- * the user-side allocation codegen resolves against.
- *
- * `T ∈ {i32, i64, string}` — the hashable dimensions. `HashSet<f64>`
- * is rejected by `hash_key`'s codegen dispatch (see the class doc).
- */
-
-@link_name("__axle_stdlib_hashset_HashSet_i32_new")
-fn __hashset_new_i32() : HashSet<i32> {
-    return new HashSet<i32>();
-}
-@link_name("__axle_stdlib_hashset_HashSet_i64_new")
-fn __hashset_new_i64() : HashSet<i64> {
-    return new HashSet<i64>();
-}
-@link_name("__axle_stdlib_hashset_HashSet_string_new")
-fn __hashset_new_string() : HashSet<string> {
-    return new HashSet<string>();
 }

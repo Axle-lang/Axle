@@ -20,7 +20,7 @@ fn main() : i32 {
         let ok : i32 = await risky(4);
         if (ok != 25) { return 1; }
         let boom : i32 = await risky(0);
-        return boom;                      // unreachable
+        return boom; // unreachable
     } catch e : ArithmeticException {
         return 0;
     }

@@ -10,11 +10,21 @@
 //  107 mul(-3, -4)        108 div(7, 2)  (trunc toward zero)
 //  109 rem(-7, 3)         (signed remainder)
 
-fn add(a : i32, b : i32) : i32 { return a + b; }
-fn sub(a : i32, b : i32) : i32 { return a - b; }
-fn mul(a : i32, b : i32) : i32 { return a * b; }
-fn div(a : i32, b : i32) : i32 { return a / b; }
-fn rem(a : i32, b : i32) : i32 { return a % b; }
+fn add(a : i32, b : i32) : i32 {
+    return a + b;
+}
+fn sub(a : i32, b : i32) : i32 {
+    return a - b;
+}
+fn mul(a : i32, b : i32) : i32 {
+    return a * b;
+}
+fn div(a : i32, b : i32) : i32 {
+    return a / b;
+}
+fn rem(a : i32, b : i32) : i32 {
+    return a % b;
+}
 
 fn main() : i32 {
     let r1 : i32 = add(10, 20);
@@ -27,18 +37,24 @@ fn main() : i32 {
     let r8 : i32 = div(7, 2);
     let r9 : i32 = rem(-7, 3);
 
-    Console::println(r1); Console::println(r2); Console::println(r3);
-    Console::println(r4); Console::println(r5); Console::println(r6);
-    Console::println(r7); Console::println(r8); Console::println(r9);
+    Console::println(r1);
+    Console::println(r2);
+    Console::println(r3);
+    Console::println(r4);
+    Console::println(r5);
+    Console::println(r6);
+    Console::println(r7);
+    Console::println(r8);
+    Console::println(r9);
 
     if (r1 != 30) { exit(101); }
     if (r2 != 20) { exit(102); }
     if (r3 != 42) { exit(103); }
     if (r4 != 20) { exit(104); }
-    if (r5 != 2)  { exit(105); }
-    if (r6 != 5)  { exit(106); }
+    if (r5 != 2) { exit(105); }
+    if (r6 != 5) { exit(106); }
     if (r7 != 12) { exit(107); }
-    if (r8 != 3)  { exit(108); }
+    if (r8 != 3) { exit(108); }
     if (r9 != -1) { exit(109); }
 
     return 9;

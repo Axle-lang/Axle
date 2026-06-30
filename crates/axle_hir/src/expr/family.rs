@@ -16,7 +16,7 @@ use super::HirExprKind;
 /// The semantic family a [`HirExprKind`] variant belongs to. Small, closed,
 /// and stable: a `_` arm over `ExprFamily` is legitimate, because adding a
 /// family is a deliberate taxonomy change, not a routine leaf addition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ExprFamily {
     /// `IntLiteral` / `FloatLiteral` / `BoolLiteral` / `CharLiteral` /
     /// `StringLiteral` / `NullLiteral`.
@@ -104,6 +104,7 @@ impl HirExprKind {
             HirExprKind::Block(_)
             | HirExprKind::Ternary(_)
             | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
             | HirExprKind::NullCoalesce(_) => ExprFamily::ControlFlow,
 
             HirExprKind::Assign(_) | HirExprKind::Compound(_) | HirExprKind::IncDec(_) => {

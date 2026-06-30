@@ -30,8 +30,7 @@ pub(super) enum CheckId {
     DoubleAwait,
     AsyncCheck,
     CloseableCheck,
-    AbstractMethods,
-    InterfaceConformance,
+    TraitConformance,
     UnsupportedFeatures,
     MainPresent,
 }
@@ -51,8 +50,7 @@ impl CheckId {
             CheckId::DoubleAwait => "double_await",
             CheckId::AsyncCheck => "async_check",
             CheckId::CloseableCheck => "closeable_check",
-            CheckId::AbstractMethods => "abstract_methods",
-            CheckId::InterfaceConformance => "interface_conformance",
+            CheckId::TraitConformance => "trait_conformance",
             CheckId::UnsupportedFeatures => "unsupported_features",
             CheckId::MainPresent => "main_present",
         }
@@ -208,29 +206,13 @@ impl HirCheck for CloseableCheck {
     }
 }
 
-struct AbstractMethods;
-impl HirCheck for AbstractMethods {
+struct TraitConformance;
+impl HirCheck for TraitConformance {
     fn id(&self) -> CheckId {
-        CheckId::AbstractMethods
+        CheckId::TraitConformance
     }
     fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
-        checks::abstract_methods::check(p, e);
-    }
-}
-
-struct InterfaceConformance;
-impl HirCheck for InterfaceConformance {
-    fn id(&self) -> CheckId {
-        CheckId::InterfaceConformance
-    }
-    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
-        checks::interface_conformance::check(p, e);
-    }
-    fn requires(&self) -> &'static [CheckId] {
-        // Runs after the abstract-contract pass: an abstract class is
-        // exempt here (it builds no RTTI row), and the concrete-subclass
-        // override obligation has already been diagnosed upstream.
-        &[CheckId::AbstractMethods]
+        checks::trait_conformance::check(p, e);
     }
 }
 
@@ -274,8 +256,7 @@ fn registry() -> Vec<Box<dyn HirCheck>> {
         Box::new(DoubleAwait),
         Box::new(AsyncCheck),
         Box::new(CloseableCheck),
-        Box::new(AbstractMethods),
-        Box::new(InterfaceConformance),
+        Box::new(TraitConformance),
         Box::new(UnsupportedFeatures),
         Box::new(MainPresent),
     ]

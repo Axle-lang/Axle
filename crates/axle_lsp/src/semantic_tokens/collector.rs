@@ -62,13 +62,13 @@ impl<'a> TokenCollector<'a> {
     pub(super) fn type_token_for(&self, id: TypeId) -> Tok {
         match self.hir.types.get(id.0 as usize).map(|(_, d)| d) {
             Some(HirTypeDef::Class { .. }) => Tok::Class,
-            Some(HirTypeDef::Interface { .. }) => Tok::Interface,
+            Some(HirTypeDef::Trait { .. }) => Tok::Interface,
             Some(HirTypeDef::Enum { .. }) => Tok::Enum,
             _ => Tok::Type,
         }
     }
 
-    /// Token type for a registered type named `name` (class / interface /
+    /// Token type for a registered type named `name` (class / trait /
     /// enum / alias), or `None` when no such type exists — so the path
     /// head of `Foo::bar` is coloured by `Foo`'s actual kind.
     pub(super) fn named_type_token(&self, name: &str) -> Option<Tok> {
@@ -84,7 +84,7 @@ impl<'a> TokenCollector<'a> {
                 }
                 Some(match def {
                     HirTypeDef::Class { .. } => Tok::Class,
-                    HirTypeDef::Interface { .. } => Tok::Interface,
+                    HirTypeDef::Trait { .. } => Tok::Interface,
                     HirTypeDef::Enum { .. } => Tok::Enum,
                     _ => Tok::Type,
                 })
@@ -95,7 +95,7 @@ impl<'a> TokenCollector<'a> {
     /// (`Console::print`) covers the whole `Type::method` span, so painting
     /// it as one function token mis-colours `Console` the same as `print`.
     /// Split at the last `::` instead: the type head gets its own kind
-    /// colour (class / enum / interface) and the method leaf gets
+    /// colour (class / enum / trait) and the method leaf gets
     /// `leaf_ty`. A bare callee (`add`, `print`) has no `::`, so it emits a
     /// single `leaf_ty` token.
     pub(super) fn push_callee(&mut self, span: Span, leaf_ty: Tok) {

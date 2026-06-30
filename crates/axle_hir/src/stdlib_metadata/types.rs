@@ -9,8 +9,11 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// Current on-disk schema version. Increment on any breaking
-/// change to the shapes below.
-pub const CURRENT_SCHEMA_VERSION: u32 = 5;
+/// change to the shapes below. Bumped to 8 when
+/// [`HirTraitMethodExport`] gained `default_body` / `default_body_refs`
+/// so a stdlib trait's default method survives the round-trip into a
+/// user compilation.
+pub const CURRENT_SCHEMA_VERSION: u32 = 8;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -58,9 +61,9 @@ pub struct HirModuleExport {
     pub functions: Vec<HirFunctionExport>,
     pub classes: Vec<HirClassExport>,
     /// `#[serde(default)]` so older blobs without this field
-    /// deserialise as "no interfaces".
+    /// deserialise as "no traits".
     #[serde(default)]
-    pub interfaces: Vec<HirInterfaceExport>,
+    pub traits: Vec<HirTraitExport>,
 }
 
 /// A type declared in a stdlib module (`struct`, `enum`,
@@ -123,7 +126,7 @@ pub struct HirClassExport {
     /// Classes this one extends (transitively — first entry is
     /// the immediate parent).
     pub extends: Vec<String>,
-    /// Interfaces it implements.
+    /// Traits it implements.
     pub implements: Vec<String>,
     /// Parameter types of the explicit `constructor(args) { … }`
     /// declared on the class, in source order. Empty for classes
@@ -171,35 +174,69 @@ pub struct HirClassExport {
     /// without this field deserialise as "non-generic".
     #[serde(default)]
     pub generic_params: Vec<String>,
+    /// The class's **full** method table in slot order — short member
+    /// names, ctor/dtor included — as the stdlib build laid it out. A
+    /// generic class's carried body addresses an internal `this.method(…)`
+    /// call by `MethodId` (the slot), which is stdlib-build-relative; the
+    /// user side filters the ctor out of [`Self::methods`] and appends it,
+    /// so the slots shift. Synthesis re-maps each `MethodId` by matching
+    /// this slot→name table against the user method table
+    /// (`generic_template::remap_template_method_slots`). Empty for
+    /// non-generic classes (their bodies link externally, no remap needed).
+    #[serde(default)]
+    pub method_slots: Vec<String>,
 }
 
-/// An interface declared in a stdlib module — exposes the method
+/// A trait declared in a stdlib module — exposes the method
 /// signatures sema needs to validate `class X implements Y` and to
-/// type-check arguments to functions taking the interface
+/// type-check arguments to functions taking the trait
 /// (`ThreadPoolExecutor.execute(Runnable)`).
 ///
-/// Bodies aren't carried — stdlib interfaces don't have default
-/// methods today; if that changes the export gains an optional
-/// `default_body` field per method.
+/// A defaulted method's body **is** carried, per method, on
+/// [`HirTraitMethodExport::default_body`] (with its companion
+/// [`HirTraitMethodExport::default_body_refs`] name table). That lets a
+/// class in a user compilation that `implements` the trait and omits the
+/// method inherit the default body cross-crate, the same way an
+/// in-unit `TraitDecl` default is grafted.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HirInterfaceExport {
+pub struct HirTraitExport {
     pub name: String,
-    pub methods: Vec<HirInterfaceMethodExport>,
-    /// Parent interfaces, flattened transitively (immediate parent
-    /// first). Empty for root interfaces.
+    pub methods: Vec<HirTraitMethodExport>,
+    /// Parent traits, flattened transitively (immediate parent
+    /// first). Empty for root traits.
     pub extends: Vec<String>,
 }
 
-/// One method slot declared by a stdlib interface — signature
+/// One method slot declared by a stdlib trait — signature
 /// only, mirroring `HirFunctionExport` without the FFI / visibility
-/// fields (interface members are always public and never carry an
+/// fields (trait members are always public and never carry an
 /// FFI symbol of their own; implementing classes do).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HirInterfaceMethodExport {
+pub struct HirTraitMethodExport {
     pub name: String,
     pub params: Vec<HirTypeRef>,
     pub return_type: HirTypeRef,
     pub throws: Vec<String>,
+    /// Full lowered body of the trait's default method (`None` for a
+    /// required, signature-only method). It travels whole so a user
+    /// compilation can graft it onto a class that `implements` the trait
+    /// and omits the method — the cross-crate mirror of the in-unit
+    /// `TraitDecl` default graft (`type_def::trait_default`). The body's
+    /// `self`-receiver and embedded ids are stdlib-build-relative; the
+    /// companion `default_body_refs` records the names so user-side
+    /// synthesis can re-map them (see `HirFunctionExport::generic_body`
+    /// for the same mechanism on generic class methods). `#[serde(default)]`
+    /// only keeps the derive total — the blob is positional bincode, so a
+    /// field change is gated by the `CURRENT_SCHEMA_VERSION` bump, not by
+    /// this default.
+    #[serde(default)]
+    pub default_body: Option<crate::HirFunction>,
+    /// Name table for the stdlib-relative ids `default_body` references —
+    /// the analogue of `HirFunctionExport::generic_body_refs`. `None` (and
+    /// empty) whenever `default_body` is `None`. `#[serde(default)]` for the
+    /// same reason as `default_body`.
+    #[serde(default)]
+    pub default_body_refs: Option<GenericBodyRefs>,
 }
 
 /// Field of a struct or class, with visibility.
@@ -254,6 +291,59 @@ pub struct HirFunctionExport {
     /// build time. Surfaced by the LSP on hover / completion.
     #[serde(default)]
     pub doc: Option<String>,
+    /// Full lowered `HirFunction` (signature **and** body) — present only
+    /// for a non-native method of a **generic** stdlib class (`HashMap`,
+    /// `ArrayList`, …). The body lets a user compilation monomorphise the
+    /// class locally for any `K`/`V`, emitting the instantiated method into
+    /// its own module instead of linking a hand-written per-(K, V) factory
+    /// symbol out of `stdlib.bc`. `None` for native fns and non-generic
+    /// methods (their bodies stay in `stdlib.bc`). `#[serde(default)]` only
+    /// keeps the derive total (an export built without this field still
+    /// constructs); it is not a wire-compat mechanism — the blob is bincode
+    /// (positional, not self-describing), so any field change is gated by
+    /// the `CURRENT_SCHEMA_VERSION` bump that makes `decode_checked` reject
+    /// an older blob outright rather than default this field.
+    #[serde(default)]
+    pub generic_body: Option<crate::HirFunction>,
+    /// Names of the ids that `generic_body` references, relative to the
+    /// stdlib build program. A serialised `HirType::User(TypeId)` /
+    /// `HirCallTarget::{Constructor,Method,Function}(id)` carries only an
+    /// opaque index — meaningless in the user program. This table records
+    /// the source-level name behind each such id so user-compilation
+    /// synthesis can re-map `stdlib_id → user_id` by name. `None` (and
+    /// empty) whenever `generic_body` is `None`. `#[serde(default)]` only
+    /// keeps the derive total (an export built without this field still
+    /// constructs); it is not a wire-compat mechanism — the bincode blob is
+    /// positional, so a field change is gated by the `CURRENT_SCHEMA_VERSION`
+    /// bump that has `decode_checked` reject an older blob rather than
+    /// default this field.
+    #[serde(default)]
+    pub generic_body_refs: Option<GenericBodyRefs>,
+}
+
+/// Name table for the ids reachable from a [`HirFunctionExport::generic_body`].
+///
+/// Produced at stdlib build time (where the full type / function tables are
+/// available) and consumed at user-compilation synthesis to translate the
+/// body's stdlib-relative ids into the user program's ids — by name, the only
+/// stable key across the two independent `HirProgram`s.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GenericBodyRefs {
+    /// `(stdlib TypeId.0, class/type name)` for every `User`-typed id the
+    /// body references — including the owning generic class itself (uniform:
+    /// the synthesiser maps that name to the class being synthesised).
+    pub types: Vec<(u32, String)>,
+    /// `(stdlib FunctionId.0, fully-qualified fn name)` for every free
+    /// `HirCallTarget::Function` the body calls. Empty for the current
+    /// collections (they call only their own methods + compiler builtins),
+    /// carried for robustness.
+    pub fns: Vec<(u32, String)>,
+    /// `(stdlib StringId.0, literal bytes)` for every `StringLiteral` the
+    /// body interns (e.g. a `throw IndexOutOfBoundsException("…")` message).
+    /// The id indexes the *stdlib build* string table — meaningless in the
+    /// user program — so synthesis re-interns the bytes locally and remaps
+    /// the id.
+    pub strings: Vec<(u32, String)>,
 }
 
 /// Visibility of a class member or a module-level declaration.

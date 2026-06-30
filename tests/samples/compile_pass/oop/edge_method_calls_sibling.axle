@@ -6,8 +6,9 @@
 // the proven method-dispatch surface.
 
 class Rect {
-    w : i32,
-    h : i32,
+    w : i32;
+    h : i32;
+
     constructor(w : i32, h : i32) {
         this.w = w;
         this.h = h;
@@ -27,9 +28,9 @@ fn main() : i32 {
     let r : Rect = new Rect(3, 4);
 
     // area = 12, perimeter = 14, summary = 26.
-    if (r.area() != 12)      { exit(101); }
+    if (r.area() != 12) { exit(101); }
     if (r.perimeter() != 14) { exit(102); }
-    if (r.summary() != 26)   { exit(103); }
+    if (r.summary() != 26) { exit(103); }
 
     return 0;
 }

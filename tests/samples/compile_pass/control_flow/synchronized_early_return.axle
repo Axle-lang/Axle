@@ -7,13 +7,14 @@
 // the early-return / no-return paths both finish cleanly.
 
 class Guard {
-    tag: i32,
-    constructor(t: i32) {
+    tag : i32;
+
+    constructor(t : i32) {
         this.tag = t;
     }
 }
 
-fn maybe_early(g: Guard, abort: i32) : i32 {
+fn maybe_early(g : Guard, abort : i32) : i32 {
     synchronized (g) {
         if (abort != 0) {
             return 1;

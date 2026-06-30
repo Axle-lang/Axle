@@ -5,14 +5,17 @@
 // all release in turn — exit 42 proves the strong/weak counts stay
 // balanced (a miscount would double-free → SIGSEGV).
 class Cell {
-    n: i32,
-    constructor(v: i32) { this.n = v; }
+    n : i32;
+
+    constructor(v : i32) {
+        this.n = v;
+    }
 }
 
 fn main() : i32 {
     let s : Shared<Cell> = new shared Cell(42);
-    let w = Shared::downgrade(s);      // Weak<Cell> (inferred)
-    let r = Weak::upgrade(w);          // Nullable<Shared<Cell>>
+    let w = Shared::downgrade(s); // Weak<Cell> (inferred)
+    let r = Weak::upgrade(w);     // Nullable<Shared<Cell>>
     if (r != null) {
         return r.n;
     }

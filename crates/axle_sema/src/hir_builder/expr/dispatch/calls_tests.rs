@@ -22,7 +22,7 @@ fn function_call_with_two_args_resolves_known_function() {
         .ids
         .insert_function("f".into(), axle_hir::FunctionId::new(0));
     let callee = Expression::new(ExpressionKind::Identifier("f".into()), sp(), NodeId::new(0));
-    let e = function_call(&mut ctx, &callee, &[int(1), int(2)], sp());
+    let e = function_call(&mut ctx, &callee, &[int(1), int(2)], &[], sp());
     let HirExprKind::Call(c) = e.kind else {
         panic!("expected Call node");
     };
@@ -39,7 +39,7 @@ fn function_call_emits_error_for_unknown_function() {
         sp(),
         NodeId::new(0),
     );
-    let e = function_call(&mut ctx, &callee, &[int(1)], sp());
+    let e = function_call(&mut ctx, &callee, &[int(1)], &[], sp());
     assert!(
         matches!(e.kind, HirExprKind::Error),
         "must return error node"
@@ -51,7 +51,7 @@ fn function_call_emits_error_for_unknown_function() {
 fn function_call_emits_error_for_non_identifier_callee() {
     let mut ctx = LowerCtx::new();
     // An integer literal is not a callable expression.
-    let e = function_call(&mut ctx, &int(1), &[], sp());
+    let e = function_call(&mut ctx, &int(1), &[], &[], sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     assert_eq!(ctx.errors.len(), 1);
 }
@@ -102,7 +102,7 @@ fn builtin_class_method_call_uses_real_return_type() {
         sp(),
         NodeId::new(0),
     );
-    let e = function_call(&mut ctx, &callee, &[arg], sp());
+    let e = function_call(&mut ctx, &callee, &[arg], &[], sp());
     let HirExprKind::Call(c) = &e.kind else {
         panic!("expected Call node, got {:?}", e.kind);
     };
@@ -135,9 +135,8 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             id,
             HirTypeDef::Class {
                 name: format!("T{}", id.0),
-                is_abstract: false,
                 base: None,
-                interfaces: Vec::new(),
+                traits: Vec::new(),
                 fields: Vec::new(),
                 methods: Vec::new(),
                 type_params: Vec::new(),
@@ -296,9 +295,8 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
         base_id,
         HirTypeDef::Class {
             name: "Box".into(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: vec![FunctionId::new(0)],
             type_params: vec!["T".into()],
@@ -311,9 +309,8 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
         derived_id,
         HirTypeDef::Class {
             name: "IntBox".into(),
-            is_abstract: false,
             base: Some(base_id),
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),
@@ -387,9 +384,8 @@ fn method_call_static_method_injects_no_receiver() {
         cls,
         HirTypeDef::Class {
             name: "Counters".into(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: vec![FunctionId::new(0)],
             type_params: Vec::new(),

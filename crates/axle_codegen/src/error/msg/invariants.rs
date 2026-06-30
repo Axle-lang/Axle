@@ -96,6 +96,8 @@ pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
 
 pub const HIR_ERROR_REACHED_CODEGEN: &str =
     "HirExprKind::Error reached codegen — sema should have stopped compilation";
+pub const MATCH_TYPE_REACHED_CODEGEN: &str =
+    "HirExprKind::MatchType reached codegen — sema must resolve every `match type`";
 
 /// `CoroCreate` requires the coroutine lowering (frame alloc +
 /// `axle_coro_create`); reaching the dispatcher before it is wired
@@ -126,10 +128,8 @@ pub const FLOAT_BITS_NON_F32_F64: &str =
 pub const DEFER_WITHOUT_FRAME: &str =
     "internal: `defer` reached codegen with no enclosing defer frame — emit_body pushes one frame per function body, so a missing frame is a broken push/pop discipline, not a user error";
 
-// "Leaked past sema" markers + `super` / `spawn` lowering
-// preconditions live in the sibling [`super::gate_violations`] module
-// (re-exported), split out to keep this message table under the
-// file-length cap.
+// "Leaked past sema" markers + `super` / `spawn` lowering preconditions
+// live in the sibling [`super::gate_violations`] module (re-exported).
 
 pub const STRING_CONCAT_EMPTY: &str =
     "StringConcat reached codegen with no parts — sema invariant violated \
@@ -333,6 +333,14 @@ pub const NULL_PATTERN_SCRUTINEE_NOT_PTR: &str =
 /// real diagnostic instead of LLVM `unreachable` (which is `ud2` at
 /// -O0 and `undef` at -O1+).
 pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did not match any arm";
+
+/// Runtime panic message for the trait-dispatch `switch` default arm.
+/// Conformance (`hir_checks::trait_conformance`) makes the implementor
+/// set exhaustive, so no `__type_id` outside it can reach the default;
+/// should the `trait_vtables` table ever drift from the live class set,
+/// this surfaces a diagnostic instead of LLVM `unreachable` UB.
+pub const TRAIT_DISPATCH_NO_MATCH_PANIC: &str =
+    "trait dispatch: receiver __type_id matched no implementor (vtable drift)";
 
 /// `Or`-pattern emitted with zero branches — sema bug, would
 /// otherwise compile to a match arm that never fires.

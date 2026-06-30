@@ -9,11 +9,15 @@ use std::system::process::unsetEnv;
 fn main() : i32 {
     setEnv("AXLE_TEST_ENV_VAR", "hello");
     if (!hasEnv("AXLE_TEST_ENV_VAR")) { return 1; }
-    if (!getEnv("AXLE_TEST_ENV_VAR").equals("hello")) { return 2; }
+    if (!getEnv("AXLE_TEST_ENV_VAR").equals("hello")) {
+        return 2;
+    }
 
     unsetEnv("AXLE_TEST_ENV_VAR");
     if (hasEnv("AXLE_TEST_ENV_VAR")) { return 3; }
     // getEnv on an unset var yields "" per the contract.
-    if (getEnv("AXLE_TEST_ENV_VAR").length() != 0) { return 4; }
+    if (getEnv("AXLE_TEST_ENV_VAR").length() != 0) {
+        return 4;
+    }
     return 0;
 }

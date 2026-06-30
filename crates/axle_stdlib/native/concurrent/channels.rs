@@ -1,6 +1,6 @@
 //! Cross-thread message channels — `UnboundedChannel`,
 //! `BoundedChannel`, monomorphised to `i32` payload at the FFI
-//! boundary because Axle's `Channel` interface is typed `i32` in
+//! boundary because Axle's `Channel` trait is typed `i32` in
 //! the `.axle` file. Broader element types need generic
 //! monomorphisation for stdlib symbols.
 

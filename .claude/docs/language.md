@@ -1,6 +1,6 @@
 # Axle — user language spec
 
-Consolidated spec of what the user writes. Source of truth for syntax and observable semantics.
+Consolidated spec of what the user writes. Source of truth for syntax and observable semantics. For the coherent **target** surface and what is shipped vs design-only, see [`north-star.md`](north-star.md).
 
 ## Philosophy
 
@@ -13,7 +13,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 | Property | Value |
 |---|---|
 | Extension | `.axle` |
-| Paradigm | Imperative + OOP (classes, interfaces, single inheritance) + optional low-level |
+| Paradigm | Imperative + OOP (classes, traits, single inheritance) + optional low-level |
 | Inspirations | TypeScript (syntax), Kotlin (OOP, exceptions, generics) |
 | Memory | Stack/RAII by default, arena, refcount (`Shared<T>`), manual `malloc`/`free` |
 | Concurrency | `spawn` → `Task<T>` (OS thread, `.join()`) + `async fn` → `Future<T>` (coroutine state machine, `await`) |
@@ -81,9 +81,20 @@ confined".
 - `Task<T>` — OS-thread work unit minted by `spawn`; consumed with `.join()`, probed with `.isAlive()`
 - `Future<T>` — async state-machine promise (minted by calling an `async fn`); consumed with `await`
 
-### Generic (PARTIAL — monomorphisation shipped for stdlib collections)
-- `T<U>` instantiation
-- Mono dims i32 / i64 / f64 / string (user classes collapse to i32)
+### Generic
+- `class Box<T> { … }` / `fn id<T>(v : T) : T` — **fully monomorphised**: each
+  distinct type argument produces its own instance, cached per concrete-arg
+  tuple. Any argument works (primitives, strings, user classes, nested
+  generics); user classes do **not** collapse to a shared dimension. A generic
+  free function infers its type arguments from the call (`id(42)` → `T = i32`;
+  no explicit `id<i32>(…)` syntax); a parameter inferable from no argument
+  (return-type-only) is `E0603`.
+- Stdlib collections (`HashMap` / `HashSet` / `ArrayList`) instantiate in your
+  compilation from method bodies carried in the metadata — see
+  [`stdlib/collections.md`](stdlib/collections.md). Any `K`/`V` is allowed
+  (no fixed type matrix).
+- Bounds: `<T : Trait>` (see Traits below) are verified at the instantiation
+  site (E0601).
 
 ### SIMD (PARTIAL)
 - `f32x4`, `f32x8`, `i32x4`, etc. — see [`simd/`](simd/)
@@ -212,7 +223,7 @@ class MyClass extends Parent implements Iface1, Iface2 {
 }
 ```
 
-- Single inheritance + multiple interfaces
+- Single inheritance + multiple traits
 - Constructors are declared with the `constructor` keyword (`new` is
   only the instantiation expression). A class with no explicit
   constructor gets a synthesised zero-argument default: `new Box()`
@@ -230,33 +241,16 @@ class MyClass extends Parent implements Iface1, Iface2 {
   **constructors** and **destructors** are juxtaposed (no separator). The
   comma is a field-list separator, not a member separator.
 
-### Abstract classes & methods
+### Method overriding & static dispatch
 
-```axle
-abstract class Biome {
-    abstract fn surface() : i32;   // no body — subclasses must supply it
-
-    fn rank() : i32 { return 10; } // concrete, inherited as-is
-}
-
-class Dirt extends Biome {
-    fn surface() : i32 { return 1; }
-}
-```
-
-- An `abstract class` cannot be instantiated — `new Biome()` is **E0022**.
-- An `abstract fn` is a bodyless contract written `abstract fn f(…) : T ;`
-  (semicolon, no block). It is legal **only** inside an `abstract class`;
-  in a concrete class it is **E0023**.
-- A non-abstract class must implement every abstract method it inherits,
-  or it is **E0024**.
-- Dispatch is **static** — Axle has no virtual table. A call is resolved
-  on the receiver's *concrete* type at compile time. Calling an abstract
-  method through a base-typed binding (`let b : Biome = dirt; b.surface()`)
-  resolves to the bodyless base method and is **E0025**; recover the
-  concrete type with an `is` test (see below) or hold each implementation
-  in a concrete-typed field. Because the override is selected by the
-  static type, `dirt.surface()` correctly runs `Dirt.surface`.
+A subclass method with the same name as a base method overrides it. There
+is **no virtual table** — a call is resolved on the receiver's *static*
+type at compile time. So `dirt.surface()` on a `Dirt` binding runs
+`Dirt.surface`, while the same call through a `Biome`-typed binding runs
+`Biome.surface`. To dispatch on a base-typed receiver at runtime, model
+the capability as a `trait` (RTTI-backed dispatch) or narrow the concrete
+type with an `is` test (below). For a base that supplies shared state and
+a default body that subclasses override, a plain `class` suffices.
 
 ### Runtime type tests: `is` / `!is` and `as`-downcast
 
@@ -266,7 +260,7 @@ allocation, so the test is a real runtime comparison.
 
 A successful `is` test **narrows** the binding (smart-cast): inside the
 proven scope a base-typed `Local` / `Param` is seen as the subclass, so
-its subclass members resolve and the E0025 above lifts.
+its subclass members resolve and a call lands on the subclass override.
 
 ```axle
 fn measure(s : Shape) : i32 {
@@ -318,13 +312,93 @@ The behaviour is pinned by the 12 samples under
 `tests/samples/compile_pass/structs/` (value semantics, copy
 independence, nested field writes, whole-field replacement).
 
-## Interfaces & enums
+## Traits
+
+A `trait` is the sole named capability contract. A class satisfies it with
+`implements` (or the `:` form) and a trait-typed receiver dispatches at
+runtime off the RTTI header. A trait also carries **default method bodies**
+(grafted onto an implementer that omits the method) and an `impl Self` table
+that equips types it owns (primitives, stdlib) with the capability without an
+`implements` clause.
 
 ```axle
-interface Drawable {
-    fn draw() : void;
+trait Reader {
+    fn read() : i32;
 }
+class Mem implements Reader {        // class : Reader, Other  also works
+    v : i32,
+    constructor(v : i32) { this.v = v; }
+    fn read() : i32 { return this.v; }
+}
+fn use_reader(r : Reader) : i32 { return r.read(); }   // dynamic dispatch
+```
 
+- **`<T : Trait>` bounds** on a generic *class* are verified at the
+  instantiation site (E0601) by three paths: explicit `implements`, the
+  trait's `impl Self` table, or structural conformance (the class has all the
+  trait's methods). The bound's methods are **callable through the type
+  parameter** — `item.mark()` where `item : T` resolves against the bound
+  contract and dispatches to the type argument's method (a class argument via
+  its RTTI header; a *primitive* argument to its `impl Self` body, retargeted
+  by `hir_passes::prim_bound_dispatch`). A generic **free function** infers its
+  type arguments from the call (`id(42)`); a type parameter inferable from no
+  argument is `E0603`.
+- **`dyn Trait`** is the explicit, Rust/TS-familiar spelling of a trait-object
+  receiver — it resolves to the same trait type and reuses the same dynamic
+  dispatch (`fn f(r : dyn Reader)`). The real fat-pointer representation is a
+  later phase; today it is a clarity marker over the RTTI path.
+- **`when T : Bound { … }`** gates a method group on a generic so the methods
+  exist on an instantiation only when the bound holds. The gated methods are
+  lowered as templates (`type_def::when_methods` → `HirProgram::class_when_methods`)
+  and materialised onto each satisfying instantiation
+  (`instantiate::when_materialise`); a non-satisfying instantiation leaves them
+  out (a call is `E0015`).
+
+See [`sema/typing/traits-and-generics.md`](sema/typing/traits-and-generics.md).
+
+## `match type` — compile-time type switch
+
+`match type T { Pattern => value, _ => … }` selects a value by the static
+identity of a type (the compile-time counterpart of the value `match`). It is
+resolved entirely at compile time: folded to the chosen arm when the scrutinee
+is concrete, or carried into a generic body and resolved per instantiation. An
+arm body may be `unsupported "msg"` for a deliberate compile-time failure.
+The switch lives inside a generic body — a generic class method or a generic
+free function — switching on a type parameter in scope:
+
+```axle
+class Tag<T> {
+    v : T,
+    constructor(v : T) { this.v = v; }
+    fn tag() : i32 {
+        return match type T { i32 => 1, f64 => 2, _ => 0 };
+    }
+}
+```
+
+## `@derive(...)` — generated boilerplate
+
+`@derive(Trait, …)` on a class synthesises the standard implementation of each
+listed trait at parse time — field-by-field, so the methods stay correct as
+fields change. Derivable today: **`Eq`** (`equals`), **`Ord`** (`compareTo`),
+**`Hashable`** (`hashCode`), **`ToString`** (`toString`), **`Clone`**
+(`clone`). A collision with a hand-written method of the same name is rejected.
+
+```axle
+@derive(Eq, Ord, Hashable)
+class Point {
+    x : i32,
+    y : i32,
+    constructor(x : i32, y : i32) {
+        this.x = x;
+        this.y = y;
+    }
+}
+```
+
+## Enums
+
+```axle
 enum Color : i32 {
     Red,
     Green = 5,
@@ -371,11 +445,13 @@ match s {
 
 A payload enum is still a **value type** — an inline tagged union
 (`{ tag, storage }`) sized to the largest variant, never heap-allocated.
-Payload fields may be scalar (`i*` / `f*` / `bool` / `char`) or `string`. A
-`string` field is owned by the enum value: it is freed exactly once by a
-tag-keyed teardown at scope exit (a `let`-alias or a by-value pass does not
-double-free). Other owning payloads — objects, shared/weak refs, dynamic
-arrays — are not yet accepted.
+Payload fields may be scalar (`i*` / `f*` / `bool` / `char`), `string`, or an
+owning object (a class type). A resource-owning field is owned by the enum
+value: it is freed exactly once by a tag-keyed teardown at scope exit — a
+`string` via the string free, an object via its destructor then free — and a
+`let`-alias, a by-value pass, or a move of a local into the payload never
+double-frees. Shared/weak references and dynamic arrays are not yet accepted
+as payloads.
 
 ## Operators
 
@@ -423,6 +499,10 @@ call and index forms — `obj?.method()` and `obj?.[i]` — are **not** yet
 implemented; chain through an intermediate non-null binding for those.
 
 ## Pattern matching
+
+`=>` is the canonical arm arrow (for `match`, `match type`, a trait
+`impl Self` table, and a lambda); `->` is accepted as an alternative spelling
+and the two may be mixed.
 
 ```axle
 match x {

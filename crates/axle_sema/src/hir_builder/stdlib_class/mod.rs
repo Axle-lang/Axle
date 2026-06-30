@@ -36,20 +36,24 @@
 //! fall back to [`HirType::Error`] so codegen fails loudly rather
 //! than silently substituting `Unit`.
 
+mod body_remap;
 mod free_function;
+mod generic_template;
 mod instantiate;
 mod native_fn;
 mod register;
 mod register_methods;
 mod synthesize;
-mod synthesize_interface;
+mod synthesize_trait;
 mod type_ref;
 
-pub(in crate::hir_builder) use instantiate::{instantiated_type_id, try_instantiate};
+pub(in crate::hir_builder) use instantiate::{
+    contains_type_param, instantiated_type_id, monomorphise_free_fn_call, try_instantiate,
+};
 pub(super) use instantiate::{method_substitution, substitute};
 pub(in crate::hir_builder) use synthesize::synthesize;
-pub(in crate::hir_builder) use synthesize_interface::{
-    synthesize_enum, synthesize_implementors, synthesize_interface,
+pub(in crate::hir_builder) use synthesize_trait::{
+    synthesize_enum, synthesize_implementors, synthesize_trait,
 };
 
 use super::ctx::LowerCtx;
@@ -113,10 +117,10 @@ pub(super) fn synthesize_module_namespace(
             // reference. `use std;` / `use std::concurrent;` pulls
             // in every function the namespace covers, and many
             // touch handle classes (`File`, `Socket`, …) or
-            // interfaces (`Runnable`, `Closeable`). A function is
+            // traits (`Runnable`, `Closeable`). A function is
             // reachable through the namespace iff every user-type
             // reference resolves to a synthesisable class **or**
-            // interface in the stdlib metadata ; names that bottom
+            // trait in the stdlib metadata ; names that bottom
             // out in something we can't materialise yet (enums,
             // type aliases) keep the function reachable only
             // through an explicit `use std::module::fn;`.
@@ -127,7 +131,7 @@ pub(super) fn synthesize_module_namespace(
             collect_user_class_refs(&export.return_type, &mut referenced_classes);
             let all_synthesisable = referenced_classes.iter().all(|n| {
                 ctx.stdlib_meta.find_class_any_module(n).is_some()
-                    || ctx.stdlib_meta.find_interface_any_module(n).is_some()
+                    || ctx.stdlib_meta.find_trait_any_module(n).is_some()
             });
             if !all_synthesisable {
                 continue;

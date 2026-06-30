@@ -128,10 +128,7 @@ impl Parser {
             {
                 self.parse_typed_array_constructor(start)
             }
-            _ => Err(self.error(&format!(
-                "Unexpected token in expression: {:?}",
-                self.peek()
-            ))),
+            _ => Err(self.error(&crate::messages::unexpected_in_expression(&self.peek()))),
         }
     }
 

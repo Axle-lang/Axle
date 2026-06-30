@@ -10,15 +10,15 @@ use crate::config::scoreForLines;
 use std::numeric::random::nextRangeI32;
 
 class Game {
-    board : Board,
-    ptype : i32,
-    rot : i32,
-    px : i32,
-    py : i32,
-    nextType : i32,
-    score : i32,
-    lines : i32,
-    over : bool,
+    board    : Board;
+    ptype    : i32;
+    rot      : i32;
+    px       : i32;
+    py       : i32;
+    nextType : i32;
+    score    : i32;
+    lines    : i32;
+    over     : bool;
 
     /** A fresh game with the first piece spawned. */
     constructor() {
@@ -127,8 +127,7 @@ class Game {
 
     /** Drop straight to the bottom and lock. */
     fn hardDrop() : void {
-        while (this.moveBy(0, 1)) {
-        }
+        while (this.moveBy(0, 1)) {}
         this.lockPiece();
     }
 

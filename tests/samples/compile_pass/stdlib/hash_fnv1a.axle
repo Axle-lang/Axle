@@ -23,7 +23,9 @@ fn main() : i32 {
     if (a == b) { return 3; }
 
     // Determinism.
-    if (fnv1aBytes("axle") != fnv1aBytes("axle")) { return 4; }
+    if (fnv1aBytes("axle") != fnv1aBytes("axle")) {
+        return 4;
+    }
 
     return 0;
 }

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 1
+// Primitive→trait coercion (§5.11.5). A primitive satisfies a bound via
+// `impl Self`; passing `42` where a `D`-typed parameter is expected now
+// coerces — sema boxes the primitive in a one-field class so it carries the
+// `__type_id` RTTI header trait dispatch reads, then dispatches `x.d()`
+// through that box to the `impl Self` body for `i32` (which returns 1).
+// Class→trait stays zero-cost and untouched; only a primitive is boxed.
+// The box does not escape `take`, so the escape analysis keeps it on the
+// stack (no allocation, no drop): exit 1 over a plain call.
+
+trait D {
+    fn d() : i32;
+    impl Self {
+        i32 => 1,
+    }
+}
+
+fn take(x : D) : i32 {
+    return x.d();
+}
+
+fn main() : i32 {
+    return take(42);
+}

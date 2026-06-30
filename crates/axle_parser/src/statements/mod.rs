@@ -94,7 +94,7 @@ impl Parser {
             Token::Fn
             | Token::Class
             | Token::Struct
-            | Token::Interface
+            | Token::Trait
             | Token::Enum
             | Token::TypeAlias => {
                 let decl = self.parse_declaration()?;

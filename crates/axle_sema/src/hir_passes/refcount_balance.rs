@@ -106,6 +106,11 @@ pub fn run(program: &mut HirProgram) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
+        // A reconstructed generic stdlib body already carries its refcount
+        // statements from the stdlib build — see `HirFunction::carried_body`.
+        if f.carried_body {
+            continue;
+        }
         rewrite_function(f, &mut ids);
     }
     program.restore_node_id_allocator(ids);
@@ -257,6 +262,24 @@ impl HirStmtRewrite for Walker<'_> {
                         }
                     }
                 }
+                // `arr[i] = shared_val` — storing a `Shared<U>` into a backing
+                // slot is co-ownership: the slot becomes a new strong
+                // reference, released by the container's per-element
+                // `FreeArray { RefcountDec }` at scope exit. Balance that dec
+                // with an inc here. The source keeps its own dec (co-own, not
+                // a move), so N stores of one `Shared` raise the count by N
+                // and the N slot decs plus the source dec bring it to zero
+                // exactly once. The OLD slot referent is not dec'd: the
+                // owning-element buffer is zero-initialised (`zero_data`), so
+                // a fresh slot is null; overwriting an initialised slot
+                // conservatively leaks the prior referent (memory-safe).
+                if matches!(a.target, HirLValue::Index { .. })
+                    && is_inc_balanced_shared(&a.value.ty)
+                {
+                    if let Some(src) = self.aliased_shared_source(&a.value) {
+                        out.push(self.mk_inc_stmt(src, stmt.span));
+                    }
+                }
             }
         }
         // Balance shared aliases inside value-position blocks (a `match` arm
@@ -277,6 +300,9 @@ impl HirStmtRewrite for Walker<'_> {
 fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
     match &expr.kind {
         HirExprKind::Local(_) => Some(expr),
+        // A parameter read is a pure alias of a strong reference the caller
+        // owns — e.g. `add(value : Shared<U>)` storing `value` into a slot.
+        HirExprKind::Param(_) => Some(expr),
         HirExprKind::Cast(c) => resolve_pure_shared_source(&c.expr),
         // A shared field / element / deref read aliases the reference
         // stored there. Stop at this node: its `.ty` carries the

@@ -21,8 +21,8 @@
 use std::collections::HashMap;
 
 fn main() : i32 {
-    let inserts  : i64 = 2000000;
-    let lookups  : i64 = 2000000;
+    let inserts : i64 = 2000000;
+    let lookups : i64 = 2000000;
     let keyspace : i64 = 800000;
 
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();

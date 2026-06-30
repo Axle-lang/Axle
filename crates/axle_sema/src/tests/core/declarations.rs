@@ -68,16 +68,16 @@ fn test_class_declaration() {
 }
 
 #[test]
-fn test_interface_declaration() {
-    assert!(analyze_code("interface Drawable { draw() : void; }").is_ok());
+fn test_trait_declaration() {
+    assert!(analyze_code("trait Drawable { fn draw() : void; }").is_ok());
 }
 
-/// An interface-typed receiver resolves a contract method against the
-/// interface's `methods` list (RTTI-backed dispatch), so `r.read()` on
+/// A trait-typed receiver resolves a contract method against the
+/// trait's `methods` list (RTTI-backed dispatch), so `r.read()` on
 /// `r : Reader` typechecks even though no class method table is consulted.
 #[test]
-fn test_interface_typed_receiver_resolves_contract_method() {
-    let src = "interface Reader { read() : i32; } \
+fn test_trait_typed_receiver_resolves_contract_method() {
+    let src = "trait Reader { fn read() : i32; } \
                class Mem implements Reader { \
                    v : i32, \
                    constructor(v : i32) { this.v = v; } \
@@ -87,16 +87,16 @@ fn test_interface_typed_receiver_resolves_contract_method() {
                fn main() : void { let m : Mem = new Mem(1); let _ = use_reader(m); }";
     assert!(
         analyze_code(src).is_ok(),
-        "a contract method on an interface-typed receiver must resolve"
+        "a contract method on a trait-typed receiver must resolve"
     );
 }
 
-/// A method absent from the interface contract is rejected — the
-/// interface path does not fall back to `method_not_found` on a class
+/// A method absent from the trait contract is rejected — the
+/// trait path does not fall back to `method_not_found` on a class
 /// table it never had (E0030).
 #[test]
-fn test_interface_typed_receiver_unknown_method_rejected() {
-    let src = "interface Reader { read() : i32; } \
+fn test_trait_typed_receiver_unknown_method_rejected() {
+    let src = "trait Reader { fn read() : i32; } \
                class Mem implements Reader { \
                    v : i32, \
                    constructor(v : i32) { this.v = v; } \
@@ -106,7 +106,7 @@ fn test_interface_typed_receiver_unknown_method_rejected() {
                fn main() : void { let m : Mem = new Mem(1); let _ = use_reader(m); }";
     assert!(
         analyze_code(src).is_err(),
-        "a method not in the interface contract must be rejected"
+        "a method not in the trait contract must be rejected"
     );
 }
 

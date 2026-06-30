@@ -11,7 +11,6 @@
 // same reduction outputs).
 
 fn main() : void {
-
     let W : i32 = 3600;
     let H : i32 = 3600;
     let MAX_ITER : i32 = 50;

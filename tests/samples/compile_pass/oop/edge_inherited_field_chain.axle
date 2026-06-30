@@ -7,22 +7,25 @@
 // writes flow correctly through a 3-deep chain.
 
 class Vehicle {
-    wheels: i32,
-    constructor(wheels: i32) {
+    wheels : i32;
+
+    constructor(wheels : i32) {
         this.wheels = wheels;
     }
 }
 
 class Car extends Vehicle {
-    doors: i32,
-    constructor(doors: i32) {
+    doors : i32;
+
+    constructor(doors : i32) {
         this.doors = doors;
     }
 }
 
 class SportsCar extends Car {
-    topSpeed: i32,
-    constructor(topSpeed: i32) {
+    topSpeed : i32;
+
+    constructor(topSpeed : i32) {
         this.topSpeed = topSpeed;
     }
 }
@@ -32,8 +35,8 @@ fn main() : i32 {
     let c : Car = new Car(2);
     let s : SportsCar = new SportsCar(300);
 
-    if (v.wheels != 4)    { exit(101); }
-    if (c.doors != 2)     { exit(102); }
+    if (v.wheels != 4) { exit(101); }
+    if (c.doors != 2) { exit(102); }
     if (s.topSpeed != 300) { exit(103); }
 
     return 0;

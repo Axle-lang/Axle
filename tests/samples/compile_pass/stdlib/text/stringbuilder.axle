@@ -7,14 +7,16 @@ fn main() : i32 {
     sb.append("hello ");
     sb.append("world ");
     sb.appendI32(42);
-    if (!sb.toString().equals("hello world 42"))   { return 1; }
-    if (sb.length() != 14)                                { return 2; }
-    if (sb.isEmpty())                                     { return 3; }
+    if (!sb.toString().equals("hello world 42")) {
+        return 1;
+    }
+    if (sb.length() != 14) { return 2; }
+    if (sb.isEmpty()) { return 3; }
 
     sb.clear();
-    if (!sb.isEmpty())                                    { return 4; }
+    if (!sb.isEmpty()) { return 4; }
 
     sb.append("xyz").reverse();
-    if (!sb.toString().equals("zyx"))              { return 5; }
+    if (!sb.toString().equals("zyx")) { return 5; }
     return 0;
 }

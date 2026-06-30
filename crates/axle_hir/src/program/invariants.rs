@@ -47,7 +47,7 @@ impl HirProgram {
         // Once sema emits any diagnostic it bails out before we get
         // here, so a clean `HirProgram` reaching this assert must
         // not carry any `HirType::Error` on a function signature,
-        // local, field, or interface method — those would crash
+        // local, field, or trait method — those would crash
         // codegen downstream. Catch the leak at sema time with a
         // pointer to the site instead.
         for f in &self.functions {
@@ -75,17 +75,14 @@ impl HirProgram {
                         });
                     }
                 }
-                HirTypeDef::Interface { name, methods, .. } => {
+                HirTypeDef::Trait { name, methods, .. } => {
                     for m in methods {
                         assert_ty_no_error(&m.return_type, || {
-                            format!("interface `{}` method `{}` return type", name, m.name)
+                            format!("trait `{}` method `{}` return type", name, m.name)
                         });
                         for p in &m.params {
                             assert_ty_no_error(&p.ty, || {
-                                format!(
-                                    "interface `{}` method `{}` param `{}`",
-                                    name, m.name, p.name
-                                )
+                                format!("trait `{}` method `{}` param `{}`", name, m.name, p.name)
                             });
                         }
                     }
@@ -131,10 +128,7 @@ impl HirProgram {
         assert!(r.load_abi_attrs, "analysis::load_abi_attrs did not run");
         assert!(r.inline_decision, "analysis::inline_decision did not run");
         assert!(r.subclass_closure, "analysis::subclass_closure did not run");
-        assert!(
-            r.interface_vtables,
-            "analysis::interface_vtables did not run"
-        );
+        assert!(r.trait_vtables, "analysis::trait_vtables did not run");
         assert!(r.template_body, "analysis::template_body did not run");
         assert!(
             r.intrinsic_lowering,

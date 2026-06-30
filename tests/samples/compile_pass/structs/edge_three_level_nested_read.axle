@@ -5,32 +5,26 @@
 // initialisation are used — no field write through a nested receiver,
 // which is a separate unsupported case.)
 struct Inner {
-    value: i32,
-    tag: i32,
+    value : i32;
+    tag   : i32;
 }
 
 struct Mid {
-    inner: Inner,
-    label: i32,
+    inner : Inner;
+    label : i32;
 }
 
 struct Outer {
-    mid: Mid,
-    id: i32,
+    mid : Mid;
+    id  : i32;
 }
 
 fn main() : i32 {
-    let o : Outer = Outer {
-        mid: Mid {
-            inner: Inner { value: 42, tag: 7 },
-            label: 100,
-        },
-        id: 9,
-    };
+    let o : Outer = Outer { mid: Mid { inner: Inner { value: 42, tag: 7 }, label: 100 }, id: 9 };
 
-    if (o.mid.inner.value != 42)  { exit(101); }   // deepest field
-    if (o.mid.inner.tag != 7)     { exit(102); }   // deepest sibling
-    if (o.mid.label != 100)       { exit(103); }   // mid-level sibling
-    if (o.id != 9)                { exit(104); }   // top-level sibling
+    if (o.mid.inner.value != 42) { exit(101); } // deepest field
+    if (o.mid.inner.tag != 7) { exit(102); }    // deepest sibling
+    if (o.mid.label != 100) { exit(103); }      // mid-level sibling
+    if (o.id != 9) { exit(104); }               // top-level sibling
     return 0;
 }

@@ -10,8 +10,9 @@
 // *inside a constructor body* are still pending — see
 // `pending_features/codegen_incomplete/try_catch_ctor_throw.axle`.
 exception MyError {
-    ctx: string;
-    constructor(message: string, ctx: string) {
+    ctx : string;
+
+    constructor(message : string, ctx : string) {
         super(message);
         this.ctx = ctx;
     }

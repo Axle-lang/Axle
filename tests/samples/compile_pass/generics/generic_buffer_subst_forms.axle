@@ -13,18 +13,16 @@
 // instantiations in one program force the rewriter to run per dimension.
 
 class Buffer<T> {
-    data : T[],
-    cap  : i32,
+    data : T[];
+    cap  : i32;
 
     constructor(c : i32) {
-        this.cap  = c;
+        this.cap = c;
         this.data = malloc<T>(c);
     }
-
     fn set(i : i32, v : T) : void {
         this.data[i] = v;
     }
-
     fn get(i : i32) : T {
         let out : T = this.data[i];
         return out;
@@ -41,15 +39,15 @@ fn main() : i32 {
     let bi : Buffer<i32> = new Buffer<i32>(4);
     bi.set(0, 7);
     bi.set(1, 7);
-    if (bi.get(0) != 7)              { return 1; }
-    if (!bi.slotEquals(1, 7))        { return 2; }
-    if (bi.slotEquals(0, 9))         { return 3; }
+    if (bi.get(0) != 7) { return 1; }
+    if (!bi.slotEquals(1, 7)) { return 2; }
+    if (bi.slotEquals(0, 9)) { return 3; }
 
     let bl : Buffer<i64> = new Buffer<i64>(4);
     bl.set(0, 5000000000);
-    if (bl.get(0) != 5000000000)     { return 4; }
+    if (bl.get(0) != 5000000000) { return 4; }
     if (!bl.slotEquals(0, 5000000000)) { return 5; }
-    if (bl.slotEquals(0, 1))         { return 6; }
+    if (bl.slotEquals(0, 1)) { return 6; }
 
     return 0;
 }

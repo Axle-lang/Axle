@@ -19,26 +19,35 @@
 //  102 — early-return path order wrong
 
 class Trace {
-    value : i32,
+    value : i32;
+
     constructor() {
         this.value = 0;
     }
 }
 
 fn record(t : Trace) : void {
-    defer { t.value = t.value * 10 + 1; }       // registered first -> fires last
-    defer { t.value = t.value * 10 + 2; }       // registered second -> fires first
+    defer {
+        t.value = t.value * 10 + 1; // registered first -> fires last
+    }
+    defer {
+        t.value = t.value * 10 + 2; // registered second -> fires first
+    }
     t.value = 0;
 }
 
 fn record_early(t : Trace, bail : i32) : void {
-    defer { t.value = t.value * 10 + 1; }
-    defer { t.value = t.value * 10 + 2; }
+    defer {
+        t.value = t.value * 10 + 1;
+    }
+    defer {
+        t.value = t.value * 10 + 2;
+    }
     t.value = 0;
     if (bail != 0) {
-        return;                                  // both defers still fire LIFO
+        return; // both defers still fire LIFO
     }
-    t.value = 999;                               // overwritten only on the non-bail path
+    t.value = 999; // overwritten only on the non-bail path
 }
 
 fn main() : i32 {

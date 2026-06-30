@@ -54,9 +54,8 @@ mod tests {
     fn class(name: &str, base: Option<TypeId>) -> HirTypeDef {
         HirTypeDef::Class {
             name: name.into(),
-            is_abstract: false,
             base,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),

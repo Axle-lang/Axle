@@ -46,14 +46,42 @@ use config::frameMillis;
 fn main() : void {
     let w : i32 = screenW;
     let h : i32 = screenH;
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) { Console::println("SDL_Init failed"); return; }
-    let win : ptr = SDL_CreateWindow("Axle Mario",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, SDL_WINDOW_SHOWN);
-    if (isNull(win)) { Console::println("SDL_CreateWindow failed"); SDL_Quit(); return; }
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        Console::println("SDL_Init failed");
+        return;
+    }
+    let win : ptr = SDL_CreateWindow(
+        "Axle Mario",
+        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED,
+        w,
+        h,
+        SDL_WINDOW_SHOWN
+    );
+    if (isNull(win)) {
+        Console::println("SDL_CreateWindow failed");
+        SDL_Quit();
+        return;
+    }
     let ren : ptr = SDL_CreateRenderer(win, 0 - 1, SDL_RENDERER_ACCEL_VSYNC);
-    if (isNull(ren)) { Console::println("SDL_CreateRenderer failed"); SDL_DestroyWindow(win); SDL_Quit(); return; }
-    let tex : ptr = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
-    if (isNull(tex)) { Console::println("SDL_CreateTexture failed"); SDL_Quit(); return; }
+    if (isNull(ren)) {
+        Console::println("SDL_CreateRenderer failed");
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        return;
+    }
+    let tex : ptr = SDL_CreateTexture(
+        ren,
+        SDL_PIXELFORMAT_ARGB8888,
+        SDL_TEXTUREACCESS_STREAMING,
+        w,
+        h
+    );
+    if (isNull(tex)) {
+        Console::println("SDL_CreateTexture failed");
+        SDL_Quit();
+        return;
+    }
 
     Console::println("Axle Mario — arrows/A-D move, Space jump, Esc quit.");
 
@@ -65,9 +93,13 @@ fn main() : void {
     let running : bool = true;
     while (running) {
         while (SDL_PollEvent(asPtr(ev)) != 0) {
-            if (readI32(ev, 0) == SDL_QUIT) { running = false; }
+            if (readI32(ev, 0) == SDL_QUIT) {
+                running = false;
+            }
         }
-        if (readU8(kb, SC_ESC as i64) != 0) { running = false; }
+        if (readU8(kb, SC_ESC as i64) != 0) {
+            running = false;
+        }
 
         world.update(kb);
         render(world, pixels, w, h);

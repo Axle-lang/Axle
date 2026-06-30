@@ -5,37 +5,45 @@
 use std::text::hashing::fnv1aBytes;
 
 class StrMap {
-    keys   : string[],
-    values : i32[],
-    states : i32[],
-    cap    : i32,
-    len    : i32,
+    keys   : string[];
+    values : i32[];
+    states : i32[];
+    cap    : i32;
+    len    : i32;
 
     constructor() {
         this.cap = 16;
         this.len = 0;
-        this.keys   = malloc<string>(16);
+        this.keys = malloc<string>(16);
         this.values = malloc<i32>(16);
         this.states = malloc<i32>(16);
         let i : i32 = 0;
-        while (i < 16) { this.states[i] = 0; i = i + 1; }
+        while (i < 16) {
+            this.states[i] = 0;
+            i = i + 1;
+        }
     }
-
-    fn size() : i32         { return this.len; }
-    fn isEmpty() : bool  { return this.len == 0; }
-
+    fn size() : i32 {
+        return this.len;
+    }
+    fn isEmpty() : bool {
+        return this.len == 0;
+    }
     fn rehashInto(new_cap : i32) : void {
         let old_cap : i32 = this.cap;
-        let old_keys   : string[] = this.keys;
-        let old_values : i32[]    = this.values;
-        let old_states : i32[]    = this.states;
+        let old_keys : string[] = this.keys;
+        let old_values : i32[] = this.values;
+        let old_states : i32[] = this.states;
         this.cap = new_cap;
         this.len = 0;
-        this.keys   = malloc<string>(new_cap);
+        this.keys = malloc<string>(new_cap);
         this.values = malloc<i32>(new_cap);
         this.states = malloc<i32>(new_cap);
         let j : i32 = 0;
-        while (j < new_cap) { this.states[j] = 0; j = j + 1; }
+        while (j < new_cap) {
+            this.states[j] = 0;
+            j = j + 1;
+        }
         let r : i32 = 0;
         while (r < old_cap) {
             if (old_states[r] == 1) {
@@ -44,7 +52,6 @@ class StrMap {
             r = r + 1;
         }
     }
-
     fn put(key : string, value : i32) : void {
         if ((this.len * 4) >= (this.cap * 3)) {
             this.rehashInto(this.cap * 2);
@@ -59,7 +66,7 @@ class StrMap {
             if (st == 0) {
                 let insert_at : i32 = i;
                 if (tomb >= 0) { insert_at = tomb; }
-                this.keys[insert_at]   = key;
+                this.keys[insert_at] = key;
                 this.values[insert_at] = value;
                 this.states[insert_at] = 1;
                 this.len = this.len + 1;
@@ -78,7 +85,6 @@ class StrMap {
             probed = probed + 1;
         }
     }
-
     fn get(key : string) : i32 {
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = this.cap - 1;
@@ -88,14 +94,15 @@ class StrMap {
             let st : i32 = this.states[i];
             if (st == 0) { return 0 - 1; }
             if (st == 1) {
-                if (this.keys[i].equals(key)) { return this.values[i]; }
+                if (this.keys[i].equals(key)) {
+                    return this.values[i];
+                }
             }
             i = (i + 1) & mask;
             probed = probed + 1;
         }
         return 0 - 1;
     }
-
     fn containsKey(key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = this.cap - 1;
@@ -112,7 +119,6 @@ class StrMap {
         }
         return false;
     }
-
     fn removeKey(key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = this.cap - 1;
@@ -142,40 +148,56 @@ fn main() : i32 {
     m.put("gamma", 3);
     m.put("delta", 4);
 
-    if (m.size() != 4)            { return 1; }
-    if (m.get("alpha") != 1)      { return 2; }
-    if (m.get("beta") != 2)       { return 3; }
-    if (m.get("gamma") != 3)      { return 4; }
-    if (m.get("delta") != 4)      { return 5; }
+    if (m.size() != 4) { return 1; }
+    if (m.get("alpha") != 1) { return 2; }
+    if (m.get("beta") != 2) { return 3; }
+    if (m.get("gamma") != 3) { return 4; }
+    if (m.get("delta") != 4) { return 5; }
     if (m.containsKey("epsilon")) { return 6; }
-    if (!m.containsKey("alpha"))  { return 7; }
+    if (!m.containsKey("alpha")) { return 7; }
 
     m.put("alpha", 100);
-    if (m.get("alpha") != 100)    { return 8; }
-    if (m.size() != 4)            { return 9; }
+    if (m.get("alpha") != 100) { return 8; }
+    if (m.size() != 4) { return 9; }
 
-    if (!m.removeKey("beta"))     { return 10; }
-    if (m.containsKey("beta"))    { return 11; }
-    if (m.size() != 3)            { return 12; }
+    if (!m.removeKey("beta")) { return 10; }
+    if (m.containsKey("beta")) { return 11; }
+    if (m.size() != 3) { return 12; }
     m.put("beta", 222);
-    if (m.get("beta") != 222)     { return 13; }
+    if (m.get("beta") != 222) { return 13; }
 
     // Force resize: 20 fresh string keys.
     let ks : string[20] = string[20];
-    ks[0]="k00"; ks[1]="k01"; ks[2]="k02"; ks[3]="k03"; ks[4]="k04";
-    ks[5]="k05"; ks[6]="k06"; ks[7]="k07"; ks[8]="k08"; ks[9]="k09";
-    ks[10]="k10"; ks[11]="k11"; ks[12]="k12"; ks[13]="k13"; ks[14]="k14";
-    ks[15]="k15"; ks[16]="k16"; ks[17]="k17"; ks[18]="k18"; ks[19]="k19";
+    ks[0] = "k00";
+    ks[1] = "k01";
+    ks[2] = "k02";
+    ks[3] = "k03";
+    ks[4] = "k04";
+    ks[5] = "k05";
+    ks[6] = "k06";
+    ks[7] = "k07";
+    ks[8] = "k08";
+    ks[9] = "k09";
+    ks[10] = "k10";
+    ks[11] = "k11";
+    ks[12] = "k12";
+    ks[13] = "k13";
+    ks[14] = "k14";
+    ks[15] = "k15";
+    ks[16] = "k16";
+    ks[17] = "k17";
+    ks[18] = "k18";
+    ks[19] = "k19";
     let i : i32 = 0;
     while (i < 20) {
         m.put(ks[i], i * 11);
         i = i + 1;
     }
-    if (m.size() != 24)           { return 14; }
-    if (m.get("k07") != 77)       { return 15; }
-    if (m.get("k19") != 209)      { return 16; }
-    if (m.get("alpha") != 100)    { return 17; }
-    if (m.get("delta") != 4)      { return 18; }
+    if (m.size() != 24) { return 14; }
+    if (m.get("k07") != 77) { return 15; }
+    if (m.get("k19") != 209) { return 16; }
+    if (m.get("alpha") != 100) { return 17; }
+    if (m.get("delta") != 4) { return 18; }
 
     return 0;
 }

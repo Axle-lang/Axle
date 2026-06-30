@@ -10,7 +10,7 @@ use axle_hir::{BuiltinId, FunctionId};
 /// so the call-site `match` exhaustiveness check catches a
 /// regression that forgets a path (e.g. silently routing an
 /// `OpaqueImport` to the same arm as `Unknown`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) enum CallableResolution {
     /// Compiler builtin (`exit`, `sleep`, …).
     Builtin(BuiltinId),
@@ -20,6 +20,10 @@ pub(crate) enum CallableResolution {
     /// surface this as `HirCallTarget::Import` and the linker
     /// stitches in the real binding.
     OpaqueImport,
+    /// `use …::method;` imported a name that exists only as a class
+    /// method (discovered in stdlib metadata), so a bare call can't
+    /// resolve it. Carries the owning class for a `Class::method` hint.
+    MethodImport { class: String, method: String },
     /// Name doesn't resolve anywhere — caller emits E0002.
     Unknown,
 }
@@ -42,9 +46,40 @@ impl LowerCtx {
             if let Some(fid) = self.naming.ids.lookup_function(orig) {
                 return CallableResolution::Function(fid);
             }
+            // A class-method name that maps to a codegen builtin
+            // (`Console::println` / `print` → the `__print*` family):
+            // resolve the bare-imported alias to that builtin so
+            // `use std::io::println; println(…)` actually dispatches.
+            if let Some(bid) = axle_hir::builtins::id_for_method(orig) {
+                return CallableResolution::Builtin(bid);
+            }
+            // The alias resolves to nothing free-callable. If the name is a
+            // stdlib *method* (`Class::method`) with no builtin, the bare
+            // import is a misuse — surface it as an error rather than a
+            // silent opaque import that codegen types as `void`. A name
+            // found nowhere in the stdlib stays an opaque (link-time) import.
+            if let Some(class) = self.stdlib_method_home(orig) {
+                return CallableResolution::MethodImport {
+                    class,
+                    method: orig.to_string(),
+                };
+            }
             return CallableResolution::OpaqueImport;
         }
         CallableResolution::Unknown
+    }
+
+    /// The owning class of a stdlib *method* named `name`, or `None` when
+    /// `name` is not a method of any stdlib class. Read straight off the
+    /// metadata's per-class method lists, so it tracks the stdlib surface
+    /// with no hard-coded class or method names.
+    fn stdlib_method_home(&self, name: &str) -> Option<String> {
+        self.stdlib_meta
+            .modules
+            .iter()
+            .flat_map(|m| &m.hir.classes)
+            .find(|c| c.methods.iter().any(|m| m == name))
+            .map(|c| c.name.clone())
     }
 
     /// Thin wrapper — `BUILTIN_NAMES` only carries genuinely free

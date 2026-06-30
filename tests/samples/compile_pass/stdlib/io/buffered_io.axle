@@ -20,11 +20,11 @@ fn main() : i32 ! IOException, FileNotFoundException {
 
     let br : BufferedReader = new BufferedReader(new FileInputStream(path));
     if (!br.readLine().equals("alpha")) { return 1; }
-    if (!br.readLine().equals("beta"))  { return 2; }
+    if (!br.readLine().equals("beta")) { return 2; }
     br.close();
 
     let f : File = new File(path);
-    if (!f.exists())                    { return 3; }
+    if (!f.exists()) { return 3; }
     f.delete();
     f.close();
     return 0;

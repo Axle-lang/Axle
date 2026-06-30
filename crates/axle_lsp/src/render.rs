@@ -15,6 +15,13 @@ pub fn render_type(hir: &HirProgram, ty: &HirType) -> String {
     axle_sema::pretty::pretty_type(&hir.types, ty)
 }
 
+/// Like [`render_type`] but resolves [`HirType::TypeParam`] indices against
+/// `type_params` — the declared generic parameter names of the enclosing
+/// function — so `fn id<T>(x: T) : T` renders with `T` rather than `T0`.
+fn render_type_named(hir: &HirProgram, ty: &HirType, type_params: &[String]) -> String {
+    axle_sema::pretty::pretty_type_named(&hir.types, ty, type_params)
+}
+
 /// One `name: Type` label per *user-facing* parameter — the synthetic
 /// `self` receiver sema stamps at `params[0]` of methods/ctors is
 /// skipped, so labels line up with the arguments the user types.
@@ -25,7 +32,13 @@ pub fn param_labels(hir: &HirProgram, f: &HirFunction) -> Vec<String> {
     };
     params
         .iter()
-        .map(|p| format!("{}: {}", p.name, render_type(hir, &p.ty)))
+        .map(|p| {
+            format!(
+                "{}: {}",
+                p.name,
+                render_type_named(hir, &p.ty, &f.type_params)
+            )
+        })
         .collect()
 }
 
@@ -90,7 +103,7 @@ pub fn error_set_suffix(hir: &HirProgram, f: &HirFunction) -> String {
         .iter()
         .map(|t| match t.peel_class_id() {
             Some(id) => render_type_id(hir, id),
-            None => render_type(hir, t),
+            None => render_type_named(hir, t, &f.type_params),
         })
         .collect::<Vec<_>>()
         .join(", ");
@@ -107,9 +120,6 @@ fn fn_qualifiers(f: &HirFunction) -> String {
     if matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }) {
         out.push_str("static ");
     }
-    if f.is_abstract {
-        out.push_str("abstract ");
-    }
     if f.is_async {
         out.push_str("async ");
     }
@@ -120,15 +130,22 @@ fn fn_qualifiers(f: &HirFunction) -> String {
 }
 
 /// Assemble the canonical signature spelling from pre-rendered labels,
-/// including the source modifier keywords (`static` / `async` / …) and
-/// the `!` error set so the rendered surface matches the source.
+/// including the source modifier keywords (`static` / `async` / …), the
+/// generic type-parameter clause (`<T, U>`), and the `!` error set so the
+/// rendered surface matches the source.
 pub fn signature_from_labels(hir: &HirProgram, f: &HirFunction, labels: &[String]) -> String {
+    let type_clause = if f.type_params.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", f.type_params.join(", "))
+    };
     format!(
-        "{}fn {}({}) : {}{}",
+        "{}fn {}{}({}) : {}{}",
         fn_qualifiers(f),
         f.name,
+        type_clause,
         labels.join(", "),
-        render_type(hir, &f.return_type),
+        render_type_named(hir, &f.return_type, &f.type_params),
         error_set_suffix(hir, f),
     )
 }

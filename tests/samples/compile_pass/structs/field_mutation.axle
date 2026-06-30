@@ -5,8 +5,8 @@
 // expression that reads the field, inside a branch, and across a loop.
 
 struct Vec2 {
-    x: i32,
-    y: i32,
+    x : i32;
+    y : i32;
 }
 
 fn main() : i32 {
@@ -20,7 +20,7 @@ fn main() : i32 {
     // overwrite using an expression that reads the same field
     v.x = v.x + 5;
     if (v.x != 15) { return 3; }
-    if (v.y != 20) { return 4; }   // sibling field untouched
+    if (v.y != 20) { return 4; } // sibling field untouched
 
     // write inside a branch
     if (v.y == 20) { v.y = 99; }
@@ -31,8 +31,8 @@ fn main() : i32 {
     for (i of 0..5) {
         acc.x = acc.x + i;
     }
-    if (acc.x != 10) { return 6; }  // 0 + 1 + 2 + 3 + 4
-    if (acc.y != 0)  { return 7; }  // untouched
+    if (acc.x != 10) { return 6; } // 0 + 1 + 2 + 3 + 4
+    if (acc.y != 0) { return 7; }  // untouched
 
     return 0;
 }

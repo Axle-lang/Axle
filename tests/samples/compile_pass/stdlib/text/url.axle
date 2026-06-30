@@ -9,11 +9,17 @@ use std::text::url::urlEncode;
 
 fn main() : i32 ! ParseException {
     let url : string = "https://example.com:8080/api?k=v";
-    if (!urlScheme(url).equals("https"))       { return 1; }
-    if (!urlHost(url).equals("example.com"))   { return 2; }
-    if (urlPort(url) != 8080)                          { return 3; }
-    if (!urlPath(url).equals("/api"))           { return 4; }
-    if (!urlEncode("a b").equals("a%20b"))      { return 5; }
-    if (!urlDecode("a%20b").equals("a b"))      { return 6; }
+    if (!urlScheme(url).equals("https")) { return 1; }
+    if (!urlHost(url).equals("example.com")) {
+        return 2;
+    }
+    if (urlPort(url) != 8080) { return 3; }
+    if (!urlPath(url).equals("/api")) { return 4; }
+    if (!urlEncode("a b").equals("a%20b")) {
+        return 5;
+    }
+    if (!urlDecode("a%20b").equals("a b")) {
+        return 6;
+    }
     return 0;
 }

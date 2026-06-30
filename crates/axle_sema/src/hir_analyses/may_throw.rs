@@ -77,7 +77,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
                 .get(ctor_of(name).as_str())
                 .map(|ctor_fid| (*class_id, *ctor_fid)),
             HirTypeDef::Struct { .. }
-            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Trait { .. }
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Alias { .. } => None,
         })
@@ -291,8 +291,8 @@ impl<'a> HirVisit for BodyScanner<'a> {
                         self.unresolvable = true;
                     }
                 },
-                HirCallTarget::InterfaceMethod { .. } => {
-                    // An interface call can dispatch to any implementing
+                HirCallTarget::TraitMethod { .. } => {
+                    // A trait call can dispatch to any implementing
                     // class body — without resolving the concrete target
                     // the precise edge is unknown, so stay conservative
                     // (the caller emits its post-call poll).
@@ -454,9 +454,8 @@ mod tests {
     ) -> axle_hir::TypeId {
         let class_id = p.push_type(HirTypeDef::Class {
             name: name.into(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             type_params: Vec::new(),

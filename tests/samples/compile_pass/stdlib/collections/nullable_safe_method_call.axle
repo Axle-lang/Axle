@@ -13,14 +13,14 @@ fn main() : i32 {
 
     // Present key: the method runs, the result re-wrapped as `R | null`.
     let upper : string = m.get("k")?.toUpperCase() ?? "X";
-    let len   : i32    = m.get("k")?.length() ?? -1;
+    let len : i32 = m.get("k")?.length() ?? -1;
     if (upper != "HELLO") { return 1; }
-    if (len != 5)         { return 2; }
+    if (len != 5) { return 2; }
 
     // Absent key: the call short-circuits to null.
-    let missing    : string | null = m.get("z")?.toUpperCase();
-    let missingLen : i32           = m.get("z")?.length() ?? -1;
-    if (missing != null)  { return 3; }
+    let missing : string | null = m.get("z")?.toUpperCase();
+    let missingLen : i32 = m.get("z")?.length() ?? -1;
+    if (missing != null) { return 3; }
     if (missingLen != -1) { return 4; }
 
     return 0;

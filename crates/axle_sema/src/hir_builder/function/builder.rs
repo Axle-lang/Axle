@@ -65,13 +65,18 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// `pin_self_param=true`, `ctx.fn_ctx.current_self_param` is updated
     /// around the body walk so bare-name field access resolves.
     self_class: Option<SelfBinding>,
+    /// If set, a leading by-value `self : <ty>` is injected before user
+    /// params (a trait `impl Self` body over a value receiver such as a
+    /// primitive). `this` in the body resolves to a `Param` read of `ty`
+    /// via `ctx.fn_ctx.current_value_self`. Mutually exclusive with
+    /// `self_class` (an object receiver).
+    value_self: Option<HirType>,
     user_params: &'a [Parameter],
     return_type: HirType,
     throws: Vec<HirType>,
     is_async: bool,
     is_native: bool,
     is_inline: bool,
-    is_abstract: bool,
     /// Class `TypeId` to pin into `ctx.fn_ctx.current_class` around the body
     /// walk. Set for methods, constructors, and destructors.
     pin_class: Option<TypeId>,
@@ -85,6 +90,9 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// verbatim, enabling direct libc / libm bindings without a Rust
     /// wrapper.
     link_name: Option<String>,
+    /// Generic type-parameter names for a generic free function. Non-empty
+    /// marks the abstract template (skipped by codegen, instantiated per call).
+    type_params: Vec<String>,
 }
 
 struct SelfBinding {
@@ -103,17 +111,25 @@ impl<'a> HirFunctionBuilder<'a> {
             name: name.into(),
             span,
             self_class: None,
+            value_self: None,
             user_params: &[],
             return_type: HirType::Unit,
             throws: Vec::new(),
             is_async: false,
             is_native: false,
             is_inline: false,
-            is_abstract: false,
             pin_class: None,
             kind_template: KindTemplate::Free,
             link_name: None,
+            type_params: Vec::new(),
         }
+    }
+
+    /// Record the generic type-parameter names of a generic free function,
+    /// so the built `HirFunction` is recognised as a template.
+    pub(in super::super) fn with_type_params(mut self, names: Vec<String>) -> Self {
+        self.type_params = names;
+        self
     }
 
     /// Stamp the LLVM symbol override from a `@link_name("...")`
@@ -154,6 +170,15 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
+    /// Inject a leading by-value `self : ty` parameter for a trait
+    /// `impl Self` body whose receiver is a value type (a primitive).
+    /// `build()` pins `ctx.fn_ctx.current_value_self` so `this` in the body
+    /// resolves to a `Param` read of `ty`.
+    pub(in super::super) fn with_value_self(mut self, ty: HirType) -> Self {
+        self.value_self = Some(ty);
+        self
+    }
+
     pub(in super::super) fn with_return_type(mut self, ty: HirType) -> Self {
         self.return_type = ty;
         self
@@ -180,15 +205,6 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    /// `abstract fn` — a bodyless class method. The flag is carried to
-    /// the `HirFunction` so the `abstract_methods` checks can enforce
-    /// the override obligation (E0024) and reject calls that resolve
-    /// here (E0025).
-    pub(in super::super) fn abstract_flag(mut self, is_abstract: bool) -> Self {
-        self.is_abstract = is_abstract;
-        self
-    }
-
     /// Pin `ctx.fn_ctx.current_class` to the given class `TypeId` during
     /// the body walk so bare-name references to class fields resolve
     /// as implicit `this.field`.
@@ -206,19 +222,45 @@ impl<'a> HirFunctionBuilder<'a> {
             name,
             span,
             self_class,
+            value_self,
             user_params,
             return_type,
             throws,
             is_async,
             is_native,
             is_inline,
-            is_abstract,
             pin_class,
             kind_template,
             link_name,
+            type_params,
         } = self;
 
         ctx.begin_function();
+
+        // A value-self receiver (primitive `impl Self`) injects a leading
+        // by-value `self` param and pins `current_value_self` so `this`
+        // resolves to a `Param` read. Exclusive with `self_class`.
+        let value_self_param = match (&self_class, value_self) {
+            (None, Some(ty)) => {
+                let id = ctx.alloc_param_id();
+                ctx.fn_ctx.scope.declare(
+                    naming::SELF_PARAM_NAME.to_string(),
+                    Symbol {
+                        kind: SymbolKind::Param(id),
+                        ty: ty.clone(),
+                        mutability: axle_ast::Mutability::Mutable,
+                    },
+                );
+                let p = HirParameter {
+                    id,
+                    name: naming::SELF_PARAM_NAME.to_string(),
+                    ty: ty.clone(),
+                    ..Default::default()
+                };
+                Some((p, id, ty))
+            }
+            _ => None,
+        };
 
         let (self_param, self_param_id) = match self_class {
             Some(binding) => {
@@ -247,7 +289,13 @@ impl<'a> HirFunctionBuilder<'a> {
             None => (None, None),
         };
 
-        let mut params: Vec<HirParameter> = self_param.into_iter().collect();
+        let value_self_pin = value_self_param
+            .as_ref()
+            .map(|(_, id, ty)| (*id, ty.clone()));
+        let mut params: Vec<HirParameter> = self_param
+            .into_iter()
+            .chain(value_self_param.map(|(p, _, _)| p))
+            .collect();
         params.extend(user_params.iter().map(|p| lower_param(ctx, p)));
 
         // Pin the ctor class so `lvalue::convert` permits `readonly`
@@ -259,7 +307,12 @@ impl<'a> HirFunctionBuilder<'a> {
         let prev_class = pin_class.map(|c| ctx.fn_ctx.current_class.replace(c));
         let prev_self = self_param_id.map(|id| ctx.fn_ctx.current_self_param.replace(id));
         let prev_ctor = ctor_class.map(|c| ctx.fn_ctx.current_ctor_class.replace(c));
+        let prev_value_self = value_self_pin.map(|pin| ctx.fn_ctx.current_value_self.replace(pin));
+        // Pin the declared return type so `return expr;` can box a primitive
+        // flowing into a trait-typed return slot (primitive→trait coercion).
+        let prev_return = ctx.fn_ctx.current_return_type.replace(return_type.clone());
         let hir_body = block::convert(ctx, body);
+        ctx.fn_ctx.current_return_type = prev_return;
         if let Some(p) = prev_class {
             ctx.fn_ctx.current_class = p;
         }
@@ -268,6 +321,9 @@ impl<'a> HirFunctionBuilder<'a> {
         }
         if let Some(p) = prev_ctor {
             ctx.fn_ctx.current_ctor_class = p;
+        }
+        if let Some(p) = prev_value_self {
+            ctx.fn_ctx.current_value_self = p;
         }
         let locals = ctx.take_current_locals();
 
@@ -307,10 +363,10 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async,
             is_native,
             is_inline,
-            is_abstract,
             locals,
             span,
             link_name,
+            type_params,
             ..Default::default()
         }
     }

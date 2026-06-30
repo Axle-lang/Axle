@@ -12,14 +12,22 @@ fn main() : i32 {
     let b : i32[] = malloc<i32>(10);
     let c : i32[] = malloc<i32>(10);
 
-    for (i of 0..10) { a[i] = i + 1; }   // a = [1, 2, …, 10]   (scalar)
-    for (i of 0..10) { b[i] = i * 2; }   // b = [0, 2, …, 18]   (scalar)
+    for (i of 0..10) {
+        a[i] = i + 1; // a = [1, 2, …, 10]   (scalar)
+    }
+    for (i of 0..10) {
+        b[i] = i * 2; // b = [0, 2, …, 18]   (scalar)
+    }
 
     // Vectorised: c[i] = 2*(i+1) + 2i = 4i + 2.
-    for (i of 0..10) { c[i] = a[i] * 2 + b[i]; }
+    for (i of 0..10) {
+        c[i] = a[i] * 2 + b[i];
+    }
 
     let s : i32 = 0;
-    for (i of 0..10) { s = s + c[i]; }   // Σ(4i+2), i=0..9 = 180 + 20 = 200
+    for (i of 0..10) {
+        s = s + c[i]; // Σ(4i+2), i=0..9 = 180 + 20 = 200
+    }
 
     return s;
 }

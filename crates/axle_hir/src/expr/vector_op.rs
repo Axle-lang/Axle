@@ -26,7 +26,7 @@
 /// `parse_simd_vec_name` accepts (`i8` / `i16` / `i32` / `i64` /
 /// `f32` / `f64`). `Copy` + `Eq` + `Hash` so the enclosing
 /// `HirCallTarget` stays trivially derivable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum VectorElem {
     I8,
     I16,
@@ -50,7 +50,7 @@ pub enum VectorElem {
 /// user-facing type spelling (`"f32x8"`), and the comparison helpers
 /// to write `if a.shape() == b.shape()` instead of
 /// `a.elem == b.elem && a.lanes == b.lanes`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct VectorShape {
     pub elem: VectorElem,
     pub lanes: u32,
@@ -297,7 +297,7 @@ impl VectorElem {
 /// (built by sema; the receiver isn't physically a separate slot at
 /// the AST level since the dispatch is `v.sum()`, but at HIR level
 /// the receiver becomes `args[0]` for uniformity).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum VectorOp {
     /// `Tx<L>.splat(v)` — broadcast scalar to every lane.
     Splat,

@@ -14,7 +14,7 @@ flavours :
   `do-while` loop. They influence how LLVM vectorises / unrolls
   the loop body. The parser rejects them anywhere else.
 - **Declaration annotations** — sit immediately above a `fn` /
-  `native fn` / `class` / `interface`. The compiler interprets
+  `native fn` / `class` / `trait`. The compiler interprets
   the ones it understands and carries unknown names through
   silently.
 
@@ -84,7 +84,7 @@ identifiers or expressions in the annotation slot.
 The two annotation slots treat unknown names differently :
 
 - **Declaration slot** (above a `fn` / `native fn` / `class` /
-  `interface`) accepts a free `@Name` or `@Name(args)`. Names the
+  `trait`) accepts a free `@Name` or `@Name(args)`. Names the
   compiler doesn't understand are not a hard error — they're
   carried through silently. The intent is forwards-compatibility :
   adding `@cfg(...)` or `@deprecated` later won't require

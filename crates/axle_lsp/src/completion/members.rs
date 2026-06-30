@@ -136,7 +136,7 @@ fn collect_user_type_members(
             fields,
             methods,
             base,
-            interfaces,
+            traits,
             ..
         } => {
             for f in fields {
@@ -184,7 +184,7 @@ fn collect_user_type_members(
             if let Some(base_id) = base {
                 collect_user_type_members(*base_id, hir, out, depth + 1, snippets);
             }
-            for iface in interfaces {
+            for iface in traits {
                 collect_user_type_members(*iface, hir, out, depth + 1, snippets);
             }
         }
@@ -198,11 +198,11 @@ fn collect_user_type_members(
                 });
             }
         }
-        HirTypeDef::Interface {
+        HirTypeDef::Trait {
             methods, extends, ..
         } => {
             for m in methods {
-                // An interface method exposes parameter *types*, not names —
+                // An trait method exposes parameter *types*, not names —
                 // use the rendered types as snippet placeholders.
                 let placeholders: Vec<String> = m
                     .params

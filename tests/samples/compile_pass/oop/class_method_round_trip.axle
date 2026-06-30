@@ -6,8 +6,9 @@
 // into `i32 main`.
 
 class Counter {
-    value: i32,
-    constructor(start: i32) {
+    value : i32;
+
+    constructor(start : i32) {
         this.value = start;
     }
     fn doubled() : i32 {

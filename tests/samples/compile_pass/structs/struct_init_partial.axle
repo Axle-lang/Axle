@@ -4,8 +4,8 @@
 // memory.
 
 struct Pair {
-    a: i32,
-    b: i32,
+    a : i32;
+    b : i32;
 }
 
 fn main() : i32 {

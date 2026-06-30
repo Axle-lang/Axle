@@ -176,17 +176,18 @@ mod tests {
         AxleType::Named {
             name: name.into(),
             generic_args: vec![],
+            is_dyn: false,
         }
     }
 
     fn class(name: &str, base: Option<&str>, is_exception: bool) -> ClassDecl {
         ClassDecl {
             name: name.into(),
-            is_abstract: false,
             base_class: base.map(named),
-            interfaces: vec![],
+            traits: vec![],
             members: Vec::<ClassMember>::new(),
             generic_params: vec![],
+            when_blocks: vec![],
             is_exception,
         }
     }

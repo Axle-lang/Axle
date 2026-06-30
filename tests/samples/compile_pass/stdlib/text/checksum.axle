@@ -7,17 +7,19 @@ use std::text::checksum::adler32Update;
 
 fn main() : i32 {
     // CRC32 of empty string is 0.
-    if (crc32("") != 0)            { return 1; }
+    if (crc32("") != 0) { return 1; }
     // Non-empty has non-zero CRC.
-    if (crc32("hello") == 0)       { return 2; }
+    if (crc32("hello") == 0) { return 2; }
     // Same input always produces same CRC.
-    if (crc32("hello") != crc32("hello")) { return 3; }
+    if (crc32("hello") != crc32("hello")) {
+        return 3;
+    }
     // Adler-32 of empty is 1 (per RFC 1950).
-    if (adler32("") != 1)          { return 4; }
-    if (adler32("hello") == 1)     { return 5; }
+    if (adler32("") != 1) { return 4; }
+    if (adler32("hello") == 1) { return 5; }
     // Update form chains: crc32Update(crc32("a"), "b") == crc32("ab").
     let chained : i64 = crc32Update(crc32("a"), "b");
-    if (chained != crc32("ab"))    { return 6; }
+    if (chained != crc32("ab")) { return 6; }
     let chained2 : i64 = adler32Update(adler32("a"), "b");
     if (chained2 != adler32("ab")) { return 7; }
     return 0;

@@ -98,9 +98,9 @@ fn pointer_wrapper_compatible(
 ) -> Option<bool> {
     match (from, to) {
         // `HeapOwned<Cls>` / `HeapShared<Cls>` flowing into a **bare**
-        // class- or interface-typed slot `User(_)`: defer to the
+        // class- or trait-typed slot `User(_)`: defer to the
         // hierarchy walker on the inner class ids, so a class pointer
-        // flows into a base- or interface-typed slot (`Mem*` → `Reader`,
+        // flows into a base- or trait-typed slot (`Mem*` → `Reader`,
         // `Cat*` → `Animal`). The target is restricted to a bare `User`
         // so a *wrapped* target (`Shared<Cell*>` = `HeapShared<Cell*>`)
         // falls through to the same-wrapper arms below, which unwrap both

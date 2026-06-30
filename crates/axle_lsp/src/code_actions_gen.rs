@@ -8,8 +8,8 @@
 //!   as placeholders just inside the closing paren.
 //! - **Generate constructor** — on a class / struct header that has fields
 //!   but no `constructor`, insert one that takes and assigns every field.
-//! - **Implement interface methods** — on a class header whose declared
-//!   interfaces require methods the class does not yet define, insert a stub
+//! - **Implement trait methods** — on a class header whose declared
+//!   traits require methods the class does not yet define, insert a stub
 //!   for each missing method.
 //!
 //! Each action builds a single insertion `TextEdit`; an edit is offered only
@@ -61,7 +61,7 @@ pub fn context_actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeAct
     out
 }
 
-/// Offer the type-scoped actions (constructor / interface stubs) when the
+/// Offer the type-scoped actions (constructor / trait stubs) when the
 /// cursor sits on a class / struct *header* — between the declaration keyword
 /// and its opening brace, in the active file — so a mere `: T` annotation use
 /// doesn't trigger it.
@@ -176,7 +176,7 @@ fn generate_constructor(
     }
 }
 
-/// Insert a stub for every interface method the class declares it implements
+/// Insert a stub for every trait method the class declares it implements
 /// but does not yet define.
 fn implement_methods(
     hir: &HirProgram,
@@ -189,9 +189,7 @@ fn implement_methods(
     let Some((
         _,
         HirTypeDef::Class {
-            interfaces,
-            methods,
-            ..
+            traits, methods, ..
         },
     )) = hir.types.get(tid.0 as usize)
     else {
@@ -204,8 +202,8 @@ fn implement_methods(
         .collect();
 
     let mut stubs = String::new();
-    for iface in interfaces {
-        let Some((_, HirTypeDef::Interface { methods: req, .. })) = hir.types.get(iface.0 as usize)
+    for iface in traits {
+        let Some((_, HirTypeDef::Trait { methods: req, .. })) = hir.types.get(iface.0 as usize)
         else {
             continue;
         };
@@ -231,7 +229,7 @@ fn implement_methods(
         return;
     }
     if let Some(edit) = insert_edit(source_map, body.source, body.insert_at, stubs, uri) {
-        out.push(action("Implement interface methods", edit));
+        out.push(action("Implement trait methods", edit));
     }
 }
 

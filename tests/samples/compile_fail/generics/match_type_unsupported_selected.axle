@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0602
+// Selecting a `match type` arm marked `unsupported "msg"` is a deliberate
+// compile-time rejection. Sema raises E0602 (carrying the author's message)
+// the moment the scrutinee resolves to that arm — here a concrete `i32`
+// switch whose `i32` arm is `unsupported`. The rejection happens in sema, so
+// the `Error` placeholder never reaches codegen.
+fn main() : i32 {
+    return match type i32 {
+        i32 => unsupported "i32 is not handled here",
+        _ => 0,
+    };
+}

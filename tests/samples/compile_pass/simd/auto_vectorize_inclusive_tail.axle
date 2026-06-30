@@ -11,12 +11,20 @@ fn main() : i32 {
     let b : i32[] = malloc<i32>(10);
     let c : i32[] = malloc<i32>(10);
 
-    for (i of 0..10) { a[i] = i + 1; }   // scalar (i used as value)
-    for (i of 0..10) { b[i] = i; }       // scalar
+    for (i of 0..10) {
+        a[i] = i + 1; // scalar (i used as value)
+    }
+    for (i of 0..10) {
+        b[i] = i; // scalar
+    }
 
-    for (i of 0..=9) { c[i] = a[i] + b[i]; }  // vectorised, inclusive
+    for (i of 0..=9) {
+        c[i] = a[i] + b[i]; // vectorised, inclusive
+    }
 
     let s : i32 = 0;
-    for (i of 0..10) { s = s + c[i]; }
+    for (i of 0..10) {
+        s = s + c[i];
+    }
     return s;
 }

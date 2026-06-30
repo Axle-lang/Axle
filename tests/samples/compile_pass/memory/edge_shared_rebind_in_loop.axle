@@ -6,8 +6,9 @@
 // doubled drop would. 200 turns keeps it cheap while still exercising
 // the refcount path many times.
 class Cell {
-    n: i32,
-    constructor(v: i32) {
+    n : i32;
+
+    constructor(v : i32) {
         this.n = v;
     }
 }
@@ -21,6 +22,6 @@ fn main() : i32 {
         i = i + 1;
     }
     if (last != 199) { return 1; }
-    if (i != 200)    { return 2; }
+    if (i != 200) { return 2; }
     return 0;
 }

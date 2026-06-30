@@ -1,10 +1,9 @@
-//! Struct, class, enum, interface, `impl` block, and type alias parsing.
+//! Struct, class, enum, trait, `impl` block, and type alias parsing.
 //!
 //! Split by syntactic kind:
 //! - [`class`] — `parse_class_decl`, constructor, class field
 //! - [`struct_decl`] — `parse_struct_decl` + the shared struct-field
 //!   parser
-//! - [`interface`] — `parse_interface_decl`
 //! - [`enum_decl`] — `parse_enum_decl`
 //! - [`type_alias`] — `parse_type_alias`
 //!
@@ -14,8 +13,8 @@
 mod class;
 mod enum_decl;
 mod exception;
-mod interface;
 mod struct_decl;
+mod trait_decl;
 mod type_alias;
 
 use crate::declarations::functions::FnModifiers;
@@ -86,19 +85,15 @@ impl Parser {
     /// field — the caller is then responsible for parsing the field.
     /// Errors if `async` was consumed but no method shape follows.
     pub(crate) fn try_parse_method(&mut self) -> Result<Option<DeclarationKind>, ParseError> {
-        // Optional `static` / `abstract` modifiers (class-level only).
-        // Consumed here so the rest of the method-parsing path doesn't
-        // have to thread the flags through every entry point. Both
-        // canonical orders (`static fn`, `abstract fn`) are accepted;
-        // `abstract static` is rejected downstream by sema (E0023).
+        // Optional `static` modifier (class-level only). Consumed here so
+        // the rest of the method-parsing path doesn't have to thread the
+        // flag through every entry point.
         let is_static = self.match_token(&Token::Static);
-        let is_abstract = self.match_token(&Token::Abstract);
 
         if self.check(&Token::Native) || self.check(&Token::Fn) || self.check(&Token::Inline) {
             return Ok(Some(self.parse_fn_function_decl_with_modifiers(
                 FnModifiers {
                     is_static,
-                    is_abstract,
                     ..FnModifiers::default()
                 },
             )?));
@@ -109,7 +104,6 @@ impl Parser {
                 FnModifiers {
                     is_async,
                     is_static,
-                    is_abstract,
                 },
             )?));
         }
@@ -144,5 +138,31 @@ impl Parser {
         &mut self,
     ) -> Result<Vec<axle_ast::AxleType>, ParseError> {
         self.parse_implements_list_with(|p| p.parse_type())
+    }
+
+    /// Parse a class's inheritance clause, supporting both forms:
+    /// - new `: Base, TraitA, TraitB` — a unified supertype list. The
+    ///   parser cannot tell a base class from a trait (both are type
+    ///   names), so it returns `(None, list)`; sema classifies each entry.
+    /// - legacy `extends Base implements I1, I2` — already split.
+    ///
+    /// The two are mutually exclusive (a `:` precludes `extends`/`implements`).
+    pub(crate) fn parse_supertypes(
+        &mut self,
+    ) -> Result<(Option<axle_ast::AxleType>, Vec<axle_ast::AxleType>), ParseError> {
+        if self.match_token(&Token::Colon) {
+            let mut list = vec![self.parse_type()?];
+            while self.match_token(&Token::Comma) {
+                list.push(self.parse_type()?);
+            }
+            Ok((None, list))
+        } else {
+            let base = if self.match_token(&Token::Extends) {
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
+            Ok((base, self.parse_implements_list_as_types()?))
+        }
     }
 }

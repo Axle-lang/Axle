@@ -1,21 +1,58 @@
 # `std/collections`
 
-Generic collections monomorphised per `(class, mono-dim)` tuple. Sema instantiates `ArrayList<i32>` etc. into a fresh `HirTypeDef::Class`, cached on `LowerCtx::generic_instances` keyed by `(template_id, mono_dims)`.
+Generic collections are **fully monomorphised** — sema instantiates
+`ArrayList<i32>` etc. into a fresh `HirTypeDef::Class`, cached on
+`LowerCtx::generic_instances` keyed by the **concrete type-argument tuple**.
+`ArrayList<File>` and `ArrayList<Socket>` are **distinct instances**, each
+carrying its real `type_args`; nothing collapses to an ABI dimension and the
+return type is never frozen across uses (the old "dimension erasure" model,
+with its `(template_id, mono_dims)` key and shared `_i64` instance, is gone).
 
-Mono dims: `i32` / `i64` / `f64` / `string`.
+These three classes are **pure Axle** (no native shim). They are
+instantiated **in the user's compilation, from method bodies carried in the
+stdlib metadata** — see
+[`../sema/lowering/stdlib-generic-monomorphisation.md`](../sema/lowering/stdlib-generic-monomorphisation.md).
+There are **no hand-written per-`(K, V)` factory shims** any more, and **no
+fixed type matrix**: any type argument works (primitives, strings, user
+classes, nested generics), bounded only by what `hash_key` accepts for a
+*key* and by the owned-element limitation below.
 
-**Dimension erasure.** A type-arg's mono dimension is its ABI width, not its source type (`mono_dimension_in`). Every class type-arg — a stdlib handle class (`i64` raw pointer) *or* an 8-byte heap pointer (`File`, `Socket`, a user class) — collapses to the **`i64`** dimension. The cache key keys on the dimension, so `ArrayList<File>` and `ArrayList<Socket>` share **one** instance (the `_i64` shim, identical GEP layout / sizeof). The instance freezes its `type_args` from the first site, so if `ArrayList<File>` is instantiated first, `socketList.get(0)` is *statically typed* as `File`. This is sound at the binary level (both are `i64`) — the cost is a source-level type-surface limitation, never a miscompile. A non-class wrapper around a primitive (`ArrayList<shared i32>`) has no flat ABI and is rejected.
+- `ArrayList<T>` — a growing array (`data : T[]` over `libc_malloc`, ×2
+  growth) in `axle/collections/arraylist.axle`.
+- `HashSet<T>` — an open-addressing SwissTable (the `HashMap` table without
+  the value array) in `axle/collections/hashset.axle`.
+- `HashMap<K, V>` — an open-addressing SwissTable in
+  `axle/collections/hashmap.axle`.
 
-Backing — all three classes are **pure Axle**, monomorphised into stdlib bitcode (no native shim):
-- `ArrayList<T>` — a growing array (`data : T[]` over `libc_malloc`, ×2 growth) in `axle/collections/arraylist.axle`.
-- `HashSet<T>` — an open-addressing SwissTable (the `HashMap` table without the value array) in `axle/collections/hashset.axle`.
-- `HashMap<K, V>` — an open-addressing SwissTable in `axle/collections/hashmap.axle`.
+`axle/collections/collections.axle` is the umbrella file: it carries only the
+framework contracts. The implementations sit one-per-file beside it. Class
+resolution is by bare name, so `use std::collections::ArrayList;` (and
+`HashSet` / `HashMap`) resolves regardless of which file holds the class.
 
-`axle/collections/collections.axle` is the umbrella file: it carries only the framework interfaces. The implementations sit one-per-file beside it. Class resolution is by bare name, so `use std::collections::ArrayList;` (and `HashSet` / `HashMap`) resolves regardless of which file holds the class.
+**Key types.** A `HashMap` key / `HashSet` element must be a type `hash_key`
+can hash (i32 / i64 / string / a class by pointer identity); `f64` keys are
+rejected (NaN-inequality + float-precision-as-equality footguns) — collect
+floats in an `ArrayList<f64>`.
+
+**Owned-element limitation.** A collection of elements that need per-element
+teardown — a `Shared<U>` element or an `own` class element — does not yet
+compile: the element-store `add(value)` stores a borrow into a backing-array
+slot that outlives the call, so it escapes its owner (E0513). (Writing the
+nested type now *parses* — `ArrayList<Shared<Point>>` — since the parser
+splits the fused `>>` close; the rejection is the store-escape, not the type
+syntax or its ABI, which `mono_dimension_in` already flattens to `i64`.) Until
+the fix lands, the carried bodies freeze per-element cleanup as `None`, so the
+leak it would cause is unreachable. The design that lifts the blocker
+(refcounted `Shared<U>` elements first — re-classify the slot cleanup to
+`RefcountDec` and balance an inc-on-store / dec-on-drop per instance — then
+`own` move-elements) is in
+[`.claude/plans/owned-collections.md`](../../plans/owned-collections.md); see
+also [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
+and `.claude/roadmap/remaining.md`.
 
 ## `class ArrayList<T>`
 
-T ∈ {i32, i64, f64, string}.
+`T` is any monomorphisable element type (primitives, strings, classes).
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -40,8 +77,13 @@ T ∈ {i32, i64, string} — **f64 elements deliberately unsupported**, the same
 
 ## `class HashMap<K, V>`
 
-K ∈ {i32, i64, string} — **f64 keys deliberately unsupported** (NaN inequality + float-precision-as-equality footguns).
-V ∈ {i32, i64, f64, string}. 12 K/V pairs total.
+A key `K` must be a type `hash_key` can hash (i32 / i64 / string / a class
+by pointer identity) — **f64 keys deliberately unsupported** (NaN inequality
++ float-precision-as-equality footguns; collect floats in an `ArrayList<f64>`).
+The value `V` is any monomorphisable type. There is **no fixed K/V matrix**:
+each `new HashMap<K, V>()` site monomorphises the class on demand from the
+body carried in the stdlib metadata, so there are no hand-written per-`(K, V)`
+factory shims.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -59,6 +101,9 @@ and `getOrDefault(k, d)` are equivalent single-probe miss-with-defaults;
 value-primitive `V` keeps its full range under `V | null` (a present flag
 rides alongside the payload, so a stored `0` is distinct from absence).
 
-## Reserved interfaces
+## Reserved traits
 
-Also defined for forward-compat in `axle/collections/collections.axle`: `interface Iterator<T>`, `interface Collection<T>`, `interface List<T>`, `interface Map<K, V>`, `interface Set<T>` — documentation today, functional once interface dispatch lands.
+Also defined in `axle/collections/collections.axle`: `trait Iterator<T>`,
+`trait Collection<T>`, `trait List<T>`, `trait Map<K, V>`, `trait Set<T>` —
+named contracts a class opts into with `: Trait`, where the conformance check
+enforces the required method set.

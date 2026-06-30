@@ -23,18 +23,18 @@
 //! - [`return_type`] — return-type assignability against the
 //!   function's declared return.
 
-pub mod abstract_methods;
 pub mod async_check;
 pub mod closeable_check;
 pub mod double_await;
 pub mod exception_check;
 pub mod flow;
-pub mod interface_conformance;
 pub mod main_present;
 pub mod ownership;
 pub mod range_check;
 pub mod return_type;
+pub mod trait_conformance;
 pub mod unsupported_features;
+pub mod value_trait_use;
 
 /// Shared fixtures for the `hir_checks` unit-test modules. Hosting the
 /// one `(stmts, locals) -> HirFunction` builder here keeps the flow

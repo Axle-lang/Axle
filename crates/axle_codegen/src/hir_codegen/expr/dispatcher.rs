@@ -94,9 +94,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, a.ty, &a.args, expr.id),
-        HirExprKind::MallocArray(m) => {
-            mem::malloc_array(cg, &m.elem, &m.count, m.strategy, m.runtime_check)
-        }
+        HirExprKind::MallocArray(m) => mem::malloc_array(
+            cg,
+            &m.elem,
+            &m.count,
+            m.strategy,
+            m.runtime_check,
+            m.zero_data,
+        ),
 
         HirExprKind::RefcountInc { class_id, inner } => {
             refcount::refcount_inc(cg, *class_id, inner)
@@ -137,6 +142,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::TypeCheck(t) => rtti::type_check(cg, &t.expr, t.against),
 
         HirExprKind::Match(m) => match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
+
+        // `match type` is resolved entirely by sema; a residual one here
+        // means resolution was skipped — an internal error, never user-facing.
+        HirExprKind::MatchType(_) => Err(internal_err(msg::MATCH_TYPE_REACHED_CODEGEN)),
 
         HirExprKind::Lambda(_) => stubs::lambda(cg),
 

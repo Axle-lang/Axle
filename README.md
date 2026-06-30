@@ -80,7 +80,7 @@ axle build prog.axle --emit={ast,hir,llvm,asm,object,binary}
 |---|---|---|
 | **Memory** | GC pauses *or* fighting a borrow checker | Compiler-driven **escape analysis + 4 storage tiers** — deterministic frees, zero annotations in the common case |
 | **Performance** | Interpreter / JIT warm-up | **Native binaries via LLVM 18** with the full `-O0…-O3` pipeline, SIMD intrinsics, and aggressive metadata (`!tbaa`, `!nonnull`, branch weights) |
-| **Ergonomics** | Verbose systems languages | TypeScript-shaped syntax: classes, interfaces, `match`, nullable types `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
+| **Ergonomics** | Verbose systems languages | TypeScript-shaped syntax: classes, traits, `match`, nullable types `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
 | **Concurrency** | Callback soup or colored functions | `spawn fn(...)` → `Task<T>` → `.join()` over OS threads, `synchronized` blocks, atomics, channels |
 | **Errors** | Cryptic compiler output | Every diagnostic carries a span, a message **and an actionable hint**, rendered with source snippets (ariadne) |
 
@@ -134,7 +134,7 @@ fn process(path : string) {
 }
 ```
 
-Plus: structs with value semantics, generics (monomorphised), enums, inheritance + interfaces, SIMD vector types (`f32x8.fma(...)` → real AVX), `unsafe { }` as a hard gate for raw-pointer work, and a `use std::…` module system with a batteries-included stdlib (collections, io, net, text, time, concurrent…).
+Plus: structs with value semantics, generics (monomorphised), enums, inheritance + traits, SIMD vector types (`f32x8.fma(...)` → real AVX), `unsafe { }` as a hard gate for raw-pointer work, and a `use std::…` module system with a batteries-included stdlib (collections, io, net, text, time, concurrent…).
 
 The complete spec lives in [`.claude/docs/language.md`](.claude/docs/language.md); the user guide in [`docs/`](docs/src/).
 

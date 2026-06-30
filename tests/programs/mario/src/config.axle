@@ -26,24 +26,24 @@ const maxFall : i32 = 12;
 const moveAccel : i32 = 2;
 const maxRun : i32 = 6;
 const friction : i32 = 1;
-const jumpVel : i32 = 12;  // apex ≈ 4.8 cells — clears 2-tall blocks
+const jumpVel : i32 = 12; // apex ≈ 4.8 cells — clears 2-tall blocks
 const stompBounce : i32 = 10;
 const enemySpeed : i32 = 1;
-const moveCoyote : i32 = 5;  // frames a tap/hold keeps you moving
-const jumpBufferFrames : i32 = 6;  // remember a jump press this long
-const coyoteFrames : i32 = 5;  // grace to jump after leaving ground
+const moveCoyote : i32 = 5;       // frames a tap/hold keeps you moving
+const jumpBufferFrames : i32 = 6; // remember a jump press this long
+const coyoteFrames : i32 = 5;     // grace to jump after leaving ground
 const frameMillis : i64 = 50;
 const startLives : i32 = 3;
 
 // ── Tile codes (ASCII) ──────────────────────────────────────
-const tEmpty : i32 = 32;  // ' '
-const tGround : i32 = 61;  // '='
-const tBrick : i32 = 66;  // 'B'
-const tQuestion : i32 = 63;  // '?'
-const tUsed : i32 = 85;  // 'U'
-const tPipe : i32 = 80;  // 'P'
-const tCoin : i32 = 111;  // 'o'
-const tFlag : i32 = 70;  // 'F'
+const tEmpty : i32 = 32;    // ' '
+const tGround : i32 = 61;   // '='
+const tBrick : i32 = 66;    // 'B'
+const tQuestion : i32 = 63; // '?'
+const tUsed : i32 = 85;     // 'U'
+const tPipe : i32 = 80;     // 'P'
+const tCoin : i32 = 111;    // 'o'
+const tFlag : i32 = 70;     // 'F'
 
 // ── Input action codes ──────────────────────────────────────
 const actNone : i32 = 0;

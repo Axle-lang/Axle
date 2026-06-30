@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0015
+// A `when T : Printable { … }` gated method is materialised only on an
+// instantiation whose `T` satisfies the bound. Here `Holder<i32>` is built
+// with `i32`, which does not implement `Printable` (no `implements`, no
+// `impl Self` table, no structural match), so the `boosted()` group is NOT
+// materialised on the `Holder<i32>` method table. The call `h.boosted()`
+// therefore resolves to nothing — an ordinary method-not-found E0015. The
+// class itself instantiates fine: the `when` bound gates the method group,
+// it does not reject the class (§5.11.1).
+
+trait Printable {
+    fn show() : string;
+}
+
+class Holder<T> {
+    count : i32,
+    constructor(c : i32) { this.count = c; }
+
+    when T : Printable {
+        fn boosted() : i32 {
+            return this.count + 2;
+        }
+    }
+}
+
+fn main() : i32 {
+    let h : Holder<i32> = new Holder<i32>(5);
+    return h.boosted(); // i32 is not Printable → gated method absent → E0015
+}

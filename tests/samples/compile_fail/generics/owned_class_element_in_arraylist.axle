@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0604
+// `Node` owns a heap object field (`inner`), so a destructor is synthesised
+// for it. `ArrayList<T>` is a carried-body generic collection whose per-element
+// cleanup is frozen to `ArrayElementCleanup::None`, so an owned/heap-class
+// element would leak when the list is dropped. The instantiation
+// `ArrayList<Node>` is rejected at the bound. (A value/primitive element such
+// as `ArrayList<i32>` carries no cleanup and stays legal.)
+use std::collections::ArrayList;
+
+class Inner {
+    n : i32;
+
+    constructor(v : i32) {
+        this.n = v;
+    }
+}
+
+class Node {
+    inner : Inner;
+
+    constructor() {
+        this.inner = new Inner(0);
+    }
+}
+
+fn main() : i32 {
+    let lst : ArrayList<Node> = new ArrayList<Node>();
+    return 0;
+}

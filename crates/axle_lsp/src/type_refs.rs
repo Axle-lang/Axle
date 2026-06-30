@@ -24,7 +24,7 @@ use axle_hir::{
 /// Source window re-lexed before a function body to recover the signature's
 /// parameter / return-type annotations (no HIR span names them directly).
 const SIG_WINDOW: usize = 512;
-/// Source window re-lexed after a type's name to recover its base / interface
+/// Source window re-lexed after a type's name to recover its base / trait
 /// clause (`class D : Base implements I`).
 const HEAD_WINDOW: usize = 256;
 /// Source window appended to an occurrence span when locating the type
@@ -153,7 +153,7 @@ fn type_short_name(hir: &HirProgram, id: TypeId) -> Option<String> {
     let full = match def {
         HirTypeDef::Struct { name, .. }
         | HirTypeDef::Class { name, .. }
-        | HirTypeDef::Interface { name, .. }
+        | HirTypeDef::Trait { name, .. }
         | HirTypeDef::Enum { name, .. }
         | HirTypeDef::Alias { name, .. } => name.as_str(),
     };
@@ -166,7 +166,7 @@ fn type_short_name(hir: &HirProgram, id: TypeId) -> Option<String> {
 fn fields_of(def: &HirTypeDef) -> &[HirField] {
     match def {
         HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => fields,
-        HirTypeDef::Interface { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => &[],
+        HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => &[],
     }
 }
 
@@ -259,7 +259,7 @@ fn scan_before(
 }
 
 /// Append every `name` occurrence in the `window`-byte region starting at
-/// `anchor`'s end — the base / interface clause that follows a type name.
+/// `anchor`'s end — the base / trait clause that follows a type name.
 fn scan_after(
     source_map: &SourceMap,
     anchor: Span,

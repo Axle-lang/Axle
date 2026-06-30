@@ -54,6 +54,36 @@ impl Walker<'_> {
         // tier-correctly — the plan (header + libc/huge size) was
         // resolved at registration from the init's alloc strategy.
         if let Some(plan) = self.array_drops.get(&local).copied() {
+            // An owning-element array (`Shared<U>[]`, owned-class-with-dtor
+            // `[]`) must dec / dtor each live slot before the buffer is freed.
+            // `promote_array_size` typed the local `HeapOwned<elem>`; peel one
+            // level to the element and classify it. When the element needs a
+            // per-slot cleanup AND the buffer is the header-prefixed libc
+            // shape `FreeArray` codegen frees (it reads the length header and
+            // frees the base at `ptr - 16`), emit `FreeArray` — which carries
+            // the per-slot walk — instead of the cleanup-less `DropArray`. A
+            // POD element keeps `DropArray` (no per-slot work, no cost); the
+            // rare owning header-less `ArrayRepeat` / huge-tier buffers also
+            // keep `DropArray` and leak their elements (memory-safe) pending
+            // the unified tier+header+per-element teardown. The buffer is
+            // zero-initialised for owning elements (sema's `zero_data`), so
+            // the per-slot `RefcountDec` is null-safe over unwritten capacity.
+            let elem_cleanup = local_ty
+                .peel_pointer()
+                .map(|e| self.classify_array_element(e))
+                .unwrap_or(axle_hir::ArrayElementCleanup::None);
+            if plan.has_header
+                && plan.huge_size.is_none()
+                && !matches!(elem_cleanup, axle_hir::ArrayElementCleanup::None)
+            {
+                return HirStmt::new(
+                    HirStmtKind::FreeArray {
+                        ptr: inner,
+                        element_cleanup: elem_cleanup,
+                    },
+                    span,
+                );
+            }
             return HirStmt::new(
                 HirStmtKind::DropArray {
                     ptr: inner,

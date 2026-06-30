@@ -141,10 +141,26 @@ class ArrayList<T> {
         let slot : i64 = index as i64;
         let removed : T = this.data[slot];
 
-        let i : i64 = slot;
-        while (i < this.len - 1) {
-            this.data[i] = this.data[i + 1];
-            i = i + 1;
+        // Compact into a fresh buffer rather than shifting in place. An
+        // in-place left-shift (`data[i] = data[i+1]`) leaves the old last
+        // element duplicated in the vacated tail slot — a raw pointer copy —
+        // and the destructor releases the whole backing buffer up to its
+        // allocation length, so an owning duplicate beyond the new logical
+        // length would be decremented twice (double-free). Copying the kept
+        // elements into a fresh zero-initialised buffer and letting the old
+        // buffer free without a per-element decrement (a move) leaves exactly
+        // one live reference per element; `removed` carries the sole reference
+        // to the element leaving the list.
+        let oldData : T[] = this.data;
+        this.data = malloc<T>(this.cap);
+        let w : i64 = 0;
+        let rd : i64 = 0;
+        while (rd < this.len) {
+            if (rd != slot) {
+                this.data[w] = oldData[rd];
+                w = w + 1;
+            }
+            rd = rd + 1;
         }
         this.len = this.len - 1;
         return removed;
@@ -158,9 +174,7 @@ class ArrayList<T> {
     fn indexOf(value : T) : i32 {
         let i : i64 = 0;
         while (i < this.len) {
-            if (this.data[i] == value) {
-                return i as i32;
-            }
+            if (this.data[i] == value) { return i as i32; }
             i = i + 1;
         }
         return -1;
@@ -175,36 +189,4 @@ class ArrayList<T> {
     fn contains(value : T) : bool {
         return this.indexOf(value) >= 0;
     }
-}
-
-// ─── ArrayList<T> factory shims — one per mono dimension ──────────
-
-/**
- * Pure-Axle generic classes are monomorphised and emitted into stdlib
- * bitcode at build time — there is no Rust shim behind the FFI
- * symbol. Each `new ArrayList<T>()` site below forces
- * `try_instantiate` to clone every method for that `T`;
- * `rewrite_stdlib_names` then mangles each clone to
- * `__axle_stdlib_arraylist_ArrayList_<T>_<method>`.
- *
- * The wrappers carry an explicit `@link_name` so they land at the
- * canonical `_<T>_new` symbol the user-side allocation codegen
- * resolves against.
- */
-
-@link_name("__axle_stdlib_arraylist_ArrayList_i32_new")
-fn __arraylist_new_i32() : ArrayList<i32> {
-    return new ArrayList<i32>();
-}
-@link_name("__axle_stdlib_arraylist_ArrayList_i64_new")
-fn __arraylist_new_i64() : ArrayList<i64> {
-    return new ArrayList<i64>();
-}
-@link_name("__axle_stdlib_arraylist_ArrayList_f64_new")
-fn __arraylist_new_f64() : ArrayList<f64> {
-    return new ArrayList<f64>();
-}
-@link_name("__axle_stdlib_arraylist_ArrayList_string_new")
-fn __arraylist_new_string() : ArrayList<string> {
-    return new ArrayList<string>();
 }

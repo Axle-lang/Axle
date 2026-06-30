@@ -37,9 +37,7 @@ fn crc32Update(seed : i64, data : string) : i64 {
         for (bit of 0..8) {
             let lsb : i64 = crc & 1;
             crc = (crc >> 1) & CRC32_MASK;
-            if (lsb != 0) {
-                crc = crc ^ CRC32_POLYNOMIAL;
-            }
+            if (lsb != 0) { crc = crc ^ CRC32_POLYNOMIAL; }
         }
     }
 

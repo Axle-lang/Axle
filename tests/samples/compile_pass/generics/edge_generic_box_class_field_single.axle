@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 5
+// A generic class storing an `own` CLASS-typed field, instantiated at a
+// class argument (Box<Point>). The constructor moves ownership of the
+// heap `Point` into the field; the instance's synthesised destructor
+// frees it exactly once at scope exit. The moved-in `Point` therefore
+// stays heap-resident (never arena-promoted), so the destructor's free
+// and the per-frame arena reset do not both reclaim it.
+//
+// The field is read back into a separate local (`p`) and used after the
+// owner would otherwise be dropped: the returned scalar (`p.x`) is a copy
+// hoisted before the destructor runs, so it never reads freed storage.
+
+class Box<T> {
+    value : T;
+
+    constructor(own value : T) {
+        this.value = value;
+    }
+    fn get() : T {
+        return this.value;
+    }
+}
+
+class Point {
+    x : i32;
+
+    constructor(x : i32) {
+        this.x = x;
+    }
+}
+
+fn main() : i32 {
+    let b : Box<Point> = new Box<Point>(new Point(5));
+    let p : Point = b.get();
+    return p.x;
+}

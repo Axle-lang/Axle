@@ -1,5 +1,5 @@
 //! Generative code actions: fill function arguments, generate constructor,
-//! implement interface methods. Each asserts the action surfaces for the
+//! implement trait methods. Each asserts the action surfaces for the
 //! right cursor context and that its edit is well-formed.
 
 use axle_lsp::analysis::analyze_once;
@@ -120,7 +120,7 @@ fn test_generate_constructor_absent_when_one_exists() {
 
 #[test]
 fn test_implement_interface_methods_inserts_missing_stub() {
-    let src = "interface Greeter { greet() : i32; }\n\
+    let src = "trait Greeter { fn greet() : i32; }\n\
                class Robot implements Greeter { }\n\
                fn main() : i32 { return 0; }\n";
     let doc = doc_with(src);
@@ -128,9 +128,9 @@ fn test_implement_interface_methods_inserts_missing_stub() {
     let col = src.lines().nth(1).unwrap().find("Robot").unwrap() as u32 + 1;
     let actions = actions_at(&doc, 1, col);
     let (_, text) =
-        find_action(&actions, "Implement interface methods").expect("an implement-methods action");
+        find_action(&actions, "Implement trait methods").expect("an implement-methods action");
     assert!(
         text.contains("fn greet()"),
-        "stub for the missing interface method: {text:?}"
+        "stub for the missing trait method: {text:?}"
     );
 }

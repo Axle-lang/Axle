@@ -9,12 +9,12 @@
 // `return -1` (not found) must be unreachable on this path.
 
 fn find_product(rows : i32, cols : i32) : i32 {
-    let target : i32 = rows * cols;            // 42
+    let target : i32 = rows * cols; // 42
     for (i of 0..10) {
         for (j of 0..10) {
             if (i * j == target) {
                 if (i > 0) {
-                    return i * j;               // early return through 2 loops
+                    return i * j; // early return through 2 loops
                 }
             }
         }

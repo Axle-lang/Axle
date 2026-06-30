@@ -14,6 +14,14 @@ impl Parser {
         ParseError::new(message, self.current_span())
     }
 
+    /// Error helper — builds a `ParseError` at an explicit span. Used when
+    /// the diagnostic belongs to a construct already consumed (so the
+    /// cursor has moved past it), e.g. a `@derive` failure attributed to
+    /// the class declaration rather than the token following it.
+    pub fn error_at(&self, message: &str, span: axle_ast::Span) -> ParseError {
+        ParseError::new(message, span)
+    }
+
     /// Error with a user-facing hint.
     pub fn error_hint(&self, message: &str, hint: &str) -> ParseError {
         ParseError::with_hint(message, self.current_span(), hint)
@@ -48,14 +56,13 @@ impl Parser {
                     | Token::Let
                     | Token::Class
                     | Token::Struct
-                    | Token::Interface
+                    | Token::Trait
                     | Token::Enum
                     | Token::TypeAlias
                     | Token::Use
                     | Token::Pub
                     | Token::Native
                     | Token::Async
-                    | Token::Abstract
                     | Token::Inline
                     | Token::At
             ) {
@@ -111,19 +118,19 @@ impl Parser {
         }
 
         while !self.is_at_end() {
-            if self.check(&Token::RBrace) || self.starts_statement() {
+            if self.check(&Token::RBrace) || self.at_block_item_start() {
                 return;
             }
             self.advance();
         }
     }
 
-    /// Whether the current token can begin a statement — the resync
+    /// Whether the current token can begin a block item — the resync
     /// target set for [`Self::synchronize_in_block`]. Covers
     /// variable-declaration starts (`let` / `const` / type-led /
     /// identifier-led, via [`Self::is_variable_decl_start`]) plus every
     /// statement-leading keyword and block opener.
-    fn starts_statement(&self) -> bool {
+    fn at_block_item_start(&self) -> bool {
         if self.is_variable_decl_start() {
             return true;
         }
@@ -132,7 +139,7 @@ impl Parser {
             Token::Fn
                 | Token::Class
                 | Token::Struct
-                | Token::Interface
+                | Token::Trait
                 | Token::Enum
                 | Token::TypeAlias
                 | Token::If
@@ -194,7 +201,6 @@ impl Parser {
                 | Token::Fn
                 | Token::Pub
                 | Token::Static
-                | Token::Abstract
                 | Token::Native
                 | Token::Inline
                 | Token::Async

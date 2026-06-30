@@ -13,7 +13,7 @@ enum StructBodyMember {
 }
 
 impl Parser {
-    /// Parse struct declaration: struct Name [implements Interface, ...] { field: type, ... }
+    /// Parse struct declaration: struct Name [implements Trait, ...] { field: type, ... }
     /// Also supports method declarations inside the struct body.
     pub(crate) fn parse_struct_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Struct)?;

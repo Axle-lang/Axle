@@ -11,7 +11,7 @@ stdlib_class/
 ├── register.rs              — register synthesised types into the IdTable
 ├── register_methods.rs      — register each synthesised class's methods as functions
 ├── synthesize.rs            — build the HirTypeDef::Class from metadata
-├── synthesize_interface.rs  — build the HirTypeDef::Interface from metadata
+├── synthesize_trait.rs  — build the HirTypeDef::Trait from metadata
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
 └── instantiate/
     ├── mod.rs               — `try_instantiate` orchestrator + `mono_dimension_in`
@@ -37,9 +37,9 @@ Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `pr
 
 1. When `resolve_type` or a `catch e : X` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
 2. If found, `synthesize::synthesize` materialises a `HirTypeDef::Class` in the current program, registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`.
-3. If no class matches, the same path falls back to `stdlib_meta.find_interface_any_module(name)` and calls `synthesize_interface::synthesize_interface` — stdlib functions taking an interface receiver (`ThreadPoolExecutor.execute(Runnable)`, `try-with-resources` on `Closeable`, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
+3. If no class matches, the same path falls back to `stdlib_meta.find_trait_any_module(name)` and calls `synthesize_trait::synthesize_trait` — stdlib functions taking a trait receiver (`ThreadPoolExecutor.execute(Runnable)`, `try-with-resources` on `Closeable`, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
 4. **Inheritance.** `synthesize` always prepends the immediate base class's field layout to the child's own (re-declared names dedupe, own shadows inherited) — `synthesize` short-circuits on `lookup_type`, so the parent walk is idempotent. This matters as soon as a child declares its own fields *and* extends a parent that has fields : `exception HttpException extends IOException { code: i32, … }` builds `[message, code]` rather than dropping the inherited `message`. Inherited entries are attributed to the call-site span (the user reference that triggered synthesis), not the parent class's source span.
-5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Interfaces yield a `HirTypeDef::Interface` with method signatures only ; bodies live in the implementing class.
+5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Traits yield a `HirTypeDef::Trait` with method signatures only ; bodies live in the implementing class.
 
 ### Class shapes (handle / exception-heap / regular-heap)
 
@@ -70,25 +70,40 @@ through the Phase 2 monomorphisation path below.
 
 ### Module-namespace reachability (`use std;` / `use std::concurrent;`)
 
-`synthesize_module_namespace` (in `mod.rs`) walks every function the namespace covers and pulls a function in iff **every** user-type reference in its signature is synthesisable — i.e. resolves to a stdlib class **or** a stdlib interface. Functions whose signatures bottom out in something we can't materialise (enums, type aliases) stay reachable only through an explicit `use std::module::fn;`.
+`synthesize_module_namespace` (in `mod.rs`) walks every function the namespace covers and pulls a function in iff **every** user-type reference in its signature is synthesisable — i.e. resolves to a stdlib class **or** a stdlib trait. Functions whose signatures bottom out in something we can't materialise (enums, type aliases) stay reachable only through an explicit `use std::module::fn;`.
 
-## Generic instantiation (Phase 2 mono)
+## Generic instantiation — full monomorphisation
 
 For generic classes like `ArrayList<T>`, sema clones methods per instantiation:
 - `ArrayList<i32>.add(i32)` → new `FunctionId` cloned from template, signature substituted
 - `ArrayList<string>.add(string)` → another `FunctionId` cloned, another signature
 
-Concrete types collapse to the 4 FFI mono dims (`i32` / `i64` / `f64` / `string`) via `mono_dimension_in`. Every **class** type-arg — whether an `i64`-handle stdlib class or an 8-byte heap pointer — collapses to the `i64` dimension, because both are 64-bit-wide values at the ABI level. A handle class MUST route through `i64`, never `i32`: a 64-bit raw pointer through the `_i32` shim would truncate every store at the call boundary.
+The `LowerCtx::generic_instances` cache is keyed on the **concrete
+type-argument tuple**, not an ABI dimension: `ArrayList<File>` and
+`ArrayList<Socket>` are **distinct instances**, each with its own real
+`type_args` (the value `method_substitution` returns to type generic-method
+returns). Nothing collapses to a shared `_i64` instance, and the return type
+is never frozen across uses — the old "dimension erasure" model (and its
+`(template_id, mono_dims)` key) is gone. FFI mangling still maps each arg to a
+mono dimension *for the symbol name only*; the instance identity is the
+concrete tuple.
 
-The `LowerCtx::generic_instances` cache (keyed by `(template_id, mono_dims)`) ensures two instantiations whose type-args share an ABI dimension reuse one instantiated `TypeId`: `ArrayList<File>` and `ArrayList<Socket>` both collapse to `["i64"]`, so the second reuses the first's instance (and its frozen `type_args`, which `method_substitution` returns to type generic-method returns). `ArrayList<i32>` stays a distinct `i32`-dimension instance.
+For the **pure-Axle generic stdlib classes** (`HashMap`/`HashSet`/`ArrayList`)
+the cloned methods are not stub signatures linking precompiled `stdlib.bc`
+symbols: their full bodies travel in the metadata and are monomorphised +
+emitted into the user module locally. See
+[`stdlib-generic-monomorphisation.md`](stdlib-generic-monomorphisation.md).
 
-A `LowerCtx::instantiate_depth` counter bounds `try_instantiate` recursion at 64 levels — a self-referential generic such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with `E0001 generic_instantiation_too_deep` before it blows the stack, instead of recursing forever.
+A `LowerCtx::instantiate_depth` counter bounds `try_instantiate` recursion at
+`axle_common::limits::MAX_INSTANTIATE_DEPTH` (64) — a self-referential generic
+such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with
+`E0001 generic_instantiation_too_deep` before it blows the stack.
 
-## Interfaces
+## Traits
 
-`StdlibMetadata.modules[*].hir.interfaces: Vec<HirInterfaceExport>` carries every stdlib interface declaration (`Runnable`, `Closeable`, …) and is reachable through `lookup_interface(module, name)` / `find_interface_any_module(name)`. Implementing-class metadata holds the interface names in `HirClassExport.implements`, so `class X implements Runnable` can be validated against the actual stdlib `Runnable` signature rather than treated as opaque.
+`StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` carries every stdlib trait declaration (`Runnable`, `Closeable`, …) and is reachable through `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds the trait names in `HirClassExport.implements`, so `class X implements Runnable` can be validated against the actual stdlib `Runnable` signature rather than treated as opaque.
 
-`synthesize_interface` mirrors the class synthesis path : it reserves the `TypeId` and registers the name early so recursive method-signature lowering can resolve self-references, lowers each method through `with_saved_fn_counters` (param-id allocation is local to the method — see also `register::register_synthetic_ctor` and `native_fn::synthesise_native_fn` for the same shape), then back-fills the `methods` + `extends` slots once every nested signature is resolved. Parent interfaces are recursed transitively ; each recursive call is idempotent and counter-safe.
+`synthesize_trait` mirrors the class synthesis path : it reserves the `TypeId` and registers the name early so recursive method-signature lowering can resolve self-references, lowers each method through `with_saved_fn_counters` (param-id allocation is local to the method — see also `register::register_synthetic_ctor` and `native_fn::synthesise_native_fn` for the same shape), then back-fills the `methods` + `extends` slots once every nested signature is resolved. Parent traits are recursed transitively ; each recursive call is idempotent and counter-safe.
 
 ## FFI mangling
 

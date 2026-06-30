@@ -31,7 +31,7 @@ pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
 /// [`runtime_symbol::mangle_method`] and [`stdlib_symbol::mangle_method`]
 /// build their full symbol around this suffix, so the rule has a single
 /// definition. A consumer that holds only the HIR — no module path to
-/// rebuild the whole symbol, such as the sema interface-vtable resolver
+/// rebuild the whole symbol, such as the sema trait-vtable resolver
 /// matching a synthesised method — recognises the method by this tail
 /// rather than re-encoding the mangling rule.
 pub fn method_symbol_suffix(class: &str, method: &str) -> String {

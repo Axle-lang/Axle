@@ -1,7 +1,8 @@
 // EXPECT_ERROR: E0001
-// Scalar and `string` payloads are supported; other owning types still
-// need their own per-field drop and remain gated. A dynamic-array payload
-// (`i32[]`) is rejected at the enum declaration.
+// Scalar, `string`, and owning object payloads are supported; shared/weak
+// refs and dynamic arrays still need their own refcount / per-element drop
+// and remain gated. A dynamic-array payload (`i32[]`) is rejected at the
+// enum declaration.
 enum Holder {
     Num(i32),
     List(i32[]),

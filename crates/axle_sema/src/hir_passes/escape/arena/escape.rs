@@ -4,34 +4,14 @@
 //! Allocations in that set must stay on the heap; everything else can
 //! be safely promoted to arena by the rewriter in `promote.rs`.
 
+use super::frame_util::{alias_source_local, is_heap_owned_object};
 use crate::hir_passes::escape::{
-    callee_retains_arg_async, resolve_call_fid, CalleeAsyncMap, CalleeOwnershipMap, MethodFidMap,
-    OriginMap, OriginVariants,
+    callee_retains_arg_async, ctor_retains_arg, resolve_call_fid, CalleeAsyncMap,
+    CalleeOwnershipMap, CtorOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
 };
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 use std::collections::{HashMap, HashSet};
-
-/// `true` for a `HeapOwned<class>` object value — a single owned heap
-/// instance whose container field releases it with `libc::free`.
-/// Excludes `HeapOwned<primitive>` array buffers (no class
-/// id) and `HeapShared` / arena / borrow wrappers.
-fn is_heap_owned_object(ty: &HirType) -> bool {
-    matches!(ty, HirType::HeapOwned(inner) if inner.peel_class_id().is_some())
-}
-
-/// The bare source local of an alias reassignment (`q = p` / `q = p as T`),
-/// peeling `Cast` / `AddrOf`. `None` for any RHS that is not a local read.
-fn alias_source_local(rhs: &HirExpr) -> Option<u32> {
-    match &rhs.kind {
-        HirExprKind::Local(id) => Some(id.0),
-        HirExprKind::Cast(c) => alias_source_local(&c.expr),
-        HirExprKind::AddrOf(inner) => alias_source_local(inner),
-        _ => None,
-    }
-}
 
 pub(super) struct FrameWalker<'a> {
     /// Allocs that directly appear in a frame-escape position.
@@ -57,6 +37,7 @@ pub(super) struct FrameWalker<'a> {
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
     callee_async: &'a CalleeAsyncMap,
+    ctor_ownership: &'a CtorOwnershipMap,
     /// Stack of currently visited alloc nodes — top is the parent
     /// container for any struct/array/tuple init child.
     alloc_stack: Vec<HirNodeId>,
@@ -68,6 +49,10 @@ impl<'a> FrameWalker<'a> {
     /// the "direct frame escape" path and the dependency-edge
     /// builders.
     fn collect_alloc_ids(set: &mut HashSet<HirNodeId>, expr: &HirExpr, origins: &OriginMap) {
+        // Field/element read: peel to the container (see `peel_escape_receiver`).
+        if let Some(recv) = super::super::peel_escape_receiver(expr) {
+            return Self::collect_alloc_ids(set, recv, origins);
+        }
         match &expr.kind {
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
@@ -97,6 +82,10 @@ impl<'a> FrameWalker<'a> {
     /// Record the local slot of an escaping read (peeling `Cast` /
     /// `AddrOf`), so reassignment-laundered values into it escape too.
     fn record_escaped_slot(&mut self, expr: &HirExpr) {
+        // Field/element read: peel to the container slot.
+        if let Some(recv) = super::super::peel_escape_receiver(expr) {
+            return self.record_escaped_slot(recv);
+        }
         match &expr.kind {
             HirExprKind::Local(id) => {
                 self.escaped_local_slots.insert(id.0);
@@ -170,6 +159,21 @@ impl<'a> FrameWalker<'a> {
             self.add_alloc_dep(parent, child);
         } else {
             self.mark_frame(child);
+        }
+    }
+
+    /// Route one argument of a `new Class(..)` allocation. An `own`
+    /// constructor parameter retains the argument: the new object frees it
+    /// with `libc::free` (its destructor, or the constructor itself), so
+    /// the argument must stay heap-resident — tying it to the container's
+    /// (possibly arena) lifetime would let the arena reset reclaim a block
+    /// the destructor also frees (double free). A `borrow` / inline
+    /// argument is tied to the container. Mirror of the plain-call path.
+    fn place_ctor_arg(&mut self, container: HirNodeId, class: u32, i: usize, arg: &HirExpr) {
+        if ctor_retains_arg(class, i, self.ctor_ownership) {
+            self.mark_frame(arg);
+        } else {
+            self.add_alloc_dep(container, arg);
         }
     }
 
@@ -309,8 +313,8 @@ impl<'a> HirVisit for FrameWalker<'a> {
             | HirExprKind::StackAlloc(a)
             | HirExprKind::SharedAlloc(a) => {
                 self.alloc_stack.push(expr.id);
-                for arg in &a.args {
-                    self.add_alloc_dep(expr.id, arg);
+                for (i, arg) in a.args.iter().enumerate() {
+                    self.place_ctor_arg(expr.id, a.ty.0, i, arg);
                 }
                 walk_hir_expr(self, expr);
                 self.alloc_stack.pop();
@@ -318,8 +322,8 @@ impl<'a> HirVisit for FrameWalker<'a> {
             }
             HirExprKind::ArenaAlloc(a) => {
                 self.alloc_stack.push(expr.id);
-                for arg in &a.args {
-                    self.add_alloc_dep(expr.id, arg);
+                for (i, arg) in a.args.iter().enumerate() {
+                    self.place_ctor_arg(expr.id, a.ty.0, i, arg);
                 }
                 walk_hir_expr(self, expr);
                 self.alloc_stack.pop();
@@ -394,6 +398,7 @@ pub(super) fn collect_frame_escape(
     callee_ownership: &CalleeOwnershipMap,
     method_fids: &MethodFidMap,
     callee_async: &CalleeAsyncMap,
+    ctor_ownership: &CtorOwnershipMap,
 ) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::AllFour);
     let mut w = FrameWalker {
@@ -407,6 +412,7 @@ pub(super) fn collect_frame_escape(
         callee_ownership,
         method_fids,
         callee_async,
+        ctor_ownership,
         alloc_stack: Vec::new(),
     };
     w.visit_block(block);

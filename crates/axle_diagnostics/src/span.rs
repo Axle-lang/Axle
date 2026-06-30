@@ -31,7 +31,7 @@ const SYNTHETIC: u32 = u32::MAX;
 ///   accept `(source, start, end)` triples that the lexer
 ///   actually produced (or the legacy `ANONYMOUS` placeholder for
 ///   call sites that predate the `SourceMap` integration).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SourceSpan {
     pub source: SourceId,
     pub start: u32,
@@ -82,7 +82,7 @@ impl SourceSpan {
 /// `Source` span. Each variant maps to a specific lowering pattern;
 /// adding a new variant here forces the relevant lowering site
 /// to be revisited.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SyntheticReason {
     /// Wrapper that has no surface form but holds a child span
     /// (`HeapAlloc { ty, args }` wraps a `User(t)`).
@@ -112,7 +112,7 @@ pub enum SyntheticReason {
 /// `Span::dummy()`) cover the common cases; the variant structure
 /// only manifests when consumers pattern-match or call the
 /// `synthetic_reason()` accessor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Span {
     /// Direct from source — the dominant case.
     Source(SourceSpan),

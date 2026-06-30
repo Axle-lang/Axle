@@ -365,9 +365,8 @@ mod tests {
     fn class_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
         HirTypeDef::Class {
             name: name.to_string(),
-            is_abstract: false,
             base: None,
-            interfaces: Vec::new(),
+            traits: Vec::new(),
             fields: fields
                 .into_iter()
                 .map(|(n, ty)| HirField {

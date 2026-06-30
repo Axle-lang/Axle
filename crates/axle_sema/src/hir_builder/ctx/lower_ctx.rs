@@ -95,18 +95,19 @@ pub(crate) struct LowerCtx {
     /// Use [`Self::with_type_param_scope`] to push/pop balanced.
     pub type_param_scope: Vec<String>,
 
-    /// Cache of generic-class instantiations keyed by
-    /// `(template_id, mono_dims)`. A second reference to
-    /// `ArrayList<i32>` returns the same instantiation `TypeId`
-    /// instead of synthesising a fresh class — keeps memory
-    /// bounded and method-table lookups consistent across the
-    /// whole module.
-    pub generic_instances: std::collections::HashMap<(TypeId, Vec<&'static str>), TypeId>,
-
-    /// Recursion depth of `try_instantiate`. Bumped at entry,
-    /// decremented at exit; capped so a self-referential generic
-    /// such as `class Bad<T> { x: Bad<Box<T>>; }` surfaces as a
-    /// diagnostic instead of blowing the stack.
+    // Generic-instantiation state (see `stdlib_class::instantiate`).
+    /// Full-monomorphisation cache, keyed `(template_id, concrete-arg identity)`.
+    pub generic_instances: std::collections::HashMap<(TypeId, String), TypeId>,
+    /// Generic free-function monomorphisation cache, keyed `(template fid,
+    /// concrete-arg identity)` — one specialised function per type-arg tuple.
+    pub free_fn_instances:
+        std::collections::HashMap<(axle_hir::FunctionId, String), axle_hir::FunctionId>,
+    /// Resolved bounds per generic-class param, enforced at instantiation (E0601).
+    pub class_param_bounds: std::collections::HashMap<TypeId, Vec<Vec<TypeId>>>,
+    /// Exact types a trait's `impl Self` table covers — lets a primitive
+    /// satisfy a `<K: Trait>` bound with no class `implements`.
+    pub trait_impl_self: std::collections::HashMap<TypeId, Vec<HirType>>,
+    /// `try_instantiate` recursion depth (capped against runaway generics).
     pub instantiate_depth: u32,
 
     /// The crate whose declarations are currently being lowered. Stamped
@@ -144,6 +145,9 @@ impl LowerCtx {
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),
             generic_instances: std::collections::HashMap::new(),
+            free_fn_instances: std::collections::HashMap::new(),
+            class_param_bounds: std::collections::HashMap::new(),
+            trait_impl_self: std::collections::HashMap::new(),
             instantiate_depth: 0,
             current_crate: CrateId::ROOT,
             dep_aliases: std::collections::HashMap::new(),
@@ -394,8 +398,8 @@ impl LowerCtx {
 
     /// The *subtype* relation: `true` when `sub` is `sup`, a
     /// (transitive) subclass of a class `sup`, OR a class implementing
-    /// an interface `sup`. Does **not** recognise interface →
-    /// super-interface beyond identity (see `remaining.md` §5.10). Wraps
+    /// a trait `sup`. Does **not** recognise trait →
+    /// super-trait beyond identity (see `remaining.md` §5.10). Wraps
     /// [`crate::assignability::is_subclass_of`] so the late-pass
     /// `ReturnTypeChecker` can share the same implementation.
     pub(crate) fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {

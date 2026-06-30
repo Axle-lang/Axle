@@ -22,7 +22,7 @@ use axle_diagnostics::Span;
 /// Today every `HirFunction` carries `Contract` by default; the
 /// `@fast` / `@strict` / `@nnan` / `@ninf` annotations parse-side
 /// will drive `Fast` / `Strict` in a follow-up.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FpMode {
     /// All relaxations off — every FP op behaves like clang `-O0`
     /// without `-ffast-math`. Safe for hash / crypto code.
@@ -55,7 +55,7 @@ pub enum FpMode {
 /// still lower to a libm call *and* carry different errno / precision
 /// contracts, so there is no speed win and a real risk of semantic
 /// drift.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum IntrinsicLowering {
     /// `sqrt` → `@llvm.sqrt.f64`.
     Sqrt,
@@ -99,7 +99,7 @@ impl IntrinsicLowering {
 ///
 /// `Free` is the dominant case (any top-level `fn` without an
 /// enclosing class).
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HirFunctionKind {
     /// Top-level free function. No enclosing class, no implicit `self`.
     #[default]
@@ -178,7 +178,7 @@ impl HirFunctionKind {
 /// through [`super::super::HirFunctionKind`] via the sema
 /// `HirFunctionBuilder` so the kind/self-param invariants stay
 /// tight.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirFunction {
     pub id: FunctionId,
     pub name: String,
@@ -204,14 +204,6 @@ pub struct HirFunction {
     /// `Hint`. A source fact (carried from the AST), not an analysis
     /// output — defaults to `false`.
     pub is_inline: bool,
-    /// `true` when the source declared `abstract fn` — a class method
-    /// with no body that a concrete subclass must override. A source
-    /// fact carried from the AST, not an analysis output. The body is
-    /// empty and the function is never emitted as a call target:
-    /// `abstract_methods` (sema) rejects any call that statically
-    /// resolves here (E0025) and any non-abstract class that fails to
-    /// override it (E0024). Defaults to `false`.
-    pub is_abstract: bool,
     /// Locals introduced in the body, addressed by `LocalId`.
     pub locals: Vec<binding::HirLocal>,
     pub span: Span,
@@ -372,10 +364,37 @@ pub struct HirFunction {
     /// to `false` — a fresh `HirFunction` (free fn, or a fully-instantiated
     /// clone) is emitted normally.
     pub is_template_body: bool,
+    /// `true` when this body was reconstructed from a precompiled generic
+    /// stdlib class's carried `generic_body`. Such a body already holds the
+    /// ownership-cleanup (drop-insertion), refcount, and escape-promotion
+    /// decisions the stdlib build made, type-substituted per instance — so
+    /// the mutating transforms (`hir_passes::{drop_insertion,
+    /// refcount_balance, escape::promote_stack_allocations}`) must skip it, or
+    /// they would re-insert / desync those statements (double free, unbalanced
+    /// refcount, stack-pointer free). Set by `stdlib_class::generic_template`,
+    /// inherited by every instance clone. (Per-element cleanup is frozen at
+    /// template time as `None` and not re-classified per instance, so a generic
+    /// collection of concrete owned objects would leak — a precondition the
+    /// owned-collections work must close; see `.claude/roadmap/remaining.md`.)
+    /// Defaults to `false`. `#[serde(default)]` only keeps the derive total
+    /// (a value built without this field still constructs); it is not a
+    /// wire-compatibility mechanism. The metadata blob carrying this
+    /// `HirFunction` is bincode-encoded (positional, not self-describing),
+    /// so a blob predating the field is rejected wholesale by the
+    /// `CURRENT_SCHEMA_VERSION` gate in `decode_checked`, never silently
+    /// decoded against this default.
+    #[serde(default)]
+    pub carried_body: bool,
+    /// Generic type-parameter names of a generic free function (`fn id<T>(…)`).
+    /// Non-empty marks the abstract template — skipped by codegen
+    /// (`hir_analyses::template_body`) and instantiated per call; a specialised
+    /// copy has it empty. Empty for ordinary functions and class methods.
+    #[serde(default)]
+    pub type_params: Vec<String>,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InlineHint {
     /// No hint — let LLVM's cost model decide.
     #[default]
@@ -476,7 +495,7 @@ mod promote_signature_tests {
 
 /// A lambda body, stored separately from the `HirExpr::Lambda(LambdaId)`
 /// reference that introduces it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirLambda {
     pub id: LambdaId,
     pub params: Vec<HirParameter>,

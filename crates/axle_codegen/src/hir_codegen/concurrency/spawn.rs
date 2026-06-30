@@ -156,7 +156,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     cg.resolve_method(class, method)?
                 }
                 HirCallTarget::Constructor(_)
-                | HirCallTarget::InterfaceMethod { .. }
+                | HirCallTarget::TraitMethod { .. }
                 | HirCallTarget::Builtin(_)
                 | HirCallTarget::VectorBuiltin { .. }
                 | HirCallTarget::Lambda(_)

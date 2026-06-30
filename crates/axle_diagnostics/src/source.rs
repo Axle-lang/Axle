@@ -13,7 +13,9 @@ use std::path::PathBuf;
 /// A compilation unit may pull in multiple source files (main + imports);
 /// each gets its own `SourceId`. The parser attaches the correct
 /// `SourceId` to every [`Span`] it emits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct SourceId(pub u32);
 
 impl SourceId {

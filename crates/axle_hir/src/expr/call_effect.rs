@@ -20,7 +20,7 @@
 /// `tail_call` analysis's site set; codegen reads it to stamp the LLVM
 /// `tail` qualifier (a hint, not `musttail`). Default `No` is the
 /// conservative value before the analysis runs.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TailPosition {
     /// Not a recognised tail call — emit an ordinary call.
     #[default]
@@ -33,7 +33,7 @@ pub enum TailPosition {
 ///
 /// Defaults to the pessimistic summary (no tail position); sema's
 /// `hir_analyses::call_effects` pass overwrites it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CallEffect {
     /// Tail-position eligibility for the LLVM `tail` qualifier.
     pub tail_position: TailPosition,

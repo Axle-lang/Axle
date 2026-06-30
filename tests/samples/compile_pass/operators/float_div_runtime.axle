@@ -2,8 +2,12 @@
 // Float division / modulo by a runtime (non-literal) divisor compiles
 // with the divisor-zero guard and runs correctly when the divisor is
 // non-zero — the guard must not false-trap on a legitimate divide.
-fn divide(a : f64, b : f64) : f64 { return a / b; }
-fn modulo(a : f64, b : f64) : f64 { return a % b; }
+fn divide(a : f64, b : f64) : f64 {
+    return a / b;
+}
+fn modulo(a : f64, b : f64) : f64 {
+    return a % b;
+}
 
 fn main() : i32 {
     if (divide(6.0, 3.0) != 2.0) { return 1; }

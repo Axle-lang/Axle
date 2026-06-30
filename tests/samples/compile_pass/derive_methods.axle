@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// `@derive(Eq, Ord, Hashable, ToString, Clone)` synthesises five
+// field-by-field methods on the class — a purely syntactic expansion
+// injected at parse time, so each generated method flows through normal
+// lowering and codegen. `Point` gets `equals` (==), `compareTo`
+// (lexicographic -1/0/1), `hashCode` (polynomial), `toString`, and `clone`
+// (rebuild through the constructor). Each is exercised on concrete points.
+@derive(Eq, Ord, Hashable, ToString, Clone)
+class Point {
+    x : i32,
+    y : i32,
+    constructor(x : i32, y : i32) { this.x = x; this.y = y; }
+}
+
+fn main() : i32 {
+    let a : Point = new Point(3, 4);
+    let b : Point = new Point(3, 4);
+    let c : Point = new Point(3, 9);
+
+    // Eq: same fields equal, a differing field unequal.
+    if (!a.equals(b)) { exit(101); }
+    if (a.equals(c)) { exit(102); }
+
+    // Ord: equal points compare 0; a < c on the second field.
+    if (a.compareTo(b) != 0) { exit(103); }
+    if (a.compareTo(c) != -1) { exit(104); }
+    if (c.compareTo(a) != 1) { exit(105); }
+
+    // Hashable: equal points hash equal; the polynomial is deterministic.
+    if (a.hashCode() != b.hashCode()) { exit(106); }
+    // (3*… seed) → 17*31+3 = 530; 530*31+4 = 16434.
+    if (a.hashCode() != 16434) { exit(107); }
+
+    // Clone: a fresh instance, field-equal to the source.
+    let d : Point = a.clone();
+    if (!d.equals(a)) { exit(108); }
+    if (d.compareTo(a) != 0) { exit(109); }
+
+    // ToString: renders without trapping; the value is usable.
+    let s : string = a.toString();
+    if (s == "") { exit(110); }
+
+    return 0;
+}

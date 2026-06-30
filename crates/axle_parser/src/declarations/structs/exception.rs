@@ -30,18 +30,22 @@ impl Parser {
             Some(AxleType::Named {
                 name: "Exception".to_string(),
                 generic_args: vec![],
+                is_dyn: false,
             })
         };
 
-        let members = self.parse_class_body()?;
+        // Exceptions are classes too, but `when T: Bound` conditional
+        // groups are meaningless on a (non-generic-by-convention)
+        // exception — collected by the shared body parser, ignored here.
+        let (members, _when_blocks) = self.parse_class_body()?;
 
         Ok(DeclarationKind::Class(ClassDecl {
             name,
-            is_abstract: false,
             base_class,
-            interfaces: vec![],
+            traits: vec![],
             members,
             generic_params,
+            when_blocks: vec![],
             is_exception: true,
         }))
     }

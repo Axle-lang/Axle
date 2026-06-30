@@ -1,8 +1,8 @@
 // point — a mutable grid coordinate.
 
 class Point {
-    x : i32,
-    y : i32,
+    x : i32;
+    y : i32;
 
     /** A point at `(x, y)`. */
     constructor(x : i32, y : i32) {

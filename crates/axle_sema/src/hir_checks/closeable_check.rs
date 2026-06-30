@@ -1,9 +1,9 @@
 //! `Closeable` local-leak check (**E0511**).
 //!
 //! A local whose declared type implements [`axle_runtime`'s
-//! `Closeable` interface](../../../../../../axle_runtime/axle/lang.axle)
+//! `Closeable` trait](../../../../../../axle_runtime/axle/lang.axle)
 //! owns a releasable handle (file descriptor, socket, mutex guard,
-//! …). The interface contract is "every implementer's `close()`
+//! …). The trait contract is "every implementer's `close()`
 //! releases the resource". A function that creates such a local and
 //! never calls `close()` on it leaks the underlying resource.
 //!
@@ -20,20 +20,20 @@
 //!   extended once a real-world false-positive is observed.
 //! - User-declared `implements Closeable` from bare-name reference —
 //!   `type_def::class::resolve_inherited_type` doesn't lazy-
-//!   synthesise stdlib **interfaces** today (only stdlib classes),
+//!   synthesise stdlib **traits** today (only stdlib classes),
 //!   so a user `class Pipe implements Closeable` fires E0014 at
-//!   inheritance-resolution time. Wiring the interface fallback is a
+//!   inheritance-resolution time. Wiring the trait fallback is a
 //!   parallel change that needs the synthesise-vs-preregister ID
 //!   allocation reworked (lazy synthesis mid-class-lowering collides
 //!   with the surrounding class's pre-reserved TypeId).
-//! - Stdlib classes (`File`, `Socket`, …) whose `interfaces` list is
+//! - Stdlib classes (`File`, `Socket`, …) whose `traits` list is
 //!   cleared during `stdlib_class::synthesize` — once that pipe
 //!   carries the `implements` link, every stdlib resource will be
 //!   covered automatically.
 //! - Resource stored in a struct field / global — out of scope.
 
 use crate::error::SemanticError;
-use axle_hir::naming::CLOSEABLE_INTERFACE_NAME;
+use axle_hir::naming::CLOSEABLE_TRAIT_NAME;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, TypeId,
@@ -57,8 +57,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     if !program.strict_error_model {
         return;
     }
-    let Some(closeable_id) = lookup_closeable_interface(program) else {
-        // The `Closeable` interface lives in the runtime metadata.
+    let Some(closeable_id) = lookup_closeable_trait(program) else {
+        // The `Closeable` trait lives in the runtime metadata.
         // If sema never had to synthesise it (no user class names it
         // in `implements`, no stdlib class brought it in transitively),
         // there's nothing to check — exit quietly.
@@ -69,11 +69,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     }
 }
 
-fn lookup_closeable_interface(program: &HirProgram) -> Option<TypeId> {
+fn lookup_closeable_trait(program: &HirProgram) -> Option<TypeId> {
     program.types.iter().find_map(|(id, def)| match def {
-        axle_hir::HirTypeDef::Interface { name, .. } if name == CLOSEABLE_INTERFACE_NAME => {
-            Some(*id)
-        }
+        axle_hir::HirTypeDef::Trait { name, .. } if name == CLOSEABLE_TRAIT_NAME => Some(*id),
         _ => None,
     })
 }
@@ -227,9 +225,9 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirField, HirFunction, HirFunctionKind,
-        HirInterfaceMethod, HirLocal, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType,
-        HirTypeDef, MethodId, ParamId, TypeId,
+        FunctionId, HirBlock, HirCallExpr, HirField, HirFunction, HirFunctionKind, HirLocal,
+        HirNodeId, HirParameter, HirStmt, HirStmtKind, HirTraitMethod, HirType, HirTypeDef,
+        MethodId, ParamId, TypeId,
     };
 
     fn sp() -> Span {
@@ -237,7 +235,7 @@ mod tests {
     }
 
     /// Build a program with:
-    ///   * an `interface Closeable { close() }` at index 0,
+    ///   * an `trait Closeable { close() }` at index 0,
     ///   * a `class File implements Closeable` with a `close` method
     ///     (`File.close` at function index 0),
     ///   * a single user function `f` whose body is `body_stmts` and
@@ -247,16 +245,17 @@ mod tests {
         // The leak check runs only under the strict (user-code) model.
         prog.strict_error_model = true;
 
-        // Interface Closeable — index 0.
-        let close_member = HirInterfaceMethod {
+        // Trait Closeable — index 0.
+        let close_member = HirTraitMethod {
             name: "close".to_string(),
             params: vec![],
             return_type: HirType::Unit,
             throws: vec![],
             span: sp(),
+            has_default: false,
         };
-        let closeable_id = prog.add_type(HirTypeDef::Interface {
-            name: CLOSEABLE_INTERFACE_NAME.to_string(),
+        let closeable_id = prog.add_type(HirTypeDef::Trait {
+            name: CLOSEABLE_TRAIT_NAME.to_string(),
             methods: vec![close_member],
             extends: vec![],
             span: sp(),
@@ -283,9 +282,8 @@ mod tests {
         // Class File implements Closeable.
         prog.add_type(HirTypeDef::Class {
             name: "File".into(),
-            is_abstract: false,
             base: None,
-            interfaces: vec![closeable_id],
+            traits: vec![closeable_id],
             fields: vec![HirField {
                 name: "handle".into(),
                 ty: HirType::I32,
@@ -422,15 +420,16 @@ mod tests {
         let mut prog = HirProgram::default();
         prog.strict_error_model = true;
 
-        let close_member = HirInterfaceMethod {
+        let close_member = HirTraitMethod {
             name: "close".to_string(),
             params: vec![],
             return_type: HirType::Unit,
             throws: vec![],
             span: sp(),
+            has_default: false,
         };
-        let closeable_id = prog.add_type(HirTypeDef::Interface {
-            name: CLOSEABLE_INTERFACE_NAME.to_string(),
+        let closeable_id = prog.add_type(HirTypeDef::Trait {
+            name: CLOSEABLE_TRAIT_NAME.to_string(),
             methods: vec![close_member],
             extends: vec![],
             span: sp(),
@@ -454,9 +453,8 @@ mod tests {
 
         prog.add_type(HirTypeDef::Class {
             name: "File".into(),
-            is_abstract: false,
             base: None,
-            interfaces: vec![closeable_id],
+            traits: vec![closeable_id],
             fields: vec![HirField {
                 name: "handle".into(),
                 ty: HirType::I32,

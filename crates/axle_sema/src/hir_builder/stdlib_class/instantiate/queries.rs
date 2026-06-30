@@ -12,11 +12,10 @@ use axle_hir::{HirType, HirTypeDef, TypeId};
 /// Returns `None` if the type isn't a generic instantiation —
 /// caller should use the method's raw signature.
 ///
-/// The returned `type_args` are the ones frozen at the *first*
-/// instantiation site of this ABI dimension (see the module-level
-/// "Dimension erasure" note): two classes of the same dimension share
-/// one instance, so the method return is typed on whichever class was
-/// seen first. Sound at the binary level (both are `i64`).
+/// Under full monomorphisation each concrete instantiation is its own
+/// instance, so the returned `type_args` are this exact instance's
+/// arguments (`ArrayList<Socket>` returns `[Socket]`, not whatever class
+/// of the same FFI dimension was seen first).
 pub(crate) fn method_substitution(ctx: &LowerCtx, receiver: TypeId) -> Option<Vec<HirType>> {
     let def = ctx
         .program

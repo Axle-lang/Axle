@@ -23,21 +23,21 @@ fn rotl64(x : i64, n : i32) : i64 {
 
 fn main() : i32 {
     let one : i64 = 1;
-    let v : i64 = one << 63;          // 0x8000000000000000
+    let v : i64 = one << 63; // 0x8000000000000000
 
-    let lo : i64 = v >>> 4;           // zero-fill
+    let lo : i64 = v >>> 4; // zero-fill
     if (lo != 576460752303423488) { exit(101); }
 
-    let hi : i64 = v >> 4;            // sign-fill
+    let hi : i64 = v >> 4; // sign-fill
     if (hi != -576460752303423488) { exit(102); }
 
-    let z : i64 = v >>> 60;           // top nibble → 0x8
+    let z : i64 = v >>> 60; // top nibble → 0x8
     if (z != 8) { exit(103); }
 
-    let a : i64 = v >> 60;            // sign-fill → -8
+    let a : i64 = v >> 60; // sign-fill → -8
     if (a != -8) { exit(104); }
 
-    let id : i64 = v >>> 0;           // shift by zero is identity
+    let id : i64 = v >>> 0; // shift by zero is identity
     if (id != v) { exit(105); }
 
     // Rotate left by 8 of 0x0123456789ABCDEF = 0x23456789ABCDEF01.

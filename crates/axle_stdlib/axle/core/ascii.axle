@@ -92,15 +92,9 @@ fn isHexDigit(c : i32) : bool {
     const LOWER_A : i32 = 97;  // 'a'
     const LOWER_F : i32 = 102; // 'f'
 
-    if (isDigit(c)) {
-        return true;
-    }
-    if (c >= UPPER_A && c <= UPPER_F) {
-        return true;
-    }
-    if (c >= LOWER_A && c <= LOWER_F) {
-        return true;
-    }
+    if (isDigit(c)) { return true; }
+    if (c >= UPPER_A && c <= UPPER_F) { return true; }
+    if (c >= LOWER_A && c <= LOWER_F) { return true; }
     return false;
 }
 
@@ -161,15 +155,9 @@ fn isPrintable(c : i32) : bool {
 fn isPunctuation(c : i32) : bool {
     const SPACE : i32 = 32; // ' '
 
-    if (!isPrintable(c)) {
-        return false;
-    }
-    if (c == SPACE) {
-        return false;
-    }
-    if (isAlphanumeric(c)) {
-        return false;
-    }
+    if (!isPrintable(c)) { return false; }
+    if (c == SPACE) { return false; }
+    if (isAlphanumeric(c)) { return false; }
     return true;
 }
 
@@ -187,9 +175,7 @@ fn isPunctuation(c : i32) : bool {
 fn toUpperAscii(c : i32) : i32 {
     const CASE_BIT : i32 = 32; // 0x20 — ASCII case-fold bit (bit 5)
 
-    if (isLower(c)) {
-        return c - CASE_BIT;
-    }
+    if (isLower(c)) { return c - CASE_BIT; }
     return c;
 }
 
@@ -201,9 +187,7 @@ fn toUpperAscii(c : i32) : i32 {
 fn toLowerAscii(c : i32) : i32 {
     const CASE_BIT : i32 = 32; // 0x20 — ASCII case-fold bit (bit 5)
 
-    if (isUpper(c)) {
-        return c + CASE_BIT;
-    }
+    if (isUpper(c)) { return c + CASE_BIT; }
     return c;
 }
 

@@ -38,7 +38,7 @@ use axle_diagnostics::Span;
 /// scope exit based on the element type. Codegen consumes the
 /// discriminator in `alloc::array_free::lower_free_array` to emit
 /// the matching per-slot LLVM IR.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ArrayElementCleanup {
     /// POD element type — slot release is a no-op, only the array
     /// buffer is freed.
@@ -98,7 +98,7 @@ impl ArrayElementCleanup {
 /// expression position (e.g. `let x = { compute(); answer };`). A
 /// plain block without trailing expression has `result: None` and
 /// is typed `HirType::Unit` by the containing expression / function.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirBlock {
     pub stmts: Vec<HirStmt>,
     /// Trailing expression: its value is the block's value.
@@ -139,7 +139,7 @@ impl HirBlock {
 }
 
 /// A typed statement — carries a span plus its variant-specific data.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirStmt {
     pub span: Span,
     pub kind: HirStmtKind,
@@ -158,7 +158,7 @@ impl HirStmt {
 /// NOTE: Nested `Declaration` statements (functions/classes/… inside
 /// a block) are represented via the `NestedItem` carrier; the full
 /// declaration types live on `HirProgram`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum HirStmtKind {
     /// `let x : T = init;`  /  `const x : T = init;`.
     VariableDecl(HirVariableDecl),

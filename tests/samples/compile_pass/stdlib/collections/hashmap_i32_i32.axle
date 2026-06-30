@@ -9,8 +9,8 @@ fn main() : i32 ! NoSuchElementException {
         m.put(i, i + 1000);
         i = i + 1;
     }
-    if (m.size() != 50)       { return 1; }
-    if (m.get(0) != 1000)     { return 2; }
-    if (m.get(49) != 1049)    { return 3; }
+    if (m.size() != 50) { return 1; }
+    if (m.get(0) != 1000) { return 2; }
+    if (m.get(49) != 1049) { return 3; }
     return 0;
 }

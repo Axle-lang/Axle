@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A `match type` with no `_` wildcard and no arm covering the concrete
+// scrutinee: the switch over `i32` lists only `i64`, so the value falls
+// through every arm. Sema rejects the non-exhaustive type switch instead
+// of folding to a missing body.
+fn main() : i32 {
+    return match type i32 {
+        i64 => 2,
+    };
+}

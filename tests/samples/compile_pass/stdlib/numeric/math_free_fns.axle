@@ -5,30 +5,36 @@
 use std::numeric::math;
 
 fn main() : i32 {
-    if (Math::e() < 2.71)                    { return 1; }
-    if (Math::e() > 2.72)                    { return 2; }
-    if (Math::tau() < 6.28)                  { return 3; }
-    if (Math::tau() > 6.29)                  { return 4; }
+    if (Math::e() < 2.71) { return 1; }
+    if (Math::e() > 2.72) { return 2; }
+    if (Math::tau() < 6.28) { return 3; }
+    if (Math::tau() > 6.29) { return 4; }
 
-    if (Math::absI64(0 - 99999999999) != 99999999999) { return 5; }
-    if (Math::absF64(0.0 - 3.5) != 3.5)      { return 6; }
+    if (Math::absI64(0 - 99999999999) != 99999999999) {
+        return 5;
+    }
+    if (Math::absF64(0.0 - 3.5) != 3.5) { return 6; }
 
-    if (Math::maxI32(3, 8) != 8)             { return 7; }
-    if (Math::maxI64(1, 99999999999) != 99999999999) { return 8; }
-    if (Math::minI64(99999999999, 1) != 1)   { return 9; }
-    if (Math::minF64(2.0, 5.0) != 2.0)       { return 10; }
-    if (Math::maxF64(2.0, 5.0) != 5.0)       { return 11; }
+    if (Math::maxI32(3, 8) != 8) { return 7; }
+    if (Math::maxI64(1, 99999999999) != 99999999999) {
+        return 8;
+    }
+    if (Math::minI64(99999999999, 1) != 1) {
+        return 9;
+    }
+    if (Math::minF64(2.0, 5.0) != 2.0) { return 10; }
+    if (Math::maxF64(2.0, 5.0) != 5.0) { return 11; }
 
-    if (Math::cbrt(27.0) != 3.0)             { return 12; }
-    if (Math::exp(0.0) != 1.0)               { return 13; }
-    if (Math::ln(1.0) != 0.0)                { return 14; }
-    if (Math::log2(8.0) != 3.0)              { return 15; }
-    if (Math::log10(1000.0) != 3.0)          { return 16; }
-    if (Math::hypot(3.0, 4.0) != 5.0)        { return 17; }
+    if (Math::cbrt(27.0) != 3.0) { return 12; }
+    if (Math::exp(0.0) != 1.0) { return 13; }
+    if (Math::ln(1.0) != 0.0) { return 14; }
+    if (Math::log2(8.0) != 3.0) { return 15; }
+    if (Math::log10(1000.0) != 3.0) { return 16; }
+    if (Math::hypot(3.0, 4.0) != 5.0) { return 17; }
 
-    if (Math::floor(2.9) != 2.0)             { return 18; }
-    if (Math::ceil(2.1) != 3.0)              { return 19; }
-    if (Math::round(2.6) != 3)               { return 20; }
-    if (Math::trunc(2.9) != 2.0)             { return 21; }
+    if (Math::floor(2.9) != 2.0) { return 18; }
+    if (Math::ceil(2.1) != 3.0) { return 19; }
+    if (Math::round(2.6) != 3) { return 20; }
+    if (Math::trunc(2.9) != 2.0) { return 21; }
     return 0;
 }

@@ -7,9 +7,6 @@
 // normal dotted with a fixed light, quantised to 0..11. `draw` turns the
 // brightness buffer into one coloured frame. Pure `f64` maths.
 
-use std::numeric::math::sin;
-use std::numeric::math::cos;
-use std::numeric::math::floorToInt;
 use std::text::StringBuilder;
 use crate::config::screenW;
 use crate::config::screenH;
@@ -28,9 +25,9 @@ use crate::platform::term::cursorHome;
 const twoPi : f64 = 6.283185307;
 
 class Frame {
-    zbuf : f64[],   // inverse depth (1/z); larger is nearer
-    lum : i32[],    // brightness 0..11, or -1 for empty
-    n : i32,
+    zbuf : f64[]; // inverse depth (1/z); larger is nearer
+    lum  : i32[]; // brightness 0..11, or -1 for empty
+    n    : i32;
 
     constructor() {
         this.n = screenW * screenH;
@@ -56,10 +53,10 @@ class Frame {
     fn renderTorus(a : f64, b : f64) : void {
         let w : i32 = screenW;
         let h : i32 = screenH;
-        let sA : f64 = sin(a);
-        let cA : f64 = cos(a);
-        let sB : f64 = sin(b);
-        let cB : f64 = cos(b);
+        let sA : f64 = Math::sin(a);
+        let cA : f64 = Math::cos(a);
+        let sB : f64 = Math::sin(b);
+        let cB : f64 = Math::cos(b);
         let r1 : f64 = tubeR;
         let r2 : f64 = ringR;
         let k2 : f64 = viewDist;
@@ -68,15 +65,15 @@ class Frame {
 
         let theta : f64 = 0.0;
         while (theta < twoPi) {
-            let ct : f64 = cos(theta);
-            let st : f64 = sin(theta);
+            let ct : f64 = Math::cos(theta);
+            let st : f64 = Math::sin(theta);
             let circleX : f64 = r2 + r1 * ct;
             let circleY : f64 = r1 * st;
 
             let phi : f64 = 0.0;
             while (phi < twoPi) {
-                let cp : f64 = cos(phi);
-                let sp : f64 = sin(phi);
+                let cp : f64 = Math::cos(phi);
+                let sp : f64 = Math::sin(phi);
 
                 // Rotated 3D position of the surface point.
                 let x : f64 = circleX * (cB * cp + sA * sB * sp) - circleY * cA * sB;
@@ -84,18 +81,17 @@ class Frame {
                 let z : f64 = k2 + cA * circleX * sp + circleY * sA;
                 let ooz : f64 = 1.0 / z;
 
-                let xp : i32 = floorToInt(centerX + kx * ooz * x) as i32;
-                let yp : i32 = floorToInt(centerY - ky * ooz * y) as i32;
+                let xp : i32 = Math::floorToInt(centerX + kx * ooz * x) as i32;
+                let yp : i32 = Math::floorToInt(centerY - ky * ooz * y) as i32;
 
                 // Lambert brightness: surface normal · light.
-                let lum : f64 = cp * ct * sB - cA * ct * sp - sA * st
-                    + cB * (cA * st - ct * sA * sp);
+                let lum : f64 = cp * ct * sB - cA * ct * sp - sA * st + cB * (cA * st - ct * sA * sp);
 
                 if (lum > 0.0 && xp >= 0 && xp < w && yp >= 0 && yp < h) {
                     let idx : i32 = yp * w + xp;
                     if (ooz > this.zbuf[idx]) {
                         this.zbuf[idx] = ooz;
-                        let li : i32 = floorToInt(lum * 8.0) as i32;
+                        let li : i32 = Math::floorToInt(lum * 8.0) as i32;
                         if (li < 0) { li = 0; }
                         if (li > 11) { li = 11; }
                         this.lum[idx] = li;

@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// Primitive→trait coercion (§5.11.5), escaping case. The boxed primitive
+// flows through an `own` parameter into a field of `Holder`, which is
+// returned from `build` — so the value outlives the call that created it.
+// The escape analysis therefore keeps the box on the HEAP (a stack box
+// would dangle after `build` returns). 50 iterations turn any use-after-free
+// or double-free into a SIGSEGV / wrong exit; a clean exit 0 proves the
+// escaping box is allocated, dispatched (`item.d()` → the `i32` `impl Self`
+// body → 5), and read back soundly with no dangling pointer and no double
+// free.
+//
+// LIMITATION (documented, not a miscompile): a trait-typed field is a
+// borrow-view in the type model, so the heap box is conservatively *leaked*
+// rather than freed once — single-free under escape awaits an owned-trait
+// representation. Memory safety (no double-free, no dangle) holds today.
+
+trait D {
+    fn d() : i32;
+    impl Self {
+        i32 => 5,
+    }
+}
+
+class Holder {
+    item : D
+    constructor(own x : D) {
+        this.item = x;
+    }
+    fn val() : i32 {
+        return this.item.d();
+    }
+}
+
+fn build(seed : i32) : Holder {
+    return new Holder(seed);
+}
+
+fn main() : i32 {
+    let acc : i32 = 0;
+    for (i of 0..50) {
+        let h : Holder = build(7);
+        acc = acc + h.val();
+    }
+    if (acc != 250) {
+        return 1;
+    }
+    return 0;
+}

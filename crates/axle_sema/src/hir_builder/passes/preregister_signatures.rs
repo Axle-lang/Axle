@@ -117,8 +117,15 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
     ) {
-        let ty = types::resolve_type_silent(ctx, &f.return_type, span);
-        Self::record(ctx, &f.name, ty, &f.params, span, f.is_async);
+        // Bind a generic free function's type parameters so `T` in the
+        // signature resolves to `TypeParam` (mirrors `function::convert`'s
+        // body scope); the recorded signature drives forward-ref resolution
+        // and the per-call instantiation.
+        let names: Vec<String> = f.generic_params.iter().map(|p| p.name.clone()).collect();
+        ctx.with_type_param_scope(&names, |ctx| {
+            let ty = types::resolve_type_silent(ctx, &f.return_type, span);
+            Self::record(ctx, &f.name, ty, &f.params, span, f.is_async);
+        });
     }
 
     fn on_class(

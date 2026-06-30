@@ -16,8 +16,8 @@ fn main() : i32 {
     try {
         let body : string = await fetch();
         Console::println(body);
-        return 0;                 // a server answered (not expected on :9)
+        return 0; // a server answered (not expected on :9)
     } catch e : IOException {
-        return 7;                 // clean throw — the ABI is correct
+        return 7; // clean throw — the ABI is correct
     }
 }

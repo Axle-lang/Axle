@@ -34,7 +34,7 @@ pub(in crate::hir_builder) fn class_def(
     // prepend the base's fields. Resolving the base may lazily synthesise
     // a stdlib class — that's fine since only the base's layout matters
     // here, not the current class's.
-    let (base, interfaces) = lower_class_inheritance(ctx, decl, span);
+    let (base, traits) = lower_class_inheritance(ctx, decl, span);
 
     // A derived class inherits its base's fields *and* adds its own, so
     // `this.message` resolves on a subclass that also declares a `line`.
@@ -55,11 +55,32 @@ pub(in crate::hir_builder) fn class_def(
     ctx.naming.sigs.class_type_ids.insert(id);
 
     let type_params: Vec<String> = decl.generic_params.iter().map(|p| p.name.clone()).collect();
+
+    // Resolve each type parameter's trait bounds to trait ids, recorded
+    // for the instantiation-time bound check (E0601). Only stored when at
+    // least one parameter is bounded — most classes have none.
+    if decl
+        .generic_params
+        .iter()
+        .any(|p| !p.constraints.is_empty())
+    {
+        let bounds: Vec<Vec<TypeId>> = decl
+            .generic_params
+            .iter()
+            .map(|p| {
+                p.constraints
+                    .iter()
+                    .filter_map(|c| ctx.naming.ids.lookup_type(c))
+                    .collect()
+            })
+            .collect();
+        ctx.class_param_bounds.insert(id, bounds);
+    }
+
     HirTypeDef::Class {
         name: decl.name.clone(),
-        is_abstract: decl.is_abstract,
         base,
-        interfaces,
+        traits,
         fields,
         methods: members.method_ids,
         type_params,
@@ -226,7 +247,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
     }
 }
 
-/// Resolve `decl.base_class` and `decl.interfaces` to concrete
+/// Resolve `decl.base_class` and `decl.traits` to concrete
 /// `TypeId`s via the `IdTable`. Unknown names silently drop —
 /// the duplicate diagnostic would have already fired during
 /// preregister; emitting again here would double-report.
@@ -235,24 +256,45 @@ fn lower_class_inheritance(
     decl: &ClassDecl,
     span: Span,
 ) -> (Option<TypeId>, Vec<TypeId>) {
-    let base = decl
-        .base_class
-        .as_ref()
-        .and_then(|t| resolve_inherited_type(ctx, t, span));
-    // The `class … extends Exception` rejection (E0001) and the
-    // inheritance-cycle rejection (E0032) both need the *complete* base
-    // chain — a forward-referenced base is still a placeholder here in
-    // pass 3 — so they live in `passes::check_inheritance`, which runs
-    // once every class id is registered and is order-independent.
-    let interfaces = decl
-        .interfaces
-        .iter()
-        .filter_map(|t| resolve_inherited_type(ctx, t, span))
-        .collect();
-    (base, interfaces)
+    // Legacy `extends Base` keeps the base explicit; the `: …` form leaves
+    // `base_class` None and lists every supertype in `traits`. In the
+    // latter case we classify each: an id flagged a class in
+    // `class_type_ids` (stamped at preregister, so reliable here even for
+    // forward references) is the base, everything else is a trait.
+    if let Some(base_ty) = &decl.base_class {
+        let base = resolve_inherited_type(ctx, base_ty, span);
+        let traits = decl
+            .traits
+            .iter()
+            .filter_map(|t| resolve_inherited_type(ctx, t, span))
+            .collect();
+        // The `extends Exception` (E0001) and cycle (E0032) rejections need
+        // the complete base chain (a forward-referenced base is still a
+        // placeholder here in pass 3), so they live in
+        // `passes::check_inheritance`, order-independent.
+        return (base, traits);
+    }
+
+    let mut base: Option<TypeId> = None;
+    let mut traits: Vec<TypeId> = Vec::new();
+    for t in &decl.traits {
+        let Some(id) = resolve_inherited_type(ctx, t, span) else {
+            continue;
+        };
+        if ctx.naming.sigs.class_type_ids.contains(&id) {
+            if base.is_some() {
+                ctx.err(SemanticError::multiple_base_classes(&decl.name, span));
+            } else {
+                base = Some(id);
+            }
+        } else {
+            traits.push(id);
+        }
+    }
+    (base, traits)
 }
 
-/// Resolve a base-class / interface reference to a registered
+/// Resolve a base-class / trait reference to a registered
 /// `TypeId`. An unnamed (e.g. structural / tuple / function) base
 /// pushes E0001 and an unknown named base pushes E0014; both return
 /// `None` so the caller keeps walking the rest of the inheritance
@@ -284,11 +326,20 @@ fn resolve_inherited_type(
     // User code path: lazy-synthesise the stdlib class so a user
     // declaration like `exception MyError { … }` (which derives
     // `Exception`) resolves without an explicit `use std::lang::Exception;`.
-    // `find_class_any_module` is the gate — interfaces / enums
+    // `find_class_any_module` is the gate — traits / enums
     // fall through silently and the E0014 below fires.
     if ctx.stdlib_meta.find_class_any_module(name).is_some() {
         crate::hir_builder::stdlib_class::synthesize(ctx, name, span);
         if let Some(id) = ctx.naming.ids.lookup_type(name) {
+            return Some(id);
+        }
+    }
+    // A stdlib *trait* named in the clause (`implements Eq`, pushed by
+    // `@derive`, or a hand-written `class C : Closeable`) must also be
+    // lazy-synthesised — otherwise the reference resolves to nothing and
+    // E0014 fires even though the trait exists in the stdlib metadata.
+    if ctx.stdlib_meta.find_trait_any_module(name).is_some() {
+        if let Some(id) = crate::hir_builder::stdlib_class::synthesize_trait(ctx, name, span) {
             return Some(id);
         }
     }

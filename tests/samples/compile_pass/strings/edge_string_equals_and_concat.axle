@@ -9,8 +9,8 @@ fn main() : i32 {
     let a : string = "hello";
     let b : string = "hello";
     let c : string = "world";
-    if (!a.equals(b)) { exit(101); }   // equal -> true
-    if (a.equals(c))  { exit(102); }   // unequal -> false
+    if (!a.equals(b)) { exit(101); } // equal -> true
+    if (a.equals(c)) { exit(102); }  // unequal -> false
 
     // Concatenation chain.
     let joined : string = "foo" + "-" + "bar";

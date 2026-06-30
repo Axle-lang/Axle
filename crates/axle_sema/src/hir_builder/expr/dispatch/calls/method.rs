@@ -83,6 +83,15 @@ pub(crate) fn method_call(
         let mut prim_recv = receiver;
         prim_recv.ty = peeled_ty;
         let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+        // A trait `impl Self` method on this primitive receiver (the bounds
+        // path: `key.hashCode()` with `key : i32`) resolves to a static
+        // call to the lowered impl-Self function. Checked before the
+        // built-in primitive table so a user-declared trait method wins.
+        if let Some(call) =
+            super::trait_fallback::try_impl_self_method(ctx, &prim_recv, method, &extra, span)
+        {
+            return call;
+        }
         let result = if is_string_receiver {
             primitives::try_string_method(ctx, prim_recv, method, method_span, extra, span)
         } else {
@@ -101,11 +110,28 @@ pub(crate) fn method_call(
         ctx.err(SemanticError::method_not_found(&recv_ty_str, method, span));
         return ctx.make_error(span, HirType::Unit);
     }
-    // Interface-typed receiver: `r.read()` where `r : Reader`. The
-    // method is resolved against the interface contract (not a class
+    // Generic type-parameter receiver: `this.v.mark()` where `v : T` and the
+    // enclosing class bounds `T : Marker`. Resolve against the bound trait's
+    // contract so the template type-checks (a concrete instantiation later
+    // dispatches to the type argument's method).
+    if let HirType::TypeParam(idx) = receiver.ty {
+        if let Some(call) = super::trait_fallback::try_bound_param_method(
+            ctx,
+            idx as usize,
+            &receiver,
+            method,
+            method_span,
+            args,
+            span,
+        ) {
+            return call;
+        }
+    }
+    // Trait-typed receiver: `r.read()` where `r : Reader`. The
+    // method is resolved against the trait contract (not a class
     // method table), and the call lowers to a RTTI-backed
-    // `HirCallTarget::InterfaceMethod`. Sits before the class path
-    // because the interface id peels through `peel_class_id` too, but
+    // `HirCallTarget::TraitMethod`. Sits before the class path
+    // because the trait id peels through `peel_class_id` too, but
     // its `method_overloads` table is empty — falling through would
     // mis-diagnose a contract method as `method_not_found`.
     if let Some(iface_id) = receiver.ty.peel_class_id() {
@@ -114,9 +140,9 @@ pub(crate) fn method_call(
         // would panic).
         if matches!(
             ctx.program.types.get(iface_id.0 as usize).map(|(_, d)| d),
-            Some(axle_hir::HirTypeDef::Interface { .. })
+            Some(axle_hir::HirTypeDef::Trait { .. })
         ) {
-            return super::interface_dispatch::interface_method_call(
+            return super::trait_dispatch::trait_method_call(
                 ctx,
                 receiver,
                 iface_id,
@@ -173,6 +199,19 @@ pub(crate) fn method_call(
     let (class, method_id, fn_id) = match resolution {
         Some(r) => r,
         None => {
+            // No class method resolved — fall back to a trait default body
+            // grafted onto the class (the class omitted a defaulted method).
+            // `prelim_args` is `[receiver, ...user args]`, exactly the call
+            // shape the grafted free function expects.
+            if let Some(call) = super::trait_fallback::try_trait_default_method(
+                ctx,
+                receiver_class_id,
+                method,
+                prelim_args,
+                span,
+            ) {
+                return call;
+            }
             let recv_ty = ctx.pretty_type(&recv_ty_for_err);
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
             ctx.walk_args_for_errors(args);

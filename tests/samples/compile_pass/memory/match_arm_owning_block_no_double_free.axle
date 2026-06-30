@@ -5,17 +5,23 @@
 // double-free (SIGSEGV). The arm body is now rewritten as its own scope, so `s`
 // is dropped exactly once inside the arm. Looping crashes on any miscount.
 class Cell {
-    n: i32,
+    n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         this.n = v;
     }
 }
 
-fn pick(k: i32) : i32 {
+fn pick(k : i32) : i32 {
     return match k {
-        0 => { let s = new shared Cell(1); s.n; },
-        _ => { let s = new shared Cell(2); s.n; },
+        0 => {
+            let s = new shared Cell(1);
+            s.n;
+        },
+        _ => {
+            let s = new shared Cell(2);
+            s.n;
+        },
     };
 }
 

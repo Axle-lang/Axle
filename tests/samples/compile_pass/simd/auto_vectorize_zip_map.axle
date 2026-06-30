@@ -11,13 +11,21 @@ fn main() : i32 {
     let b : i32[] = malloc<i32>(10);
     let c : i32[] = malloc<i32>(10);
 
-    for (i of 0..10) { a[i] = i + 1; }   // [1..10]   (scalar)
-    for (i of 0..10) { b[i] = i; }       // [0..9]    (scalar)
+    for (i of 0..10) {
+        a[i] = i + 1; // [1..10]   (scalar)
+    }
+    for (i of 0..10) {
+        b[i] = i; // [0..9]    (scalar)
+    }
 
-    for (i of 0..10) { c[i] = a[i] + b[i]; }  // vectorised zip-map
+    for (i of 0..10) {
+        c[i] = a[i] + b[i]; // vectorised zip-map
+    }
 
     let s : i32 = 0;
-    for (i of 0..10) { s = s + c[i]; }   // Σ(2i+1), i=0..9 = 100
+    for (i of 0..10) {
+        s = s + c[i]; // Σ(2i+1), i=0..9 = 100
+    }
 
     return s;
 }

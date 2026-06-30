@@ -5,13 +5,13 @@
 // second replacement also persists and doesn't alias the first. The
 // `id` sibling and the second nested field stay correct throughout.
 struct Inner {
-    x: i32,
-    y: i32,
+    x : i32;
+    y : i32;
 }
 
 struct Outer {
-    id: i32,
-    inner: Inner,
+    id    : i32;
+    inner : Inner;
 }
 
 fn main() : i32 {
@@ -22,11 +22,11 @@ fn main() : i32 {
     o.inner = Inner { x: 30, y: 40 };
     if (o.inner.x != 30) { exit(103); }
     if (o.inner.y != 40) { exit(104); }
-    if (o.id != 5)       { exit(105); }   // sibling untouched
+    if (o.id != 5) { exit(105); } // sibling untouched
 
     o.inner = Inner { x: 70, y: 80 };
     if (o.inner.x != 70) { exit(106); }
     if (o.inner.y != 80) { exit(107); }
-    if (o.id != 5)       { exit(108); }
+    if (o.id != 5) { exit(108); }
     return 0;
 }

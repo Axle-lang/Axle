@@ -7,8 +7,9 @@
 // place projection covered `TupleAccess`, this binding bottomed out at
 // `None` and the param was flagged as never-mutated — a false E0281.
 class Counter {
-    value: i32,
-    constructor(v: i32) {
+    value : i32;
+
+    constructor(v : i32) {
         this.value = v;
     }
 }

@@ -57,20 +57,31 @@ keystroke → didChange → AnalysisReport
                           └─ analysis    : Option<{ hir, span_index }>
 ```
 
-`Analysis` is `Some` iff every stage (lex, parse, sema) succeeded.
-`AnalysisReport` is stashed on the per-document `Document` so
-handlers query the cache instead of re-running sema per request.
+The pipeline **recovers** at every stage: `tokenize_recovering` /
+`parse_recovering` / `analyze_recovering` keep the valid tokens,
+declarations, and lowered HIR around a lex / parse / type error, so
+`analysis` carries a (partial) HIR even when the file does not
+currently compile. It is `None` only when the compilation unit cannot
+be assembled at all. Each stage's errors travel in their own vector
+(`lex_errors` / `parse_errors` / `semantic_errors`) for diagnostics,
+independent of the HIR — so IDE features (hover, goto, completion,
+semantic tokens) keep working mid-edit instead of blanking the moment a
+keystroke breaks the parse. `AnalysisReport` is stashed on the
+per-document `Document` so handlers query the cache instead of
+re-running sema per request.
 
 A second slot, `last_good_analysis`, retains the most recent
-successful `Analysis`. Two consumer groups read it through the
+**sema-clean** `Analysis`. Two consumer groups read it through the
 `current.or(last_good)` fallback: the `code_action` handler, and
 completion's **name-level** paths (`completion::names_analysis` —
 scope / import suggestions that only need names, not positions), so
-quick-fixes and identifier completion keep working while the user
-types invalid code. Position-sensitive handlers (hover, goto,
-signature help) read only the current `report` — when the file is
-mid-edit and sema is failing they return an empty result rather than
-resolve against stale source bytes.
+quick-fixes and identifier completion keep working even across a
+full-document replacement (which clears `report` until the next
+analysis lands). Position-sensitive handlers (hover, goto, signature
+help) read only the current `report`: thanks to recovering lowering its
+HIR spans match the live rope, so they resolve against the recovered
+HIR for the parts that survived and return empty only where recovery
+dropped the queried node — never against the stale `last_good` bytes.
 
 ## Sema configuration
 
@@ -120,12 +131,13 @@ when a newer edit superseded it.
 - **Incremental (Salsa) layer.** Re-analysis still runs the full
   pipeline on a rope snapshot — no Salsa-style memoisation. Acceptable
   up to ~3 kLOC.
-- **Type hierarchy** (`prepareTypeHierarchy` + sub/supertypes), a
-  formatter, and `semanticTokens/full/delta` responses. Call hierarchy,
-  semantic-token `range`, hover, completion, signature help, inlay
-  hints, code actions, rename, references, document/workspace symbols,
-  folding, selection, and pull diagnostics all ship — see
-  [`capabilities.md`](capabilities.md) for the per-method matrix.
+- **`semanticTokens/full/delta`** responses — the full token vector is
+  always sent today. Type hierarchy, call hierarchy, formatting (via
+  `axle_fmt`), code lens, document links, semantic-token `range`, hover,
+  completion, signature help, inlay hints, code actions, rename,
+  references, document/workspace symbols, folding, selection, and pull
+  diagnostics all ship — see [`capabilities.md`](capabilities.md) for
+  the per-method matrix.
 
 ## Layer
 

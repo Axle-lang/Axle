@@ -17,26 +17,26 @@
 
 async fn forge(unit : string, times : i32) : string {
     await Async::sleep(1);
-    let s : string = unit.repeat(times);   // owned result lives across the next await
+    let s : string = unit.repeat(times); // owned result lives across the next await
     await Async::sleep(1);
-    return s.concat("|");                  // concat after a suspension
+    return s.concat("|"); // concat after a suspension
 }
 
 async fn mangle(s : string) : string {
     await Async::sleep(1);
-    let rev : string = s.reverse();        // owned arg + owned local across an await
+    let rev : string = s.reverse(); // owned arg + owned local across an await
     await Async::sleep(1);
     let back : string = rev.reverse();
-    return back;                           // must equal the input
+    return back; // must equal the input
 }
 
 fn main() : i32 ! IndexOutOfBoundsException {
     // "ab" x 10000 = 20000 bytes, + "|" = 20001.
     let f1 : Future<string> = forge("ab", 10000);
     let r1 : string = await f1;
-    if (r1.length() != 20001)   { return 1; }
+    if (r1.length() != 20001) { return 1; }
     if (!r1.startsWith("abab")) { return 1; }
-    if (!r1.endsWith("ab|"))    { return 1; }
+    if (!r1.endsWith("ab|")) { return 1; }
 
     // Reverse round-trip across a coroutine frame: mangle(r1) == r1.
     let f2 : Future<string> = mangle(r1);
@@ -48,27 +48,29 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (!head.equals("abab")) { return 3; }
 
     // Repeat edge cases.
-    if (!"".repeat(5).isEmpty())      { return 4; }
-    if (!"x".repeat(1).equals("x"))   { return 4; }
-    if (!"y".repeat(0).isEmpty())     { return 4; }
+    if (!"".repeat(5).isEmpty()) { return 4; }
+    if (!"x".repeat(1).equals("x")) { return 4; }
+    if (!"y".repeat(0).isEmpty()) { return 4; }
     if ("ab".repeat(3).length() != 6) { return 4; }
 
     // Forge the same content twice (different machines) — hash + equality.
     let g : Future<string> = forge("ab", 10000);
     let r3 : string = await g;
     if (r3.hashCode() != r1.hashCode()) { return 5; }
-    if (!r3.equals(r1))                 { return 5; }
+    if (!r3.equals(r1)) { return 5; }
 
     // A 150 KB forge well past the 128 KB mmap threshold — checked with
     // O(1) / O(prefix) probes (a full reverse of a 150 KB string is
     // needlessly slow under the unoptimised test stdlib; the alloc/fill
     // path is what matters here).
-    let big : Future<string> = forge("abcdef", 25000);   // 150000 + "|"
+    let big : Future<string> = forge("abcdef", 25000); // 150000 + "|"
     let rb : string = await big;
-    if (rb.length() != 150001)              { return 6; }
-    if (!rb.startsWith("abcdefabcdef"))     { return 6; }
-    if (!rb.endsWith("abcdef|"))            { return 6; }
-    if (!rb.substring(0, 6).equals("abcdef")) { return 6; }
+    if (rb.length() != 150001) { return 6; }
+    if (!rb.startsWith("abcdefabcdef")) { return 6; }
+    if (!rb.endsWith("abcdef|")) { return 6; }
+    if (!rb.substring(0, 6).equals("abcdef")) {
+        return 6;
+    }
 
     return 0;
 }

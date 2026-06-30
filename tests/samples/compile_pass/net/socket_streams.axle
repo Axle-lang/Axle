@@ -32,7 +32,7 @@ fn main() : i32 {
 
         // Get stream objects — they share the client's TcpStream Arc.
         let out : OutputStream = client.getOutputStream();
-        let inp : InputStream  = peer.getInputStream();
+        let inp : InputStream = peer.getInputStream();
 
         // Send payload and close the write side (sends FIN to the peer).
         out.write("hello");

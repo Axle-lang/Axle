@@ -14,11 +14,14 @@
 //! methods are all `@link_name` / `native fn` has no body to walk.
 
 use axle_hir::expr::HirLValue;
+use axle_hir::stmt::{ArrayElementCleanup, HirCatchClause, HirResourceDecl, HirStmtKind};
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt, HirType, NodeIdAllocator, TypeId,
+    HirCallTarget, HirExpr, HirExprKind, HirMatchArm, HirNodeId, HirPattern, HirStmt, HirType,
+    NodeIdAllocator, TypeId,
 };
 
+use super::match_type_fold::MatchTypeInstFailure;
 use super::subst::{remap_user_id, substitute};
 
 /// Combined `TypeParam → args[i]` and `User(template) → User(instance)`
@@ -36,6 +39,9 @@ pub(super) struct BodySubstituter<'a> {
     /// it from the lowering-phase counter (`ctx.next_hir_node_id()`)
     /// and reads the high-water mark back after the walk.
     pub(super) ids: &'a mut NodeIdAllocator,
+    /// `match type` resolutions that failed at this instantiation, drained
+    /// into `ctx.err` by the caller (the substituter cannot reach the sink).
+    pub(super) failures: Vec<MatchTypeInstFailure>,
 }
 
 impl<'a> BodySubstituter<'a> {
@@ -55,10 +61,122 @@ impl<'a> BodySubstituter<'a> {
     fn fresh_id(&mut self) -> HirNodeId {
         self.ids.fresh()
     }
+
+    /// Retarget a raw `TypeId` from the template to the instance (ground
+    /// `TypeId`s carry no `TypeParam`, so this is the analogue of
+    /// `rewrite_ty` for the non-`HirType` id fields).
+    fn tid(&self, id: TypeId) -> TypeId {
+        if id == self.template_id {
+            self.instance_id
+        } else {
+            id
+        }
+    }
+
+    /// Retarget the element-dtor class id of a `FreeArray` cleanup.
+    fn remap_array_cleanup(&self, cleanup: &mut ArrayElementCleanup) {
+        match cleanup {
+            ArrayElementCleanup::RefcountDec(Some(t)) | ArrayElementCleanup::DtorThenFree(t) => {
+                *t = self.tid(*t)
+            }
+            ArrayElementCleanup::RefcountDec(None) | ArrayElementCleanup::None => {}
+        }
+    }
+
+    /// Retarget the class / enum ids a destructuring pattern carries,
+    /// recursing through `Or` / `Struct` sub-patterns.
+    fn remap_pattern(&self, pattern: &mut HirPattern) {
+        match pattern {
+            HirPattern::Struct { class_id, fields } => {
+                *class_id = self.tid(*class_id);
+                for (_, sub) in fields {
+                    self.remap_pattern(sub);
+                }
+            }
+            HirPattern::EnumVariant { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
+            HirPattern::Or(subs) => subs.iter_mut().for_each(|s| self.remap_pattern(s)),
+            HirPattern::Wildcard
+            | HirPattern::Binding(_)
+            | HirPattern::IntLiteral(_)
+            | HirPattern::BoolLiteral(_)
+            | HirPattern::CharLiteral(_)
+            | HirPattern::NullLiteral
+            | HirPattern::IntRange { .. }
+            | HirPattern::ConstEq { .. }
+            | HirPattern::Unsupported(_) => {}
+        }
+    }
 }
 
 impl<'a> HirVisitMut for BodySubstituter<'a> {
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        // Exhaustive (no `_`, mirror of `body_remap::StdlibBodyRemapper`):
+        // a compiler-inserted cleanup / control statement separately stamps
+        // the class / element / enum id of the value it acts on; the inner
+        // expression walk (`visit_expr`) retypes sub-expressions but never
+        // these annotations. A `let x : T` type and an `ArrayFill` element
+        // type need full `rewrite_ty` (they may be `TypeParam`); the raw
+        // `TypeId` fields only retarget when they name the template.
+        match &mut stmt.kind {
+            HirStmtKind::VariableDecl(decl) => decl.ty = self.rewrite_ty(&decl.ty),
+            HirStmtKind::StackDtor { class, .. } => *class = self.tid(*class),
+            HirStmtKind::DropOwnedObject { class_id, .. } => {
+                if matches!(class_id, Some(c) if *c == self.template_id) {
+                    *class_id = Some(self.instance_id);
+                }
+            }
+            HirStmtKind::DropEnumPayload { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
+            HirStmtKind::FreeArray {
+                element_cleanup, ..
+            } => self.remap_array_cleanup(element_cleanup),
+            HirStmtKind::ArrayFill(af) => af.elem_ty = self.rewrite_ty(&af.elem_ty),
+            HirStmtKind::ArrayCopy(ac) => ac.elem_ty = self.rewrite_ty(&ac.elem_ty),
+            HirStmtKind::Throw(t) => {
+                if matches!(t.thrown_class, Some(c) if c == self.template_id) {
+                    t.thrown_class = Some(self.instance_id);
+                }
+            }
+            // `super(args)` `base_ctor` is a `FunctionId` resolved against
+            // the user program at synthesis (not a type), so it is invariant
+            // across the per-instance substitution.
+            HirStmtKind::SuperCall(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Block(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {}
+        }
+        axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
+    }
+
     fn visit_expr(&mut self, expr: &mut HirExpr) {
+        // Resolve `match type` now that the scrutinee is concrete: pick
+        // the matching arm (exact type first, then `_`) and splice its
+        // body in place of the node. The splice then falls through the id
+        // / type rewrite below and is descended into by the walk, so the
+        // chosen body is itself substituted — and the discarded arms are
+        // dropped. The resolution loops, so an arm body that is *itself*
+        // a `match type` (nested dispatch) is collapsed in the same step
+        // rather than surviving the single fold. Codegen therefore never
+        // sees a `MatchType` whose scrutinee resolved to a concrete type
+        // with a matching arm.
+        super::match_type_fold::fold(self, expr);
+
         expr.id = self.fresh_id();
         expr.ty = self.rewrite_ty(&expr.ty);
         // `Field { origin }` carries the defining class's `TypeId`.
@@ -151,6 +269,28 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
                     t.against = instance;
                 }
             }
+            // A `match type` that survived the resolution at the top of
+            // this method (no arm matched, or a nested abstract scrutinee)
+            // keeps its scrutinee substituted; its arm bodies are reached
+            // by the descent walk.
+            HirExprKind::MatchType(mt) => {
+                mt.scrutinee_ty = self.rewrite_ty(&mt.scrutinee_ty);
+            }
+            // A refcount inc/dec on a stored owned/`Shared` value carries the
+            // class id codegen needs for the destructor lookup — retarget it
+            // when it names the template.
+            HirExprKind::RefcountInc { class_id, .. }
+            | HirExprKind::RefcountDec { class_id, .. } => {
+                if matches!(class_id, Some(c) if *c == template) {
+                    *class_id = Some(instance);
+                }
+            }
+            // `CoroCreate` carries its synthesised frame class id.
+            HirExprKind::CoroCreate(cc) => {
+                if cc.frame_type == template {
+                    cc.frame_type = instance;
+                }
+            }
             // The remaining variants embed no `TypeId` / `HirType`
             // annotation beyond `expr.ty` (already rewritten) and their
             // sub-expressions (reached by `walk_hir_expr_mut` below).
@@ -185,8 +325,6 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
             | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
             | HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Downgrade(_)
@@ -198,7 +336,6 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             | HirExprKind::TaskIsAlive(_)
             | HirExprKind::FutureIsDone(_)
             | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::Error => {}
         }
@@ -212,16 +349,6 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             }
         }
         axle_hir::visitor::walk_hir_lvalue_mut(self, lvalue);
-    }
-
-    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
-        // Statements that carry a declared `let x : T = init;` type
-        // need the annotation rewritten too — the inner expression
-        // walk (`visit_expr`) already retypes `init`.
-        if let axle_hir::stmt::HirStmtKind::VariableDecl(decl) = &mut stmt.kind {
-            decl.ty = self.rewrite_ty(&decl.ty);
-        }
-        axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
     }
 
     fn visit_call_target(&mut self, target: &mut HirCallTarget) {
@@ -239,8 +366,8 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
         //     (`allocation::heap_alloc`). Left on the template, the alloc
         //     uses the template layout (TypeParam fields) and GEPs go
         //     through the wrong offsets at run time.
-        //   - `InterfaceMethod { interface }` — same retargeting when the
-        //     interface id names the template.
+        //   - `TraitMethod { trait_id }` — same retargeting when the
+        //     trait id names the template.
         //
         // Exhaustive on purpose (no `_`): a new `HirCallTarget` carrying
         // a `TypeId` must break compilation here so its retargeting is
@@ -252,21 +379,38 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             HirCallTarget::Constructor(class) if *class == self.template_id => {
                 *class = self.instance_id;
             }
-            HirCallTarget::InterfaceMethod { interface, .. } if *interface == self.template_id => {
-                *interface = self.instance_id;
+            HirCallTarget::TraitMethod { trait_id, .. } if *trait_id == self.template_id => {
+                *trait_id = self.instance_id;
             }
             // Targets whose embedded `TypeId` (if any) does not name the
             // template, and the id-free targets — all inert, enumerated
             // so a future `TypeId`-bearing variant fails the build here.
             HirCallTarget::Method { .. }
             | HirCallTarget::Constructor(_)
-            | HirCallTarget::InterfaceMethod { .. }
+            | HirCallTarget::TraitMethod { .. }
             | HirCallTarget::Function(_)
             | HirCallTarget::Builtin(_)
             | HirCallTarget::VectorBuiltin { .. }
             | HirCallTarget::Lambda(_)
             | HirCallTarget::Import(_) => {}
         }
+    }
+
+    fn visit_catch_clause(&mut self, clause: &mut HirCatchClause) {
+        for t in &mut clause.exception_types {
+            *t = self.rewrite_ty(t);
+        }
+        axle_hir::visitor::walk_hir_catch_clause_mut(self, clause);
+    }
+
+    fn visit_match_arm(&mut self, arm: &mut HirMatchArm) {
+        self.remap_pattern(&mut arm.pattern);
+        axle_hir::visitor::walk_hir_match_arm_mut(self, arm);
+    }
+
+    fn visit_resource_decl(&mut self, resource: &mut HirResourceDecl) {
+        resource.ty = self.rewrite_ty(&resource.ty);
+        axle_hir::visitor::walk_hir_resource_decl_mut(self, resource);
     }
 }
 
@@ -288,6 +432,7 @@ mod tests {
             template_id: TypeId::new(TEMPLATE),
             instance_id: TypeId::new(INSTANCE),
             ids: &mut ids,
+            failures: Vec::new(),
         };
         sub.visit_call_target(target);
     }
@@ -318,16 +463,16 @@ mod tests {
     }
 
     #[test]
-    fn test_visit_call_target_retargets_interface_method_naming_template() {
-        let mut t = HirCallTarget::InterfaceMethod {
-            interface: TypeId::new(TEMPLATE),
+    fn test_visit_call_target_retargets_trait_method_naming_template() {
+        let mut t = HirCallTarget::TraitMethod {
+            trait_id: TypeId::new(TEMPLATE),
             method_index: 3,
         };
         retarget(&mut t);
         assert_eq!(
             t,
-            HirCallTarget::InterfaceMethod {
-                interface: TypeId::new(INSTANCE),
+            HirCallTarget::TraitMethod {
+                trait_id: TypeId::new(INSTANCE),
                 method_index: 3,
             }
         );

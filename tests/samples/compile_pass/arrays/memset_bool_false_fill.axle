@@ -3,10 +3,12 @@
 // must lower to llvm.memset(0x00) AND keep the observable behaviour:
 // every cell reads back as false.
 fn main() : i32 {
-    let arr : bool[256] = bool[256](true);   // pre-fill 0x01
-    for (i of 0..256) { arr[i] = false; }          // memset 0x00
+    let arr : bool[256] = bool[256](true); // pre-fill 0x01
     for (i of 0..256) {
-        if (arr[i]) { return 1; }                  // any true → memset failed
+        arr[i] = false; // memset 0x00
+    }
+    for (i of 0..256) {
+        if (arr[i]) { return 1; } // any true → memset failed
     }
     return 0;
 }

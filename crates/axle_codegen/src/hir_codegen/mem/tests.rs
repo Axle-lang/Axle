@@ -109,9 +109,8 @@ fn heap_alloc_invokes_registered_constructor() {
     // Type def — `class Box { value : i32 }`.
     let box_id = hir.add_type(HirTypeDef::Class {
         name: "Box".into(),
-        is_abstract: false,
         base: None,
-        interfaces: vec![],
+        traits: vec![],
         fields: vec![HirField {
             name: "value".into(),
             ty: HirType::I32,
@@ -205,6 +204,7 @@ fn malloc_array_lowers_to_heap_not_stack() {
             // stamp `None`; the test bypasses the analysis pass so
             // we mirror the decision here.
             runtime_check: axle_hir::MallocRuntimeCheck::None,
+            zero_data: false,
         }),
     );
     let f = HirFunction {
@@ -254,6 +254,7 @@ fn malloc_array_writes_capacity_length_header() {
             count: Box::new(int(16)),
             strategy: axle_hir::HirAllocStrategy::LibcMalloc,
             runtime_check: axle_hir::MallocRuntimeCheck::None,
+            zero_data: false,
         }),
     );
     let f = HirFunction {
@@ -324,6 +325,7 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
             strategy: axle_hir::HirAllocStrategy::LibcMalloc,
             // A runtime count: sema stamps `RequireNonZero`.
             runtime_check: axle_hir::MallocRuntimeCheck::RequireNonZero,
+            zero_data: false,
         }),
     );
     let f = HirFunction {
@@ -383,6 +385,7 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
             count: Box::new(int(300_000)),
             strategy: axle_hir::HirAllocStrategy::HugeAlloc,
             runtime_check: axle_hir::MallocRuntimeCheck::None,
+            zero_data: false,
         }),
     );
     let f = HirFunction {
@@ -430,6 +433,7 @@ fn malloc_array_libc_strategy_uses_libc_malloc() {
             count: Box::new(int(8)),
             strategy: axle_hir::HirAllocStrategy::LibcMalloc,
             runtime_check: axle_hir::MallocRuntimeCheck::None,
+            zero_data: false,
         }),
     );
     let f = HirFunction {
@@ -634,6 +638,7 @@ fn heap_ptr_load_is_cached_within_block() {
             count: Box::new(int(2)),
             strategy: axle_hir::HirAllocStrategy::LibcMalloc,
             runtime_check: axle_hir::MallocRuntimeCheck::None,
+            zero_data: false,
         }),
     );
     let read = |i: i64| -> HirExpr {
@@ -804,6 +809,7 @@ fn static_buf_count_local_uses_typed_two_index_gep() {
             count: Box::new(int(8)),
             strategy: axle_hir::HirAllocStrategy::LibcMalloc,
             runtime_check: axle_hir::MallocRuntimeCheck::None,
+            zero_data: false,
         }),
     );
     let read = HirExpr::new(

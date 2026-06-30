@@ -11,19 +11,19 @@ use std::core::ascii::toUpperAscii;
 use std::core::ascii::toLowerAscii;
 
 fn main() : i32 {
-    if (!isAlpha(65))       { return 1; }   // 'A'
-    if (!isAlpha(122))      { return 2; }   // 'z'
-    if (isAlpha(48))        { return 3; }   // '0'
-    if (!isDigit(48))       { return 4; }
-    if (!isDigit(57))       { return 5; }   // '9'
-    if (isDigit(64))        { return 6; }
-    if (!isWhitespace(32))  { return 7; }   // space
-    if (!isWhitespace(10))  { return 8; }   // \n
-    if (!isUpper(65))       { return 9; }
-    if (isUpper(97))        { return 10; }
-    if (!isLower(97))       { return 11; }
-    if (!isPunctuation(33)) { return 12; }  // '!'
-    if (!isHexDigit(70))    { return 13; }  // 'F'
+    if (!isAlpha(65)) { return 1; }  // 'A'
+    if (!isAlpha(122)) { return 2; } // 'z'
+    if (isAlpha(48)) { return 3; }   // '0'
+    if (!isDigit(48)) { return 4; }
+    if (!isDigit(57)) { return 5; } // '9'
+    if (isDigit(64)) { return 6; }
+    if (!isWhitespace(32)) { return 7; } // space
+    if (!isWhitespace(10)) { return 8; } // \n
+    if (!isUpper(65)) { return 9; }
+    if (isUpper(97)) { return 10; }
+    if (!isLower(97)) { return 11; }
+    if (!isPunctuation(33)) { return 12; } // '!'
+    if (!isHexDigit(70)) { return 13; }    // 'F'
     if (toUpperAscii(97) != 65) { return 14; }
     if (toLowerAscii(65) != 97) { return 15; }
     return 0;

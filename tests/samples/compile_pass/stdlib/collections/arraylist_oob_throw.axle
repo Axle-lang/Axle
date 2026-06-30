@@ -11,8 +11,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
     l.add(20);
 
     // Out-of-range reads return null, no throw.
-    if (l.get(5) != null)      { return 1; }
-    if (l.get(0 - 1) != null)  { return 2; }
+    if (l.get(5) != null) { return 1; }
+    if (l.get(0 - 1) != null) { return 2; }
 
     let caughtRemove : bool = false;
     try {
@@ -32,6 +32,6 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     // In-range access still works after the caught throws.
     if (l.get(0) != 10) { return 5; }
-    if (l.size() != 2)  { return 6; }
+    if (l.size() != 2) { return 6; }
     return 0;
 }

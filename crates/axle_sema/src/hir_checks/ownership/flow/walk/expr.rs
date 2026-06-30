@@ -201,6 +201,23 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 *state = out;
             }
         }
+        HirExprKind::MatchType(m) => {
+            // Mutually-exclusive type branches (only one survives
+            // instantiation); meet the post-states like `Match`, but the
+            // discriminant is a type so there is no scrutinee or guard.
+            let mut merged: Option<State> = None;
+            for arm in &m.arms {
+                let mut arm_state = state.clone();
+                walk_expr(t, &arm.body, &mut arm_state);
+                merged = Some(match merged {
+                    None => arm_state,
+                    Some(prev) => prev.meet(&arm_state),
+                });
+            }
+            if let Some(out) = merged {
+                *state = out;
+            }
+        }
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => walk_expr(t, inner, state),
         HirExprKind::Spawn(inner) => walk_expr(t, inner, state),
         HirExprKind::AsyncBlock(b) => walk_block(t, b, state),

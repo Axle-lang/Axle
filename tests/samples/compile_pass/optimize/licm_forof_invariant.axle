@@ -6,7 +6,7 @@
 fn main() : i32 {
     let n : i32 = 5;
     let acc : i32 = 0;
-    for i of 0..10 {
+    for (i of 0..10) {
         let base : i32 = n * n;
         let step : i32 = i * 2;
         acc = acc + base + step;

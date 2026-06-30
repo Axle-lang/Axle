@@ -5,15 +5,18 @@
 // gets back a reference to its own live object. A regression here would
 // reject `return this` (E0513) and break every fluent API.
 class Counter {
-    n: i32,
-    constructor() { this.n = 0; }
+    n : i32;
 
+    constructor() {
+        this.n = 0;
+    }
     fn bump() : Counter {
         this.n = this.n + 1;
-        return this;        // exempt: returning the receiver
+        return this; // exempt: returning the receiver
     }
-
-    fn get() : i32 { return this.n; }
+    fn get() : i32 {
+        return this.n;
+    }
 }
 
 fn main() : i32 {

@@ -10,9 +10,9 @@
 // each owned local is released exactly once on the unwind edge.
 
 class Cell {
-    n: i32,
+    n : i32;
 
-    constructor(v: i32) {
+    constructor(v : i32) {
         this.n = v;
     }
 }
@@ -33,8 +33,7 @@ fn main() : i32 {
     while (i < 200) {
         try {
             holder();
-        } catch e : IOException {
-        }
+        } catch e : IOException {}
         i = i + 1;
     }
     return 0;

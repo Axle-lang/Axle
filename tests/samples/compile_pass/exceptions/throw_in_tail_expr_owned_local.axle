@@ -12,12 +12,17 @@
 // unwind-cleanup of owned locals live across a tail-expression throw.
 
 exception Boom {
-    constructor(message : string) { super(message); }
+    constructor(message : string) {
+        super(message);
+    }
 }
 
 class Box {
-    n : i32,
-    constructor(v : i32) { this.n = v; }
+    n : i32;
+
+    constructor(v : i32) {
+        this.n = v;
+    }
 }
 
 fn risky(seed : i32) : i32 ! Boom {
@@ -36,7 +41,7 @@ fn compute() : i32 ! Boom {
 fn main() : i32 {
     try {
         let v : i32 = compute();
-        return v + 1;          // not reached: compute always throws
+        return v + 1; // not reached: compute always throws
     } catch e : Boom {
         return 0;
     }

@@ -114,8 +114,8 @@ pub mod pre_pass_label {
     pub fn destructor(key: &str) -> String {
         format!("destructor `{}`", key)
     }
-    pub fn interface(name: &str) -> String {
-        format!("interface `{}`", name)
+    pub fn trait_decl(name: &str) -> String {
+        format!("trait `{}`", name)
     }
     pub fn enum_decl(name: &str) -> String {
         format!("enum `{}`", name)

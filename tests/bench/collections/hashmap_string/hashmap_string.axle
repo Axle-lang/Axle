@@ -29,8 +29,8 @@
 use std::collections::HashMap;
 
 fn main() : i32 {
-    let inserts  : i64 = 500000;
-    let lookups  : i64 = 500000;
+    let inserts : i64 = 500000;
+    let lookups : i64 = 500000;
     let keyspace : i64 = 200000;
 
     // Pre-allocate the key pool — one string per (0..keyspace).

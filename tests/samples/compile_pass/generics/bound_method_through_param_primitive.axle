@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 16
+// A bound method called on a PRIMITIVE type-argument receiver. Inside
+// `Caller<T : Marker>`, `item.mark()` (where `item : T`) lowers to a trait
+// dispatch against the bound `Marker`'s contract. At the `Caller<i32>`
+// instantiation the receiver substitutes to `i32`, which satisfies `Marker`
+// through the trait's `impl Self` body — but a primitive carries no
+// `__type_id` RTTI header, so the trait-dispatch path has no row. Sema
+// retargets the call to the primitive's static `impl Self` function (the same
+// body a direct `5.mark()` would reach), so `c.apply(5)` runs:
+// 10 + (5 + 1) = 16. (The class type-argument form is `bound_method_through_param.axle`.)
+trait Marker {
+    fn mark() : i32;
+    impl Self {
+        i32 => this + 1,
+    }
+}
+
+class Caller<T : Marker> {
+    base : i32,
+    constructor(base : i32) { this.base = base; }
+    fn apply(item : T) : i32 {
+        return this.base + item.mark();
+    }
+}
+
+fn main() : i32 {
+    let c : Caller<i32> = new Caller<i32>(10);
+    return c.apply(5); // 10 + (5 + 1) = 16
+}

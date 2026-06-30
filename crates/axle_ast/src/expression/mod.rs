@@ -337,6 +337,32 @@ pub enum ExpressionKind {
         arms: Vec<MatchArm>,
     },
 
+    /// `match type T { Pattern => body, … }` — a compile-time type
+    /// switch (distinct from the value `Match` above). Resolved by sema:
+    /// folded to the chosen arm when the scrutinee is concrete, or carried
+    /// to instantiation in a generic body.
+    MatchType {
+        scrutinee: Box<AxleType>,
+        arms: Vec<MatchTypeArm>,
+    },
+
     /// Parsing error — placeholder
     Error,
+}
+
+/// One arm of a [`ExpressionKind::MatchType`].
+#[derive(Debug, Clone)]
+pub struct MatchTypeArm {
+    pub pattern: crate::declaration::TypePattern,
+    pub body: MatchTypeBody,
+    pub span: Span,
+}
+
+/// Right side of a `match type` arm.
+#[derive(Debug, Clone)]
+pub enum MatchTypeBody {
+    /// A value expression (`i32 => intToString(x)`).
+    Expr(Box<Expression>),
+    /// `_ => unsupported "msg"` — selecting it is a compile-time error.
+    Unsupported(String),
 }

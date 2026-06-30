@@ -5,7 +5,7 @@
 // then-branch.
 
 class Animal {
-    legs : i32,
+    legs : i32;
 
     constructor(legs : i32) {
         this.legs = legs;
@@ -13,7 +13,7 @@ class Animal {
 }
 
 class Dog extends Animal {
-    barks : i32,
+    barks : i32;
 
     constructor(barks : i32) {
         super(4);
@@ -24,7 +24,7 @@ class Dog extends Animal {
 fn main() : i32 {
     let b : Animal = new Dog(7);
     if (b is Dog) {
-        return b.barks - 7;   // b seen as Dog → reads Dog.barks (=7) → 0
+        return b.barks - 7; // b seen as Dog → reads Dog.barks (=7) → 0
     }
     return 1;
 }

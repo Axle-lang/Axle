@@ -279,6 +279,11 @@ impl NonNegCollector {
                     self.collect_expr(&arm.body);
                 }
             }
+            HirExprKind::MatchType(m) => {
+                for arm in &m.arms {
+                    self.collect_expr(&arm.body);
+                }
+            }
             HirExprKind::HeapAlloc(a)
             | HirExprKind::StackAlloc(a)
             | HirExprKind::SharedAlloc(a) => {

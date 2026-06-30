@@ -9,19 +9,19 @@ fn main() : i32 {
     let ninf : f64 = F64::negativeInfinity();
 
     // `==` / `!=` follow IEEE for NaN (no `x == x` → true fold).
-    if (nan == nan)        { return 1; }
-    if (!(nan != nan))     { return 2; }
-    if (!(inf == inf))     { return 3; }
+    if (nan == nan) { return 1; }
+    if (!(nan != nan)) { return 2; }
+    if (!(inf == inf)) { return 3; }
 
     // Classification predicates (pure Axle) on the special values.
-    if (!F64::isNaN(nan))         { return 4; }
-    if (F64::isNaN(inf))          { return 5; }
-    if (!F64::isInfinite(inf))    { return 6; }
-    if (!F64::isInfinite(ninf))   { return 7; }
-    if (F64::isInfinite(nan))     { return 8; }
-    if (F64::isFinite(inf))       { return 9; }
-    if (!F64::isFinite(1.5))      { return 10; }
-    if (F64::isFinite(nan))       { return 11; }
+    if (!F64::isNaN(nan)) { return 4; }
+    if (F64::isNaN(inf)) { return 5; }
+    if (!F64::isInfinite(inf)) { return 6; }
+    if (!F64::isInfinite(ninf)) { return 7; }
+    if (F64::isInfinite(nan)) { return 8; }
+    if (F64::isFinite(inf)) { return 9; }
+    if (!F64::isFinite(1.5)) { return 10; }
+    if (F64::isFinite(nan)) { return 11; }
 
     return 0;
 }

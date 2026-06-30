@@ -10,13 +10,17 @@ fn main() : i32 {
     if (crc32("") != 0) { return 1; }
 
     // CRC32 of "123456789" is 0xCBF43926 = 3421780262.
-    if (crc32("123456789") != 3421780262) { return 2; }
+    if (crc32("123456789") != 3421780262) {
+        return 2;
+    }
 
     // Adler-32 of "" is 1.
     if (adler32("") != 1) { return 3; }
 
     // Adler-32 of "Wikipedia" is 0x11E60398 = 300286872.
-    if (adler32("Wikipedia") != 300286872) { return 4; }
+    if (adler32("Wikipedia") != 300286872) {
+        return 4;
+    }
 
     return 0;
 }

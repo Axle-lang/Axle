@@ -13,9 +13,9 @@ fn main() : i32 {
         if (arr[i] != i * i) { exit(101); }
     }
     // Spot-check a few exact slots independently of the loop bound.
-    if (arr[0] != 0)     { exit(102); }
-    if (arr[1] != 1)     { exit(103); }
-    if (arr[8] != 64)    { exit(104); }
+    if (arr[0] != 0) { exit(102); }
+    if (arr[1] != 1) { exit(103); }
+    if (arr[8] != 64) { exit(104); }
     if (arr[63] != 3969) { exit(105); }
     return 0;
 }

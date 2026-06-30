@@ -20,13 +20,15 @@ use crate::hir_passes::escape::{
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, TypeId,
+    HirTypeDef, LocalId, TypeId,
 };
 use std::collections::HashSet;
 
-/// Enum `TypeId`s with ≥1 owning (`string`) payload field — a local of one
-/// gets a scope-exit `DropEnumPayload`. A scalar-only / payload-free enum
-/// has nothing to drop, so it is excluded.
+/// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
+/// owning object `HeapOwned<User>`) — a local of one gets a scope-exit
+/// `DropEnumPayload`. A scalar-only / payload-free enum has nothing to drop,
+/// so it is excluded. Keyed off [`HirType::enum_payload_owns_resource`], the
+/// same predicate the declaration gate and the codegen drop lowering read.
 pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
     program
         .types
@@ -35,7 +37,7 @@ pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
             HirTypeDef::Enum { variants, .. }
                 if variants
                     .iter()
-                    .any(|v| v.fields.iter().any(|t| matches!(t, HirType::String))) =>
+                    .any(|v| v.fields.iter().any(|t| t.enum_payload_owns_resource())) =>
             {
                 Some(*id)
             }
@@ -223,6 +225,20 @@ impl HirVisit for MovedOutCollector<'_> {
             HirExprKind::Spawn(inner) => {
                 if let HirExprKind::Local(id) = inner.kind {
                     self.moved.insert(id);
+                }
+            }
+            // A local moved into an enum payload (`Variant(local)`) is owned
+            // by the enum value from then on — its resource is released by
+            // the enum's tag-keyed `DropEnumPayload`. The escape pass keeps
+            // the value heap-resident (`escape::collector` marks the same
+            // `EnumCtor` payload args), so the enum owns it; a scope-exit
+            // free of the source local too would double-free that object /
+            // string. Mirrors the `own`-arg and store-into-place moves.
+            HirExprKind::EnumCtor { payload, .. } => {
+                for arg in payload {
+                    if let HirExprKind::Local(id) = arg.kind {
+                        self.moved.insert(id);
+                    }
                 }
             }
             // A local stored into a place that outlives the binding — a

@@ -6,8 +6,9 @@
 // writes the inherited slot, `this.code = code` the own slot, and the
 // catch handler reads both back at their distinct offsets.
 exception HttpError {
-    code: i32,
-    constructor(message: string, code: i32) {
+    code : i32;
+
+    constructor(message : string, code : i32) {
         super(message);
         this.code = code;
     }

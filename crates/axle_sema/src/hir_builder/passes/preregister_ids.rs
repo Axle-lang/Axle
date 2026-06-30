@@ -3,33 +3,40 @@
 //! Reserves `FunctionId` / `TypeId` slots for every top-level
 //! declaration so subsequent passes can reference forward-declared
 //! and mutually-recursive items by id rather than declaration
-//! order. Each function gets a placeholder `HirFunction` pushed
-//! onto `program.functions`; pass 3 (`LowerDeclarationsVisitor`) overwrites
-//! the slot via `set_function`.
+//! order. Each function gets a placeholder `HirFunction` pushed onto
+//! `program.functions`; pass 3 (`LowerDeclarationsVisitor`) overwrites it.
 
 use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor;
+use crate::hir_builder::type_def;
 use crate::hir_builder::types;
-use axle_ast::declaration::ClassMember;
+use axle_ast::declaration::{ClassDecl, ClassMember, ImplSelfBody, TraitDecl, TypePattern};
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirTypeDef, TypeId};
+use std::collections::HashMap;
 
 /// Pushes a placeholder `HirTypeDef` / `HirFunction` for every reserved
 /// slot as it walks the AST. The slot is allocated up-front (not a bumped
 /// counter) so a nested fn pushed during the same walk can't land at the
 /// outer's reserved index; the reserved id is always the table length at
 /// push time (`push_*` assigns it), so the visitor carries no id counter.
-#[derive(Default)]
-pub(super) struct RegisterVisitor;
+///
+/// Carries the AST trait + class maps (indexed by name over the whole unit,
+/// not declaration order) so [`on_class`](RegisterVisitor::on_class) can
+/// reserve a `FunctionId` for every defaulted trait method the class omits —
+/// the graft *decision* is taken here so a call lowered before the class is
+/// declared still resolves the default (pass 3 fills the body).
+pub(super) struct RegisterVisitor<'a> {
+    pub(super) traits: HashMap<&'a str, &'a TraitDecl>,
+    pub(super) classes: HashMap<&'a str, &'a ClassDecl>,
+}
 
-impl RegisterVisitor {
-    /// Reserve a `TypeId` by pushing a placeholder `HirTypeDef`, like
-    /// `take_fn`. A real slot up-front (not a bare counter bump) stops a
-    /// type synthesised lazily mid-lowering from `push_type`-ing onto this
-    /// not-yet-committed id. `LowerDeclarationsVisitor` overwrites it via
-    /// `set_type`.
+impl RegisterVisitor<'_> {
+    /// Reserve a `TypeId` by pushing a placeholder `HirTypeDef` (a real slot
+    /// up-front, so a lazily-synthesised type can't `push_type` onto this
+    /// id); `LowerDeclarationsVisitor` overwrites it via `set_type`.
     fn take_type(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> TypeId {
         let placeholder = HirTypeDef::Struct {
             name: name.to_string(),
@@ -46,19 +53,26 @@ impl RegisterVisitor {
         id
     }
 
-    /// Reserve a `FunctionId` by pushing a placeholder `HirFunction`
-    /// onto `program.functions`. The slot is overwritten by
-    /// `LowerDeclarationsVisitor::on_function` (via `set_function`) once the
-    /// real body is ready.
-    ///
-    /// This has to allocate a real slot up-front — if `take_fn`
-    /// only bumped the counter and deferred the push to
-    /// `LowerDeclarationsVisitor`, a nested-fn push inside the outer body walk
-    /// would land at the outer's reserved slot and swap the two.
-    /// A sample that actually reached codegen surfaced the bug as
-    /// `outer() + another()` returning 199 instead of 102 because
-    /// `functions_by_name[another]` pointed at the outer's body
-    /// rather than the real `another()`.
+    /// Reserve a `TypeId` and bind the name — shared pre-registration of
+    /// the simple type declarations (enum / trait / type-alias).
+    fn register_type_name(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) {
+        let id = self.take_type(ctx, name, span);
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            name.to_string(),
+            id,
+            span,
+        );
+    }
+
+    /// Reserve a `FunctionId` by pushing a placeholder `HirFunction` onto
+    /// `program.functions`, overwritten by `LowerDeclarationsVisitor` (via
+    /// `set_function`) once the real body is ready. The slot is allocated
+    /// up-front, not as a deferred counter bump: otherwise a nested-fn push
+    /// during the outer body walk would land at the outer's reserved slot
+    /// and swap the two (a real miscompile — `outer()` and `another()` got
+    /// each other's bodies).
     fn take_fn(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> FunctionId {
         // `id` is left at its `Default`; `push_function` assigns the real
         // id (the vector length at push time), so a placeholder would mislead.
@@ -79,7 +93,7 @@ impl RegisterVisitor {
     }
 }
 
-impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
+impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_function(
         &mut self,
         ctx: &mut LowerCtx,
@@ -109,14 +123,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         s: &axle_ast::declaration::StructDecl,
         span: Span,
     ) {
-        let id = self.take_type(ctx, &s.name, span);
-        reg_type(
-            &mut ctx.naming.ids,
-            &mut ctx.errors,
-            s.name.clone(),
-            id,
-            span,
-        );
+        self.register_type_name(ctx, &s.name, span);
     }
 
     fn on_class(
@@ -134,23 +141,18 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             id,
             span,
         );
-        // Flag the class as a reference type now, so a signature
-        // resolved later sees `HeapOwned<User>` even when the class is
-        // declared after the referrer (forward-referenced return type).
+        // Flag the class a reference type now so a later signature sees
+        // `HeapOwned<User>` even for a forward-referenced return type.
         ctx.naming.sigs.class_type_ids.insert(id);
         for m in &c.members {
             match m {
                 ClassMember::Method(meth) => {
                     let qualified = naming::qualify(&c.name, &meth.name);
                     let fid = self.take_fn(ctx, &qualified, span);
-                    // Class methods can be overloaded. The IdTable
-                    // maps `class::method` to one fid (last write
-                    // wins) — fine for dispatch because the source
-                    // of truth lives in `class_method_decl_fids`,
-                    // which records the per-declaration-position fid
-                    // so `type_def::class::lower_class_members` can
-                    // hand each overload its own slot without
-                    // rounding through the lossy IdTable lookup.
+                    // Methods can overload: the IdTable maps `class::method`
+                    // to one fid (last write wins), but the dispatch source
+                    // of truth is `class_method_decl_fids`, which keeps each
+                    // overload's own per-declaration-position fid.
                     ctx.naming.ids.insert_function(qualified, fid);
                     ctx.naming
                         .sigs
@@ -172,34 +174,44 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
                 ClassMember::Field(_) => {}
             }
         }
+        type_def::reserve_trait_default_grafts(ctx, c, id, &self.traits, &self.classes, span);
     }
 
-    fn on_interface(
+    fn on_trait(
         &mut self,
         ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
-        i: &axle_ast::declaration::InterfaceDecl,
+        t: &axle_ast::declaration::TraitDecl,
         span: Span,
     ) {
-        // A stdlib interface may be synthesised from metadata before this
-        // pass runs: `synthesize_user_class_bases` pulls in a class that
-        // `implements` it, which calls `synthesize_interface` and registers
-        // the name at the synthesised TypeId. Pushing another placeholder
-        // and re-registering would hit E0003. Skip both; the existing TypeId
-        // is reused — `lower_declarations::on_interface` looks it up via
-        // `lookup_type` and overwrites the synthesised skeleton with the
-        // source-declared definition.
-        if ctx.is_stdlib_module && ctx.naming.ids.lookup_type(&i.name).is_some() {
+        // A stdlib trait may already be synthesised from metadata (a class
+        // that names it as a `: Trait` supertype pulled in
+        // `synthesize_trait`). Re-registering would hit E0003; reuse the
+        // existing TypeId, which `lower_declarations::on_trait` overwrites.
+        if ctx.is_stdlib_module && ctx.naming.ids.lookup_type(&t.name).is_some() {
             return;
         }
-        let id = self.take_type(ctx, &i.name, span);
-        reg_type(
-            &mut ctx.naming.ids,
-            &mut ctx.errors,
-            i.name.clone(),
-            id,
-            span,
-        );
+        self.register_type_name(ctx, &t.name, span);
+        // Reserve a slot per lowerable `impl Self` branch (pass 3 fills it),
+        // keyed by branch index so the two stay aligned. Single-method
+        // traits only; an `Expr`/`Block`/`Delegate` branch becomes a
+        // dispatchable method, an `unsupported` body is skipped.
+        if t.methods.len() != 1 {
+            return;
+        }
+        for (idx, branch) in t.impl_self.iter().enumerate() {
+            let lowerable = matches!(branch.pattern, TypePattern::Type(_))
+                && matches!(
+                    branch.body,
+                    ImplSelfBody::Expr(_) | ImplSelfBody::Block(_) | ImplSelfBody::Delegate(_)
+                );
+            if !lowerable {
+                continue;
+            }
+            let key = naming::impl_self_fn(&t.name, idx);
+            let fid = self.take_fn(ctx, &key, branch.span);
+            ctx.naming.ids.insert_function(key, fid);
+        }
     }
 
     fn on_enum(
@@ -209,14 +221,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         e: &axle_ast::declaration::EnumDecl,
         span: Span,
     ) {
-        let id = self.take_type(ctx, &e.name, span);
-        reg_type(
-            &mut ctx.naming.ids,
-            &mut ctx.errors,
-            e.name.clone(),
-            id,
-            span,
-        );
+        self.register_type_name(ctx, &e.name, span);
     }
 
     fn on_type_alias(
@@ -226,14 +231,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         a: &axle_ast::declaration::TypeAliasDecl,
         span: Span,
     ) {
-        let id = self.take_type(ctx, &a.name, span);
-        reg_type(
-            &mut ctx.naming.ids,
-            &mut ctx.errors,
-            a.name.clone(),
-            id,
-            span,
-        );
+        self.register_type_name(ctx, &a.name, span);
     }
 
     fn on_use(

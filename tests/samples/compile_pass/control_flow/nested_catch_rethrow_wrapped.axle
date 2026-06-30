@@ -26,5 +26,5 @@ fn main() : i32 {
         if (!e.message.equals("wrapped")) { return 1; }
         return 0;
     }
-    return 2;  // unreachable: Outer must be caught above
+    return 2; // unreachable: Outer must be caught above
 }

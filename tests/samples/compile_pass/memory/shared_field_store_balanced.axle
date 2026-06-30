@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 1
+// Storing a `Shared<T>` into a class field is co-ownership, not an escaping
+// borrow: `refcount_balance` bumps the strong count at `this.item = p` and
+// the owner's destructor decrements it, so the value is freed exactly once.
+// Previously the borrow-escape check rejected this with E0513; the field
+// store is now exempt (an array-element store stays gated until the
+// element-ownership refcount pass lands).
+//
+// `Point::drop()` bumps a heap cell. After both `b` (co-owner) and `p` leave
+// scope the strong count reaches 0 once, so the cell reads exactly 1:
+//   * a missing inc → double-free / premature drop (cell 2, or SIGSEGV)
+//   * a missing dec → leak (cell 0)
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Point {
+    cell : i64;
+    constructor(c : i64) { this.cell = c; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+class Box {
+    item : Shared<Point>;
+    constructor(p : Shared<Point>) {
+        this.item = p;
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+
+    {
+        let p : Shared<Point> = new shared Point(cell); // strong count 1
+        let b : Box = new Box(p);                       // co-own → 2
+    } // b drops → item dec → 1 ; p drops → dec → 0 → Point::drop once
+
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    return seen;
+}

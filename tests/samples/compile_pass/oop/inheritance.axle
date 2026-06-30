@@ -10,17 +10,17 @@
 //  103 — sum doesn't add up (could indicate field aliasing)
 
 class Animal {
-    legs: i32,
+    legs : i32;
 
-    constructor(legs: i32) {
+    constructor(legs : i32) {
         this.legs = legs;
     }
 }
 
 class Dog extends Animal {
-    barks: i32,
+    barks : i32;
 
-    constructor(barks: i32) {
+    constructor(barks : i32) {
         this.barks = barks;
     }
 }
@@ -29,15 +29,15 @@ fn main() : i32 {
     let a : Animal = new Animal(4);
     let d : Dog = new Dog(3);
 
-    let total : i32 = a.legs + d.barks;          // 4 + 3 = 7
+    let total : i32 = a.legs + d.barks; // 4 + 3 = 7
 
     Console::println(a.legs);
     Console::println(d.barks);
     Console::println(total);
 
-    if (a.legs != 4)   { exit(101); }
-    if (d.barks != 3)  { exit(102); }
-    if (total != 7)    { exit(103); }
+    if (a.legs != 4) { exit(101); }
+    if (d.barks != 3) { exit(102); }
+    if (total != 7) { exit(103); }
 
     return 7;
 }

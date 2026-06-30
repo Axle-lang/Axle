@@ -7,10 +7,17 @@
 //   * per-instance method dispatch through the rebuilt method_table
 
 class Box<T> {
-    value : T,
-    constructor(v : T) { this.value = v; }
-    fn get() : T { return this.value; }
-    fn setOne(v : T) : void { this.value = v; }
+    value : T;
+
+    constructor(v : T) {
+        this.value = v;
+    }
+    fn get() : T {
+        return this.value;
+    }
+    fn setOne(v : T) : void {
+        this.value = v;
+    }
 }
 
 fn main() : i32 {

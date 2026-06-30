@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0601
+// `Box<T: Drawable>` requires its element type to implement `Drawable`.
+// `Plain` does not, so naming the type `Box<Plain>` violates the bound and
+// must be rejected at the instantiation site.
+trait Drawable {
+    fn draw() : i32;
+}
+
+class Sprite implements Drawable {
+    constructor() {}
+    fn draw() : i32 { return 1; }
+}
+
+class Plain {
+    constructor() {}
+}
+
+class Box<T: Drawable> {
+    item : T,
+    constructor(item : T) { this.item = item; }
+}
+
+fn use_box(b : Box<Plain>) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

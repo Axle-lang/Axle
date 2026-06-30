@@ -237,6 +237,31 @@ pub(super) fn register_exception_ctor(
     fid
 }
 
+/// Register an already-pushed ctor `fid` into the class method table
+/// under the canonical `new` key — the slot `lower_alloc`'s `invoke_ctor`
+/// and `check_ctor_signature` consult. Used when the ctor is
+/// reconstructed from a generic class's carried body
+/// (`generic_template::synthesise_generic_template_fn`) rather than one of
+/// the four `register_*_ctor` synthesisers, which wire the table inline.
+pub(super) fn register_ctor_table_entry(
+    ctx: &mut LowerCtx,
+    class_id: TypeId,
+    method_idx: u32,
+    fid: FunctionId,
+) {
+    ctx.naming
+        .sigs
+        .method_tables
+        .entry(class_id)
+        .or_default()
+        .entry(axle_hir::naming::CTOR_NAME.to_string())
+        .or_default()
+        .push(MethodEntry {
+            method: MethodId::new(method_idx),
+            function: fid,
+        });
+}
+
 /// Synthesise an **external** constructor for a regular (body-bearing)
 /// stdlib class — one whose ctor + method bodies are compiled into
 /// `stdlib.bc` (not native Rust, not an `i64` handle).

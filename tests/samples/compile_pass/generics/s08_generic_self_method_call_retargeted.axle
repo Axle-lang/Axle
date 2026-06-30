@@ -13,16 +13,32 @@
 // `Constructor` target codegen reads for the alloc layout.
 
 class Counter<T> {
-    value : T,
-    count : i32,
-    constructor(v : T) { this.value = v; this.count = 0; }
-    fn get() : T { return this.value; }
-    fn step() : void { this.count = this.count + 1; }
+    value : T;
+    count : i32;
+
+    constructor(v : T) {
+        this.value = v;
+        this.count = 0;
+    }
+    fn get() : T {
+        return this.value;
+    }
+    fn step() : void {
+        this.count = this.count + 1;
+    }
     // Self-method call: `this.step()` inside the same generic body.
-    fn stepTwice() : void { this.step(); this.step(); }
+    fn stepTwice() : void {
+        this.step();
+        this.step();
+    }
     // Two-level self-call chain: stepThrice -> stepTwice + step.
-    fn stepThrice() : void { this.stepTwice(); this.step(); }
-    fn countOf() : i32 { return this.count; }
+    fn stepThrice() : void {
+        this.stepTwice();
+        this.step();
+    }
+    fn countOf() : i32 {
+        return this.count;
+    }
 }
 
 fn main() : i32 {

@@ -40,9 +40,9 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
         "Class with one field + constructor.",
     ),
     (
-        "interface",
-        "interface ${1:Name} {\n\tfn ${2:method}(${3:args}) : ${4:void};$0\n}",
-        "Interface declaration (capability contract).",
+        "trait",
+        "trait ${1:Name} {\n\tfn ${2:method}(${3:args}) : ${4:void};$0\n}",
+        "Trait declaration (capability contract).",
     ),
     (
         "method",

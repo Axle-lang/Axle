@@ -8,11 +8,17 @@ use std::system::cli::argFirstPositional;
 
 fn main() : i32 {
     // A flag the harness never passes must be absent.
-    if (argParseFlag("definitely-not-a-flag")) { return 1; }
-    if (argHasOption("definitely-not-an-option")) { return 2; }
+    if (argParseFlag("definitely-not-a-flag")) {
+        return 1;
+    }
+    if (argHasOption("definitely-not-an-option")) {
+        return 2;
+    }
 
     // Missing option yields "" per the contract.
-    if (argParseOption("definitely-not-an-option").length() != 0) { return 3; }
+    if (argParseOption("definitely-not-an-option").length() != 0) {
+        return 3;
+    }
 
     // No positional args passed by the harness → -1.
     if (argFirstPositional() != -1) { return 4; }

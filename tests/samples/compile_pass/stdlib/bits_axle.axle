@@ -13,40 +13,40 @@ use std::core::bits::isPowerOfTwo32;
 use std::core::bits::nextPowerOfTwo32;
 
 fn main() : i32 {
-    if (popcount32(0)    != 0)  { return 1; }
-    if (popcount32(255)  != 8)  { return 2; }   // 0xff
-    if (popcount32(-1)   != 32) { return 3; }   // all bits
+    if (popcount32(0) != 0) { return 1; }
+    if (popcount32(255) != 8) { return 2; } // 0xff
+    if (popcount32(-1) != 32) { return 3; } // all bits
 
-    if (popcount64(0)    != 0)  { return 4; }
-    if (popcount64(-1)   != 64) { return 5; }
+    if (popcount64(0) != 0) { return 4; }
+    if (popcount64(-1) != 64) { return 5; }
 
-    if (leadingZeros32(0)  != 32) { return 6; }
-    if (leadingZeros32(1)  != 31) { return 7; }
-    if (leadingZeros32(-1) != 0)  { return 8; }   // top bit set
+    if (leadingZeros32(0) != 32) { return 6; }
+    if (leadingZeros32(1) != 31) { return 7; }
+    if (leadingZeros32(-1) != 0) { return 8; } // top bit set
 
-    if (trailingZeros32(0)    != 32) { return 9; }
-    if (trailingZeros32(1)    != 0)  { return 10; }
-    if (trailingZeros32(256)  != 8)  { return 11; }
+    if (trailingZeros32(0) != 32) { return 9; }
+    if (trailingZeros32(1) != 0) { return 10; }
+    if (trailingZeros32(256) != 8) { return 11; }
 
     // 0x12345678 → 0x78563412
-    let bs : i32 = byteSwap32(305419896);   // 0x12345678
-    if (bs != 2018915346) { return 12; }     // 0x78563412
+    let bs : i32 = byteSwap32(305419896); // 0x12345678
+    if (bs != 2018915346) { return 12; }  // 0x78563412
 
     // rotateLeft32(1, 4) == 16
-    if (rotateLeft32(1, 4)  != 16) { return 13; }
+    if (rotateLeft32(1, 4) != 16) { return 13; }
     if (rotateRight32(16, 4) != 1) { return 14; }
 
     // bitReverse32(1) → bit 0 to bit 31 → 0x80000000 = -2147483648
     if (bitReverse32(1) != -2147483648) { return 15; }
 
-    if (!isPowerOfTwo32(1))    { return 16; }
+    if (!isPowerOfTwo32(1)) { return 16; }
     if (!isPowerOfTwo32(1024)) { return 17; }
-    if (isPowerOfTwo32(3))     { return 18; }
-    if (isPowerOfTwo32(0))     { return 19; }
+    if (isPowerOfTwo32(3)) { return 18; }
+    if (isPowerOfTwo32(0)) { return 19; }
 
-    if (nextPowerOfTwo32(0)   != 1)  { return 20; }
-    if (nextPowerOfTwo32(1)   != 1)  { return 21; }
-    if (nextPowerOfTwo32(5)   != 8)  { return 22; }
+    if (nextPowerOfTwo32(0) != 1) { return 20; }
+    if (nextPowerOfTwo32(1) != 1) { return 21; }
+    if (nextPowerOfTwo32(5) != 8) { return 22; }
     if (nextPowerOfTwo32(100) != 128) { return 23; }
 
     return 0;

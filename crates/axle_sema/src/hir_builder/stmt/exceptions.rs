@@ -160,6 +160,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
             &axle_ast::AxleType::Named {
                 name: axle_common::lang::exception_name::BASE.to_string(),
                 generic_args: vec![],
+                is_dyn: false,
             },
             c.span,
         )
@@ -274,6 +275,7 @@ mod tests {
             exception_types: vec![AxleType::Named {
                 name: "Error".into(),
                 generic_args: vec![],
+                is_dyn: false,
             }],
             variable_name: "e".into(),
             body: AstBlock::empty(sp()),
@@ -296,6 +298,7 @@ mod tests {
             exception_types: vec![AxleType::Named {
                 name: "Error".into(),
                 generic_args: vec![],
+                is_dyn: false,
             }],
             variable_name: "e".into(),
             body: AstBlock::empty(sp()),

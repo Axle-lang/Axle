@@ -25,7 +25,7 @@
 //!   only the overlapping prefix is labelled: a partially typed call
 //!   (`add(1` against `fn add(a, b)`) still labels `a:` while an
 //!   unresolved callee never mislabels a slot — name i always maps to the
-//!   user-facing parameter i. A constructor / interface / builtin call is
+//!   user-facing parameter i. A constructor / trait / builtin call is
 //!   left alone (no single resolvable callee or ambiguous indices). The
 //!   client gates these behind `axle.inlayHints.parameterNames`.
 
@@ -34,7 +34,7 @@ use crate::document::Document;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
     walk_hir_program, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirLambda, HirParameter, HirStmt, HirStmtKind, HirVariableDecl, HirVisit,
+    HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, HirVisit, TypeId,
 };
 use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
@@ -153,7 +153,7 @@ impl<'a> Collector<'a> {
     /// at `params[0]`), so the user arguments start one slot later — the
     /// `arg_offset` skips that receiver while [`crate::render::param_names`]
     /// already drops `self`, keeping argument i aligned with parameter i.
-    /// Constructor / interface / builtin / vector / lambda / import targets
+    /// Constructor / trait / builtin / vector / lambda / import targets
     /// carry ambiguous indices or no single resolvable callee, so they are
     /// left alone. Names and arguments are zipped to the shorter of the
     /// two, so a partially typed call labels its present arguments without
@@ -162,8 +162,16 @@ impl<'a> Collector<'a> {
         let arg_offset = match &call.target {
             HirCallTarget::Function(_) => 0,
             HirCallTarget::Method { .. } => 1,
-            HirCallTarget::InterfaceMethod { .. }
-            | HirCallTarget::Builtin(_)
+            // Trait-method calls carry no `HirFunction` callee; param names
+            // come from the trait contract via a dedicated helper.
+            HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            } => {
+                self.collect_trait_method_param_hints(call, *trait_id, *method_index);
+                return;
+            }
+            HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
             | HirCallTarget::VectorBuiltin { .. }
             | HirCallTarget::Lambda(_)
@@ -179,6 +187,42 @@ impl<'a> Collector<'a> {
         // Zip truncates to the shorter side, so an over- or under-typed
         // call labels only the slots it actually has — `add(1` against
         // `fn add(a, b)` still names `a:` instead of going blank.
+        for (name, arg) in names.iter().zip(user_args) {
+            if name.is_empty() || arg.span.source() != self.source {
+                continue;
+            }
+            if let Some(hint) = self.param_hint(name, arg.span) {
+                self.hints.push(hint);
+            }
+        }
+    }
+
+    /// Emit `name:` hints at a trait-method call's argument positions.
+    /// The receiver occupies `args[0]` (sema prepends it), so user args
+    /// start at index 1. Param names come from the [`HirTraitMethod`] contract.
+    fn collect_trait_method_param_hints(
+        &mut self,
+        call: &HirCallExpr,
+        trait_id: TypeId,
+        method_index: u32,
+    ) {
+        let Some((_, def)) = self.hir.types.get(trait_id.0 as usize) else {
+            return;
+        };
+        let HirTypeDef::Trait { methods, .. } = def else {
+            return;
+        };
+        let Some(m) = methods.get(method_index as usize) else {
+            return;
+        };
+        let names: Vec<String> = m
+            .params
+            .iter()
+            .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+            .map(|p| p.name.clone())
+            .collect();
+        // Receiver occupies args[0]; user args begin at 1.
+        let user_args = call.args.get(1..).unwrap_or(&[]);
         for (name, arg) in names.iter().zip(user_args) {
             if name.is_empty() || arg.span.source() != self.source {
                 continue;

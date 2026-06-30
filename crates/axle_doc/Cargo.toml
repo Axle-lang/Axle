@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 # Lexer only — we walk the token stream looking for doc-comments
-# followed by class / interface / fn / native-fn declarations.
+# followed by class / trait / fn / native-fn declarations.
 # Going through the full parser would add complexity without
 # meaningful gain for the API-extraction use case.
 axle_lexer.workspace = true

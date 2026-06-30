@@ -1,7 +1,7 @@
 //! `textDocument/codeLens` + `codeLens/resolve`.
 //!
 //! A reference-count lens sits above every user function ("N references")
-//! and an implementor-count lens above every user class / interface
+//! and an implementor-count lens above every user class / trait
 //! ("N implementors"). The counts are computed lazily in `resolve` — the
 //! initial `codeLens` pass only emits the ranges + a `data` tag, so the
 //! O(uses) walk runs once per *visible* lens, not for the whole file up
@@ -17,7 +17,7 @@ use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
 const KIND_REFS: &str = "refs";
 const KIND_IMPLS: &str = "impls";
 
-/// Emit an unresolved lens for every user function and class/interface in
+/// Emit an unresolved lens for every user function and class/trait in
 /// the active file. The body counts come later, in [`resolve`].
 pub fn code_lens(doc: &Document, uri: &Url) -> Vec<CodeLens> {
     let Some(report) = doc.report.as_ref() else {
@@ -52,7 +52,7 @@ pub fn code_lens(doc: &Document, uri: &Url) -> Vec<CodeLens> {
     }
 
     for (idx, (_, def)) in hir.types.iter().enumerate() {
-        if !matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Interface { .. }) {
+        if !matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Trait { .. }) {
             continue;
         }
         let tid = TypeId::new(idx as u32);

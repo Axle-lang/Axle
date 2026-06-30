@@ -13,7 +13,8 @@ class Shape {
 }
 
 class Square extends Shape {
-    size : i32,
+    size : i32;
+
     constructor(size : i32) {
         this.size = size;
     }

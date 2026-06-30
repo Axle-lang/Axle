@@ -178,7 +178,7 @@ release:r2:
         put() {
             # $1 = local file, $2 = key under the bucket, $3 = content-type.
             npx -y wrangler@3 r2 object put "${R2_BUCKET}/$2" \
-                --file "$1" --content-type "$3" --remote
+                --file "$1" --content-type "$3"
             echo "uploaded $1 -> r2://${R2_BUCKET}/$2"
         }
         put "$DEB_FILE"  "latest/axle-linux-amd64.deb"     "application/vnd.debian.binary-package"

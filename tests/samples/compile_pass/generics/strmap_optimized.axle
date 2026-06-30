@@ -6,49 +6,59 @@
 use std::text::hashing::fnv1aBytes;
 
 class StrMap {
-    keys   : string[],
-    values : i32[],
-    hashes : i64[],
-    states : i32[],          // 0 empty | 1 occupied | 2 tombstone
-    cap    : i32,
-    len    : i32,
-    mask   : i32,            // cap - 1, recomputed once per resize
+    keys   : string[];
+    values : i32[];
+    hashes : i64[];
+    states : i32[]; // 0 empty | 1 occupied | 2 tombstone
+    cap    : i32;
+    len    : i32;
+    mask   : i32; // cap - 1, recomputed once per resize
 
     constructor(initial_cap : i32) {
         let c : i32 = initial_cap;
         if (c < 4) { c = 4; }
         // Round c up to next power of two (open addressing requires it).
         let p : i32 = 1;
-        while (p < c) { p = p * 2; }
+        while (p < c) {
+            p = p * 2;
+        }
         this.cap = p;
         this.mask = p - 1;
         this.len = 0;
-        this.keys   = malloc<string>(p);
+        this.keys = malloc<string>(p);
         this.values = malloc<i32>(p);
         this.hashes = malloc<i64>(p);
         this.states = malloc<i32>(p);
         let i : i32 = 0;
-        while (i < p) { this.states[i] = 0; i = i + 1; }
+        while (i < p) {
+            this.states[i] = 0;
+            i = i + 1;
+        }
     }
-
-    fn size() : i32         { return this.len; }
-    fn isEmpty() : bool  { return this.len == 0; }
-
+    fn size() : i32 {
+        return this.len;
+    }
+    fn isEmpty() : bool {
+        return this.len == 0;
+    }
     fn rehashInto(new_cap : i32) : void {
-        let old_cap    : i32     = this.cap;
-        let old_keys   : string[] = this.keys;
-        let old_values : i32[]    = this.values;
-        let old_hashes : i64[]    = this.hashes;
-        let old_states : i32[]    = this.states;
-        this.cap    = new_cap;
-        this.mask   = new_cap - 1;
-        this.len    = 0;
-        this.keys   = malloc<string>(new_cap);
+        let old_cap : i32 = this.cap;
+        let old_keys : string[] = this.keys;
+        let old_values : i32[] = this.values;
+        let old_hashes : i64[] = this.hashes;
+        let old_states : i32[] = this.states;
+        this.cap = new_cap;
+        this.mask = new_cap - 1;
+        this.len = 0;
+        this.keys = malloc<string>(new_cap);
         this.values = malloc<i32>(new_cap);
         this.hashes = malloc<i64>(new_cap);
         this.states = malloc<i32>(new_cap);
         let j : i32 = 0;
-        while (j < new_cap) { this.states[j] = 0; j = j + 1; }
+        while (j < new_cap) {
+            this.states[j] = 0;
+            j = j + 1;
+        }
         // Direct re-insert: we already have the cached hash, skip the
         // recomputation `put` would do.
         let r : i32 = 0;
@@ -67,7 +77,7 @@ class StrMap {
         let i : i32 = (h as i32) & m;
         while (true) {
             if (this.states[i] == 0) {
-                this.keys[i]   = key;
+                this.keys[i] = key;
                 this.values[i] = value;
                 this.hashes[i] = h;
                 this.states[i] = 1;
@@ -77,7 +87,6 @@ class StrMap {
             i = (i + 1) & m;
         }
     }
-
     fn put(key : string, value : i32) : void {
         // Resize on 0.75 load factor so the probe distance stays bounded.
         if ((this.len * 4) >= (this.cap * 3)) {
@@ -93,7 +102,7 @@ class StrMap {
             if (st == 0) {
                 let at : i32 = i;
                 if (tomb >= 0) { at = tomb; }
-                this.keys[at]   = key;
+                this.keys[at] = key;
                 this.values[at] = value;
                 this.hashes[at] = h;
                 this.states[at] = 1;
@@ -118,7 +127,6 @@ class StrMap {
             probed = probed + 1;
         }
     }
-
     fn get(key : string) : i32 {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = this.mask;
@@ -129,7 +137,9 @@ class StrMap {
             if (st == 0) { return 0 - 1; }
             if (st == 1) {
                 if (this.hashes[i] == h) {
-                    if (this.keys[i].equals(key)) { return this.values[i]; }
+                    if (this.keys[i].equals(key)) {
+                        return this.values[i];
+                    }
                 }
             }
             i = (i + 1) & m;
@@ -137,7 +147,6 @@ class StrMap {
         }
         return 0 - 1;
     }
-
     fn containsKey(key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = this.mask;
@@ -156,7 +165,6 @@ class StrMap {
         }
         return false;
     }
-
     fn removeKey(key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let m : i32 = this.mask;
@@ -188,20 +196,20 @@ fn main() : i32 {
     m.put("gamma", 3);
     m.put("delta", 4);
 
-    if (m.size() != 4)            { return 1; }
-    if (m.get("alpha") != 1)      { return 2; }
-    if (m.get("beta") != 2)       { return 3; }
-    if (m.get("gamma") != 3)      { return 4; }
-    if (m.get("delta") != 4)      { return 5; }
+    if (m.size() != 4) { return 1; }
+    if (m.get("alpha") != 1) { return 2; }
+    if (m.get("beta") != 2) { return 3; }
+    if (m.get("gamma") != 3) { return 4; }
+    if (m.get("delta") != 4) { return 5; }
     if (m.containsKey("epsilon")) { return 6; }
-    if (!m.containsKey("alpha"))  { return 7; }
+    if (!m.containsKey("alpha")) { return 7; }
     m.put("alpha", 100);
-    if (m.get("alpha") != 100)    { return 8; }
-    if (m.size() != 4)            { return 9; }
-    if (!m.removeKey("beta"))     { return 10; }
-    if (m.containsKey("beta"))    { return 11; }
-    if (m.size() != 3)            { return 12; }
+    if (m.get("alpha") != 100) { return 8; }
+    if (m.size() != 4) { return 9; }
+    if (!m.removeKey("beta")) { return 10; }
+    if (m.containsKey("beta")) { return 11; }
+    if (m.size() != 3) { return 12; }
     m.put("beta", 222);
-    if (m.get("beta") != 222)     { return 13; }
+    if (m.get("beta") != 222) { return 13; }
     return 0;
 }

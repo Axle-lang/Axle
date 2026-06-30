@@ -17,25 +17,37 @@ fn main() : i32 {
     let path : string = "axle_fs_stdio_smoke.tmp";
 
     let src : ptr = libc_malloc(4);
-    unsafe { libc_memset(src, 65, 4); }            // 4 bytes 'A'
+    unsafe {
+        libc_memset(src, 65, 4); // 4 bytes 'A'
+    }
 
     let wf : ptr = fopen(path, "wb");
-    unsafe { if ((wf as i64) == 0) { return 1; } }
+    unsafe {
+        if ((wf as i64) == 0) { return 1; }
+    }
     let wrote : i64 = 0;
-    unsafe { wrote = fwrite(src, 1, 4, wf); }
+    unsafe {
+        wrote = fwrite(src, 1, 4, wf);
+    }
     fclose(wf);
     if (wrote != 4) { return 2; }
 
     let dst : ptr = libc_malloc(4);
     let rf : ptr = fopen(path, "rb");
-    unsafe { if ((rf as i64) == 0) { return 3; } }
+    unsafe {
+        if ((rf as i64) == 0) { return 3; }
+    }
     let got : i64 = 0;
-    unsafe { got = fread(dst, 1, 4, rf); }
+    unsafe {
+        got = fread(dst, 1, 4, rf);
+    }
     fclose(rf);
     if (got != 4) { return 4; }
 
     let diff : i32 = 0;
-    unsafe { diff = libc_memcmp(src, dst, 4); }
+    unsafe {
+        diff = libc_memcmp(src, dst, 4);
+    }
     if (diff != 0) { return 5; }
 
     unsafe {

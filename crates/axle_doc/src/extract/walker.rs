@@ -1,11 +1,11 @@
 //! `Walker` declaration parsers — the top-level token-stream walk
 //! plus the six per-decl entry points (`parse_fn_decl`,
-//! `parse_class`, `parse_interface`, the two `_body` variants, and
+//! `parse_class`, `parse_trait`, the two `_body` variants, and
 //! `parse_ctor_or_dtor`).
 
 use axle_lexer::Token;
 
-use super::{clean_doc_line, Class, Function, Interface, Module, Walker};
+use super::{clean_doc_line, Class, Function, Module, Trait, Walker};
 
 impl<'a> Walker<'a> {
     pub(super) fn walk(&mut self, module: &mut Module) {
@@ -51,10 +51,10 @@ impl<'a> Walker<'a> {
                     }
                     self.module_doc_consumed = true;
                 }
-                Token::Interface => {
+                Token::Trait => {
                     self.open_decl();
-                    if let Some(iface) = self.parse_interface() {
-                        module.interfaces.push(iface);
+                    if let Some(iface) = self.parse_trait() {
+                        module.traits.push(iface);
                     }
                     self.module_doc_consumed = true;
                 }
@@ -262,19 +262,19 @@ impl<'a> Walker<'a> {
         Some(class)
     }
 
-    fn parse_interface(&mut self) -> Option<Interface> {
-        self.idx += 1; // consume `interface`
+    fn parse_trait(&mut self) -> Option<Trait> {
+        self.idx += 1; // consume `trait`
         let name = self.consume_identifier()?;
         let generics = self.consume_generics();
         let header = self.consume_until_lbrace();
-        let mut iface = Interface {
+        let mut iface = Trait {
             doc: std::mem::take(&mut self.pending_doc),
             name,
             generics,
             header,
-            ..Interface::default()
+            ..Trait::default()
         };
-        self.parse_interface_body(&mut iface);
+        self.parse_trait_body(&mut iface);
         Some(iface)
     }
 
@@ -335,7 +335,7 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn parse_interface_body(&mut self, iface: &mut Interface) {
+    fn parse_trait_body(&mut self, iface: &mut Trait) {
         let mut depth = 1usize;
         while self.idx < self.tokens.len() && depth > 0 {
             match &self.tokens[self.idx].token {
@@ -350,7 +350,7 @@ impl<'a> Walker<'a> {
                     }
                 }
                 Token::Identifier(_) => {
-                    // Interface method shorthand: `name(args) : ret;`
+                    // Trait method shorthand: `name(args) : ret;`
                     // `try_parse_iface_method` seeds its own block doc on
                     // a confirmed match, so a stray identifier can't
                     // strand a `/** … */` block.

@@ -6,7 +6,9 @@ use std::net::HttpRequest;
 
 fn main() : i32 ! IllegalArgumentException {
     let req : HttpRequest = new HttpRequest("http://example.com/api");
-    if (!req.getUrl().equals("http://example.com/api")) { return 1; }
+    if (!req.getUrl().equals("http://example.com/api")) {
+        return 1;
+    }
 
     req.setMethod("POST");
     if (!req.getMethod().equals("POST")) { return 2; }

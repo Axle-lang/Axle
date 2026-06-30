@@ -15,14 +15,14 @@ fn make(c : i32) : string {
 // Takes ownership of the string. The callee only reads it; no second
 // scope-exit free is stamped at the caller for the moved-in argument.
 fn consume(own s : string) : i32 {
-    return s.byteAt(0) as i32;   // 'r' = 114
+    return s.byteAt(0) as i32; // 'r' = 114
 }
 
 fn main() : i32 {
     let acc : i32 = 0;
     for (i of 0..1000) {
-        let s : string = make(i);   // owned here
-        acc = acc + consume(s);     // moved into `own s` — caller must not free
+        let s : string = make(i); // owned here
+        acc = acc + consume(s);   // moved into `own s` — caller must not free
     }
     if (acc != 114000) { return 1; }
     return 0;

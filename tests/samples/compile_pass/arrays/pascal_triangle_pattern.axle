@@ -18,11 +18,11 @@ fn main() : i32 {
         }
     }
     // Row 5 of Pascal's triangle: [1, 5, 10, 10, 5, 1]
-    if (pascal[0] != 1)  { return 1; }
-    if (pascal[1] != 5)  { return 2; }
+    if (pascal[0] != 1) { return 1; }
+    if (pascal[1] != 5) { return 2; }
     if (pascal[2] != 10) { return 3; }
     if (pascal[3] != 10) { return 4; }
-    if (pascal[4] != 5)  { return 5; }
-    if (pascal[5] != 1)  { return 6; }
+    if (pascal[4] != 5) { return 5; }
+    if (pascal[5] != 1) { return 6; }
     return 0;
 }

@@ -1,5 +1,6 @@
 <script>
-  import { PageShell, BenchExplorer, Seo, Eyebrow } from '@axle-lang/ui';
+  import { BenchExplorer, Seo, Eyebrow } from '@axle-lang/ui';
+  import Shell from '$lib/components/Shell.svelte';
   import { K } from '$lib/messages.js';
   import { version as siteVersion } from '$lib/site.js';
   import { t } from 'svelte-i18n';
@@ -14,7 +15,7 @@
 
 <Seo title={$t(K.page.benchmarks.seoTitle)} description={$t(K.page.benchmarks.seoDesc)} />
 
-<PageShell>
+<Shell>
   <section class="max-w-[1000px] mx-auto px-6 pt-14 pb-24">
     <Eyebrow>{$t(K.page.benchmarks.eyebrow)}</Eyebrow>
     <h1 class="text-[clamp(30px,4vw,44px)] font-semibold tracking-[-0.02em] mt-3 leading-[1.1]">
@@ -42,4 +43,4 @@
       {/if}
     </div>
   </section>
-</PageShell>
+</Shell>

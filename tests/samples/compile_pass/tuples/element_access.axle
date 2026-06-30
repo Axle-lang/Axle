@@ -30,7 +30,7 @@ fn main() : i32 {
     // The inner access is parenthesised — `nested.0.1` would lex
     // `0.1` as a single float literal.
     let nested : ((i32, i32), i32) = ((100, 200), 300);
-    let inner_second : i32 = (nested.0).1;
+    let inner_second : i32 = ((nested.0)).1;
     if (inner_second != 200) { return 7; }
     if (nested.1 != 300) { return 8; }
 

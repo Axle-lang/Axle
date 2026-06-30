@@ -7,8 +7,9 @@
 // The accumulated sum is checked to confirm each object held its own
 // value.
 class Box {
-    n: i32,
-    constructor(v: i32) {
+    n : i32;
+
+    constructor(v : i32) {
         this.n = v;
     }
 }
@@ -18,9 +19,9 @@ fn run() : i32 {
     for (i of 0..1000) {
         let b : Box = new Box(i);
         // touch the object so it is genuinely materialised each turn
-        total = total + b.n - i + 1;     // contributes exactly 1 per turn
+        total = total + b.n - i + 1; // contributes exactly 1 per turn
     }
-    return total;                        // 1000
+    return total; // 1000
 }
 
 fn main() : i32 {

@@ -41,6 +41,23 @@ pub fn ctor_of(class: &str) -> String {
     format!("{}{}", class, CTOR_SUFFIX)
 }
 
+/// Strip the class qualifier from a method's HIR name, yielding the bare
+/// member name. Handles both conventions: `"HashMap.put"` → `"put"`
+/// (instance/static method, `.` separator) and `"HashMap::__ctor"` →
+/// `"__ctor"` (ctor / dtor, `::` separator). A bare name is returned
+/// unchanged. The SSOT both the stdlib build (slot-name table) and
+/// user-side synthesis (method-slot remap) key on, so a generic class's
+/// internal `this.method(…)` calls resolve to the same slot on both sides.
+pub fn short_method_name(full: &str) -> &str {
+    if let Some((_, m)) = full.rsplit_once('.') {
+        m
+    } else if let Some((_, m)) = full.rsplit_once("::") {
+        m
+    } else {
+        full
+    }
+}
+
 /// Return the HIR function key for the destructor of `class`.
 ///
 /// Example: `dtor_of("Box")` → `"Box::__dtor"`.
@@ -53,6 +70,39 @@ pub fn dtor_of(class: &str) -> String {
 /// Example: `qualify("Counter", "inc")` → `"Counter::inc"`.
 pub fn qualify(class: &str, member: &str) -> String {
     format!("{}{}{}", class, QUALIFIED_SEP, member)
+}
+
+/// Return the HIR function key for the `idx`-th `impl Self` branch of a
+/// trait. The branch index (not the receiver type) keys the slot so pass 1
+/// reservation and pass 3 lowering stay aligned by position. The `$` cannot
+/// appear in a user identifier, so the key never collides with a real
+/// function.
+///
+/// Example: `impl_self_fn("Hashable", 0)` → `"Hashable$impl$0"`.
+pub fn impl_self_fn(trait_name: &str, idx: usize) -> String {
+    format!("{}$impl${}", trait_name, idx)
+}
+
+/// The single field name of a primitive→trait coercion box (§5.11.5). The
+/// box wraps one primitive value behind the class `__type_id` header.
+pub const TRAIT_BOX_FIELD: &str = "value";
+
+/// Name of the synthesised box class wrapping `prim` so it satisfies
+/// `trait_name`'s trait-typed slots. The `$` cannot appear in a user
+/// identifier, so the name never collides with a real type.
+///
+/// Example: `trait_box_class("Doubler", "i32")` → `"__box$Doubler$i32"`.
+pub fn trait_box_class(trait_name: &str, prim: &str) -> String {
+    format!("{}box${}${}", INTERNAL_PREFIX, trait_name, prim)
+}
+
+/// Name of the unbox shim that dispatches `method` for a coercion box: it
+/// loads the boxed primitive and tail-calls the trait's `impl Self` body.
+///
+/// Example: `trait_box_shim("__box$Doubler$i32", "double")`
+/// → `"__box$Doubler$i32$unbox$double"`.
+pub fn trait_box_shim(box_name: &str, method: &str) -> String {
+    format!("{}$unbox${}", box_name, method)
 }
 
 /// Separator used in LLVM symbol names for class methods (`"Class.method"`).
@@ -176,11 +226,11 @@ pub fn synthetic_arg_name(i: usize) -> String {
 /// literal at each call site.
 pub const EXCEPTION_CLASS_ROOTS: &[&str] = &["Object", "Throwable", "Exception", "Error"];
 
-/// Name of the runtime-declared interface whose `close()` method
+/// Name of the runtime-declared trait whose `close()` method
 /// marks a class as a managed resource. Used by sema's
 /// `checks::closeable_check` (E0511) to identify locals that own a
 /// releasable handle.
-pub const CLOSEABLE_INTERFACE_NAME: &str = "Closeable";
+pub const CLOSEABLE_TRAIT_NAME: &str = "Closeable";
 
 /// Subset of [`STDLIB_EXCEPTION_NAMES`] that follow the
 /// "checked-exception" rule: every function that may throw one of

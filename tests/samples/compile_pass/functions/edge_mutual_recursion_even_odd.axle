@@ -33,9 +33,9 @@ fn is_odd(n : i32) : bool {
 }
 
 fn main() : i32 {
-    if (is_even(20) != true)  { exit(101); }
-    if (is_odd(20)  != false) { exit(102); }
-    if (is_even(7)  != false) { exit(103); }
-    if (is_odd(7)   != true)  { exit(104); }
+    if (is_even(20) != true) { exit(101); }
+    if (is_odd(20) != false) { exit(102); }
+    if (is_even(7) != false) { exit(103); }
+    if (is_odd(7) != true) { exit(104); }
     return 0;
 }

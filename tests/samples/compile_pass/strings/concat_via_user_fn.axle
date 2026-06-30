@@ -10,7 +10,7 @@ fn main() : i32 {
     let acc : i32 = 0;
     for (i of 0..1000) {
         let s : string = make(i);
-        acc = acc + (s.byteAt(0) as i32);     // 'r' = 114
+        acc = acc + (s.byteAt(0) as i32); // 'r' = 114
     }
     if (acc != 114000) { return 1; }
     return 0;

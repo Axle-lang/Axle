@@ -16,7 +16,8 @@ enum Role {
 }
 
 class User {
-    role : Role,
+    role : Role;
+
     constructor(own role : Role) {
         this.role = role;
     }

@@ -10,9 +10,9 @@ fn main() : i32 ! InterruptedException, IOException {
     uc.close();
 
     let bc : BoundedChannel = new BoundedChannel(1);
-    if (!bc.trySend(5))       { return 2; }
-    if (bc.trySend(6))        { return 3; }   // full
-    if (bc.receive() != 5)    { return 4; }
+    if (!bc.trySend(5)) { return 2; }
+    if (bc.trySend(6)) { return 3; } // full
+    if (bc.receive() != 5) { return 4; }
     bc.close();
     return 0;
 }

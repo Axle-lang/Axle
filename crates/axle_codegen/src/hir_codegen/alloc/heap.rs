@@ -353,7 +353,7 @@ fn struct_size_i64<'ctx, 'hir>(
 /// `true` iff `ty` is a class (and thus carries the `__type_id` RTTI
 /// slot stamped by [`stamp_type_id`] — leading for a normal class,
 /// trailing for a throwable one, see `rtti_tag`/`decl_types`). Structs,
-/// enums, interfaces, aliases do not.
+/// enums, traits, aliases do not.
 fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
     cg.class_def(ty).is_some()
 }

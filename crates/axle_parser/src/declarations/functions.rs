@@ -1,7 +1,6 @@
 //! Function, parameter, and exception parsing.
 
 use crate::error::ParseError;
-use crate::messages::ERR_ABSTRACT_NATIVE_CONFLICT;
 use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
 use crate::messages::HINT_WHERE_CLAUSES;
 use crate::parser::Parser;
@@ -9,16 +8,14 @@ use axle_ast::{AxleType, DeclarationKind, FunctionDecl, OwnershipKind, Parameter
 use axle_lexer::Token;
 
 /// Leading method modifiers consumed by the caller (the top-level
-/// dispatcher for `async`, the class-member loop for `static` /
-/// `abstract`) and handed to `parse_fn_function_decl_with_modifiers`
-/// as one named group rather than a row of positional bools (CONV-015).
-/// `inline` / `native` are consumed inside the parse itself and are
-/// not part of this set.
+/// dispatcher for `async`, the class-member loop for `static`) and
+/// handed to `parse_fn_function_decl_with_modifiers` as one named group
+/// rather than a row of positional bools (CONV-015). `inline` / `native`
+/// are consumed inside the parse itself and are not part of this set.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FnModifiers {
     pub is_async: bool,
     pub is_static: bool,
-    pub is_abstract: bool,
 }
 
 /// Already-parsed signature pieces that `build_function_decl` finishes
@@ -32,7 +29,6 @@ pub(crate) struct FunctionHeader {
     pub is_native: bool,
     pub is_inline: bool,
     pub is_static: bool,
-    pub is_abstract: bool,
 }
 
 impl Parser {
@@ -63,16 +59,9 @@ impl Parser {
             }
         }
 
-        // `abstract` and `native` both mean "no body", but for opposite
-        // reasons (abstract = subclass must supply one; native = the
-        // Rust FFI shim is the body). Combining them is contradictory.
-        if header.is_abstract && header.is_native {
-            return Err(self.error(ERR_ABSTRACT_NATIVE_CONFLICT));
-        }
-
-        let body = if header.is_native || header.is_abstract {
-            // No-body forms (`native fn …;` / `abstract fn …;`) are
-            // terminated with a semicolon and carry an empty block.
+        let body = if header.is_native {
+            // The no-body form (`native fn …;`) is terminated with a
+            // semicolon and carries an empty block.
             self.expect(Token::Semicolon)?;
             axle_ast::Block::empty(self.current_span())
         } else {
@@ -90,7 +79,6 @@ impl Parser {
             is_native: header.is_native,
             is_inline: header.is_inline,
             is_static: header.is_static,
-            is_abstract: header.is_abstract,
             generic_params: header.generic_params,
         }))
     }
@@ -108,8 +96,7 @@ impl Parser {
     }
 
     /// Like `parse_fn_function_decl` but lets the caller pass through
-    /// the `static` / `abstract` modifiers pre-consumed in the class
-    /// member loop (`abstract` is only ever set there).
+    /// the `static` modifier pre-consumed in the class member loop.
     pub(crate) fn parse_fn_function_decl_with_modifiers(
         &mut self,
         mods: FnModifiers,
@@ -143,7 +130,6 @@ impl Parser {
                 is_native,
                 is_inline,
                 is_static: mods.is_static,
-                is_abstract: mods.is_abstract,
             },
             false,
         )

@@ -317,6 +317,13 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_match_arm(arm);
             }
         }
+        // The scrutinee is a *type*, not an expression — only the arm
+        // bodies are HIR exprs to descend into.
+        HirExprKind::MatchType(m) => {
+            for arm in &m.arms {
+                v.visit_expr(&arm.body);
+            }
+        }
         HirExprKind::Assign(a) => {
             v.visit_lvalue(&a.target);
             v.visit_expr(&a.value);

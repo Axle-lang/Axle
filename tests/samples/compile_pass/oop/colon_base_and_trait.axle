@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 46
+// The unified `:` header carries BOTH a base class and a trait in one
+// supertype list: `class Sprite : Shape, Renderable`. Sema splits the
+// list — the class supertype becomes the `extends` parent (struct layout
+// prepends `Shape`'s fields, `super(4)` runs the base constructor), and
+// the trait supertype becomes a conformance obligation satisfied by the
+// `render` method. Both contracts are exercised: the inherited base field
+// `sides` is read through the derived receiver, and the trait method is
+// reached polymorphically through a `Renderable` parameter.
+//
+// (`colon_inherit_trait.axle` covers a single trait via `implements`; this
+// covers base + trait together via the `:` list.)
+
+class Shape {
+    sides : i32;
+
+    constructor(sides : i32) {
+        this.sides = sides;
+    }
+}
+
+trait Renderable {
+    fn render() : i32;
+}
+
+class Sprite : Shape, Renderable {
+    depth : i32;
+
+    constructor(depth : i32) {
+        super(4);
+        this.depth = depth;
+    }
+    fn render() : i32 {
+        return this.sides * 10 + this.depth;
+    }
+}
+
+fn draw(r : Renderable) : i32 {
+    return r.render();
+}
+
+fn main() : i32 {
+    let s : Sprite = new Sprite(2);
+    let viaField : i32 = s.sides; // inherited base field → 4
+    let viaTrait : i32 = draw(s); // trait method polymorphically → 4*10 + 2 = 42
+    return viaField + viaTrait;   // 4 + 42 = 46
+}

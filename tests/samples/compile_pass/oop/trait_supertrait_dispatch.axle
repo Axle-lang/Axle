@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 12
+// Calling a SUPER-trait method through a SUB-trait-typed receiver: `s.base()`
+// where `s : Sub` and `trait Sub : Base`. The call resolves against `Base` (the
+// declaring trait) so its method_index lines up with `Base`'s vtable row, and
+// dispatches off the receiver's RTTI. 7 + 5 = 12.
+trait Base {
+    fn base() : i32;
+}
+trait Sub : Base {
+    fn sub() : i32;
+}
+class Impl implements Sub {
+    constructor() {}
+    fn base() : i32 { return 7; }
+    fn sub() : i32 { return 5; }
+}
+fn use_sub(s : Sub) : i32 {
+    return s.base() + s.sub();
+}
+fn main() : i32 {
+    let i : Impl = new Impl();
+    return use_sub(i);
+}

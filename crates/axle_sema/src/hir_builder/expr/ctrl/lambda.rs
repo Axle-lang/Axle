@@ -28,11 +28,18 @@ pub(crate) fn check(
     is_async: bool,
     span: Span,
 ) -> HirExpr {
+    // A lambda has its own (inferred) return type, so the enclosing
+    // function's pinned return type must not leak into its body — otherwise a
+    // `return <primitive>;` inside the lambda would be boxed against the outer
+    // trait return slot (primitive→trait coercion). Cleared for the body walk
+    // and restored after.
+    let prev_return = ctx.fn_ctx.current_return_type.take();
     let (hir_params, hir_body, return_type) = ctx.with_scope(|ctx| {
         let hir_params = lower_params(ctx, params, span);
         let (hir_body, return_type) = lower_body(ctx, body);
         (hir_params, hir_body, return_type)
     });
+    ctx.fn_ctx.current_return_type = prev_return;
 
     let param_types: Vec<HirType> = hir_params.iter().map(|p| p.ty.clone()).collect();
     let lambda = HirLambda {

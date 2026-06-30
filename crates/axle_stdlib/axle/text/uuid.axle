@@ -51,9 +51,7 @@ fn uuidIsValid(s : string) : bool {
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte != DASH_CHAR) {
-            if (!isHexDigit(byte)) {
-                return false;
-            }
+            if (!isHexDigit(byte)) { return false; }
             count = count + 1;
         }
     }

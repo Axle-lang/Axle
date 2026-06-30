@@ -74,7 +74,7 @@ ALLOW_PATTERNS=(
     # ctor / dtor suffixes.
     'crates/axle_hir/src/naming.rs'
 
-    # Stdlib metadata schema — class / function / interface export
+    # Stdlib metadata schema — class / function / trait export
     # records that include string fields by definition.
     'crates/axle_hir/src/stdlib_metadata/'
 

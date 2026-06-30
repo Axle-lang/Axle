@@ -14,8 +14,8 @@ fn main() : i32 {
         i = i + 1;
     }
     // i+j ranges 0..18 inclusive -> 19 distinct sums
-    if (s.size() != 19)   { return 1; }
-    if (!s.contains(18))  { return 2; }
-    if (s.contains(19))   { return 3; }
+    if (s.size() != 19) { return 1; }
+    if (!s.contains(18)) { return 2; }
+    if (s.contains(19)) { return 3; }
     return 0;
 }

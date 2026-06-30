@@ -153,7 +153,7 @@ fn hover_declaration(hir: &HirProgram, offset: u32, ctx: &DocCtx) -> Option<Hove
         }
         let kind = match def {
             HirTypeDef::Class { .. } => "class",
-            HirTypeDef::Interface { .. } => "interface",
+            HirTypeDef::Trait { .. } => "trait",
             HirTypeDef::Struct { .. } => "struct",
             HirTypeDef::Enum { .. } => "enum",
             HirTypeDef::Alias { .. } => "type alias",

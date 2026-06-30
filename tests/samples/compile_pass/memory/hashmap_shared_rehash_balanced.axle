@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// `HashMap<K, Shared<V>>` co-owns each value soundly across rehashes. The
+// inc lands in the public `put` mutator, NOT in the internal `__insertRaw`
+// helper: `__insertRaw` is reached from `__rehashInto` with a value copied out
+// of the old buffer (a move), so incing there would double-count once per
+// rehash. The `element_ownership` pass identifies `__insertRaw` as an internal
+// helper structurally (it is called by a sibling collection method) and skips
+// it — no collection name is hard-coded. The instance destructor decs each
+// live value slot once over the zero-initialised buffer (empty/tombstone slots
+// are null no-ops).
+//
+// Rigorous probe: 30 distinct `Shared<Guard>` values over one shared drop cell
+// are inserted under unique keys, forcing at least one rehash. Each `g` is
+// dropped at loop-scope exit (count back to 1). When the map is dropped its
+// dtor decs each live slot → exactly 30 drops. A double-count on rehash would
+// read > 30 (and free-after-free); a missing inc would free values early.
+
+use std::collections::HashMap;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    constructor(c : i64) { this.cell = c; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    {
+        let m : HashMap<i32, Shared<Guard>> = new HashMap<i32, Shared<Guard>>();
+        let i : i32 = 0;
+        while (i < 30) {
+            let g : Shared<Guard> = new shared Guard(cell);
+            m.put(i, g);
+            i = i + 1;
+        }
+        let z : i32 = 0;
+    }
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+    return seen - 30;
+}

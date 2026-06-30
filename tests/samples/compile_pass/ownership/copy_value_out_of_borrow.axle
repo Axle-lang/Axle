@@ -4,12 +4,15 @@
 // This is the line the check must not cross (it keys on reference
 // identity, not on values derived by copy).
 class Box {
-    n: i32,
-    constructor(v: i32) { this.n = v; }
+    n : i32;
+
+    constructor(v : i32) {
+        this.n = v;
+    }
 }
 
 fn readN(b : Box) : i32 {
-    return b.n;   // copies the i32 out of the borrow — legal
+    return b.n; // copies the i32 out of the borrow — legal
 }
 
 fn main() : i32 {

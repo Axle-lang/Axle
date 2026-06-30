@@ -91,12 +91,13 @@ fn lookup(spelling: &str) -> Option<&'static str> {
 /// consequence whenever there is one (that's the non-obvious part).
 const KEYWORD_DOCS: &[(&str, &str)] = &[
     // — Declarations —
-    ("fn", "Declares a function. A return type is written `: T` after the parameter list; omit the body for a `native` / `abstract` signature."),
+    ("fn", "Declares a function. A return type is written `: T` after the parameter list; omit the body for a `native` signature."),
     ("let", "Declares a mutable local binding: `let x : T = value;`. The type annotation is required."),
     ("const", "Declares an immutable, compile-time-constant binding. The value is inlined at every use site, not stored."),
     ("class", "Declares a heap-allocatable reference type with fields, methods, a `constructor`, and an optional `drop`. Instances are created with `new` and live in the `own` / `shared` tiers."),
     ("struct", "Declares a value type laid out inline — copied by value, no heap allocation, no destructor."),
-    ("interface", "Declares a capability contract: a set of method signatures a `class` satisfies structurally. Used as a polymorphic parameter / field type."),
+    ("trait", "Declares a capability contract: a set of method signatures a type satisfies, optionally with default bodies and an `impl Self` table. Used as a polymorphic parameter / field type and a `<T : Trait>` bound."),
+    ("dyn", "Marks a trait type used as an existential, vtable-dispatched value: `dyn Printable`. The concrete type is erased at the call site; method calls go through the vtable at runtime."),
     ("enum", "Declares a tagged union. A payload-free enum is a plain integer tag; a variant may also carry fields."),
     ("type", "Declares a transparent alias for an existing type — `type Id = i64;`."),
     ("exception", "Declares an exception class usable in `throw` / `catch` and a function's `! E` error set."),
@@ -108,11 +109,10 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("this", "The receiver of the enclosing instance method — the object the method was called on."),
     ("super", "Refers to the base class — `super.method(...)` calls the overridden implementation, `super(...)` chains the base constructor."),
     ("extends", "Single-inheritance clause: `class B extends A` makes `B` a subclass of `A`."),
-    ("implements", "Declares that a class satisfies one or more interfaces, making it usable where those interface types are expected."),
+    ("implements", "Declares that a class satisfies one or more traits, making it usable where those trait types are expected."),
     ("constructor", "The initialiser run by `new` — assigns the object's fields. A class with no explicit constructor gets a default one."),
     ("drop", "The destructor — runs when an `own` instance leaves scope or a `shared` refcount reaches zero. Releases the object's resources."),
     ("static", "A `static fn` class method has no implicit `self`; it is called through the class (`Class::method(...)`), not an instance."),
-    ("abstract", "An `abstract fn` is a body-less method a concrete subclass must override; an `abstract class` cannot itself be instantiated."),
     // — Memory —
     ("defer", "Schedules an expression to run at function exit, in reverse order — the idiomatic place for cleanup that must happen on every return path."),
     ("unsafe", "Opens a block where raw-pointer (`ptr`) operations are permitted. The author takes responsibility for the memory safety the checker can't prove."),

@@ -8,19 +8,19 @@
 fn main() : i32 {
     // lane0 bit pattern 0xFFFFFFFF: unsigned-huge, signed -1.
     let u : u32x4 = u32x4(0 - 1, 1, 1, 1);
-    if (u.max() != (0 - 1)) { return 1; }   // umax picks 0xFFFFFFFF
-    if (u.min() != 1) { return 2; }          // umin picks 1
+    if (u.max() != (0 - 1)) { return 1; } // umax picks 0xFFFFFFFF
+    if (u.min() != 1) { return 2; }       // umin picks 1
 
     let s : i32x4 = i32x4(0 - 1, 1, 1, 1);
-    if (s.max() != 1) { return 3; }          // smax picks 1
-    if (s.min() != (0 - 1)) { return 4; }    // smin picks -1
+    if (s.max() != 1) { return 3; }       // smax picks 1
+    if (s.min() != (0 - 1)) { return 4; } // smin picks -1
 
     // Unsigned div: 0xFFFFFFFE / 2 = 0x7FFFFFFF (signed would be -1).
     let a : u32x4 = u32x4(0 - 2, 8, 8, 8);
     let b : u32x4 = u32x4(2, 2, 2, 2);
     let q : u32x4 = a / b;
-    if (q.min() != 4) { return 5; }              // [0x7FFFFFFF, 4, 4, 4]
-    if (q.max() != 2147483647) { return 6; }     // 0x7FFFFFFF
+    if (q.min() != 4) { return 5; }          // [0x7FFFFFFF, 4, 4, 4]
+    if (q.max() != 2147483647) { return 6; } // 0x7FFFFFFF
 
     // Narrow unsigned lanes still splat + movemask (integer-lane op).
     let v : u8x16 = u8x16.splat(0 as i8);

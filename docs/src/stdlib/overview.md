@@ -53,7 +53,7 @@ name the same module, pick whichever reads better:
 ## API reference
 
 The [auto-generated API reference](./reference/README.md) lists
-every public class, interface, and free function in the stdlib
+every public class, trait, and free function in the stdlib
 with the exact signature lifted from the source. Each entry
 carries the parsed `@param` / `@return` / `@throws` tags exactly
 as written above the declaration.

@@ -11,8 +11,12 @@
 fn main() : i32 {
     let src : i32[] = malloc<i32>(16);
     let d : i32[] = malloc<i32>(16);
-    for (i of 0..16) { src[i] = i; }   // src[i] = i
-    for (i of 0..16) { d[i] = 0; }     // d zeroed
+    for (i of 0..16) {
+        src[i] = i; // src[i] = i
+    }
+    for (i of 0..16) {
+        d[i] = 0; // d zeroed
+    }
 
     // Runtime bound: m = src[5] = 5 (> 0). The compiler sees a runtime
     // value, so the `m..0` loop is a candidate for vectorisation.
@@ -20,10 +24,14 @@ fn main() : i32 {
 
     // Reversed degenerate range — must run zero times. If the rewrite
     // mis-neutralised either half, d[0] would be overwritten.
-    for (i of m..0) { d[i] = src[i] + 1; }
+    for (i of m..0) {
+        d[i] = src[i] + 1;
+    }
 
     // d must still be all zeros — the degenerate loop wrote nothing.
     let s : i32 = 0;
-    for (i of 0..16) { s = s + d[i]; }
-    return s;   // 0 iff the degenerate loop wrote nothing
+    for (i of 0..16) {
+        s = s + d[i];
+    }
+    return s; // 0 iff the degenerate loop wrote nothing
 }

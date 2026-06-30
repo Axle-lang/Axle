@@ -8,6 +8,7 @@
 //! precedence reconstruction the load-bearing correctness contract here).
 
 mod atoms;
+mod matching;
 mod patterns;
 
 use crate::doc::{concat, group, if_break, indent, join, text, Doc};
@@ -195,6 +196,9 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::PreIncrement(inner) => concat(vec![text("++"), sub(cx, inner, 27, false)]),
         ExpressionKind::PreDecrement(inner) => concat(vec![text("--"), sub(cx, inner, 27, false)]),
         ExpressionKind::Match { value, arms } => match_expr(cx, value, arms),
+        ExpressionKind::MatchType { scrutinee, arms } => {
+            matching::match_type_expr(cx, scrutinee, arms)
+        }
         ExpressionKind::Error => verbatim(cx, e),
     }
 }

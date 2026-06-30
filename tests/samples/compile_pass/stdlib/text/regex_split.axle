@@ -5,10 +5,14 @@ use std::text::regex::Pattern;
 
 fn main() : i32 {
     let p : Pattern = new Pattern(",");
-    if (!p.split("a,b,c").equals("a\nb\nc"))  { return 1; }
+    if (!p.split("a,b,c").equals("a\nb\nc")) {
+        return 1;
+    }
 
     let digits : Pattern = new Pattern("\\d");
     let m : Matcher = digits.matcher("a1b2c3");
-    if (!m.replaceAll("#").equals("a#b#c#"))  { return 2; }
+    if (!m.replaceAll("#").equals("a#b#c#")) {
+        return 2;
+    }
     return 0;
 }
