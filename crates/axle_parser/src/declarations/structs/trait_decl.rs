@@ -9,6 +9,14 @@ use crate::parser::Parser;
 use axle_ast::{AxleType, DeclarationKind, ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod};
 use axle_lexer::Token;
 
+/// One parsed trait body item: a `fn` method obligation/default, or an
+/// `impl Self { … }` table (which expands to several primitive branches).
+/// Lets `parse_trait_decl`'s body loop recover per item.
+enum TraitBodyItem {
+    Method(TraitMethod),
+    ImplSelf(Vec<ImplSelfBranch>),
+}
+
 impl Parser {
     /// Parse a trait declaration.
     pub(crate) fn parse_trait_decl(&mut self) -> Result<DeclarationKind, ParseError> {
@@ -35,15 +43,19 @@ impl Parser {
         let mut impl_self = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            self.skip_doc_comments();
-            let _member_annotations = self.parse_annotations()?;
-            // `impl Self { … }` is the central home-implementation table;
-            // `impl` is a contextual keyword (not reserved), recognised here
-            // by spelling. Everything else is a `fn` method.
-            if matches!(self.peek(), Token::Identifier(s) if s == "impl") {
-                impl_self.extend(self.parse_impl_self_table()?);
-            } else {
-                methods.push(self.parse_trait_method()?);
+            // Recover per body item, mirroring `parse_class_body`: a malformed
+            // member is recorded and the body resyncs to the next member start,
+            // so one stray token never discards the whole trait (which would
+            // unregister its name and redden every reference to it). The error
+            // still lands in the accumulator, so the non-recovering `parse`
+            // rejects the file.
+            match self.parse_trait_body_item() {
+                Ok(TraitBodyItem::Method(m)) => methods.push(m),
+                Ok(TraitBodyItem::ImplSelf(branches)) => impl_self.extend(branches),
+                Err(e) => {
+                    self.add_error(e);
+                    self.synchronize_in_type_body();
+                }
             }
         }
 
@@ -57,6 +69,22 @@ impl Parser {
             impl_self,
             span: decl_span,
         }))
+    }
+
+    /// Parse one trait body item — an `impl Self { … }` table or a `fn`
+    /// method. `impl` is a contextual keyword (not reserved), recognised by
+    /// spelling. Leading doc comments and member annotations are consumed;
+    /// annotations are not yet wired through `TraitMethod` (the same limitation
+    /// `parse_class_body_item` carries), so they are dropped rather than
+    /// silently mis-attached.
+    fn parse_trait_body_item(&mut self) -> Result<TraitBodyItem, ParseError> {
+        self.skip_doc_comments();
+        let _member_annotations = self.parse_annotations()?;
+        if matches!(self.peek(), Token::Identifier(s) if s == "impl") {
+            Ok(TraitBodyItem::ImplSelf(self.parse_impl_self_table()?))
+        } else {
+            Ok(TraitBodyItem::Method(self.parse_trait_method()?))
+        }
     }
 
     /// Parse the central `impl Self { Type => body, … }` table.
