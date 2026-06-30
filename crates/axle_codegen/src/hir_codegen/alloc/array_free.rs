@@ -154,7 +154,7 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
 /// The dtor lookup is silent when the class has none registered — only
 /// classes with a dtor reach `DtorThenFree`, so a missing entry would
 /// surface elsewhere as a sema/codegen drift.
-pub(super) fn emit_dtor_then_free<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class: Option<axle_hir::TypeId>,
     ptr: PointerValue<'ctx>,

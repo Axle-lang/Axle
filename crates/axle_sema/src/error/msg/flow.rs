@@ -141,10 +141,10 @@ impl SemanticError {
 
     def_error!(
         enum_payload_unsupported(enum_name: &str, variant: &str, ty: &str) = E0001,
-        "`{enum_name}::{variant}` carries a `{ty}` payload; only scalar and \
-         `string` payloads are supported",
-        hint = "Use a scalar (`i*` / `f*` / `bool` / `char`) or `string` \
-                payload; objects, shared/weak refs and arrays are not."
+        "`{enum_name}::{variant}` carries a `{ty}` payload; only scalar, \
+         `string`, and owning object payloads are supported",
+        hint = "Use a scalar (`i*` / `f*` / `bool` / `char`), a `string`, or \
+                an owning object payload; shared/weak refs and arrays are not."
     );
 
     def_error!(

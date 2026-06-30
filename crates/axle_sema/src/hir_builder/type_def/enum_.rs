@@ -51,10 +51,12 @@ pub(in crate::hir_builder) fn enum_def(
             .iter()
             .map(|t| resolve_type(ctx, t, v.span))
             .collect();
-        // Scalar and `string` payloads are lowered (a `string` field is
-        // freed by a tag-keyed `DropEnumPayload` at scope exit). Other
-        // owning types (objects, shared/weak refs, dynamic arrays) still
-        // need their own per-field drop, so they remain gated.
+        // Scalar payloads (no drop glue), `string`, and an owning object
+        // pointer (`HeapOwned<User>`) are lowered: a resource-owning field
+        // is freed by a tag-keyed `DropEnumPayload` at scope exit (string →
+        // `axle_string_free`, object → dtor-then-free). Shared/weak refs and
+        // dynamic arrays still need a refcount-decrement / per-element walk
+        // the drop lowering does not emit, so they remain gated.
         for ft in &fields {
             if !is_supported_payload(ft) {
                 let pretty = ctx.pretty_type(ft);
@@ -106,12 +108,14 @@ pub(in crate::hir_builder) fn enum_def(
     }
 }
 
-/// A payload field type the enum lowering supports: scalars (no drop glue)
-/// and `string` (freed by a tag-keyed `DropEnumPayload`). Other owning
-/// types — objects, shared/weak refs, dynamic arrays — and aggregates are
-/// not yet accepted.
+/// A payload field type the enum lowering supports: scalars (no drop glue),
+/// plus the resource-owning fields the tag-keyed `DropEnumPayload` can
+/// release — `string` and an owning object pointer (`HeapOwned<User>`),
+/// recognised by [`HirType::enum_payload_owns_resource`]. Shared/weak refs,
+/// dynamic arrays, and aggregates are not yet accepted (they would need a
+/// refcount / per-element teardown the drop lowering does not emit).
 fn is_supported_payload(ty: &HirType) -> bool {
-    matches!(
+    let is_scalar = matches!(
         ty,
         HirType::I8
             | HirType::I16
@@ -121,8 +125,8 @@ fn is_supported_payload(ty: &HirType) -> bool {
             | HirType::F64
             | HirType::Bool
             | HirType::Char
-            | HirType::String
-    )
+    );
+    is_scalar || ty.enum_payload_owns_resource()
 }
 
 /// Resolve the backing integer type, defaulting to `i32`. A non-integer

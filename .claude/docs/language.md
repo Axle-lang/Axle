@@ -445,11 +445,13 @@ match s {
 
 A payload enum is still a **value type** — an inline tagged union
 (`{ tag, storage }`) sized to the largest variant, never heap-allocated.
-Payload fields may be scalar (`i*` / `f*` / `bool` / `char`) or `string`. A
-`string` field is owned by the enum value: it is freed exactly once by a
-tag-keyed teardown at scope exit (a `let`-alias or a by-value pass does not
-double-free). Other owning payloads — objects, shared/weak refs, dynamic
-arrays — are not yet accepted.
+Payload fields may be scalar (`i*` / `f*` / `bool` / `char`), `string`, or an
+owning object (a class type). A resource-owning field is owned by the enum
+value: it is freed exactly once by a tag-keyed teardown at scope exit — a
+`string` via the string free, an object via its destructor then free — and a
+`let`-alias, a by-value pass, or a move of a local into the payload never
+double-frees. Shared/weak references and dynamic arrays are not yet accepted
+as payloads.
 
 ## Operators
 

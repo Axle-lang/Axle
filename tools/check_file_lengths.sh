@@ -40,6 +40,7 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_codegen/src/error/msg/invariants.rs'  # internal-invariant + unsupported message table — flat, no natural split
     'crates/axle_hir/src/program/function.rs'  # the HirFunction struct definition — cohesive field set, no natural split
     'crates/axle_sema/src/hir_builder/ctx/lower_ctx.rs'  # the LowerCtx state container — cohesive lowering state, no natural split
+    'crates/axle_hir/src/ty/classify.rs'      # one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split
 )
 
 HITS=$(mktemp)

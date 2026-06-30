@@ -149,9 +149,10 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // borrow, before the mutable per-function rewrite loop.
     let (callee_ownership, method_fids) = build_lookup_tables(program);
     let returns_owned_fresh = returns_fresh::compute(program);
-    // Enums with an owning (`string`) payload field: a local of one needs a
-    // tag-keyed `DropEnumPayload` at scope exit to free the active variant's
-    // string. A payload-free / scalar-only enum has nothing to drop.
+    // Enums with a resource-owning payload field (`string` or an owning
+    // object `HeapOwned<User>`): a local of one needs a tag-keyed
+    // `DropEnumPayload` at scope exit to free the active variant's owned
+    // fields. A payload-free / scalar-only enum has nothing to drop.
     let owning_enums = collect_owning_enums(program);
     let tables = ProgramTables {
         destructors: &destructors,
