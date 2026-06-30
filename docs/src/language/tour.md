@@ -214,7 +214,9 @@ type parameter, folded to the matching branch per instantiation:
 ```axle
 class Tag<T> {
     v : T,
-    constructor(v : T) { this.v = v; }
+    constructor(v : T) {
+        this.v = v;
+    }
     fn name() : string {
         return match type T {
             i32    => "integer",

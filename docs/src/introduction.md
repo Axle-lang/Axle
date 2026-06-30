@@ -40,6 +40,11 @@ compiler does the optimisations a hand-tuned C version would.
 
 ## Why Axle
 
+- **A real type system, no ceremony.** `struct` value types, `enum`
+  with exhaustive `match`, `trait` capability contracts, generics
+  (`class Box<T>`, bounds, `match type T`), and `@derive(Eq, Ord,
+  Hashable, ToString, Clone)` to drop the hand-written boilerplate —
+  see [Generics and traits](./language/generics-and-traits.md).
 - **No GC, no borrow checker.** Every `new T(...)` lands in the
   right storage tier automatically — see
   [Memory model](./memory/memory.md) for the rules you can
@@ -90,7 +95,8 @@ that documents it.
 - **Getting started** — install the toolchain, build the
   compiler, run a sample program, wire up your editor.
 - **Learning the language** — the surface syntax (language
-  tour), the concept index, and idiomatic conventions.
+  tour), generics and traits, the concept index, and idiomatic
+  conventions.
 - **Memory and ownership** — the four storage tiers, `Shared<T>`,
   and the escape / refcount analyses that pick and free them.
 - **Vectorisation** — manual SIMD, `@vectorize` / `@unroll`, and

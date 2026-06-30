@@ -49,10 +49,23 @@ A parameter name can carry an optional **prefix keyword** that
 declares the calling-convention contract:
 
 ```axle
-fn read   (p : Point)         : i64  { return p.x + p.y; }   // default: borrowed, read-only
-fn modify (mut p : Point)     : void { p.x = p.x + 1; }      // mutable in place
-fn take   (own p : Point)     : void { /* consumes p */ }    // takes unique ownership
-fn share  (p : Shared<Point>) : void { /* refcounted handle */ }
+// default: borrowed, read-only
+fn read(p : Point) : i64 {
+    return p.x + p.y;
+}
+
+// mut: mutable in place
+fn modify(mut p : Point) : void {
+    p.x = p.x + 1;
+}
+
+// own: takes unique ownership (consumes p)
+fn take(own p : Point) : void {
+}
+
+// Shared<T>: refcounted co-ownership handle
+fn share(p : Shared<Point>) : void {
+}
 ```
 
 `mut` and `own` are **prefix qualifiers** (sit before the name).
@@ -68,7 +81,10 @@ Only the *contract* differs:
 - **`mut`** allows in-place mutation but does not transfer
   ownership.
 - **`own`** consumes the value; using it after the call is a
-  compile-time error.
+  compile-time error. Moving a parameter *into a field* also takes
+  `own` — storing a user object or enum value (or a `Shared<T>`
+  handle) into a field needs ownership, so a borrowed parameter
+  cannot be stored (E0513).
 
 `Shared<T>` is a **type wrapper**, not a prefix — it has a real
 runtime cost (atomic refcount, 16-byte header). It composes with

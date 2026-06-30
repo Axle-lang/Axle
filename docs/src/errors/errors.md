@@ -147,7 +147,9 @@ extends `Exception` and inherits `message`:
 
 ```axle
 exception MyError {
-    constructor(message : string) { super(message); }
+    constructor(message : string) {
+        super(message);
+    }
 }
 ```
 

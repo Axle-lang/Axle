@@ -434,7 +434,11 @@ that (a `new`-allocated instance is portable) instead:
 
 ```axle
 class Report { rows : i32, bytes : i64,
-    constructor(r : i32, b : i64) { this.rows = r; this.bytes = b; } }
+    constructor(r : i32, b : i64) {
+        this.rows = r;
+        this.bytes = b;
+    }
+}
 
 // Return a heap pointer (portable) rather than a non-portable result.
 fn analyse(path : string) : Shared<Report> {

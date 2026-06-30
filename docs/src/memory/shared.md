@@ -24,7 +24,9 @@ exactly where you want them.
 ```axle
 class Cell {
     n : i32,
-    constructor(v : i32) { this.n = v; }
+    constructor(v : i32) {
+        this.n = v;
+    }
 }
 
 fn main() : i32 {
@@ -108,7 +110,9 @@ use case is one object with several long-lived owners:
 ```axle
 class Cache {
     hits : i32,
-    constructor() { this.hits = 0; }
+    constructor() {
+        this.hits = 0;
+    }
 }
 
 class Service {
@@ -118,7 +122,9 @@ class Service {
         this.cache = c;
     }
 
-    fn hit() : i32 { return this.cache.hits; }
+    fn hit() : i32 {
+        return this.cache.hits;
+    }
 }
 
 fn main() : i32 {
@@ -246,7 +252,9 @@ ownership back.
 ```axle
 class Cache {
     hits : i32,
-    constructor() { this.hits = 0; }
+    constructor() {
+        this.hits = 0;
+    }
 }
 
 fn promote() : Shared<Cache> {
@@ -315,7 +323,9 @@ fires correctly.
 ### ✅ Works: transfer through return
 
 ```axle
-fn make() : Shared<Cell> { return new shared Cell(42); }
+fn make() : Shared<Cell> {
+    return new shared Cell(42);
+}
 
 fn main() : i32 {
     let c = make();                // refcount stays at 1
@@ -355,7 +365,9 @@ balanced.
 // Leaks: a strong cycle never reaches strong-count 0.
 class Node {
     next : Shared<Node> | null,
-    constructor() { this.next = null; }
+    constructor() {
+        this.next = null;
+    }
 }
 
 fn main() : i32 {

@@ -112,7 +112,9 @@ exception ConfigError extends AppError {
         super(message);          // forward to AppError's constructor
         this.line = line;        // then set our own field
     }
-    fn isFatal() : bool { return this.line > 100; }
+    fn isFatal() : bool {
+        return this.line > 100;
+    }
 }
 ```
 
@@ -499,7 +501,9 @@ state I expected":
 ```axle
 class Pipeline {
     started : bool,
-    constructor() { this.started = false; }
+    constructor() {
+        this.started = false;
+    }
 
     fn start() : void ! IllegalStateException {
         if (this.started) {

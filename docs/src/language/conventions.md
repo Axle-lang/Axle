@@ -207,9 +207,15 @@ single primitive operation :
 ```axle
 class Counter {
     value : i32,
-    constructor() { this.value = 0; }
-    fn bump() : void { this.value = this.value + 1; }
-    fn read() : i32 { return this.value; }
+    constructor() {
+        this.value = 0;
+    }
+    fn bump() : void {
+        this.value = this.value + 1;
+    }
+    fn read() : i32 {
+        return this.value;
+    }
 }
 
 fn worker(c : Shared<Counter>) : i32 {

@@ -31,8 +31,12 @@ instantiation is compiled on demand:
 ```axle
 class Box<T> {
     value : T,
-    constructor(value : T) { this.value = value; }
-    fn get() : T { return this.value; }
+    constructor(value : T) {
+        this.value = value;
+    }
+    fn get() : T {
+        return this.value;
+    }
 }
 
 fn main() : i32 {
@@ -48,9 +52,16 @@ Several type parameters are monomorphised independently:
 class Pair<K, V> {
     key   : K,
     value : V,
-    constructor(k : K, v : V) { this.key = k; this.value = v; }
-    fn getKey()   : K { return this.key; }
-    fn getValue() : V { return this.value; }
+    constructor(k : K, v : V) {
+        this.key = k;
+        this.value = v;
+    }
+    fn getKey()   : K {
+        return this.key;
+    }
+    fn getValue() : V {
+        return this.value;
+    }
 }
 
 let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
@@ -73,11 +84,15 @@ trait Marker {
 
 // A delegate target receives the value-self first (`i32 => markI32` desugars
 // to `markI32(this)`), so it takes an `i32` self.
-fn markI32(self : i32) : i32 { return 1; }
+fn markI32(self : i32) : i32 {
+    return 1;
+}
 
 class Tagged<K : Marker> {
     v : K,
-    constructor(v : K) { this.v = v; }
+    constructor(v : K) {
+        this.v = v;
+    }
 }
 
 fn main() : i32 {
@@ -154,7 +169,9 @@ class's own type parameter. The arm arrow is `=>`.
 ```axle
 class Tag<T> {
     v : T,
-    constructor(v : T) { this.v = v; }
+    constructor(v : T) {
+        this.v = v;
+    }
 
     fn name() : string {
         return match type T {
@@ -241,12 +258,19 @@ the method is absent (a call is `E0015`).
 ```axle
 class Wrapper<T> {
     value : T,
-    constructor(v : T) { this.value = v; }
+    constructor(v : T) {
+        this.value = v;
+    }
 
-    fn get() : T { return this.value; }
+    fn get() : T {
+        return this.value;
+    }
 
     when T : Printable {
-        fn tag() : i32 { return 1; }     // present only when T : Printable
+        // present only when T : Printable
+        fn tag() : i32 {
+            return 1;
+        }
     }
 }
 ```
