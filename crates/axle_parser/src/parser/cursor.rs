@@ -150,10 +150,9 @@ impl Parser {
     }
 
     /// Expect the arm arrow of a `match` / `match type` / trait `impl Self`
-    /// table / lambda — `=>` (canonical) or `->` (accepted alternative). Both
-    /// parse to the same arm; the surface accepts either spelling.
+    /// table / lambda. The arm arrow is `=>`, the single canonical spelling.
     pub(crate) fn expect_arm_arrow(&mut self) -> Result<SpannedToken, ParseError> {
-        if self.check(&Token::FatArrow) || self.check(&Token::Arrow) {
+        if self.check(&Token::FatArrow) {
             Ok(self.advance())
         } else {
             Err(self.error(crate::messages::ERR_EXPECTED_ARM_ARROW))

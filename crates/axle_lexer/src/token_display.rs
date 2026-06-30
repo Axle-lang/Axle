@@ -112,7 +112,6 @@ impl std::fmt::Display for Token {
             Token::Dot => ".",
             Token::SafeNav => "?.",
             Token::FatArrow => "=>",
-            Token::Arrow => "->",
             Token::At => "@",
             // Multi-char operators
             Token::EqEq => "==",

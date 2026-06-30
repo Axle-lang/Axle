@@ -152,7 +152,7 @@ pub const ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED: &str =
     "expected a message string after `unsupported`";
 // `=>` (canonical) or `->` (accepted alternative) introduces the body of a
 // `match` / `match type` / trait-table / lambda arm.
-pub const ERR_EXPECTED_ARM_ARROW: &str = "expected `=>` (or `->`) before the arm body";
+pub const ERR_EXPECTED_ARM_ARROW: &str = "expected `=>` before the arm body";
 
 // === `when` conditional-method block ===
 pub const ERR_EXPECTED_METHOD_IN_WHEN: &str = "expected a method inside a `when` block";

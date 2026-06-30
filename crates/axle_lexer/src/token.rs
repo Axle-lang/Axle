@@ -204,15 +204,10 @@ pub enum Token {
     Dot,
     #[token("?.")]
     SafeNav,
-    /// `=>` — the canonical arm arrow for `match` / `match type` / a trait
-    /// `impl Self` table / a lambda body. `->` (Arrow) is an accepted
-    /// alternative spelling; both parse to the same arm.
+    /// `=>` — the single canonical arm arrow for `match` / `match type` /
+    /// a trait `impl Self` table / a lambda body.
     #[token("=>")]
     FatArrow,
-    /// `->` — accepted alternative spelling of the arm arrow; `=>`
-    /// (FatArrow) is canonical. Both parse to the same arm.
-    #[token("->")]
-    Arrow,
     #[token("@")]
     At,
 

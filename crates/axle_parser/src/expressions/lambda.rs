@@ -40,7 +40,7 @@ impl Parser {
         start: Span,
     ) -> Result<Expression, ParseError> {
         if !matches!(self.peek(), Token::Identifier(_))
-            || !matches!(self.peek_ahead(1), Token::FatArrow | Token::Arrow)
+            || !matches!(self.peek_ahead(1), Token::FatArrow)
         {
             return Err(self.error(crate::messages::ERR_NOT_A_LAMBDA));
         }
@@ -79,7 +79,7 @@ impl Parser {
                 }
             }
             p.expect(Token::RParen)?;
-            if !p.check(&Token::FatArrow) && !p.check(&Token::Arrow) {
+            if !p.check(&Token::FatArrow) {
                 return Err(p.error(crate::messages::ERR_NOT_A_LAMBDA));
             }
             p.finish_lambda(params, start)
