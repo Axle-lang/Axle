@@ -40,7 +40,10 @@ but share one rule: `.join()` on a `Task<T>` lowers to the **same**
 double-await and double-join.
 
 ```axle
-async fn fetch() : i32 { await Async::sleep(1); return 1; }
+async fn fetch() : i32 {
+    await Async::sleep(1);
+    return 1;
+}
 
 fn main() : i32 {
     let f : Future<i32> = fetch();   // async-fn call → Future<i32>

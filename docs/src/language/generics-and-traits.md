@@ -149,8 +149,7 @@ without a fixed precompiled matrix.
 selects a value by the **static identity of a type**, resolved entirely
 at compile time. It is the type-level counterpart of a value `match`,
 and is written inside a generic **class** method, switching on the
-class's own type parameter. Both `=>` and `->` are accepted as arm
-arrows.
+class's own type parameter. The arm arrow is `=>`.
 
 ```axle
 class Tag<T> {

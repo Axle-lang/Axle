@@ -327,10 +327,17 @@ trait Reader {
 }
 class Mem implements Reader {        // class : Reader, Other  also works
     v : i32,
-    constructor(v : i32) { this.v = v; }
-    fn read() : i32 { return this.v; }
+    constructor(v : i32) {
+        this.v = v;
+    }
+    fn read() : i32 {
+        return this.v;
+    }
 }
-fn use_reader(r : Reader) : i32 { return r.read(); }   // dynamic dispatch
+// dynamic dispatch
+fn use_reader(r : Reader) : i32 {
+    return r.read();
+}
 ```
 
 - **`<T : Trait>` bounds** on a generic *class* are verified at the
@@ -369,7 +376,9 @@ free function — switching on a type parameter in scope:
 ```axle
 class Tag<T> {
     v : T,
-    constructor(v : T) { this.v = v; }
+    constructor(v : T) {
+        this.v = v;
+    }
     fn tag() : i32 {
         return match type T { i32 => 1, f64 => 2, _ => 0 };
     }
@@ -500,9 +509,8 @@ implemented; chain through an intermediate non-null binding for those.
 
 ## Pattern matching
 
-`=>` is the canonical arm arrow (for `match`, `match type`, a trait
-`impl Self` table, and a lambda); `->` is accepted as an alternative spelling
-and the two may be mixed.
+`=>` is the only arm arrow (for `match`, `match type`, a trait
+`impl Self` table, and a lambda).
 
 ```axle
 match x {
@@ -572,7 +580,9 @@ exception NotFound {
     }
 }
 exception BadInput extends RuntimeException {   // subclass another exception
-    constructor(message : string) { super(message); }
+    constructor(message : string) {
+        super(message);
+    }
 }
 exception Timeout {
     ms : i64,
@@ -580,7 +590,9 @@ exception Timeout {
         super(message);
         this.ms = ms;
     }
-    fn seconds() : i64 { return this.ms / 1000; }
+    fn seconds() : i64 {
+        return this.ms / 1000;
+    }
 }
 ```
 
@@ -647,7 +659,7 @@ of a multi-catch union must derive from `Exception` (E0001).
   exit path the `finally` blocks run first, then the function's deferred
   statements.
 - A checked `throw` *inside* a `finally` sits outside the protected region:
-  it must be listed in the enclosing `throws` clause or caught by an
+  it must be listed in the enclosing `!` error set or caught by an
   enclosing handler (E0005 otherwise).
 
 **Error sets (`!`), propagation (`?`), inline `catch`.** The failure component
@@ -856,8 +868,13 @@ path:
 
 ```axle
 // mathx/src/lib.axle
-pub fn triple(x : i32) : i32 { return x * 3; }
-fn helper() : i32 { return 9; }          // crate-private
+pub fn triple(x : i32) : i32 {
+    return x * 3;
+}
+// crate-private
+fn helper() : i32 {
+    return 9;
+}
 
 // app/src/main.axle
 use mathx::triple;

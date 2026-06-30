@@ -27,7 +27,7 @@ section covers it.
 | `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds----t--a--b) |
 | `match type T` (compile-time type switch) | [Language tour → Control flow](./tour.md#control-flow) · [Generics and traits → match type](./generics-and-traits.md#match-type-t----compile-time-type-switch) |
 | `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive----synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive----synthesised-boilerplate) |
-| `=>` / `->` (arm arrows — both accepted in `match`, `impl Self`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
+| `=>` (the arm arrow in `match`, `impl Self`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
 | `enum` (named integer tags + optional scalar/`string` payloads, `Color::Red`) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `pub` (the only visibility marker) / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |

@@ -41,8 +41,14 @@ escaping expression *is* the borrow binding (a bare `Param`/`Local`).
 A *value read out of* the borrow is always legal:
 
 ```axle
-fn ok(b : Box) : i32 { return b.n; }   // copies the i32 — legal
-fn bad(b : Box) : Box { return b; }    // E0513 — the borrow escapes
+// copies the i32 — legal
+fn ok(b : Box) : i32 {
+    return b.n;
+}
+// E0513 — the borrow escapes
+fn bad(b : Box) : Box {
+    return b;
+}
 ```
 
 ## Two deliberate exemptions (keep it non-breaking)

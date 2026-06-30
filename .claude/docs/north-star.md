@@ -11,7 +11,7 @@ shipped one. `language.md` documents the **shipped** surface in detail.
 |---|---|---|
 | One capability contract keyword | `trait` (no `interface`) | **Shipped** — the `interface` keyword is fully removed (lexer, parser, sema, doc tooling); stdlib, samples and docs are trait-only. `interface` now lexes as a plain identifier. |
 | Supertypes after one `:` | `class C : Base, Trait1, Trait2` | **Shipped** (`:` form); legacy `extends`/`implements` still parse. |
-| One arm arrow | `=>` everywhere (`match` / `match type` / `impl Self` / lambda) | **Shipped**; `->` accepted as an alternative spelling, the two may mix. |
+| One arm arrow | `=>` everywhere (`match` / `match type` / `impl Self` / lambda) | **Shipped** — `=>` is the only arm arrow. |
 | Generic bounds | `<T: A + B>` and a `where T: …` clause | `<T: A+B>` **shipped** (verified at instantiation, E0601); the `where` *clause* and `where T: … { … }` conditional method group are **design-only** — shipped spelling is the `when` block. |
 | Compile-time type switch | `match type T { … }` | **Shipped** (sema-resolved). Reaching it from a **free** generic `fn` has a parser gap; a generic *class method* works. |
 | Generated boilerplate | `@derive(Eq, Ord, Hashable, ToString, Clone)` | **Shipped** (parser-synthesised). |
@@ -19,7 +19,7 @@ shipped one. `language.md` documents the **shipped** surface in detail.
 | Trait home impls | `impl Self { Type => … }` table | **Shipped** for single-method traits; dispatch on a concrete/primitive receiver works. |
 | Third-party bridge | `extension X : Tr wraps C` | **Design-only** — a transparent newtype that adds a trait impl to a type you don't own. Reverted once (ownership gap); see roadmap C12. |
 | Externally-extensible contract | `open trait` | **Design-only.** |
-| Closures | `(x) -> expr` lambdas | **Design-only** (E0700); the `->`/`=>` lambda surface parses, codegen is pending. |
+| Closures | `(x) => expr` lambdas | **Design-only** (E0700); the `=>` lambda surface parses, codegen is pending. |
 | Collections of owned/`Shared` elements | `ArrayList<Shared<T>>` / `own` elements | **In progress** — `Shared<class>` now passes the ABI gate (step 1); the borrow/refcount discipline and the element teardown follow. See [`.claude/plans/owned-collections.md`](../plans/owned-collections.md). |
 
 ## Shipped, and documented in detail
