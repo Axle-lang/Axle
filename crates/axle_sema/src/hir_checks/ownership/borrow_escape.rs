@@ -250,9 +250,12 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 // (`Deref`) store is NOT yet refcount-balanced — no inc rides
                 // an `Index` store — so a `Shared` there would leak / dangle
                 // and stays flagged until the element-ownership pass lands.
-                let co_owned_field_store = matches!(a.target, HirLValue::Field { .. })
-                    && matches!(a.value.ty, HirType::HeapShared(_));
-                if !co_owned_field_store {
+                let co_owned_store = matches!(a.value.ty, HirType::HeapShared(_))
+                    && matches!(
+                        a.target,
+                        HirLValue::Field { .. } | HirLValue::Index { .. }
+                    );
+                if !co_owned_store {
                     self.flag_if_borrow(&a.value, via);
                 }
             }

@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A `Shared<U>` stored into a heap array element is co-ownership, refcounted
+// soundly: `refcount_balance` emits a `RefcountInc` at the `arr[i] = shared`
+// store, and the array's scope-exit per-element `FreeArray { RefcountDec }`
+// (over the zero-initialised buffer, so unwritten slots are null no-ops)
+// releases one reference per slot. The source binding keeps its own dec, so
+// N stores raise the count by N and the N slot decs plus the source dec bring
+// it to zero exactly once.
+//
+// Rigorous balance probe: `p` is co-owned by the array AND kept live past the
+// array's free. After the inner scope frees `arr` (one slot dec → count back
+// to 1), `p` must still be alive — read `p.val` (77) and the drop cell (0,
+// not yet dropped). A missing store-inc would free `p` early here (return 90/
+// 91 or SIGSEGV); an unbalanced dec would leak or double-free.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    val : i32;
+    constructor(c : i64) { this.cell = c; this.val = 77; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+
+    let p : Shared<Guard> = new shared Guard(cell); // count 1
+    {
+        let arr : Shared<Guard>[] = malloc<Shared<Guard>>(2);
+        arr[0] = p;                                 // inc → count 2
+        let z : i32 = 0;
+    } // arr freed: per-slot dec → count 1; p still alive
+
+    let v : i32 = p.val;        // must read the live object → 77
+    let seen_mid : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen_mid = *r;          // must be 0 — p not dropped yet
+    }
+    // p leaves scope: dec → count 0 → Guard::drop once.
+
+    if (v != 77) { return 90; }       // freed early (missing store-inc)
+    if (seen_mid != 0) { return 91; } // dropped prematurely
+    return 0;
+}

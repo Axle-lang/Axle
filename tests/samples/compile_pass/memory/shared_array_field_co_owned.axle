@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// The collection `add` shape: a method stores a `Shared<U>` *parameter* into a
+// backing-array field (`this.slot[i] = g`). Storing a `Shared` is co-ownership,
+// not an escaping borrow, so the borrow-escape check (E0513) exempts a
+// `HeapShared` value stored into a field or array element; `refcount_balance`
+// incs at the store and the owner's destructor decs each slot. The drop must
+// fire exactly once across the by-value parameter pass and the scope exit.
+//
+// `Guard::drop()` bumps a cell; after the inner scope it must read 1.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    constructor(c : i64) { this.cell = c; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+class Box {
+    slot : Shared<Guard>[];
+    constructor() { this.slot = malloc<Shared<Guard>>(2); }
+    fn put(g : Shared<Guard>) {
+        this.slot[0] = g;
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+
+    {
+        let p : Shared<Guard> = new shared Guard(cell);
+        let b : Box = new Box();
+        b.put(p);
+        let z : i32 = 0;
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    if (seen == 0) { return 1; } // leaked (never dropped)
+    if (seen != 1) { return 2; } // double-freed
+    return 0;
+}
