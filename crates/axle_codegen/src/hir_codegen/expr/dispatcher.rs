@@ -94,9 +94,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, a.ty, &a.args, expr.id),
-        HirExprKind::MallocArray(m) => {
-            mem::malloc_array(cg, &m.elem, &m.count, m.strategy, m.runtime_check, m.zero_data)
-        }
+        HirExprKind::MallocArray(m) => mem::malloc_array(
+            cg,
+            &m.elem,
+            &m.count,
+            m.strategy,
+            m.runtime_check,
+            m.zero_data,
+        ),
 
         HirExprKind::RefcountInc { class_id, inner } => {
             refcount::refcount_inc(cg, *class_id, inner)

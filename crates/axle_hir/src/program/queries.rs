@@ -311,9 +311,9 @@ impl HirProgram {
     /// on the same body.
     pub fn trait_default_impl_for(&self, class_id: TypeId, method: &str) -> Option<FunctionId> {
         let chain: Vec<TypeId> = self.base_chain(class_id).collect();
-        self.trait_default_impls
-            .iter()
-            .find_map(|d| (d.method_name == method && chain.contains(&d.class_id)).then_some(d.function))
+        self.trait_default_impls.iter().find_map(|d| {
+            (d.method_name == method && chain.contains(&d.class_id)).then_some(d.function)
+        })
     }
 }
 

@@ -412,7 +412,10 @@ mod tests {
         };
         // One arg at each level — proves all three closes were consumed.
         assert_eq!(generic_args.len(), 1);
-        let AxleType::Named { generic_args: b, .. } = &generic_args[0] else {
+        let AxleType::Named {
+            generic_args: b, ..
+        } = &generic_args[0]
+        else {
             panic!("expected level-2 Named");
         };
         assert_eq!(b.len(), 1);

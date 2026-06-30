@@ -21,7 +21,8 @@ pub(crate) use strategy::{
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    ArrayElementCleanup, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind, HirProgram, TypeId,
+    ArrayElementCleanup, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind, HirProgram,
+    TypeId,
 };
 use std::collections::HashSet;
 

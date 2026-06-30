@@ -613,10 +613,14 @@ mod tests {
         // A boxed non-class `HeapOwned` is not a representable object payload.
         assert!(!HirType::HeapOwned(Box::new(HirType::I32)).enum_payload_owns_resource());
         // Still-gated owning shapes.
-        assert!(!HirType::HeapShared(Box::new(HirType::User(crate::ids::TypeId::new(3))))
-            .enum_payload_owns_resource());
-        assert!(!HirType::HeapWeak(Box::new(HirType::User(crate::ids::TypeId::new(3))))
-            .enum_payload_owns_resource());
+        assert!(
+            !HirType::HeapShared(Box::new(HirType::User(crate::ids::TypeId::new(3))))
+                .enum_payload_owns_resource()
+        );
+        assert!(
+            !HirType::HeapWeak(Box::new(HirType::User(crate::ids::TypeId::new(3))))
+                .enum_payload_owns_resource()
+        );
         assert!(!HirType::Array {
             elem: Box::new(HirType::I32),
             size: ArraySize::Dynamic,

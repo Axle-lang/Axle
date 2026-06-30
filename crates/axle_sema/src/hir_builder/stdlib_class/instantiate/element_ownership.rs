@@ -156,7 +156,12 @@ impl IncWalker<'_> {
 
     fn mk_inc_stmt(&mut self, source: &HirExpr, span: axle_diagnostics::Span) -> HirStmt {
         let class_id = source.ty.peel_class_id();
-        let inner = HirExpr::new(self.ids.fresh(), span, source.ty.clone(), source.kind.clone());
+        let inner = HirExpr::new(
+            self.ids.fresh(),
+            span,
+            source.ty.clone(),
+            source.kind.clone(),
+        );
         let inc = HirExpr::new(
             self.ids.fresh(),
             span,
