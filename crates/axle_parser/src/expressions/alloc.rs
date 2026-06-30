@@ -13,7 +13,7 @@ impl Parser {
         // Parse optional type parameter <T>
         let target_type = if self.match_token(&Token::Less) {
             let ty = self.parse_type()?;
-            self.expect(Token::Greater)?;
+            self.expect_generic_close()?;
             ty
         } else {
             // If no type specified, use inferred type

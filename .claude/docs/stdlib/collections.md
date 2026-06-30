@@ -35,12 +35,17 @@ rejected (NaN-inequality + float-precision-as-equality footguns) — collect
 floats in an `ArrayList<f64>`.
 
 **Owned-element limitation.** A collection of elements that need per-element
-teardown — a `Shared<U>` element (rejected today: no flat ABI representation)
-or an `own` class element (rejected today: the element-store borrow escapes,
-E0513) — does not yet compile. Until that lands, the carried bodies freeze
-per-element cleanup as `None`, so the leak it would cause is unreachable. The
-design that lifts both blockers (refcounted `Shared<U>` elements first, `own`
-move-elements second) is in
+teardown — a `Shared<U>` element or an `own` class element — does not yet
+compile: the element-store `add(value)` stores a borrow into a backing-array
+slot that outlives the call, so it escapes its owner (E0513). (Writing the
+nested type now *parses* — `ArrayList<Shared<Point>>` — since the parser
+splits the fused `>>` close; the rejection is the store-escape, not the type
+syntax or its ABI, which `mono_dimension_in` already flattens to `i64`.) Until
+the fix lands, the carried bodies freeze per-element cleanup as `None`, so the
+leak it would cause is unreachable. The design that lifts the blocker
+(refcounted `Shared<U>` elements first — re-classify the slot cleanup to
+`RefcountDec` and balance an inc-on-store / dec-on-drop per instance — then
+`own` move-elements) is in
 [`.claude/plans/owned-collections.md`](../../plans/owned-collections.md); see
 also [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
 and `.claude/roadmap/remaining.md`.

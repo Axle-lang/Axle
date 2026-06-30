@@ -8,21 +8,26 @@ compiles; the carried-body cleanup is frozen as `None`, so the leak it would
 cause is unreachable (see `stdlib/collections.md`,
 `sema/lowering/stdlib-generic-monomorphisation.md`).
 
-## The two blockers (today)
+## The blockers (today)
 
-1. **`Shared<U>` element is rejected at instantiation** — E0001 "type
-   argument has no flat ABI representation". `Shared<U>` lowers to
-   `HeapShared(resolved_inner)` (`hir_builder/types/mod.rs:395`); a bare class
-   name resolves to `HeapOwned<User(id)>`, so the arg is
-   `HeapShared<HeapOwned<User(id)>>`. `mono_dimension_in`
-   (`stdlib_class/instantiate/mod.rs:91`) only flattens `HeapShared<User(id)>`
-   (inner must be a bare `User(id)`), so the doubly-wrapped shape falls through
-   to `None` → rejected. A `Shared<U>` *is* a flat 64-bit refcounted pointer;
-   the rejection is a shape mismatch, not a real ABI limit.
-2. **`own U` element store escapes** — E0513. `add(value : T)` takes `value`
-   as a borrow and stores it into `this.data[i]` (a field that outlives the
-   call), so the borrow escapes. The compiler already suggests the fix: take
-   the element as `own` (transfer) or `Shared` (co-own).
+0. **Writing the nested type — RESOLVED.** `ArrayList<Shared<Point>>` once
+   failed at the parser: the lexer's longest-match DFA fuses the two closing
+   `>` into one `>>` token. `Parser::expect_generic_close` now splits the fused
+   token in place, so nested generics parse. (Was the actual first wall — the
+   ABI / E0513 blockers below were never reached.)
+1. **ABI flattening — already handled, NOT a blocker.** `mono_dimension_in`
+   (`stdlib_class/instantiate/mod.rs`) calls `ty.peel_class_id()`
+   (`axle_hir/src/ty/peel.rs`), which peels `HeapShared` / `HeapOwned` /
+   `HeapWeak` / `Borrow` / `Nullable` / `ArenaRef` recursively to the inner
+   `User(id)` and returns `i64`. So `HeapShared<HeapOwned<User(id)>>` flattens
+   fine — a `Shared<U>` *is* a flat 64-bit refcounted pointer. (Earlier drafts
+   of this plan listed an E0001 "no flat ABI" rejection; that is stale — the
+   live rejection is the store escape below.)
+2. **Element store escapes — the live blocker (E0513).** `add(value : T)` takes
+   `value` as a borrow and stores it into `this.data[i]` (a field that outlives
+   the call), so the borrow escapes — for both a `Shared<U>` and an `own U`
+   element. The compiler already suggests the fix: take the element as `own`
+   (transfer) or `Shared` (co-own).
 
 ## Ownership contract — the decision
 

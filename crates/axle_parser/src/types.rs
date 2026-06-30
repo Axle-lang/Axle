@@ -149,7 +149,7 @@ impl Parser {
                 if matches!(self.peek(), Token::Less) {
                     self.expect(Token::Less)?;
                     let inner = self.parse_type()?;
-                    self.expect(Token::Greater)?;
+                    self.expect_generic_close()?;
                     Ok(AxleType::Pointer(Some(Box::new(inner))))
                 } else {
                     Ok(AxleType::Pointer(None))
@@ -203,7 +203,7 @@ impl Parser {
                 break;
             }
         }
-        self.expect(Token::Greater)?;
+        self.expect_generic_close()?;
         Ok(args)
     }
 
@@ -231,7 +231,7 @@ impl Parser {
                 break;
             }
         }
-        self.expect(Token::Greater)?;
+        self.expect_generic_close()?;
         Ok(params)
     }
 
@@ -376,6 +376,70 @@ mod tests {
         }
     }
 
+    /// A nested generic closes the inner and outer `>` with one lexed `>>`
+    /// token; `expect_generic_close` splits it so both levels parse.
+    #[test]
+    fn test_parse_nested_generic_splits_double_close() {
+        let ty = parse_type_ok("ArrayList<Shared<Point>>");
+        let AxleType::Named {
+            name, generic_args, ..
+        } = ty
+        else {
+            panic!("expected outer Named");
+        };
+        assert_eq!(name, "ArrayList");
+        assert_eq!(generic_args.len(), 1);
+        let AxleType::Named {
+            name: inner_name,
+            generic_args: inner_args,
+            ..
+        } = &generic_args[0]
+        else {
+            panic!("expected inner Named");
+        };
+        assert_eq!(inner_name, "Shared");
+        assert_eq!(inner_args.len(), 1);
+    }
+
+    /// Triple nesting closes with a single lexed `>>>` token, split twice.
+    #[test]
+    fn test_parse_triple_nested_generic_splits_triple_close() {
+        let ty = parse_type_ok("A<B<C<i32>>>");
+        let AxleType::Named { generic_args, .. } = ty else {
+            panic!("expected Named");
+        };
+        // One arg at each level — proves all three closes were consumed.
+        assert_eq!(generic_args.len(), 1);
+        let AxleType::Named { generic_args: b, .. } = &generic_args[0] else {
+            panic!("expected level-2 Named");
+        };
+        assert_eq!(b.len(), 1);
+        assert!(matches!(&b[0], AxleType::Named { .. }));
+    }
+
+    /// A second generic dimension also nests: `HashMap<i32, ArrayList<i32>>`
+    /// closes the inner `ArrayList<i32>` and the outer `HashMap<…>` from one
+    /// `>>`.
+    #[test]
+    fn test_parse_two_dim_generic_with_nested_arg() {
+        let ty = parse_type_ok("HashMap<i32, ArrayList<i32>>");
+        let AxleType::Named { generic_args, .. } = ty else {
+            panic!("expected Named");
+        };
+        assert_eq!(generic_args.len(), 2);
+        assert!(matches!(&generic_args[1], AxleType::Named { .. }));
+    }
+
+    /// The typed-pointer close `ptr<ptr<i32>>` is the same fused `>>`.
+    #[test]
+    fn test_parse_nested_typed_pointer() {
+        let ty = parse_type_ok("ptr<ptr<i32>>");
+        let AxleType::Pointer(Some(inner)) = ty else {
+            panic!("expected typed pointer");
+        };
+        assert!(matches!(*inner, AxleType::Pointer(Some(_))));
+    }
+
     #[test]
     fn test_parse_generic_params_multi_bound_plus_separated() {
         let tokens = tokenize("<T: A + B, U: C>").expect("Lexer failed");
@@ -404,15 +468,25 @@ mod tests {
     fn test_parse_generic_params_bound_with_type_args_keeps_base_name() {
         // `<T: Iterable<E>, U>` must not stop at the bound's `<`; its type
         // arguments are consumed and dropped, the base name retained.
-        // (A bound whose `>` is immediately followed by the enclosing `>`
-        // — `<T: Iterable<E>>` — hits the shared `>>`-token limitation of
-        // the whole type parser, unrelated to bound parsing.)
         let tokens = tokenize("<T: Iterable<E>, U>").expect("Lexer failed");
         let mut parser = Parser::new(tokens);
         let params = parser.maybe_parse_generic_params().expect("Parse failed");
         assert_eq!(params.len(), 2);
         assert_eq!(params[0].constraints, vec!["Iterable".to_string()]);
         assert!(params[1].constraints.is_empty());
+    }
+
+    /// A bound whose `>` is immediately followed by the enclosing `>` —
+    /// `<T: Iterable<E>>` — lexes the two closes as one `>>`;
+    /// `expect_generic_close` splits it so both the bound's type args and
+    /// the generic-param list close.
+    #[test]
+    fn test_parse_generic_params_bound_with_nested_type_args_close() {
+        let tokens = tokenize("<T: Iterable<E>>").expect("Lexer failed");
+        let mut parser = Parser::new(tokens);
+        let params = parser.maybe_parse_generic_params().expect("Parse failed");
+        assert_eq!(params.len(), 1);
+        assert_eq!(params[0].constraints, vec!["Iterable".to_string()]);
     }
 
     #[test]

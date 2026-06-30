@@ -110,6 +110,45 @@ impl Parser {
         }
     }
 
+    /// Consume the single `>` that closes a generic argument / parameter
+    /// list, splitting a glued multi-`>` token in place.
+    ///
+    /// The lexer's longest-match DFA fuses consecutive closing `>`s — and a
+    /// trailing `=` — into one token: a nested generic such as
+    /// `ArrayList<Shared<Point>>` lexes the inner+outer close as a single
+    /// `>>`, and `let v : Vec<i32>= …` lexes the close+assign as `>=`. This
+    /// consumes one `>` and rewrites the current token to the remainder
+    /// (`>>` → `>`, `>>>` → `>>`, `>=` → `=`, `>>=` → `>=`, `>>>=` → `>>=`)
+    /// without advancing `pos`, so the enclosing level consumes the next
+    /// `>` (or the bare operator the rest spells). A plain `>` is consumed
+    /// outright. The remainder keeps the fused token's span — a real source
+    /// span (CONV-024), pointing at the close region.
+    pub(crate) fn expect_generic_close(&mut self) -> Result<(), ParseError> {
+        let remainder = match self.peek() {
+            Token::Greater => {
+                self.advance();
+                return Ok(());
+            }
+            Token::ShiftRight => Token::Greater,
+            Token::UShiftRight => Token::ShiftRight,
+            Token::GreaterEq => Token::Assign,
+            Token::ShrAssign => Token::GreaterEq,
+            Token::UShrAssign => Token::ShrAssign,
+            other => {
+                return Err(ParseError::new(
+                    crate::messages::expected_token(&Token::Greater, &other),
+                    self.current_span(),
+                ));
+            }
+        };
+        // Rewrite the fused token to its remainder; `pos` stays put so the
+        // enclosing generic level (or the following operator) reads it next.
+        if self.pos < self.tokens.len() {
+            self.tokens[self.pos].token = remainder;
+        }
+        Ok(())
+    }
+
     /// Expect the arm arrow of a `match` / `match type` / trait `impl Self`
     /// table / lambda — `=>` (canonical) or `->` (accepted alternative). Both
     /// parse to the same arm; the surface accepts either spelling.

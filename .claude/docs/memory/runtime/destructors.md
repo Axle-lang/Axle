@@ -42,14 +42,17 @@ Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 
 **Generic stdlib collections — owned/`Shared` elements (not yet supported).**
 A `HashMap`/`HashSet`/`ArrayList` whose element needs per-element teardown
-does **not** compile today: a `Shared<U>` element is rejected at instantiation
-(no flat ABI shape) and an `own` class element's store-into-backing-array
-borrow escapes (E0513). Because the collection bodies are carried from the
-stdlib build (see [`../../sema/lowering/stdlib-generic-monomorphisation.md`](../../sema/lowering/stdlib-generic-monomorphisation.md)),
+does **not** compile today: the element-store `add(value)` puts a borrow into
+a backing-array slot that outlives the call, so it escapes its owner — for both
+a `Shared<U>` and an `own` class element (E0513). (The type flattens fine —
+`mono_dimension_in` peels to the inner `User(id)` → `i64` — and the nested type
+parses, so the store-escape is the blocker, not the ABI or syntax.) Because the
+collection bodies are carried from the stdlib build (see
+[`../../sema/lowering/stdlib-generic-monomorphisation.md`](../../sema/lowering/stdlib-generic-monomorphisation.md)),
 their `FreeArray.element_cleanup` is frozen as `None` (the element was a
 `TypeParam`), so the element walk above never runs for them — the leak this
-would cause is therefore **unreachable**. The full design that lifts both
-blockers and re-derives the per-element `RefcountDec` / `DtorThenFree` per
+would cause is therefore **unreachable**. The full design that lifts the
+blocker and re-derives the per-element `RefcountDec` / `DtorThenFree` per
 instance is in [`.claude/plans/owned-collections.md`](../../../plans/owned-collections.md).
 
 ### Arena objects

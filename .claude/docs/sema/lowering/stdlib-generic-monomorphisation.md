@@ -90,10 +90,14 @@ skip the body.
 frozen at template time as `None` (the element was a `TypeParam`, not a known
 owned/shared type) and not re-classified per instance. A generic collection of
 elements needing teardown would therefore leak — but such a collection does
-not compile yet (a `Shared<U>` element has no flat ABI representation; an
-`own` class element's store-into-backing-array borrow escapes, E0513), so the
-leak is currently unreachable. The design that lifts both blockers and
-re-derives the per-element cleanup / refcount per instance is in
+not compile yet: the element-store borrow (`add(value)` storing into a
+backing-array slot that outlives the call) escapes its owner for both a
+`Shared<U>` and an `own` class element (E0513). The type itself flattens fine
+— `mono_dimension_in` peels `HeapShared<…>` / `HeapOwned<…>` to the inner
+`User(id)` and returns `i64` — and the nested type now parses (the parser
+splits the fused `>>` close), so the store-escape is the live blocker, not the
+ABI or the syntax. The leak is currently unreachable. The design that lifts the
+blocker and re-derives the per-element cleanup / refcount per instance is in
 [`.claude/plans/owned-collections.md`](../../../plans/owned-collections.md)
 (tracked in `.claude/roadmap/remaining.md`).
 
