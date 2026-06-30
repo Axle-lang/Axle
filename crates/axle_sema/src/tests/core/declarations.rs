@@ -69,7 +69,7 @@ fn test_class_declaration() {
 
 #[test]
 fn test_trait_declaration() {
-    assert!(analyze_code("trait Drawable { draw() : void; }").is_ok());
+    assert!(analyze_code("trait Drawable { fn draw() : void; }").is_ok());
 }
 
 /// A trait-typed receiver resolves a contract method against the
@@ -77,7 +77,7 @@ fn test_trait_declaration() {
 /// `r : Reader` typechecks even though no class method table is consulted.
 #[test]
 fn test_trait_typed_receiver_resolves_contract_method() {
-    let src = "trait Reader { read() : i32; } \
+    let src = "trait Reader { fn read() : i32; } \
                class Mem implements Reader { \
                    v : i32, \
                    constructor(v : i32) { this.v = v; } \
@@ -96,7 +96,7 @@ fn test_trait_typed_receiver_resolves_contract_method() {
 /// table it never had (E0030).
 #[test]
 fn test_trait_typed_receiver_unknown_method_rejected() {
-    let src = "trait Reader { read() : i32; } \
+    let src = "trait Reader { fn read() : i32; } \
                class Mem implements Reader { \
                    v : i32, \
                    constructor(v : i32) { this.v = v; } \

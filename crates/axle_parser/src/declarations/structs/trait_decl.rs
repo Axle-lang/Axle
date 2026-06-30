@@ -149,10 +149,9 @@ impl Parser {
     /// Parse one trait method: `fn name(params) : Ret [! E…] (; | { body })`.
     fn parse_trait_method(&mut self) -> Result<TraitMethod, ParseError> {
         let span = self.current_span();
-        // `fn` is the canonical method-signature marker; the parser also
-        // tolerates the bare `name(...) : T;` form (no leading `fn`) so a
-        // signature-only contract method can omit it.
-        self.match_token(&Token::Fn);
+        // `fn` is the required method-signature marker — a trait method reads
+        // the same as any other function declaration, with no bare form.
+        self.expect(Token::Fn)?;
         let name = self.expect_identifier()?;
 
         self.expect(Token::LParen)?;

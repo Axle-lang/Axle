@@ -120,7 +120,7 @@ fn test_generate_constructor_absent_when_one_exists() {
 
 #[test]
 fn test_implement_interface_methods_inserts_missing_stub() {
-    let src = "trait Greeter { greet() : i32; }\n\
+    let src = "trait Greeter { fn greet() : i32; }\n\
                class Robot implements Greeter { }\n\
                fn main() : i32 { return 0; }\n";
     let doc = doc_with(src);

@@ -257,7 +257,7 @@ mod tests {
         // first declaration: the block is still the module header, not
         // the trait's doc.
         let src = "/** The framework header. */\n\
-                   trait It { hasNext() : bool; }";
+                   trait It { fn hasNext() : bool; }";
         let module = extract_module("std/test", src).expect("extract");
         assert!(module.doc.iter().any(|l| l.contains("framework header")));
         assert_eq!(module.traits.len(), 1);

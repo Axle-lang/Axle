@@ -4,7 +4,7 @@
 // through a `Reader`-typed parameter is rejected — even though the
 // concrete `Mem` happens to define one.
 trait Reader {
-    read() : i32;
+    fn read() : i32;
 }
 
 class Mem implements Reader {
