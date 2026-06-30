@@ -175,6 +175,7 @@ fn malloc_array_positive_literal_skips_runtime_check() {
         count: Box::new(lit_int(16, HirType::I32)),
         strategy: HirAllocStrategy::default(),
         runtime_check: MallocRuntimeCheck::default(),
+        zero_data: false,
     };
     let (_, check) = decide_malloc_array(&m);
     assert_eq!(check, MallocRuntimeCheck::None);
@@ -192,6 +193,7 @@ fn malloc_array_dynamic_count_keeps_runtime_check() {
         )),
         strategy: HirAllocStrategy::default(),
         runtime_check: MallocRuntimeCheck::default(),
+        zero_data: false,
     };
     let (_, check) = decide_malloc_array(&m);
     assert_eq!(check, MallocRuntimeCheck::RequireNonZero);
@@ -205,6 +207,7 @@ fn malloc_array_huge_total_routes_huge_alloc() {
         count: Box::new(lit_int(800_000, HirType::I32)),
         strategy: HirAllocStrategy::default(),
         runtime_check: MallocRuntimeCheck::default(),
+        zero_data: false,
     };
     let (strat, _) = decide_malloc_array(&m);
     assert_eq!(strat, HirAllocStrategy::HugeAlloc);
@@ -234,7 +237,7 @@ mod router {
 
     fn route(kind: HirExprKind) -> HirExpr {
         let mut e = HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind);
-        let mut router = AllocRouter;
+        let mut router = AllocRouter { has_dtor: std::collections::HashSet::new() };
         router.visit_expr(&mut e);
         e
     }

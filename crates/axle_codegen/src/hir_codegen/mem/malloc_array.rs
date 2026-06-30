@@ -59,6 +59,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     count: &HirExpr,
     strategy: HirAllocStrategy,
     runtime_check: MallocRuntimeCheck,
+    zero_data: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let count_raw = cg.lower_expr(count)?.into_int_value();
     // Guard at the source width: after widening a negative count would
@@ -72,6 +73,17 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     // `total` is the exact byte request. The header is laid out by
     // hand below; alignment tracks the real element type.
     let base = emit_buffer_alloc(cg, strategy, total, elem_ty)?;
+    // An owning-element array (sema-stamped `zero_data`) must have its data
+    // zeroed: `malloc` leaves it uninitialised and the header writes
+    // `length = count`, so the scope-exit per-element `RefcountDec` / dtor
+    // walk would touch a garbage pointer in any slot never written. A zeroed
+    // slot is null, making that walk a null-safe no-op (CONV-001: the
+    // decision is `alloc_routing`'s, codegen only transcribes the flag). The
+    // header bytes are zeroed too, then overwritten by `write_array_header`.
+    if zero_data {
+        let zero = cg.context.i8_type().const_zero();
+        cg.mcg.builder.build_memset(base, 8, zero, total)?;
+    }
     write_array_header(cg, base, count).map(Into::into)
 }
 

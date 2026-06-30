@@ -296,6 +296,18 @@ pub struct HirMallocArray {
     /// downgrades to [`MallocRuntimeCheck::None`] when `count` is
     /// provably positive.
     pub runtime_check: MallocRuntimeCheck,
+    /// Whether codegen must zero the data region after allocation. Stamped
+    /// `true` by `alloc_routing` when the element type carries a per-element
+    /// teardown (`ArrayElementCleanup::classify(elem) != None` — a
+    /// `Shared<U>` slot or an owned class with a destructor). `malloc` leaves
+    /// data uninitialised by contract and the header writes `length = count`,
+    /// so the scope-exit `FreeArray`/`DropArray` per-element walk would
+    /// `RefcountDec` / `dtor` a garbage pointer in any slot never written
+    /// (e.g. an `ArrayList` capacity beyond its length). Zeroing makes an
+    /// unwritten slot null, so that per-element teardown is a null-safe
+    /// no-op. POD-element arrays stay `false` (no per-element walk, no cost).
+    #[serde(default)]
+    pub zero_data: bool,
 }
 
 /// `expr as T` — type cast payload.

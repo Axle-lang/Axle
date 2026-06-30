@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// A `malloc<T>(n)` array whose element owns a resource (here `Guard`, a class
+// with a destructor) is zero-initialised by codegen: `malloc` leaves data
+// uninitialised and the header writes `length = n`, so the scope-exit
+// per-element teardown walk visits all `n` slots. A slot never written would
+// be a garbage pointer the walk would `dtor`/`free` → crash. Zeroing makes an
+// unwritten slot null, so the teardown is a null-safe no-op.
+//
+// `buf` is allocated for 4 elements but only slot 0 is written; the other 3
+// stay null. Dropping `buf` must free cleanly (exit 0), not crash on the
+// uninitialised slots. The decision is sema's (`alloc_routing` stamps
+// `zero_data`); a regression that dropped the zeroing would SIGSEGV here.
+
+class Guard {
+    x : i32;
+    constructor(x : i32) { this.x = x; }
+    drop() { }
+}
+
+fn main() : i32 {
+    let buf : Guard[] = malloc<Guard>(4);
+    buf[0] = new Guard(7);
+    return buf[0].x - 7; // 0
+}

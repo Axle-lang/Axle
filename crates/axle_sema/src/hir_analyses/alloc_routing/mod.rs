@@ -20,18 +20,53 @@ pub(crate) use strategy::{
 };
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{
+    ArrayElementCleanup, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind, HirProgram, TypeId,
+};
+use std::collections::HashSet;
 
 /// Top-level entry point: visit every function body, stamping each
 /// allocation site with its finalised strategy.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut router = AllocRouter;
+    // Classes with a destructor (explicit or synthesised — `synth_dtor`
+    // runs in `hir_builder`, before this analysis). Read to decide which
+    // `MallocArray` data regions need zeroing so their per-element teardown
+    // is null-safe over unwritten slots (see `AllocRouter::zero_data_for`).
+    let has_dtor: HashSet<TypeId> = program
+        .functions
+        .iter()
+        .filter_map(|f| match f.kind {
+            HirFunctionKind::Destructor { class, .. } => Some(class),
+            _ => None,
+        })
+        .collect();
+    let mut router = AllocRouter { has_dtor };
     for f in program.functions.iter_mut() {
         router.visit_block(&mut f.body);
     }
 }
 
-struct AllocRouter;
+struct AllocRouter {
+    has_dtor: HashSet<TypeId>,
+}
+
+impl AllocRouter {
+    /// `true` when a `malloc<T>(n)` buffer must be zeroed: the element's
+    /// scope-exit teardown is a per-slot walk (`RefcountDec` for a
+    /// `Shared<U>` slot, `DtorThenFree` for an owned class with a
+    /// destructor) that reads each slot pointer. `malloc` leaves the data
+    /// uninitialised and the header writes `length = count`, so a slot
+    /// never written (an `ArrayList` capacity past its length) would be a
+    /// garbage pointer the walk dec's / frees. Zeroing makes it null —
+    /// a null-safe no-op. A POD element (`None` cleanup) needs no walk and
+    /// so no zeroing.
+    fn zero_data_for(&self, elem: &axle_hir::HirType) -> bool {
+        !matches!(
+            ArrayElementCleanup::classify(elem, |c| self.has_dtor.contains(&c)),
+            ArrayElementCleanup::None
+        )
+    }
+}
 
 impl HirVisitMut for AllocRouter {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
@@ -57,6 +92,7 @@ impl HirVisitMut for AllocRouter {
                 let (strat, check) = strategy::decide_malloc_array(m);
                 m.strategy = strat;
                 m.runtime_check = check;
+                m.zero_data = self.zero_data_for(&m.elem);
             }
             HirExprKind::ArrayRepeat {
                 value,

@@ -345,6 +345,9 @@ pub(crate) fn malloc(
             count: Box::new(count_hir),
             strategy: HirAllocStrategy::default(),
             runtime_check: axle_hir::MallocRuntimeCheck::default(),
+            // Stamped by `alloc_routing` once the concrete element type is
+            // known and the dtor set is built.
+            zero_data: false,
         }),
     )
 }
