@@ -19,7 +19,7 @@ use crate::error::SemanticError;
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 
 /// Flag every value-position use of a trait that has zero implementors.
-pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mut flagged: HashSet<TypeId> = HashSet::new();
     for f in &program.functions {
         // A native FFI stub (`execute(Runnable)`) and a carried-body stdlib

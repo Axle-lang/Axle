@@ -67,21 +67,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // contract whose method the subclass *overrides* with an
         // incompatible signature must be re-verified here, or the row points
         // at a body that disagrees with the contract the caller sees (an ABI
-        // miscompile with no diagnostic). Mirrors `implemented_traits` in the
-        // vtable build exactly.
-        let mut ifaces: Vec<TypeId> = Vec::new();
-        for cls in program.base_chain(*id) {
-            let HirTypeDef::Class {
-                traits: cls_traits, ..
-            } = program.type_def(cls)
-            else {
-                continue;
-            };
-            for &i in cls_traits {
-                collect_trait_closure(program, i, &mut ifaces);
-            }
-        }
-        for iface in ifaces {
+        // miscompile with no diagnostic). The closure is the shared
+        // `HirProgram::implemented_trait_closure` query the vtable build also
+        // iterates, so the two take the contract over an identical set.
+        for iface in program.implemented_trait_closure(*id) {
             check_class_against_trait(program, *id, class_name, *class_span, iface, errors);
         }
     }
@@ -213,31 +202,19 @@ fn trait_name_of(program: &HirProgram, iface: TypeId) -> &str {
 
 /// Find the most-derived `HirFunction` named `method` reachable on
 /// `class_id` through its `base` chain, or `None` if no class in the
-/// chain declares it.
+/// chain declares it. Thin wrapper over the shared
+/// [`HirProgram::resolve_class_method_fid`] query so conformance and the
+/// vtable build resolve a contract slot identically — a name-form
+/// divergence here would raise a false E0026 against a class the vtable
+/// still gives a complete dispatch row.
 pub(crate) fn resolve_class_method<'p>(
     program: &'p HirProgram,
     class_id: TypeId,
     method: &str,
 ) -> Option<&'p HirFunction> {
-    program.base_chain(class_id).find_map(|c| {
-        let HirTypeDef::Class { methods, .. } = program.type_def(c) else {
-            return None;
-        };
-        methods
-            .iter()
-            .map(|&fid| program.function(fid))
-            .find(|f| simple_method_name(f) == method)
-    })
-}
-
-/// Simple method name (`"read"`) from a mangled function name
-/// (`"Mem.read"`). Falls back to the whole name when no separator is
-/// present.
-fn simple_method_name(f: &HirFunction) -> &str {
-    match f.name.rsplit_once(LLVM_SEP) {
-        Some((_, m)) => m,
-        None => &f.name,
-    }
+    program
+        .resolve_class_method_fid(class_id, method)
+        .map(|fid| program.function(fid))
 }
 
 /// Number of leading `self`-receiver slots an instance method carries
@@ -487,13 +464,14 @@ mod tests {
     /// A wide trait closure (`Combined extends A, B, C, …` with many
     /// direct parents) must be fully collected: a class implementing
     /// `Combined` that omits a method declared on the *last* parent still
-    /// fires E0026. The earlier pop-counter cap could truncate such a wide
-    /// closure and silently miss the contract method.
+    /// fires E0026. The closure traversal is unbounded in width, so a
+    /// contract method on any parent is reached however many siblings precede
+    /// it.
     #[test]
     fn test_wide_trait_closure_is_fully_checked() {
         let mut p = HirProgram::new();
-        // Build more direct parents than the old `MAX_INHERITANCE_DEPTH`
-        // pop budget would have tolerated, each declaring one method.
+        // More direct parents than `MAX_INHERITANCE_DEPTH` (a *depth* cap that
+        // must not bound the closure's *width*), each declaring one method.
         let count = axle_common::limits::MAX_INHERITANCE_DEPTH + 4;
         let mut parents = Vec::new();
         for i in 0..count {

@@ -20,8 +20,6 @@
 
 use std::collections::HashMap;
 
-use axle_hir::naming::LLVM_SEP;
-use axle_hir::program::collect_trait_closure;
 use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
 
 /// Fill `program.trait_vtables` with one row per
@@ -39,28 +37,13 @@ pub(crate) fn run(program: &mut HirProgram) {
         .collect();
 
     for class_id in concrete_classes {
-        for iface in implemented_traits(program, class_id) {
+        for iface in program.implemented_trait_closure(class_id) {
             if let Some(row) = build_row(program, class_id, iface) {
                 table.insert((iface, class_id), row);
             }
         }
     }
     program.trait_vtables = table;
-}
-
-/// Every trait in `class_id`'s implements closure: each directly
-/// implemented trait plus everything it transitively `extends`.
-fn implemented_traits(program: &HirProgram, class_id: TypeId) -> Vec<TypeId> {
-    let mut out: Vec<TypeId> = Vec::new();
-    for cls in program.base_chain(class_id) {
-        let HirTypeDef::Class { traits, .. } = program.type_def(cls) else {
-            continue;
-        };
-        for &i in traits {
-            collect_trait_closure(program, i, &mut out);
-        }
-    }
-    out
 }
 
 /// The dispatch row for `(iface, class_id)`: the concrete `FunctionId`
@@ -77,79 +60,18 @@ fn build_row(program: &HirProgram, class_id: TypeId, iface: TypeId) -> Option<Ve
             // A class-provided body (own or inherited) wins; otherwise the
             // contract method may be satisfied by a trait default grafted
             // onto the class (`trait_default_impls`), whose leading param is
-            // the class receiver — exactly the vtable-row call shape.
-            resolve_class_method(program, class_id, &m.name)
-                .or_else(|| resolve_default_impl(program, class_id, &m.name))
+            // the class receiver — exactly the vtable-row call shape. Both
+            // lookups are the shared `HirProgram` queries that static dispatch
+            // and conformance use, so the row can never resolve a slot the
+            // other paths would reject.
+            program
+                .resolve_class_method_fid(class_id, &m.name)
+                .or_else(|| program.trait_default_impl_for(class_id, &m.name))
         })
         .collect();
     // Only a complete row is a usable dispatch table; a short row means a
     // missing body (E0026 already emitted) — leave the pair absent.
     (row.len() == methods.len()).then_some(row)
-}
-
-/// The grafted trait-default `FunctionId` for `method` on `class_id` (or a
-/// base in its chain), recorded in `program.trait_default_impls` when the
-/// class omits a defaulted contract method. Mirrors the chain lookup
-/// `try_trait_default_method` uses for static dispatch, so a call through a
-/// trait-typed receiver lands on the same body.
-fn resolve_default_impl(
-    program: &HirProgram,
-    class_id: TypeId,
-    method: &str,
-) -> Option<FunctionId> {
-    let chain: Vec<TypeId> = program.base_chain(class_id).collect();
-    program.trait_default_impls.iter().find_map(|d| {
-        (d.method_name == method && chain.contains(&d.class_id)).then_some(d.function)
-    })
-}
-
-/// The most-derived `FunctionId` named `method` reachable on `class_id`
-/// through its `base` chain, or `None` if no class in the chain declares
-/// it.
-fn resolve_class_method(
-    program: &HirProgram,
-    class_id: TypeId,
-    method: &str,
-) -> Option<FunctionId> {
-    program.base_chain(class_id).find_map(|c| {
-        let HirTypeDef::Class {
-            methods,
-            name: class_name,
-            ..
-        } = program.type_def(c)
-        else {
-            return None;
-        };
-        methods
-            .iter()
-            .copied()
-            .find(|&fid| method_name_matches(&program.function(fid).name, class_name, method))
-    })
-}
-
-/// Whether `fn_name` denotes the method named `method` on `class_name`,
-/// in either form a class body can carry: the dotted `Class.method` of a
-/// user/local definition, or the FFI link symbol
-/// (`__axle_stdlib_<mod>_<Class>_<method>`) of a stdlib method synthesised
-/// from `stdlib_meta.bin` — the latter has no [`LLVM_SEP`], so the dotted
-/// extraction alone would miss it and leave the dispatch row short.
-fn method_name_matches(fn_name: &str, class_name: &str, method: &str) -> bool {
-    if simple_method_name(fn_name) == method {
-        return true;
-    }
-    fn_name.ends_with(&axle_common::abi::symbol_dispatch::method_symbol_suffix(
-        class_name, method,
-    ))
-}
-
-/// Simple method name (`"read"`) from a mangled function name
-/// (`"Mem.read"`). Falls back to the whole name when no separator is
-/// present.
-fn simple_method_name(name: &str) -> &str {
-    match name.rsplit_once(LLVM_SEP) {
-        Some((_, m)) => m,
-        None => name,
-    }
 }
 
 #[cfg(test)]

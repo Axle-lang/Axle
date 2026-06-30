@@ -100,8 +100,9 @@ fn is_boxable(ty: &HirType) -> bool {
 }
 
 /// Short, identifier-safe tag for a boxable primitive — used to name the box
-/// class. Limited to the [`is_boxable`] set; any other shape never reaches
-/// here.
+/// class. The caller restricts `ty` to the [`is_boxable`] scalar set (which
+/// excludes `string`); the catch-all is a defensive fallback for an
+/// unexpected shape, never reached on the gated path.
 fn prim_tag(ty: &HirType) -> &'static str {
     match ty {
         HirType::I8 => "i8",
@@ -112,7 +113,6 @@ fn prim_tag(ty: &HirType) -> &'static str {
         HirType::F64 => "f64",
         HirType::Bool => "bool",
         HirType::Char => "char",
-        HirType::String => "string",
         _ => "prim",
     }
 }

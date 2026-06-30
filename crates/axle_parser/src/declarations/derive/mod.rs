@@ -80,9 +80,9 @@ impl Parser {
         if traits.is_empty() {
             return Ok(());
         }
-        // A generic class would need the synthesised members to carry the
-        // class's own type arguments; that resolution is deferred, so
-        // derivation is restricted to concrete classes for now.
+        // `@derive` requires a concrete class: a generic class would need its
+        // synthesised members to carry the class's own type arguments, which
+        // the derive synthesiser does not thread through.
         if !class.generic_params.is_empty() {
             return Err(self.error_at(crate::messages::ERR_DERIVE_ON_GENERIC_CLASS, class_span));
         }

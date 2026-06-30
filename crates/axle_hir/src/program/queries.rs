@@ -254,6 +254,93 @@ impl HirProgram {
     pub fn class_implements(&self, class_id: TypeId, iface: TypeId) -> bool {
         class_implements(&self.types, class_id, iface)
     }
+
+    /// Every trait in `class_id`'s implements closure: each trait the class
+    /// or any base in its chain declares, plus everything those traits
+    /// transitively `extends` (visit order, each trait once).
+    ///
+    /// The single set both conformance (`hir_checks::trait_conformance`) and
+    /// the vtable build (`hir_analyses::trait_vtables`) iterate — so the
+    /// contract a class must satisfy and the `(trait, class)` dispatch rows
+    /// emitted for it are taken over identical trait sets and can never
+    /// diverge.
+    pub fn implemented_trait_closure(&self, class_id: TypeId) -> Vec<TypeId> {
+        let mut out: Vec<TypeId> = Vec::new();
+        for cls in self.base_chain(class_id) {
+            if let HirTypeDef::Class { traits, .. } = self.type_def(cls) {
+                for &i in traits {
+                    collect_trait_closure(self, i, &mut out);
+                }
+            }
+        }
+        out
+    }
+
+    /// The `FunctionId` of the method named `method` reachable on `class_id`
+    /// through its `base` chain — the most-derived class that declares it
+    /// wins. Matches either body-name form a class carries: the dotted
+    /// `Class.method` of a user definition, or the FFI link symbol
+    /// (`__axle_stdlib_<mod>_<Class>_<method>`) of a stdlib-synthesised
+    /// method (which has no [`LLVM_SEP`], so a dotted-name extraction alone
+    /// would miss it). `None` if no class in the chain declares it.
+    ///
+    /// [`LLVM_SEP`]: crate::naming::LLVM_SEP
+    ///
+    /// The single resolver shared by conformance and the vtable build: a
+    /// contract slot must resolve identically on both paths, or conformance
+    /// raises a false E0026 against a class the vtable nonetheless gives a
+    /// complete dispatch row (the divergence a name-form mismatch caused
+    /// when each carried its own resolver).
+    pub fn resolve_class_method_fid(&self, class_id: TypeId, method: &str) -> Option<FunctionId> {
+        self.base_chain(class_id).find_map(|c| {
+            let HirTypeDef::Class { methods, name, .. } = self.type_def(c) else {
+                return None;
+            };
+            methods
+                .iter()
+                .copied()
+                .find(|&fid| method_name_matches(&self.function(fid).name, name, method))
+        })
+    }
+
+    /// The grafted trait-default `FunctionId` for `method` on `class_id` (or a
+    /// base in its chain), recorded in `trait_default_impls` when the class
+    /// omits a defaulted contract method. The single lookup shared by static
+    /// dispatch (`try_trait_default_method`) and the RTTI vtable build, so a
+    /// call through a trait-typed receiver and a direct `recv.method()` land
+    /// on the same body.
+    pub fn trait_default_impl_for(&self, class_id: TypeId, method: &str) -> Option<FunctionId> {
+        let chain: Vec<TypeId> = self.base_chain(class_id).collect();
+        self.trait_default_impls
+            .iter()
+            .find_map(|d| (d.method_name == method && chain.contains(&d.class_id)).then_some(d.function))
+    }
+}
+
+/// Whether `fn_name` denotes the method named `method` on `class_name`, in
+/// either body-name form a class carries: the dotted `Class.method` of a
+/// user/local definition, or the FFI link symbol
+/// (`__axle_stdlib_<mod>_<Class>_<method>`) of a stdlib-synthesised method —
+/// the latter has no [`LLVM_SEP`], so the dotted extraction alone misses it
+/// and would leave a contract slot unresolved.
+///
+/// [`LLVM_SEP`]: crate::naming::LLVM_SEP
+fn method_name_matches(fn_name: &str, class_name: &str, method: &str) -> bool {
+    if simple_method_name(fn_name) == method {
+        return true;
+    }
+    fn_name.ends_with(&axle_common::abi::symbol_dispatch::method_symbol_suffix(
+        class_name, method,
+    ))
+}
+
+/// Simple method name (`"read"`) from a mangled function name (`"Mem.read"`).
+/// Falls back to the whole name when no separator is present.
+fn simple_method_name(name: &str) -> &str {
+    match name.rsplit_once(crate::naming::LLVM_SEP) {
+        Some((_, m)) => m,
+        None => name,
+    }
 }
 
 /// `true` iff `class_id` (or any base class) implements `iface`,

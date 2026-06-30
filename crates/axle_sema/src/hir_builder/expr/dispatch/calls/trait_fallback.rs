@@ -130,10 +130,9 @@ pub(super) fn try_trait_default_method(
     span: Span,
 ) -> Option<HirExpr> {
     let class_id = receiver_class_id?;
-    let chain: Vec<TypeId> = ctx.program.base_chain(class_id).collect();
-    let fid = ctx.program.trait_default_impls.iter().find_map(|d| {
-        (d.method_name == method && chain.contains(&d.class_id)).then_some(d.function)
-    })?;
+    // The shared chain lookup the RTTI vtable build also uses, so static and
+    // trait-typed dispatch of the same defaulted method land on one body.
+    let fid = ctx.program.trait_default_impl_for(class_id, method)?;
     let ret = ctx.program.function(fid).return_type.clone();
     Some(ctx.make_expr(
         span,

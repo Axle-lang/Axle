@@ -35,11 +35,10 @@ fn parse_simd_sugar(name: &str) -> Option<AxleType> {
     })
 }
 
-/// Stamp the `dyn` trait-object marker onto a freshly parsed base type.
-///
-/// Only a `Named` carries the marker; any other shape (reachable only via
-/// the odd follower the primitive guard lets through) is returned verbatim
-/// so behaviour matches the pre-marker drop exactly.
+/// Stamp the `dyn` trait-object marker onto a freshly parsed `Named` base
+/// type. The caller guarantees the type is a `Named` (`dyn` over any other
+/// shape is rejected with `ERR_DYN_ON_PRIMITIVE`); a non-`Named` here is a
+/// caller bug, returned unchanged rather than panicking.
 fn mark_dyn(ty: AxleType) -> AxleType {
     match ty {
         AxleType::Named {
@@ -77,26 +76,29 @@ impl Parser {
     /// Parse base type (primitives or named)
     pub fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
         // `dyn Trait` — the explicit trait-object marker. A trait-typed
-        // value already dispatches dynamically off the RTTI header (a
-        // trait lowers to the shared trait contract), so `dyn` resolves
-        // to the named trait type; the dispatch and conformance machinery
-        // is reused unchanged.
+        // value dispatches dynamically off the RTTI header (a trait lowers
+        // to the shared trait contract), so `dyn` resolves to the named
+        // trait type; the dispatch and conformance machinery is reused
+        // unchanged. The marker rides on the resulting `Named`'s `is_dyn`
+        // flag so a later fat-pointer lowering can distinguish `dyn Trait`
+        // from a bare trait name.
         //
-        // The marker is now preserved on the resulting `Named` (its
-        // `is_dyn` flag) so a later fat-pointer lowering can distinguish
-        // `dyn Trait` from a bare trait name. Validation stays: a repeated
-        // `dyn dyn Trait` and a `dyn i32` over a primitive are nonsense
-        // and rejected. A non-named follower (only reachable via odd
-        // shapes the primitive guard lets through) carries no marker.
+        // `dyn` applies only to a trait, which always surfaces as a `Named`.
+        // A repeated `dyn dyn` is rejected up front; every other non-trait
+        // shape — a primitive, a SIMD-sugar identifier (`i32x4`), an array,
+        // a tuple — is caught by requiring the parsed base to be `Named`, so
+        // the marker can never be silently dropped onto a type that cannot
+        // carry it.
         if self.check(&Token::Dyn) {
             self.advance();
             if self.check(&Token::Dyn) {
                 return Err(self.error(crate::messages::ERR_DYN_REPEATED));
             }
-            if Self::is_type_token(&self.peek()) {
-                return Err(self.error(crate::messages::ERR_DYN_ON_PRIMITIVE));
-            }
-            return Ok(mark_dyn(self.parse_base_type()?));
+            let base = self.parse_base_type()?;
+            return match base {
+                AxleType::Named { .. } => Ok(mark_dyn(base)),
+                _ => Err(self.error(crate::messages::ERR_DYN_ON_PRIMITIVE)),
+            };
         }
         match self.peek().clone() {
             Token::TypeI8 => {
@@ -282,8 +284,8 @@ impl Parser {
     /// Parse one trait bound: a trait name, optionally with type arguments
     /// (`Iterable<E>`). The arguments are consumed so the bound list does
     /// not stop at the `<`; only the trait's base name is retained, since
-    /// `GenericParam::constraints` (a `Vec<String>`) does not yet carry the
-    /// bound's type arguments — that enrichment is left to roadmap.
+    /// `GenericParam::constraints` (a `Vec<String>`) carries trait names, not
+    /// their type arguments.
     fn parse_bound(&mut self) -> Result<String, ParseError> {
         let name = self.expect_identifier()?;
         let _dropped_args = self.maybe_parse_type_args()?;

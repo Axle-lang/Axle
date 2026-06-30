@@ -137,9 +137,11 @@ pub const ERR_DERIVE_ARG_NOT_TRAIT: &str = "a `@derive` argument must be a trait
 
 // === `dyn` trait-object marker ===
 // `dyn` is an optional clarity prefix on a trait name. It cannot be
-// repeated, and it applies only to a trait — not to a primitive type.
+// repeated, and it applies only to a trait — never to a primitive, a
+// SIMD vector, an array, or a tuple.
 pub const ERR_DYN_REPEATED: &str = "`dyn` cannot be repeated — write `dyn Trait` once";
-pub const ERR_DYN_ON_PRIMITIVE: &str = "`dyn` applies only to a trait name, not a primitive type";
+pub const ERR_DYN_ON_PRIMITIVE: &str =
+    "`dyn` applies only to a trait name, not a primitive or other built-in type";
 
 // === Trait / `impl Self` table + `match type` arm ===
 pub const ERR_EXPECTED_SELF_AFTER_IMPL: &str = "expected `Self` after `impl` in a trait table";
