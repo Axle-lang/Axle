@@ -30,9 +30,14 @@
 //!   there would double-count across every rehash. The public `put` / `add` is
 //!   the sole genuine co-ownership entry point.
 //!
-//! Overwriting accessors (`set`, `removeAt`, `remove`) need a paired dec on the
-//! displaced slot and are deferred (their stores are left un-inc'd, a
-//! memory-safe leak).
+//! `ArrayList.set` stores a parameter too and IS inc'd here — soundly: it
+//! returns the displaced element, moving that prior co-ownership out to the
+//! caller, so the new inc and the returned-out reference balance. `removeAt`
+//! compacts into a fresh buffer (its copies are `Index = Index` moves, not
+//! param stores, so they are not inc'd) and the removed element leaves via the
+//! return value — no param store, nothing to inc. Reclaim paths that overwrite
+//! a still-live slot without moving it out (`HashMap.put` over an existing key,
+//! `clear` then re-`add`) leak the displaced element — memory-safe, deferred.
 
 use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite, HirVisit};
@@ -55,6 +60,17 @@ use std::collections::HashSet;
 /// *moved* element — incrementing it would double-count across every rehash.
 /// Membership here marks the latter; [`insert_element_incs`] is applied only
 /// to non-members.
+///
+/// CONSTRAINT for future collection methods: this signal assumes a method
+/// reached from a sibling is *only* reached with a moved element. That holds
+/// for the current collections (the sole internal callee, `__insertRaw`, is a
+/// rehash helper). If a future method calls a *public element-storing mutator*
+/// internally with a fresh element (`addAll` calling `this.add(x)`, a copy
+/// constructor, …), that mutator would be classified internal and lose its
+/// inc on **every** call — under-counting the element into a double-free. Such
+/// a method must store elements through its own un-shared path, not by calling
+/// `add`/`put`, or this signal must be refined to test the *origin* of the
+/// stored value (a backing-store read = move) rather than mere reachability.
 pub(super) fn internal_helper_fids(
     ctx: &LowerCtx,
     class_id: TypeId,
