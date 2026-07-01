@@ -1,0 +1,46 @@
+// direction — the snake's heading on the board.
+//
+// A `Direction` is a unit step; `y` grows downward, so `Up` is `-1`.
+// `None` means "no change this tick". The per-axis deltas and the
+// reversal test are pure functions over the enum, so the model never
+// switches on a raw integer code — a heading is named, not numbered.
+
+/** A heading on the board. `None` keeps the current course. */
+enum Direction {
+    None,
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/** Horizontal step of `d`: -1, 0, or +1. */
+fn dirDx(d : Direction) : i32 {
+    return match d {
+        Direction::Left => -1,
+        Direction::Right => 1,
+        _ => 0,
+    };
+}
+
+/** Vertical step of `d`: -1, 0, or +1 (`y` grows downward). */
+fn dirDy(d : Direction) : i32 {
+    return match d {
+        Direction::Up => -1,
+        Direction::Down => 1,
+        _ => 0,
+    };
+}
+
+/** Whether `d` is the no-op heading. */
+fn isIdle(d : Direction) : bool {
+    return match d {
+        Direction::None => true,
+        _ => false,
+    };
+}
+
+/** Whether `a` reverses `b` exactly — the one turn a snake may not make. */
+fn isReverse(a : Direction, b : Direction) : bool {
+    return !isIdle(a) && dirDx(a) == 0 - dirDx(b) && dirDy(a) == 0 - dirDy(b);
+}

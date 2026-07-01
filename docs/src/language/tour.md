@@ -195,8 +195,7 @@ Iterating a collection or string directly is not supported —
 index over a range instead: `for (i of 0..items.size()) { … }`.
 
 `match` is an **expression** — its value can be returned, bound or
-passed directly. Both `=>` and `->` are accepted as arm arrows and may
-be mixed:
+passed directly. The arm arrow is `=>`:
 
 ```axle
 fn classify(x : i32) : string {
@@ -215,7 +214,9 @@ type parameter, folded to the matching branch per instantiation:
 ```axle
 class Tag<T> {
     v : T,
-    constructor(v : T) { this.v = v; }
+    constructor(v : T) {
+        this.v = v;
+    }
     fn name() : string {
         return match type T {
             i32    => "integer",

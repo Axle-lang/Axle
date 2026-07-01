@@ -385,19 +385,28 @@ fn fragile() : string {
 ```
 
 `""` is a poor sentinel — distinguishes neither "file empty" from
-"file missing". Either propagate the exception or wrap with a
-named result :
+"file missing". Either propagate the exception or hand back a named
+value record. A `struct` is the right shape here: plain data with no
+identity, copied by value, built from a literal — no constructor
+boilerplate.
 
 ```axle
-class LoadResult {
-    ok      : bool,
-    content : string,
-    constructor(ok : bool, content : string) {
-        this.ok = ok;
-        this.content = content;
+struct LoadResult {
+    ok      : bool;
+    content : string;
+}
+
+fn tryLoad(path : string) : LoadResult {
+    try {
+        return LoadResult { ok: true, content: loadText(path) };
+    } catch e : IOException {
+        return LoadResult { ok: false, content: "" };   // miss is explicit in `ok`
     }
 }
 ```
+
+The caller reads `result.ok` to tell a real miss from an empty file,
+instead of overloading `""` to mean both.
 
 ### Using `readText` on unbounded input
 

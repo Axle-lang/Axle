@@ -1,23 +1,17 @@
-// point — a mutable grid coordinate.
+// point — a grid coordinate.
+//
+// `Point` is a `struct`: plain value data with no identity. It is copied
+// on assignment and passed by value, so the game holds coordinates
+// inline instead of chasing a heap pointer. The behaviour that a class
+// would carry as methods lives in free functions over the value.
 
-class Point {
+/** A cell coordinate on the board. */
+struct Point {
     x : i32;
     y : i32;
+}
 
-    /** A point at `(x, y)`. */
-    constructor(x : i32, y : i32) {
-        this.x = x;
-        this.y = y;
-    }
-
-    /** Move the point to `(x, y)` in place. */
-    fn set(x : i32, y : i32) : void {
-        this.x = x;
-        this.y = y;
-    }
-
-    /** Whether this point sits at `(ox, oy)`. */
-    fn at(ox : i32, oy : i32) : bool {
-        return this.x == ox && this.y == oy;
-    }
+/** Whether `p` sits exactly on `(x, y)`. */
+fn pointAt(p : Point, x : i32, y : i32) : bool {
+    return p.x == x && p.y == y;
 }

@@ -1,12 +1,27 @@
 // game — the rules: advance the snake, eat, grow, detect the end.
+//
+// `Game` implements the `World` contract the main loop drives: feed it a
+// `Command`, step it, ask whether it finished. Holding the game behind a
+// trait keeps the loop ignorant of the concrete rules — a second mode
+// could implement `World` and drop straight into the same driver.
 
 use crate::model::snake::Snake;
 use crate::model::point::Point;
+use crate::model::point::pointAt;
 use crate::model::food::placeFood;
+use crate::platform::input::Command;
+use crate::platform::input::toDirection;
 use crate::config::boardWidth;
 use crate::config::boardHeight;
 
-class Game {
+/** A drivable game world: the loop feeds it a command, then steps it. */
+trait World {
+    fn applyCommand(c : Command) : void;
+    fn step() : void;
+    fn finished() : bool;
+}
+
+class Game implements World {
     snake : Snake;
     food  : Point;
     score : i32;
@@ -15,15 +30,14 @@ class Game {
     /** A fresh game: snake centred, first food placed, score zero. */
     constructor() {
         this.snake = new Snake(boardWidth / 2, boardHeight / 2);
-        this.food = new Point(0, 0);
-        placeFood(this.snake, this.food);
+        this.food = placeFood(this.snake);
         this.score = 0;
         this.over = false;
     }
 
-    /** Apply a turn request for the next tick. */
-    fn setDirection(code : i32) : void {
-        this.snake.setDirection(code);
+    /** Route a steering command to the snake; quit / idle are no-ops here. */
+    fn applyCommand(c : Command) : void {
+        this.snake.setDirection(toDirection(c));
     }
 
     /**
@@ -31,7 +45,7 @@ class Game {
      * game; landing on food grows the snake, scores a point, and
      * respawns the food.
      */
-    fn tick() : void {
+    fn step() : void {
         if (this.over) {
             return;
         }
@@ -43,7 +57,7 @@ class Game {
             return;
         }
 
-        let grow : bool = this.food.at(nx, ny);
+        let grow : bool = pointAt(this.food, nx, ny);
         if (this.snake.willHitSelf(nx, ny, grow)) {
             this.over = true;
             return;
@@ -52,7 +66,12 @@ class Game {
         this.snake.advance(grow);
         if (grow) {
             this.score = this.score + 1;
-            placeFood(this.snake, this.food);
+            this.food = placeFood(this.snake);
         }
+    }
+
+    /** Whether the game has ended (wall or self-collision). */
+    fn finished() : bool {
+        return this.over;
     }
 }

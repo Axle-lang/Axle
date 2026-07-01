@@ -40,22 +40,22 @@ fn main() : i32 {
 use std::collections::ArrayList;
 
 fn main() : i32 {
-    let xs : ArrayList<i64> = new ArrayList<i64>();
-    let i : i64 = 0;
-    while (i < 10) {
-        xs.add(i * i);
-        i = i + 1;
+    let squares : ArrayList<i32> = new ArrayList<i32>();
+    for (i of 0..10) {
+        squares.add(i * i);                  // 0, 1, 4, 9, …, 81
     }
-    let sum : i64 = 0;
-    let j : i32 = 0;
-    while (j < xs.size()) {
-        sum = sum + (xs.get(j) ?? 0);   // in range — never null
-        j = j + 1;
+
+    let sum : i32 = 0;
+    for (j of 0..squares.size()) {
+        sum = sum + (squares.get(j) ?? 0);   // in range — never null
     }
-    Console::println(sum);      // 285
+    Console::println(sum);                   // 285
     return 0;
 }
 ```
+
+`for (i of 0..n)` walks a range — the idiomatic loop in Axle. Index a
+collection over `0..xs.size()` rather than iterating it directly.
 
 `Console::println` is overloaded over `string` / `i32` / `i64` /
 `f64` / `bool`; the compiler picks the matching overload
@@ -64,6 +64,35 @@ at the call site, no per-type variant name.
 `ArrayList` lives in `std::collections` — see the
 [API reference](../stdlib/reference/collections.md) for the
 complete method list.
+
+## Model data with `enum` and `match`
+
+A closed set of cases is an `enum`; `match` selects an arm and is
+itself an expression, so it returns directly. The compiler checks
+that every variant is covered — a missing case is a compile error,
+not a runtime surprise:
+
+```axle
+enum Color { Red, Green, Blue }
+
+fn name(c : Color) : string {
+    return match c {
+        Color::Red   => "red",
+        Color::Green => "green",
+        Color::Blue  => "blue",
+    };
+}
+
+fn main() : i32 {
+    Console::println(name(Color::Green));   // green
+    return 0;
+}
+```
+
+The full type-system surface — variant payloads, `struct` value
+types, `trait` contracts, generics and `@derive` — is in the
+[Language tour](../language/tour.md) and
+[Generics and traits](../language/generics-and-traits.md).
 
 ## See also
 

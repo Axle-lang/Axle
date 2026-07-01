@@ -55,9 +55,13 @@ Notes :
 ```axle
 class Shape {
     name : string,
-    constructor(name : string) { this.name = name; }
+    constructor(name : string) {
+        this.name = name;
+    }
 
-    fn describe() : string { return this.name; }
+    fn describe() : string {
+        return this.name;
+    }
 }
 
 class Circle extends Shape {
@@ -111,7 +115,9 @@ supported — use traits for cross-cutting capabilities.
 ```axle
 class A {
     x : i32,
-    constructor(x : i32) { this.x = x; }
+    constructor(x : i32) {
+        this.x = x;
+    }
 }
 class B extends A {
     y : i32,
@@ -154,13 +160,19 @@ trait Reader {
 
 class Mem : Reader {
     v : i32,
-    constructor(v : i32) { this.v = v; }
-    fn read() : i32 { return this.v; }
+    constructor(v : i32) {
+        this.v = v;
+    }
+    fn read() : i32 {
+        return this.v;
+    }
 }
 
 class Const : Reader {
     constructor() {}
-    fn read() : i32 { return 12; }
+    fn read() : i32 {
+        return 12;
+    }
 }
 
 fn use_reader(r : Reader) : i32 {   // receiver held *as* the trait
@@ -203,8 +215,12 @@ at most one base class is allowed (E0033 otherwise).
 ```axle
 class Shape {
     name : string,
-    constructor(name : string) { this.name = name; }
-    fn describe() : string { return this.name; }
+    constructor(name : string) {
+        this.name = name;
+    }
+    fn describe() : string {
+        return this.name;
+    }
 }
 
 trait Renderable {
@@ -255,8 +271,12 @@ trait Printable {
 
 class Label : Printable {
     text : string,
-    constructor(text : string) { this.text = text; }
-    fn show() : string { return this.text; }
+    constructor(text : string) {
+        this.text = text;
+    }
+    fn show() : string {
+        return this.text;
+    }
     // `print()` is inherited from the trait default
 }
 
@@ -366,7 +386,10 @@ bound mandatory for every use.
 class Holder<T> {
     item  : T,
     count : i32,
-    constructor(it : T, c : i32) { this.item = it; this.count = c; }
+    constructor(it : T, c : i32) {
+        this.item = it;
+        this.count = c;
+    }
 
     when T : Printable {
         fn describeCount() : i32 {
@@ -418,8 +441,12 @@ Rules :
 ```axle
 class Counter {
     value : i32,
-    constructor() { this.value = 0; }
-    fn bump() : void { this.value = this.value + 1; }
+    constructor() {
+        this.value = 0;
+    }
+    fn bump() : void {
+        this.value = this.value + 1;
+    }
     fn reset(value : i32) : void {
         this.value = value;                     // disambiguates from the parameter
     }
@@ -472,8 +499,12 @@ if (b is Dog) {
 ```axle
 class Box<T> {
     value : T,
-    constructor(value : T) { this.value = value; }
-    fn get() : T { return this.value; }
+    constructor(value : T) {
+        this.value = value;
+    }
+    fn get() : T {
+        return this.value;
+    }
 }
 
 fn main() : i32 {
@@ -503,9 +534,16 @@ independently:
 class Pair<K, V> {
     key   : K,
     value : V,
-    constructor(k : K, v : V) { this.key = k; this.value = v; }
-    fn getKey()   : K { return this.key; }
-    fn getValue() : V { return this.value; }
+    constructor(k : K, v : V) {
+        this.key = k;
+        this.value = v;
+    }
+    fn getKey()   : K {
+        return this.key;
+    }
+    fn getValue() : V {
+        return this.value;
+    }
 }
 
 let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
@@ -521,9 +559,13 @@ use std::collections::HashMap;
 
 class Cache {
     map : HashMap<string, i32>,
-    constructor() { this.map = new HashMap<string, i32>(); }
+    constructor() {
+        this.map = new HashMap<string, i32>();
+    }
 
-    fn put(key : string, value : i32) : void { this.map.put(key, value); }
+    fn put(key : string, value : i32) : void {
+        this.map.put(key, value);
+    }
     fn get(key : string) : i32 | null {
         return this.map.get(key);          // null on a miss
     }
@@ -573,14 +615,25 @@ override:
 
 ```axle
 class Block {
-    fn surface() : i32 { return 0; }    // default body
-    fn rank() : i32 { return 10; }      // inherited unchanged
+    // default body
+    fn surface() : i32 {
+        return 0;
+    }
+    // inherited unchanged
+    fn rank() : i32 {
+        return 10;
+    }
 }
 
 class Dirt extends Block {
     depth : i32,
-    constructor(depth : i32) { this.depth = depth; }
-    fn surface() : i32 { return 1; }    // override
+    constructor(depth : i32) {
+        this.depth = depth;
+    }
+    // override
+    fn surface() : i32 {
+        return 1;
+    }
 }
 ```
 
@@ -697,7 +750,9 @@ The field is zero-initialised before the constructor body, so `x`
 reads as `0` here. Cleaner :
 
 ```axle
-constructor(start : i32) { this.x = start + 1; }
+constructor(start : i32) {
+    this.x = start + 1;
+}
 ```
 
 ### Comparing class instances with `==`

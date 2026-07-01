@@ -1,6 +1,6 @@
 ---
 title: "Annotations reference"
-description: "Every @… annotation the Axle parser recognises, what it attaches to and how the compiler reacts — from @inline to @vectorize and @unroll."
+description: "Every @… annotation the Axle parser recognises, what it attaches to and how the compiler reacts — from @link_name and @derive to @vectorize and @unroll."
 tags: ["annotations", "attributes", "vectorize", "reference"]
 ---
 
@@ -78,6 +78,31 @@ verbatim. See [FFI](../interop/ffi.md).
 
 The argument is a **string literal** ; the parser will reject
 identifiers or expressions in the annotation slot.
+
+### `@derive(Trait, …)`
+
+```axle
+@derive(Eq, Ord, Hashable, ToString, Clone)
+class Point {
+    x : i32,
+    y : i32,
+    constructor(x : i32, y : i32) {
+        this.x = x;
+        this.y = y;
+    }
+}
+```
+
+On a `class`, asks the compiler to synthesise a standard, field-by-field
+implementation of each listed trait — `Eq` → `equals`, `Ord` →
+`compareTo`, `Hashable` → `hashCode`, `ToString` → `toString`, `Clone` →
+`clone`. The expansion happens at parse time, so the generated methods
+flow through normal lowering and stay correct as the class gains fields.
+The arguments are bare trait identifiers ; an unknown name, a quoted
+argument (`@derive("Eq")`), or a collision with a hand-written method of
+the same name is rejected at parse time. See
+[Generics and traits → `@derive`](../language/generics-and-traits.md#derive----synthesised-boilerplate)
+for the full table and behaviour.
 
 ## Unknown annotations
 

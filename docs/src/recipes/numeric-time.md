@@ -292,7 +292,9 @@ let q : i64 = Math::round(2.5);                   // 2 (banker's rounding)
 | `truncToInt(x)` for `x` outside `i64` range | saturates to the nearest representable `i64` |
 
 ```axle
-fn add(a : i32, b : i32) : i32 { return a + b; }
+fn add(a : i32, b : i32) : i32 {
+    return a + b;
+}
 
 let x : i32 = add(2_147_483_647, 1);             // wraps to -2_147_483_648, no exception
 ```

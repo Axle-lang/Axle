@@ -26,7 +26,7 @@ stdlib_class/
 Checked exceptions (`IOException`, `NullPointerException`, …) are declared in `std/lang.axle`. User code writes:
 
 ```axle
-fn main() throws IOException { ... }
+fn main() : void ! IOException { ... }
 ```
 
 without `use std::lang::IOException`. Sema must therefore synthesise a class reference on the fly.

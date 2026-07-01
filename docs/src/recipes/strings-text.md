@@ -102,6 +102,34 @@ let z : i32 = s.charAt(2);                       // -1
 To iterate **codepoints** (not bytes) safely, walk via `charAt`
 and your own index — UTF-8 boundary handling is up to you today.
 
+### Classifying a codepoint
+
+A codepoint is just an `i32`, so a `match` with range patterns reads
+the character classes directly — name the categories with an `enum`
+and let the arms map each ASCII range to a variant :
+
+```axle
+enum CharClass {
+    Digit,
+    Upper,
+    Lower,
+    Other,
+}
+
+fn classify(c : i32) : CharClass {
+    return match c {
+        48..=57  => CharClass::Digit,    // '0'..'9'
+        65..=90  => CharClass::Upper,    // 'A'..'Z'
+        97..=122 => CharClass::Lower,    // 'a'..'z'
+        _        => CharClass::Other,
+    };
+}
+```
+
+`match` is an expression and the enum match is exhaustive thanks to
+the `_` arm; the named variants make a downstream `match cls { … }`
+read far better than juggling raw code ranges at every call site.
+
 ## Padding
 
 ```axle
