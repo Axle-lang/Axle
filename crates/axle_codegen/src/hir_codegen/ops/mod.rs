@@ -155,10 +155,7 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
     match op {
         UnaryOp::Neg => lower_neg(cg, v, result_ty),
         UnaryOp::LogicalNot => lower_logical_not(cg, v),
-        UnaryOp::BitNot => Ok(cg
-            .mcg
-            .builder
-            .build_not(v.into_int_value(), labels::LL_BNOT)?
+        UnaryOp::BitNot => Ok(cg.ir().not(v.into_int_value(), labels::LL_BNOT)?
             .into()),
     }
 }
@@ -212,7 +209,7 @@ fn lower_logical_not<'ctx, 'hir>(
         }
         return Ok(cmp.into());
     }
-    Ok(cg.mcg.builder.build_not(int_v, labels::LL_LNOT)?.into())
+    Ok(cg.ir().not(int_v, labels::LL_LNOT)?.into())
 }
 
 /// The `i8` source of a `trunc i8 → i1` value, when `int_v` is exactly

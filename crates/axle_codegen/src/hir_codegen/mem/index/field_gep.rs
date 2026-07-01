@@ -46,10 +46,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
         cg.record_gep(key, recv_ptr);
         return Ok(recv_ptr);
     }
-    let gep = cg
-        .mcg
-        .builder
-        .build_struct_gep(struct_ty, recv_ptr, index, label)?;
+    let gep = cg.ir().struct_gep(struct_ty, recv_ptr, index, label)?;
     cg.record_gep(key, gep);
     Ok(gep)
 }

@@ -119,10 +119,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // Same shape mem2reg produces at -O1+.
     let lo_val = cg.lower_expr(&range.lo)?;
     let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
-    let preheader_bb = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let preheader_bb = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::FOR_OF_RANGE_NO_INSERT_BLOCK))?;
 
     let function = cg.current_function()?;
@@ -399,7 +396,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     // (e.g. through an `if` merge). The increment must land on the
     // CURRENT insert block — that's the one whose terminator
     // becomes the loop back-edge.
-    let increment_bb = cg.mcg.builder.get_insert_block().unwrap_or(body_bb);
+    let increment_bb = cg.ir().insert_block().unwrap_or(body_bb);
 
     // Self-terminated body (every path returns / throws / breaks)
     // — no fall-through, no increment to emit. Wire the phi's

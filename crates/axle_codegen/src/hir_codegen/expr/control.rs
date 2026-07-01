@@ -23,10 +23,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     rhs: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let function = cg.ir().insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     // Evaluate the (possibly nullable) lhs once, then reduce it to a
@@ -39,10 +36,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     let (is_null, live_lhs) = if crate::hir_codegen::nullable::is_tagged_nullable(&lhs.ty) {
         let present = crate::hir_codegen::nullable::present_flag(cg, lhs_val)?
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
-        let is_null = cg
-            .mcg
-            .builder
-            .build_not(present, labels::LL_NULLABLE_IS_NULL)?;
+        let is_null = cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?;
         let value = crate::hir_codegen::nullable::extract_value(cg, lhs_val)?;
         (is_null, value)
     } else {
@@ -58,10 +52,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
             .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
         (is_null, lhs_val)
     };
-    let lhs_block = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let lhs_block = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let coalesce_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
     let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
@@ -82,7 +73,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     // incomings at the exact result width, so coerce the fallback here.
     // A no-op for pointer-shaped results (string `?? "default"`).
     let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
-    let rhs_exit = cg.mcg.builder.get_insert_block();
+    let rhs_exit = cg.ir().insert_block();
     let rhs_live = cg.branch_if_live(merge_bb)?;
 
     cg.ir().position(merge_bb);
@@ -109,10 +100,7 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     else_expr: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let function = cg.ir().insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let c = cg.lower_int(cond)?;

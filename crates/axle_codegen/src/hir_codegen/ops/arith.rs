@@ -347,7 +347,7 @@ fn emit_float_div_guard<'ctx, 'hir>(
     use inkwell::FloatPredicate;
 
     let zero = r.get_type().const_zero();
-    let bad = cg.mcg.builder.build_float_compare(
+    let bad = cg.ir().float_compare(
         FloatPredicate::OEQ,
         r,
         zero,

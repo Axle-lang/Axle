@@ -64,7 +64,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .add_function(&name, thunk_ty, Some(Linkage::Internal));
     let entry = cg.ir().append_in(thunk, labels::LL_ENTRY_BB);
 
-    let saved = cg.mcg.builder.get_insert_block();
+    let saved = cg.ir().insert_block();
     cg.ir().position(entry);
 
     let args_ptr = thunk
@@ -133,10 +133,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         cg.ir().position(box_bb);
         let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
         let boxed = box_composite_result(cg, composite_val, &result_ty)?;
-        let box_end = cg
-            .mcg
-            .builder
-            .get_insert_block()
+        let box_end = cg.ir().insert_block()
             .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
         cg.ir().br(merge_bb)?;
 
@@ -145,10 +142,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         // consistent with what the consumer side observes.
         cg.ir().position(throw_bb);
         let zero = i64_ty.const_zero();
-        let throw_end = cg
-            .mcg
-            .builder
-            .get_insert_block()
+        let throw_end = cg.ir().insert_block()
             .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
         cg.ir().br(merge_bb)?;
 
@@ -200,7 +194,7 @@ fn unpack_args<'ctx, 'hir>(
     let struct_ty = layout.struct_ty;
     let mut out = Vec::with_capacity(layout.field_tys.len());
     for (i, field_ty) in layout.field_tys.iter().enumerate() {
-        let field_ptr = cg.mcg.builder.build_struct_gep(
+        let field_ptr = cg.ir().struct_gep(
             struct_ty,
             args_ptr,
             i as u32,

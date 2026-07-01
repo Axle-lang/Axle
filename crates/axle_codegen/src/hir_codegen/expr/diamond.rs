@@ -79,7 +79,7 @@ pub(in crate::hir_codegen) fn lower_branch_expr<'ctx, 'hir>(
     // for every non-nullable result. Emitted here, in the branch block,
     // before the branch to the merge.
     let val = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, result_ty, val)?;
-    let exit = cg.mcg.builder.get_insert_block();
+    let exit = cg.ir().insert_block();
     cg.ir().br(merge_bb)?;
     Ok((Some(val), exit))
 }

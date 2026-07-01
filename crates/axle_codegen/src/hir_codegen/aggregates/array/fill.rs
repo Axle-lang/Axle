@@ -174,10 +174,7 @@ fn emit_loop_fill<'ctx, 'hir>(
     let zero = counter_ty.const_int(0, false);
     let one = counter_ty.const_int(1, false);
 
-    let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let function = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
         .get_parent()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_DETACHED_BLOCK))?;

@@ -12,11 +12,10 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::types::{BasicType, BasicTypeEnum, PointerType};
-use inkwell::IntPredicate;
 use inkwell::values::{
-    BasicValue, BasicValueEnum, FunctionValue, InstructionValue, IntValue, PointerValue,
+    BasicValue, BasicValueEnum, FloatValue, FunctionValue, InstructionValue, IntValue, PointerValue,
 };
-use inkwell::AddressSpace;
+use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
 /// An IR-assembly failure. Either an inkwell builder error (bad
 /// positioning, malformed instruction) or a structural violation the
@@ -219,6 +218,46 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
         Ok(self.builder.build_load(pointee_ty, ptr, name)?)
+    }
+
+    /// GEP the `index`-th field of a `pointee_ty` aggregate at `ptr`
+    /// (the safe, in-bounds struct GEP — general pointer arithmetic
+    /// stays behind `unsafe` in codegen).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`] (e.g. index out of range).
+    pub fn struct_gep<T: BasicType<'ctx>>(
+        &self,
+        pointee_ty: T,
+        ptr: PointerValue<'ctx>,
+        index: u32,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        self.builder
+            .build_struct_gep(pointee_ty, ptr, index, name)
+            .map_err(|_| IrError::Shape("struct_gep field index out of range"))
+    }
+
+    /// Float comparison `lhs <op> rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn float_compare(
+        &self,
+        op: FloatPredicate,
+        lhs: FloatValue<'ctx>,
+        rhs: FloatValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_float_compare(op, lhs, rhs, name)?)
+    }
+
+    /// Bitwise `not value`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn not(&self, value: IntValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_not(value, name)?)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

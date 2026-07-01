@@ -102,7 +102,7 @@ fn scalar_cmp<'ctx, 'hir>(
             CmpOp::Greater => FloatPredicate::OGT,
             CmpOp::GreaterEq => FloatPredicate::OGE,
         };
-        let cmp_result = cg.mcg.builder.build_float_compare(
+        let cmp_result = cg.ir().float_compare(
             pred,
             l.into_float_value(),
             r.into_float_value(),
@@ -187,10 +187,7 @@ fn cmp_nullable<'ctx, 'hir>(
     if matches!(other_raw, BasicValueEnum::PointerValue(_)) {
         let res = match op {
             CmpOp::NotEq => present.into(),
-            CmpOp::Eq => cg
-                .mcg
-                .builder
-                .build_not(present, labels::LL_NULLABLE_IS_NULL)?
+            CmpOp::Eq => cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?
                 .into(),
             _ => absent.into(),
         };
@@ -307,7 +304,7 @@ fn cmp_strings<'ctx, 'hir>(
     let eq = string_equals(cg, l_raw, r_raw)?;
     match op {
         CmpOp::Eq => Ok(eq.into()),
-        CmpOp::NotEq => Ok(cg.mcg.builder.build_not(eq, labels::LL_LNOT)?.into()),
+        CmpOp::NotEq => Ok(cg.ir().not(eq, labels::LL_LNOT)?.into()),
         // Ordering on strings is rejected by sema (`is_ordered`).
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
             Err(internal_err(msg::CMP_STRINGS_ORDERED_UNSUPPORTED))
@@ -377,20 +374,14 @@ fn cmp_string_nullable<'ctx, 'hir>(
         return Ok(None);
     }
     let nptr = nptr.into_pointer_value();
-    let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let function = cg.ir().insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let present = cg
         .mcg
         .builder
         .build_is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
-    let entry = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let entry = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let cmp_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ);
     let merge_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ_MERGE);
@@ -399,10 +390,7 @@ fn cmp_string_nullable<'ctx, 'hir>(
     // safe. Absent path skips straight to the merge as "not equal".
     cg.ir().position(cmp_bb);
     let eq = string_equals(cg, nptr.into(), other)?;
-    let cmp_exit = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let cmp_exit = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     cg.ir().br(merge_bb)?;
     cg.ir().position(merge_bb);
@@ -415,7 +403,7 @@ fn cmp_string_nullable<'ctx, 'hir>(
     let equal = phi.as_basic_value().into_int_value();
     let res = match op {
         CmpOp::Eq => equal,
-        _ => cg.mcg.builder.build_not(equal, labels::LL_LNOT)?,
+        _ => cg.ir().not(equal, labels::LL_LNOT)?,
     };
     Ok(Some(res.into()))
 }

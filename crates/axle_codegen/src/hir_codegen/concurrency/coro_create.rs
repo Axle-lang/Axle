@@ -36,9 +36,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     // Word 0: __state = START. The pend / local fields are always
     // written before read by machine construction, so no memset.
     let state_gep =
-        cg.mcg
-            .builder
-            .build_struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
+        cg.ir().struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
     cg.ir().store(state_gep, i64_ty.const_int(ASYNC_STATE_START as u64, false))?;
 
     // Null the owned-string fields so the frame teardown's free is a no-op
@@ -53,7 +51,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     let owned_str_fields = hir_fn.async_owned_string_fields.clone();
     let null_ptr = ptr_ty.const_null();
     for &idx in &owned_str_fields {
-        let gep = cg.mcg.builder.build_struct_gep(
+        let gep = cg.ir().struct_gep(
             frame_st,
             frame_ptr,
             idx,
@@ -66,7 +64,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     for (i, arg) in cc.args.iter().enumerate() {
         let value = cg.lower_expr(arg)?;
         let idx = (i + 1) as u32;
-        let gep = cg.mcg.builder.build_struct_gep(
+        let gep = cg.ir().struct_gep(
             frame_st,
             frame_ptr,
             idx,

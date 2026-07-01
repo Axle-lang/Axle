@@ -264,7 +264,7 @@ fn pack_args<'ctx, 'hir>(
     let ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_ARGS_ALLOC)?;
 
     for (i, value) in evaluated.iter().enumerate() {
-        let field_ptr = cg.mcg.builder.build_struct_gep(
+        let field_ptr = cg.ir().struct_gep(
             struct_ty,
             ptr,
             i as u32,

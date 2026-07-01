@@ -80,10 +80,7 @@ fn emit_dec_with_drop<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
         .into_int_value();
 
-    let parent_fn = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let parent_fn = cg.ir().insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
 

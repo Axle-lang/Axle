@@ -19,10 +19,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = cg.lower_int(lhs)?;
 
-    let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let function = cg.ir().insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
 
@@ -39,10 +36,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
         LogicOp::Or => cg.const_bool(true),
     };
 
-    let lhs_block = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let lhs_block = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     match op {
         LogicOp::And => {
@@ -56,10 +50,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     // Emit rhs evaluation.
     cg.ir().position(rhs_block);
     let r = cg.lower_int(rhs)?;
-    let rhs_exit = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let rhs_exit = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     cg.ir().br(merge_block)?;
 

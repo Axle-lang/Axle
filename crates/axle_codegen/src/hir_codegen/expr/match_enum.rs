@@ -65,16 +65,14 @@ fn bind_enum_payload<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))?;
     let slot = cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_ENUM_SPILL)?;
     let storage_ptr =
-        cg.mcg
-            .builder
-            .build_struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
+        cg.ir().struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
     let field_tys = variant_field_llvm_types(cg, enum_ty, variant_index)?;
     let variant_st = cg.context.struct_type(&field_tys, false);
     for (field_index, local_id) in binds {
         let f_ty = *field_tys.get(*field_index as usize).ok_or_else(|| {
             internal_err(msg::enum_payload_field_index_oor(enum_ty, *field_index))
         })?;
-        let f_ptr = cg.mcg.builder.build_struct_gep(
+        let f_ptr = cg.ir().struct_gep(
             variant_st,
             storage_ptr,
             *field_index,

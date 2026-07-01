@@ -39,9 +39,7 @@ pub(super) fn lower_eq<'ctx, 'hir>(
     let b = cg.lower_expr(&args[1])?.into_vector_value();
     let result_ty = vec_llvm_ty(cg, shape.integer_mask())?;
     let cmp = if shape.elem.is_float() {
-        cg.mcg
-            .builder
-            .build_float_compare(FloatPredicate::OEQ, a, b, labels::LL_VEC_EQ)?
+        cg.mcg.builder.build_float_compare(FloatPredicate::OEQ, a, b, labels::LL_VEC_EQ)?
     } else {
         cg.mcg.builder.build_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ)?
     };

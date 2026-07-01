@@ -87,7 +87,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ptr: PointerValue<'ctx>,
         ty: TypeId,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
-        Ok(self.mcg.builder.build_struct_gep(
+        Ok(self.ir().struct_gep(
             st,
             ptr,
             self.tag_slot_index(ty),

@@ -96,10 +96,7 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
     .into_int_value();
 
-    let parent_fn = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let parent_fn = cg.ir().insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
     let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
@@ -195,10 +192,7 @@ where
     let len_val = cg.ir().load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?
         .into_int_value();
 
-    let parent_fn = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let parent_fn = cg.ir().insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
     let header_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_HEADER_BB);

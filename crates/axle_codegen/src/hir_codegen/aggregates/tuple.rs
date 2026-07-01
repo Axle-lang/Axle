@@ -17,7 +17,7 @@ pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
     let struct_ty = llvm_ty.into_struct_type();
     for (i, e) in elements.iter().enumerate() {
         let v = cg.lower_expr(e)?;
-        let gep = cg.mcg.builder.build_struct_gep(
+        let gep = cg.ir().struct_gep(
             struct_ty,
             alloca,
             i as u32,

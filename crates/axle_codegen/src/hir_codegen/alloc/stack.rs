@@ -40,10 +40,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ty: BasicTypeEnum<'ctx>,
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let saved = self
-            .mcg
-            .builder
-            .get_insert_block()
+        let saved = self.ir().insert_block()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         let function = saved
             .get_parent()
@@ -75,10 +72,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         alloca: PointerValue<'ctx>,
     ) -> Result<(), CodegenError> {
-        let saved = self
-            .mcg
-            .builder
-            .get_insert_block()
+        let saved = self.ir().insert_block()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         let alloca_inst = alloca
             .as_instruction()

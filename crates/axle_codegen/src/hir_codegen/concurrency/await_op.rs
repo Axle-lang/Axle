@@ -160,10 +160,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // any box is dereferenced (mirror of `await_expr`).
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
-    let consume_end = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let consume_end = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
     cg.ir().br(merge_bb)?;
 
@@ -183,10 +180,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         .builder
         .build_call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
     let fb = cg.undef_of(resolved.get_type())?;
-    let timeout_end = cg
-        .mcg
-        .builder
-        .get_insert_block()
+    let timeout_end = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
     cg.ir().br(merge_bb)?;
 
