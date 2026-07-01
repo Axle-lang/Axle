@@ -24,6 +24,7 @@ pub mod return_widening;
 pub mod self_tail_call;
 pub mod slot_class;
 pub mod strength_reduce;
+pub mod transforms_schedule;
 pub mod uninit_alloc;
 
 use std::collections::HashSet;

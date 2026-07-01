@@ -5,7 +5,7 @@
 //! `errors.is_empty()` gates, and always returns the lowered HIR (even on
 //! error) for tooling; [`SemaPipeline::run`] wraps it into the strict
 //! `Result` the codegen path consumes. The blocking-check sequence is
-//! delegated to [`super::checks_run`], which holds its order as
+//! delegated to [`super::checks_schedule`], which holds its order as
 //! declarative data verified by a debug topological assert.
 
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ use axle_ast::{DeclarationKind, Program, Visibility};
 use axle_common::{timed, Profiler};
 use axle_hir::{CrateId, HirProgram};
 
-use super::checks_run::{run_blocking_checks, CheckFlags};
+use super::checks_schedule::{run_blocking_checks, CheckFlags};
 use super::support::{sort_errors, type_decl_name, CrateFront};
 
 /// Owns the lowering context + derived config and threads them
@@ -363,12 +363,12 @@ impl<'a> SemaPipeline<'a> {
     fn run_pre_check(&mut self) {
         let prof = self.prof;
         timed(prof, "pre-check", 1, || {
-            transforms::pipeline::run_pre_check(&mut self.ctx.program, &self.cfg, prof);
+            transforms::transforms_schedule::run_pre_check(&mut self.ctx.program, &self.cfg, prof);
         });
     }
 
     /// The ordered blocking checks + interleaved mutating transforms.
-    /// Order + preconditions live in [`super::checks_run`].
+    /// Order + preconditions live in [`super::checks_schedule`].
     fn run_blocking_checks(&mut self) {
         let flags = CheckFlags {
             require_main: self.ctx.require_main,
@@ -416,7 +416,7 @@ impl<'a> SemaPipeline<'a> {
     fn run_post_check(&mut self) {
         let prof = self.prof;
         timed(prof, "post-check", 1, || {
-            transforms::pipeline::run_post_check(&mut self.ctx.program, &self.cfg, prof);
+            transforms::transforms_schedule::run_post_check(&mut self.ctx.program, &self.cfg, prof);
         });
     }
 
