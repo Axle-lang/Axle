@@ -141,9 +141,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: dummy_expr(),
                 then_block: then,
-                else_arm: (els)
-                    .map(axle_hir::HirElse::Block)
-                    .or_else(|| (None).map(axle_hir::HirElse::ElseIf)),
+                else_arm: els.map(axle_hir::HirElse::Block),
             }),
             sp(),
         )

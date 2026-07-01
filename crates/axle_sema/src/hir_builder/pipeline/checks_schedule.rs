@@ -50,16 +50,16 @@ fn gate_main_present(flags: &CheckFlags) -> bool {
     flags.require_main && !flags.is_stdlib_module
 }
 
-/// The blocking sequence, in execution order. `⟂` marks an interleaved
-/// mutating transform (rewrites the HIR rather than only diagnosing).
+/// The blocking sequence, in execution order. The three steps flagged as
+/// mutating transforms rewrite the HIR rather than only diagnosing.
 fn blocking_checks() -> Schedule<HirProgram, Vec<SemanticError>, CheckFlags> {
     Schedule::new(vec![
         step("ownership", &[], |p, e| checks::ownership::check(p, e)),
-        // ⟂ refcount balancing — after ownership settled the moves.
+        // Mutating transform: refcount balancing — after ownership settled the moves.
         step("refcount_balance", &["ownership"], |p, _e| {
             transforms::refcount_balance::run(p)
         }),
-        // ⟂ drop insertion — the one transform that also pushes errors.
+        // Mutating transform: drop insertion — the one transform that also pushes errors.
         step("drop_insertion", &["refcount_balance"], |p, e| {
             transforms::drop_insertion::run(p, e)
         }),
@@ -68,7 +68,7 @@ fn blocking_checks() -> Schedule<HirProgram, Vec<SemanticError>, CheckFlags> {
         }),
         step("flow", &[], |p, e| checks::flow::check(p, e)),
         step("return_type", &[], |p, e| checks::return_type::check(p, e)),
-        // ⟂ return widening — after the return types are checked.
+        // Mutating transform: return widening — after the return types are checked.
         step("return_widening", &["return_type"], |p, _e| {
             transforms::return_widening::run(p)
         }),
