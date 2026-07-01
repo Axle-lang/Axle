@@ -170,9 +170,8 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
         cached
     } else {
         let global = cg
-            .mcg
-            .builder
-            .build_global_string_ptr(msg, crate::labels::LL_PANIC_MSG_CSTR)?;
+            .ir()
+            .global_string_ptr(msg, crate::labels::LL_PANIC_MSG_CSTR)?;
         let p = global.as_pointer_value();
         cg.mcg.cstring_cache.insert(msg.to_string(), p);
         p

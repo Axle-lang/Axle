@@ -171,10 +171,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     cg.ir().position(end_bb);
     let ptr_ty = cg.opaque_ptr_type();
     let null = ptr_ty.const_null();
-    let phi = cg
-        .mcg
-        .builder
-        .build_phi(ptr_ty, labels::LL_TRY_UNWRAP_RESULT)?;
+    let phi = cg.ir().phi_node(ptr_ty, labels::LL_TRY_UNWRAP_RESULT)?;
     phi.add_incoming(&[(&own, unique_bb), (&null, shared_bb)]);
     Ok(phi.as_basic_value())
 }

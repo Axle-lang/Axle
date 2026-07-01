@@ -202,9 +202,8 @@ fn fpext_to_f64<'ctx, 'hir>(
     let f64_ty = cg.context.f64_type();
     Ok(match value {
         BasicValueEnum::FloatValue(fv) => cg
-            .mcg
-            .builder
-            .build_float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
+            .ir()
+            .float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
             .into(),
         other => other,
     })

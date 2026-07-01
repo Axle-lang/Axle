@@ -185,9 +185,8 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 
     cg.ir().position(merge_bb);
     let phi = cg
-        .mcg
-        .builder
-        .build_phi(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
+        .ir()
+        .phi_node(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
     phi.add_incoming(&[(&resolved, consume_end), (&fb, timeout_end)]);
     // Routes the expiry edge's raised `TimeoutException` to an enclosing
     // catch or propagates it. The consume edge was already polled before
@@ -235,22 +234,19 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         HirType::I64 => Ok(raw.into()),
         HirType::F32 => {
             let f64v = cg
-                .mcg
-                .builder
-                .build_bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?
+                .ir()
+                .bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?
                 .into_float_value();
-            let f32v = cg.mcg.builder.build_float_trunc(
-                f64v,
-                cg.context.f32_type(),
-                labels::LL_AWAIT_F64_TO_F32,
-            )?;
+            let f32v =
+                cg.ir()
+                    .float_trunc(f64v, cg.context.f32_type(), labels::LL_AWAIT_F64_TO_F32)?;
             Ok(f32v.into())
         }
-        HirType::F64 => Ok(cg.mcg.builder.build_bit_cast(
-            raw,
-            cg.context.f64_type(),
-            labels::LL_AWAIT_F64_BITS,
-        )?),
+        HirType::F64 => {
+            Ok(cg
+                .ir()
+                .bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?)
+        }
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)

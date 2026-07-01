@@ -129,7 +129,7 @@ pub(in crate::hir_codegen) fn intern_cstring<'ctx, 'hir>(
     if let Some(cached) = cg.mcg.cstring_cache.get(text).copied() {
         return Ok(cached);
     }
-    let global = cg.mcg.builder.build_global_string_ptr(text, label)?;
+    let global = cg.ir().global_string_ptr(text, label)?;
     mark_string_global(global);
     let ptr = global.as_pointer_value();
     cg.mcg.cstring_cache.insert(text.to_string(), ptr);

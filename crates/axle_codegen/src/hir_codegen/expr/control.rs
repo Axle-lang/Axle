@@ -82,7 +82,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
 
     cg.ir().position(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+    let phi = cg.ir().phi_node(ty, labels::LL_IFX_PHI)?;
     // The non-null `lhs` edge always reaches `merge_bb` (the conditional
     // branch's false target), so its incoming is unconditional. The
     // `rhs` edge is added only when it actually flowed into the merge.

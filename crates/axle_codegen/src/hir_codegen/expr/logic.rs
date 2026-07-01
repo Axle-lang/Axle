@@ -63,9 +63,8 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     // Merge with phi.
     cg.ir().position(merge_block);
     let phi: PhiValue<'ctx> = cg
-        .mcg
-        .builder
-        .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
+        .ir()
+        .phi_node(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
     phi.add_incoming(&[
         (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
         (&r as &dyn BasicValue<'ctx>, rhs_exit),

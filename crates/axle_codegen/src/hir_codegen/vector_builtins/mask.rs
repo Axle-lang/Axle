@@ -51,9 +51,8 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
         )
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
     let packed: IntValue<'ctx> = cg
-        .mcg
-        .builder
-        .build_bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?
+        .ir()
+        .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?
         .into_int_value();
     let i32_ty = cg.context.i32_type();
     let widened = cg

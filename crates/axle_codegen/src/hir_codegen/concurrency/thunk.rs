@@ -152,10 +152,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 
         // merge: pick boxed pointer or 0 via phi
         cg.ir().position(merge_bb);
-        let phi = cg
-            .mcg
-            .builder
-            .build_phi(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
+        let phi = cg.ir().phi_node(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
         phi.add_incoming(&[(&boxed, box_end), (&zero, throw_end)]);
         phi.as_basic_value().into_int_value()
     } else {
@@ -280,21 +277,17 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
             .build_int_s_extend(v, i64_ty, labels::LL_SPAWN_RET_SEXT_I64)?),
         (Some(BasicValueEnum::IntValue(v)), HirType::I64) => Ok(v),
         (Some(BasicValueEnum::FloatValue(v)), HirType::F32) => {
-            let as_f64 = cg.mcg.builder.build_float_ext(
-                v,
-                cg.context.f64_type(),
-                labels::LL_SPAWN_RET_F32_TO_F64,
-            )?;
+            let as_f64 =
+                cg.ir()
+                    .float_ext(v, cg.context.f64_type(), labels::LL_SPAWN_RET_F32_TO_F64)?;
             Ok(cg
-                .mcg
-                .builder
-                .build_bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
+                .ir()
+                .bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
                 .into_int_value())
         }
         (Some(BasicValueEnum::FloatValue(v)), HirType::F64) => Ok(cg
-            .mcg
-            .builder
-            .build_bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
+            .ir()
+            .bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
             .into_int_value()),
         (Some(BasicValueEnum::PointerValue(v)), HirType::HeapOwned(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapShared(_))

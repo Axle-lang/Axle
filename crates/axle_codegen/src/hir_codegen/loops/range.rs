@@ -146,10 +146,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // Header: build the empty phi first so the body sees `i` as a
     // direct SSA value, then emit the bounds compare + branch.
     cg.ir().position(header_bb);
-    let phi = cg
-        .mcg
-        .builder
-        .build_phi(ll_elem, labels::LL_LOOP_IND_LOAD)?;
+    let phi = cg.ir().phi_node(ll_elem, labels::LL_LOOP_IND_LOAD)?;
     let i_value: BasicValueEnum<'ctx> = phi.as_basic_value();
     cg.state
         .bindings

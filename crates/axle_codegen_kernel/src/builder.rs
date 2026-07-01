@@ -11,10 +11,10 @@
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
-use inkwell::types::{BasicType, BasicTypeEnum, IntType, PointerType};
+use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue, FloatValue, FunctionValue,
-    InstructionValue, IntValue, PointerValue,
+    GlobalValue, InstructionValue, IntValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
@@ -378,6 +378,63 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<IntValue<'ctx>> {
         Ok(self.builder.build_or(lhs, rhs, name)?)
+    }
+
+    /// Truncate `value` to the narrower float type `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn float_trunc(
+        &self,
+        value: FloatValue<'ctx>,
+        ty: FloatType<'ctx>,
+        name: &str,
+    ) -> IrResult<FloatValue<'ctx>> {
+        Ok(self.builder.build_float_trunc(value, ty, name)?)
+    }
+
+    /// Extend `value` to the wider float type `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn float_ext(
+        &self,
+        value: FloatValue<'ctx>,
+        ty: FloatType<'ctx>,
+        name: &str,
+    ) -> IrResult<FloatValue<'ctx>> {
+        Ok(self.builder.build_float_ext(value, ty, name)?)
+    }
+
+    /// Bit-cast `value` to `ty` (no bit reinterpretation cost).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn bit_cast<V: BasicValue<'ctx>, T: BasicType<'ctx>>(
+        &self,
+        value: V,
+        ty: T,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        Ok(self.builder.build_bit_cast(value, ty, name)?)
+    }
+
+    /// Intern `text` as a global string constant, returning its global.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<GlobalValue<'ctx>> {
+        Ok(self.builder.build_global_string_ptr(text, name)?)
+    }
+
+    /// Build an empty φ-node of type `ty`; the caller adds incomings via
+    /// [`inkwell::values::PhiValue::add_incoming`]. Use [`Self::phi`] when
+    /// all incomings are known upfront.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn phi_node<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<PhiValue<'ctx>> {
+        Ok(self.builder.build_phi(ty, name)?)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

@@ -165,9 +165,8 @@ fn fpext<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
-        .mcg
-        .builder
-        .build_float_ext(
+        .ir()
+        .float_ext(
             v.into_float_value(),
             target_ty.into_float_type(),
             labels::LL_FPEXT,
@@ -182,9 +181,8 @@ fn fptrunc<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
-        .mcg
-        .builder
-        .build_float_trunc(
+        .ir()
+        .float_trunc(
             v.into_float_value(),
             target_ty.into_float_type(),
             labels::LL_FPTRUNC,
@@ -212,15 +210,11 @@ fn reinterpret<'ctx, 'hir>(
                 it.get_bit_width(),
                 "Reinterpret int cast requires equal bit widths"
             );
-            Ok(cg
-                .mcg
-                .builder
-                .build_bit_cast(v, target_ty, labels::LL_BITCAST)?)
+            Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?)
         }
-        (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => Ok(cg
-            .mcg
-            .builder
-            .build_bit_cast(v, target_ty, labels::LL_BITCAST)?),
+        (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => {
+            Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?)
+        }
         (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => Ok(v),
         // `ptr → i64` — LLVM `ptrtoint`. Used by user-side `unsafe`
         // code doing explicit pointer arith (`(p as i64 + i*4) as ptr<T>`).
