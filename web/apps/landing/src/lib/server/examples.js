@@ -64,10 +64,23 @@ export const scenarios = sortedByPath(scenarioRaw).map((raw) => {
   return { label: data.label, file: data.file, axle: blocks.axle ?? '', langs };
 });
 
-// "Why Axle" cards: frontmatter icon/title, the body is the description.
+// A minimal inline formatter for card copy: HTML-escape first, then map
+// **bold** and ==highlight== to markup. Keeps the source Markdown clean
+// (no raw HTML in the .md), rendered via {@html} on the card side.
+function inlineFmt(md) {
+  return md
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/==(.+?)==/g, '<span class="mark text-accent">$1</span>');
+}
+
+// "Why Axle" cards: frontmatter icon/title, the body is the description
+// (Markdown with **bold** / ==highlight==, formatted by inlineFmt).
 export const features = sortedByPath(featureRaw).map((raw) => {
   const { data, content } = matter(raw);
-  return { icon: data.icon, title: data.title, desc: content.trim() };
+  return { icon: data.icon, title: data.title, desc: inlineFmt(content.trim()) };
 });
 
 // Hero / "Why Axle" header / CTA copy (all in the frontmatter).

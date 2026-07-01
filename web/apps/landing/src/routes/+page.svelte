@@ -81,12 +81,12 @@
     {#snippet header()}
       <Eyebrow>{L.why.eyebrow}</Eyebrow>
       <h2 class="text-[clamp(27px,3.6vw,40px)] font-semibold tracking-[-0.02em] mt-3 leading-[1.1]">
-        {L.why.title}
+        {@html L.why.title}
       </h2>
     {/snippet}
 
     {#each data.features as f}
-      <FeatureCard icon={f.icon} title={f.title}>{f.desc}</FeatureCard>
+      <FeatureCard icon={f.icon} title={f.title}>{@html f.desc}</FeatureCard>
     {/each}
   </FeatureGrid>
 
@@ -128,6 +128,29 @@
       <Button href={route('benchmarks')} variant="secondary"
         >{$t(K.action.seeAllBenchmarks)} <Icon name="arrow" stroke={2} /></Button
       >
+    </div>
+  </Section>
+
+  <!-- ROADMAP -->
+  <Section bordered>
+    <Eyebrow>{L.roadmap.eyebrow}</Eyebrow>
+    <h2 class="text-[clamp(27px,3.6vw,40px)] font-semibold tracking-[-0.02em] mt-3 leading-[1.1]">
+      {@html L.roadmap.title}
+    </h2>
+    <p class="mt-4 max-w-[62ch] text-[16px] leading-relaxed text-muted">{L.roadmap.lead}</p>
+    <div class="mt-8 grid gap-4 sm:grid-cols-2">
+      {#each L.roadmap.items as item}
+        <div class="rounded-lg border border-line bg-surface p-5">
+          <div class="flex items-center gap-2.5">
+            <span
+              class="rounded border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent"
+              >Planned</span
+            >
+            <h3 class="text-[15px] font-semibold">{item.title}</h3>
+          </div>
+          <p class="mt-2 text-[14px] leading-relaxed text-muted">{@html item.body}</p>
+        </div>
+      {/each}
     </div>
   </Section>
 
