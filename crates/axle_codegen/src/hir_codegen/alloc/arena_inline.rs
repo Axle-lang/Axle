@@ -225,15 +225,9 @@ fn emit_bump_check<'ctx, 'hir>(
         .get_insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::ARENA_INLINE_NO_INSERT_BLOCK))?;
-    let fast = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARENA_FAST_BB);
-    let slow = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARENA_SLOW_BB);
-    let done = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARENA_DONE_BB);
+    let fast = cg.ir().append_in(parent_fn, labels::LL_ARENA_FAST_BB);
+    let slow = cg.ir().append_in(parent_fn, labels::LL_ARENA_SLOW_BB);
+    let done = cg.ir().append_in(parent_fn, labels::LL_ARENA_DONE_BB);
 
     let builder = &cg.mcg.builder;
     let cur = builder

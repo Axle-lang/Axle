@@ -58,12 +58,8 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     }
     // `if ptr != null { dtor; free; }` — `None` (null) frees nothing.
     let function = cg.current_function()?;
-    let do_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_DROP_OWNED_DO_BB);
-    let end_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_DROP_OWNED_END_BB);
+    let do_bb = cg.ir().append_in(function, labels::LL_DROP_OWNED_DO_BB);
+    let end_bb = cg.ir().append_in(function, labels::LL_DROP_OWNED_END_BB);
     let is_null = cg
         .mcg
         .builder

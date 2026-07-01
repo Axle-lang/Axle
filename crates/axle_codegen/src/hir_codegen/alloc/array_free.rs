@@ -102,12 +102,8 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
         .get_insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let drop_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_REFCOUNT_DROP_BB);
-    let end_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_REFCOUNT_END_BB);
+    let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
+    let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
 
     let one = i32_ty.const_int(1, false);
     let is_zero = cg.mcg.builder.build_int_compare(
@@ -208,21 +204,11 @@ where
         .get_insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let header_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_HEADER_BB);
-    let body_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_BODY_BB);
-    let cleanup_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_CLEANUP_BB);
-    let cont_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_CONT_BB);
-    let exit_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_EXIT_BB);
+    let header_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_HEADER_BB);
+    let body_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_BODY_BB);
+    let cleanup_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_CLEANUP_BB);
+    let cont_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_CONT_BB);
+    let exit_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_EXIT_BB);
 
     let i_slot = cg
         .mcg

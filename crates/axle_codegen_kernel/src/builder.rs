@@ -80,13 +80,22 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             .is_some()
     }
 
-    /// Append a fresh basic block named `label` to the current function.
+    /// Append a fresh basic block named `label` to the current function
+    /// (derived from the insert block). Use [`Self::append_in`] when the
+    /// builder may not be positioned at the target function yet.
     ///
     /// # Errors
     /// [`IrError::Shape`] when no function is positioned.
     pub fn append(&self, label: &str) -> IrResult<BasicBlock<'ctx>> {
         let f = self.current_function()?;
         Ok(self.ctx.append_basic_block(f, label))
+    }
+
+    /// Append a fresh basic block named `label` to `function`. Infallible
+    /// — the function is explicit, so it needs no positioned insert block
+    /// (the direct analogue of inkwell's `context.append_basic_block`).
+    pub fn append_in(&self, function: FunctionValue<'ctx>, label: &str) -> BasicBlock<'ctx> {
+        self.ctx.append_basic_block(function, label)
     }
 
     /// Position the builder at the end of `bb`.

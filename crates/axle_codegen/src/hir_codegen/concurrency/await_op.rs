@@ -138,15 +138,9 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         .into_int_value();
 
     let function = cg.current_function()?;
-    let consume_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_CONSUME);
-    let timeout_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_EXPIRED);
-    let merge_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_MERGE);
+    let consume_bb = cg.ir().append_in(function, labels::LL_AWAIT_TIMEOUT_CONSUME);
+    let timeout_bb = cg.ir().append_in(function, labels::LL_AWAIT_TIMEOUT_EXPIRED);
+    let merge_bb = cg.ir().append_in(function, labels::LL_AWAIT_TIMEOUT_MERGE);
     cg.ir().cond_br(done, consume_bb, timeout_bb)?;
 
     cg.ir().position(consume_bb);

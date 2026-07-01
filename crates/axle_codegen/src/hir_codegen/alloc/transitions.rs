@@ -139,15 +139,9 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
         .into_int_value();
 
     let function = cg.current_function()?;
-    let unique_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
-    let shared_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_TRY_UNWRAP_SHARED_BB);
-    let end_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_TRY_UNWRAP_END_BB);
+    let unique_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
+    let shared_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_SHARED_BB);
+    let end_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_END_BB);
 
     let one = cg.context.i32_type().const_int(1, false);
     let is_unique = cg.mcg.builder.build_int_compare(

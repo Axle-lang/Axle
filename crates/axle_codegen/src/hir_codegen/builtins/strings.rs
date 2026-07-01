@@ -105,8 +105,8 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     let func = entry_bb
         .get_parent()
         .ok_or_else(|| internal_err(msg::STRLEN_NO_PARENT_FN.to_string()))?;
-    let loop_bb = cg.context.append_basic_block(func, labels::LL_STRLEN_LOOP);
-    let exit_bb = cg.context.append_basic_block(func, labels::LL_STRLEN_EXIT);
+    let loop_bb = cg.ir().append_in(func, labels::LL_STRLEN_LOOP);
+    let exit_bb = cg.ir().append_in(func, labels::LL_STRLEN_EXIT);
 
     builder.build_unconditional_branch(loop_bb)?;
     builder.position_at_end(loop_bb);

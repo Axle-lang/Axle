@@ -62,7 +62,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .mcg
         .module
         .add_function(&name, thunk_ty, Some(Linkage::Internal));
-    let entry = cg.context.append_basic_block(thunk, labels::LL_ENTRY_BB);
+    let entry = cg.ir().append_in(thunk, labels::LL_ENTRY_BB);
 
     let saved = cg.mcg.builder.get_insert_block();
     cg.ir().position(entry);
@@ -122,15 +122,9 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             .call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?
             .into_int_value();
 
-        let box_bb = cg
-            .context
-            .append_basic_block(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
-        let throw_bb = cg
-            .context
-            .append_basic_block(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
-        let merge_bb = cg
-            .context
-            .append_basic_block(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
+        let box_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
+        let throw_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
+        let merge_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
 
         // exception set → skip boxing, go to throw path
         cg.ir().cond_br(has_exc, throw_bb, box_bb)?;

@@ -100,17 +100,16 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
 
         let function = cg.current_function()?;
         let (header_label, body_label, exit_label) = labels_for(shape);
-        let header_bb = cg.context.append_basic_block(function, header_label);
-        let body_bb = cg.context.append_basic_block(function, body_label);
+        let header_bb = cg.ir().append_in(function, header_label);
+        let body_bb = cg.ir().append_in(function, body_label);
         let update_bb = if matches!(shape, LoopShape::For) && update.is_some() {
             Some(
-                cg.context
-                    .append_basic_block(function, labels::LL_FOR_UPDATE),
+                cg.ir().append_in(function, labels::LL_FOR_UPDATE),
             )
         } else {
             None
         };
-        let exit_bb = cg.context.append_basic_block(function, exit_label);
+        let exit_bb = cg.ir().append_in(function, exit_label);
 
         // Pre-header: jump into whichever block evaluates first.
         let first = match shape {

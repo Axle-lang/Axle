@@ -84,16 +84,12 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::DROP_ENUM_NO_BLOCK))?;
     let cur_fn = cg.current_function()?;
-    let cont_bb = cg
-        .context
-        .append_basic_block(cur_fn, labels::LL_DROP_ENUM_CONT);
+    let cont_bb = cg.ir().append_in(cur_fn, labels::LL_DROP_ENUM_CONT);
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
 
     let mut cases = Vec::with_capacity(owning.len());
     for (disc, field_tys, owning_fields) in &owning {
-        let case_bb = cg
-            .context
-            .append_basic_block(cur_fn, labels::LL_DROP_ENUM_CASE);
+        let case_bb = cg.ir().append_in(cur_fn, labels::LL_DROP_ENUM_CASE);
         cg.ir().position(case_bb);
         let variant_st = cg.context.struct_type(field_tys, false);
         for (fi, drop) in owning_fields {

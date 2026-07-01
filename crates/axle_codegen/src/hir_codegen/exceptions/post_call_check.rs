@@ -56,12 +56,8 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     .build_basic(labels::LL_THROW_CALL)?
     .into_int_value();
 
-    let unwind_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_POST_CALL_UNWIND);
-    let normal_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_POST_CALL_CONT);
+    let unwind_bb = cg.ir().append_in(function, labels::LL_POST_CALL_UNWIND);
+    let normal_bb = cg.ir().append_in(function, labels::LL_POST_CALL_CONT);
     let branch_inst = cg.ir().cond_br(has_exc, unwind_bb, normal_bb)?;
     // Tag the unwind path as cold (1 / 2000) so LLVM's CFG layout
     // pushes the propagation block out of the hot path. Critical

@@ -86,8 +86,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
             );
         }
         let next_bb = if i + 1 < catches.len() {
-            cg.context
-                .append_basic_block(function, &labels::ll_try_dispatch_next(i))
+            cg.ir().append_in(function, &labels::ll_try_dispatch_next(i))
         } else {
             layout.rethrow_bb
         };

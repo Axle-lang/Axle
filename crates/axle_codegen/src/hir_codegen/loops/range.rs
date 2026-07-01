@@ -126,10 +126,8 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::FOR_OF_RANGE_NO_INSERT_BLOCK))?;
 
     let function = cg.current_function()?;
-    let header_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_FOR_HEADER);
-    let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
+    let header_bb = cg.ir().append_in(function, labels::LL_FOR_HEADER);
+    let body_bb = cg.ir().append_in(function, labels::LL_FOR_BODY);
     // The dedicated update block is **only** appended when the body
     // can `continue` to it. Without an outer `continue`, the
     // increment folds into the tail of `body_bb` and the extra
@@ -139,13 +137,12 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // to re-walk the body to make this decision.
     let update_bb = if body_has_outer_continue {
         Some(
-            cg.context
-                .append_basic_block(function, labels::LL_FOR_UPDATE),
+            cg.ir().append_in(function, labels::LL_FOR_UPDATE),
         )
     } else {
         None
     };
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
+    let exit_bb = cg.ir().append_in(function, labels::LL_FOR_EXIT);
 
     cg.ir().br(header_bb)?;
 
@@ -412,9 +409,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     // DCE clears the dead block at any opt level above -O0.
     if cg.current_block_is_terminated() {
         let function = cg.current_function()?;
-        let dead_bb = cg
-            .context
-            .append_basic_block(function, labels::LL_FOR_UPDATE_DEAD);
+        let dead_bb = cg.ir().append_in(function, labels::LL_FOR_UPDATE_DEAD);
         cg.ir().position(dead_bb);
         let next = emit_latch(cg, i_value, header_bb, vectorize_hint)?;
         return Ok((next, dead_bb));

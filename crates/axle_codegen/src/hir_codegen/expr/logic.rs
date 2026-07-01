@@ -26,12 +26,8 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
 
-    let rhs_block = cg
-        .context
-        .append_basic_block(function, labels::LL_LOGIC_RHS);
-    let merge_block = cg
-        .context
-        .append_basic_block(function, labels::LL_LOGIC_MERGE);
+    let rhs_block = cg.ir().append_in(function, labels::LL_LOGIC_RHS);
+    let merge_block = cg.ir().append_in(function, labels::LL_LOGIC_MERGE);
 
     // Short-circuit rules:
     //   `&&` — if lhs is true, need to evaluate rhs; else skip to

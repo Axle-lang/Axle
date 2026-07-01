@@ -93,15 +93,9 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     cg.typed_store(slot, zero, result_ty)?;
 
     let function = cg.current_function()?;
-    let null_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_SAFE_NULL);
-    let load_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_SAFE_LOAD);
-    let merge_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_SAFE_MERGE);
+    let null_bb = cg.ir().append_in(function, labels::LL_SAFE_NULL);
+    let load_bb = cg.ir().append_in(function, labels::LL_SAFE_LOAD);
+    let merge_bb = cg.ir().append_in(function, labels::LL_SAFE_MERGE);
 
     let is_null = cg
         .mcg

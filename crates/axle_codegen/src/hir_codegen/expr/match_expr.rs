@@ -25,9 +25,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
 
     let current_fn = cg.current_function()?;
 
-    let merge_bb = cg
-        .context
-        .append_basic_block(current_fn, labels::LL_MATCH_MERGE);
+    let merge_bb = cg.ir().append_in(current_fn, labels::LL_MATCH_MERGE);
     // No initial `zero_of` store: a non-exhaustive fall-through is
     // routed to `unreachable` below, so the alloca is only ever
     // observed via an arm body's store. A pre-store would silently
@@ -36,12 +34,8 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     let merge_alloca = cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
 
     for (i, arm) in arms.iter().enumerate() {
-        let arm_body_bb = cg
-            .context
-            .append_basic_block(current_fn, &labels::ll_match_arm(i));
-        let next_bb = cg
-            .context
-            .append_basic_block(current_fn, &labels::ll_match_next(i));
+        let arm_body_bb = cg.ir().append_in(current_fn, &labels::ll_match_arm(i));
+        let next_bb = cg.ir().append_in(current_fn, &labels::ll_match_next(i));
 
         // Pattern-matching emission also discovers the arm's
         // bindings (top-level `Binding` plus any nested inside a
@@ -57,8 +51,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // in scope but before the body runs, so we route the
         // matched case through a dedicated guard-check BB.
         let guard_bb = arm.guard.as_ref().map(|_| {
-            cg.context
-                .append_basic_block(current_fn, &labels::ll_match_guard(i))
+            cg.ir().append_in(current_fn, &labels::ll_match_guard(i))
         });
         let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
         cg.ir().cond_br(matches, on_match_bb, next_bb)?;

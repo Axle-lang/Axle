@@ -253,8 +253,8 @@ fn emit_guard_with<'ctx, 'hir>(
     use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 
     let function = cg.current_function()?;
-    let panic_bb = cg.context.append_basic_block(function, panic_bb_label);
-    let ok_bb = cg.context.append_basic_block(function, ok_bb_label);
+    let panic_bb = cg.ir().append_in(function, panic_bb_label);
+    let ok_bb = cg.ir().append_in(function, ok_bb_label);
     let br = cg.ir().cond_br(bad, panic_bb, ok_bb)?;
     // The `RuntimeErrorGuard` profile (`(1, 1000)`) was authored for
     // this site (see `branch_weights::BranchProfile` doc). Without it,
@@ -306,7 +306,7 @@ mod tests {
             .mcg
             .module
             .add_function("call_builder_host", host_ty, None);
-        let entry = cg.context.append_basic_block(host, "entry");
+        let entry = cg.ir().append_in(host, "entry");
         cg.ir().position(entry);
         cg
     }
@@ -344,7 +344,7 @@ mod tests {
         // After the first `unreachable`, re-position the builder in a
         // fresh block so the second emit has a live insertion point.
         let host = cg.current_function().expect("host function");
-        let second = cg.context.append_basic_block(host, "second");
+        let second = cg.ir().append_in(host, "second");
         cg.ir().position(second);
         emit_panic_msg(&mut cg, "boom", crate::labels::LL_NOOP).expect("second panic emit");
 

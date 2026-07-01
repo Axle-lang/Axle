@@ -181,15 +181,9 @@ fn emit_loop_fill<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
         .get_parent()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_DETACHED_BLOCK))?;
-    let cond_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_ARR_FILL_COND);
-    let body_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_ARR_FILL_BODY);
-    let exit_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_ARR_FILL_EXIT);
+    let cond_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_COND);
+    let body_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_BODY);
+    let exit_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_EXIT);
 
     let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
     cg.mcg.builder.build_store(counter, zero)?;

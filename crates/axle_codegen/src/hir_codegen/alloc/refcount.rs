@@ -87,12 +87,8 @@ fn emit_dec_with_drop<'ctx, 'hir>(
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
 
-    let drop_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_REFCOUNT_DROP_BB);
-    let end_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_REFCOUNT_END_BB);
+    let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
+    let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
 
     let one = i32_int_ty.const_int(1, false);
     let is_zero = cg.mcg.builder.build_int_compare(

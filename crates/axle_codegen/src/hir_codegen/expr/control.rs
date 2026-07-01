@@ -63,10 +63,8 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let coalesce_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
-    let merge_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_IFX_MERGE);
+    let coalesce_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
+    let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
     let br = cg.ir().cond_br(is_null, coalesce_bb, merge_bb)?;
     branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
 
@@ -118,11 +116,9 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let c = cg.lower_int(cond)?;
-    let then_bb = cg.context.append_basic_block(function, labels::LL_IFX_THEN);
-    let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
-    let merge_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_IFX_MERGE);
+    let then_bb = cg.ir().append_in(function, labels::LL_IFX_THEN);
+    let else_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
+    let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
 
     cg.ir().cond_br(c, then_bb, else_bb)?;
 

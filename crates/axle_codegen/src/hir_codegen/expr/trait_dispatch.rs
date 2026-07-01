@@ -76,12 +76,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .into_int_value();
 
     let current_fn = cg.current_function()?;
-    let merge_bb = cg
-        .context
-        .append_basic_block(current_fn, labels::LL_TRAIT_DISPATCH_MERGE);
-    let default_bb = cg
-        .context
-        .append_basic_block(current_fn, labels::LL_TRAIT_DISPATCH_DEFAULT);
+    let merge_bb = cg.ir().append_in(current_fn, labels::LL_TRAIT_DISPATCH_MERGE);
+    let default_bb = cg.ir().append_in(current_fn, labels::LL_TRAIT_DISPATCH_DEFAULT);
 
     // A non-Unit result is funnelled through a slot the cases store into
     // and the merge reads back, sidestepping a phi over the case blocks.
@@ -97,8 +93,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .enumerate()
         .map(|(i, (_, fid))| {
             (
-                cg.context
-                    .append_basic_block(current_fn, &labels::ll_trait_case(i)),
+                cg.ir().append_in(current_fn, &labels::ll_trait_case(i)),
                 *fid,
             )
         })
