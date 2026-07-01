@@ -625,7 +625,13 @@ platform-bearing crates — `axle_runtime`, `axle_stdlib` — must
 `cargo check` for `x86_64-pc-windows-gnu`: every OS specific lives
 behind a single seam (`net/async_io_sys.rs`,
 `coro_scheduler::poll_fds`, …) and a unix-only import outside it
-must fail the gate, not break the other platform silently).
+must fail the gate, not break the other platform silently),
+`check_l0_purity.sh` (R-09: the L0 kernel crates — `axle_sema_kernel`,
+`axle_codegen_kernel` — are language-agnostic mechanism; they depend
+only on `axle_common` (+ `inkwell` for the codegen kernel) and reference
+no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), so the
+pass scheduler / fixpoint engine / IR builder stay reusable and testable
+apart from Axle's semantics).
 
 This §11 table is the **authoritative** list of watchdogs (CONV-045);
 `CLAUDE.md` and `.claude/docs/overview/pipeline.md` reference it rather

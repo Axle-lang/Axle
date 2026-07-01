@@ -1,0 +1,25 @@
+//! LLVM IR construction kernel — Layer 0 (L0 KERNEL).
+//!
+//! The low-level, HIR-agnostic **mechanism** on which `axle_codegen`
+//! builds its lowerers. It owns the raw LLVM plumbing a back-end
+//! repeats — appending basic blocks, branching, sealing φ-nodes,
+//! loading / storing — behind a small carrier ([`FnBuilder`]) that holds
+//! the `Context` + `Builder` and exposes chained, intention-named
+//! operations. It references neither the HIR nor any Axle type: the
+//! decision *what* to emit stays in `axle_codegen` (which reads the
+//! HIR); this crate only *assembles* the IR it is told to.
+//!
+//! Modules:
+//! - [`builder`] — [`FnBuilder`], the IR-assembly carrier, plus
+//!   [`IrError`] (mapped back to `CodegenError` by one `From` on the
+//!   codegen side).
+//! - [`diamond`] — [`diamond::Diamond`], the 2-way control-flow diamond
+//!   φ-seal, decoupled from `ProgramCodegen`.
+
+#![forbid(unsafe_code)]
+
+pub mod builder;
+pub mod diamond;
+
+pub use builder::{FnBuilder, IrError, IrResult};
+pub use diamond::Diamond;

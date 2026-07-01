@@ -10,6 +10,8 @@ is a nightly-only `cargo-fuzz` target — see `crates/axle_fuzz/README.md`.
 | `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | `crates/axle_diagnostics/README.md` |
 | `axle_ast` | L1 | AST nodes + AstVisitor | `crates/axle_ast/README.md` |
 | `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata | `crates/axle_hir/README.md` |
+| `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Schedule` (ordered pass runner) + `dataflow` (monotone fixpoint engine). Depends only on `axle_common`; references no Axle type. `axle_sema` builds its policy on top. | `crates/axle_sema_kernel/README.md` |
+| `axle_codegen_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (block / branch / φ / memory assembly) + `Diamond` (2-way φ-seal). Depends only on `inkwell`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. | `crates/axle_codegen_kernel/README.md` |
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/axle_parser/README.md` |
 | `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/axle_sema/README.md` |
@@ -60,6 +62,9 @@ Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml
 
 ### R-08 — `axle_runtime` is linked into user binaries
 `crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_sema`, `axle_codegen`, `axle_cli`, `axle_stdlib` for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
+
+### R-09 — L0 kernel crates stay Axle-agnostic
+The L0 kernel crates (`axle_sema_kernel`, and the forthcoming `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They depend only on `axle_common` (plus `inkwell` for the codegen kernel) and reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …). `axle_sema` / `axle_codegen` build their policy on top. `tools/check_l0_purity.sh` greps their sources and manifests; `tools/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
 
 ## Centralised strings
 

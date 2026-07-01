@@ -1,0 +1,33 @@
+# axle_codegen_kernel — L0 LLVM IR construction kernel
+
+The low-level, **HIR-agnostic** mechanism on which `axle_codegen` builds
+its lowerers. It owns the raw LLVM plumbing a back-end repeats — behind a
+small carrier that exposes intention-named operations.
+
+Depends only on `inkwell`. References no HIR / Axle type (`HirProgram`,
+`HirExpr`, …) — enforced by `tools/check_l0_purity.sh` (rule R-09) and
+`tools/check_layers.sh`. `#![forbid(unsafe_code)]`: it exposes only safe
+LLVM operations (e.g. `struct_gep`); the rare `unsafe` general GEPs stay
+confined in `axle_codegen`.
+
+## Modules
+
+- **`builder`** — `FnBuilder<'ctx, 'a>` holds the `Context` + `Builder`
+  and exposes `append` / `position` / `br` / `cond_br` / `unreachable` /
+  `phi` / `zero_of` / `opaque_ptr_type` / `const_bool` / … The current
+  function is derived from the builder's insert block, so acquiring one
+  (`cg.ir()`) is cheap and infallible. `IrError` is either an inkwell
+  `BuilderError` or a `Shape(&'static str)` structural violation.
+
+- **`diamond`** — `Diamond::seal` joins a 2-way control-flow diamond with
+  a φ, handling both-live / one-live / both-dead shapes. Decoupled from
+  any HIR carrier: the caller lowers each branch (reading the HIR) and
+  hands in the resulting `(value, exit_block)` pairs.
+
+## Consumers
+
+`axle_codegen` reaches this crate through `ProgramCodegen::ir()` and maps
+`IrError` back to `CodegenError` via one `From` impl (structural
+violations render through `error::msg::ir_shape_violation`). The decision
+of *what* to emit — reading the HIR — stays in `axle_codegen`; this crate
+only assembles the IR it is told to.
