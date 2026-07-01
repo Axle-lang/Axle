@@ -123,11 +123,10 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         HirStmtKind::If(i) => {
             v.visit_expr(&i.condition);
             v.visit_block(&i.then_block);
-            if let Some(b) = &i.else_block {
-                v.visit_block(b);
-            }
-            if let Some(ei) = &i.else_if {
-                v.visit_stmt(ei);
+            match &i.else_arm {
+                Some(crate::stmt::HirElse::Block(b)) => v.visit_block(b),
+                Some(crate::stmt::HirElse::ElseIf(ei)) => v.visit_stmt(ei),
+                None => {}
             }
         }
         HirStmtKind::While(w) => {

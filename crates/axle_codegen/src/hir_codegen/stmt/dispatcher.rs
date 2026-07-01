@@ -56,13 +56,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             var_decl::lower_variable_decl(cg, v.local, &v.name, &v.ty, v.init.as_ref())
         }
 
-        HirStmtKind::If(i) => if_stmt::lower_if(
-            cg,
-            &i.condition,
-            &i.then_block,
-            i.else_block.as_ref(),
-            i.else_if.as_deref(),
-        ),
+        HirStmtKind::If(i) => {
+            if_stmt::lower_if(cg, &i.condition, &i.then_block, i.else_block(), i.else_if())
+        }
 
         HirStmtKind::While(w) => loops::lower_while(cg, w),
         HirStmtKind::DoWhile(dw) => loops::lower_do_while(cg, dw),

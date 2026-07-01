@@ -71,7 +71,7 @@ fn stmt_throw_exit(stmt: &HirStmt) -> Option<Exit> {
         HirStmtKind::Block(b) => block_throw_exit(b),
         HirStmtKind::If(i) => {
             let then_exit = block_throw_exit(&i.then_block);
-            let else_exit = match (&i.else_block, &i.else_if) {
+            let else_exit = match (i.else_block(), i.else_if()) {
                 (Some(b), _) => block_throw_exit(b),
                 (None, Some(ei)) => stmt_throw_exit(ei),
                 // No `else` — the `if` can fall through, so it never
@@ -141,8 +141,9 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: dummy_expr(),
                 then_block: then,
-                else_block: els,
-                else_if: None,
+                else_arm: (els)
+                    .map(axle_hir::HirElse::Block)
+                    .or_else(|| (None).map(axle_hir::HirElse::ElseIf)),
             }),
             sp(),
         )

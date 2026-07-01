@@ -32,13 +32,69 @@ pub struct HirVariableDecl {
     pub mutability: Mutability,
 }
 
-/// `if` statement payload with optional `else` / `else if` branches.
+/// `if` statement payload with an optional `else` / `else if` arm.
+///
+/// The single `else_arm` makes "block vs else-if" a sum type: an `if`
+/// can carry a terminal `else { … }` **or** an `else if …` chain **or**
+/// nothing — never both at once (the illegal state a separate
+/// `(else_block, else_if)` pair could represent is now unrepresentable).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirIfStmt {
     pub condition: HirExpr,
     pub then_block: HirBlock,
-    pub else_block: Option<HirBlock>,
-    pub else_if: Option<Box<HirStmt>>,
+    pub else_arm: Option<HirElse>,
+}
+
+/// The else arm of an `if`: a terminal block or an `else if` chain.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum HirElse {
+    /// A terminal `else { … }` block.
+    Block(HirBlock),
+    /// An `else if …` chain, carried as the nested `if` statement.
+    ElseIf(Box<HirStmt>),
+}
+
+/// Borrowed view of an `if`'s else arm. Mirror of [`HirElse`] holding
+/// references, returned by [`HirIfStmt::else_branch`].
+pub enum HirElseRef<'a> {
+    /// A terminal `else { … }` block.
+    Block(&'a HirBlock),
+    /// An `else if …` chain, carried as the nested `if` statement.
+    ElseIf(&'a HirStmt),
+}
+
+impl HirIfStmt {
+    /// `true` when this `if` carries any `else` / `else if` arm.
+    pub fn has_else(&self) -> bool {
+        self.else_arm.is_some()
+    }
+
+    /// The else arm as a borrowed view, or `None` for a bare `if`.
+    pub fn else_branch(&self) -> Option<HirElseRef<'_>> {
+        match &self.else_arm {
+            Some(HirElse::Block(block)) => Some(HirElseRef::Block(block)),
+            Some(HirElse::ElseIf(stmt)) => Some(HirElseRef::ElseIf(stmt)),
+            None => None,
+        }
+    }
+
+    /// The terminal `else { … }` block, if the else arm is a block
+    /// (`None` for a bare `if` or an `else if` chain).
+    pub fn else_block(&self) -> Option<&HirBlock> {
+        match &self.else_arm {
+            Some(HirElse::Block(block)) => Some(block),
+            _ => None,
+        }
+    }
+
+    /// The `else if …` chain, if the else arm is one (`None` for a bare
+    /// `if` or a terminal `else` block).
+    pub fn else_if(&self) -> Option<&HirStmt> {
+        match &self.else_arm {
+            Some(HirElse::ElseIf(stmt)) => Some(stmt),
+            _ => None,
+        }
+    }
 }
 
 /// `while cond { body }` payload.

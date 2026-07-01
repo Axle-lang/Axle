@@ -151,10 +151,10 @@ fn is_branch_return_shape(body: &HirBlock) -> bool {
 /// on the absI64-style match where the cost is two LLVM IR
 /// instructions plus a conditional branch.
 fn is_simple_then_return_if(if_node: &HirIfStmt) -> bool {
-    if if_node.else_if.is_some() {
+    if if_node.else_if().is_some() {
         return false;
     }
-    if let Some(else_block) = &if_node.else_block {
+    if let Some(else_block) = if_node.else_block() {
         if !else_block.stmts.is_empty() || else_block.result.is_some() {
             return false;
         }

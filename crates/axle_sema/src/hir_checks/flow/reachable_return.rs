@@ -134,8 +134,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block,
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             sp(),
         );

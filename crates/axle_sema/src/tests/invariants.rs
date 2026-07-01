@@ -51,12 +51,8 @@ where
         HirStmtKind::Block(b) => find_in_hir_block(b, pred),
         HirStmtKind::If(i) => find_in_hir_expr(&i.condition, pred)
             .or_else(|| find_in_hir_block(&i.then_block, pred))
-            .or_else(|| {
-                i.else_block
-                    .as_ref()
-                    .and_then(|b| find_in_hir_block(b, pred))
-            })
-            .or_else(|| i.else_if.as_ref().and_then(|s| find_in_hir_stmt(s, pred))),
+            .or_else(|| i.else_block().and_then(|b| find_in_hir_block(b, pred)))
+            .or_else(|| i.else_if().and_then(|s| find_in_hir_stmt(s, pred))),
         // Loops, try/catch, throw, defer, synchronized — the control-flow
         // statements whose nested expressions were previously dropped by
         // the `_` arm, so an invariant could never reach an expression
@@ -426,12 +422,12 @@ where
         match &s.kind {
             HirStmtKind::If(i) => {
                 n += count_stmts_matching(&i.then_block, pred);
-                if let Some(b) = &i.else_block {
+                if let Some(b) = i.else_block() {
                     n += count_stmts_matching(b, pred);
                 }
-                if let Some(ei) = &i.else_if {
+                if let Some(ei) = i.else_if() {
                     let mut tmp = HirBlock::empty(s.span);
-                    tmp.stmts.push((**ei).clone());
+                    tmp.stmts.push(ei.clone());
                     n += count_stmts_matching(&tmp, pred);
                 }
             }

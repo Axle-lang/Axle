@@ -47,14 +47,13 @@ fn if_then_else_returns_each_branch() {
                 )],
                 Span::dummy(),
             ),
-            else_block: Some(HirBlock::new(
+            else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
                 vec![HirStmt::new(
                     HirStmtKind::Return(Some(int_lit(2))),
                     Span::dummy(),
                 )],
                 Span::dummy(),
-            )),
-            else_if: None,
+            ))),
         }),
         Span::dummy(),
     )];

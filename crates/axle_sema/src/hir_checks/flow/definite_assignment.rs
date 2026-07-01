@@ -221,7 +221,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 // Build the else arm's post-state and divergence. The
                 // `else if` chain is itself an `if` statement; recurse
                 // through the same join logic by visiting it as a stmt.
-                let (else_state, else_div) = match (&i.else_block, &i.else_if) {
+                let (else_state, else_div) = match (i.else_block(), i.else_if()) {
                     (Some(b), _) => (
                         self.run_branch(|s| s.visit_scope(b)),
                         block_terminates(b, false),
@@ -533,8 +533,10 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![assign_local(0, int_lit(1))], sp()),
-                else_block: Some(HirBlock::new(vec![assign_local(0, int_lit(2))], sp())),
-                else_if: None,
+                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
+                    vec![assign_local(0, int_lit(2))],
+                    sp(),
+                ))),
             }),
             sp(),
         );
@@ -564,8 +566,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![assign_local(0, int_lit(1))], sp()),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             sp(),
         );
@@ -592,8 +593,10 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![assign_local(0, int_lit(1))], sp()),
-                else_block: Some(HirBlock::new(vec![ret(int_lit(0))], sp())),
-                else_if: None,
+                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
+                    vec![ret(int_lit(0))],
+                    sp(),
+                ))),
             }),
             sp(),
         );

@@ -203,12 +203,10 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
         HirStmtKind::If(ifs) => {
             let then = count_rewritable(&ifs.then_block, self_id, arity);
             let els = ifs
-                .else_block
-                .as_ref()
+                .else_block()
                 .map_or(0, |b| count_rewritable(b, self_id, arity));
             let chain = ifs
-                .else_if
-                .as_ref()
+                .else_if()
                 .map_or(0, |s| count_in_stmt(s, self_id, arity));
             then + els + chain
         }
@@ -314,8 +312,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![base], Span::new(0, 1)),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             Span::new(0, 1),
         );
@@ -496,8 +493,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![base], Span::new(0, 1)),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             Span::new(0, 1),
         );

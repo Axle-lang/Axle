@@ -133,7 +133,7 @@ pub(super) fn detect_monotonic_flag_pattern(
 }
 
 fn detect_from_if_stmt(if_stmt: &HirIfStmt, forbidden: &ForbiddenLocals) -> Option<LocalId> {
-    if if_stmt.else_block.is_some() || if_stmt.else_if.is_some() {
+    if if_stmt.has_else() {
         return None;
     }
     // Condition: Unary(LogicalNot, Local(flag))

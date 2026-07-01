@@ -45,12 +45,12 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             collect_block_locals(&i.then_block, &mut then_locals);
             then_state.forget_local_keys(&then_locals);
             let mut else_state = state.clone();
-            if let Some(b) = &i.else_block {
+            if let Some(b) = i.else_block() {
                 walk_block(t, b, &mut else_state);
                 let mut else_locals: Vec<u32> = Vec::new();
                 collect_block_locals(b, &mut else_locals);
                 else_state.forget_local_keys(&else_locals);
-            } else if let Some(ei) = &i.else_if {
+            } else if let Some(ei) = i.else_if() {
                 walk_stmt(t, ei, &mut else_state);
             }
             *state = then_state.meet(&else_state);

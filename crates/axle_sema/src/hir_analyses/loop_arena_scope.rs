@@ -93,11 +93,10 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         }
         HirStmtKind::If(i) => {
             annotate_block(&mut i.then_block, visible);
-            if let Some(b) = i.else_block.as_mut() {
-                annotate_block(b, visible);
-            }
-            if let Some(else_if) = i.else_if.as_mut() {
-                annotate_stmt(else_if, visible);
+            match &mut i.else_arm {
+                Some(axle_hir::HirElse::Block(b)) => annotate_block(b, visible),
+                Some(axle_hir::HirElse::ElseIf(else_if)) => annotate_stmt(else_if, visible),
+                None => {}
             }
         }
         HirStmtKind::Block(b) => annotate_block(b, visible),
@@ -171,10 +170,10 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
         HirStmtKind::Block(b) => collect_body_locals(b, out),
         HirStmtKind::If(i) => {
             collect_body_locals(&i.then_block, out);
-            if let Some(b) = &i.else_block {
+            if let Some(b) = i.else_block() {
                 collect_body_locals(b, out);
             }
-            if let Some(else_if) = &i.else_if {
+            if let Some(else_if) = i.else_if() {
                 collect_block_decls(else_if, out);
             }
         }

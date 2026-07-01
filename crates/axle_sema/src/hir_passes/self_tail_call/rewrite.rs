@@ -141,15 +141,18 @@ impl Tre<'_> {
     /// inside without changing its target.
     fn expand_if(&mut self, ifs: HirIfStmt, self_id: FunctionId, arity: usize) -> HirIfStmt {
         let then_block = self.expand_inner(ifs.then_block, self_id, arity);
-        let else_block = ifs.else_block.map(|b| self.expand_inner(b, self_id, arity));
-        let else_if = ifs
-            .else_if
-            .map(|s| Box::new(self.expand_else_if(*s, self_id, arity)));
+        let else_arm = ifs.else_arm.map(|arm| match arm {
+            axle_hir::HirElse::Block(b) => {
+                axle_hir::HirElse::Block(self.expand_inner(b, self_id, arity))
+            }
+            axle_hir::HirElse::ElseIf(s) => {
+                axle_hir::HirElse::ElseIf(Box::new(self.expand_else_if(*s, self_id, arity)))
+            }
+        });
         HirIfStmt {
             condition: ifs.condition,
             then_block,
-            else_block,
-            else_if,
+            else_arm,
         }
     }
 

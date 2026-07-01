@@ -64,10 +64,10 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
         HirStmtKind::If(s) => {
             collect_expr(&s.condition, indexed, written);
             collect_block(&s.then_block, indexed, written);
-            if let Some(eb) = &s.else_block {
+            if let Some(eb) = s.else_block() {
                 collect_block(eb, indexed, written);
             }
-            if let Some(elif) = &s.else_if {
+            if let Some(elif) = s.else_if() {
                 collect_stmt(elif, indexed, written);
             }
         }

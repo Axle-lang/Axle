@@ -82,30 +82,31 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
     match &mut stmt.kind {
         HirStmtKind::If(i) => {
             v.rewrite_block(&mut i.then_block);
-            if let Some(b) = i.else_block.as_mut() {
-                v.rewrite_block(b);
-            }
-            if let Some(else_if) = i.else_if.as_mut() {
-                // The `else_if` slot holds exactly one statement, so it
-                // cannot host a prepended sibling. Rewrite the inner
-                // statement through a scratch vec and reinstall the
-                // result. The slot is always an `If` (the `else if`
-                // grammar), which the rewriters re-emit one-for-one, so
-                // a single result is the invariant — assert it rather
-                // than silently dropping any extra a future rewriter
-                // might emit here.
-                let inner =
-                    std::mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, span));
-                let mut scratch = Vec::new();
-                v.rewrite_stmt(inner, &mut scratch);
-                debug_assert!(
-                    scratch.len() <= 1,
-                    "else-if rewrite produced {} statements; the slot holds exactly one",
-                    scratch.len()
-                );
-                if let Some(first) = scratch.into_iter().next() {
-                    *else_if.as_mut() = first;
+            match &mut i.else_arm {
+                Some(crate::stmt::HirElse::Block(b)) => v.rewrite_block(b),
+                Some(crate::stmt::HirElse::ElseIf(else_if)) => {
+                    // The `else if` slot holds exactly one statement, so it
+                    // cannot host a prepended sibling. Rewrite the inner
+                    // statement through a scratch vec and reinstall the
+                    // result. The slot is always an `If` (the `else if`
+                    // grammar), which the rewriters re-emit one-for-one, so
+                    // a single result is the invariant — assert it rather
+                    // than silently dropping any extra a future rewriter
+                    // might emit here.
+                    let inner =
+                        std::mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, span));
+                    let mut scratch = Vec::new();
+                    v.rewrite_stmt(inner, &mut scratch);
+                    debug_assert!(
+                        scratch.len() <= 1,
+                        "else-if rewrite produced {} statements; the slot holds exactly one",
+                        scratch.len()
+                    );
+                    if let Some(first) = scratch.into_iter().next() {
+                        *else_if.as_mut() = first;
+                    }
                 }
+                None => {}
             }
         }
         HirStmtKind::While(w) => v.rewrite_block(&mut w.body),
@@ -454,8 +455,7 @@ mod tests {
                     HirExprKind::BoolLiteral(true),
                 ),
                 then_block: block(vec![expr_stmt(7)]),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             Span::dummy(),
         );
@@ -468,8 +468,7 @@ mod tests {
                     HirExprKind::BoolLiteral(true),
                 ),
                 then_block: block(vec![]),
-                else_block: None,
-                else_if: Some(Box::new(else_if)),
+                else_arm: Some(crate::stmt::HirElse::ElseIf(Box::new(else_if))),
             }),
             Span::dummy(),
         );
@@ -478,7 +477,7 @@ mod tests {
         let HirStmtKind::If(i) = &b.stmts[0].kind else {
             panic!("expected if");
         };
-        let else_if = i.else_if.as_ref().expect("else_if preserved");
+        let else_if = i.else_if().expect("else_if preserved");
         let HirStmtKind::If(inner) = &else_if.kind else {
             panic!("expected else-if to stay an If");
         };

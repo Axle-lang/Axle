@@ -51,8 +51,7 @@ fn build_break_check(flag: LocalId, src_span: Span, rw: &mut Rewriter<'_>) -> Hi
     let if_payload = HirIfStmt {
         condition: cond,
         then_block,
-        else_block: None,
-        else_if: None,
+        else_arm: None,
     };
     HirStmt::new(HirStmtKind::If(if_payload), span)
 }

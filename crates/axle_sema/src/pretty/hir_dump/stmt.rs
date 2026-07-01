@@ -227,12 +227,12 @@ fn write_if(out: &mut String, program: &HirProgram, i: &HirIfStmt, indent: usize
     write_block(out, program, &i.then_block, indent + 2);
     write_indent(out, indent);
     out.push('}');
-    if let Some(else_b) = &i.else_block {
+    if let Some(else_b) = i.else_block() {
         out.push_str(" else {\n");
         write_block(out, program, else_b, indent + 2);
         write_indent(out, indent);
         out.push('}');
-    } else if let Some(else_if) = &i.else_if {
+    } else if let Some(else_if) = i.else_if() {
         out.push_str(" else\n");
         write_stmt(out, program, else_if, indent);
         return;
@@ -391,8 +391,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_expr(),
                 then_block: empty_block(),
-                else_block: Some(empty_block()),
-                else_if: None,
+                else_arm: Some(axle_hir::HirElse::Block(empty_block())),
             }),
             Span::dummy(),
         );

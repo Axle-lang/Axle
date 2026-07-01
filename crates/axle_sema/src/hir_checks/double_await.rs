@@ -154,7 +154,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             self.visit_expr(&i.condition);
             let entry = self.awaited.clone();
             let then_end = self.run_branch(&entry, |v| v.visit_block(&i.then_block));
-            let else_end = match (&i.else_block, &i.else_if) {
+            let else_end = match (i.else_block(), i.else_if()) {
                 (Some(b), _) => self.run_branch(&entry, |v| v.visit_block(b)),
                 (None, Some(ei)) => self.run_branch(&entry, |v| v.visit_stmt(ei)),
                 // No `else`: the fall-through path awaits nothing, so
@@ -346,8 +346,10 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: HirBlock::new(vec![await_stmt(0)], sp()),
-                else_block: Some(HirBlock::new(vec![await_stmt(0)], sp())),
-                else_if: None,
+                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
+                    vec![await_stmt(0)],
+                    sp(),
+                ))),
             }),
             sp(),
         );
@@ -367,8 +369,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: HirBlock::new(vec![await_stmt(0)], sp()),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             sp(),
         );
@@ -390,8 +391,10 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: HirBlock::new(vec![await_stmt(0)], sp()),
-                else_block: Some(HirBlock::new(vec![await_stmt(0)], sp())),
-                else_if: None,
+                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
+                    vec![await_stmt(0)],
+                    sp(),
+                ))),
             }),
             sp(),
         );
@@ -448,8 +451,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: HirBlock::new(vec![await_stmt(0)], sp()),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             sp(),
         );

@@ -21,10 +21,10 @@ mod payloads;
 pub use loop_unroll::LoopUnrollDirective;
 
 pub use payloads::{
-    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt,
-    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl, HirSuperCall,
-    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
-    HirWhileStmt, NestedItemRef,
+    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt, HirElse,
+    HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl,
+    HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt,
+    HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 
 use crate::expr::HirExpr;

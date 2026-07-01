@@ -82,10 +82,10 @@ impl NonNegCollector {
             HirStmtKind::If(i) => {
                 self.collect_expr(&i.condition);
                 self.collect_block(&i.then_block);
-                if let Some(b) = &i.else_block {
+                if let Some(b) = i.else_block() {
                     self.collect_block(b);
                 }
-                if let Some(elif) = &i.else_if {
+                if let Some(elif) = i.else_if() {
                     self.collect_stmt(elif);
                 }
             }

@@ -207,8 +207,7 @@ impl Segmenter<'_> {
                     vec![HirStmt::new(HirStmtKind::Return(None), span)],
                     span,
                 ),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             span,
         );
@@ -276,18 +275,17 @@ impl Segmenter<'_> {
                     self.lower_branch(ifs.then_block.stmts, ifs.then_block.span, join);
                 // Fold an `else if` into a synthetic else block so the
                 // recursion handles arbitrary chains.
-                let else_stmts = match (ifs.else_block, ifs.else_if) {
-                    (Some(b), _) => b.stmts,
-                    (None, Some(else_if)) => vec![*else_if],
-                    (None, None) => Vec::new(),
+                let else_stmts = match ifs.else_arm {
+                    Some(axle_hir::HirElse::Block(b)) => b.stmts,
+                    Some(axle_hir::HirElse::ElseIf(else_if)) => vec![*else_if],
+                    None => Vec::new(),
                 };
                 let else_inline = self.lower_branch(else_stmts, stmt.span, join);
                 let rewritten = HirStmt::new(
                     HirStmtKind::If(HirIfStmt {
                         condition: ifs.condition,
                         then_block: then_inline,
-                        else_block: Some(else_inline),
-                        else_if: None,
+                        else_arm: Some(axle_hir::HirElse::Block(else_inline)),
                     }),
                     stmt.span,
                 );
@@ -347,8 +345,7 @@ impl Segmenter<'_> {
                 HirStmtKind::If(HirIfStmt {
                     condition: cond,
                     then_block: HirBlock::new(body, span),
-                    else_block: None,
-                    else_if: chain.take().map(Box::new),
+                    else_arm: chain.take().map(|s| axle_hir::HirElse::ElseIf(Box::new(s))),
                 }),
                 span,
             );

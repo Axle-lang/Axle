@@ -56,10 +56,10 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         HirStmtKind::Block(b) => block_terminates(b, tail_is_exit),
         HirStmtKind::If(i) => {
             let then_ok = block_terminates(&i.then_block, tail_is_exit);
-            let else_ok = match (&i.else_block, &i.else_if) {
-                (Some(b), _) => block_terminates(b, tail_is_exit),
-                (None, Some(ei)) => stmt_terminates(ei, tail_is_exit),
-                (None, None) => false,
+            let else_ok = match i.else_branch() {
+                Some(super::stmt::HirElseRef::Block(b)) => block_terminates(b, tail_is_exit),
+                Some(super::stmt::HirElseRef::ElseIf(ei)) => stmt_terminates(ei, tail_is_exit),
+                None => false,
             };
             then_ok && else_ok
         }
@@ -129,8 +129,8 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         HirStmtKind::Block(b) => body_can_break(b),
         HirStmtKind::If(i) => {
             body_can_break(&i.then_block)
-                || i.else_block.as_ref().is_some_and(body_can_break)
-                || i.else_if.as_deref().is_some_and(stmt_can_break)
+                || i.else_block().is_some_and(body_can_break)
+                || i.else_if().is_some_and(stmt_can_break)
         }
         HirStmtKind::TryCatch(tc) => {
             body_can_break(&tc.try_block)
