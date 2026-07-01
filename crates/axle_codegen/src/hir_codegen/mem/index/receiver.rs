@@ -240,7 +240,9 @@ fn load_cached_heap_pointer<'ctx, 'hir>(
         return Ok(cached);
     }
     let ptr_ty = cg.opaque_ptr_type();
-    let loaded = cg.ir().load(ptr_ty, slot_ptr, labels::LL_HEAP_PTR_LOAD)?
+    let loaded = cg
+        .ir()
+        .load(ptr_ty, slot_ptr, labels::LL_HEAP_PTR_LOAD)?
         .into_pointer_value();
     cg.record_heap_ptr(cache_key, loaded);
     Ok(loaded)

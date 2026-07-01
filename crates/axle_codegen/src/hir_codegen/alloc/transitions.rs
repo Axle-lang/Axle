@@ -144,12 +144,9 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     let end_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_END_BB);
 
     let one = cg.context.i32_type().const_int(1, false);
-    let is_unique = cg.ir().int_compare(
-        IntPredicate::EQ,
-        rc,
-        one,
-        labels::LL_TRY_UNWRAP_IS_UNIQUE,
-    )?;
+    let is_unique =
+        cg.ir()
+            .int_compare(IntPredicate::EQ, rc, one, labels::LL_TRY_UNWRAP_IS_UNIQUE)?;
     cg.ir().cond_br(is_unique, unique_bb, shared_bb)?;
 
     // Unique branch — we held the last reference. Copy the payload into

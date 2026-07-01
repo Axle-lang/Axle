@@ -64,13 +64,20 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
 
     // Tag + storage pointer, materialised in the current block (which the
     // switch will terminate). The storage pointer dominates every case.
-    let tag_ptr = cg.ir().struct_gep(enum_st, slot_ptr, 0, labels::LL_ENUM_TAG_GEP)?;
-    let tag = cg.ir().load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?
+    let tag_ptr = cg
+        .ir()
+        .struct_gep(enum_st, slot_ptr, 0, labels::LL_ENUM_TAG_GEP)?;
+    let tag = cg
+        .ir()
+        .load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?
         .into_int_value();
-    let storage_ptr =
-        cg.ir().struct_gep(enum_st, slot_ptr, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
+    let storage_ptr = cg
+        .ir()
+        .struct_gep(enum_st, slot_ptr, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
 
-    let entry_bb = cg.ir().insert_block()
+    let entry_bb = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::DROP_ENUM_NO_BLOCK))?;
     let cur_fn = cg.current_function()?;
     let cont_bb = cg.ir().append_in(cur_fn, labels::LL_DROP_ENUM_CONT);
@@ -85,13 +92,12 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
             // Each owning field is a single pointer-shaped value in the
             // union slot (a `string`'s buffer pointer, or the object
             // pointer); load it then route to its teardown.
-            let f_ptr = cg.ir().struct_gep(
-                variant_st,
-                storage_ptr,
-                *fi,
-                labels::LL_ENUM_FIELD_GEP,
-            )?;
-            let sv = cg.ir().load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?
+            let f_ptr =
+                cg.ir()
+                    .struct_gep(variant_st, storage_ptr, *fi, labels::LL_ENUM_FIELD_GEP)?;
+            let sv = cg
+                .ir()
+                .load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?
                 .into_pointer_value();
             match drop {
                 FieldDrop::StringFree => {

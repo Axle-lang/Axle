@@ -17,15 +17,13 @@ pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
     let struct_ty = llvm_ty.into_struct_type();
     for (i, e) in elements.iter().enumerate() {
         let v = cg.lower_expr(e)?;
-        let gep = cg.ir().struct_gep(
-            struct_ty,
-            alloca,
-            i as u32,
-            &labels::ll_tuple_field(i),
-        )?;
+        let gep = cg
+            .ir()
+            .struct_gep(struct_ty, alloca, i as u32, &labels::ll_tuple_field(i))?;
         cg.ir().store(gep, v)?;
     }
-    cg.ir().load(llvm_ty, alloca, labels::LL_TUPLE_LOAD)
+    cg.ir()
+        .load(llvm_ty, alloca, labels::LL_TUPLE_LOAD)
         .map_err(Into::into)
 }
 

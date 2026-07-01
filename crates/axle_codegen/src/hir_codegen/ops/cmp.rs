@@ -123,7 +123,9 @@ fn scalar_cmp<'ctx, 'hir>(
             CmpOp::Greater => IntPredicate::SGT,
             CmpOp::GreaterEq => IntPredicate::SGE,
         };
-        Ok(cg.ir().int_compare(
+        Ok(cg
+            .ir()
+            .int_compare(
                 pred,
                 l.into_int_value(),
                 r.into_int_value(),
@@ -187,8 +189,7 @@ fn cmp_nullable<'ctx, 'hir>(
     if matches!(other_raw, BasicValueEnum::PointerValue(_)) {
         let res = match op {
             CmpOp::NotEq => present.into(),
-            CmpOp::Eq => cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?
-                .into(),
+            CmpOp::Eq => cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?.into(),
             _ => absent.into(),
         };
         return Ok(Some(res));
@@ -371,14 +372,18 @@ fn cmp_string_nullable<'ctx, 'hir>(
         return Ok(None);
     }
     let nptr = nptr.into_pointer_value();
-    let function = cg.ir().insert_block()
+    let function = cg
+        .ir()
+        .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let present = cg
         .mcg
         .builder
         .build_is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
-    let entry = cg.ir().insert_block()
+    let entry = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let cmp_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ);
     let merge_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ_MERGE);
@@ -387,7 +392,9 @@ fn cmp_string_nullable<'ctx, 'hir>(
     // safe. Absent path skips straight to the merge as "not equal".
     cg.ir().position(cmp_bb);
     let eq = string_equals(cg, nptr.into(), other)?;
-    let cmp_exit = cg.ir().insert_block()
+    let cmp_exit = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     cg.ir().br(merge_bb)?;
     cg.ir().position(merge_bb);

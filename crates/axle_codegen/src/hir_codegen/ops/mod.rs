@@ -155,8 +155,7 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
     match op {
         UnaryOp::Neg => lower_neg(cg, v, result_ty),
         UnaryOp::LogicalNot => lower_logical_not(cg, v),
-        UnaryOp::BitNot => Ok(cg.ir().not(v.into_int_value(), labels::LL_BNOT)?
-            .into()),
+        UnaryOp::BitNot => Ok(cg.ir().not(v.into_int_value(), labels::LL_BNOT)?.into()),
     }
 }
 
@@ -193,7 +192,9 @@ fn lower_logical_not<'ctx, 'hir>(
     let int_v = v.into_int_value();
     if let Some(src) = bool_trunc_source(int_v) {
         let zero = src.get_type().const_zero();
-        let cmp = cg.ir().int_compare(IntPredicate::EQ, src, zero, labels::LL_LNOT)?;
+        let cmp = cg
+            .ir()
+            .int_compare(IntPredicate::EQ, src, zero, labels::LL_LNOT)?;
         // Drop the now-dead `trunc i8 → i1` the peephole bypassed —
         // but only when it has no other uses. The operand is normally
         // freshly produced by this `!` site (single-use), yet erasing a

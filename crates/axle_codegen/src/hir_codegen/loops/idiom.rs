@@ -113,7 +113,8 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
         }
         ArrayBulkMode::RuntimeIntrinsic => {
-            cg.ir().memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
+            cg.ir()
+                .memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
         }
     }
     cg.invalidate_loads_through_buffer();
@@ -176,16 +177,12 @@ fn compute_byte_extent<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let lo_v = cg.lower_int(&range.lo)?;
     let hi_v = cg.lower_int(&range.hi)?;
-    let lo_i64 = cg.ir().int_s_extend_or_bit_cast(
-        lo_v,
-        i64_ty,
-        labels::LL_ARR_FILL_COUNT_I64,
-    )?;
-    let hi_i64 = cg.ir().int_s_extend_or_bit_cast(
-        hi_v,
-        i64_ty,
-        labels::LL_ARR_FILL_COUNT_I64,
-    )?;
+    let lo_i64 = cg
+        .ir()
+        .int_s_extend_or_bit_cast(lo_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
+    let hi_i64 = cg
+        .ir()
+        .int_s_extend_or_bit_cast(hi_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = cg
         .mcg
         .builder

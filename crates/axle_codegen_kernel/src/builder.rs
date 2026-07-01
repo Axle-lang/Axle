@@ -177,10 +177,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn ret(
-        &self,
-        value: Option<&dyn BasicValue<'ctx>>,
-    ) -> IrResult<InstructionValue<'ctx>> {
+    pub fn ret(&self, value: Option<&dyn BasicValue<'ctx>>) -> IrResult<InstructionValue<'ctx>> {
         Ok(self.builder.build_return(value)?)
     }
 
@@ -323,7 +320,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         ty: IntType<'ctx>,
         name: &str,
     ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_s_extend_or_bit_cast(value, ty, name)?)
+        Ok(self
+            .builder
+            .build_int_s_extend_or_bit_cast(value, ty, name)?)
     }
 
     /// Zero-extend (or bit-cast) `value` to `ty`.
@@ -336,7 +335,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         ty: IntType<'ctx>,
         name: &str,
     ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_z_extend_or_bit_cast(value, ty, name)?)
+        Ok(self
+            .builder
+            .build_int_z_extend_or_bit_cast(value, ty, name)?)
     }
 
     /// Emit a `switch` on `value` with the given `(case_value, block)`

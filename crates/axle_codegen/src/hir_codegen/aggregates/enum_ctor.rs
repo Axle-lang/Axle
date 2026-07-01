@@ -70,12 +70,16 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
     // deterministic (matches `struct_init`'s memset); elides for a zero-sized
     // enum struct (a payload-free enum is a bare tag).
     cg.emit_memset_zero(slot, enum_st)?;
-    let tag_ptr = cg.ir().struct_gep(enum_st, slot, 0, labels::LL_ENUM_TAG_GEP)?;
-    cg.ir().store(tag_ptr, tag_ty.const_int(discriminant as u64, false))?;
+    let tag_ptr = cg
+        .ir()
+        .struct_gep(enum_st, slot, 0, labels::LL_ENUM_TAG_GEP)?;
+    cg.ir()
+        .store(tag_ptr, tag_ty.const_int(discriminant as u64, false))?;
 
     if !payload.is_empty() {
-        let storage_ptr =
-            cg.ir().struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
+        let storage_ptr = cg
+            .ir()
+            .struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
         // The union layout comes from the variant's DECLARED field types,
         // mapped to LLVM exactly as the read path (`expr::match_enum`'s
         // `variant_field_llvm_types`) does — one layout source, so a payload
@@ -90,17 +94,15 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
             .collect::<Result<_, _>>()?;
         let variant_st = cg.context.struct_type(&field_tys, false);
         for (i, v) in payload.iter().enumerate() {
-            let f_ptr = cg.ir().struct_gep(
-                variant_st,
-                storage_ptr,
-                i as u32,
-                labels::LL_ENUM_FIELD_GEP,
-            )?;
+            let f_ptr =
+                cg.ir()
+                    .struct_gep(variant_st, storage_ptr, i as u32, labels::LL_ENUM_FIELD_GEP)?;
             cg.ir().store(f_ptr, *v)?;
         }
     }
 
-    cg.ir().load(
+    cg.ir()
+        .load(
             enum_st.as_basic_type_enum(),
             slot,
             labels::LL_ENUM_CTOR_LOAD,

@@ -357,12 +357,9 @@ fn emit_array_size_guard<'ctx, 'hir>(
     use crate::hir_codegen::runtime_call::emit_runtime_guard;
 
     let zero = count_v.get_type().const_zero();
-    let bad = cg.ir().int_compare(
-        IntPredicate::SLE,
-        count_v,
-        zero,
-        labels::LL_ARR_SIZE_CMP,
-    )?;
+    let bad = cg
+        .ir()
+        .int_compare(IntPredicate::SLE, count_v, zero, labels::LL_ARR_SIZE_CMP)?;
     emit_runtime_guard(
         cg,
         bad,

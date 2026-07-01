@@ -19,7 +19,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Callers consult this before emitting a fall-through branch
     /// that LLVM would reject on a block that is already sealed.
     pub(in crate::hir_codegen) fn current_block_is_terminated(&self) -> bool {
-        self.ir().insert_block()
+        self.ir()
+            .insert_block()
             .and_then(|b| b.get_terminator())
             .is_some()
     }
@@ -31,7 +32,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn current_function(
         &self,
     ) -> Result<FunctionValue<'ctx>, CodegenError> {
-        self.ir().insert_block()
+        self.ir()
+            .insert_block()
             .and_then(|b| b.get_parent())
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))
     }

@@ -33,12 +33,9 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let tag = aggregates::unwrap_enum_tag(cg, scrutinee)?.into_int_value();
     let disc = tag.get_type().const_int(discriminant as u64, false);
-    let matched = cg.ir().int_compare(
-        inkwell::IntPredicate::EQ,
-        tag,
-        disc,
-        labels::LL_MATCH_EQ,
-    )?;
+    let matched = cg
+        .ir()
+        .int_compare(inkwell::IntPredicate::EQ, tag, disc, labels::LL_MATCH_EQ)?;
     if !binds.is_empty() {
         bind_enum_payload(cg, scrutinee, enum_ty, variant_index, binds, bindings)?;
     }
@@ -64,8 +61,9 @@ fn bind_enum_payload<'ctx, 'hir>(
         .user_type(enum_ty.0)
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))?;
     let slot = cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_ENUM_SPILL)?;
-    let storage_ptr =
-        cg.ir().struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
+    let storage_ptr = cg
+        .ir()
+        .struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
     let field_tys = variant_field_llvm_types(cg, enum_ty, variant_index)?;
     let variant_st = cg.context.struct_type(&field_tys, false);
     for (field_index, local_id) in binds {

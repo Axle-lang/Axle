@@ -274,12 +274,9 @@ fn emit_bounds_trap<'ctx, 'hir>(
     len_v: inkwell::values::IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     use inkwell::IntPredicate;
-    let bad = cg.ir().int_compare(
-        IntPredicate::UGE,
-        idx_i64,
-        len_v,
-        labels::LL_IDX_BOUNDS_CMP,
-    )?;
+    let bad = cg
+        .ir()
+        .int_compare(IntPredicate::UGE, idx_i64, len_v, labels::LL_IDX_BOUNDS_CMP)?;
     crate::hir_codegen::runtime_call::emit_oob_guard(
         cg,
         bad,

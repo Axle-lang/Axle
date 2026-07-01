@@ -87,12 +87,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ptr: PointerValue<'ctx>,
         ty: TypeId,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
-        Ok(self.ir().struct_gep(
-            st,
-            ptr,
-            self.tag_slot_index(ty),
-            labels::LL_RTTI_TAG_PTR,
-        )?)
+        Ok(self
+            .ir()
+            .struct_gep(st, ptr, self.tag_slot_index(ty), labels::LL_RTTI_TAG_PTR)?)
     }
 
     /// Stamp the most-derived `TypeId.0` into the `__type_id` slot of a
@@ -105,7 +102,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<(), CodegenError> {
         let tag_ptr = self.tag_slot_ptr(st, ptr, ty)?;
         let i32_ty = self.context.i32_type();
-        self.ir().store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
+        self.ir()
+            .store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
         Ok(())
     }
 }

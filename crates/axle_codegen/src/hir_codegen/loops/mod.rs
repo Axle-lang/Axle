@@ -103,9 +103,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         let header_bb = cg.ir().append_in(function, header_label);
         let body_bb = cg.ir().append_in(function, body_label);
         let update_bb = if matches!(shape, LoopShape::For) && update.is_some() {
-            Some(
-                cg.ir().append_in(function, labels::LL_FOR_UPDATE),
-            )
+            Some(cg.ir().append_in(function, labels::LL_FOR_UPDATE))
         } else {
             None
         };

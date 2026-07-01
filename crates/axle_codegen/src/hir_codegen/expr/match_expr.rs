@@ -50,9 +50,10 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // arm needs to evaluate the guard *after* the bindings are
         // in scope but before the body runs, so we route the
         // matched case through a dedicated guard-check BB.
-        let guard_bb = arm.guard.as_ref().map(|_| {
-            cg.ir().append_in(current_fn, &labels::ll_match_guard(i))
-        });
+        let guard_bb = arm
+            .guard
+            .as_ref()
+            .map(|_| cg.ir().append_in(current_fn, &labels::ll_match_guard(i)));
         let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
         cg.ir().cond_br(matches, on_match_bb, next_bb)?;
 
@@ -108,7 +109,8 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     )?;
 
     cg.ir().position(merge_bb);
-    cg.ir().load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
+    cg.ir()
+        .load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
         .map_err(Into::into)
 }
 
@@ -297,7 +299,8 @@ fn match_int_eq<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let sv = scrutinee.into_int_value();
     let lit = sv.get_type().const_int(value, signed);
-    cg.ir().int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+    cg.ir()
+        .int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 
@@ -327,13 +330,12 @@ fn match_int_range<'ctx, 'hir>(
     } else {
         inkwell::IntPredicate::SLT
     };
-    let ge_lo = cg.ir().int_compare(
-        inkwell::IntPredicate::SGE,
-        sv,
-        lo_val,
-        labels::LL_MATCH_EQ,
-    )?;
-    let lt_hi = cg.ir().int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
+    let ge_lo = cg
+        .ir()
+        .int_compare(inkwell::IntPredicate::SGE, sv, lo_val, labels::LL_MATCH_EQ)?;
+    let lt_hi = cg
+        .ir()
+        .int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
     cg.mcg
         .builder
         .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
@@ -353,7 +355,8 @@ fn match_const_eq<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let sv = scrutinee.into_int_value();
     let val = coerce_to_int_type(cg, value, sv.get_type())?;
-    cg.ir().int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
+    cg.ir()
+        .int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 

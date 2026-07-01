@@ -79,7 +79,9 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         SpawnKind::Function(target) => {
             let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
                 unpacked.iter().copied().map(|v| v.into()).collect();
-            let site = cg.ir().call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
+            let site = cg
+                .ir()
+                .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
             llvm_helpers::call_site_basic(site)
         }
         SpawnKind::Constructor {
@@ -117,8 +119,12 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             .into_int_value();
 
         let box_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
-        let throw_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
-        let merge_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
+        let throw_bb = cg
+            .ir()
+            .append_in(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
+        let merge_bb = cg
+            .ir()
+            .append_in(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
 
         // exception set → skip boxing, go to throw path
         cg.ir().cond_br(has_exc, throw_bb, box_bb)?;
@@ -127,7 +133,9 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         cg.ir().position(box_bb);
         let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
         let boxed = box_composite_result(cg, composite_val, &result_ty)?;
-        let box_end = cg.ir().insert_block()
+        let box_end = cg
+            .ir()
+            .insert_block()
             .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
         cg.ir().br(merge_bb)?;
 
@@ -136,7 +144,9 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         // consistent with what the consumer side observes.
         cg.ir().position(throw_bb);
         let zero = i64_ty.const_zero();
-        let throw_end = cg.ir().insert_block()
+        let throw_end = cg
+            .ir()
+            .insert_block()
             .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
         cg.ir().br(merge_bb)?;
 
@@ -188,13 +198,12 @@ fn unpack_args<'ctx, 'hir>(
     let struct_ty = layout.struct_ty;
     let mut out = Vec::with_capacity(layout.field_tys.len());
     for (i, field_ty) in layout.field_tys.iter().enumerate() {
-        let field_ptr = cg.ir().struct_gep(
-            struct_ty,
-            args_ptr,
-            i as u32,
-            &labels::ll_thunk_arg_ptr(i),
-        )?;
-        let loaded = cg.ir().load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
+        let field_ptr =
+            cg.ir()
+                .struct_gep(struct_ty, args_ptr, i as u32, &labels::ll_thunk_arg_ptr(i))?;
+        let loaded = cg
+            .ir()
+            .load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
         out.push(loaded);
     }
     Ok(out)

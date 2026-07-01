@@ -73,7 +73,9 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
     let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty)?;
-    let site = cg.ir().call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
+    let site = cg
+        .ir()
+        .call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
     cg.call_basic_value(site, "axle_task_is_alive must return an i1")
 }
 
@@ -88,8 +90,9 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
     let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty)?;
-    let site =
-        cg.ir().call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
+    let site = cg
+        .ir()
+        .call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
     cg.call_basic_value(site, "axle_future_is_done must return an i1")
 }
 
@@ -130,16 +133,21 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         .into_int_value();
 
     let function = cg.current_function()?;
-    let consume_bb = cg.ir().append_in(function, labels::LL_AWAIT_TIMEOUT_CONSUME);
-    let timeout_bb = cg.ir().append_in(function, labels::LL_AWAIT_TIMEOUT_EXPIRED);
+    let consume_bb = cg
+        .ir()
+        .append_in(function, labels::LL_AWAIT_TIMEOUT_CONSUME);
+    let timeout_bb = cg
+        .ir()
+        .append_in(function, labels::LL_AWAIT_TIMEOUT_EXPIRED);
     let merge_bb = cg.ir().append_in(function, labels::LL_AWAIT_TIMEOUT_MERGE);
     cg.ir().cond_br(done, consume_bb, timeout_bb)?;
 
     cg.ir().position(consume_bb);
     let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
     let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
-    let v_site =
-        cg.ir().call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
+    let v_site = cg
+        .ir()
+        .call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
     let raw = cg
         .call_basic_value(v_site, "the await runtime entry must return an i64")?
         .into_int_value();
@@ -150,14 +158,17 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // any box is dereferenced (mirror of `await_expr`).
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
-    let consume_end = cg.ir().insert_block()
+    let consume_end = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
     cg.ir().br(merge_bb)?;
 
     cg.ir().position(timeout_bb);
     let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
     let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty)?;
-    cg.ir().call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
+    cg.ir()
+        .call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
     // The expiry edge raises `TimeoutException` into the thread slot;
     // the single post-merge poll below routes it to an enclosing catch
     // or propagates it. The phi value on this edge is `undef` — never
@@ -166,7 +177,9 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty)?;
     cg.ir().call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
     let fb = cg.undef_of(resolved.get_type())?;
-    let timeout_end = cg.ir().insert_block()
+    let timeout_end = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
     cg.ir().br(merge_bb)?;
 

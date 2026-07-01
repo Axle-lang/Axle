@@ -319,7 +319,9 @@ fn stdlib_handle_new<'ctx, 'hir>(
     let fn_val = cg.resolve_function(new_fid)?;
 
     let lowered = args::lower_args(cg, args)?;
-    let site = cg.ir().call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
+    let site = cg
+        .ir()
+        .call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
     cg.call_basic_value(site, "stdlib handle `_new` must return an i64")
 }
 
@@ -339,7 +341,9 @@ fn struct_size_i64<'ctx, 'hir>(
         .size_of()
         .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
     let i64_ty = cg.context.i64_type();
-    Ok(cg.ir().int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
+    Ok(cg
+        .ir()
+        .int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
 }
 
 /// `true` iff `ty` is a class (and thus carries the `__type_id` RTTI

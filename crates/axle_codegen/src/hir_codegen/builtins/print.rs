@@ -45,7 +45,8 @@ pub(super) fn lower_print<'ctx, 'hir>(
         let ptr_ty = cg.context.ptr_type(AddressSpace::default());
         let nl = intern_cstring(cg, "\n", labels::LL_CSTR)?;
         let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()])?;
-        cg.ir().call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
+        cg.ir()
+            .call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
     }
     // print/println return void at the source level; HIR models the
     // call as having `Unit` type — represented by `cg.unit_placeholder()`

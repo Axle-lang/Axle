@@ -96,19 +96,18 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
     .into_int_value();
 
-    let parent_fn = cg.ir().insert_block()
+    let parent_fn = cg
+        .ir()
+        .insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
     let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
     let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
 
     let one = i32_ty.const_int(1, false);
-    let is_zero = cg.ir().int_compare(
-        IntPredicate::EQ,
-        dec_ret,
-        one,
-        labels::LL_REFCOUNT_IS_ZERO,
-    )?;
+    let is_zero =
+        cg.ir()
+            .int_compare(IntPredicate::EQ, dec_ret, one, labels::LL_REFCOUNT_IS_ZERO)?;
     cg.ir().cond_br(is_zero, drop_bb, end_bb)?;
 
     cg.ir().position(drop_bb);
@@ -119,11 +118,8 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     if let Some(class) = class {
         if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
             let dtor_fn = cg.resolve_function(dtor_fid)?;
-            cg.ir().call(
-                dtor_fn,
-                &[slot_ptr.into()],
-                labels::LL_REFCOUNT_DTOR_CALL,
-            )?;
+            cg.ir()
+                .call(dtor_fn, &[slot_ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
         }
     }
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
@@ -153,7 +149,8 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     if let Some(class) = class {
         if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
             let dtor_fn = cg.resolve_function(dtor_fid)?;
-            cg.ir().call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
+            cg.ir()
+                .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
         }
     }
     let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
@@ -187,10 +184,14 @@ where
         ARRAY_LEN_OFFSET,
         labels::LL_ARR_FREE_LEN_GEP,
     )?;
-    let len_val = cg.ir().load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?
+    let len_val = cg
+        .ir()
+        .load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?
         .into_int_value();
 
-    let parent_fn = cg.ir().insert_block()
+    let parent_fn = cg
+        .ir()
+        .insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
     let header_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_HEADER_BB);
@@ -204,14 +205,13 @@ where
     cg.ir().br(header_bb)?;
 
     cg.ir().position(header_bb);
-    let iv = cg.ir().load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?
+    let iv = cg
+        .ir()
+        .load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?
         .into_int_value();
-    let in_range = cg.ir().int_compare(
-        IntPredicate::SLT,
-        iv,
-        len_val,
-        labels::LL_ARR_FREE_IN_RANGE,
-    )?;
+    let in_range =
+        cg.ir()
+            .int_compare(IntPredicate::SLT, iv, len_val, labels::LL_ARR_FREE_IN_RANGE)?;
     cg.ir().cond_br(in_range, body_bb, exit_bb)?;
 
     cg.ir().position(body_bb);
@@ -225,7 +225,9 @@ where
             .builder
             .build_gep(opaque_ptr_ty, arr_ptr, &[iv], labels::LL_ARR_FREE_SLOT_GEP)?
     };
-    let elem = cg.ir().load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?
+    let elem = cg
+        .ir()
+        .load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?
         .into_pointer_value();
     let is_null = cg
         .mcg

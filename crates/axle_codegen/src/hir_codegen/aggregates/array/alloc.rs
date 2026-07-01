@@ -240,8 +240,9 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let size_const = i64_ty.const_int(total, false);
                 let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty)?;
-                let site =
-                    cg.ir().call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
+                let site = cg
+                    .ir()
+                    .call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
                 let ptr = llvm_helpers::call_site_basic(site)
@@ -258,11 +259,9 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let size_const = i64_ty.const_int(total, false);
                 let malloc_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let malloc = cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
-                let site = cg.ir().call(
-                    malloc,
-                    &[size_const.into()],
-                    labels::LL_MALLOC_ARR,
-                )?;
+                let site = cg
+                    .ir()
+                    .call(malloc, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
                 let ptr = llvm_helpers::call_site_basic(site)

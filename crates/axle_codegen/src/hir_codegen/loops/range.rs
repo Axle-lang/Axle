@@ -119,7 +119,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // Same shape mem2reg produces at -O1+.
     let lo_val = cg.lower_expr(&range.lo)?;
     let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
-    let preheader_bb = cg.ir().insert_block()
+    let preheader_bb = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::FOR_OF_RANGE_NO_INSERT_BLOCK))?;
 
     let function = cg.current_function()?;
@@ -133,9 +135,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // from sema (`analysis::loop_shape::run`), so codegen never has
     // to re-walk the body to make this decision.
     let update_bb = if body_has_outer_continue {
-        Some(
-            cg.ir().append_in(function, labels::LL_FOR_UPDATE),
-        )
+        Some(cg.ir().append_in(function, labels::LL_FOR_UPDATE))
     } else {
         None
     };

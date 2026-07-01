@@ -23,7 +23,9 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     rhs: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let function = cg.ir().insert_block()
+    let function = cg
+        .ir()
+        .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     // Evaluate the (possibly nullable) lhs once, then reduce it to a
@@ -52,7 +54,9 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
             .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
         (is_null, lhs_val)
     };
-    let lhs_block = cg.ir().insert_block()
+    let lhs_block = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let coalesce_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
     let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
@@ -100,7 +104,9 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     else_expr: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let function = cg.ir().insert_block()
+    let function = cg
+        .ir()
+        .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let c = cg.lower_int(cond)?;

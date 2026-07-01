@@ -99,11 +99,9 @@ fn emit_memset_fill<'ctx, 'hir>(
     // up to that width so `build_int_mul` doesn't trip on
     // mismatched widths. `build_int_z_extend_or_bit_cast` is the
     // no-op when the widths already match.
-    let count_i64 = cg.ir().int_z_extend_or_bit_cast(
-        count,
-        i64_ty,
-        labels::LL_ARR_FILL_COUNT_I64,
-    )?;
+    let count_i64 =
+        cg.ir()
+            .int_z_extend_or_bit_cast(count, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
     let total_bytes =
         cg.mcg
             .builder
@@ -172,7 +170,9 @@ fn emit_loop_fill<'ctx, 'hir>(
     let zero = counter_ty.const_int(0, false);
     let one = counter_ty.const_int(1, false);
 
-    let function = cg.ir().insert_block()
+    let function = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
         .get_parent()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_DETACHED_BLOCK))?;
@@ -185,10 +185,13 @@ fn emit_loop_fill<'ctx, 'hir>(
     cg.ir().br(cond_bb)?;
 
     cg.ir().position(cond_bb);
-    let cur = cg.ir().load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
+    let cur = cg
+        .ir()
+        .load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
         .into_int_value();
-    let cmp =
-        cg.ir().int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
+    let cmp = cg
+        .ir()
+        .int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
     cg.ir().cond_br(cmp, body_bb, exit_bb)?;
 
     cg.ir().position(body_bb);

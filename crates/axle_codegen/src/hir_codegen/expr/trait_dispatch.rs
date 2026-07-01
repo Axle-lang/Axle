@@ -69,12 +69,18 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // would prepend its exception header and shift the tag). Read it
     // directly off the object pointer.
     let i32_ty = cg.context.i32_type();
-    let tag = cg.ir().load(i32_ty, recv_ptr, labels::LL_TRAIT_TAG_LOAD)?
+    let tag = cg
+        .ir()
+        .load(i32_ty, recv_ptr, labels::LL_TRAIT_TAG_LOAD)?
         .into_int_value();
 
     let current_fn = cg.current_function()?;
-    let merge_bb = cg.ir().append_in(current_fn, labels::LL_TRAIT_DISPATCH_MERGE);
-    let default_bb = cg.ir().append_in(current_fn, labels::LL_TRAIT_DISPATCH_DEFAULT);
+    let merge_bb = cg
+        .ir()
+        .append_in(current_fn, labels::LL_TRAIT_DISPATCH_MERGE);
+    let default_bb = cg
+        .ir()
+        .append_in(current_fn, labels::LL_TRAIT_DISPATCH_DEFAULT);
 
     // A non-Unit result is funnelled through a slot the cases store into
     // and the merge reads back, sidestepping a phi over the case blocks.

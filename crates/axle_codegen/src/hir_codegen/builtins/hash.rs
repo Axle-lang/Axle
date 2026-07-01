@@ -240,8 +240,9 @@ fn call_hash_string<'ctx, 'hir>(
     );
     let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
     let (k0, k1) = load_hash_key(cg)?;
-    let site =
-        cg.ir().call(func, &[s.into(), k0.into(), k1.into()], labels::LL_NOOP)?;
+    let site = cg
+        .ir()
+        .call(func, &[s.into(), k0.into(), k1.into()], labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())
 }
 

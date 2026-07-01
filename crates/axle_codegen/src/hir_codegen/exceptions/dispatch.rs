@@ -60,7 +60,9 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         cg.ir().position(layout.rethrow_bb);
         return Ok(());
     }
-    let class_val = cg.ir().load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
+    let class_val = cg
+        .ir()
+        .load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
         .into_int_value();
     for (i, catch) in catches.iter().enumerate() {
         // Union the subclass id-set of every type in this clause: a
@@ -83,7 +85,8 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
             );
         }
         let next_bb = if i + 1 < catches.len() {
-            cg.ir().append_in(function, &labels::ll_try_dispatch_next(i))
+            cg.ir()
+                .append_in(function, &labels::ll_try_dispatch_next(i))
         } else {
             layout.rethrow_bb
         };
@@ -117,9 +120,9 @@ fn match_any_id<'ctx, 'hir>(
         )?;
         acc = Some(match acc {
             None => cmp,
-            Some(prev) => {
-                cg.ir().or(prev, cmp, &labels::ll_try_dispatch_or(dispatch_idx, j))?
-            }
+            Some(prev) => cg
+                .ir()
+                .or(prev, cmp, &labels::ll_try_dispatch_or(dispatch_idx, j))?,
         });
     }
     acc.ok_or_else(|| internal_err(msg::CATCH_CLOSURE_EMPTY.to_string()))
@@ -145,9 +148,13 @@ pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
     }
     let ptr_ty = cg.opaque_ptr_type();
     let i32_ty = cg.context.i32_type();
-    let value = cg.ir().load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?
+    let value = cg
+        .ir()
+        .load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?
         .into_pointer_value();
-    let class_id = cg.ir().load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
+    let class_id = cg
+        .ir()
+        .load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
         .into_int_value();
     rethrow_exception(cg, value, class_id)
 }
@@ -167,8 +174,9 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
         // binding alloca uses the first union member as the representative.
         let catch_ty = cg.mcg.type_mapper.map(&catch.exception_types[0])?;
         let var_alloca = cg.build_entry_alloca(catch_ty, &catch.variable_name)?;
-        let bound =
-            cg.ir().load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
+        let bound = cg
+            .ir()
+            .load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         cg.ir().store(var_alloca, bound)?;
         cg.state
             .bindings

@@ -219,7 +219,9 @@ fn emit_bump_check<'ctx, 'hir>(
     size_const: IntValue<'ctx>,
 ) -> Result<AllocSites<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let parent_fn = cg.ir().insert_block()
+    let parent_fn = cg
+        .ir()
+        .insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::ARENA_INLINE_NO_INSERT_BLOCK))?;
     let fast = cg.ir().append_in(parent_fn, labels::LL_ARENA_FAST_BB);
