@@ -353,7 +353,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let size = st
             .size_of()
             .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
-        let size_i64 = self.mcg.builder.build_int_z_extend_or_bit_cast(
+        let size_i64 = self.ir().int_z_extend_or_bit_cast(
             size,
             self.context.i64_type(),
             labels::LL_ALLOC_SIZE,

@@ -274,7 +274,7 @@ fn emit_guard_with<'ctx, 'hir>(
     // unlocks loop range narrowing, etc.).
     let i1_ty = cg.context.bool_type();
     let one = i1_ty.const_int(1, false);
-    let not_bad = cg.mcg.builder.build_xor(bad, one, crate::labels::LL_NOOP)?;
+    let not_bad = cg.ir().xor(bad, one, crate::labels::LL_NOOP)?;
     assume::emit_assume(cg, not_bad)?;
     Ok(())
 }

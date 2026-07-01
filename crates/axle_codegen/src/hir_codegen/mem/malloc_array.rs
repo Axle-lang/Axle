@@ -261,10 +261,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
                 .into_int_value();
             // Abort if either step overflowed: an under-sized buffer is a
             // heap-corruption primitive, so it must trap, not wrap.
-            let bad = cg
-                .mcg
-                .builder
-                .build_or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
+            let bad = cg.ir().or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
             (total, bad)
         }
     };

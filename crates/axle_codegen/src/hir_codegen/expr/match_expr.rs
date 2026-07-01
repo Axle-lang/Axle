@@ -261,7 +261,7 @@ fn match_or<'ctx, 'hir>(
     let mut acc = pattern_matches(cg, first, scrutinee, bindings)?;
     for branch in iter {
         let next = pattern_matches(cg, branch, scrutinee, bindings)?;
-        acc = cg.mcg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
+        acc = cg.ir().or(acc, next, labels::LL_MATCH_EQ)?;
     }
     Ok(acc)
 }

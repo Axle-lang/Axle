@@ -124,7 +124,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
     }
 
     cg.ir().position(entry_bb);
-    cg.mcg.builder.build_switch(tag, cont_bb, &cases)?;
+    cg.ir().switch(tag, cont_bb, &cases)?;
     cg.ir().position(cont_bb);
     Ok(())
 }

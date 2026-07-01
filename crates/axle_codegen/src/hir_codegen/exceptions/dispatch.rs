@@ -118,9 +118,7 @@ fn match_any_id<'ctx, 'hir>(
         acc = Some(match acc {
             None => cmp,
             Some(prev) => {
-                cg.mcg
-                    .builder
-                    .build_or(prev, cmp, &labels::ll_try_dispatch_or(dispatch_idx, j))?
+                cg.ir().or(prev, cmp, &labels::ll_try_dispatch_or(dispatch_idx, j))?
             }
         });
     }

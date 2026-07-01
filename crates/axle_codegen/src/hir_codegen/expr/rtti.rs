@@ -65,10 +65,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         )?;
         result = Some(match result {
             None => cmp,
-            Some(prev) => cg
-                .mcg
-                .builder
-                .build_or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
+            Some(prev) => cg.ir().or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
         });
     }
     let bool_result = result.unwrap_or_else(|| cg.context.bool_type().const_int(0, false));

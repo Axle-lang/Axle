@@ -339,10 +339,7 @@ fn struct_size_i64<'ctx, 'hir>(
         .size_of()
         .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
     let i64_ty = cg.context.i64_type();
-    Ok(cg
-        .mcg
-        .builder
-        .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
+    Ok(cg.ir().int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
 }
 
 /// `true` iff `ty` is a class (and thus carries the `__type_id` RTTI

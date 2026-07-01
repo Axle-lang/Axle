@@ -11,7 +11,7 @@
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
-use inkwell::types::{BasicType, BasicTypeEnum, PointerType};
+use inkwell::types::{BasicType, BasicTypeEnum, IntType, PointerType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue, FloatValue, FunctionValue,
     InstructionValue, IntValue, PointerValue,
@@ -310,6 +310,73 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Position the builder immediately before `instruction`.
     pub fn position_before(&self, instruction: &InstructionValue<'ctx>) {
         self.builder.position_before(instruction);
+    }
+
+    /// Sign-extend (or bit-cast when already wide enough) `value` to
+    /// `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_s_extend_or_bit_cast(
+        &self,
+        value: IntValue<'ctx>,
+        ty: IntType<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_s_extend_or_bit_cast(value, ty, name)?)
+    }
+
+    /// Zero-extend (or bit-cast) `value` to `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_z_extend_or_bit_cast(
+        &self,
+        value: IntValue<'ctx>,
+        ty: IntType<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_z_extend_or_bit_cast(value, ty, name)?)
+    }
+
+    /// Emit a `switch` on `value` with the given `(case_value, block)`
+    /// arms and an `else_block` default.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn switch(
+        &self,
+        value: IntValue<'ctx>,
+        else_block: BasicBlock<'ctx>,
+        cases: &[(IntValue<'ctx>, BasicBlock<'ctx>)],
+    ) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self.builder.build_switch(value, else_block, cases)?)
+    }
+
+    /// Bitwise `lhs ^ rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn xor(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_xor(lhs, rhs, name)?)
+    }
+
+    /// Bitwise `lhs | rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn or(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_or(lhs, rhs, name)?)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

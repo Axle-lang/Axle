@@ -103,7 +103,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .zip(case_blocks.iter())
         .map(|((class_id, _), (bb, _))| (i32_ty.const_int(class_id.0 as u64, false), *bb))
         .collect();
-    cg.mcg.builder.build_switch(tag, default_bb, &cases)?;
+    cg.ir().switch(tag, default_bb, &cases)?;
 
     for (bb, fid) in &case_blocks {
         cg.ir().position(*bb);

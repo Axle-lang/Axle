@@ -176,12 +176,12 @@ fn compute_byte_extent<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let lo_v = cg.lower_int(&range.lo)?;
     let hi_v = cg.lower_int(&range.hi)?;
-    let lo_i64 = cg.mcg.builder.build_int_s_extend_or_bit_cast(
+    let lo_i64 = cg.ir().int_s_extend_or_bit_cast(
         lo_v,
         i64_ty,
         labels::LL_ARR_FILL_COUNT_I64,
     )?;
-    let hi_i64 = cg.mcg.builder.build_int_s_extend_or_bit_cast(
+    let hi_i64 = cg.ir().int_s_extend_or_bit_cast(
         hi_v,
         i64_ty,
         labels::LL_ARR_FILL_COUNT_I64,

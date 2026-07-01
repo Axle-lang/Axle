@@ -99,7 +99,7 @@ fn emit_memset_fill<'ctx, 'hir>(
     // up to that width so `build_int_mul` doesn't trip on
     // mismatched widths. `build_int_z_extend_or_bit_cast` is the
     // no-op when the widths already match.
-    let count_i64 = cg.mcg.builder.build_int_z_extend_or_bit_cast(
+    let count_i64 = cg.ir().int_z_extend_or_bit_cast(
         count,
         i64_ty,
         labels::LL_ARR_FILL_COUNT_I64,
