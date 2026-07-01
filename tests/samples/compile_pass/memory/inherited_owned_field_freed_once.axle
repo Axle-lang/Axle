@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// Regression guard for the synthesised-destructor inheritance contract.
+//
+// `Derived` declares no destructor, so sema synthesises one. Its field
+// layout is base-first flattened, so the synthesised dtor frees the
+// INHERITED `inner` object field. That is sound only while codegen
+// invokes a single (most-derived) dtor and never chains base→derived:
+// each inherited heap field is then released exactly once. If a future
+// change makes codegen chain base dtors without switching synth_dtor to
+// free the class's OWN fields only, the inherited `inner` would be freed
+// twice — a double-free that shows here as `exit None` / SIGSEGV. Running
+// the drop 50× and exiting 0 pins "freed exactly once".
+
+class Inner {
+    n : i32;
+    constructor(v : i32) { this.n = v; }
+}
+
+class Base {
+    inner : Inner;
+    constructor(v : i32) { this.inner = new Inner(v); }
+}
+
+class Derived extends Base {
+    tag : i32;
+    constructor(v : i32) {
+        super(v);
+        this.tag = 7;
+    }
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 50) {
+        let d = new Derived(i); // Derived::__dtor frees the inherited `inner`
+        i = d.inner.n + 1;
+    }
+    if (i != 50) { return 1; }
+    return 0;
+}

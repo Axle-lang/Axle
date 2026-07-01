@@ -38,6 +38,52 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
 
+### 0.0. Sprint-09 refonte kernel L0 — état (audit `.claude/audit/sprint-09/`)
+
+Refonte « kernel constructeur de langage » (extraction de la mécanique
+générique en couche L0). **Livré et vert** :
+
+- **ÉTAPE 0** — nettoyages locaux (`HashSet`, `HirIfStmt::has_else`/`else_branch`,
+  structs de forme, `ProgramCodegen::lower_int`/`lower_ptr`).
+- **ÉTAPE 1** — crate **`axle_sema_kernel`** (`pass::Schedule` + `validate_order`
+  + `on_ran`) ; `run_all` (24 analyses) migré → table `analyses_schedule` ;
+  watchdog `check_l0_purity.sh` + règle R-09.
+- **ÉTAPE 2** — `checks_run.rs` → `checks_schedule.rs`, transforms pipeline →
+  `transforms_schedule.rs` (Schedule ; ordre épinglé par tests ; gate
+  `main_present` + preset `for_lsp` préservés).
+- **ÉTAPE 3 (fondation)** — crate **`axle_codegen_kernel`** (`FnBuilder` +
+  `Diamond::seal` + `IrError`/`From` + `ProgramCodegen::ir()`) ; helper
+  `expr/diamond.rs` découplé comme 1er migrant.
+- **ÉTAPE 4** — `HirIfStmt` `(else_block, else_if)` → `else_arm: Option<HirElse>`
+  (état illégal `(Some, Some)` non-représentable).
+- **ÉTAPE 6 §1** — 🔴→✅ le double-free d'héritage latent (`synth_dtor.rs:237`)
+  est verrouillé par le sample `tests/samples/compile_pass/memory/
+  inherited_owned_field_freed_once.axle` (exit 0 = champ hérité libéré une
+  seule fois). Le code reste sûr *par construction actuelle* (codegen ne
+  chaîne pas les dtors de base) ; le sample rougit si un futur chaînage
+  introduit le double-free sans passer `synth_dtor` en own-fields-only.
+
+**Reste ouvert (dédié, hors session)** :
+
+- **ÉTAPE 3 (volume)** 🔧 — migration mécanique `cg.mcg.builder.build_*` →
+  `cg.ir().*` dossier par dossier (~100 fichiers). Pattern prouvé (diamond) ;
+  répétitif ; chaque site demande un soin sur l'emprunt vs `lower_expr`.
+- **ÉTAPE 5** 🟠 — moteur `axle_sema_kernel::dataflow` (`Lattice`/`Transfer`/
+  `solve`) + migration des **3 vrais** point-fixes (`may_throw`,
+  `returns_owned_string`, `ownership_flow` — meet verbatim, en dernier).
+  L'exploration a montré que les 4 autres « fixpoints » du rapport 06 sont
+  single-pass/closure : NE PAS les forcer dans `solve` (changerait la
+  sémantique). Extraire à la place le helper `run_branch`/`intersect`
+  dupliqué. Corpus `compile_fail` rouge au même E0xxx à chaque migration.
+- **ÉTAPE 6 §2/§3** 🔴 — deux **fuites** déterministes (owned-FFI-string
+  libéré par itération de boucle ; locals possédés non libérés sur l'unwind
+  d'un `await`, `call_id: None`). Ce sont des *fuites*, pas des crashes :
+  invisibles au code de sortie, donc non vérifiables par le corpus
+  exit-based. Le fix (passe `stamp_cleanup_edges` unique) touche la
+  machinerie de drop — risque de double-free sur le chemin heureux. À faire
+  en effort dédié **avec outillage de détection de fuite** (valgrind / ASAN),
+  pas en fin de session. Détail : rapport `05_SURETE_MEMOIRE_*`.
+
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
 The sprint-08 `hir_passes` audits (refcount_balance / drop_insertion /
