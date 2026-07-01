@@ -36,7 +36,7 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
         )));
     }
     let s_val = cg.lower_expr(&args[0])?;
-    let i_val = cg.lower_expr(&args[1])?.into_int_value();
+    let i_val = cg.lower_int(&args[1])?;
     let s_ptr = s_val.into_pointer_value();
     let i8_ty = cg.context.i8_type();
     let i32_ty = cg.context.i32_type();

@@ -176,8 +176,8 @@ fn compute_byte_extent<'ctx, 'hir>(
     elem_storage_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let lo_v = cg.lower_expr(&range.lo)?.into_int_value();
-    let hi_v = cg.lower_expr(&range.hi)?.into_int_value();
+    let lo_v = cg.lower_int(&range.lo)?;
+    let hi_v = cg.lower_int(&range.hi)?;
     let lo_i64 = cg.mcg.builder.build_int_s_extend_or_bit_cast(
         lo_v,
         i64_ty,

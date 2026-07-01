@@ -26,7 +26,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     strategy: HirAllocStrategy,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
-    let count_v = cg.lower_expr(count)?.into_int_value();
+    let count_v = cg.lower_int(count)?;
 
     // `uninit_ok` always short-circuits to a raw malloc/huge_alloc: the
     // user's loop is the real initialiser, no fill needed. The fill

@@ -34,6 +34,38 @@ impl<'ctx> BasicValueExt<'ctx> for BasicValueEnum<'ctx> {
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// An [`axle_codegen_kernel::FnBuilder`] over this codegen's context
+    /// and builder — the L0 IR-assembly carrier. Lowerers acquire one
+    /// for a burst of block / branch / φ plumbing (`cg.ir().append(…)`)
+    /// and re-acquire it after any `&mut self` step (e.g. lowering a
+    /// sub-expression). The kernel never reads the HIR — deciding *what*
+    /// to emit stays here.
+    pub(in crate::hir_codegen) fn ir(&self) -> axle_codegen_kernel::FnBuilder<'ctx, '_> {
+        axle_codegen_kernel::FnBuilder::new(self.context, &self.mcg.builder)
+    }
+
+    /// Lower `expr` and read it as an `IntValue`. Names the intent of
+    /// the many arithmetic / comparison / index sites whose operand is
+    /// statically an integer (sema has already type-checked it), and is
+    /// the single place to turn a would-be `into_int_value` panic into a
+    /// typed error should that ever be required.
+    pub(in crate::hir_codegen) fn lower_int(
+        &mut self,
+        expr: &axle_hir::HirExpr,
+    ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+        Ok(self.lower_expr(expr)?.into_int_value())
+    }
+
+    /// Lower `expr` and read it as a `PointerValue`. Companion to
+    /// [`Self::lower_int`] for the sites whose operand is statically a
+    /// pointer.
+    pub(in crate::hir_codegen) fn lower_ptr(
+        &mut self,
+        expr: &axle_hir::HirExpr,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+        Ok(self.lower_expr(expr)?.into_pointer_value())
+    }
+
     /// The default opaque LLVM pointer type (`ptr` in textual IR).
     /// Centralises the `self.context.ptr_type(AddressSpace::default())`
     /// chain so every site that just wants "a pointer" reads the same.

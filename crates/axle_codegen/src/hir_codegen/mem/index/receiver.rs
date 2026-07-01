@@ -141,7 +141,7 @@ pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
             tmp_label,
             labels::LL_LV_IDX,
         ),
-        HirExprKind::Deref(inner) => Ok(cg.lower_expr(inner)?.into_pointer_value()),
+        HirExprKind::Deref(inner) => Ok(cg.lower_ptr(inner)?),
         _ => {
             let recv_val = cg.lower_expr(receiver)?;
             cg.as_ptr_or_spill(recv_val, tmp_label)

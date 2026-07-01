@@ -186,7 +186,7 @@ fn lower_funnel_rotate<'ctx, 'hir>(
             args.len(),
         )));
     }
-    let value = cg.lower_expr(&args[0])?.into_int_value();
+    let value = cg.lower_int(&args[0])?;
     let intrinsic_bits = int_ty.get_bit_width();
     let value_bits = value.get_type().get_bit_width();
     if value_bits != intrinsic_bits {
@@ -200,7 +200,7 @@ fn lower_funnel_rotate<'ctx, 'hir>(
     // monomorphic on the value width, so bring the count to that width.
     // Zero-extend (the count is a small non-negative rotate amount) and
     // let the intrinsic's mod-width reduction handle any value.
-    let raw_count = cg.lower_expr(&args[1])?.into_int_value();
+    let raw_count = cg.lower_int(&args[1])?;
     let count = if raw_count.get_type().get_bit_width() == intrinsic_bits {
         raw_count
     } else {
@@ -241,7 +241,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
             args.len(),
         )));
     }
-    let raw = cg.lower_expr(&args[0])?.into_int_value();
+    let raw = cg.lower_int(&args[0])?;
     // The LLVM intrinsic is monomorphic on width. Sema's
     // implicit-widening cast already brings the operand to the exact
     // width (`cttz_i32` types its arg `i32`, `cttz_i64` types it

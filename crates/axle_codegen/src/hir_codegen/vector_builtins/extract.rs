@@ -21,7 +21,7 @@ pub(super) fn lower_extract<'ctx, 'hir>(
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
     let v = cg.lower_expr(&args[0])?.into_vector_value();
-    let idx = cg.lower_expr(&args[1])?.into_int_value();
+    let idx = cg.lower_int(&args[1])?;
     let elem = cg
         .mcg
         .builder

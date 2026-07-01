@@ -71,7 +71,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // expression resolves them correctly.
         if let Some(guard) = &arm.guard {
             cg.mcg.builder.position_at_end(on_match_bb);
-            let guard_val = cg.lower_expr(guard)?.into_int_value();
+            let guard_val = cg.lower_int(guard)?;
             cg.mcg
                 .builder
                 .build_conditional_branch(guard_val, arm_body_bb, next_bb)?;
@@ -390,7 +390,7 @@ fn coerce_to_int_type<'ctx, 'hir>(
     expr: &axle_hir::HirExpr,
     target_ty: inkwell::types::IntType<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let v = cg.lower_expr(expr)?.into_int_value();
+    let v = cg.lower_int(expr)?;
     if v.get_type() == target_ty {
         return Ok(v);
     }

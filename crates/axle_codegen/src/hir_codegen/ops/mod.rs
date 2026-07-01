@@ -57,8 +57,8 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = cg.lower_expr(lhs)?.into_int_value();
-    let r = cg.lower_expr(rhs)?.into_int_value();
+    let l = cg.lower_int(lhs)?;
+    let r = cg.lower_int(rhs)?;
     let b = &cg.mcg.builder;
     Ok(match op {
         BitOp::And => {

@@ -61,7 +61,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     runtime_check: MallocRuntimeCheck,
     zero_data: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let count_raw = cg.lower_expr(count)?.into_int_value();
+    let count_raw = cg.lower_int(count)?;
     // Guard at the source width: after widening a negative count would
     // read as a huge positive value and slip past the `SLE 0` test.
     if matches!(runtime_check, MallocRuntimeCheck::RequireNonZero) {

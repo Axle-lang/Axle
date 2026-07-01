@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     use inkwell::types::AsTypeRef;
     use inkwell::values::AsValueRef;
-    let idx_raw = cg.lower_expr(idx)?.into_int_value();
+    let idx_raw = cg.lower_int(idx)?;
     // Widen the GEP index to i64 (the canonical pointer-arithmetic
     // width on x86-64). Without this, LLVM emits the GEP at the
     // source-typed i32 width and IndVarSimplify keeps the loop

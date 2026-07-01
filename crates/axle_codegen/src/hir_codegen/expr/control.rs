@@ -120,7 +120,7 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
         .get_insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let c = cg.lower_expr(cond)?.into_int_value();
+    let c = cg.lower_int(cond)?;
     let then_bb = cg.context.append_basic_block(function, labels::LL_IFX_THEN);
     let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
     let merge_bb = cg

@@ -126,6 +126,20 @@ impl From<inkwell::builder::BuilderError> for CodegenError {
     }
 }
 
+impl From<axle_codegen_kernel::IrError> for CodegenError {
+    fn from(e: axle_codegen_kernel::IrError) -> Self {
+        match e {
+            // A raw LLVM builder failure keeps its `LlvmError` mapping.
+            axle_codegen_kernel::IrError::Builder(b) => b.into(),
+            // A structural violation the kernel refused to assemble is a
+            // sema↔codegen contract breach → a typed internal error.
+            axle_codegen_kernel::IrError::Shape(what) => {
+                internal_err(msg::ir_shape_violation(what))
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

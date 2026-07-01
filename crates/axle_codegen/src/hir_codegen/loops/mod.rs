@@ -124,7 +124,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         match shape {
             LoopShape::While | LoopShape::For => {
                 let cond = match condition {
-                    Some(c) => cg.lower_expr(c)?.into_int_value(),
+                    Some(c) => cg.lower_int(c)?,
                     // Infinite loop — fall through to the body.
                     None => cg.const_bool(true),
                 };
@@ -140,7 +140,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                 // `continue` to it.
                 let cond_expr =
                     condition.ok_or_else(|| internal_err(msg::DO_WHILE_NO_CONDITION))?;
-                let cond = cg.lower_expr(cond_expr)?.into_int_value();
+                let cond = cg.lower_int(cond_expr)?;
                 let br = cg
                     .mcg
                     .builder
