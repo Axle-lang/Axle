@@ -275,6 +275,43 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_call(function, args, name)?)
     }
 
+    /// `memset(dest, val, size)` with `dest` aligned to `align` bytes.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn memset(
+        &self,
+        dest: PointerValue<'ctx>,
+        align: u32,
+        val: IntValue<'ctx>,
+        size: IntValue<'ctx>,
+    ) -> IrResult<PointerValue<'ctx>> {
+        Ok(self.builder.build_memset(dest, align, val, size)?)
+    }
+
+    /// `memcpy(dest, src, size)` with the given source/destination byte
+    /// alignments.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn memcpy(
+        &self,
+        dest: PointerValue<'ctx>,
+        dest_align: u32,
+        src: PointerValue<'ctx>,
+        src_align: u32,
+        size: IntValue<'ctx>,
+    ) -> IrResult<PointerValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_memcpy(dest, dest_align, src, src_align, size)?)
+    }
+
+    /// Position the builder immediately before `instruction`.
+    pub fn position_before(&self, instruction: &InstructionValue<'ctx>) {
+        self.builder.position_before(instruction);
+    }
+
     /// The default opaque LLVM pointer type (`ptr` in textual IR).
     pub fn opaque_ptr_type(&self) -> PointerType<'ctx> {
         self.ctx.ptr_type(AddressSpace::default())

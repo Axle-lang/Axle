@@ -82,7 +82,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     // header bytes are zeroed too, then overwritten by `write_array_header`.
     if zero_data {
         let zero = cg.context.i8_type().const_zero();
-        cg.mcg.builder.build_memset(base, 8, zero, total)?;
+        cg.ir().memset(base, 8, zero, total)?;
     }
     write_array_header(cg, base, count).map(Into::into)
 }

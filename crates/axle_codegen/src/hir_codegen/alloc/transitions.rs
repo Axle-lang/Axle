@@ -98,7 +98,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // concrete class. Alignment 1 is a conservative lower bound — both
     // pointers come from allocators that over-align — and never
     // mis-states the ABI.
-    cg.mcg.builder.build_memcpy(shared, 1, src, 1, size)?;
+    cg.ir().memcpy(shared, 1, src, 1, size)?;
     // The operand is `Consumed` at sema (and excluded from
     // drop-insertion), so reclaim its old buffer here.
     RuntimeCall::new(cg, symbol::FREE, RuntimeReturn::Void)
@@ -157,7 +157,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // and yield the owned pointer.
     cg.ir().position(unique_bb);
     let own = cg.emit_struct_malloc(st)?;
-    cg.mcg.builder.build_memcpy(own, 1, shared, 1, size)?;
+    cg.ir().memcpy(own, 1, shared, 1, size)?;
     RuntimeCall::new(cg, symbol::SHARED_FREE, RuntimeReturn::Void)
         .arg_ptr(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;

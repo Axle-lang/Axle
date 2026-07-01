@@ -89,9 +89,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     let len_const = i64_ty.const_int(total, false);
     let alignment = elem_size.clamp(1, 16) as u32;
     let _ = is_zero_fill; // both branches collapse to the same memset call today
-    cg.mcg
-        .builder
-        .build_memset(alloca, alignment, fill, len_const)?;
+    cg.ir().memset(alloca, alignment, fill, len_const)?;
     Ok(Some(alloca))
 }
 

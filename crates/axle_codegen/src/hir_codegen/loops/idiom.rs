@@ -70,7 +70,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
     let dst = offset_buffer(cg, buffer, start_offset_bytes)?;
-    cg.mcg.builder.build_memset(dst, align, byte, total_bytes)?;
+    cg.ir().memset(dst, align, byte, total_bytes)?;
     cg.invalidate_loads_through_buffer();
     Ok(())
 }
@@ -113,9 +113,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
         }
         ArrayBulkMode::RuntimeIntrinsic => {
-            cg.mcg
-                .builder
-                .build_memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
+            cg.ir().memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
         }
     }
     cg.invalidate_loads_through_buffer();

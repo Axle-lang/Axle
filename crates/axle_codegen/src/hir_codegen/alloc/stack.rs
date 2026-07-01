@@ -49,7 +49,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .get_first_basic_block()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         match entry.get_first_instruction() {
-            Some(first) => self.mcg.builder.position_before(&first),
+            Some(first) => self.ir().position_before(&first),
             None => self.ir().position(entry),
         }
         let alloca = self.ir().alloca(ty, name)?;
@@ -89,7 +89,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         //   (b) at the end of the parent block (fallback when the
         //       alloca is currently the last instruction in the BB).
         match alloca_inst.get_next_instruction() {
-            Some(next) => self.mcg.builder.position_before(&next),
+            Some(next) => self.ir().position_before(&next),
             None => self.ir().position(parent_bb),
         }
         let null = self.opaque_ptr_type().const_null();
