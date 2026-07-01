@@ -29,7 +29,7 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
             cg.mcg
                 .builder
                 .build_struct_gep(st, alloca, idx, &labels::ll_struct_init_gep(idx))?;
-        cg.mcg.builder.build_store(gep, v)?;
+        cg.ir().store(gep, v)?;
     }
     cg.mcg
         .builder

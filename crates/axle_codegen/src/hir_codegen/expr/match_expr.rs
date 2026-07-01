@@ -73,7 +73,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // and branching into an already-terminated block would emit a
         // second terminator, which the LLVM verifier rejects.
         if !cg.current_block_is_terminated() {
-            cg.mcg.builder.build_store(merge_alloca, body_val)?;
+            cg.ir().store(merge_alloca, body_val)?;
             cg.ir().br(merge_bb)?;
         }
         // Restore each binding's prior slot (or remove if absent)

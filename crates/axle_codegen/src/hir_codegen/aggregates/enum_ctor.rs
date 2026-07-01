@@ -74,9 +74,7 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
         .mcg
         .builder
         .build_struct_gep(enum_st, slot, 0, labels::LL_ENUM_TAG_GEP)?;
-    cg.mcg
-        .builder
-        .build_store(tag_ptr, tag_ty.const_int(discriminant as u64, false))?;
+    cg.ir().store(tag_ptr, tag_ty.const_int(discriminant as u64, false))?;
 
     if !payload.is_empty() {
         let storage_ptr =
@@ -103,7 +101,7 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
                 i as u32,
                 labels::LL_ENUM_FIELD_GEP,
             )?;
-            cg.mcg.builder.build_store(f_ptr, *v)?;
+            cg.ir().store(f_ptr, *v)?;
         }
     }
 

@@ -99,7 +99,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             None => self.ir().position(parent_bb),
         }
         let null = self.opaque_ptr_type().const_null();
-        self.mcg.builder.build_store(alloca, null)?;
+        self.ir().store(alloca, null)?;
         self.ir().position(saved);
         Ok(())
     }
@@ -119,7 +119,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if st.count_fields() == 0 {
             return Ok(());
         }
-        self.mcg.builder.build_store(ptr, st.const_zero())?;
+        self.ir().store(ptr, st.const_zero())?;
         Ok(())
     }
 
@@ -149,7 +149,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         let alloca = self.build_entry_alloca(ty, name)?;
-        self.mcg.builder.build_store(alloca, value)?;
+        self.ir().store(alloca, value)?;
         Ok(alloca)
     }
 }

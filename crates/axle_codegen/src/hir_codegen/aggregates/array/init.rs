@@ -41,7 +41,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
                 &labels::ll_array_elem(i),
             )?
         };
-        cg.mcg.builder.build_store(gep, v)?;
+        cg.ir().store(gep, v)?;
     }
     cg.mcg
         .builder

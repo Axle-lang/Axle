@@ -12,7 +12,9 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::types::{BasicTypeEnum, PointerType};
-use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, InstructionValue, IntValue};
+use inkwell::values::{
+    BasicValue, BasicValueEnum, FunctionValue, InstructionValue, IntValue, PointerValue,
+};
 use inkwell::AddressSpace;
 
 /// An IR-assembly failure. Either an inkwell builder error (bad
@@ -156,6 +158,29 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             .collect();
         phi.add_incoming(&refs);
         Ok(phi.as_basic_value())
+    }
+
+    /// Store `value` at `ptr`. Returns the store instruction.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn store<V: BasicValue<'ctx>>(
+        &self,
+        ptr: PointerValue<'ctx>,
+        value: V,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self.builder.build_store(ptr, value)?)
+    }
+
+    /// Emit a `return value` (or `return void` when `value` is `None`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn ret(
+        &self,
+        value: Option<&dyn BasicValue<'ctx>>,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self.builder.build_return(value)?)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

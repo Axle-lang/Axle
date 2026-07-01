@@ -309,9 +309,9 @@ fn write_array_header<'ctx, 'hir>(
         )?
     };
     let cap_slot = header_slot(cg, user, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_CAP_GEP)?;
-    cg.mcg.builder.build_store(cap_slot, count)?;
+    cg.ir().store(cap_slot, count)?;
     let len_slot = header_slot(cg, user, ARRAY_LEN_OFFSET, labels::LL_ARR_HDR_LEN_GEP)?;
-    cg.mcg.builder.build_store(len_slot, count)?;
+    cg.ir().store(len_slot, count)?;
     Ok(user)
 }
 

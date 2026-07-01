@@ -133,7 +133,7 @@ mod tests {
         let hir = HirProgram::default();
         let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
         emit_memcpy_inline(&mut cg, dst, src, 8, 8).expect("emit must succeed");
-        cg.mcg.builder.build_return(None).expect("terminate probe");
+        cg.ir().ret(None).expect("terminate probe");
         let ir = cg.mcg.module.print_to_string().to_string();
         let align_hits = ir.matches("align 8").count();
         assert!(
@@ -151,7 +151,7 @@ mod tests {
         let hir = HirProgram::default();
         let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
         emit_memcpy_inline(&mut cg, dst, src, 4, 1).expect("emit must succeed");
-        cg.mcg.builder.build_return(None).expect("terminate probe");
+        cg.ir().ret(None).expect("terminate probe");
         let ir = cg.mcg.module.print_to_string().to_string();
         // The memcpy.inline call must be present but carry no `align`
         // param attribute.

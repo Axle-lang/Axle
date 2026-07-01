@@ -154,7 +154,7 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
         let site = cg.mcg.builder.build_call(func, &[], labels::LL_NOOP)?;
         let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
         let g = hash_seed_global(cg, name);
-        cg.mcg.builder.build_store(g.as_pointer_value(), word)?;
+        cg.ir().store(g.as_pointer_value(), word)?;
     }
     Ok(())
 }

@@ -39,9 +39,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         cg.mcg
             .builder
             .build_struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
-    cg.mcg
-        .builder
-        .build_store(state_gep, i64_ty.const_int(ASYNC_STATE_START as u64, false))?;
+    cg.ir().store(state_gep, i64_ty.const_int(ASYNC_STATE_START as u64, false))?;
 
     // Null the owned-string fields so the frame teardown's free is a no-op
     // until the body assigns them — `frame_pool` recycles frames, so a
@@ -61,7 +59,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
             idx,
             &labels::ll_field_gep(idx),
         )?;
-        cg.mcg.builder.build_store(gep, null_ptr)?;
+        cg.ir().store(gep, null_ptr)?;
     }
 
     // Move the evaluated args into the parameter fields (1..=N).
@@ -74,7 +72,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
             idx,
             &labels::ll_field_gep(idx),
         )?;
-        cg.mcg.builder.build_store(gep, value)?;
+        cg.ir().store(gep, value)?;
     }
 
     // Owned-string field-offset descriptor: a static `[i64 x N]` of byte

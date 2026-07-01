@@ -185,7 +185,7 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     // `alloc/stack.rs::build_entry_alloca` for the canonical idiom.
     let in_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
     let out_ptr = cg.build_entry_alloca(elem_ll, labels::LL_VEC_REDUCE_OUT)?;
-    cg.mcg.builder.build_store(in_ptr, inputs.v)?;
+    cg.ir().store(in_ptr, inputs.v)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);

@@ -100,7 +100,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
         labels::LL_VEC_GEP,
     )?;
     let val = cg.lower_expr(val_expr)?;
-    let inst = cg.mcg.builder.build_store(gep, val)?;
+    let inst = cg.ir().store(gep, val)?;
     inst.set_alignment(1)
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
     // Store returns `Unit` — represented as the `i8` constant zero

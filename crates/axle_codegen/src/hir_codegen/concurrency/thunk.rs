@@ -178,7 +178,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         labels::LL_SPAWN_ARGS_FREE,
     )?;
 
-    cg.mcg.builder.build_return(Some(&widened))?;
+    cg.ir().ret(Some(&widened))?;
 
     if let Some(block) = saved {
         cg.ir().position(block);
@@ -229,9 +229,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     // allocation shares the module-wide `malloc` signature rather than
     // inkwell's divergent (32-bit) `build_malloc` form.
     let self_ptr = cg.emit_struct_malloc(struct_ty)?;
-    cg.mcg
-        .builder
-        .build_store(self_ptr, struct_ty.const_zero())?;
+    cg.ir().store(self_ptr, struct_ty.const_zero())?;
     let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
         Vec::with_capacity(unpacked_args.len() + 1);
     call_args.push(self_ptr.into());
@@ -356,7 +354,7 @@ fn box_composite_result<'ctx, 'hir>(
         .size_of()
         .ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
     let box_ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_RET_BOX_ALLOC)?;
-    cg.mcg.builder.build_store(box_ptr, value)?;
+    cg.ir().store(box_ptr, value)?;
     Ok(cg
         .mcg
         .builder

@@ -105,9 +105,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<(), CodegenError> {
         let tag_ptr = self.tag_slot_ptr(st, ptr, ty)?;
         let i32_ty = self.context.i32_type();
-        self.mcg
-            .builder
-            .build_store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
+        self.ir().store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
         Ok(())
     }
 }

@@ -186,7 +186,7 @@ fn emit_loop_fill<'ctx, 'hir>(
     let exit_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_EXIT);
 
     let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
-    cg.mcg.builder.build_store(counter, zero)?;
+    cg.ir().store(counter, zero)?;
     cg.ir().br(cond_bb)?;
 
     cg.ir().position(cond_bb);
@@ -211,12 +211,12 @@ fn emit_loop_fill<'ctx, 'hir>(
             .builder
             .build_in_bounds_gep(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
     };
-    cg.mcg.builder.build_store(gep, v)?;
+    cg.ir().store(gep, v)?;
     let next = cg
         .mcg
         .builder
         .build_int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
-    cg.mcg.builder.build_store(counter, next)?;
+    cg.ir().store(counter, next)?;
     cg.ir().br(cond_bb)?;
 
     cg.ir().position(exit_bb);

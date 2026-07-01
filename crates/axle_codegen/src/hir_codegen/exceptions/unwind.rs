@@ -48,11 +48,11 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
     }
     match function.get_type().get_return_type() {
         None => {
-            cg.mcg.builder.build_return(None)?;
+            cg.ir().ret(None)?;
         }
         Some(ret_ty) => {
             let undef = cg.undef_of(ret_ty)?;
-            cg.mcg.builder.build_return(Some(&undef))?;
+            cg.ir().ret(Some(&undef))?;
         }
     }
     Ok(())

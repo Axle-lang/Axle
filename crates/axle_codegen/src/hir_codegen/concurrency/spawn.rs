@@ -270,7 +270,7 @@ fn pack_args<'ctx, 'hir>(
             i as u32,
             &labels::ll_spawn_arg_ptr(i),
         )?;
-        cg.mcg.builder.build_store(field_ptr, *value)?;
+        cg.ir().store(field_ptr, *value)?;
     }
 
     Ok((ptr, size_const))

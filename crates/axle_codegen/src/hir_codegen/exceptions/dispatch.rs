@@ -182,7 +182,7 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
             cg.mcg
                 .builder
                 .build_load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
-        cg.mcg.builder.build_store(var_alloca, bound)?;
+        cg.ir().store(var_alloca, bound)?;
         cg.state
             .bindings
             .locals

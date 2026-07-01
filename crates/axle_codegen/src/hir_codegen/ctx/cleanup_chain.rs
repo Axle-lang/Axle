@@ -97,9 +97,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         )
         .arg_ptr(buf_ptr)
         .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
-        self.mcg
-            .builder
-            .build_store(alloca, opaque_ptr_ty.const_null())?;
+        self.ir().store(alloca, opaque_ptr_ty.const_null())?;
         Ok(())
     }
 

@@ -180,7 +180,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: BasicValueEnum<'ctx>,
         hir_ty: &axle_hir::HirType,
     ) -> Result<inkwell::values::InstructionValue<'ctx>, CodegenError> {
-        let inst = self.mcg.builder.build_store(ptr, value)?;
+        let inst = self.ir().store(ptr, value)?;
         self.mcg.tbaa.attach_store(self.context, inst, hir_ty);
         Ok(inst)
     }

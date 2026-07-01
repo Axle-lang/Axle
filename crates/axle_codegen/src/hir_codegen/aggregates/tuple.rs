@@ -23,7 +23,7 @@ pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
             i as u32,
             &labels::ll_tuple_field(i),
         )?;
-        cg.mcg.builder.build_store(gep, v)?;
+        cg.ir().store(gep, v)?;
     }
     cg.mcg
         .builder

@@ -116,7 +116,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             .builder
             .build_call(fn_val, &lowered, labels::LL_CALL)?;
         if let (Some(slot), Some(v)) = (slot, llvm_helpers::call_site_basic(site)) {
-            cg.mcg.builder.build_store(slot, v)?;
+            cg.ir().store(slot, v)?;
         }
         cg.ir().br(merge_bb)?;
     }

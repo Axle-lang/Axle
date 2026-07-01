@@ -214,7 +214,7 @@ where
         .mcg
         .builder
         .build_alloca(i64_ty, labels::LL_ARR_FREE_I_SLOT)?;
-    cg.mcg.builder.build_store(i_slot, i64_ty.const_zero())?;
+    cg.ir().store(i_slot, i64_ty.const_zero())?;
     cg.ir().br(header_bb)?;
 
     cg.ir().position(header_bb);
@@ -264,7 +264,7 @@ where
         cg.mcg
             .builder
             .build_int_add(iv, i64_ty.const_int(1, false), labels::LL_ARR_FREE_NEXT)?;
-    cg.mcg.builder.build_store(i_slot, next)?;
+    cg.ir().store(i_slot, next)?;
     cg.ir().br(header_bb)?;
 
     cg.ir().position(exit_bb);

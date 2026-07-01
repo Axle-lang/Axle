@@ -139,7 +139,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         match valued {
             Some(v) => self.emit_valued_terminator(v)?,
             None => {
-                self.mcg.builder.build_return(None)?;
+                self.ir().ret(None)?;
             }
         }
         Ok(())
@@ -166,7 +166,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             self.mcg.builder.build_call(exit_fn, &[code.into()], "")?;
             self.ir().unreachable()?;
         } else {
-            self.mcg.builder.build_return(Some(&v))?;
+            self.ir().ret(Some(&v))?;
         }
         Ok(())
     }
