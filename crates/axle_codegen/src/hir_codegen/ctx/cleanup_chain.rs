@@ -86,9 +86,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         use super::llvm_helpers::BasicValueExt;
         let opaque_ptr_ty = self.opaque_ptr_type();
         let buf =
-            self.mcg
-                .builder
-                .build_load(opaque_ptr_ty, alloca, crate::labels::LL_FFI_STR_PTR)?;
+            self.ir().load(opaque_ptr_ty, alloca, crate::labels::LL_FFI_STR_PTR)?;
         let buf_ptr = buf.expect_pointer("ffi_string_free")?;
         RuntimeCall::new(
             self,

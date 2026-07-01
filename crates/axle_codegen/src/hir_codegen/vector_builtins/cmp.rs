@@ -43,9 +43,7 @@ pub(super) fn lower_eq<'ctx, 'hir>(
             .builder
             .build_float_compare(FloatPredicate::OEQ, a, b, labels::LL_VEC_EQ)?
     } else {
-        cg.mcg
-            .builder
-            .build_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ)?
+        cg.mcg.builder.build_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ)?
     };
     let widened = cg
         .mcg

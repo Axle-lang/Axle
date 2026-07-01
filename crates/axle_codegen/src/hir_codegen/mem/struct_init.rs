@@ -31,8 +31,6 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
                 .build_struct_gep(st, alloca, idx, &labels::ll_struct_init_gep(idx))?;
         cg.ir().store(gep, v)?;
     }
-    cg.mcg
-        .builder
-        .build_load(st.as_basic_type_enum(), alloca, labels::LL_STRUCT_LOAD)
+    cg.ir().load(st.as_basic_type_enum(), alloca, labels::LL_STRUCT_LOAD)
         .map_err(Into::into)
 }

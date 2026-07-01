@@ -69,9 +69,7 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
         .build_struct_gep(struct_ty, alloca, 2, labels::LL_RANGE_INCL)?;
     cg.ir().store(f2, inc_v)?;
 
-    cg.mcg
-        .builder
-        .build_load(
+    cg.ir().load(
             struct_ty.as_basic_type_enum(),
             alloca,
             labels::LL_RANGE_LOAD,

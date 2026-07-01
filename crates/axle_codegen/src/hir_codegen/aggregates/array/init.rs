@@ -43,8 +43,6 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         };
         cg.ir().store(gep, v)?;
     }
-    cg.mcg
-        .builder
-        .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
+    cg.ir().load(llvm_ty, alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
 }

@@ -148,7 +148,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         hir_ty: &axle_hir::HirType,
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let loaded = self.mcg.builder.build_load(ty, ptr, label)?;
+        let loaded = self.ir().load(ty, ptr, label)?;
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
         if let Some(inst) = loaded.as_instruction_value() {
             // `!noundef` asserts no bit of the loaded value is `undef`.

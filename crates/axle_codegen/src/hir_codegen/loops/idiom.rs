@@ -252,7 +252,7 @@ fn clamp_count_nonneg<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let zero = i64_ty.const_zero();
-    let is_nonneg = cg.mcg.builder.build_int_compare(
+    let is_nonneg = cg.ir().int_compare(
         inkwell::IntPredicate::SGE,
         count,
         zero,

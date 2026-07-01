@@ -49,10 +49,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     // receiver); the trailing slot for a throwable class.
     let tag_ptr = cg.tag_slot_ptr(receiver_st, recv_ptr, recv_class)?;
     let i32_ty = cg.context.i32_type();
-    let tag_loaded = cg
-        .mcg
-        .builder
-        .build_load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
+    let tag_loaded = cg.ir().load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
     range_md::attach_tag_range(cg.context, tag_loaded, cg.hir.types.len() as u64);
     invariant_md::attach_to_load_value(cg.context, tag_loaded);
     let tag = tag_loaded.into_int_value();
@@ -60,7 +57,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let accept = collect_descendants(cg, against);
     let mut result: Option<IntValue<'ctx>> = None;
     for id in accept {
-        let cmp = cg.mcg.builder.build_int_compare(
+        let cmp = cg.ir().int_compare(
             IntPredicate::EQ,
             tag,
             i32_ty.const_int(id.0 as u64, false),

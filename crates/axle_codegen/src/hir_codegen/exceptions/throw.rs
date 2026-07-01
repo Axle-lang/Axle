@@ -143,10 +143,7 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let name_ptr = intern_cstring(cg, class_name, labels::LL_CSTR)?;
     let ptr_ty = cg.opaque_ptr_type();
-    let message = cg
-        .mcg
-        .builder
-        .build_load(ptr_ty, value, labels::LL_THROW_MSG)?
+    let message = cg.ir().load(ptr_ty, value, labels::LL_THROW_MSG)?
         .into_pointer_value();
     RuntimeCall::new(cg, symbol::NATIVE_THROW, RuntimeReturn::Void)
         .arg_ptr(name_ptr)

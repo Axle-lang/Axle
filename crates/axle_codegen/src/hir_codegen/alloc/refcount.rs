@@ -91,7 +91,7 @@ fn emit_dec_with_drop<'ctx, 'hir>(
     let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
 
     let one = i32_int_ty.const_int(1, false);
-    let is_zero = cg.mcg.builder.build_int_compare(
+    let is_zero = cg.ir().int_compare(
         IntPredicate::EQ,
         dec_ret,
         one,

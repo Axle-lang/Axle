@@ -55,7 +55,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             Some(first) => self.mcg.builder.position_before(&first),
             None => self.ir().position(entry),
         }
-        let alloca = self.mcg.builder.build_alloca(ty, name)?;
+        let alloca = self.ir().alloca(ty, name)?;
         // Emit `llvm.lifetime.start` right next to the alloca and
         // remember the slot so the matching `.end` fires on every
         // clean function-exit. Cheap no-op when the type is unsized.

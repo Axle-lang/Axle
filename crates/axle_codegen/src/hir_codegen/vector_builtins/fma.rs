@@ -126,9 +126,6 @@ fn emit_runtime_fma<'ctx, 'hir>(
         &[a_ptr.into(), b_ptr.into(), c_ptr.into(), out_ptr.into()],
         labels::LL_VEC_FMA,
     )?;
-    let loaded = cg
-        .mcg
-        .builder
-        .build_load(vec_ty, out_ptr, labels::LL_VEC_FMA_OUT)?;
+    let loaded = cg.ir().load(vec_ty, out_ptr, labels::LL_VEC_FMA_OUT)?;
     Ok(loaded)
 }

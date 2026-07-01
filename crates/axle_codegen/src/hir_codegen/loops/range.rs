@@ -261,7 +261,7 @@ fn emit_range_compare<'ctx, 'hir, 'a>(
         (false, true) => inkwell::IntPredicate::ULT,
         (false, false) => inkwell::IntPredicate::SLT,
     };
-    let cond = cg.mcg.builder.build_int_compare(
+    let cond = cg.ir().int_compare(
         pred,
         cmp.i_value.into_int_value(),
         hi_val.into_int_value(),

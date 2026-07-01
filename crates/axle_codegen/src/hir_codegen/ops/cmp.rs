@@ -123,10 +123,7 @@ fn scalar_cmp<'ctx, 'hir>(
             CmpOp::Greater => IntPredicate::SGT,
             CmpOp::GreaterEq => IntPredicate::SGE,
         };
-        Ok(cg
-            .mcg
-            .builder
-            .build_int_compare(
+        Ok(cg.ir().int_compare(
                 pred,
                 l.into_int_value(),
                 r.into_int_value(),

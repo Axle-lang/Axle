@@ -106,7 +106,7 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
 
     let one = i32_ty.const_int(1, false);
-    let is_zero = cg.mcg.builder.build_int_compare(
+    let is_zero = cg.ir().int_compare(
         IntPredicate::EQ,
         dec_ret,
         one,
@@ -192,10 +192,7 @@ where
         ARRAY_LEN_OFFSET,
         labels::LL_ARR_FREE_LEN_GEP,
     )?;
-    let len_val = cg
-        .mcg
-        .builder
-        .build_load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?
+    let len_val = cg.ir().load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?
         .into_int_value();
 
     let parent_fn = cg
@@ -210,20 +207,14 @@ where
     let cont_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_CONT_BB);
     let exit_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_EXIT_BB);
 
-    let i_slot = cg
-        .mcg
-        .builder
-        .build_alloca(i64_ty, labels::LL_ARR_FREE_I_SLOT)?;
+    let i_slot = cg.ir().alloca(i64_ty, labels::LL_ARR_FREE_I_SLOT)?;
     cg.ir().store(i_slot, i64_ty.const_zero())?;
     cg.ir().br(header_bb)?;
 
     cg.ir().position(header_bb);
-    let iv = cg
-        .mcg
-        .builder
-        .build_load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?
+    let iv = cg.ir().load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?
         .into_int_value();
-    let in_range = cg.mcg.builder.build_int_compare(
+    let in_range = cg.ir().int_compare(
         IntPredicate::SLT,
         iv,
         len_val,
@@ -242,10 +233,7 @@ where
             .builder
             .build_gep(opaque_ptr_ty, arr_ptr, &[iv], labels::LL_ARR_FREE_SLOT_GEP)?
     };
-    let elem = cg
-        .mcg
-        .builder
-        .build_load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?
+    let elem = cg.ir().load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?
         .into_pointer_value();
     let is_null = cg
         .mcg

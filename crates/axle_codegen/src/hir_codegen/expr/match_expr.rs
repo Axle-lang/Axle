@@ -108,9 +108,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     )?;
 
     cg.ir().position(merge_bb);
-    cg.mcg
-        .builder
-        .build_load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
+    cg.ir().load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
         .map_err(Into::into)
 }
 
@@ -227,10 +225,7 @@ fn match_struct<'ctx, 'hir>(
         let field_llvm_ty = struct_ty
             .get_field_type_at_index(phys_idx)
             .ok_or_else(|| internal_err(msg::struct_pattern_field_idx_oor(phys_idx)))?;
-        let field_val = cg
-            .mcg
-            .builder
-            .build_load(field_llvm_ty, gep, labels::LL_FIELD_LOAD)?;
+        let field_val = cg.ir().load(field_llvm_ty, gep, labels::LL_FIELD_LOAD)?;
         let sub_match = pattern_matches(cg, sub_pat, field_val, bindings)?;
         acc = Some(match acc {
             None => sub_match,
@@ -302,9 +297,7 @@ fn match_int_eq<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let sv = scrutinee.into_int_value();
     let lit = sv.get_type().const_int(value, signed);
-    cg.mcg
-        .builder
-        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+    cg.ir().int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 
@@ -334,16 +327,13 @@ fn match_int_range<'ctx, 'hir>(
     } else {
         inkwell::IntPredicate::SLT
     };
-    let ge_lo = cg.mcg.builder.build_int_compare(
+    let ge_lo = cg.ir().int_compare(
         inkwell::IntPredicate::SGE,
         sv,
         lo_val,
         labels::LL_MATCH_EQ,
     )?;
-    let lt_hi = cg
-        .mcg
-        .builder
-        .build_int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
+    let lt_hi = cg.ir().int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
     cg.mcg
         .builder
         .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
@@ -363,9 +353,7 @@ fn match_const_eq<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let sv = scrutinee.into_int_value();
     let val = coerce_to_int_type(cg, value, sv.get_type())?;
-    cg.mcg
-        .builder
-        .build_int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
+    cg.ir().int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 

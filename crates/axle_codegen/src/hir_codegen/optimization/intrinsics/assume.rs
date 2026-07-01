@@ -123,17 +123,11 @@ mod tests {
         // A runtime fact: `icmp ne i64 %x, 0` built from an alloca load
         // so it isn't constant-folded.
         let i64_ty = context.i64_type();
-        let slot = cg.mcg.builder.build_alloca(i64_ty, "x").expect("alloca");
-        let loaded = cg
-            .mcg
-            .builder
-            .build_load(i64_ty, slot, "v")
+        let slot = cg.ir().alloca(i64_ty, "x").expect("alloca");
+        let loaded = cg.ir().load(i64_ty, slot, "v")
             .expect("load")
             .into_int_value();
-        let cond = cg
-            .mcg
-            .builder
-            .build_int_compare(inkwell::IntPredicate::NE, loaded, i64_ty.const_zero(), "ne")
+        let cond = cg.ir().int_compare(inkwell::IntPredicate::NE, loaded, i64_ty.const_zero(), "ne")
             .expect("icmp");
         emit_assume(&mut cg, cond).expect("emit_assume must succeed");
         let ir = cg.mcg.module.print_to_string().to_string();

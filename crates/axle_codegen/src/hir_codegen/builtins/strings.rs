@@ -52,10 +52,7 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
             .builder
             .build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
     };
-    let byte = cg
-        .mcg
-        .builder
-        .build_load(i8_ty, elem_ptr, labels::LL_NOOP)?
+    let byte = cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?
         .into_int_value();
     // Zero-extend to i32 so callers can `& 0xff` / arithmetic-mix
     // without sign-extending high bytes. Matches the FFI shim's

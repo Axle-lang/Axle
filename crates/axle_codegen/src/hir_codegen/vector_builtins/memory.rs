@@ -59,10 +59,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
         labels::LL_VEC_GEP,
     )?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
-    let loaded = cg
-        .mcg
-        .builder
-        .build_load(vec_ty, gep, labels::LL_VEC_LOAD)?;
+    let loaded = cg.ir().load(vec_ty, gep, labels::LL_VEC_LOAD)?;
     // `build_load <NxT>` always produces a `VectorValue` whose
     // `.as_instruction()` is the backing `load` op. Override its
     // alignment to 1 — the user-level `f32x8.load(buf, i)` has no

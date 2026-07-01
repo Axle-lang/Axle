@@ -36,9 +36,7 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
     let v = cg.lower_expr(&args[0])?.into_vector_value();
     let zero = v.get_type().const_zero();
     let cmp =
-        cg.mcg
-            .builder
-            .build_int_compare(IntPredicate::SLT, v, zero, labels::LL_VEC_MOVEMASK)?;
+        cg.mcg.builder.build_int_compare(IntPredicate::SLT, v, zero, labels::LL_VEC_MOVEMASK)?;
     // `<lanes x i1>` bitcasts directly to `i<lanes>` (low bit = lane 0).
     // `lanes` is non-zero by `VectorShape` construction; the
     // `NonZeroU32::new` cannot return `None` here, but we route any

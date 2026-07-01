@@ -196,9 +196,6 @@ fn emit_runtime_reduce<'ctx, 'hir>(
         &[in_ptr.into(), out_ptr.into()],
         labels::LL_VEC_REDUCE_OUT,
     )?;
-    let loaded = cg
-        .mcg
-        .builder
-        .build_load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_OUT)?;
+    let loaded = cg.ir().load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_OUT)?;
     Ok(loaded)
 }

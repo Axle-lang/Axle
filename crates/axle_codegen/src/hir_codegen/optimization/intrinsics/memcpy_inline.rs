@@ -112,15 +112,9 @@ mod tests {
         let entry = context.append_basic_block(f, "entry");
         cg.ir().position(entry);
         let i64_ty = context.i64_type();
-        let dst = cg
-            .mcg
-            .builder
-            .build_alloca(i64_ty, "dst")
+        let dst = cg.ir().alloca(i64_ty, "dst")
             .expect("alloca dst");
-        let src = cg
-            .mcg
-            .builder
-            .build_alloca(i64_ty, "src")
+        let src = cg.ir().alloca(i64_ty, "src")
             .expect("alloca src");
         (cg, dst, src)
     }

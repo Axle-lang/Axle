@@ -68,10 +68,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         .mcg
         .builder
         .build_struct_gep(enum_st, slot_ptr, 0, labels::LL_ENUM_TAG_GEP)?;
-    let tag = cg
-        .mcg
-        .builder
-        .build_load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?
+    let tag = cg.ir().load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?
         .into_int_value();
     let storage_ptr =
         cg.mcg
@@ -102,10 +99,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 *fi,
                 labels::LL_ENUM_FIELD_GEP,
             )?;
-            let sv = cg
-                .mcg
-                .builder
-                .build_load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?
+            let sv = cg.ir().load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?
                 .into_pointer_value();
             match drop {
                 FieldDrop::StringFree => {

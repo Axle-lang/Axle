@@ -11,7 +11,8 @@
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
-use inkwell::types::{BasicTypeEnum, PointerType};
+use inkwell::types::{BasicType, BasicTypeEnum, PointerType};
+use inkwell::IntPredicate;
 use inkwell::values::{
     BasicValue, BasicValueEnum, FunctionValue, InstructionValue, IntValue, PointerValue,
 };
@@ -181,6 +182,43 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: Option<&dyn BasicValue<'ctx>>,
     ) -> IrResult<InstructionValue<'ctx>> {
         Ok(self.builder.build_return(value)?)
+    }
+
+    /// Integer comparison `lhs <op> rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_compare(
+        &self,
+        op: IntPredicate,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
+    }
+
+    /// Stack-allocate a `ty` slot named `name`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn alloca<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<PointerValue<'ctx>> {
+        Ok(self.builder.build_alloca(ty, name)?)
+    }
+
+    /// Load a `pointee_ty` value from `ptr`. Plain load — callers that
+    /// need TBAA / `!align` / `!noundef` metadata use the codegen-side
+    /// `typed_load` instead (it reads codegen state the kernel can't see).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn load<T: BasicType<'ctx>>(
+        &self,
+        pointee_ty: T,
+        ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        Ok(self.builder.build_load(pointee_ty, ptr, name)?)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

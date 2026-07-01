@@ -33,7 +33,7 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let tag = aggregates::unwrap_enum_tag(cg, scrutinee)?.into_int_value();
     let disc = tag.get_type().const_int(discriminant as u64, false);
-    let matched = cg.mcg.builder.build_int_compare(
+    let matched = cg.ir().int_compare(
         inkwell::IntPredicate::EQ,
         tag,
         disc,
@@ -80,10 +80,7 @@ fn bind_enum_payload<'ctx, 'hir>(
             *field_index,
             labels::LL_ENUM_FIELD_GEP,
         )?;
-        let val = cg
-            .mcg
-            .builder
-            .build_load(f_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
+        let val = cg.ir().load(f_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
         let alloca = cg.entry_alloca_init(f_ty, val, labels::LL_MATCH_BIND)?;
         let prev = cg
             .state

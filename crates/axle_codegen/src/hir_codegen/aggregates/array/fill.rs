@@ -190,15 +190,10 @@ fn emit_loop_fill<'ctx, 'hir>(
     cg.ir().br(cond_bb)?;
 
     cg.ir().position(cond_bb);
-    let cur = cg
-        .mcg
-        .builder
-        .build_load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
+    let cur = cg.ir().load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
         .into_int_value();
     let cmp =
-        cg.mcg
-            .builder
-            .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
+        cg.ir().int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
     cg.ir().cond_br(cmp, body_bb, exit_bb)?;
 
     cg.ir().position(body_bb);

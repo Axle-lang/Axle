@@ -126,12 +126,12 @@ fn load_hash_key<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
 ) -> Result<(BasicValueEnum<'ctx>, BasicValueEnum<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let lo = cg.mcg.builder.build_load(
+    let lo = cg.ir().load(
         i64_ty,
         hash_seed_global(cg, LL_HASH_SEED_LO).as_pointer_value(),
         labels::LL_NOOP,
     )?;
-    let hi = cg.mcg.builder.build_load(
+    let hi = cg.ir().load(
         i64_ty,
         hash_seed_global(cg, LL_HASH_SEED_HI).as_pointer_value(),
         labels::LL_NOOP,

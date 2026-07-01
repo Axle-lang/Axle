@@ -206,10 +206,7 @@ fn unpack_args<'ctx, 'hir>(
             i as u32,
             &labels::ll_thunk_arg_ptr(i),
         )?;
-        let loaded = cg
-            .mcg
-            .builder
-            .build_load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
+        let loaded = cg.ir().load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
         out.push(loaded);
     }
     Ok(out)

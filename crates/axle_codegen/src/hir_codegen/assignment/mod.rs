@@ -77,9 +77,7 @@ pub(super) fn deref<'ctx, 'hir>(
     }
     let ptr = v.into_pointer_value();
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    cg.mcg
-        .builder
-        .build_load(ty, ptr, labels::LL_DEREF)
+    cg.ir().load(ty, ptr, labels::LL_DEREF)
         .map_err(Into::into)
 }
 

@@ -105,9 +105,7 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
         }
     }
 
-    cg.mcg
-        .builder
-        .build_load(
+    cg.ir().load(
             enum_st.as_basic_type_enum(),
             slot,
             labels::LL_ENUM_CTOR_LOAD,

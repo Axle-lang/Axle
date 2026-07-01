@@ -255,10 +255,7 @@ fn load_dynamic_array_len<'ctx, 'hir>(
         ARRAY_LEN_OFFSET,
         labels::LL_IDX_LEN_GEP,
     )?;
-    let len_loaded = cg
-        .mcg
-        .builder
-        .build_load(i64_ty, len_gep, labels::LL_IDX_LEN_LOAD)?;
+    let len_loaded = cg.ir().load(i64_ty, len_gep, labels::LL_IDX_LEN_LOAD)?;
     invariant_md::attach_to_load_value(cg.context, len_loaded);
     Ok(len_loaded.into_int_value())
 }
@@ -277,7 +274,7 @@ fn emit_bounds_trap<'ctx, 'hir>(
     len_v: inkwell::values::IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     use inkwell::IntPredicate;
-    let bad = cg.mcg.builder.build_int_compare(
+    let bad = cg.ir().int_compare(
         IntPredicate::UGE,
         idx_i64,
         len_v,

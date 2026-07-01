@@ -312,10 +312,7 @@ fn unbox_composite_result<'ctx, 'hir>(
         .mcg
         .builder
         .build_int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_TO_PTR)?;
-    let value = cg
-        .mcg
-        .builder
-        .build_load(llvm_ty, box_ptr, labels::LL_AWAIT_BOX_LOAD)?;
+    let value = cg.ir().load(llvm_ty, box_ptr, labels::LL_AWAIT_BOX_LOAD)?;
     let free_fn_ty = cg
         .context
         .void_type()
