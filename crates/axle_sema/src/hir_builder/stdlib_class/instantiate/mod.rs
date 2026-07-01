@@ -366,6 +366,16 @@ fn try_instantiate_inner(
         *slot = instance_methods;
     }
 
+    // Stamp each backing `string[]` field (template `T[]` monomorphised to
+    // `string[]`) as element-owning, so this instance's synthesised
+    // destructor frees each live slot via `FreeString`. Sibling of the
+    // element-store-inc pass; read by `synth_dtor`.
+    for idx in element_ownership::owned_string_array_fields(&template_fields, &resolved_args) {
+        ctx.program
+            .owned_string_array_fields
+            .insert((instance_id, idx));
+    }
+
     // Inherit handle/class-type registrations from the template.
     if ctx.program.stdlib_handle_classes.contains(&template_id) {
         ctx.program.add_stdlib_handle_class(instance_id);

@@ -75,6 +75,7 @@ impl<'a> AbiResolver<'a> {
             fn_name::WEAK_UPGRADE => symbol::WEAK_UPGRADE.to_string(),
             fn_name::HUGE_FREE => symbol::HUGE_FREE.to_string(),
             fn_name::SHARED_FREE => symbol::SHARED_FREE.to_string(),
+            fn_name::STRING_FREE => symbol::STRING_FREE.to_string(),
             fn_name::EXIT => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::EXIT),
             fn_name::SLEEP => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::SLEEP),
             fn_name::NOW => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::NOW),

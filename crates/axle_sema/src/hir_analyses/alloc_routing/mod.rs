@@ -62,8 +62,22 @@ impl AllocRouter {
     /// a null-safe no-op. A POD element (`None` cleanup) needs no walk and
     /// so no zeroing.
     fn zero_data_for(&self, elem: &axle_hir::HirType) -> bool {
+        // A `string` element is zeroed unconditionally: an owned collection
+        // frees each live slot via `FreeString` (null-skip), so an unwritten
+        // slot past the logical length must read null, not a garbage pointer
+        // the walk would free. The routing site cannot tell whether this
+        // particular `malloc<string>` feeds a collection, but zeroing a
+        // non-owned string buffer is harmless (a defined null), so it zeroes
+        // regardless — the ownership gate lives in `synth_dtor`.
+        if matches!(elem, axle_hir::HirType::String) {
+            return true;
+        }
         !matches!(
-            ArrayElementCleanup::classify(elem, |c| self.has_dtor.contains(&c)),
+            ArrayElementCleanup::classify(
+                elem,
+                |c| self.has_dtor.contains(&c),
+                axle_hir::StringElemOwnership::Borrowed
+            ),
             ArrayElementCleanup::None
         )
     }

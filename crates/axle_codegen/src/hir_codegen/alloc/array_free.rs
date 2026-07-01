@@ -15,6 +15,12 @@
 //! * `DtorThenFree(class)` — user class with a `drop()` destructor. Codegen
 //!   emits `<class>::__dtor(slot) + libc::free(slot)` on every
 //!   non-null slot before the buffer is freed.
+//! * `FreeString` — owned `string` element (a collection's stamped backing
+//!   field). Codegen emits `axle_string_free(slot)` on every non-null slot
+//!   before the buffer is freed — no dtor branch (a `string` carries no
+//!   destructor). The call is safe on a literal (the runtime no-ops on the
+//!   static length-tag) and on an unwritten capacity slot (zeroed → null →
+//!   skipped by the walk).
 //!
 //! The walk reads the dynamic-array length from the `i64`
 //! immediately above the user-visible pointer — the array layout
@@ -56,6 +62,9 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
             emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
                 emit_dtor_then_free(cg, Some(class), slot_ptr)
             })?;
+        }
+        ArrayElementCleanup::FreeString => {
+            emit_element_walk(cg, arr_ptr, emit_free_string_slot)?;
         }
     }
 
@@ -128,6 +137,23 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     cg.ir().br(end_bb)?;
 
     cg.ir().position(end_bb);
+    Ok(())
+}
+
+/// Per-slot `axle_string_free` for an owned `string` element. The mirror
+/// of [`emit_refcount_dec_slot`] without the last-strong / dtor branch: a
+/// `string` carries no refcount header and no user destructor, so the slot
+/// is released in one call. The walk only reaches this for a non-null slot
+/// (its null-skip), and the runtime's `axle_string_free` no-ops on a
+/// literal (the static length-tag), so no guard is needed here.
+fn emit_free_string_slot<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    slot_ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let free_sym = cg.abi().resolve_runtime(fn_name::STRING_FREE)?;
+    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+        .arg_ptr(slot_ptr)
+        .build(labels::LL_ARR_FREE_STRING_CALL)?;
     Ok(())
 }
 

@@ -260,8 +260,17 @@ impl Walker<'_> {
     /// Per-slot cleanup for a local `T[]`'s element type, resolved
     /// against this walker's destructor registry via the shared
     /// [`axle_hir::ArrayElementCleanup::classify`].
+    ///
+    /// A local `string[]` is [`StringElemOwnership::Borrowed`]: its
+    /// elements may be literals, borrows, or aliased into a collection, so
+    /// a per-slot free would risk a double-free. Only a collection's
+    /// stamped backing field owns its string elements (see `synth_dtor`).
     pub(super) fn classify_array_element(&self, elem: &HirType) -> axle_hir::ArrayElementCleanup {
-        axle_hir::ArrayElementCleanup::classify(elem, |class| self.destructors.contains(&class))
+        axle_hir::ArrayElementCleanup::classify(
+            elem,
+            |class| self.destructors.contains(&class),
+            axle_hir::StringElemOwnership::Borrowed,
+        )
     }
 
     /// Mint a fresh local of type `ty`, registering it for append to the

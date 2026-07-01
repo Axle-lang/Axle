@@ -352,6 +352,7 @@ pub const LL_ARR_FREE_BODY_BB: &str = "arr.free.body";
 pub const LL_ARR_FREE_CLEANUP_BB: &str = "arr.free.cleanup";
 pub const LL_ARR_FREE_CONT_BB: &str = "arr.free.cont";
 pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
+pub const LL_ARR_FREE_STRING_CALL: &str = "arr.free.string";
 // Memset fast path (`fill_heap_buffer` → `emit_memset_fill`): the
 // element count widened to `i64` and the resulting byte count fed
 // to `llvm.memset`. Distinct from `LL_ARR_FILL_*` so the two

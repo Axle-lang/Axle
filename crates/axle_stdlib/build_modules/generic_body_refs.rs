@@ -118,7 +118,8 @@ impl<'a> BodyRefCollector<'a> {
         match cleanup {
             A::RefcountDec(t) => self.note_tid_opt(*t),
             A::DtorThenFree(t) => self.note_tid(*t),
-            A::None => {}
+            // `FreeString` references no class id (a bare `string`).
+            A::None | A::FreeString => {}
         }
     }
 

@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// ArrayList<string> frees its owned string elements at collection drop.
+//
+// A fresh list is built, given one heap-allocated string (a concatenation,
+// never a literal), then dropped at loop-scope exit. The synthesised
+// ArrayList destructor classifies the stamped `data : string[]` backing
+// field as `FreeString` and releases each live slot; the zeroed capacity
+// past `len` reads null and is skipped. Over 100k iterations the element is
+// reclaimed each time — RSS flat, no per-insert leak. A double-free would
+// SIGSEGV → exit None; a survivor is exit 0.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 100000) {
+        let l : ArrayList<string> = new ArrayList<string>();
+        l.add("elem_" + I64::toString(i));
+        i = i + 1;
+    }
+    return 0;
+}

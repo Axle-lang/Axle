@@ -38,22 +38,35 @@ Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 - **`HeapShared` binding** → `RefcountDec` ; on `count == 0` the dec branch calls the destructor then `axle_shared_free`.
 - **`HeapAlloc` / `MallocArray`** → `libc::free(ptr)` ; if the type carries a `drop()`, the destructor fires from the dec branch of an enclosing `Shared<T>` wrapper.
 - **`StackAlloc` of a user class with `drop()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
-- **`T[]` with refcounted or destructor-bearing element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd or destructed individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Element cleanup walk".
+- **`T[]` with refcounted, destructor-bearing, or owned-`string` element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd, destructed, or `axle_string_free`d individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Element cleanup walk".
 
-**Generic stdlib collections — owned/`Shared` elements (not yet supported).**
-A `HashMap`/`HashSet`/`ArrayList` whose element needs per-element teardown
-does **not** compile today: the element-store `add(value)` puts a borrow into
-a backing-array slot that outlives the call, so it escapes its owner — for both
-a `Shared<U>` and an `own` class element (E0513). (The type flattens fine —
-`mono_dimension_in` peels to the inner `User(id)` → `i64` — and the nested type
-parses, so the store-escape is the blocker, not the ABI or syntax.) Because the
-collection bodies are carried from the stdlib build (see
-[`../../sema/lowering/stdlib-generic-monomorphisation.md`](../../sema/lowering/stdlib-generic-monomorphisation.md)),
-their `FreeArray.element_cleanup` is frozen as `None` (the element was a
-`TypeParam`), so the element walk above never runs for them — the leak this
-would cause is therefore **unreachable**. The full design that lifts the
-blocker and re-derives the per-element `RefcountDec` / `DtorThenFree` per
-instance is in [`.claude/plans/owned-collections.md`](../../../plans/owned-collections.md).
+**Generic stdlib collections — owned element teardown.**
+A `HashMap` / `HashSet` / `ArrayList` synthesises a field-freeing destructor
+per monomorphised instance (`hir_builder::synth_dtor`). The backing arrays are
+carried from the stdlib build with an abstract `TypeParam` element, so the
+per-instance classification is re-derived once the element type is concrete:
+
+- A `Shared<U>[]` backing field frees each live slot via `RefcountDec` (the
+  matching per-store `RefcountInc` is inserted by
+  `instantiate::element_ownership::insert_element_incs` on every public mutator,
+  balancing co-ownership across grows / rehashes).
+- A `string[]` backing field frees each live slot via `FreeString`. The field
+  is stamped element-owning at instantiation
+  (`HirProgram::owned_string_array_fields`, monomorphised `T[] → string[]`),
+  which gates `synth_dtor::owned_field_cleanup` to pass
+  `StringElemOwnership::Owned` to the shared classifier. A plain user `string[]`
+  is never stamped, so its (possibly aliased) elements stay unfreed.
+
+Rehash / grow copies each slot old → new as a **move** (an `Index`-valued
+store, not a co-owning param store) and frees the old buffer bare, so a moved
+element is never freed by the old buffer's teardown — the `FreeString` leaf
+inherits this move-safety verbatim as a peer of `RefcountDec`.
+
+Still deferred (a memory-safe leak, not a crash): the **reclaim** of an element
+displaced without a move-out — `HashMap.put` over an existing key, `remove`,
+`clear` — abandons the prior payload. Closing it needs a move-aware reclaim
+drop at those sites, which dispatches on the same `ArrayElementCleanup` so it
+unifies the `string` and `Shared<U>` / owned-class reclaim leaks at once.
 
 ### Arena objects
 

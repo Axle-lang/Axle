@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// HashMap<i32, string> frees its owned string *values* at collection drop.
+//
+// The owning backing field here is `values : string[]` (V = string), not the
+// keys — the per-instance stamp keys on whichever monomorphised `T[]` field
+// became `string[]`. A fresh map is given one heap-allocated string value
+// (a concatenation, never a literal), then dropped at loop-scope exit. Over
+// 100k iterations the value is reclaimed each time — RSS flat. A double-free
+// would SIGSEGV → exit None; a survivor is exit 0.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 100000) {
+        let m : HashMap<i32, string> = new HashMap<i32, string>();
+        m.put(i as i32, "val_" + I64::toString(i));
+        i = i + 1;
+    }
+    return 0;
+}

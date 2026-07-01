@@ -79,7 +79,11 @@ impl<'a> BodySubstituter<'a> {
             ArrayElementCleanup::RefcountDec(Some(t)) | ArrayElementCleanup::DtorThenFree(t) => {
                 *t = self.tid(*t)
             }
-            ArrayElementCleanup::RefcountDec(None) | ArrayElementCleanup::None => {}
+            // `FreeString` carries no class id (a bare `string`), so there is
+            // nothing to retarget.
+            ArrayElementCleanup::RefcountDec(None)
+            | ArrayElementCleanup::None
+            | ArrayElementCleanup::FreeString => {}
         }
     }
 

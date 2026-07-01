@@ -108,6 +108,13 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                         id.0
                     );
                 }
+                axle_hir::ArrayElementCleanup::FreeString => {
+                    let _ = writeln!(
+                        out,
+                        "free_array({}) [free_string];",
+                        expr_to_str(program, ptr)
+                    );
+                }
             }
         }
         HirStmtKind::StringFree(e) => {

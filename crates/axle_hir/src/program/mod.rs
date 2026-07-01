@@ -266,6 +266,24 @@ pub struct HirProgram {
     /// so a missing analysis silently lets codegen consume the
     /// conservative-but-wrong default).
     pub analyses_run: AnalysesRun,
+
+    /// `(class TypeId, field index)` of every generic-collection instance
+    /// whose backing array holds **owned** `string` elements — the template
+    /// field was a dynamic array of a type parameter (`T[]`) monomorphised
+    /// to `string[]` (e.g. `HashMap<string, _>.keys`,
+    /// `ArrayList<string>.data`). Stamped per instantiation by
+    /// `axle_sema::hir_builder::stdlib_class::instantiate` (sibling to the
+    /// element-store-inc pass); read by `synth_dtor` to classify that field
+    /// as [`crate::ArrayElementCleanup::FreeString`] so the instance's
+    /// synthesised destructor frees each live slot.
+    ///
+    /// Bounds the string-teardown blast radius to instantiated collections:
+    /// a plain user `string[]` field (not from a type parameter) is never
+    /// stamped, so its possibly-aliased elements are left alone. Populated
+    /// during AST→HIR and consumed by the later `synth_dtor` pass within the
+    /// same compilation; `HirProgram` is never serialised, so no persisted
+    /// form carries it.
+    pub owned_string_array_fields: std::collections::HashSet<(TypeId, u32)>,
 }
 
 impl HirProgram {

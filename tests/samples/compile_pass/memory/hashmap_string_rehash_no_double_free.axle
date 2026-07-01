@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A string-keyed HashMap that rehashes must not double-free at drop.
+//
+// Locks the second premise: rehash safety is inherited. `FreeString` is a
+// pair of `RefcountDec` in the shared cleanup enum, so it rides the same
+// move discipline — during `__rehashInto` each key is *moved* from the old
+// buffer to the new one (an `Index`-valued store, never re-owned), and the
+// old buffer is freed *bare* (no per-slot walk), so each key lives in
+// exactly one buffer. Only the final `this.keys` buffer frees its slots at
+// drop.
+//
+// 4000 distinct heap-string keys (concatenations) force many capacity
+// doublings from the initial 16 slots. If the moved-from old buffers freed
+// their slots, or a key ended up in two live slots, drop would double-free
+// → SIGSEGV / exit None. A survivor is exit 0. The gets also re-probe by
+// content equality, exercising the keys across the grown table.
+use std::collections::HashMap;
+
+fn main() : i32 ! NoSuchElementException {
+    let n : i64 = 4000;
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+    let i : i64 = 0;
+    while (i < n) {
+        m.put("payload_" + I64::toString(i), i * 3);
+        i = i + 1;
+    }
+    if (m.size() != n) { return 1; }
+    let j : i64 = 0;
+    while (j < n) {
+        if (m.get("payload_" + I64::toString(j)) != j * 3) { return 2; }
+        j = j + 1;
+    }
+    return 0;
+}

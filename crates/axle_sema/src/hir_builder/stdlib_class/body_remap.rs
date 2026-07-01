@@ -68,7 +68,11 @@ impl<'a> StdlibBodyRemapper<'a> {
             ArrayElementCleanup::RefcountDec(Some(t)) | ArrayElementCleanup::DtorThenFree(t) => {
                 *t = self.map_tid(*t)
             }
-            ArrayElementCleanup::RefcountDec(None) | ArrayElementCleanup::None => {}
+            // `FreeString` carries no class id (a bare `string`), so there is
+            // nothing to retarget.
+            ArrayElementCleanup::RefcountDec(None)
+            | ArrayElementCleanup::None
+            | ArrayElementCleanup::FreeString => {}
         }
     }
 

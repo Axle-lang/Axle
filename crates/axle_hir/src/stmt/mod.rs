@@ -55,6 +55,36 @@ pub enum ArrayElementCleanup {
     /// on every non-null slot, followed by `libc::free(slot)`, before
     /// the buffer is freed.
     DtorThenFree(TypeId),
+    /// Owned `string` element — `axle_string_free(slot)` runs on every
+    /// non-null slot before the buffer is freed. `string` carries no
+    /// refcount header and no user destructor, so there is no class id
+    /// to look up (the type is bare — CONV-016). The free is safe on a
+    /// literal (the runtime's `axle_string_free` no-ops on the static
+    /// length-tag) and on an unwritten capacity slot (the buffer is
+    /// zeroed for owned elements, so the walk skips the null). Stamped
+    /// only for a collection's backing `string[]` field whose elements
+    /// are moved in and owned by the instance — never a plain user
+    /// `string[]`, whose elements may alias or be borrowed.
+    FreeString,
+}
+
+/// Whether an array's `string` elements are **owned** by the array (so
+/// each live slot is freed at teardown) or **borrowed** (left alone).
+///
+/// Gates the `String => FreeString` classification in
+/// [`ArrayElementCleanup::classify`]: only a collection's backing
+/// `string[]` field, stamped as element-owning at generic instantiation,
+/// frees its slots. A plain user `string[]` (a local, or a non-generic
+/// field) stays [`ArrayElementCleanup::None`] — its elements may be
+/// literals, borrows, or aliased into another owner, so freeing them
+/// would risk a double-free. The bare positional signal is a two-variant
+/// enum rather than a `bool` (CONV-015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StringElemOwnership {
+    /// The array owns its `string` slots — free each live one at teardown.
+    Owned,
+    /// The array borrows its `string` slots — leave them for their owner.
+    Borrowed,
 }
 
 impl ArrayElementCleanup {
@@ -74,7 +104,19 @@ impl ArrayElementCleanup {
     /// The one classifier shared by `hir_passes::drop_insertion` (a
     /// local `T[]`'s scope-exit cleanup) and `hir_builder::synth_dtor`
     /// (an owned `T[]` field's destructor cleanup).
-    pub fn classify(elem: &HirType, has_dtor: impl Fn(TypeId) -> bool) -> Self {
+    ///
+    /// `string_elems` gates the `String => FreeString` arm: a synthesised
+    /// collection destructor passes [`StringElemOwnership::Owned`] for a
+    /// backing `string[]` field stamped element-owning at instantiation;
+    /// every other caller (a local `string[]`, a non-generic field) passes
+    /// [`StringElemOwnership::Borrowed`], keeping the element unfreed. The
+    /// class-element and `Shared<U>` arms don't consult it — their
+    /// ownership is settled by the element type alone.
+    pub fn classify(
+        elem: &HirType,
+        has_dtor: impl Fn(TypeId) -> bool,
+        string_elems: StringElemOwnership,
+    ) -> Self {
         if matches!(elem, HirType::HeapShared(_)) {
             // Carry the inner class id only when it owns a destructor, so
             // codegen runs it before `axle_shared_free` on the last drop.
@@ -85,6 +127,9 @@ impl ArrayElementCleanup {
             if has_dtor(class) {
                 return Self::DtorThenFree(class);
             }
+        }
+        if matches!(elem, HirType::String) && matches!(string_elems, StringElemOwnership::Owned) {
+            return Self::FreeString;
         }
         Self::None
     }
@@ -367,7 +412,8 @@ mod tests {
         let elem = HirType::HeapShared(Box::new(HirType::User(class)));
         // The inner class has a destructor → its id rides on the
         // refcount path so codegen fires the dtor before shared_free.
-        let got = ArrayElementCleanup::classify(&elem, |c| c == class);
+        let got =
+            ArrayElementCleanup::classify(&elem, |c| c == class, StringElemOwnership::Borrowed);
         assert_eq!(got, ArrayElementCleanup::RefcountDec(Some(class)));
     }
 
@@ -376,7 +422,7 @@ mod tests {
         let class = TypeId::new(7);
         let elem = HirType::HeapShared(Box::new(HirType::User(class)));
         // No destructor on the inner class → refcount path with no id.
-        let got = ArrayElementCleanup::classify(&elem, |_| false);
+        let got = ArrayElementCleanup::classify(&elem, |_| false, StringElemOwnership::Borrowed);
         assert_eq!(got, ArrayElementCleanup::RefcountDec(None));
     }
 
@@ -384,13 +430,15 @@ mod tests {
     fn test_classify_bare_class_with_dtor_uses_dtor_then_free() {
         let class = TypeId::new(3);
         let elem = HirType::User(class);
-        let got = ArrayElementCleanup::classify(&elem, |c| c == class);
+        let got =
+            ArrayElementCleanup::classify(&elem, |c| c == class, StringElemOwnership::Borrowed);
         assert_eq!(got, ArrayElementCleanup::DtorThenFree(class));
     }
 
     #[test]
     fn test_classify_pod_element_is_none() {
-        let got = ArrayElementCleanup::classify(&HirType::I32, |_| true);
+        let got =
+            ArrayElementCleanup::classify(&HirType::I32, |_| true, StringElemOwnership::Owned);
         assert_eq!(got, ArrayElementCleanup::None);
     }
 
@@ -399,7 +447,28 @@ mod tests {
         let class = TypeId::new(3);
         let elem = HirType::User(class);
         // A plain class with no destructor needs no slot cleanup.
-        let got = ArrayElementCleanup::classify(&elem, |_| false);
+        let got = ArrayElementCleanup::classify(&elem, |_| false, StringElemOwnership::Borrowed);
+        assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    /// An owned `string` element (a collection's stamped backing field)
+    /// frees each live slot via `FreeString`.
+    #[test]
+    fn test_classify_owned_string_element_uses_free_string() {
+        let got =
+            ArrayElementCleanup::classify(&HirType::String, |_| false, StringElemOwnership::Owned);
+        assert_eq!(got, ArrayElementCleanup::FreeString);
+    }
+
+    /// A borrowed `string` element (a plain user `string[]`) is left
+    /// alone — freeing a possibly-aliased element would double-free.
+    #[test]
+    fn test_classify_borrowed_string_element_is_none() {
+        let got = ArrayElementCleanup::classify(
+            &HirType::String,
+            |_| false,
+            StringElemOwnership::Borrowed,
+        );
         assert_eq!(got, ArrayElementCleanup::None);
     }
 }

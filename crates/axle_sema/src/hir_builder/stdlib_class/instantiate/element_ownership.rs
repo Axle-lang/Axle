@@ -42,10 +42,48 @@
 use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    HirType, MethodId, NodeIdAllocator, TypeId,
+    ArraySize, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirField, HirLValue,
+    HirStmt, HirStmtKind, HirType, MethodId, NodeIdAllocator, TypeId,
 };
 use std::collections::HashSet;
+
+/// Field indices of a collection instance whose backing array holds
+/// **owned** `string` elements: the template field is a dynamic array of a
+/// type parameter (`T[]`) whose concrete argument at this instantiation is
+/// `string`. The caller stamps `(instance_id, index)` into
+/// `HirProgram::owned_string_array_fields`, which `synth_dtor` reads to
+/// classify the field as `ArrayElementCleanup::FreeString` — so the
+/// instance's synthesised destructor frees each live `string` slot.
+///
+/// Keyed on the *template* field being `TypeParam(i)[]` (a monomorphised
+/// generic element), never a plain `string[]` field: a user class with a
+/// literal `string[]` field is not from a type parameter, so it is never
+/// stamped and its elements stay unfreed. This bounds the string-teardown
+/// blast radius to instantiated generic collections — the aliasing
+/// double-free a global `string[]` flip would risk is deferred to the
+/// ownership-move hardening step.
+pub(super) fn owned_string_array_fields(
+    template_fields: &[HirField],
+    resolved_args: &[HirType],
+) -> Vec<u32> {
+    template_fields
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| {
+            let HirType::Array {
+                size: ArraySize::Dynamic,
+                elem,
+            } = &f.ty
+            else {
+                return None;
+            };
+            let HirType::TypeParam(idx) = elem.as_ref() else {
+                return None;
+            };
+            matches!(resolved_args.get(*idx as usize), Some(HirType::String)).then_some(i as u32)
+        })
+        .collect()
+}
 
 /// The `FunctionId`s of collection methods that are invoked *by a sibling
 /// method of the same collection* — its internal helpers, as opposed to the
