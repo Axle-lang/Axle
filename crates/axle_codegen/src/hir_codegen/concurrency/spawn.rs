@@ -97,7 +97,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
         .builder
         .build_fence(inkwell::AtomicOrdering::Release, false, "")?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         spawn_fn,
         &[thunk_ptr.into(), args_ptr.into()],
         labels::LL_SPAWN_CALL,

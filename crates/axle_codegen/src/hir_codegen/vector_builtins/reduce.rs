@@ -53,10 +53,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
             .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
         let zero = elem_ll.into_float_type().const_zero();
         let args: [BasicMetadataValueEnum<'ctx>; 2] = [zero.into(), v.into()];
-        let site = cg
-            .mcg
-            .builder
-            .build_call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
+        let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
         llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
     } else {
@@ -68,10 +65,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
             .get_function(&intrinsic_name)
             .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
         let args: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
-        let site = cg
-            .mcg
-            .builder
-            .build_call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
+        let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
         llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
     }
@@ -149,7 +143,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         .get_function(&intrinsic_name)
         .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
     let metadata: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
-    let site = cg.mcg.builder.build_call(func, &metadata, label)?;
+    let site = cg.ir().call(func, &metadata, label)?;
     llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
 }
@@ -191,7 +185,7 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
     let sym = symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.bit_tag(), inputs.shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty)?;
-    let _ = cg.mcg.builder.build_call(
+    let _ = cg.ir().call(
         f,
         &[in_ptr.into(), out_ptr.into()],
         labels::LL_VEC_REDUCE_OUT,

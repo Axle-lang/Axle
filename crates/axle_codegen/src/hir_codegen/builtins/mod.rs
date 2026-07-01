@@ -172,7 +172,7 @@ fn lower_abs<'ctx, 'hir>(
     let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
     let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty)?;
     let is_int_min_poison = bool_ty.const_zero();
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         func,
         &[int_v.into(), is_int_min_poison.into()],
         crate::labels::LL_ABS,

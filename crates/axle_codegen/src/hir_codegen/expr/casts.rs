@@ -154,10 +154,7 @@ fn fptosi<'ctx, 'hir>(
             module.add_function(&name, fty, None)
         })
     };
-    let call = cg
-        .mcg
-        .builder
-        .build_call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
+    let call = cg.ir().call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
     llvm_helpers::call_site_basic(call).ok_or_else(|| internal_err(msg::FPTOSI_SAT_NO_VALUE))
 }
 

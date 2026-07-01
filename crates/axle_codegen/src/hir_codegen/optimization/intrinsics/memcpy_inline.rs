@@ -55,7 +55,7 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     let memcpy_fn = intr_memcpy_inline(cg.context, &cg.mcg.module);
     let len_v = cg.context.i64_type().const_int(len, false);
     let is_volatile = cg.context.bool_type().const_int(0, false);
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         memcpy_fn,
         &[dst.into(), src.into(), len_v.into(), is_volatile.into()],
         labels::LL_NOOP,

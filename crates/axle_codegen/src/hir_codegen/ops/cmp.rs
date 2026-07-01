@@ -334,10 +334,7 @@ fn string_equals<'ctx, 'hir>(
         false,
     );
     let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
-    let site = cg
-        .mcg
-        .builder
-        .build_call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
+    let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
     Ok(cg
         .call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?
         .into_int_value())

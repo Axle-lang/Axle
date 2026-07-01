@@ -163,7 +163,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             let i32_ty = self.context.i32_type();
             let exit_fn_ty = self.context.void_type().fn_type(&[i32_ty.into()], false);
             let exit_fn = self.declare_runtime_fn(symbol::EXIT, exit_fn_ty)?;
-            self.mcg.builder.build_call(exit_fn, &[code.into()], "")?;
+            self.ir().call(exit_fn, &[code.into()], "")?;
             self.ir().unreachable()?;
         } else {
             self.ir().ret(Some(&v))?;

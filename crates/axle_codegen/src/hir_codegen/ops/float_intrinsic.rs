@@ -58,9 +58,6 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
     let fn_ty = f64_ty.fn_type(&[f64_ty.as_basic_type_enum().into()], false);
     let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
-    let site = cg
-        .mcg
-        .builder
-        .build_call(func, &[lowered.into()], labels::LL_NOOP)?;
+    let site = cg.ir().call(func, &[lowered.into()], labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::float_intrinsic_no_value(&symbol))
 }

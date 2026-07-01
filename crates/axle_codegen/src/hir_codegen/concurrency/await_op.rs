@@ -48,10 +48,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
     let await_fn = cg.declare_runtime_fn(sym, await_fn_ty)?;
 
-    let site = cg
-        .mcg
-        .builder
-        .build_call(await_fn, &[handle_i64.into()], label)?;
+    let site = cg.ir().call(await_fn, &[handle_i64.into()], label)?;
     let raw_i64 = cg
         .call_basic_value(site, "the await runtime entry must return an i64")?
         .into_int_value();
@@ -76,10 +73,7 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
     let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty)?;
-    let site = cg
-        .mcg
-        .builder
-        .build_call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
+    let site = cg.ir().call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
     cg.call_basic_value(site, "axle_task_is_alive must return an i1")
 }
 
@@ -95,9 +89,7 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
     let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty)?;
     let site =
-        cg.mcg
-            .builder
-            .build_call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
+        cg.ir().call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
     cg.call_basic_value(site, "axle_future_is_done must return an i1")
 }
 
@@ -128,7 +120,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     };
     let wait_ty = bool_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
     let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty)?;
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         wait_fn,
         &[handle.into(), ms.into()],
         labels::LL_FUTURE_WAIT_FOR,
@@ -147,9 +139,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
     let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
     let v_site =
-        cg.mcg
-            .builder
-            .build_call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
+        cg.ir().call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
     let raw = cg
         .call_basic_value(v_site, "the await runtime entry must return an i64")?
         .into_int_value();
@@ -167,18 +157,14 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg.ir().position(timeout_bb);
     let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
     let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty)?;
-    cg.mcg
-        .builder
-        .build_call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
+    cg.ir().call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
     // The expiry edge raises `TimeoutException` into the thread slot;
     // the single post-merge poll below routes it to an enclosing catch
     // or propagates it. The phi value on this edge is `undef` — never
     // read, since the poll always diverts (the slot is non-empty).
     let raise_ty = cg.context.void_type().fn_type(&[], false);
     let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty)?;
-    cg.mcg
-        .builder
-        .build_call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
+    cg.ir().call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
     let fb = cg.undef_of(resolved.get_type())?;
     let timeout_end = cg.ir().insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
@@ -312,7 +298,7 @@ fn unbox_composite_result<'ctx, 'hir>(
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
-    cg.mcg.builder.build_call(
+    cg.ir().call(
         free_fn,
         &[box_ptr.into(), size_const.into()],
         labels::LL_AWAIT_BOX_FREE,

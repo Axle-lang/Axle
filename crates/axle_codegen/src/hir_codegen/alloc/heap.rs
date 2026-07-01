@@ -245,9 +245,7 @@ fn invoke_ctor<'ctx, 'hir>(
     };
     let ctor = cg.resolve_function(ctor_fid)?;
     let lowered = args::lower_args_prepended(cg, ptr.into(), args)?;
-    cg.mcg
-        .builder
-        .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
+    cg.ir().call(ctor, &lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
         // The allocating expression's node id carries sema's stamped
         // owned-local cleanup list (the drop-insertion CallIdCollector
@@ -321,10 +319,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
     let fn_val = cg.resolve_function(new_fid)?;
 
     let lowered = args::lower_args(cg, args)?;
-    let site = cg
-        .mcg
-        .builder
-        .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
+    let site = cg.ir().call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
     cg.call_basic_value(site, "stdlib handle `_new` must return an i64")
 }
 

@@ -217,7 +217,7 @@ fn lower_funnel_rotate<'ctx, 'hir>(
         false,
     );
     let func = cg.declare_runtime_fn(intrinsic, fn_ty)?;
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         func,
         &[value.into(), value.into(), count.into()],
         labels::LL_NOOP,
@@ -276,9 +276,6 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     } else {
         vec![arg.into()]
     };
-    let site = cg
-        .mcg
-        .builder
-        .build_call(func, &call_args, labels::LL_NOOP)?;
+    let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
 }

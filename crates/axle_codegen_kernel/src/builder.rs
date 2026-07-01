@@ -13,7 +13,8 @@ use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::types::{BasicType, BasicTypeEnum, PointerType};
 use inkwell::values::{
-    BasicValue, BasicValueEnum, FloatValue, FunctionValue, InstructionValue, IntValue, PointerValue,
+    BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue, FloatValue, FunctionValue,
+    InstructionValue, IntValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
@@ -258,6 +259,20 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`].
     pub fn not(&self, value: IntValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
         Ok(self.builder.build_not(value, name)?)
+    }
+
+    /// Emit `call function(args)` named `name`, returning the call site
+    /// (callers read its basic value, or ignore it for a void call).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn call(
+        &self,
+        function: FunctionValue<'ctx>,
+        args: &[BasicMetadataValueEnum<'ctx>],
+        name: &str,
+    ) -> IrResult<CallSiteValue<'ctx>> {
+        Ok(self.builder.build_call(function, args, name)?)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

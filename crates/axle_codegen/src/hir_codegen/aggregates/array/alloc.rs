@@ -144,7 +144,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         }
         HugeChoice::Libc => cg.declare_runtime_fn(axle_common::abi::symbol::CALLOC, calloc_ty)?,
     };
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         callee_fn,
         &[nmemb.into(), size.into()],
         labels::LL_MALLOC_ARR,
@@ -243,9 +243,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty)?;
                 let site =
-                    cg.mcg
-                        .builder
-                        .build_call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
+                    cg.ir().call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
                 let ptr = llvm_helpers::call_site_basic(site)
@@ -262,7 +260,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let size_const = i64_ty.const_int(total, false);
                 let malloc_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let malloc = cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
-                let site = cg.mcg.builder.build_call(
+                let site = cg.ir().call(
                     malloc,
                     &[size_const.into()],
                     labels::LL_MALLOC_ARR,

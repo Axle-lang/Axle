@@ -60,9 +60,7 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
         return Ok(());
     }
     let assume_fn = intr_assume(cg.context, &cg.mcg.module);
-    cg.mcg
-        .builder
-        .build_call(assume_fn, &[cond.into()], labels::LL_NOOP)?;
+    cg.ir().call(assume_fn, &[cond.into()], labels::LL_NOOP)?;
     Ok(())
 }
 

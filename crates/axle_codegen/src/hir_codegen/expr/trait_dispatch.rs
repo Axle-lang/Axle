@@ -108,10 +108,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     for (bb, fid) in &case_blocks {
         cg.ir().position(*bb);
         let fn_val = cg.resolve_function(*fid)?;
-        let site = cg
-            .mcg
-            .builder
-            .build_call(fn_val, &lowered, labels::LL_CALL)?;
+        let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;
         if let (Some(slot), Some(v)) = (slot, llvm_helpers::call_site_basic(site)) {
             cg.ir().store(slot, v)?;
         }

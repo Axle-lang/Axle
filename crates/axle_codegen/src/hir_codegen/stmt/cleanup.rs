@@ -64,7 +64,7 @@ pub(in crate::hir_codegen) fn lower_stack_dtor<'ctx, 'hir>(
         return Err(internal_err(msg::stack_dtor_no_destructor(class)));
     };
     let dtor_fn = cg.resolve_function(dtor_fid)?;
-    cg.mcg.builder.build_call(
+    cg.ir().call(
         dtor_fn,
         &[ptr_val.into()],
         crate::labels::LL_REFCOUNT_DTOR_CALL,

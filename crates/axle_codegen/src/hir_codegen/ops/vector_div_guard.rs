@@ -97,10 +97,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
         .module
         .get_function(&intrinsic_name)
         .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
-    let site = cg
-        .mcg
-        .builder
-        .build_call(func, &[bad_vec.into()], labels::LL_VDIV_GUARD_ANY)?;
+    let site = cg.ir().call(func, &[bad_vec.into()], labels::LL_VDIV_GUARD_ANY)?;
     let any_bad = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
         .ok_or_else(|| crate::error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?
         .into_int_value();

@@ -79,10 +79,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         SpawnKind::Function(target) => {
             let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
                 unpacked.iter().copied().map(|v| v.into()).collect();
-            let site = cg
-                .mcg
-                .builder
-                .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
+            let site = cg.ir().call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
             llvm_helpers::call_site_basic(site)
         }
         SpawnKind::Constructor {
@@ -114,10 +111,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         let bool_ty = cg.context.bool_type();
         let has_exc_fn_ty = bool_ty.fn_type(&[], false);
         let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
-        let has_exc_site = cg
-            .mcg
-            .builder
-            .build_call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
+        let has_exc_site = cg.ir().call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
         let has_exc = cg
             .call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?
             .into_int_value();
@@ -166,7 +160,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
-    cg.mcg.builder.build_call(
+    cg.ir().call(
         free_fn,
         &[args_ptr.into(), args_struct_size.into()],
         labels::LL_SPAWN_ARGS_FREE,
@@ -227,9 +221,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     for v in unpacked_args {
         call_args.push((*v).into());
     }
-    cg.mcg
-        .builder
-        .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
+    cg.ir().call(ctor, &call_args, labels::LL_CTOR_CALL)?;
     // Stamp the most-derived id into the leading RTTI slot via
     // `cg.stamp_tag`. Unlike the guarded `new` path (which silently skips
     // a non-class), `class_id` here is always a `SpawnKind::Constructor`

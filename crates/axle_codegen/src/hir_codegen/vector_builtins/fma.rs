@@ -80,10 +80,7 @@ fn emit_llvm_fma<'ctx, 'hir>(
     });
     let metadata: [BasicMetadataValueEnum<'ctx>; 3] =
         [inputs.a.into(), inputs.b.into(), inputs.c.into()];
-    let call = cg
-        .mcg
-        .builder
-        .build_call(func, &metadata, labels::LL_VEC_FMA)?;
+    let call = cg.ir().call(func, &metadata, labels::LL_VEC_FMA)?;
     llvm_helpers::call_site_basic(call)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
 }
@@ -121,7 +118,7 @@ fn emit_runtime_fma<'ctx, 'hir>(
     );
     let sym = symbol::simd_fma_symbol(inputs.shape.elem.bit_tag(), inputs.shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty)?;
-    let _ = cg.mcg.builder.build_call(
+    let _ = cg.ir().call(
         f,
         &[a_ptr.into(), b_ptr.into(), c_ptr.into(), out_ptr.into()],
         labels::LL_VEC_FMA,
