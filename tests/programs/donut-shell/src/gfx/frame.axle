@@ -22,13 +22,19 @@ use crate::config::phiStep;
 use crate::gfx::color::glyph;
 use crate::platform::term::cursorHome;
 
+/** A full turn in radians — the upper bound of both surface sweeps. */
 const twoPi : f64 = 6.283185307;
 
+/**
+ * One screen-sized render target: a depth buffer and a brightness
+ * buffer, both addressed row-major as `y * screenW + x`.
+ */
 class Frame {
     zbuf : f64[]; // inverse depth (1/z); larger is nearer
     lum  : i32[]; // brightness 0..11, or -1 for empty
     n    : i32;
 
+    /** Allocate both buffers for the configured screen and clear them. */
     constructor() {
         this.n = screenW * screenH;
         this.zbuf = malloc<f64>(this.n);

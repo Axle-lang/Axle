@@ -35,24 +35,33 @@ const coyoteFrames : i32 = 5;     // grace to jump after leaving ground
 const frameMillis : i64 = 50;
 const startLives : i32 = 3;
 
-// ── Tile codes (ASCII) ──────────────────────────────────────
-const tEmpty : i32 = 32;    // ' '
-const tGround : i32 = 61;   // '='
-const tBrick : i32 = 66;    // 'B'
-const tQuestion : i32 = 63; // '?'
-const tUsed : i32 = 85;     // 'U'
-const tPipe : i32 = 80;     // 'P'
-const tCoin : i32 = 111;    // 'o'
-const tFlag : i32 = 70;     // 'F'
+/**
+ * A cell of the level grid. Stored in the grid as its `i32` tag, so the
+ * discriminants double as the on-grid tile codes.
+ */
+enum Tile {
+    Empty,
+    Ground,
+    Brick,
+    Question,
+    Used,
+    Pipe,
+    Coin,
+    Flag,
+}
 
-// ── Input action codes ──────────────────────────────────────
-const actNone : i32 = 0;
-const actLeft : i32 = 1;
-const actRight : i32 = 2;
-const actJump : i32 = 3;
-const actQuit : i32 = 4;
+/** One decoded keystroke: a move, a jump, quit, or nothing waiting. */
+enum Action {
+    None,
+    Left,
+    Right,
+    Jump,
+    Quit,
+}
 
-// ── Game states ─────────────────────────────────────────────
-const stPlaying : i32 = 0;
-const stWon : i32 = 2;
-const stOver : i32 = 3;
+/** The run's outcome: still playing, reached the flag, or out of lives. */
+enum GameState {
+    Playing,
+    Won,
+    Over,
+}

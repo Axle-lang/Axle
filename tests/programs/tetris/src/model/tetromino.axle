@@ -6,6 +6,60 @@
 // needed. `pieceCellCol` / `pieceCellRow` walk the four set bits in
 // order, giving the piece's four (col, row) cells.
 
+/** The seven tetromino shapes, in the piece order used by the RNG. */
+enum PieceKind {
+    I,
+    O,
+    T,
+    S,
+    Z,
+    J,
+    L,
+}
+
+/**
+ * A rendered cell's colour: `Empty` for a blank cell, otherwise the
+ * colour of the piece that locked there. Stored in the board as its
+ * `i32` tag, so the discriminants double as the on-board colour codes.
+ */
+enum Color : i32 {
+    Empty,
+    I,
+    O,
+    T,
+    S,
+    Z,
+    J,
+    L,
+}
+
+/** The piece for RNG index `i` (0..6); out-of-range folds to `I`. */
+fn pieceFromIndex(i : i32) : PieceKind {
+    return match i {
+        1 => PieceKind::O,
+        2 => PieceKind::T,
+        3 => PieceKind::S,
+        4 => PieceKind::Z,
+        5 => PieceKind::J,
+        6 => PieceKind::L,
+        _ => PieceKind::I,
+    };
+}
+
+/** Recover a `Color` from its stored board tag. */
+fn colorOf(code : i32) : Color {
+    return match code {
+        1 => Color::I,
+        2 => Color::O,
+        3 => Color::T,
+        4 => Color::S,
+        5 => Color::Z,
+        6 => Color::J,
+        7 => Color::L,
+        _ => Color::Empty,
+    };
+}
+
 /** 2 raised to `b` (0 ≤ b ≤ 15). */
 fn pow2(b : i32) : i32 {
     let v : i32 = 1;
@@ -17,61 +71,64 @@ fn pow2(b : i32) : i32 {
     return v;
 }
 
-/** The 4×4 fill mask for piece `kind` (0..6) in rotation `rot` (0..3). */
-fn pieceMask(kind : i32, rot : i32) : i32 {
-    if (kind == 0) {
-        // I
-        if (rot == 0) { return 240; }
-        if (rot == 1) { return 17476; }
-        if (rot == 2) { return 3840; }
-        return 8738;
-    }
-    if (kind == 1) {
-        // O — rotation-invariant
-        return 102;
-    }
-    if (kind == 2) {
-        // T
-        if (rot == 0) { return 114; }
-        if (rot == 1) { return 610; }
-        if (rot == 2) { return 624; }
-        return 562;
-    }
-    if (kind == 3) {
-        // S
-        if (rot == 0) { return 54; }
-        if (rot == 1) { return 1122; }
-        if (rot == 2) { return 864; }
-        return 561;
-    }
-    if (kind == 4) {
-        // Z
-        if (rot == 0) { return 99; }
-        if (rot == 1) { return 612; }
-        if (rot == 2) { return 1584; }
-        return 306;
-    }
-    if (kind == 5) {
-        // J
-        if (rot == 0) { return 113; }
-        if (rot == 1) { return 550; }
-        if (rot == 2) { return 1136; }
-        return 802;
-    }
-    // kind == 6 — L
-    if (rot == 0) { return 116; }
-    if (rot == 1) { return 1570; }
-    if (rot == 2) { return 368; }
-    return 547;
+/** The 4×4 fill mask for `kind` in rotation `rot` (0..3). */
+fn pieceMask(kind : PieceKind, rot : i32) : i32 {
+    return match kind {
+        PieceKind::I => match rot {
+            0 => 240,
+            1 => 17476,
+            2 => 3840,
+            _ => 8738,
+        },
+        PieceKind::O => 102, // rotation-invariant
+        PieceKind::T => match rot {
+            0 => 114,
+            1 => 610,
+            2 => 624,
+            _ => 562,
+        },
+        PieceKind::S => match rot {
+            0 => 54,
+            1 => 1122,
+            2 => 864,
+            _ => 561,
+        },
+        PieceKind::Z => match rot {
+            0 => 99,
+            1 => 612,
+            2 => 1584,
+            _ => 306,
+        },
+        PieceKind::J => match rot {
+            0 => 113,
+            1 => 550,
+            2 => 1136,
+            _ => 802,
+        },
+        PieceKind::L => match rot {
+            0 => 116,
+            1 => 1570,
+            2 => 368,
+            _ => 547,
+        },
+    };
 }
 
-/** Colour id (1..7) for piece `kind`. */
-fn pieceColor(kind : i32) : i32 {
-    return kind + 1;
+/** The colour a locked `kind` paints into the well. */
+fn pieceColor(kind : PieceKind) : Color {
+    return match kind {
+        PieceKind::I => Color::I,
+        PieceKind::O => Color::O,
+        PieceKind::T => Color::T,
+        PieceKind::S => Color::S,
+        PieceKind::Z => Color::Z,
+        PieceKind::J => Color::J,
+        PieceKind::L => Color::L,
+    };
 }
 
 /** Column (0..3) of the `idx`-th filled cell of `(kind, rot)`. */
-fn pieceCellCol(kind : i32, rot : i32, idx : i32) : i32 {
+fn pieceCellCol(kind : PieceKind, rot : i32, idx : i32) : i32 {
     let mask : i32 = pieceMask(kind, rot);
     let count : i32 = 0;
     let b : i32 = 0;
@@ -88,7 +145,7 @@ fn pieceCellCol(kind : i32, rot : i32, idx : i32) : i32 {
 }
 
 /** Row (0..3) of the `idx`-th filled cell of `(kind, rot)`. */
-fn pieceCellRow(kind : i32, rot : i32, idx : i32) : i32 {
+fn pieceCellRow(kind : PieceKind, rot : i32, idx : i32) : i32 {
     let mask : i32 = pieceMask(kind, rot);
     let count : i32 = 0;
     let b : i32 = 0;

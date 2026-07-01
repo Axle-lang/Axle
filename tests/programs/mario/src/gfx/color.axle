@@ -7,76 +7,87 @@
 // are one column wide.
 
 use crate::platform::term::esc;
-use crate::config::tEmpty;
-use crate::config::tGround;
-use crate::config::tBrick;
-use crate::config::tQuestion;
-use crate::config::tUsed;
-use crate::config::tPipe;
-use crate::config::tCoin;
-use crate::config::tFlag;
+use crate::config::Tile;
 
+/** The empty-sky cell (two blanks). */
 const sky : string = "  ";
+
+/** Grass surface: green box over brown soil. */
 fn grass() : string {
     return esc + "[38;5;46;48;5;94m▀▀" + esc + "[0m";
 }
+
+/** Speckled soil beneath the grass line. */
 fn dirt() : string {
     return esc + "[38;5;58;48;5;94m▒▒" + esc + "[0m";
 }
+
+/** A brick block with mortar lines. */
 fn brick() : string {
     return esc + "[38;5;94;48;5;130m──" + esc + "[0m";
 }
+
+/** A ridged green pipe segment. */
 fn pipe() : string {
     return esc + "[38;5;46;48;5;28m║║" + esc + "[0m";
 }
+
+/** An unspent `?` block. */
 fn qblock() : string {
     return esc + "[1;38;5;16;48;5;220m? " + esc + "[0m";
 }
+
+/** A spent (bumped) block. */
 fn used() : string {
     return esc + "[48;5;240m  " + esc + "[0m";
 }
+
+/** A collectible coin. */
 fn coin() : string {
     return esc + "[1;38;5;226m()" + esc + "[0m";
 }
+
+/** The goal flag. */
 fn flag() : string {
     return esc + "[38;5;46m║ " + esc + "[0m";
 }
 
-/** The painted cell for tile `code`, given the tile `above` it (for a
- *  grass-vs-soil surface). */
-fn tile(code : i32, above : i32) : string {
-    if (code == tEmpty) { return sky; }
-    if (code == tGround) {
-        if (above == tGround) { return dirt(); }
-        return grass();
-    }
-    if (code == tPipe) { return pipe(); }
-    if (code == tBrick) { return brick(); }
-    if (code == tQuestion) { return qblock(); }
-    if (code == tUsed) { return used(); }
-    if (code == tCoin) { return coin(); }
-    if (code == tFlag) { return flag(); }
-    return sky;
+/** The painted cell for tile `t`, given the tile `above` it (grass vs soil). */
+fn tile(t : Tile, above : Tile) : string {
+    return match t {
+        Tile::Empty => sky,
+        Tile::Ground => groundCell(above),
+        Tile::Pipe => pipe(),
+        Tile::Brick => brick(),
+        Tile::Question => qblock(),
+        Tile::Used => used(),
+        Tile::Coin => coin(),
+        Tile::Flag => flag(),
+    };
 }
 
-/** A cell of the 2×3 hero (red cap, skin face, blue overalls). */
+/** Ground reads as soil when buried, grass when its top is exposed. */
+fn groundCell(above : Tile) : string {
+    return match above {
+        Tile::Ground => dirt(),
+        _ => grass(),
+    };
+}
+
+/** A cell of the 2×3 hero by body row (red cap, skin face, blue overalls). */
 fn playerCell(dx : i32, dy : i32) : string {
-    if (dy == 0) {
-        return esc + "[48;5;196m  " + esc + "[0m";
-    }
-    if (dy == 1) {
-        return esc + "[48;5;223m  " + esc + "[0m";
-    }
-    return esc + "[48;5;21m  " + esc + "[0m";
+    return match dy {
+        0 => esc + "[48;5;196m  " + esc + "[0m",
+        1 => esc + "[48;5;223m  " + esc + "[0m",
+        _ => esc + "[48;5;21m  " + esc + "[0m",
+    };
 }
 
-/** A cell of the 2×2 goomba (brown head with eyes, dark feet). */
+/** A cell of the 2×2 goomba by body offset (brown head with eyes, dark feet). */
 fn goombaCell(local : i32) : string {
-    if (local == 0) {
-        return esc + "[38;5;231;48;5;130mo " + esc + "[0m";
-    }
-    if (local == 1) {
-        return esc + "[38;5;231;48;5;130m o" + esc + "[0m";
-    }
-    return esc + "[48;5;58m  " + esc + "[0m";
+    return match local {
+        0 => esc + "[38;5;231;48;5;130mo " + esc + "[0m",
+        1 => esc + "[38;5;231;48;5;130m o" + esc + "[0m",
+        _ => esc + "[48;5;58m  " + esc + "[0m",
+    };
 }

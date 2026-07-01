@@ -17,6 +17,7 @@ use config::gravity;
 use config::maxFall;
 use config::stompBounce;
 
+/** The hero: a pixel-space AABB with run/jump physics and a bonk record. */
 class Player {
     x        : f64;
     y        : f64;
@@ -27,6 +28,7 @@ class Player {
     bonkCol  : i32;
     bonkRow  : i32;
 
+    /** Spawn the box at `(x, y)`, motionless and airborne. */
     constructor(x : f64, y : f64) {
         this.x = x;
         this.y = y;
@@ -37,6 +39,7 @@ class Player {
         this.bonkCol = 0 - 1;
         this.bonkRow = 0 - 1;
     }
+    /** Teleport to `(x, y)` and reset velocity (used on respawn). */
     fn placeAt(x : f64, y : f64) : void {
         this.x = x;
         this.y = y;
@@ -63,10 +66,13 @@ class Player {
             this.vx = 0.0;
         }
     }
+    /** Launch upward off the ground at the fixed jump velocity. */
     fn jump() : void {
         this.vy = 0.0 - jumpVel;
         this.onGround = false;
     }
+
+    /** Small upward kick after stomping an enemy. */
     fn bounce() : void {
         this.vy = 0.0 - stompBounce;
     }

@@ -1,41 +1,48 @@
 // input — translate a waiting keystroke into a game action.
 //
-// Returns a `config` action code, or `actNone` when nothing is
-// waiting (never blocks). Arrow keys arrive on Windows as a two-byte
-// sequence: a `0` / `224` prefix followed by a scan code.
+// `Action` is the input vocabulary; the decode is a `match` over key
+// codes and returns `Action::None` when nothing is waiting (never
+// blocks). Arrow keys arrive on Windows as a two-byte sequence: a `0` /
+// `224` prefix followed by a scan code.
 
 use crate::platform::term::keyWaiting;
 use crate::platform::term::readKeyRaw;
-use crate::config::actNone;
-use crate::config::actLeft;
-use crate::config::actRight;
-use crate::config::actRotate;
-use crate::config::actSoft;
-use crate::config::actHard;
-use crate::config::actQuit;
+use crate::config::Action;
 
-/** The pending action, or `actNone`. Never blocks. */
-fn pollAction() : i32 {
+/** The pending action, or `Action::None`. Never blocks. */
+fn pollAction() : Action {
     if (keyWaiting() == 0) {
-        return actNone;
+        return Action::None;
     }
     let k : i32 = readKeyRaw();
 
-    // Arrow-key escape sequence: prefix then scan code.
+    // Arrow-key escape sequence: prefix byte then scan code.
     if (k == 0 || k == 224) {
-        let code : i32 = readKeyRaw();
-        if (code == 75) { return actLeft; }
-        if (code == 77) { return actRight; }
-        if (code == 72) { return actRotate; }
-        if (code == 80) { return actSoft; }
-        return actNone;
+        return arrowCommand(readKeyRaw());
     }
+    return asciiCommand(k);
+}
 
-    if (k == 97 || k == 65) { return actLeft; }    // a / A
-    if (k == 100 || k == 68) { return actRight; }  // d / D
-    if (k == 119 || k == 87) { return actRotate; } // w / W
-    if (k == 115 || k == 83) { return actSoft; }   // s / S
-    if (k == 32) { return actHard; }               // space
-    if (k == 113 || k == 81) { return actQuit; }   // q / Q
-    return actNone;
+/** Decode an arrow-key scan code (after the escape prefix). */
+fn arrowCommand(code : i32) : Action {
+    return match code {
+        75 => Action::Left,
+        77 => Action::Right,
+        72 => Action::Rotate,
+        80 => Action::Soft,
+        _ => Action::None,
+    };
+}
+
+/** Decode a WASD / space / Q keystroke, either case. */
+fn asciiCommand(k : i32) : Action {
+    return match k {
+        97 | 65 => Action::Left,
+        100 | 68 => Action::Right,
+        119 | 87 => Action::Rotate,
+        115 | 83 => Action::Soft,
+        32 => Action::Hard,
+        113 | 81 => Action::Quit,
+        _ => Action::None,
+    };
 }

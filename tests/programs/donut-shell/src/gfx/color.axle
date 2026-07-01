@@ -7,34 +7,38 @@ use crate::platform::term::esc;
 
 /** Character for brightness `li` (0 dim .. 11 bright). */
 fn ramp(li : i32) : string {
-    if (li <= 0) { return "."; }
-    if (li == 1) { return ","; }
-    if (li == 2) { return "-"; }
-    if (li == 3) { return "~"; }
-    if (li == 4) { return ":"; }
-    if (li == 5) { return ";"; }
-    if (li == 6) { return "="; }
-    if (li == 7) { return "!"; }
-    if (li == 8) { return "*"; }
-    if (li == 9) { return "#"; }
-    if (li == 10) { return "$"; }
-    return "@";
+    return match li {
+        n if n <= 0 => ".",
+        1 => ",",
+        2 => "-",
+        3 => "~",
+        4 => ":",
+        5 => ";",
+        6 => "=",
+        7 => "!",
+        8 => "*",
+        9 => "#",
+        10 => "$",
+        _ => "@",
+    };
 }
 
 /** 256-colour code for brightness `li` (dark red → orange → white). */
 fn shade(li : i32) : string {
-    if (li <= 0) { return "52"; }
-    if (li == 1) { return "88"; }
-    if (li == 2) { return "124"; }
-    if (li == 3) { return "166"; }
-    if (li == 4) { return "202"; }
-    if (li == 5) { return "208"; }
-    if (li == 6) { return "214"; }
-    if (li == 7) { return "220"; }
-    if (li == 8) { return "226"; }
-    if (li == 9) { return "228"; }
-    if (li == 10) { return "230"; }
-    return "231";
+    return match li {
+        n if n <= 0 => "52",
+        1 => "88",
+        2 => "124",
+        3 => "166",
+        4 => "202",
+        5 => "208",
+        6 => "214",
+        7 => "220",
+        8 => "226",
+        9 => "228",
+        10 => "230",
+        _ => "231",
+    };
 }
 
 /** The coloured one-character cell for brightness `li`. */

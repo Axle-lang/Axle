@@ -21,6 +21,7 @@ use crate::config::gravity;
 use crate::config::maxFall;
 use crate::config::stompBounce;
 
+/** The hero: a fixed-point AABB with run/jump physics and a bonk record. */
 class Player {
     x        : i32;
     y        : i32;

@@ -15,7 +15,7 @@
 // Build & play:  axle build tests/programs/mario/main.axle -o mario.exe
 //                ./mario.exe
 
-use crate::world::world::World;
+use crate::world::world::Game;
 use crate::gfx::render::render;
 use crate::platform::input::pollAction;
 use crate::platform::term::clearScreen;
@@ -23,19 +23,15 @@ use crate::platform::term::hideCursor;
 use crate::platform::term::showCursor;
 use crate::platform::term::sleepMillis;
 use crate::config::frameMillis;
-use crate::config::actNone;
-use crate::config::actLeft;
-use crate::config::actRight;
-use crate::config::actJump;
-use crate::config::actQuit;
-use crate::config::stPlaying;
-use crate::config::stWon;
+use crate::config::Action;
+use crate::config::GameState;
 
+/** Set up the screen, run the game loop, and print the outcome. */
 fn main() : void {
     clearScreen();
     hideCursor();
 
-    let world : World = new World();
+    let world : Game = new Game();
     let running : bool = true;
 
     while (running) {
@@ -43,23 +39,21 @@ fn main() : void {
         sleepMillis(frameMillis);
 
         // Drain every keystroke buffered this frame.
-        let act : i32 = pollAction();
-        while (act != actNone) {
-            if (act == actQuit) {
-                running = false;
-            } else if (act == actLeft) {
-                world.inputDir(0 - 1);
-            } else if (act == actRight) {
-                world.inputDir(1);
-            } else if (act == actJump) {
-                world.inputJump();
+        let act : Action = pollAction();
+        while (act != Action::None) {
+            match act {
+                Action::Quit => { running = false; }
+                Action::Left => { world.inputDir(0 - 1); }
+                Action::Right => { world.inputDir(1); }
+                Action::Jump => { world.inputJump(); }
+                Action::None => {}
             }
             act = pollAction();
         }
 
         if (running) {
             world.step();
-            if (world.state != stPlaying) {
+            if (world.finished()) {
                 running = false;
             }
         }
@@ -68,7 +62,7 @@ fn main() : void {
     render(world);
     showCursor();
     Console::println("");
-    if (world.state == stWon) {
+    if (world.state == GameState::Won) {
         Console::println("YOU WIN!  Score: " + world.score);
     } else {
         Console::println("GAME OVER.  Score: " + world.score);

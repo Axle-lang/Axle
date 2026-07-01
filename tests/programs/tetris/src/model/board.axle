@@ -6,6 +6,7 @@
 use crate::config::boardWidth;
 use crate::config::boardHeight;
 
+/** The well: a row-major grid of colour ids (0 empty, 1..7 locked). */
 class Board {
     cells : i32[];
 
@@ -19,12 +20,18 @@ class Board {
             i = i + 1;
         }
     }
+
+    /** The colour id stored at `(x, y)`. */
     fn at(x : i32, y : i32) : i32 {
         return this.cells[y * boardWidth + x];
     }
+
+    /** Write colour id `v` at `(x, y)`. */
     fn setCell(x : i32, y : i32, v : i32) : void {
         this.cells[y * boardWidth + x] = v;
     }
+
+    /** Whether a locked cell sits at `(x, y)`. */
     fn occupied(x : i32, y : i32) : bool {
         return this.at(x, y) != 0;
     }
