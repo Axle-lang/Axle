@@ -43,7 +43,7 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
     if is_main {
         RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
             .build(labels::LL_THROW_CALL)?;
-        cg.mcg.builder.build_unreachable()?;
+        cg.ir().unreachable()?;
         return Ok(());
     }
     match function.get_type().get_return_type() {

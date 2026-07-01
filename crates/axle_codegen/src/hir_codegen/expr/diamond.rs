@@ -67,7 +67,7 @@ pub(in crate::hir_codegen) fn lower_branch_expr<'ctx, 'hir>(
     merge_bb: BasicBlock<'ctx>,
     result_ty: &axle_hir::HirType,
 ) -> Result<(Option<BasicValueEnum<'ctx>>, Option<BasicBlock<'ctx>>), CodegenError> {
-    cg.mcg.builder.position_at_end(entry_bb);
+    cg.ir().position(entry_bb);
     let val = cg.lower_expr(expr)?;
     if cg.current_block_is_terminated() {
         return Ok((None, None));

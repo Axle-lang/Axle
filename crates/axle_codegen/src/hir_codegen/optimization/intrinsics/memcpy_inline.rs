@@ -110,7 +110,7 @@ mod tests {
             .module
             .add_function("probe", void_ty.fn_type(&[], false), None);
         let entry = context.append_basic_block(f, "entry");
-        cg.mcg.builder.position_at_end(entry);
+        cg.ir().position(entry);
         let i64_ty = context.i64_type();
         let dst = cg
             .mcg

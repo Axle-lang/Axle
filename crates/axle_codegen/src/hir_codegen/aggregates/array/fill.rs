@@ -195,7 +195,7 @@ fn emit_loop_fill<'ctx, 'hir>(
     cg.mcg.builder.build_store(counter, zero)?;
     cg.mcg.builder.build_unconditional_branch(cond_bb)?;
 
-    cg.mcg.builder.position_at_end(cond_bb);
+    cg.ir().position(cond_bb);
     let cur = cg
         .mcg
         .builder
@@ -209,7 +209,7 @@ fn emit_loop_fill<'ctx, 'hir>(
         .builder
         .build_conditional_branch(cmp, body_bb, exit_bb)?;
 
-    cg.mcg.builder.position_at_end(body_bb);
+    cg.ir().position(body_bb);
     // SAFETY: `cur` is the loop counter, kept in `0..count` by the
     // `ULT cur, count` guard above, and `buffer` is the `count`-element
     // allocation being filled — so the in-bounds GEP never steps past
@@ -227,7 +227,7 @@ fn emit_loop_fill<'ctx, 'hir>(
     cg.mcg.builder.build_store(counter, next)?;
     cg.mcg.builder.build_unconditional_branch(cond_bb)?;
 
-    cg.mcg.builder.position_at_end(exit_bb);
+    cg.ir().position(exit_bb);
     Ok(())
 }
 

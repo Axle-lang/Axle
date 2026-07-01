@@ -27,7 +27,7 @@
 //!
 //! `unreachable` (used for sema-bug fall-through paths where no
 //! clean exit is possible) is also not in [`ExitReason`] — those
-//! call sites emit `cg.mcg.builder.build_unreachable()` directly. None
+//! call sites emit `cg.ir().unreachable()` directly. None
 //! of the clean-exit chain runs in that case (defers / cleanups /
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
@@ -164,7 +164,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             let exit_fn_ty = self.context.void_type().fn_type(&[i32_ty.into()], false);
             let exit_fn = self.declare_runtime_fn(symbol::EXIT, exit_fn_ty)?;
             self.mcg.builder.build_call(exit_fn, &[code.into()], "")?;
-            self.mcg.builder.build_unreachable()?;
+            self.ir().unreachable()?;
         } else {
             self.mcg.builder.build_return(Some(&v))?;
         }

@@ -120,7 +120,7 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
         .builder
         .build_conditional_branch(is_zero, drop_bb, end_bb)?;
 
-    cg.mcg.builder.position_at_end(drop_bb);
+    cg.ir().position(drop_bb);
     // Run U's destructor before releasing the storage — `axle_shared_free`
     // frees the block but never invokes the user dtor, so without this the
     // element's RAII resources leak on the array's last owning drop. Mirrors
@@ -140,7 +140,7 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
     cg.mcg.builder.build_unconditional_branch(end_bb)?;
 
-    cg.mcg.builder.position_at_end(end_bb);
+    cg.ir().position(end_bb);
     Ok(())
 }
 
@@ -233,7 +233,7 @@ where
     cg.mcg.builder.build_store(i_slot, i64_ty.const_zero())?;
     cg.mcg.builder.build_unconditional_branch(header_bb)?;
 
-    cg.mcg.builder.position_at_end(header_bb);
+    cg.ir().position(header_bb);
     let iv = cg
         .mcg
         .builder
@@ -249,7 +249,7 @@ where
         .builder
         .build_conditional_branch(in_range, body_bb, exit_bb)?;
 
-    cg.mcg.builder.position_at_end(body_bb);
+    cg.ir().position(body_bb);
     // SAFETY: `iv` is bounded by the `SLT iv, len_val` header check above
     // (this block only runs when `iv < len`), and `len_val` was read from
     // the buffer's own length header, so `arr_ptr[iv]` is within the
@@ -273,13 +273,13 @@ where
         .builder
         .build_conditional_branch(is_null, cont_bb, cleanup_bb)?;
 
-    cg.mcg.builder.position_at_end(cleanup_bb);
+    cg.ir().position(cleanup_bb);
     body(cg, elem)?;
     if !cg.current_block_is_terminated() {
         cg.mcg.builder.build_unconditional_branch(cont_bb)?;
     }
 
-    cg.mcg.builder.position_at_end(cont_bb);
+    cg.ir().position(cont_bb);
     let next =
         cg.mcg
             .builder
@@ -287,6 +287,6 @@ where
     cg.mcg.builder.build_store(i_slot, next)?;
     cg.mcg.builder.build_unconditional_branch(header_bb)?;
 
-    cg.mcg.builder.position_at_end(exit_bb);
+    cg.ir().position(exit_bb);
     Ok(())
 }

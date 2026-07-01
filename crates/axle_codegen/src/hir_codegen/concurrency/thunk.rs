@@ -65,7 +65,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     let entry = cg.context.append_basic_block(thunk, labels::LL_ENTRY_BB);
 
     let saved = cg.mcg.builder.get_insert_block();
-    cg.mcg.builder.position_at_end(entry);
+    cg.ir().position(entry);
 
     let args_ptr = thunk
         .get_nth_param(0)
@@ -138,7 +138,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             .build_conditional_branch(has_exc, throw_bb, box_bb)?;
 
         // box path: box the composite value, branch to merge
-        cg.mcg.builder.position_at_end(box_bb);
+        cg.ir().position(box_bb);
         let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
         let boxed = box_composite_result(cg, composite_val, &result_ty)?;
         let box_end = cg
@@ -151,7 +151,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         // throw path: return i64 0 without allocating the box; the
         // runtime already returns 0 for an excepted task so this is
         // consistent with what the consumer side observes.
-        cg.mcg.builder.position_at_end(throw_bb);
+        cg.ir().position(throw_bb);
         let zero = i64_ty.const_zero();
         let throw_end = cg
             .mcg
@@ -161,7 +161,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         cg.mcg.builder.build_unconditional_branch(merge_bb)?;
 
         // merge: pick boxed pointer or 0 via phi
-        cg.mcg.builder.position_at_end(merge_bb);
+        cg.ir().position(merge_bb);
         let phi = cg
             .mcg
             .builder
@@ -189,7 +189,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     cg.mcg.builder.build_return(Some(&widened))?;
 
     if let Some(block) = saved {
-        cg.mcg.builder.position_at_end(block);
+        cg.ir().position(block);
     }
     Ok(thunk)
 }

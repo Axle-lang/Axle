@@ -406,7 +406,7 @@ fn cmp_string_nullable<'ctx, 'hir>(
         .build_conditional_branch(present, cmp_bb, merge_bb)?;
     // Present path: the receiver is non-null, so the content compare is
     // safe. Absent path skips straight to the merge as "not equal".
-    cg.mcg.builder.position_at_end(cmp_bb);
+    cg.ir().position(cmp_bb);
     let eq = string_equals(cg, nptr.into(), other)?;
     let cmp_exit = cg
         .mcg
@@ -414,7 +414,7 @@ fn cmp_string_nullable<'ctx, 'hir>(
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     cg.mcg.builder.build_unconditional_branch(merge_bb)?;
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().position(merge_bb);
     let bool_ty = cg.context.bool_type();
     let phi = cg
         .mcg

@@ -181,7 +181,7 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::PANIC_MSG, RuntimeReturn::Void)
         .arg_ptr(msg_ptr)
         .build(label)?;
-    cg.mcg.builder.build_unreachable()?;
+    cg.ir().unreachable()?;
     Ok(())
 }
 
@@ -231,7 +231,7 @@ pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
             .arg_int(index)
             .arg_int(len)
             .build(call_label)?;
-        cg.mcg.builder.build_unreachable()?;
+        cg.ir().unreachable()?;
         Ok(())
     })
 }
@@ -266,9 +266,9 @@ fn emit_guard_with<'ctx, 'hir>(
     // poisoning branch prediction and stretching the I-cache window
     // around every divisor / array-size / bounds check.
     branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard);
-    cg.mcg.builder.position_at_end(panic_bb);
+    cg.ir().position(panic_bb);
     fill_panic(cg)?;
-    cg.mcg.builder.position_at_end(ok_bb);
+    cg.ir().position(ok_bb);
     // The guard passed, so `bad` is statically false in every
     // block dominated by `ok_bb`. `@llvm.assume(!bad)` lets LLVM
     // propagate that invariant downstream — e.g. a `count <= 0`
@@ -310,7 +310,7 @@ mod tests {
             .module
             .add_function("call_builder_host", host_ty, None);
         let entry = cg.context.append_basic_block(host, "entry");
-        cg.mcg.builder.position_at_end(entry);
+        cg.ir().position(entry);
         cg
     }
 
@@ -348,7 +348,7 @@ mod tests {
         // fresh block so the second emit has a live insertion point.
         let host = cg.current_function().expect("host function");
         let second = cg.context.append_basic_block(host, "second");
-        cg.mcg.builder.position_at_end(second);
+        cg.ir().position(second);
         emit_panic_msg(&mut cg, "boom", crate::labels::LL_NOOP).expect("second panic emit");
 
         assert_eq!(

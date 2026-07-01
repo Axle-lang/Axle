@@ -70,14 +70,14 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // any) are already in `cg.state.bindings.locals` so the guard
         // expression resolves them correctly.
         if let Some(guard) = &arm.guard {
-            cg.mcg.builder.position_at_end(on_match_bb);
+            cg.ir().position(on_match_bb);
             let guard_val = cg.lower_int(guard)?;
             cg.mcg
                 .builder
                 .build_conditional_branch(guard_val, arm_body_bb, next_bb)?;
         }
 
-        cg.mcg.builder.position_at_end(arm_body_bb);
+        cg.ir().position(arm_body_bb);
         let body_val = cg.lower_expr(&arm.body)?;
         // The body may itself terminate the block (an inner `return` /
         // `throw` / `break` reached through a `Block` expr). Storing
@@ -100,7 +100,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
             }
         }
 
-        cg.mcg.builder.position_at_end(next_bb);
+        cg.ir().position(next_bb);
     }
 
     // After every arm has been tested, no pattern matched. Sema's
@@ -118,7 +118,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         labels::LL_MATCH_NONEXHAUSTIVE_ABORT,
     )?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().position(merge_bb);
     cg.mcg
         .builder
         .build_load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)

@@ -80,7 +80,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     // disagrees with the CFG and `verify()` rejects the function.
     // `branch_if_live` returns `false` exactly when the branch
     // terminated, which is also when we drop the rhs incoming.
-    cg.mcg.builder.position_at_end(coalesce_bb);
+    cg.ir().position(coalesce_bb);
     let rhs_val = cg.lower_expr(rhs)?;
     // Sema accepts a narrower fallback (`i64_null ?? -1`, the `-1` an
     // i32) by widening it to the result type; LLVM's phi needs both
@@ -90,7 +90,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     let rhs_exit = cg.mcg.builder.get_insert_block();
     let rhs_live = cg.branch_if_live(merge_bb)?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().position(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
     // The non-null `lhs` edge always reaches `merge_bb` (the conditional
@@ -137,7 +137,7 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     let (t_val, t_exit) = lower_branch_expr(cg, then_bb, then_expr, merge_bb, result_ty)?;
     let (e_val, e_exit) = lower_branch_expr(cg, else_bb, else_expr, merge_bb, result_ty)?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().position(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;
 
     seal_branches_with_phi(cg, ty, t_val, t_exit, e_val, e_exit)

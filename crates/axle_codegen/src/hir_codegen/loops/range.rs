@@ -151,7 +151,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 
     // Header: build the empty phi first so the body sees `i` as a
     // direct SSA value, then emit the bounds compare + branch.
-    cg.mcg.builder.position_at_end(header_bb);
+    cg.ir().position(header_bb);
     let phi = cg
         .mcg
         .builder
@@ -208,7 +208,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     if cg.state.bindings.locals.remove(&local_id.0).is_none() {
         return Err(internal_err(msg::FOR_OF_RANGE_INDUCTION_UNBOUND));
     }
-    cg.mcg.builder.position_at_end(exit_bb);
+    cg.ir().position(exit_bb);
     Ok(())
 }
 
@@ -293,7 +293,7 @@ fn emit_range_body<'ctx, 'hir>(
     continue_target: inkwell::basic_block::BasicBlock<'ctx>,
     exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
 ) -> Result<(), CodegenError> {
-    cg.mcg.builder.position_at_end(body_bb);
+    cg.ir().position(body_bb);
     let cleanup_depth = cg.current_cleanup_depth();
     let defer_depth = cg.current_defer_depth();
     let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
@@ -345,7 +345,7 @@ fn emit_range_update<'ctx, 'hir>(
     // Close the body's fall-through if it's still open — the body
     // lowering does not emit its own trailing branch.
     cg.branch_if_live(update_bb)?;
-    cg.mcg.builder.position_at_end(update_bb);
+    cg.ir().position(update_bb);
     emit_latch(cg, i_value, header_bb, vectorize_hint)
 }
 
@@ -418,7 +418,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
         let dead_bb = cg
             .context
             .append_basic_block(function, labels::LL_FOR_UPDATE_DEAD);
-        cg.mcg.builder.position_at_end(dead_bb);
+        cg.ir().position(dead_bb);
         let next = emit_latch(cg, i_value, header_bb, vectorize_hint)?;
         return Ok((next, dead_bb));
     }

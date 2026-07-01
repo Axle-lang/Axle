@@ -120,7 +120,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         cg.mcg.builder.build_unconditional_branch(first)?;
 
         // Header / condition block.
-        cg.mcg.builder.position_at_end(header_bb);
+        cg.ir().position(header_bb);
         match shape {
             LoopShape::While | LoopShape::For => {
                 let cond = match condition {
@@ -150,7 +150,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         }
 
         // Body — push the loop context so break / continue resolve.
-        cg.mcg.builder.position_at_end(body_bb);
+        cg.ir().position(body_bb);
         let continue_target = match shape {
             LoopShape::While => header_bb,
             LoopShape::DoWhile => header_bb, // header is the cond block here
@@ -202,7 +202,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
 
         // Update block (for-loop only).
         if let Some(ub) = update_bb {
-            cg.mcg.builder.position_at_end(ub);
+            cg.ir().position(ub);
             if let Some(u) = update {
                 let _ = cg.lower_expr(u)?;
             }
@@ -214,7 +214,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             metadata::attach_loop_metadata(cg, br, hint)?;
         }
 
-        cg.mcg.builder.position_at_end(exit_bb);
+        cg.ir().position(exit_bb);
         Ok(())
     }
 }

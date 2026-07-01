@@ -114,7 +114,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg.mcg.builder.build_switch(tag, default_bb, &cases)?;
 
     for (bb, fid) in &case_blocks {
-        cg.mcg.builder.position_at_end(*bb);
+        cg.ir().position(*bb);
         let fn_val = cg.resolve_function(*fid)?;
         let site = cg
             .mcg
@@ -132,14 +132,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // which prints the diagnostic and aborts — rather than a bare
     // `unreachable` (silent UB: `ud2` at -O0, `undef`-poisoned control
     // flow at -O1+).
-    cg.mcg.builder.position_at_end(default_bb);
+    cg.ir().position(default_bb);
     call_builder::emit_panic_msg(
         cg,
         msg::TRAIT_DISPATCH_NO_MATCH_PANIC,
         labels::LL_TRAIT_DISPATCH_ABORT,
     )?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().position(merge_bb);
     // Any case body may have stashed an exception — poll once on the
     // merged path so an enclosing `try` dispatches and an outer frame
     // eventually catches it.

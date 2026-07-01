@@ -53,7 +53,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         match entry.get_first_instruction() {
             Some(first) => self.mcg.builder.position_before(&first),
-            None => self.mcg.builder.position_at_end(entry),
+            None => self.ir().position(entry),
         }
         let alloca = self.mcg.builder.build_alloca(ty, name)?;
         // Emit `llvm.lifetime.start` right next to the alloca and
@@ -62,7 +62,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let slot = LifetimeSlot { ptr: alloca, ty };
         lifetime::emit_start(self.context, &self.mcg.module, &self.mcg.builder, slot);
         self.state.scopes.lifetime_slots.push(slot);
-        self.mcg.builder.position_at_end(saved);
+        self.ir().position(saved);
         Ok(alloca)
     }
 
@@ -96,11 +96,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         //       alloca is currently the last instruction in the BB).
         match alloca_inst.get_next_instruction() {
             Some(next) => self.mcg.builder.position_before(&next),
-            None => self.mcg.builder.position_at_end(parent_bb),
+            None => self.ir().position(parent_bb),
         }
         let null = self.opaque_ptr_type().const_null();
         self.mcg.builder.build_store(alloca, null)?;
-        self.mcg.builder.position_at_end(saved);
+        self.ir().position(saved);
         Ok(())
     }
 

@@ -62,7 +62,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     }
 
     // Emit rhs evaluation.
-    cg.mcg.builder.position_at_end(rhs_block);
+    cg.ir().position(rhs_block);
     let r = cg.lower_int(rhs)?;
     let rhs_exit = cg
         .mcg
@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     cg.mcg.builder.build_unconditional_branch(merge_block)?;
 
     // Merge with phi.
-    cg.mcg.builder.position_at_end(merge_block);
+    cg.ir().position(merge_block);
     let phi: PhiValue<'ctx> = cg
         .mcg
         .builder

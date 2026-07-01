@@ -94,7 +94,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         let case_bb = cg
             .context
             .append_basic_block(cur_fn, labels::LL_DROP_ENUM_CASE);
-        cg.mcg.builder.position_at_end(case_bb);
+        cg.ir().position(case_bb);
         let variant_st = cg.context.struct_type(field_tys, false);
         for (fi, drop) in owning_fields {
             // Each owning field is a single pointer-shaped value in the
@@ -141,9 +141,9 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         cases.push((tag_ty.const_int(*disc as u64, false), case_bb));
     }
 
-    cg.mcg.builder.position_at_end(entry_bb);
+    cg.ir().position(entry_bb);
     cg.mcg.builder.build_switch(tag, cont_bb, &cases)?;
-    cg.mcg.builder.position_at_end(cont_bb);
+    cg.ir().position(cont_bb);
     Ok(())
 }
 

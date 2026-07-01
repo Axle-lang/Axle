@@ -74,7 +74,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     branch_weights::attach(cg.context, branch_inst, BranchProfile::ExceptionUnwind);
 
     // Unwind path.
-    cg.mcg.builder.position_at_end(unwind_bb);
+    cg.ir().position(unwind_bb);
     // Take the exception into SSA *first* on BOTH branches — read
     // class_id (non-clearing) then `take_exception` (clears both
     // slots) — so the runtime thread-local is clear before any
@@ -126,7 +126,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     }
 
     // Continue normal control flow.
-    cg.mcg.builder.position_at_end(normal_bb);
+    cg.ir().position(normal_bb);
     Ok(())
 }
 

@@ -71,10 +71,10 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_conditional_branch(is_null, end_bb, do_bb)?;
-    cg.mcg.builder.position_at_end(do_bb);
+    cg.ir().position(do_bb);
     array_free::emit_dtor_then_free(cg, class_id, ptr)?;
     cg.mcg.builder.build_unconditional_branch(end_bb)?;
-    cg.mcg.builder.position_at_end(end_bb);
+    cg.ir().position(end_bb);
     Ok(())
 }
 

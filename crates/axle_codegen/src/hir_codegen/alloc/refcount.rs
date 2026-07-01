@@ -105,7 +105,7 @@ fn emit_dec_with_drop<'ctx, 'hir>(
         .builder
         .build_conditional_branch(is_zero, drop_bb, end_bb)?;
 
-    cg.mcg.builder.position_at_end(drop_bb);
+    cg.ir().position(drop_bb);
     if let Some(class_id) = class_id {
         if let Some(&dtor_fid) = cg.indices.destructors.get(&class_id) {
             let dtor_fn = cg.resolve_function(dtor_fid)?;
@@ -119,6 +119,6 @@ fn emit_dec_with_drop<'ctx, 'hir>(
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
     cg.mcg.builder.build_unconditional_branch(end_bb)?;
 
-    cg.mcg.builder.position_at_end(end_bb);
+    cg.ir().position(end_bb);
     Ok(())
 }
