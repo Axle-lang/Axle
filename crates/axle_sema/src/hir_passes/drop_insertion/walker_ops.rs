@@ -376,7 +376,11 @@ impl HirVisit for CallIdCollector {
         // Allocation expressions invoke a constructor — a throwing
         // ctor unwinds exactly like a throwing call, so their node
         // ids carry the same cleanup stamp (codegen's `invoke_ctor`
-        // reads it on the post-ctor unwind edge).
+        // reads it on the post-ctor unwind edge). `Await` /
+        // `AwaitTimeout` likewise poll for a coroutine/thread throw
+        // after the runtime consume (see codegen `await_op`), so their
+        // node ids must carry the cleanup stamp too — otherwise the
+        // owned locals live across the await leak on that unwind edge.
         if matches!(
             expr.kind,
             HirExprKind::Call(_)
@@ -384,6 +388,8 @@ impl HirVisit for CallIdCollector {
                 | HirExprKind::StackAlloc(_)
                 | HirExprKind::ArenaAlloc(_)
                 | HirExprKind::SharedAlloc(_)
+                | HirExprKind::Await(_)
+                | HirExprKind::AwaitTimeout(_)
         ) {
             self.ids.push(expr.id);
         }

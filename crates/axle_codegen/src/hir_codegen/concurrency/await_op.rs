@@ -33,6 +33,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     fut: &HirExpr,
     runtime: AwaitRuntime,
     result_ty: &HirType,
+    node_id: axle_hir::HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = require_int_handle(handle)?;
@@ -56,8 +57,11 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     // that finished exceptionally is re-stashed into this thread's
     // slot by the runtime, and the verb itself raises on a
     // consumed / wrong-kind handle. Same post-call poll a may-throw
-    // Call gets — without it the throw is silently swallowed.
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
+    // Call gets — without it the throw is silently swallowed. The await
+    // node id carries the owned-local cleanup stamp (sema stamps it via
+    // `CallIdCollector`) so the unwind edge frees the locals live across
+    // the await instead of leaking them.
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
 }
@@ -109,6 +113,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     fut: &HirExpr,
     millis: &HirExpr,
     result_ty: &HirType,
+    node_id: axle_hir::HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let ms_raw = require_int_handle(cg.lower_expr(millis)?)?;
@@ -156,7 +161,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // composite `narrow` would `inttoptr(0)` and load from null. The poll
     // diverts the throwing consume path to the unwind landing pad before
     // any box is dereferenced (mirror of `await_expr`).
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let consume_end = cg
         .ir()
@@ -191,7 +196,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // Routes the expiry edge's raised `TimeoutException` to an enclosing
     // catch or propagates it. The consume edge was already polled before
     // its narrow, so it only reaches here exception-free.
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
     Ok(phi.as_basic_value())
 }
 

@@ -1,0 +1,161 @@
+//! [`FnBuilder`] — the HIR-agnostic IR-assembly carrier.
+//!
+//! Holds the LLVM `Context` and `Builder` and exposes the raw block /
+//! branch / φ / memory operations a lowerer needs, named for intent.
+//! It borrows the builder immutably, so a lowerer acquires one for a
+//! burst of plumbing (`let fb = cg.ir(); fb.append(…); fb.cond_br(…)`)
+//! and re-acquires it after any `&mut cg` step (e.g. lowering a
+//! sub-expression). It never reads the HIR — the decision *what* to emit
+//! is the caller's.
+
+use inkwell::basic_block::BasicBlock;
+use inkwell::builder::{Builder, BuilderError};
+use inkwell::context::Context;
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, InstructionValue, IntValue};
+
+/// An IR-assembly failure. Either an inkwell builder error (bad
+/// positioning, malformed instruction) or a structural violation the
+/// caller must surface (a diamond branch that yielded a value with no
+/// live exit block). Mapped back to `CodegenError` by one `From` on the
+/// codegen side.
+#[derive(Debug)]
+pub enum IrError {
+    /// An underlying inkwell builder error.
+    Builder(BuilderError),
+    /// A structural invariant the assembly relies on was violated; the
+    /// `&'static str` names it for the codegen-side diagnostic.
+    Shape(&'static str),
+}
+
+impl From<BuilderError> for IrError {
+    fn from(e: BuilderError) -> Self {
+        IrError::Builder(e)
+    }
+}
+
+/// Result of an IR-assembly operation.
+pub type IrResult<T> = Result<T, IrError>;
+
+/// Carrier over the LLVM context + builder for one function's IR
+/// assembly. The "current function" is derived from the builder's
+/// insert block, so acquiring a `FnBuilder` is cheap and infallible;
+/// only the operations that need a function (e.g. [`FnBuilder::append`])
+/// can fail when no block is positioned.
+pub struct FnBuilder<'ctx, 'a> {
+    ctx: &'ctx Context,
+    builder: &'a Builder<'ctx>,
+}
+
+mod ops;
+
+impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
+    /// Wrap a context + builder for IR assembly.
+    pub fn new(ctx: &'ctx Context, builder: &'a Builder<'ctx>) -> Self {
+        Self { ctx, builder }
+    }
+
+    /// The function currently being built, from the insert block's
+    /// parent.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when no block is positioned.
+    pub fn current_function(&self) -> IrResult<FunctionValue<'ctx>> {
+        self.builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or(IrError::Shape("no enclosing function is positioned"))
+    }
+
+    /// The block the builder is currently positioned at, if any.
+    pub fn insert_block(&self) -> Option<BasicBlock<'ctx>> {
+        self.builder.get_insert_block()
+    }
+
+    /// `true` when the current block already has a terminator (so a
+    /// fall-through branch would be rejected by LLVM).
+    pub fn is_terminated(&self) -> bool {
+        self.builder
+            .get_insert_block()
+            .and_then(|b| b.get_terminator())
+            .is_some()
+    }
+
+    /// Append a fresh basic block named `label` to the current function
+    /// (derived from the insert block). Use [`Self::append_in`] when the
+    /// builder may not be positioned at the target function yet.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when no function is positioned.
+    pub fn append(&self, label: &str) -> IrResult<BasicBlock<'ctx>> {
+        let f = self.current_function()?;
+        Ok(self.ctx.append_basic_block(f, label))
+    }
+
+    /// Append a fresh basic block named `label` to `function`. Infallible
+    /// — the function is explicit, so it needs no positioned insert block
+    /// (the direct analogue of inkwell's `context.append_basic_block`).
+    pub fn append_in(&self, function: FunctionValue<'ctx>, label: &str) -> BasicBlock<'ctx> {
+        self.ctx.append_basic_block(function, label)
+    }
+
+    /// Position the builder at the end of `bb`.
+    pub fn position(&self, bb: BasicBlock<'ctx>) {
+        self.builder.position_at_end(bb);
+    }
+
+    /// Emit an unconditional branch to `dst`. Returns the branch
+    /// instruction (callers that annotate it — e.g. loop branch weights —
+    /// keep it; others discard with `?;`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn br(&self, dst: BasicBlock<'ctx>) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self.builder.build_unconditional_branch(dst)?)
+    }
+
+    /// Emit a conditional branch on `cond` to `then_bb` / `else_bb`.
+    /// Returns the branch instruction (see [`Self::br`]).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn cond_br(
+        &self,
+        cond: IntValue<'ctx>,
+        then_bb: BasicBlock<'ctx>,
+        else_bb: BasicBlock<'ctx>,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_conditional_branch(cond, then_bb, else_bb)?)
+    }
+
+    /// Cap the current (unreachable) block with `unreachable`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn unreachable(&self) -> IrResult<()> {
+        self.builder.build_unreachable()?;
+        Ok(())
+    }
+
+    /// Build a φ-node of type `ty` with the given `(value, block)`
+    /// incomings, named `label`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn phi(
+        &self,
+        ty: BasicTypeEnum<'ctx>,
+        incomings: &[(BasicValueEnum<'ctx>, BasicBlock<'ctx>)],
+        label: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        let phi = self.builder.build_phi(ty, label)?;
+        let refs: Vec<(&dyn BasicValue<'ctx>, BasicBlock<'ctx>)> = incomings
+            .iter()
+            .map(|(v, bb)| (v as &dyn BasicValue<'ctx>, *bb))
+            .collect();
+        phi.add_incoming(&refs);
+        Ok(phi.as_basic_value())
+    }
+}
