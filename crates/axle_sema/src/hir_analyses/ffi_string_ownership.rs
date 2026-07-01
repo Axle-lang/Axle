@@ -98,11 +98,20 @@ impl OwnershipTables {
         }
     }
 
-    /// `true` when callee parameter `i` takes ownership of its argument
-    /// (an `own` param). An unresolved callee or out-of-range index is
-    /// conservatively a move (`true`): dropping the flag then merely
-    /// leaks, never dangles.
+    /// `true` when callee parameter `i` may take ownership of its
+    /// argument — the caller must then drop the owned-FFI-string flag.
+    ///
+    /// A **method** call is conservatively retained: a user-class method
+    /// can park any argument in a container it owns (`HashMap.put` stores
+    /// its key/value into `this.keys[]`), which the borrowed-parameter
+    /// annotation does not capture. Dropping the flag leaks (safe); keeping
+    /// it would free a pointer the collection still holds (use-after-free).
+    /// Free-function / native calls keep the precise `own`-param reading —
+    /// a borrowed argument is never retained there.
     fn arg_is_moved(&self, target: &HirCallTarget, i: usize) -> bool {
+        if matches!(target, HirCallTarget::Method { .. }) {
+            return true;
+        }
         let Some(fid) = self.resolve_fid(target) else {
             return true;
         };
@@ -356,6 +365,20 @@ fn disqualified_locals(
                 }
                 HirExprKind::Assign(a) if escapes_via_lvalue(&a.target) => {
                     collect_candidate_reads(&a.value, self.candidates, &mut self.out);
+                }
+                // `out = seg` — a bare move into another body-local. The
+                // target may outlive the source's scope (an accumulator
+                // before a loop: `let out=""; while … { let seg=…; out=seg }`),
+                // so a per-iteration free of `seg` would dangle `out`.
+                // Disqualify the bare-move source. Only a bare `Local` value
+                // moves the buffer; a read inside a computation
+                // (`acc = acc + s.byteAt(0)`) does not, and stays freeable.
+                HirExprKind::Assign(a) => {
+                    if let HirExprKind::Local(LocalId(id)) = a.value.kind {
+                        if self.candidates.contains(&id) {
+                            self.out.insert(id);
+                        }
+                    }
                 }
                 HirExprKind::Compound(c) if escapes_via_lvalue(&c.target) => {
                     collect_candidate_reads(&c.value, self.candidates, &mut self.out);

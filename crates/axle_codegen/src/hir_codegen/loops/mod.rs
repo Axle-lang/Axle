@@ -166,11 +166,15 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             arena_mark,
         });
         lower_block(cg, body)?;
-        // Fall-through path : emit `axle_arena_reset_to_mark(mark)`
-        // before the back-edge branch so the natural end-of-iteration
-        // rewinds the bump allocator, matching the break / continue
-        // paths handled in `stmt::break_continue`.
+        // End-of-iteration cleanups before the back-edge, as break /
+        // continue do in `stmt::break_continue`.
         if !cg.current_block_is_terminated() {
+            // Free this iteration's owned FFI strings — else the slot is
+            // overwritten next iteration without a free. Only non-escaping
+            // strings register here; the freed slot is nulled so the exit
+            // sweep never re-frees.
+            cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
+            // Rewind the bump allocator to reuse the arena region.
             if let Some(mark) = arena_mark {
                 alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
             }

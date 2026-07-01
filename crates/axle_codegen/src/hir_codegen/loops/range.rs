@@ -304,6 +304,14 @@ fn emit_range_body<'ctx, 'hir>(
         arena_mark: None,
     });
     lower_block(cg, body)?;
+    // Free this iteration's owned FFI strings before the back-edge, as
+    // break / continue do — else the slot is overwritten next iteration
+    // without a free. Only non-escaping strings register here
+    // (`ffi_string_ownership` drops the flag for one handed to a retaining
+    // method); the freed slot is nulled, so the exit sweep never re-frees.
+    if !cg.current_block_is_terminated() {
+        cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
+    }
     cg.state.scopes.loop_stack.pop();
     Ok(())
 }
