@@ -141,7 +141,7 @@ impl Walker<'_> {
         if nullable || matches!(&local_ty, HirType::HeapOwned(_)) {
             let class_id = local_ty
                 .peel_class_id()
-                .filter(|c| self.destructors.contains_key(c));
+                .filter(|c| self.destructors.contains(c));
             return HirStmt::new(
                 HirStmtKind::DropOwnedObject {
                     class_id,

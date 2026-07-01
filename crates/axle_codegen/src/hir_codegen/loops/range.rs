@@ -166,13 +166,15 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // no ephemeral state and re-derives nothing.
     emit_range_compare(
         cg,
-        i_value,
-        elem_ty,
-        &range.hi,
-        range.inclusive,
-        body_bb,
-        exit_bb,
-        both_bounds_nonneg,
+        RangeCompare {
+            i_value,
+            elem_ty,
+            hi_expr: &range.hi,
+            inclusive: range.inclusive,
+            body_bb,
+            exit_bb,
+            both_bounds_nonneg,
+        },
     )?;
 
     // `continue` lands on whichever block runs the increment — the
@@ -236,20 +238,27 @@ fn unpack_range_pattern<'a>(
 /// Header step — emit `i < hi` (or `i <= hi`) in the current
 /// block and branch to `body_bb` / `exit_bb`. The phi for `i` was
 /// already created by the caller; we just consume its SSA value.
-#[allow(clippy::too_many_arguments)]
-fn emit_range_compare<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
+/// The shape of a range-loop bounds test: the induction value, the
+/// element type, the upper bound, the two target blocks, and the two
+/// flags (inclusivity + signedness) that pick the LLVM predicate.
+/// Grouped so the seven shape parameters travel as one named unit.
+struct RangeCompare<'ctx, 'a> {
     i_value: BasicValueEnum<'ctx>,
-    elem_ty: &axle_hir::HirType,
-    hi_expr: &HirExpr,
+    elem_ty: &'a axle_hir::HirType,
+    hi_expr: &'a HirExpr,
     inclusive: bool,
     body_bb: inkwell::basic_block::BasicBlock<'ctx>,
     exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
     both_bounds_nonneg: bool,
+}
+
+fn emit_range_compare<'ctx, 'hir, 'a>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    cmp: RangeCompare<'ctx, 'a>,
 ) -> Result<(), CodegenError> {
-    let hi_val = cg.lower_expr(hi_expr)?;
-    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, elem_ty)?;
-    let pred = match (inclusive, both_bounds_nonneg) {
+    let hi_val = cg.lower_expr(cmp.hi_expr)?;
+    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
+    let pred = match (cmp.inclusive, cmp.both_bounds_nonneg) {
         (true, true) => inkwell::IntPredicate::ULE,
         (true, false) => inkwell::IntPredicate::SLE,
         (false, true) => inkwell::IntPredicate::ULT,
@@ -257,14 +266,14 @@ fn emit_range_compare<'ctx, 'hir>(
     };
     let cond = cg.mcg.builder.build_int_compare(
         pred,
-        i_value.into_int_value(),
+        cmp.i_value.into_int_value(),
         hi_val.into_int_value(),
         labels::LL_LOOP_IND_CMP,
     )?;
     let br = cg
         .mcg
         .builder
-        .build_conditional_branch(cond, body_bb, exit_bb)?;
+        .build_conditional_branch(cond, cmp.body_bb, cmp.exit_bb)?;
     branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
     Ok(())
 }

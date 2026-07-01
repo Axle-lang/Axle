@@ -137,10 +137,10 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // Snapshot the destructor registry once so the per-function
     // walker can decide between `RefcountDec` / `DtorThenFree` for
     // array-element cleanups without a re-walk.
-    let destructors: HashMap<TypeId, ()> = TypeIndices::compute(program)
+    let destructors: HashSet<TypeId> = TypeIndices::compute(program)
         .destructors
-        .iter()
-        .map(|(&t, _)| (t, ()))
+        .keys()
+        .copied()
         .collect();
     // Program-level lookups for the move/borrow-aware `moved_out`
     // collector and the `Call`-init owned-object teardown: which callee
@@ -191,7 +191,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
 /// `returns_owned_fresh` set (`Call`-init owned-object teardown).
 #[derive(Clone, Copy)]
 struct ProgramTables<'a> {
-    destructors: &'a HashMap<TypeId, ()>,
+    destructors: &'a HashSet<TypeId>,
     owning_enums: &'a HashSet<TypeId>,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
@@ -303,7 +303,7 @@ pub(super) struct Walker<'a> {
     /// `RefcountDec` (for `Shared<U>` elements) and
     /// `DtorThenFree(class)` (for `User<class>` elements with
     /// `~class()`).
-    pub(super) destructors: &'a HashMap<TypeId, ()>,
+    pub(super) destructors: &'a HashSet<TypeId>,
     /// Bindings whose initializer is a `StackAlloc` of a class that
     /// owns a destructor. Their scope-exit cleanup emits
     /// `HirStmtKind::StackDtor { class, ptr }` rather than the

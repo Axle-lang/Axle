@@ -250,7 +250,7 @@ impl Walker<'_> {
         let HirExprKind::StackAlloc(alloc) = &init.kind else {
             return None;
         };
-        if self.destructors.contains_key(&alloc.ty) {
+        if self.destructors.contains(&alloc.ty) {
             Some(alloc.ty)
         } else {
             None
@@ -261,7 +261,7 @@ impl Walker<'_> {
     /// against this walker's destructor registry via the shared
     /// [`axle_hir::ArrayElementCleanup::classify`].
     pub(super) fn classify_array_element(&self, elem: &HirType) -> axle_hir::ArrayElementCleanup {
-        axle_hir::ArrayElementCleanup::classify(elem, |class| self.destructors.contains_key(&class))
+        axle_hir::ArrayElementCleanup::classify(elem, |class| self.destructors.contains(&class))
     }
 
     /// Mint a fresh local of type `ty`, registering it for append to the

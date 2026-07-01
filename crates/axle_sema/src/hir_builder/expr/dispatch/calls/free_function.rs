@@ -216,7 +216,7 @@ fn scoped_path_call(
             return cross_crate_call(ctx, dep_id, root, &segments, callee, args, span);
         }
     }
-    if let Some(call) = try_enum_ctor_path(ctx, namespace, name, args, span) {
+    if let Some(call) = super::enum_ctor::try_path(ctx, namespace, name, args, span) {
         return call;
     }
     // Class static method via `::` — `ClassName::staticMethod(args)`,
@@ -315,108 +315,6 @@ fn build_function_call(
             callee_span: callee.span,
             effect: Default::default(),
         }),
-    )
-}
-
-/// If `namespace::name` names an enum variant, lower it to an `EnumCtor`.
-/// The variant's (name, index, discriminant, field types) are snapshotted
-/// under an immutable borrow before any `ctx.err`.
-fn try_enum_ctor_path(
-    ctx: &mut LowerCtx,
-    namespace: &AstExpression,
-    name: &str,
-    args: &[AstExpression],
-    span: Span,
-) -> Option<HirExpr> {
-    let ns_id = match &namespace.kind {
-        ExpressionKind::Identifier(n) => ctx.naming.ids.lookup_type(n)?,
-        _ => return None,
-    };
-    // `TypeId.0` is the index into `types` (the program's `id == index`
-    // invariant), so address the slot directly — the same O(1) access the
-    // rest of the crate uses (`type_def`, `return_ty.rs`, `method.rs`)
-    // instead of an O(types) linear scan. `.get` keeps it panic-safe: a
-    // stale id degrades to `None`, exactly like the old `find` miss.
-    let (enum_name, idx, disc, field_tys) =
-        ctx.program
-            .types
-            .get(ns_id.0 as usize)
-            .and_then(|(_, d)| match d {
-                axle_hir::HirTypeDef::Enum {
-                    name: enum_name,
-                    variants,
-                    ..
-                } => variants
-                    .iter()
-                    .enumerate()
-                    .find(|(_, v)| v.name == *name)
-                    .map(|(i, v)| {
-                        (
-                            enum_name.clone(),
-                            i as u32,
-                            v.discriminant,
-                            v.fields.clone(),
-                        )
-                    }),
-                _ => None,
-            })?;
-    Some(lower_enum_ctor(
-        ctx, ns_id, &enum_name, name, idx, disc, &field_tys, args, span,
-    ))
-}
-
-/// Lower `Enum::Variant(args)` to a typed `HirExprKind::EnumCtor`, checking
-/// payload arity and per-field assignability against the variant's declared
-/// field types. A mismatch is a typed error but still yields a ctor node
-/// typed `User(enum)` so downstream stays well-typed.
-#[allow(clippy::too_many_arguments)]
-fn lower_enum_ctor(
-    ctx: &mut LowerCtx,
-    enum_id: axle_hir::TypeId,
-    enum_name: &str,
-    variant: &str,
-    variant_index: u32,
-    discriminant: i64,
-    field_tys: &[HirType],
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
-    let payload: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    if payload.len() != field_tys.len() {
-        ctx.err(SemanticError::enum_ctor_arity(
-            enum_name,
-            variant,
-            field_tys.len(),
-            payload.len(),
-            span,
-        ));
-        return ctx.make_error(span, HirType::User(enum_id));
-    }
-    for (arg, fty) in payload.iter().zip(field_tys.iter()) {
-        if matches!(arg.ty, HirType::Error) {
-            continue;
-        }
-        if !ctx.is_assignable_in(
-            &arg.ty,
-            fty,
-            crate::assignability::AssignContext::VariableInit,
-        ) {
-            let expected = ctx.pretty_type(fty);
-            let got = ctx.pretty_type(&arg.ty);
-            ctx.err(SemanticError::enum_ctor_arg_type(
-                enum_name, variant, &expected, &got, arg.span,
-            ));
-        }
-    }
-    ctx.make_expr(
-        span,
-        HirType::User(enum_id),
-        HirExprKind::EnumCtor {
-            enum_ty: enum_id,
-            variant_index,
-            discriminant,
-            payload,
-        },
     )
 }
 

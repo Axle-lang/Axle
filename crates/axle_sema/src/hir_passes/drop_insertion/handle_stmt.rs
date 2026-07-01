@@ -461,7 +461,7 @@ mod tests {
     fn test_register_cleanup_empty_scope_pushes_imbalance_error() {
         let mut ids = NodeIdAllocator::new(0);
         let mut errors = Vec::new();
-        let destructors = HashMap::new();
+        let destructors = HashSet::new();
         let owning_enums = HashSet::new();
         let callee_ownership = crate::hir_passes::escape::CalleeOwnershipMap::default();
         let method_fids = crate::hir_passes::escape::MethodFidMap::default();
