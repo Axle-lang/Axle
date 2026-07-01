@@ -401,9 +401,7 @@ fn cmp_string_nullable<'ctx, 'hir>(
     let merge_bb = cg
         .context
         .append_basic_block(function, labels::LL_NULLABLE_STREQ_MERGE);
-    cg.mcg
-        .builder
-        .build_conditional_branch(present, cmp_bb, merge_bb)?;
+    cg.ir().cond_br(present, cmp_bb, merge_bb)?;
     // Present path: the receiver is non-null, so the content compare is
     // safe. Absent path skips straight to the merge as "not equal".
     cg.ir().position(cmp_bb);
@@ -413,7 +411,7 @@ fn cmp_string_nullable<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    cg.ir().br(merge_bb)?;
     cg.ir().position(merge_bb);
     let bool_ty = cg.context.bool_type();
     let phi = cg

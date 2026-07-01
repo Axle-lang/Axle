@@ -255,10 +255,7 @@ fn emit_guard_with<'ctx, 'hir>(
     let function = cg.current_function()?;
     let panic_bb = cg.context.append_basic_block(function, panic_bb_label);
     let ok_bb = cg.context.append_basic_block(function, ok_bb_label);
-    let br = cg
-        .mcg
-        .builder
-        .build_conditional_branch(bad, panic_bb, ok_bb)?;
+    let br = cg.ir().cond_br(bad, panic_bb, ok_bb)?;
     // The `RuntimeErrorGuard` profile (`(1, 1000)`) was authored for
     // this site (see `branch_weights::BranchProfile` doc). Without it,
     // LLVM's CFG layout treats the unwind-and-abort branch as equally

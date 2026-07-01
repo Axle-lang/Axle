@@ -80,6 +80,6 @@ pub(in crate::hir_codegen) fn lower_branch_expr<'ctx, 'hir>(
     // before the branch to the merge.
     let val = crate::hir_codegen::nullable::coerce_nullable_boundary(cg, result_ty, val)?;
     let exit = cg.mcg.builder.get_insert_block();
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    cg.ir().br(merge_bb)?;
     Ok((Some(val), exit))
 }

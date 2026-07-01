@@ -107,15 +107,12 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .mcg
         .builder
         .build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
-    let br = cg
-        .mcg
-        .builder
-        .build_conditional_branch(is_null, null_bb, load_bb)?;
+    let br = cg.ir().cond_br(is_null, null_bb, load_bb)?;
     branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
 
     // Null branch — slot stays at its zero/null init; fall through.
     cg.ir().position(null_bb);
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    cg.ir().br(merge_bb)?;
 
     // Load branch — GEP into the struct layout, load the field with
     // its *inner* LLVM type, and store it into the slot. The slot is
@@ -128,7 +125,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let loaded = cg.typed_load(inner_llvm, gep, inner_hir, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
     cg.typed_store(slot, loaded, result_ty)?;
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    cg.ir().br(merge_bb)?;
 
     // Merge — reload the slot as the Nullable result.
     cg.ir().position(merge_bb);

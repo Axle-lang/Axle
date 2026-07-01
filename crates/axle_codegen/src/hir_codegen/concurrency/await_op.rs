@@ -147,9 +147,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let merge_bb = cg
         .context
         .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_MERGE);
-    cg.mcg
-        .builder
-        .build_conditional_branch(done, consume_bb, timeout_bb)?;
+    cg.ir().cond_br(done, consume_bb, timeout_bb)?;
 
     cg.ir().position(consume_bb);
     let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
@@ -173,7 +171,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    cg.ir().br(merge_bb)?;
 
     cg.ir().position(timeout_bb);
     let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
@@ -196,7 +194,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    cg.ir().br(merge_bb)?;
 
     cg.ir().position(merge_bb);
     let phi = cg

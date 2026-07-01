@@ -67,10 +67,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     let merge_bb = cg
         .context
         .append_basic_block(function, labels::LL_IFX_MERGE);
-    let br = cg
-        .mcg
-        .builder
-        .build_conditional_branch(is_null, coalesce_bb, merge_bb)?;
+    let br = cg.ir().cond_br(is_null, coalesce_bb, merge_bb)?;
     branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
 
     // Coalesce branch — evaluate the fallback. The `rhs` may itself
@@ -127,9 +124,7 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
         .context
         .append_basic_block(function, labels::LL_IFX_MERGE);
 
-    cg.mcg
-        .builder
-        .build_conditional_branch(c, then_bb, else_bb)?;
+    cg.ir().cond_br(c, then_bb, else_bb)?;
 
     // Guard the fall-through branch into merge against a body that
     // already terminated (inner `return`, `throw`, `break`). LLVM

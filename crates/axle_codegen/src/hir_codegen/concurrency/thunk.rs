@@ -133,9 +133,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             .append_basic_block(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
 
         // exception set → skip boxing, go to throw path
-        cg.mcg
-            .builder
-            .build_conditional_branch(has_exc, throw_bb, box_bb)?;
+        cg.ir().cond_br(has_exc, throw_bb, box_bb)?;
 
         // box path: box the composite value, branch to merge
         cg.ir().position(box_bb);
@@ -146,7 +144,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             .builder
             .get_insert_block()
             .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        cg.ir().br(merge_bb)?;
 
         // throw path: return i64 0 without allocating the box; the
         // runtime already returns 0 for an excepted task so this is
@@ -158,7 +156,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             .builder
             .get_insert_block()
             .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        cg.ir().br(merge_bb)?;
 
         // merge: pick boxed pointer or 0 via phi
         cg.ir().position(merge_bb);

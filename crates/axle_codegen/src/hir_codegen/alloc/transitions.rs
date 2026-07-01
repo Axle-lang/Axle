@@ -156,9 +156,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
         one,
         labels::LL_TRY_UNWRAP_IS_UNIQUE,
     )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(is_unique, unique_bb, shared_bb)?;
+    cg.ir().cond_br(is_unique, unique_bb, shared_bb)?;
 
     // Unique branch — we held the last reference. Copy the payload into
     // a fresh owned buffer, release the now-orphaned refcount header,
@@ -169,13 +167,13 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::SHARED_FREE, RuntimeReturn::Void)
         .arg_ptr(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
-    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+    cg.ir().br(end_bb)?;
 
     // Contended branch — another reference is still live. Our reference
     // is already released by the decrement above; yield `None`. No
     // restore-increment: the surviving holders own the object now.
     cg.ir().position(shared_bb);
-    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+    cg.ir().br(end_bb)?;
 
     // Merge — `Nullable<own T>` is an opaque pointer, so `Some` is the
     // owned pointer and `None` is `null`.

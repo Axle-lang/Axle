@@ -117,7 +117,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::While | LoopShape::For => header_bb,
             LoopShape::DoWhile => body_bb,
         };
-        cg.mcg.builder.build_unconditional_branch(first)?;
+        cg.ir().br(first)?;
 
         // Header / condition block.
         cg.ir().position(header_bb);
@@ -128,10 +128,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                     // Infinite loop — fall through to the body.
                     None => cg.const_bool(true),
                 };
-                let br = cg
-                    .mcg
-                    .builder
-                    .build_conditional_branch(cond, body_bb, exit_bb)?;
+                let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
                 branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
             }
             LoopShape::DoWhile => {
@@ -141,10 +138,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                 let cond_expr =
                     condition.ok_or_else(|| internal_err(msg::DO_WHILE_NO_CONDITION))?;
                 let cond = cg.lower_int(cond_expr)?;
-                let br = cg
-                    .mcg
-                    .builder
-                    .build_conditional_branch(cond, body_bb, exit_bb)?;
+                let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
                 branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
             }
         }
@@ -192,7 +186,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         // it once the loop has finished closing.
         let mut latch_br: Option<inkwell::values::InstructionValue<'ctx>> = None;
         if !cg.current_block_is_terminated() {
-            let br = cg.mcg.builder.build_unconditional_branch(continue_target)?;
+            let br = cg.ir().br(continue_target)?;
             if update_bb.is_none() {
                 // No dedicated update block — the back-edge we just
                 // emitted IS the latch.
@@ -206,7 +200,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             if let Some(u) = update {
                 let _ = cg.lower_expr(u)?;
             }
-            let br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+            let br = cg.ir().br(header_bb)?;
             latch_br = Some(br);
         }
 

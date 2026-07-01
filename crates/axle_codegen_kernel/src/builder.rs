@@ -12,7 +12,7 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::types::{BasicTypeEnum, PointerType};
-use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, IntValue};
+use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue, InstructionValue, IntValue};
 use inkwell::AddressSpace;
 
 /// An IR-assembly failure. Either an inkwell builder error (bad
@@ -94,16 +94,18 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.builder.position_at_end(bb);
     }
 
-    /// Emit an unconditional branch to `dst`.
+    /// Emit an unconditional branch to `dst`. Returns the branch
+    /// instruction (callers that annotate it — e.g. loop branch weights —
+    /// keep it; others discard with `?;`).
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn br(&self, dst: BasicBlock<'ctx>) -> IrResult<()> {
-        self.builder.build_unconditional_branch(dst)?;
-        Ok(())
+    pub fn br(&self, dst: BasicBlock<'ctx>) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self.builder.build_unconditional_branch(dst)?)
     }
 
     /// Emit a conditional branch on `cond` to `then_bb` / `else_bb`.
+    /// Returns the branch instruction (see [`Self::br`]).
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
@@ -112,10 +114,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         cond: IntValue<'ctx>,
         then_bb: BasicBlock<'ctx>,
         else_bb: BasicBlock<'ctx>,
-    ) -> IrResult<()> {
-        self.builder
-            .build_conditional_branch(cond, then_bb, else_bb)?;
-        Ok(())
+    ) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_conditional_branch(cond, then_bb, else_bb)?)
     }
 
     /// Cap the current (unreachable) block with `unreachable`.

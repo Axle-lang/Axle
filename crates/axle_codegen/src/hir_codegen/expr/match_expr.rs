@@ -61,9 +61,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
                 .append_basic_block(current_fn, &labels::ll_match_guard(i))
         });
         let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
-        cg.mcg
-            .builder
-            .build_conditional_branch(matches, on_match_bb, next_bb)?;
+        cg.ir().cond_br(matches, on_match_bb, next_bb)?;
 
         // If the arm has a guard, lower it inside `guard_bb` and
         // route true → arm_body, false → next_arm. The bindings (if
@@ -72,9 +70,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         if let Some(guard) = &arm.guard {
             cg.ir().position(on_match_bb);
             let guard_val = cg.lower_int(guard)?;
-            cg.mcg
-                .builder
-                .build_conditional_branch(guard_val, arm_body_bb, next_bb)?;
+            cg.ir().cond_br(guard_val, arm_body_bb, next_bb)?;
         }
 
         cg.ir().position(arm_body_bb);
@@ -85,7 +81,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // second terminator, which the LLVM verifier rejects.
         if !cg.current_block_is_terminated() {
             cg.mcg.builder.build_store(merge_alloca, body_val)?;
-            cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+            cg.ir().br(merge_bb)?;
         }
         // Restore each binding's prior slot (or remove if absent)
         // in reverse order so nested bindings unwind correctly.

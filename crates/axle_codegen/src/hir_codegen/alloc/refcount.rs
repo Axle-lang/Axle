@@ -101,9 +101,7 @@ fn emit_dec_with_drop<'ctx, 'hir>(
         one,
         labels::LL_REFCOUNT_IS_ZERO,
     )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(is_zero, drop_bb, end_bb)?;
+    cg.ir().cond_br(is_zero, drop_bb, end_bb)?;
 
     cg.ir().position(drop_bb);
     if let Some(class_id) = class_id {
@@ -117,7 +115,7 @@ fn emit_dec_with_drop<'ctx, 'hir>(
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
-    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+    cg.ir().br(end_bb)?;
 
     cg.ir().position(end_bb);
     Ok(())

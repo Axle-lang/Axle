@@ -147,7 +147,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     };
     let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
 
-    cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    cg.ir().br(header_bb)?;
 
     // Header: build the empty phi first so the body sees `i` as a
     // direct SSA value, then emit the bounds compare + branch.
@@ -270,10 +270,7 @@ fn emit_range_compare<'ctx, 'hir, 'a>(
         hi_val.into_int_value(),
         labels::LL_LOOP_IND_CMP,
     )?;
-    let br = cg
-        .mcg
-        .builder
-        .build_conditional_branch(cond, cmp.body_bb, cmp.exit_bb)?;
+    let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;
     branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
     Ok(())
 }
@@ -362,7 +359,7 @@ fn emit_latch<'ctx, 'hir>(
     let i_int = i_value.into_int_value();
     let one = i_int.get_type().const_int(1, false);
     let next = build_induction_inc(cg, i_int, one)?;
-    let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    let latch_br = cg.ir().br(header_bb)?;
     if let Some(hint) = vectorize_hint {
         metadata::attach_loop_metadata(cg, latch_br, hint)?;
     }

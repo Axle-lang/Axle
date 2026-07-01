@@ -193,7 +193,7 @@ fn emit_loop_fill<'ctx, 'hir>(
 
     let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
     cg.mcg.builder.build_store(counter, zero)?;
-    cg.mcg.builder.build_unconditional_branch(cond_bb)?;
+    cg.ir().br(cond_bb)?;
 
     cg.ir().position(cond_bb);
     let cur = cg
@@ -205,9 +205,7 @@ fn emit_loop_fill<'ctx, 'hir>(
         cg.mcg
             .builder
             .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(cmp, body_bb, exit_bb)?;
+    cg.ir().cond_br(cmp, body_bb, exit_bb)?;
 
     cg.ir().position(body_bb);
     // SAFETY: `cur` is the loop counter, kept in `0..count` by the
@@ -225,7 +223,7 @@ fn emit_loop_fill<'ctx, 'hir>(
         .builder
         .build_int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
     cg.mcg.builder.build_store(counter, next)?;
-    cg.mcg.builder.build_unconditional_branch(cond_bb)?;
+    cg.ir().br(cond_bb)?;
 
     cg.ir().position(exit_bb);
     Ok(())

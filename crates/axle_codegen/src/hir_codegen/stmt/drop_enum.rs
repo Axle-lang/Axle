@@ -126,7 +126,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 }
             }
         }
-        cg.mcg.builder.build_unconditional_branch(cont_bb)?;
+        cg.ir().br(cont_bb)?;
         // Invariant: the discriminant is non-negative and fits the tag
         // width (sema assigns enum discriminants in `[0, 2^width)` — the
         // same convention the construction side, `aggregates::enum_ctor`,

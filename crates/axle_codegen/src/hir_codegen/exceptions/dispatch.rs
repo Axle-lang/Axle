@@ -56,9 +56,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
     // below is only needed to compare against catch ids, so it sits
     // after this early return — an empty chain emits no dead load.
     if catches.is_empty() {
-        cg.mcg
-            .builder
-            .build_unconditional_branch(layout.rethrow_bb)?;
+        cg.ir().br(layout.rethrow_bb)?;
         cg.ir().position(layout.rethrow_bb);
         return Ok(());
     }
@@ -94,9 +92,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
             layout.rethrow_bb
         };
         let cond = match_any_id(cg, class_val, &ids, i)?;
-        cg.mcg
-            .builder
-            .build_conditional_branch(cond, layout.handler_bbs[i], next_bb)?;
+        cg.ir().cond_br(cond, layout.handler_bbs[i], next_bb)?;
         cg.ir().position(next_bb);
     }
     Ok(())

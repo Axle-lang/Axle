@@ -62,10 +62,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     let normal_bb = cg
         .context
         .append_basic_block(function, labels::LL_POST_CALL_CONT);
-    let branch_inst = cg
-        .mcg
-        .builder
-        .build_conditional_branch(has_exc, unwind_bb, normal_bb)?;
+    let branch_inst = cg.ir().cond_br(has_exc, unwind_bb, normal_bb)?;
     // Tag the unwind path as cold (1 / 2000) so LLVM's CFG layout
     // pushes the propagation block out of the hot path. Critical
     // for the polling model — without the hint, the branch

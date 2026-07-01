@@ -116,9 +116,7 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
         one,
         labels::LL_REFCOUNT_IS_ZERO,
     )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(is_zero, drop_bb, end_bb)?;
+    cg.ir().cond_br(is_zero, drop_bb, end_bb)?;
 
     cg.ir().position(drop_bb);
     // Run U's destructor before releasing the storage — `axle_shared_free`
@@ -138,7 +136,7 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(slot_ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
-    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+    cg.ir().br(end_bb)?;
 
     cg.ir().position(end_bb);
     Ok(())
@@ -231,7 +229,7 @@ where
         .builder
         .build_alloca(i64_ty, labels::LL_ARR_FREE_I_SLOT)?;
     cg.mcg.builder.build_store(i_slot, i64_ty.const_zero())?;
-    cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    cg.ir().br(header_bb)?;
 
     cg.ir().position(header_bb);
     let iv = cg
@@ -245,9 +243,7 @@ where
         len_val,
         labels::LL_ARR_FREE_IN_RANGE,
     )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(in_range, body_bb, exit_bb)?;
+    cg.ir().cond_br(in_range, body_bb, exit_bb)?;
 
     cg.ir().position(body_bb);
     // SAFETY: `iv` is bounded by the `SLT iv, len_val` header check above
@@ -269,14 +265,12 @@ where
         .mcg
         .builder
         .build_is_null(elem, labels::LL_ARR_FREE_IS_NULL)?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(is_null, cont_bb, cleanup_bb)?;
+    cg.ir().cond_br(is_null, cont_bb, cleanup_bb)?;
 
     cg.ir().position(cleanup_bb);
     body(cg, elem)?;
     if !cg.current_block_is_terminated() {
-        cg.mcg.builder.build_unconditional_branch(cont_bb)?;
+        cg.ir().br(cont_bb)?;
     }
 
     cg.ir().position(cont_bb);
@@ -285,7 +279,7 @@ where
             .builder
             .build_int_add(iv, i64_ty.const_int(1, false), labels::LL_ARR_FREE_NEXT)?;
     cg.mcg.builder.build_store(i_slot, next)?;
-    cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    cg.ir().br(header_bb)?;
 
     cg.ir().position(exit_bb);
     Ok(())

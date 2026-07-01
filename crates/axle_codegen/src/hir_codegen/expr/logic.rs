@@ -50,14 +50,10 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     match op {
         LogicOp::And => {
-            cg.mcg
-                .builder
-                .build_conditional_branch(l, rhs_block, merge_block)?;
+            cg.ir().cond_br(l, rhs_block, merge_block)?;
         }
         LogicOp::Or => {
-            cg.mcg
-                .builder
-                .build_conditional_branch(l, merge_block, rhs_block)?;
+            cg.ir().cond_br(l, merge_block, rhs_block)?;
         }
     }
 
@@ -69,7 +65,7 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.mcg.builder.build_unconditional_branch(merge_block)?;
+    cg.ir().br(merge_block)?;
 
     // Merge with phi.
     cg.ir().position(merge_block);

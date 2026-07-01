@@ -53,7 +53,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.current_block_is_terminated() {
             return Ok(false);
         }
-        self.mcg.builder.build_unconditional_branch(target)?;
+        self.ir().br(target)?;
         Ok(true)
     }
 }

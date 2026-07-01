@@ -123,7 +123,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         if let (Some(slot), Some(v)) = (slot, llvm_helpers::call_site_basic(site)) {
             cg.mcg.builder.build_store(slot, v)?;
         }
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        cg.ir().br(merge_bb)?;
     }
 
     // Conformance makes the implementor set exhaustive, so no tag outside
