@@ -6,7 +6,7 @@
 // cursor-home position, so constant-size overdraw replaces the previous
 // frame without a clear (no flicker).
 
-use crate::world::world::World;
+use crate::world::world::Game;
 use crate::config::viewWidth;
 use crate::config::viewHeight;
 use crate::config::fp;
@@ -19,7 +19,7 @@ use crate::platform::term::cursorHome;
 use std::text::StringBuilder;
 
 /** Render `world` to the terminal. */
-fn render(world : World) : void {
+fn render(world : Game) : void {
     let vw : i32 = viewWidth;
     let vh : i32 = viewHeight;
     let cam : i32 = world.camX;

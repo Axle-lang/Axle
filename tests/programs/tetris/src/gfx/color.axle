@@ -6,23 +6,26 @@
 // cell (id 0) is two blanks.
 
 use crate::platform::term::esc;
+use crate::model::tetromino::Color;
 
-/** ANSI background-colour code for colour id 1..7, or `40` (black). */
-fn bgCode(id : i32) : string {
-    if (id == 1) { return "46"; } // I — cyan
-    if (id == 2) { return "43"; } // O — yellow
-    if (id == 3) { return "45"; } // T — magenta
-    if (id == 4) { return "42"; } // S — green
-    if (id == 5) { return "41"; } // Z — red
-    if (id == 6) { return "44"; } // J — blue
-    if (id == 7) { return "47"; } // L — white
-    return "40";
+/** ANSI background-colour code for colour `c`, or `40` (black) for empty. */
+fn bgCode(c : Color) : string {
+    return match c {
+        Color::I => "46", // cyan
+        Color::O => "43", // yellow
+        Color::T => "45", // magenta
+        Color::S => "42", // green
+        Color::Z => "41", // red
+        Color::J => "44", // blue
+        Color::L => "47", // white
+        Color::Empty => "40",
+    };
 }
 
-/** The two-character cell for colour `id` (0 = empty). */
-fn cell(id : i32) : string {
-    if (id == 0) {
-        return "  ";
-    }
-    return esc + "[" + bgCode(id) + "m  " + esc + "[0m";
+/** The two-character painted cell for colour `c` (blank when empty). */
+fn cell(c : Color) : string {
+    return match c {
+        Color::Empty => "  ",
+        _ => esc + "[" + bgCode(c) + "m  " + esc + "[0m",
+    };
 }

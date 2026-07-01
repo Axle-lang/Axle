@@ -1,41 +1,56 @@
 // game — the rules: a falling piece, collisions, locking, scoring.
 
 use crate::model::board::Board;
+use crate::model::tetromino::PieceKind;
+use crate::model::tetromino::Color;
 use crate::model::tetromino::pieceCellCol;
 use crate::model::tetromino::pieceCellRow;
 use crate::model::tetromino::pieceColor;
+use crate::model::tetromino::pieceFromIndex;
+use crate::model::tetromino::colorOf;
 use crate::config::boardWidth;
 use crate::config::boardHeight;
 use crate::config::scoreForLines;
+use crate::config::gravityFrames;
+use crate::config::Action;
 use std::numeric::random::nextRangeI32;
 
-class Game {
+/** A drivable game world: feed it a command, step it, ask if it ended. */
+trait World {
+    fn applyCommand(a : Action) : void;
+    fn step() : void;
+    fn finished() : bool;
+}
+
+class Game implements World {
     board    : Board;
-    ptype    : i32;
+    ptype    : PieceKind;
     rot      : i32;
     px       : i32;
     py       : i32;
-    nextType : i32;
+    nextType : PieceKind;
     score    : i32;
     lines    : i32;
+    gravity  : i32;
     over     : bool;
 
     /** A fresh game with the first piece spawned. */
     constructor() {
         this.board = new Board();
-        this.nextType = nextRangeI32(0, 7);
+        this.nextType = pieceFromIndex(nextRangeI32(0, 7));
         this.score = 0;
         this.lines = 0;
         this.over = false;
-        this.ptype = 0;
+        this.ptype = PieceKind::I;
         this.rot = 0;
         this.px = 0;
         this.py = 0;
+        this.gravity = 0;
         this.spawnPiece();
     }
 
     /** Whether `(kind, rot)` at `(x, y)` overlaps a wall or a locked cell. */
-    fn collides(kind : i32, rot : i32, x : i32, y : i32) : bool {
+    fn collides(kind : PieceKind, rot : i32, x : i32, y : i32) : bool {
         let idx : i32 = 0;
         while (idx < 4) {
             let cx : i32 = x + pieceCellCol(kind, rot, idx);
@@ -57,7 +72,7 @@ class Game {
         this.rot = 0;
         this.px = boardWidth / 2 - 2;
         this.py = 0;
-        this.nextType = nextRangeI32(0, 7);
+        this.nextType = pieceFromIndex(nextRangeI32(0, 7));
         if (this.collides(this.ptype, this.rot, this.px, this.py)) {
             this.over = true;
         }
@@ -107,7 +122,7 @@ class Game {
         while (idx < 4) {
             let cx : i32 = this.px + pieceCellCol(this.ptype, this.rot, idx);
             let cy : i32 = this.py + pieceCellRow(this.ptype, this.rot, idx);
-            this.board.setCell(cx, cy, pieceColor(this.ptype));
+            this.board.setCell(cx, cy, pieceColor(this.ptype) as i32);
             idx = idx + 1;
         }
         let n : i32 = this.board.clearLines();
@@ -131,8 +146,8 @@ class Game {
         this.lockPiece();
     }
 
-    /** Colour id to draw at `(x, y)`: the falling piece overrides the well. */
-    fn cellColorAt(x : i32, y : i32) : i32 {
+    /** Colour to draw at `(x, y)`: the falling piece overrides the well. */
+    fn cellColorAt(x : i32, y : i32) : Color {
         let idx : i32 = 0;
         while (idx < 4) {
             let cx : i32 = this.px + pieceCellCol(this.ptype, this.rot, idx);
@@ -142,6 +157,39 @@ class Game {
             }
             idx = idx + 1;
         }
-        return this.board.at(x, y);
+        return colorOf(this.board.at(x, y));
+    }
+
+    /** Route a steering command to the piece; quit / idle are no-ops here. */
+    fn applyCommand(a : Action) : void {
+        match a {
+            Action::Left => { let _ = this.moveBy(-1, 0); }
+            Action::Right => { let _ = this.moveBy(1, 0); }
+            Action::Rotate => { this.rotate(); }
+            Action::Soft => {
+                this.softDrop();
+                this.gravity = 0;
+            }
+            Action::Hard => {
+                this.hardDrop();
+                this.gravity = 0;
+            }
+            Action::None => {}
+            Action::Quit => {}
+        }
+    }
+
+    /** Advance one frame: apply gravity once the counter tops out. */
+    fn step() : void {
+        this.gravity = this.gravity + 1;
+        if (this.gravity >= gravityFrames) {
+            this.softDrop();
+            this.gravity = 0;
+        }
+    }
+
+    /** Whether the well has topped out. */
+    fn finished() : bool {
+        return this.over;
     }
 }

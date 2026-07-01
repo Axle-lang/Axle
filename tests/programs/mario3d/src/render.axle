@@ -15,14 +15,8 @@ use config::playerH;
 use config::coinSize;
 use config::enemyW;
 use config::enemyH;
-use config::tEmpty;
-use config::tGround;
-use config::tBrick;
-use config::tQuestion;
-use config::tUsed;
-use config::tPipe;
-use config::stWon;
-use config::stOver;
+use config::Tile;
+use config::GameState;
 
 /** Fill an axis-aligned rectangle (screen pixels), clipped to the view. */
 fn fillRect(
@@ -55,18 +49,22 @@ fn fillRect(
     }
 }
 
-fn tileColor(code : i32, grassy : bool) : i32 {
-    if (code == tGround) {
-        if (grassy) { return rgb(96, 180, 84); }
-        return rgb(150, 100, 60);
-    }
-    if (code == tBrick) { return rgb(176, 100, 64); }
-    if (code == tQuestion) {
-        return rgb(228, 180, 50);
-    }
-    if (code == tUsed) { return rgb(120, 110, 96); }
-    if (code == tPipe) { return rgb(60, 170, 80); }
-    return rgb(0, 0, 0);
+/** Fill colour for tile `t`; ground grows grass where the tile above is open. */
+fn tileColor(t : Tile, grassy : bool) : i32 {
+    return match t {
+        Tile::Ground => grassColor(grassy),
+        Tile::Brick => rgb(176, 100, 64),
+        Tile::Question => rgb(228, 180, 50),
+        Tile::Used => rgb(120, 110, 96),
+        Tile::Pipe => rgb(60, 170, 80),
+        Tile::Empty => rgb(0, 0, 0),
+    };
+}
+
+/** Grass green on the exposed top of ground, brown dirt below. */
+fn grassColor(grassy : bool) : i32 {
+    if (grassy) { return rgb(96, 180, 84); }
+    return rgb(150, 100, 60);
 }
 
 /** Render `world` to the framebuffer. */
@@ -82,17 +80,22 @@ fn render(world : World, pixels : i64, w : i32, h : i32) : void {
     while (r < rows) {
         let c : i32 = c0;
         while (c < c1) {
-            let code : i32 = world.level.at(c, r);
-            if (code != tEmpty) {
+            let code : Tile = world.level.at(c, r);
+            if (code != Tile::Empty) {
                 let sx : i32 = c * t - camI;
                 let sy : i32 = r * t;
-                let grassy : bool = world.level.at(c, r - 1) == tEmpty;
+                let grassy : bool = world.level.at(c, r - 1) == Tile::Empty;
                 fillRect(pixels, w, h, sx, sy, t, t, tileColor(code, grassy));
+
                 // brick / ? blocks get a small inset for relief
-                if (code == tBrick) {
-                    fillRect(pixels, w, h, sx + 2, sy + 2, t - 4, t - 4, rgb(150, 80, 48));
-                } else if (code == tQuestion) {
-                    fillRect(pixels, w, h, sx + t / 2 - 2, sy + 6, 4, t - 14, rgb(90, 60, 10));
+                match code {
+                    Tile::Brick => {
+                        fillRect(pixels, w, h, sx + 2, sy + 2, t - 4, t - 4, rgb(150, 80, 48));
+                    }
+                    Tile::Question => {
+                        fillRect(pixels, w, h, sx + t / 2 - 2, sy + 6, 4, t - 14, rgb(90, 60, 10));
+                    }
+                    _ => {}
                 }
             }
             c = c + 1;
@@ -158,6 +161,7 @@ fn drawPlayer(world : World, pixels : i64, w : i32, h : i32, camI : i32) : void 
     fillRect(pixels, w, h, x, y + 29, pw, ph - 29, blue); // overalls
 }
 
+/** Draw the coin/life counters and the win/lose banner. */
 fn drawHud(world : World, pixels : i64, w : i32, h : i32) : void {
     let gold : i32 = rgb(248, 216, 72);
     let i : i32 = 0;
@@ -171,9 +175,14 @@ fn drawHud(world : World, pixels : i64, w : i32, h : i32) : void {
         fillRect(pixels, w, h, w - 24 - j * 18, 12, 12, 12, red);
         j = j + 1;
     }
-    if (world.state == stWon) {
-        fillRect(pixels, w, h, 0, h / 2 - 18, w, 36, rgb(60, 200, 90));
-    } else if (world.state == stOver) {
-        fillRect(pixels, w, h, 0, h / 2 - 18, w, 36, rgb(200, 50, 50));
+
+    match world.state {
+        GameState::Won => {
+            fillRect(pixels, w, h, 0, h / 2 - 18, w, 36, rgb(60, 200, 90));
+        }
+        GameState::Over => {
+            fillRect(pixels, w, h, 0, h / 2 - 18, w, 36, rgb(200, 50, 50));
+        }
+        GameState::Playing => {}
     }
 }

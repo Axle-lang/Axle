@@ -24,16 +24,22 @@ use crate::config::playerW;
 use crate::config::playerH;
 use crate::config::enemyW;
 use crate::config::enemyH;
-use crate::config::tEmpty;
-use crate::config::tQuestion;
-use crate::config::tUsed;
-use crate::config::tCoin;
-use crate::config::tFlag;
-use crate::config::stPlaying;
-use crate::config::stWon;
-use crate::config::stOver;
+use crate::config::Tile;
+use crate::config::GameState;
 
-class World {
+/** A drivable game world: feed it input, step it, ask whether it ended. */
+trait World {
+    fn inputDir(d : i32) : void;
+    fn inputJump() : void;
+    fn step() : void;
+    fn finished() : bool;
+}
+
+/**
+ * The orchestrator: owns the level, hero and goombas, and applies every
+ * rule — movement, blocks, coins, stomps, deaths, and the goal.
+ */
+class Game implements World {
     level      : Level;
     player     : Player;
     enemies    : Enemies;
@@ -41,7 +47,7 @@ class World {
     score      : i32;
     coins      : i32;
     lives      : i32;
-    state      : i32;
+    state      : GameState;
     startX     : i32;
     startY     : i32;
     inDir      : i32;
@@ -68,7 +74,7 @@ class World {
         this.score = 0;
         this.coins = 0;
         this.lives = startLives;
-        this.state = stPlaying;
+        this.state = GameState::Playing;
         this.inDir = 0;
         this.inTimer = 0;
         this.jumpBuffer = 0;
@@ -76,23 +82,36 @@ class World {
     }
 
     // ── Input intent ────────────────────────────────────────────
+
+    /** Record a horizontal steering intent for the next few frames. */
     fn inputDir(d : i32) : void {
         this.inDir = d;
         this.inTimer = moveCoyote;
     }
+
+    /** Buffer a jump press so a slightly-early tap still fires. */
     fn inputJump() : void {
         this.jumpBuffer = jumpBufferFrames;
     }
 
+    /** Whether the run has ended (win or out of lives). */
+    fn finished() : bool {
+        return this.state != GameState::Playing;
+    }
+
     // ── One simulation step ─────────────────────────────────────
+
+    /** Advance one frame: the hero always, enemies only while playing. */
     fn step() : void {
         this.updatePlayer();
-        if (this.state == stPlaying) {
+        if (this.state == GameState::Playing) {
             this.updateEnemies();
             this.resolveEnemies();
         }
         this.updateCamera();
     }
+
+    /** Move the hero: input, jump feel, per-axis collision, blocks, death. */
     fn updatePlayer() : void {
         let dir : i32 = 0;
         if (this.inTimer > 0) {
@@ -125,8 +144,8 @@ class World {
 
         // A `?` block struck from below becomes a spent block + coin.
         if (this.player.bonkY >= 0) {
-            if (this.level.at(this.player.bonkX, this.player.bonkY) == tQuestion) {
-                this.level.setTile(this.player.bonkX, this.player.bonkY, tUsed);
+            if (this.level.at(this.player.bonkX, this.player.bonkY) == Tile::Question) {
+                this.level.setTile(this.player.bonkX, this.player.bonkY, Tile::Used);
                 this.coins = this.coins + 1;
                 this.score = this.score + 200;
             }
@@ -150,18 +169,28 @@ class World {
         while (cy <= bot) {
             let cx : i32 = left;
             while (cx <= right) {
-                let t : i32 = this.level.at(cx, cy);
-                if (t == tCoin) {
-                    this.level.setTile(cx, cy, tEmpty);
-                    this.coins = this.coins + 1;
-                    this.score = this.score + 100;
-                } else if (t == tFlag) {
-                    this.state = stWon;
+                let t : Tile = this.level.at(cx, cy);
+                match t {
+                    Tile::Coin => { this.takeCoin(cx, cy); }
+                    Tile::Flag => { this.winGame(); }
+                    _ => {}
                 }
                 cx = cx + 1;
             }
             cy = cy + 1;
         }
+    }
+
+    /** Pick up the coin at `(cx, cy)`: blank the cell, tally score. */
+    fn takeCoin(cx : i32, cy : i32) : void {
+        this.level.setTile(cx, cy, Tile::Empty);
+        this.coins = this.coins + 1;
+        this.score = this.score + 100;
+    }
+
+    /** Reaching the flag wins the run. */
+    fn winGame() : void {
+        this.state = GameState::Won;
     }
 
     /** Step every live goomba: walk, gravity, wall and ledge turns. */
@@ -259,14 +288,18 @@ class World {
             i = i + 1;
         }
     }
+
+    /** Lose a life; respawn at the start, or end the run at zero. */
     fn killPlayer() : void {
         this.lives = this.lives - 1;
         if (this.lives <= 0) {
-            this.state = stOver;
+            this.state = GameState::Over;
         } else {
             this.player.placeAt(this.startX * fp, this.startY * fp);
         }
     }
+
+    /** Follow the hero horizontally, clamped to the level bounds. */
     fn updateCamera() : void {
         let pcx : i32 = this.player.x / fp;
         let cam : i32 = pcx - viewWidth / 2;

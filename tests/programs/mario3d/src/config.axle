@@ -32,15 +32,22 @@ const coyoteFrames : i32 = 6;
 const frameMillis : i32 = 16;
 const startLives : i32 = 3;
 
-// ── Tile codes ──────────────────────────────────────────────
-const tEmpty : i32 = 0;
-const tGround : i32 = 1;
-const tBrick : i32 = 2;
-const tQuestion : i32 = 3;
-const tUsed : i32 = 4;
-const tPipe : i32 = 5;
+/**
+ * A cell of the level grid. Stored in the grid as its `i32` tag, so the
+ * discriminants double as the on-grid tile codes.
+ */
+enum Tile : i32 {
+    Empty,
+    Ground,
+    Brick,
+    Question,
+    Used,
+    Pipe,
+}
 
-// ── Game states ─────────────────────────────────────────────
-const stPlaying : i32 = 0;
-const stWon : i32 = 2;
-const stOver : i32 = 3;
+/** The run's outcome: still playing, reached the flag, or out of lives. */
+enum GameState {
+    Playing,
+    Won,
+    Over,
+}

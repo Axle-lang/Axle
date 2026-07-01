@@ -15,20 +15,24 @@ const frameMillis : i64 = 40;
 /** Frames between automatic one-row drops (gravity). */
 const gravityFrames : i32 = 12;
 
-// Action codes produced by the input module.
-const actNone : i32 = 0;
-const actLeft : i32 = 1;
-const actRight : i32 = 2;
-const actRotate : i32 = 3;
-const actSoft : i32 = 4;
-const actHard : i32 = 5;
-const actQuit : i32 = 6;
+/** One decoded keystroke: a move, a drop, quit, or nothing waiting. */
+enum Action {
+    None,
+    Left,
+    Right,
+    Rotate,
+    Soft,
+    Hard,
+    Quit,
+}
 
 /** Points awarded for clearing `n` lines at once (Tetris scoring). */
 fn scoreForLines(n : i32) : i32 {
-    if (n == 1) { return 100; }
-    if (n == 2) { return 300; }
-    if (n == 3) { return 500; }
-    if (n == 4) { return 800; }
-    return 0;
+    return match n {
+        1 => 100,
+        2 => 300,
+        3 => 500,
+        4 => 800,
+        _ => 0,
+    };
 }
