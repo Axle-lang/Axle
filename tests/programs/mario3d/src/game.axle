@@ -31,19 +31,20 @@ use config::enemySpeed;
 use config::jumpBufferFrames;
 use config::coyoteFrames;
 use config::startLives;
-use config::stPlaying;
-use config::stWon;
-use config::stOver;
-use config::tQuestion;
-use config::tUsed;
+use config::GameState;
+use config::Tile;
 use config::maxCoins;
 use config::maxEnemies;
 
+/**
+ * The whole run: the level, the hero, the coins and enemies (in raw
+ * parallel buffers), and the rules that advance them each frame.
+ */
 class World {
     level      : Level;
     player     : Player;
     camX       : f64;
-    state      : i32;
+    state      : GameState;
     lives      : i32;
     coinCount  : i32;
     jumpBuffer : i32;
@@ -68,10 +69,11 @@ class World {
     eAlive   : i32[];
     nEnemies : i32;
 
+    /** Build the level, spawn the hero, and lay out coins and enemies. */
     constructor() {
         this.level = new Level();
         this.camX = 0.0;
-        this.state = stPlaying;
+        this.state = GameState::Playing;
         this.lives = startLives;
         this.coinCount = 0;
         this.jumpBuffer = 0;
@@ -104,6 +106,8 @@ class World {
         this.goalW = 0.5 * t;
         this.goalH = 6.0 * t;
     }
+
+    /** Scatter the coins and patrolling enemies across the course. */
     fn populate(t : f64, groundTop : f64) : void {
         let r4 : f64 = groundTop - 4.0 * t; // row of the floating blocks
         // Coins (some over pits, some by the blocks).
@@ -125,6 +129,7 @@ class World {
         this.addEnemy(135.0 * t, groundTop, 128.0 * t, 145.0 * t);
         this.addEnemy(175.0 * t, groundTop, 168.0 * t, 185.0 * t);
     }
+    /** Add a live coin at world position `(px, py)`. */
     fn addCoin(px : f64, py : f64) : void {
         let i : i32 = this.nCoins;
         setF64(this.cx, i, px);
@@ -132,6 +137,8 @@ class World {
         this.cAlive[i] = 1;
         this.nCoins = i + 1;
     }
+
+    /** Add a goomba at `px` patrolling between `lo` and `hi`. */
     fn addEnemy(px : f64, groundTop : f64, lo : f64, hi : f64) : void {
         let i : i32 = this.nEnemies;
         setF64(this.eX, i, px);
@@ -145,7 +152,7 @@ class World {
 
     // ── Update ──────────────────────────────────────────────────
     fn update(kb : i64) : void {
-        if (this.state != stPlaying) { return; }
+        if (this.state != GameState::Playing) { return; }
 
         let dir : f64 = 0.0;
         if (this.keyDown(kb, SC_D) || this.keyDown(kb, SC_RIGHT)) {
@@ -182,8 +189,8 @@ class World {
 
         // ? block bumped from below → spent block + coin.
         if (this.player.bonkRow >= 0) {
-            if (this.level.at(this.player.bonkCol, this.player.bonkRow) == tQuestion) {
-                this.level.setTile(this.player.bonkCol, this.player.bonkRow, tUsed);
+            if (this.level.at(this.player.bonkCol, this.player.bonkRow) == Tile::Question) {
+                this.level.setTile(this.player.bonkCol, this.player.bonkRow, Tile::Used);
                 this.coinCount = this.coinCount + 1;
             }
         }
@@ -197,9 +204,13 @@ class World {
         }
         this.updateCamera();
     }
+
+    /** Whether scancode `sc` is currently held in keyboard state `kb`. */
     fn keyDown(kb : i64, sc : i32) : bool {
         return readU8(kb, sc as i64) != 0;
     }
+
+    /** Advance each live enemy along its patrol, reversing at the bounds. */
     fn updateEnemies() : void {
         let i : i32 = 0;
         while (i < this.nEnemies) {
@@ -218,6 +229,8 @@ class World {
             i = i + 1;
         }
     }
+
+    /** Stomp enemies landed on from above; otherwise take damage. */
     fn checkEnemies() : void {
         let i : i32 = 0;
         while (i < this.nEnemies) {
@@ -238,6 +251,8 @@ class World {
             i = i + 1;
         }
     }
+
+    /** Collect any coin the player overlaps. */
     fn checkCoins() : void {
         let i : i32 = 0;
         while (i < this.nCoins) {
@@ -255,19 +270,25 @@ class World {
             i = i + 1;
         }
     }
+
+    /** Win the run when the player reaches the goal flag. */
     fn checkGoal() : void {
         if (this.player.overlapsRect(this.goalX, this.goalY, this.goalW, this.goalH)) {
-            this.state = stWon;
+            this.state = GameState::Won;
         }
     }
+
+    /** Lose a life; respawn at the start, or end the run at zero. */
     fn loseLife() : void {
         this.lives = this.lives - 1;
         if (this.lives <= 0) {
-            this.state = stOver;
+            this.state = GameState::Over;
         } else {
             this.player.placeAt(this.startX, this.startY);
         }
     }
+
+    /** Follow the player horizontally, clamped to the level bounds. */
     fn updateCamera() : void {
         let half : f64 = (screenW as f64) * 0.5;
         let cam : f64 = this.player.x + playerW * 0.5 - half;

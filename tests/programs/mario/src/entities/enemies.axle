@@ -8,6 +8,7 @@ use crate::config::fp;
 use crate::config::maxEnemies;
 use crate::config::enemySpeed;
 
+/** The goombas as parallel fixed-point arrays; `world` drives their step. */
 class Enemies {
     ex    : i32[];
     ey    : i32[];
@@ -16,6 +17,7 @@ class Enemies {
     live  : i32[];
     count : i32;
 
+    /** Allocate the parallel arrays for up to `maxEnemies` goombas. */
     constructor() {
         let m : i32 = maxEnemies;
         this.ex = malloc<i32>(m);
@@ -36,9 +38,13 @@ class Enemies {
         this.live[i] = 1;
         this.count = this.count + 1;
     }
+
+    /** The goomba's cell column (`i`-th enemy). */
     fn cellX(i : i32) : i32 {
         return this.ex[i] / fp;
     }
+
+    /** The goomba's cell row (`i`-th enemy). */
     fn cellY(i : i32) : i32 {
         return this.ey[i] / fp;
     }

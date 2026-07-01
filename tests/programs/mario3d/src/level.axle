@@ -7,42 +7,60 @@
 
 use config::levelCols;
 use config::levelRows;
-use config::tEmpty;
-use config::tGround;
-use config::tBrick;
-use config::tQuestion;
-use config::tUsed;
-use config::tPipe;
+use config::Tile;
 
-fn isSolid(code : i32) : bool {
-    return code == tGround || code == tBrick || code == tQuestion || code == tUsed || code == tPipe;
+/** Whether tile `t` blocks movement (everything but empty air). */
+fn isSolid(t : Tile) : bool {
+    return match t {
+        Tile::Ground | Tile::Brick | Tile::Question | Tile::Used | Tile::Pipe => true,
+        Tile::Empty => false,
+    };
+}
+
+/** Recover the `Tile` from its stored grid tag. */
+fn tileOf(code : i32) : Tile {
+    return match code {
+        1 => Tile::Ground,
+        2 => Tile::Brick,
+        3 => Tile::Question,
+        4 => Tile::Used,
+        5 => Tile::Pipe,
+        _ => Tile::Empty,
+    };
 }
 
 class Level {
     grid : i32[];
 
+    /** A fresh level: all empty air, then the course is painted in. */
     constructor() {
         let n : i32 = levelCols * levelRows;
         this.grid = malloc<i32>(n);
         let i : i32 = 0;
         while (i < n) {
-            this.grid[i] = tEmpty;
+            this.grid[i] = Tile::Empty as i32;
             i = i + 1;
         }
         this.build();
     }
-    fn at(col : i32, row : i32) : i32 {
-        if (col < 0) { return tGround; }
+
+    /** Tile at `(col, row)`: a wall off the left edge, open air elsewhere. */
+    fn at(col : i32, row : i32) : Tile {
+        if (col < 0) { return Tile::Ground; }
         if (col >= levelCols || row < 0 || row >= levelRows) {
-            return tEmpty;
+            return Tile::Empty;
         }
-        return this.grid[row * levelCols + col];
+        return tileOf(this.grid[row * levelCols + col]);
     }
-    fn setTile(col : i32, row : i32, v : i32) : void {
+
+    /** Paint tile `t` at `(col, row)`, ignoring out-of-bounds writes. */
+    fn setTile(col : i32, row : i32, t : Tile) : void {
         if (col >= 0 && col < levelCols && row >= 0 && row < levelRows) {
-            this.grid[row * levelCols + col] = v;
+            this.grid[row * levelCols + col] = t as i32;
         }
     }
+
+    /** Whether the tile at `(col, row)` is solid. */
     fn solidAt(col : i32, row : i32) : bool {
         return isSolid(this.at(col, row));
     }
@@ -66,17 +84,20 @@ class Level {
         }
         return false;
     }
-    fn fillRect(c0 : i32, r0 : i32, c1 : i32, r1 : i32, v : i32) : void {
+    /** Fill the tile rectangle `c0..c1 × r0..r1` with `t`. */
+    fn fillRect(c0 : i32, r0 : i32, c1 : i32, r1 : i32, t : Tile) : void {
         let r : i32 = r0;
         while (r <= r1) {
             let c : i32 = c0;
             while (c <= c1) {
-                this.setTile(c, r, v);
+                this.setTile(c, r, t);
                 c = c + 1;
             }
             r = r + 1;
         }
     }
+
+    /** Paint the whole course: ground with pits, pipes, blocks, stairs. */
     fn build() : void {
         let rows : i32 = levelRows;
         let g0 : i32 = rows - 2;
@@ -86,34 +107,34 @@ class Level {
         while (col < cols) {
             let pit : bool = (col >= 40 && col <= 43) || (col >= 78 && col <= 81) || (col >= 120 && col <= 123) || (col >= 160 && col <= 163);
             if (!pit) {
-                this.setTile(col, g0, tGround);
-                this.setTile(col, g0 + 1, tGround);
+                this.setTile(col, g0, Tile::Ground);
+                this.setTile(col, g0 + 1, Tile::Ground);
             }
             col = col + 1;
         }
         // Pipes (2 wide).
-        this.fillRect(22, g0 - 2, 23, g0 - 1, tPipe);
-        this.fillRect(58, g0 - 3, 59, g0 - 1, tPipe);
-        this.fillRect(104, g0 - 2, 105, g0 - 1, tPipe);
-        this.fillRect(150, g0 - 3, 151, g0 - 1, tPipe);
-        this.fillRect(190, g0 - 2, 191, g0 - 1, tPipe);
+        this.fillRect(22, g0 - 2, 23, g0 - 1, Tile::Pipe);
+        this.fillRect(58, g0 - 3, 59, g0 - 1, Tile::Pipe);
+        this.fillRect(104, g0 - 2, 105, g0 - 1, Tile::Pipe);
+        this.fillRect(150, g0 - 3, 151, g0 - 1, Tile::Pipe);
+        this.fillRect(190, g0 - 2, 191, g0 - 1, Tile::Pipe);
         // Floating ? blocks and bricks (a jump above the floor).
         let r : i32 = g0 - 4;
-        this.setTile(10, r, tQuestion);
-        this.setTile(12, r, tBrick);
-        this.setTile(13, r, tQuestion);
-        this.setTile(14, r, tBrick);
-        this.setTile(50, r, tQuestion);
-        this.fillRect(64, r, 67, r, tBrick);
-        this.setTile(66, r, tQuestion);
-        this.setTile(95, r, tQuestion);
-        this.setTile(130, r, tQuestion);
-        this.setTile(132, r, tQuestion);
-        this.fillRect(170, r, 173, r, tBrick);
+        this.setTile(10, r, Tile::Question);
+        this.setTile(12, r, Tile::Brick);
+        this.setTile(13, r, Tile::Question);
+        this.setTile(14, r, Tile::Brick);
+        this.setTile(50, r, Tile::Question);
+        this.fillRect(64, r, 67, r, Tile::Brick);
+        this.setTile(66, r, Tile::Question);
+        this.setTile(95, r, Tile::Question);
+        this.setTile(130, r, Tile::Question);
+        this.setTile(132, r, Tile::Question);
+        this.fillRect(170, r, 173, r, Tile::Brick);
         // Staircase up to the flag.
         let s : i32 = 0;
         while (s < 4) {
-            this.fillRect(205 + s, g0 - 1 - s, 205 + s, g0 - 1, tGround);
+            this.fillRect(205 + s, g0 - 1 - s, 205 + s, g0 - 1, Tile::Ground);
             s = s + 1;
         }
     }

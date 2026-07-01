@@ -21,49 +21,27 @@ use crate::platform::term::hideCursor;
 use crate::platform::term::showCursor;
 use crate::platform::term::sleepMillis;
 use crate::config::frameMillis;
-use crate::config::gravityFrames;
-use crate::config::actLeft;
-use crate::config::actRight;
-use crate::config::actRotate;
-use crate::config::actSoft;
-use crate::config::actHard;
-use crate::config::actQuit;
+use crate::config::Action;
 
+/** Set up the screen, run the game loop, and print the final score. */
 fn main() : void {
     clearScreen();
     hideCursor();
 
     let game : Game = new Game();
     let running : bool = true;
-    let gravity : i32 = 0;
 
-    while (running && !game.over) {
+    while (running && !game.finished()) {
         render(game);
         sleepMillis(frameMillis);
 
-        let act : i32 = pollAction();
-        if (act == actQuit) {
-            running = false;
-        } else if (act == actLeft) {
-            game.moveBy(-1, 0);
-        } else if (act == actRight) {
-            game.moveBy(1, 0);
-        } else if (act == actRotate) {
-            game.rotate();
-        } else if (act == actSoft) {
-            game.softDrop();
-            gravity = 0;
-        } else if (act == actHard) {
-            game.hardDrop();
-            gravity = 0;
+        let act : Action = pollAction();
+        match act {
+            Action::Quit => { running = false; }
+            _ => { game.applyCommand(act); }
         }
 
-        // Apply gravity once the counter reaches the threshold.
-        gravity = gravity + 1;
-        if (gravity >= gravityFrames) {
-            game.softDrop();
-            gravity = 0;
-        }
+        game.step();
     }
 
     render(game);

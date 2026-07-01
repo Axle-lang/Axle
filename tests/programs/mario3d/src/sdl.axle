@@ -59,6 +59,7 @@ const SC_LEFT : i32 = 80;
 const SC_RIGHT : i32 = 79;
 const SC_UP : i32 = 82;
 
+/** The null pointer, for SDL calls that take an optional pointer. */
 fn nullPtr() : ptr {
     unsafe {
         let z : i64 = 0;
@@ -66,24 +67,28 @@ fn nullPtr() : ptr {
     }
 }
 
+/** Reinterpret a raw integer address as a pointer. */
 fn asPtr(addr : i64) : ptr {
     unsafe {
         return addr as ptr;
     }
 }
 
+/** Whether pointer `p` is null. */
 fn isNull(p : ptr) : bool {
     unsafe {
         return (p as i64) == 0;
     }
 }
 
+/** Allocate `n` bytes via libc and return the base as an integer address. */
 fn allocBytes(n : i64) : i64 {
     unsafe {
         return cmalloc(n) as i64;
     }
 }
 
+/** Base address of SDL's scancode-indexed keyboard-state array. */
 fn keyboardBase() : i64 {
     unsafe {
         return SDL_GetKeyboardState(nullPtr()) as i64;
