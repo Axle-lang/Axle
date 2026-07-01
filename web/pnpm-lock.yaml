@@ -33,8 +33,8 @@ importers:
   apps/docs:
     dependencies:
       '@axle-lang/ui':
-        specifier: ^0.1.2
-        version: 0.1.2(@sveltejs/kit@2.66.0(@sveltejs/vite-plugin-svelte@7.1.2(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte-i18n@4.0.1(svelte@5.56.3))(svelte@5.56.3)
+        specifier: ^0.1.3
+        version: 0.1.3(@sveltejs/kit@2.66.0(@sveltejs/vite-plugin-svelte@7.1.2(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte-i18n@4.0.1(svelte@5.56.3))(svelte@5.56.3)
       svelte-i18n:
         specifier: ^4.0.1
         version: 4.0.1(svelte@5.56.3)
@@ -76,8 +76,8 @@ importers:
   apps/landing:
     dependencies:
       '@axle-lang/ui':
-        specifier: ^0.1.2
-        version: 0.1.2(@sveltejs/kit@2.66.0(@sveltejs/vite-plugin-svelte@7.1.2(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte-i18n@4.0.1(svelte@5.56.3))(svelte@5.56.3)
+        specifier: ^0.1.3
+        version: 0.1.3(@sveltejs/kit@2.66.0(@sveltejs/vite-plugin-svelte@7.1.2(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte-i18n@4.0.1(svelte@5.56.3))(svelte@5.56.3)
       svelte-i18n:
         specifier: ^4.0.1
         version: 4.0.1(svelte@5.56.3)
@@ -112,8 +112,8 @@ importers:
 
 packages:
 
-  '@axle-lang/ui@0.1.2':
-    resolution: {integrity: sha512-TCQecXJ+MinbQThjht3ky8U3nSv+Dw9rCSkRwner//MbHXEDqgIebIy6ZIADQIkMrtPzIAmN01gHtP9EkdST5g==}
+  '@axle-lang/ui@0.1.3':
+    resolution: {integrity: sha512-AjuFxOctfXeAhk35U0NHYZzV26kkmJhs7dG7uAnOBFkKS1bSaP9UpptekF9ARjjtAUJa3pvfNmERoXtGySsk7Q==}
     peerDependencies:
       '@sveltejs/kit': ^2
       svelte: ^5
@@ -1597,7 +1597,7 @@ packages:
 
 snapshots:
 
-  '@axle-lang/ui@0.1.2(@sveltejs/kit@2.66.0(@sveltejs/vite-plugin-svelte@7.1.2(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte-i18n@4.0.1(svelte@5.56.3))(svelte@5.56.3)':
+  '@axle-lang/ui@0.1.3(@sveltejs/kit@2.66.0(@sveltejs/vite-plugin-svelte@7.1.2(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte-i18n@4.0.1(svelte@5.56.3))(svelte@5.56.3)':
     dependencies:
       '@sveltejs/kit': 2.66.0(@sveltejs/vite-plugin-svelte@7.1.2(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0)))(svelte@5.56.3)(vite@8.0.16(jiti@2.7.0))
       class-variance-authority: 0.7.1
