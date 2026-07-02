@@ -1,10 +1,10 @@
-//! [`FnBuilder`] value / arithmetic / memory / call operations.
+//! [`FnBuilder`] memory / compare / call / cast operations.
 //!
 //! Second `impl` block for [`super::FnBuilder`] — the store / load /
-//! alloca / compare / cast / call / intrinsic ops, split from the
-//! control-flow core in `mod.rs` to keep each file focused. Being a
-//! descendant module of the struct's, it reaches the private
-//! `ctx` / `builder` fields directly.
+//! alloca / compare / call / intrinsic / width-cast ops, split from the
+//! control-flow core in `mod.rs` and the integer arithmetic in `arith.rs`
+//! to keep each file focused. Being a descendant module of the struct's,
+//! it reaches the private `ctx` / `builder` fields directly.
 
 use inkwell::basic_block::BasicBlock;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType};
@@ -355,128 +355,5 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`].
     pub fn is_not_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
         Ok(self.builder.build_is_not_null(ptr, name)?)
-    }
-
-    /// Integer `lhs + rhs` (two's-complement wrapping).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn int_add(
-        &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_add(lhs, rhs, name)?)
-    }
-
-    /// Integer `lhs - rhs` (two's-complement wrapping).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn int_sub(
-        &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_sub(lhs, rhs, name)?)
-    }
-
-    /// Integer `lhs * rhs` (two's-complement wrapping).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn int_mul(
-        &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_mul(lhs, rhs, name)?)
-    }
-
-    /// Integer `lhs + rhs` with `nsw` (no signed wrap): signed overflow is
-    /// poison, so an induction variable proven in-range keeps the canonical
-    /// shape SCEV / IndVarSimplify expect.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn int_nsw_add(
-        &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_nsw_add(lhs, rhs, name)?)
-    }
-
-    /// Bitwise `lhs & rhs`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn and(
-        &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_and(lhs, rhs, name)?)
-    }
-
-    /// `cond ? then : els` as an SSA `select` (no branch, both arms already
-    /// evaluated). `cond` is an `i1`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn select<V: BasicValue<'ctx>>(
-        &self,
-        cond: IntValue<'ctx>,
-        then: V,
-        els: V,
-        name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
-        Ok(self.builder.build_select(cond, then, els, name)?)
-    }
-
-    /// Reinterpret `ptr` as the integer type `int_ty` (`ptrtoint`).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn ptr_to_int(
-        &self,
-        ptr: PointerValue<'ctx>,
-        int_ty: IntType<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_ptr_to_int(ptr, int_ty, name)?)
-    }
-
-    /// Zero-extend `value` to the wider integer type `ty`. Use
-    /// [`Self::int_z_extend_or_bit_cast`] when `value` may already be `ty`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn int_z_extend(
-        &self,
-        value: IntValue<'ctx>,
-        ty: IntType<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_z_extend(value, ty, name)?)
-    }
-
-    /// Sign-extend `value` to the wider integer type `ty`. Use
-    /// [`Self::int_s_extend_or_bit_cast`] when `value` may already be `ty`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn int_s_extend(
-        &self,
-        value: IntValue<'ctx>,
-        ty: IntType<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        Ok(self.builder.build_int_s_extend(value, ty, name)?)
     }
 }

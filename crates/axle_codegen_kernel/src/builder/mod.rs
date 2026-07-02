@@ -47,6 +47,7 @@ pub struct FnBuilder<'ctx, 'a> {
     builder: &'a Builder<'ctx>,
 }
 
+mod arith;
 mod ops;
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
