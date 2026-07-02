@@ -212,6 +212,25 @@ fn append_without_a_positioned_function_is_a_shape_error() {
 }
 
 #[test]
+fn phi_with_zero_incomings_is_a_shape_error() {
+    let ctx = Context::create();
+    let module = ctx.create_module("t");
+    let builder = ctx.create_builder();
+    let i64t = ctx.i64_type();
+    let f = module.add_function("f", i64t.fn_type(&[], false), None);
+    builder.position_at_end(ctx.append_basic_block(f, "entry"));
+    let fb = FnBuilder::new(&ctx, &builder);
+    // A zero-incoming φ is invalid IR. The guard must be a typed Shape error
+    // in EVERY build profile — a debug_assert! would compile out in release
+    // and ship the invalid φ. (This test is only writable because the guard
+    // returns instead of panicking.)
+    assert!(matches!(
+        fb.phi(i64t.into(), &[], "p"),
+        Err(IrError::Shape(_))
+    ));
+}
+
+#[test]
 fn is_terminated_flips_after_a_terminator() {
     let ctx = Context::create();
     let module = ctx.create_module("t");
