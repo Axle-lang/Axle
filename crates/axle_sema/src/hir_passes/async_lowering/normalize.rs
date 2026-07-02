@@ -37,9 +37,14 @@ pub(super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
             .stmts
             .push(HirStmt::new(HirStmtKind::Return(Some(*result)), span));
     }
+    // Seed the local-id counter once (O(1) per fresh temp), not by
+    // rescanning `locals` for the max on every mint (O(n²) across a hoist
+    // run that pushes many temporaries).
+    let next_local = next_local_id(&f.locals);
     let mut h = Hoister {
         ids,
         locals: &mut f.locals,
+        next_local,
     };
     h.rewrite_block(&mut f.body);
 }
@@ -47,6 +52,9 @@ pub(super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
 struct Hoister<'a> {
     ids: &'a mut NodeIdAllocator,
     locals: &'a mut Vec<HirLocal>,
+    /// Running `LocalId.0` high-water mark — `fresh_local` mints from and
+    /// advances it, so a hoist run stays O(n) in the number of temps.
+    next_local: u32,
 }
 
 impl NodeBuilder for Hoister<'_> {
@@ -154,7 +162,8 @@ impl Hoister<'_> {
     }
 
     fn fresh_local(&mut self, ty: &axle_hir::HirType, span: Span) -> LocalId {
-        let id = LocalId::new(next_local_id(self.locals));
+        let id = LocalId::new(self.next_local);
+        self.next_local += 1;
         self.locals.push(HirLocal {
             id,
             name: async_await_temp_name(id.0),
