@@ -7,7 +7,7 @@
 //! this loads its current value, skips a null slot (the same null-skip the
 //! `FreeArray` per-element walk applies over sparse capacity), and dispatches
 //! on the sema-stamped [`ArrayElementCleanup`] disposition — reusing the
-//! Étape-1 per-slot emitters verbatim. It is exactly one iteration of
+//! per-slot cleanup emitters verbatim: exactly one iteration of
 //! `alloc::array_free::emit_element_walk` without the loop.
 //!
 //! Entry invariant: the disposition is already decided by sema (CONV-001) —
