@@ -75,22 +75,11 @@ fn arg_is_moved(facts: &OwnershipFacts, target: &HirCallTarget, i: usize) -> boo
 /// flag leaks the buffer instead — a leak is safe, a dangling pointer
 /// is not, so the conservative direction is always to drop.
 fn collect_candidate_reads(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut HashSet<u32>) {
-    struct Reads<'a> {
-        candidates: &'a HashSet<u32>,
-        out: &'a mut HashSet<u32>,
-    }
-    impl HirVisit for Reads<'_> {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if let HirExprKind::Local(LocalId(id)) = expr.kind {
-                if self.candidates.contains(&id) {
-                    self.out.insert(id);
-                }
-            }
-            walk_hir_expr(self, expr);
+    for id in crate::hir_shared::local_collect::collect_local_reads(expr) {
+        if candidates.contains(&id.0) {
+            out.insert(id.0);
         }
     }
-    let mut r = Reads { candidates, out };
-    r.visit_expr(expr);
 }
 
 pub(crate) fn compute(program: &mut HirProgram) {

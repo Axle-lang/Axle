@@ -15,4 +15,5 @@
 //!   call-target → `FunctionId` resolver + per-parameter ownership /
 //!   `container_move` table, built once from the program.
 
+pub(crate) mod local_collect;
 pub(crate) mod ownership_facts;

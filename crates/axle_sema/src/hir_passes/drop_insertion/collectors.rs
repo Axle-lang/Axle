@@ -46,9 +46,7 @@ pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
 
 /// Collect every `LocalId` referenced (read) anywhere inside `expr`.
 pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
-    let mut v = LocalCollector::default();
-    v.visit_expr(expr);
-    v.locals
+    crate::hir_shared::local_collect::collect_local_reads(expr)
 }
 
 /// Collect the locals that may *alias the value* `expr` produces — the
@@ -116,19 +114,6 @@ pub(super) fn collect_explicit_freed(body: &HirBlock) -> HashSet<LocalId> {
     let mut v = ExplicitFreeCollector::default();
     v.visit_block(body);
     v.freed
-}
-
-#[derive(Default)]
-struct LocalCollector {
-    locals: HashSet<LocalId>,
-}
-
-impl HirVisit for LocalCollector {
-    fn visit_expr_post(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
-            self.locals.insert(id);
-        }
-    }
 }
 
 struct ExitEscapeCollector<'a> {
