@@ -9,7 +9,7 @@
 //! the predicate. Nothing here names an Axle type — the node ids are bare
 //! `u32`, the predicate is the caller's closure — so it stays L0 (R-09).
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 /// Least fixpoint of a monotone set-membership relation over `u32` node
 /// ids: start from the empty set and, each round, add every `candidate`
@@ -42,6 +42,40 @@ where
         }
         if !changed {
             break;
+        }
+    }
+    set
+}
+
+/// Least fixpoint by worklist propagation: start from `seeds`, and for
+/// each node dequeued add every successor `successors(n)` not already in
+/// the set (enqueuing the newcomer). Returns the reachable set.
+///
+/// The efficient shape for a reachability taint over a *sparse* edge
+/// relation the caller can index directly — e.g. a call graph's inverse
+/// (caller) edges, where a taint at `g` flows to everything that reaches
+/// `g`. Each node is enqueued at most once, so `successors` is invoked at
+/// most once per node and total work is `O(nodes + edges)`. Prefer this
+/// over [`grow_fixpoint`] when the successor relation is available as
+/// adjacency; prefer `grow_fixpoint` when membership is a whole-set
+/// predicate with no cheap edge index.
+pub fn propagate<F, I>(seeds: impl IntoIterator<Item = u32>, mut successors: F) -> HashSet<u32>
+where
+    F: FnMut(u32) -> I,
+    I: IntoIterator<Item = u32>,
+{
+    let mut set = HashSet::new();
+    let mut work: VecDeque<u32> = VecDeque::new();
+    for s in seeds {
+        if set.insert(s) {
+            work.push_back(s);
+        }
+    }
+    while let Some(n) = work.pop_front() {
+        for m in successors(n) {
+            if set.insert(m) {
+                work.push_back(m);
+            }
         }
     }
     set
@@ -84,5 +118,29 @@ mod tests {
         // first sighting, admitted on later rounds.
         let out = grow_fixpoint(&[3, 2, 1], deps);
         assert_eq!(out, HashSet::from([1, 2, 3]));
+    }
+
+    #[test]
+    fn propagate_follows_transitive_edges_from_seeds() {
+        // Edges 1→2→3, 4 isolated. Seeding {1} taints 1,2,3 but not 4.
+        let succ = |n: u32| match n {
+            1 => vec![2],
+            2 => vec![3],
+            _ => vec![],
+        };
+        let out = propagate([1u32], succ);
+        assert_eq!(out, HashSet::from([1, 2, 3]));
+    }
+
+    #[test]
+    fn propagate_handles_cycles_without_looping() {
+        // A cycle 1→2→1 must terminate (each node enqueued once).
+        let succ = |n: u32| match n {
+            1 => vec![2],
+            2 => vec![1],
+            _ => vec![],
+        };
+        let out = propagate([1u32], succ);
+        assert_eq!(out, HashSet::from([1, 2]));
     }
 }

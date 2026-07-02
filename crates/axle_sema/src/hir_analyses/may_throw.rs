@@ -49,7 +49,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
 };
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once
@@ -106,13 +106,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
         })
         .collect();
 
-    let mut set: HashSet<FunctionId> = HashSet::new();
-    let mut worklist: VecDeque<FunctionId> = VecDeque::new();
-    // `callers[g]` = functions that statically call `g`. Built in the
-    // same single body walk that produces the seed predicate, then
-    // consumed by the propagation loop. A `FunctionId` whose callers
-    // we never need (no path tainted) costs O(1) to leave behind.
-    let mut callers: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
+    // Seed functions (an unconditional taint) and `callers[g]` = the
+    // functions that statically call `g` — the inverse edges the taint
+    // flows along. Both keyed by `FunctionId.0` so the kernel's
+    // `dataflow::propagate` (bare-`u32` worklist) drives the fixpoint.
+    // Built in one body walk per function, then propagated.
+    let mut seeds: Vec<u32> = Vec::new();
+    let mut callers: HashMap<u32, Vec<u32>> = HashMap::new();
 
     // Single body walk per function: collect seed predicate and the
     // set of statically-known callees in one pass.
@@ -134,28 +134,22 @@ pub(crate) fn compute(program: &mut HirProgram) {
         // classifies them just like Axle fns.
         let seeded = !f.throws.is_empty() || scanner.direct_throw || scanner.unresolvable;
         if seeded {
-            set.insert(f.id);
-            worklist.push_back(f.id);
+            seeds.push(f.id.0);
         }
 
         // Wire the inverse edges (caller `f` → callee `g`).
         for callee in scanner.callees {
-            callers.entry(callee).or_default().push(f.id);
+            callers.entry(callee.0).or_default().push(f.id.0);
         }
     }
 
-    // Worklist propagation: each FunctionId is enqueued at most
-    // once (guarded by `set.insert` returning `true`). Total work is
-    // bounded by the inverse-edge count.
-    while let Some(g) = worklist.pop_front() {
-        if let Some(cs) = callers.get(&g) {
-            for &c in cs {
-                if set.insert(c) {
-                    worklist.push_back(c);
-                }
-            }
-        }
-    }
+    // Worklist propagation along the inverse (caller) edges: a taint at
+    // `g` flows to everything that reaches `g`. The kernel owns the
+    // worklist; the seeds + edge relation are the policy.
+    let tainted = axle_sema_kernel::dataflow::propagate(seeds, |g| {
+        callers.get(&g).cloned().unwrap_or_default()
+    });
+    let set: HashSet<FunctionId> = tainted.into_iter().map(FunctionId::new).collect();
 
     // Mirror the result onto each `HirFunction.may_throw` flag and
     // write the canonical `HashSet` in the same loop so the two stay in
