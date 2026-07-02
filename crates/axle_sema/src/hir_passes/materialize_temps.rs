@@ -22,9 +22,9 @@
 //! operands are left untouched so evaluation order is preserved.
 
 use super::next_local_id;
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
     NodeIdAllocator,

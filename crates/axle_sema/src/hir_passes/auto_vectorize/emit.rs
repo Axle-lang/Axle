@@ -7,9 +7,9 @@
 //! `pub(super)` so the classifier in [`super`] can drive it.
 
 use super::{is_local, single_index_assign, VecCtx, VectorPlan, Vectorizer};
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, CmpOp, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
     HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr,

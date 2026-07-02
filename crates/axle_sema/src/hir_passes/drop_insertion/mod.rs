@@ -95,10 +95,10 @@ use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBuffer
 
 use super::next_local_id;
 use crate::error::SemanticError;
-use crate::hir_shared::node_builder::NodeBuilder;
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
+use axle_hir::NodeBuilder;
 use axle_hir::{
     ArraySize, HirBlock, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirType,
     LocalId, NodeIdAllocator, TypeId, TypeIndices,

@@ -57,6 +57,7 @@ pub mod expr;
 pub mod ids;
 pub mod indices;
 pub mod naming;
+pub mod node_builder;
 pub mod ops;
 pub mod pattern;
 pub mod primitive_methods;
@@ -83,6 +84,7 @@ pub use ids::{
     MethodId, ParamId, StringId, TypeId,
 };
 pub use indices::TypeIndices;
+pub use node_builder::NodeBuilder;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{

@@ -16,11 +16,8 @@
 //!   table, built once from the program.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
 //! - [`local_collect`] — walk-a-subtree local read/write collectors.
-//! - [`node_builder`] — the [`node_builder::NodeBuilder`] fresh-node maker
-//!   trait a transform carrier implements.
 
 pub(crate) mod local_collect;
-pub(crate) mod node_builder;
 pub(crate) mod ownership_facts;
 pub(crate) mod probes;
 pub(crate) mod string_facts;

@@ -18,9 +18,9 @@
 //! join arm. A transition is a bare `__state = j` store — the arm falls
 //! out of the else-if chain and the `while(true)` re-dispatches.
 
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
+use axle_hir::NodeBuilder;
 use axle_hir::{
     AwaitRuntime, CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
     HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt,

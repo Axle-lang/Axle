@@ -5,8 +5,8 @@
 //! `[If(flag, [Break], None, None), …then.stmts]`. New `HirNodeId`s
 //! are minted via the parent `Rewriter`'s id counter.
 
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExprKind, HirIfStmt, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
 };

@@ -13,8 +13,8 @@ use super::{
     is_heap_array, is_returnable_pod, Walker,
 };
 use crate::error::SemanticError;
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
+use axle_hir::NodeBuilder;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 use std::collections::HashSet;
 

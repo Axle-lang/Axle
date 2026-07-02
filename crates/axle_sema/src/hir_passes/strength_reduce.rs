@@ -18,9 +18,9 @@
 //! the pass is a no-op for the optimiser's benefit — the rewrite
 //! ends up identical to what instcombine would emit.
 
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirProgram, HirType, NodeIdAllocator,
 };

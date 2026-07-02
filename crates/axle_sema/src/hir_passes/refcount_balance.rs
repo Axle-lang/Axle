@@ -53,12 +53,12 @@
 //! user-visible binding shape) and before `cleanup` (the inserted
 //! incs are paired with the cleanup-emitted decs at scope exit).
 
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_hir_expr_mut,
     walk_stmt_rewrite, HirStmtRewrite, HirVisitMut,
 };
+use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirProgram, HirStmt,
     HirStmtKind, HirType, LocalId, NodeIdAllocator,
@@ -130,7 +130,7 @@ struct Walker<'a> {
     local_tys: &'a [(LocalId, HirType)],
 }
 
-impl crate::hir_shared::node_builder::NodeBuilder for Walker<'_> {
+impl axle_hir::NodeBuilder for Walker<'_> {
     fn node_ids(&mut self) -> &mut NodeIdAllocator {
         self.ids
     }

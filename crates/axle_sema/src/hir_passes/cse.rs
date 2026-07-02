@@ -38,9 +38,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_ast::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, HirVisit, HirVisitMut};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt,
     HirStmtKind, HirType, HirVariableDecl, LocalId, MutationRef, NodeIdAllocator, ParamId, UnaryOp,
@@ -93,7 +93,7 @@ struct Cse<'a> {
     locals: &'a mut Vec<HirLocal>,
 }
 
-impl crate::hir_shared::node_builder::NodeBuilder for Cse<'_> {
+impl axle_hir::NodeBuilder for Cse<'_> {
     fn node_ids(&mut self) -> &mut NodeIdAllocator {
         self.ids
     }

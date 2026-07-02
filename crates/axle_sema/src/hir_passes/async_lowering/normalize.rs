@@ -12,11 +12,11 @@
 //! the documented MVP evaluation-order trade for `g() + await f`
 //! shapes.
 
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::async_await_temp_name;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
     NodeIdAllocator,

@@ -13,9 +13,9 @@ use super::{
     collectors::{collect_exit_escaping_locals, collect_locals},
     Walker,
 };
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId, TypeId,

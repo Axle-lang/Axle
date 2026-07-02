@@ -130,7 +130,7 @@ struct Vectorizer<'a> {
     locals: &'a mut Vec<HirLocal>,
 }
 
-impl crate::hir_shared::node_builder::NodeBuilder for Vectorizer<'_> {
+impl axle_hir::NodeBuilder for Vectorizer<'_> {
     fn node_ids(&mut self) -> &mut NodeIdAllocator {
         self.ids
     }

@@ -24,7 +24,7 @@ use axle_hir::{
 };
 
 use super::synth;
-use crate::hir_shared::node_builder::NodeBuilder;
+use axle_hir::NodeBuilder;
 
 /// Mutating context for one function's TRE rewrite.
 pub(super) struct Tre<'a> {

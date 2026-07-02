@@ -7,8 +7,8 @@
 
 use super::{is_heap_array, Walker};
 use crate::error::SemanticError;
-use crate::hir_shared::node_builder::NodeBuilder;
 use axle_diagnostics::Span;
+use axle_hir::NodeBuilder;
 use axle_hir::{ArraySize, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 impl Walker<'_> {
