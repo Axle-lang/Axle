@@ -39,14 +39,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_ast::Mutability;
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, HirVisit, HirVisitMut};
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt,
     HirStmtKind, HirType, HirVariableDecl, LocalId, MutationRef, NodeIdAllocator, ParamId, UnaryOp,
 };
-
-use super::record_binding_write;
 
 /// Structural fingerprint of a CSE-eligible subexpression. Excludes node
 /// id and span (two source occurrences differ there but must compare
@@ -329,24 +327,10 @@ fn key_box(e: &HirExpr, writes: &BlockWrites) -> Option<Box<Key>> {
 }
 
 /// Collect every local / param the block reassigns or address-takes
-/// (transitively, including nested blocks).
+/// (transitively, including nested blocks) — the shared binding-write set.
 fn collect_writes(block: &HirBlock) -> BlockWrites {
-    let mut c = WriteCollector {
-        writes: BlockWrites::default(),
-    };
-    c.visit_block(block);
-    c.writes
-}
-
-struct WriteCollector {
-    writes: BlockWrites,
-}
-
-impl HirVisit for WriteCollector {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        record_binding_write(expr, &mut self.writes.locals, &mut self.writes.params);
-        walk_hir_expr(self, expr);
-    }
+    let (locals, params) = axle_hir::collect_binding_writes(block);
+    BlockWrites { locals, params }
 }
 
 #[cfg(test)]

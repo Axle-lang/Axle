@@ -13,7 +13,7 @@ use axle_hir::{
     ArithOp, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId, ParamId,
 };
 
-use crate::hir_passes::record_binding_write;
+use axle_hir::record_binding_write;
 
 /// The locals / params a loop body reassigns or address-takes, plus the
 /// locals it declares. A value is loop-invariant-from-outside only if it

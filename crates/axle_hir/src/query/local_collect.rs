@@ -7,7 +7,7 @@
 //! usable by any HIR consumer.
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use crate::{HirBlock, HirExpr, HirExprKind, HirLValue, LocalId};
+use crate::{HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId};
 use std::collections::HashSet;
 
 /// Every `LocalId` that appears as a read (a `Local(id)` expression)
@@ -45,6 +45,64 @@ pub fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
     let mut w = Writes(HashSet::new());
     walk_hir_block(&mut w, block);
     w.0
+}
+
+/// Record into `locals` / `params` any *binding* reassignment or address-of
+/// `expr` performs at its own node (`x = …`, `x += …`, `x++`, `&x`). A write
+/// *through* a binding (`obj.f = …`, `arr[i] = …`, `*p = …`) leaves the
+/// binding's own value intact and is ignored; an address-taken local IS a
+/// write, since the pointer may store through it.
+///
+/// This is the "binding-write" set — DISTINCT from [`collect_local_writes`],
+/// which tracks only bare `Local` targets (no params, no `AddrOf`). Keep
+/// them apart: a caller wanting the invariance/stability write-set needs the
+/// params + address-of; one wanting definite-assignment locals does not.
+pub fn record_binding_write(
+    expr: &HirExpr,
+    locals: &mut HashSet<LocalId>,
+    params: &mut HashSet<ParamId>,
+) {
+    if let Some(target) = expr.lvalue_write_target() {
+        match target {
+            HirLValue::Local(l) => {
+                locals.insert(*l);
+            }
+            HirLValue::Param(p) => {
+                params.insert(*p);
+            }
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => {}
+        }
+    }
+    if let HirExprKind::AddrOf(inner) = &expr.kind {
+        if let HirExprKind::Local(l) = inner.kind {
+            locals.insert(l);
+        }
+    }
+}
+
+/// The `(locals, params)` binding-write set of a whole `block` — one walk
+/// applying [`record_binding_write`] at every node. Retires the per-pass
+/// bespoke write-collector visitors (cse / licm).
+pub fn collect_binding_writes(block: &HirBlock) -> (HashSet<LocalId>, HashSet<ParamId>) {
+    struct Writes {
+        locals: HashSet<LocalId>,
+        params: HashSet<ParamId>,
+    }
+    impl HirVisit for Writes {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            record_binding_write(expr, &mut self.locals, &mut self.params);
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut w = Writes {
+        locals: HashSet::new(),
+        params: HashSet::new(),
+    };
+    walk_hir_block(&mut w, block);
+    (w.locals, w.params)
 }
 
 #[cfg(test)]

@@ -98,7 +98,9 @@ pub use program::{
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;
-pub use query::{collect_local_reads, collect_local_writes};
+pub use query::{
+    collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
+};
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
     HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
