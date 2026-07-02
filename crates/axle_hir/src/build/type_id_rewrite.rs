@@ -63,7 +63,9 @@ impl HirTypeIdRewrite<'_> {
         }
     }
 
-    /// Retarget the element-dtor class id of a `FreeArray` cleanup.
+    /// Retarget the element-dtor class id an `ArrayElementCleanup` carries.
+    /// Shared by the `FreeArray` and `ReclaimSlot` statement arms — both
+    /// embed the same cleanup, so both must remap it in lock-step.
     fn remap_array_cleanup(&self, cleanup: &mut ArrayElementCleanup) {
         match cleanup {
             ArrayElementCleanup::RefcountDec(Some(t)) | ArrayElementCleanup::DtorThenFree(t) => {
@@ -116,6 +118,12 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             HirExprKind::ArenaAlloc(a) => a.ty = self.tid(a.ty),
             HirExprKind::StructInit(s) => s.ty = self.tid(s.ty),
             HirExprKind::MallocArray(m) => m.elem = self.ty(&m.elem),
+            // `CmpBinary.unified_ty` is remapped; `ArithBinary.unified_ty`
+            // (in the no-op list below) is not, because arithmetic unifies
+            // only to a numeric primitive / `Unit` — never a `User` /
+            // `TypeParam` — so `map_ty` on it is the identity. Should generic
+            // or overloaded arithmetic ever produce a `User` unified type,
+            // move `ArithBinary` up here alongside `CmpBinary`.
             HirExprKind::CmpBinary(c) => c.unified_ty = self.ty(&c.unified_ty),
             HirExprKind::EnumCtor { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
             HirExprKind::ScopedPath { namespace, .. } => *namespace = self.tid(*namespace),
@@ -196,6 +204,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             HirStmtKind::FreeArray {
                 element_cleanup, ..
             } => self.remap_array_cleanup(element_cleanup),
+            HirStmtKind::ReclaimSlot { cleanup, .. } => self.remap_array_cleanup(cleanup),
             HirStmtKind::ArrayFill(af) => af.elem_ty = self.ty(&af.elem_ty),
             HirStmtKind::ArrayCopy(ac) => ac.elem_ty = self.ty(&ac.elem_ty),
             HirStmtKind::Throw(t) => self.tid_opt(&mut t.thrown_class),
@@ -218,7 +227,6 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
-            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::DropArray { .. }
@@ -365,5 +373,33 @@ mod tests {
                 method: MethodId::new(1),
             }
         );
+    }
+
+    #[test]
+    fn test_rewrite_retargets_reclaim_slot_cleanup_class() {
+        // A `ReclaimSlot` whose cleanup embeds a template class id must have
+        // that id remapped in lock-step with `FreeArray` — otherwise a
+        // reclaim of a generic element would run its destructor against a
+        // stale template class id.
+        let place = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(tid(3)),
+            HirExprKind::This,
+        );
+        let stmt = crate::HirStmt::new(
+            crate::HirStmtKind::ReclaimSlot {
+                place,
+                cleanup: crate::ArrayElementCleanup::DtorThenFree(tid(3)),
+            },
+            Span::dummy(),
+        );
+        let mut block = HirBlock::new(vec![stmt], Span::dummy());
+        let mut ids = NodeIdAllocator::new(0);
+        with_map3to11(&mut block, &mut ids);
+        let crate::HirStmtKind::ReclaimSlot { cleanup, .. } = &block.stmts[0].kind else {
+            unreachable!("test fixture pushed a ReclaimSlot above");
+        };
+        assert_eq!(*cleanup, crate::ArrayElementCleanup::DtorThenFree(tid(11)));
     }
 }

@@ -95,8 +95,14 @@ impl HirProgram {
     ///
     /// [`HirNodeId`]: crate::HirNodeId
     pub fn alloc_node_id(&mut self) -> crate::HirNodeId {
-        let id = crate::HirNodeId::new(self.next_node_id);
-        self.next_node_id += 1;
+        // Mint through the shared allocator so its checked `fresh()` is the
+        // ONE place `next_node_id` advances. The open-coded `+= 1` this
+        // replaces was a second, *unchecked* mint path into the very id space
+        // `IdAllocator` owns — it would silently wrap at `u32::MAX` and alias
+        // two nodes, the exact failure `fresh`'s `checked_add` guards against.
+        let mut alloc = self.take_node_id_allocator();
+        let id = alloc.fresh();
+        self.restore_node_id_allocator(alloc);
         id
     }
 
