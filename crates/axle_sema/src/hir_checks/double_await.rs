@@ -48,9 +48,7 @@ enum TaskKey {
 
 /// Run the double-await check on every function in `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in program.iter_user_functions() {
-        check_function(f, errors);
-    }
+    super::harness::for_each_user_function(program, errors, check_function);
 }
 
 fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {

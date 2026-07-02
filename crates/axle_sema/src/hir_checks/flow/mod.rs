@@ -33,7 +33,7 @@ use axle_hir::HirProgram;
 /// loop in `return_type::check`; called alongside it from
 /// `build_with_ctx`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         if is_non_unit(&f.return_type) {
             bare_return::check_function(f, errors);
             reachable_return::check_function(f, &program.types, errors);
@@ -44,7 +44,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // return type — an uninitialised read in a `void` function
         // ICEs codegen just the same.
         definite_assignment::check_function(f, errors);
-    }
+    });
 }
 
 /// `true` when the declared return type genuinely demands a returned
