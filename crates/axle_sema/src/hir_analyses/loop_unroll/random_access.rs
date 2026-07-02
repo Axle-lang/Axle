@@ -23,68 +23,67 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, 
 /// differs from the for-of `induction` local.
 pub(super) fn has_non_affine_indexed_read(body: &HirBlock, induction: LocalId) -> bool {
     let mut indexed_locals: HashSet<u32> = HashSet::new();
-    let mut written_locals: HashSet<u32> = HashSet::new();
-    collect_block(body, &mut indexed_locals, &mut written_locals);
+    collect_block(body, &mut indexed_locals);
     indexed_locals.iter().any(|id| *id != induction.0)
 }
 
-fn collect_block(b: &HirBlock, indexed: &mut HashSet<u32>, written: &mut HashSet<u32>) {
+fn collect_block(b: &HirBlock, indexed: &mut HashSet<u32>) {
     for s in &b.stmts {
-        collect_stmt(s, indexed, written);
+        collect_stmt(s, indexed);
     }
     if let Some(tail) = &b.result {
-        collect_expr(tail, indexed, written);
+        collect_expr(tail, indexed);
     }
 }
 
-fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u32>) {
+fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>) {
     match &s.kind {
         HirStmtKind::Expression(e) => {
             if let HirExprKind::Assign(a) = &e.kind {
-                collect_lvalue_write(&a.target, indexed, written);
-                collect_expr(&a.value, indexed, written);
+                collect_lvalue_write(&a.target, indexed);
+                collect_expr(&a.value, indexed);
                 return;
             }
             if let HirExprKind::Compound(c) = &e.kind {
-                collect_lvalue_write(&c.target, indexed, written);
-                collect_expr(&c.value, indexed, written);
+                collect_lvalue_write(&c.target, indexed);
+                collect_expr(&c.value, indexed);
                 return;
             }
             if let HirExprKind::IncDec(d) = &e.kind {
-                collect_lvalue_write(&d.target, indexed, written);
+                collect_lvalue_write(&d.target, indexed);
                 return;
             }
-            collect_expr(e, indexed, written);
+            collect_expr(e, indexed);
         }
         HirStmtKind::VariableDecl(d) => {
             if let Some(init) = &d.init {
-                collect_expr(init, indexed, written);
+                collect_expr(init, indexed);
             }
         }
         HirStmtKind::If(s) => {
-            collect_expr(&s.condition, indexed, written);
-            collect_block(&s.then_block, indexed, written);
+            collect_expr(&s.condition, indexed);
+            collect_block(&s.then_block, indexed);
             if let Some(eb) = s.else_block() {
-                collect_block(eb, indexed, written);
+                collect_block(eb, indexed);
             }
             if let Some(elif) = s.else_if() {
-                collect_stmt(elif, indexed, written);
+                collect_stmt(elif, indexed);
             }
         }
         HirStmtKind::While(w) => {
-            collect_expr(&w.condition, indexed, written);
-            collect_block(&w.body, indexed, written);
+            collect_expr(&w.condition, indexed);
+            collect_block(&w.body, indexed);
         }
         HirStmtKind::DoWhile(d) => {
-            collect_block(&d.body, indexed, written);
-            collect_expr(&d.condition, indexed, written);
+            collect_block(&d.body, indexed);
+            collect_expr(&d.condition, indexed);
         }
-        HirStmtKind::ForOf(f) => collect_block(&f.body, indexed, written),
-        HirStmtKind::ForLoop(f) => collect_block(&f.body, indexed, written),
-        HirStmtKind::Block(b) => collect_block(b, indexed, written),
-        HirStmtKind::Return(Some(e)) => collect_expr(e, indexed, written),
-        HirStmtKind::Throw(t) => collect_expr(&t.value, indexed, written),
-        HirStmtKind::Free(e) => collect_expr(e, indexed, written),
+        HirStmtKind::ForOf(f) => collect_block(&f.body, indexed),
+        HirStmtKind::ForLoop(f) => collect_block(&f.body, indexed),
+        HirStmtKind::Block(b) => collect_block(b, indexed),
+        HirStmtKind::Return(Some(e)) => collect_expr(e, indexed),
+        HirStmtKind::Throw(t) => collect_expr(&t.value, indexed),
+        HirStmtKind::Free(e) => collect_expr(e, indexed),
         // No indexed read this detector tracks, or a sub-tree it does
         // not descend into. Enumerated explicitly (no wildcard) so a
         // new `HirStmtKind` forces a decision here.
@@ -111,44 +110,42 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
     }
 }
 
-fn collect_lvalue_write(lv: &HirLValue, indexed: &mut HashSet<u32>, written: &mut HashSet<u32>) {
+fn collect_lvalue_write(lv: &HirLValue, indexed: &mut HashSet<u32>) {
     match lv {
-        HirLValue::Local(LocalId(id)) => {
-            written.insert(*id);
-        }
         HirLValue::Index { receiver, idx, .. } => {
-            collect_expr(receiver, indexed, written);
-            collect_expr(idx, indexed, written);
+            collect_expr(receiver, indexed);
+            collect_expr(idx, indexed);
         }
-        HirLValue::Field { receiver, .. } => collect_expr(receiver, indexed, written),
-        HirLValue::Deref(e) => collect_expr(e, indexed, written),
-        HirLValue::Param(_) | HirLValue::Error => {}
+        HirLValue::Field { receiver, .. } => collect_expr(receiver, indexed),
+        HirLValue::Deref(e) => collect_expr(e, indexed),
+        // A bare `Local` / `Param` write target carries no indexed read.
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
     }
 }
 
-fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>, written: &mut HashSet<u32>) {
+fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>) {
     use axle_hir::HirIndexExpr;
     match &e.kind {
         HirExprKind::Index(HirIndexExpr { receiver, idx, .. }) => {
             if let HirExprKind::Local(LocalId(id)) = &idx.kind {
                 indexed.insert(*id);
             }
-            collect_expr(receiver, indexed, written);
-            collect_expr(idx, indexed, written);
+            collect_expr(receiver, indexed);
+            collect_expr(idx, indexed);
         }
         HirExprKind::Assign(a) => {
-            collect_lvalue_write(&a.target, indexed, written);
-            collect_expr(&a.value, indexed, written);
+            collect_lvalue_write(&a.target, indexed);
+            collect_expr(&a.value, indexed);
         }
         HirExprKind::Compound(c) => {
-            collect_lvalue_write(&c.target, indexed, written);
-            collect_expr(&c.value, indexed, written);
+            collect_lvalue_write(&c.target, indexed);
+            collect_expr(&c.value, indexed);
         }
-        HirExprKind::IncDec(d) => collect_lvalue_write(&d.target, indexed, written),
+        HirExprKind::IncDec(d) => collect_lvalue_write(&d.target, indexed),
         // Every other shape descends through `walk_expr_children`, whose
         // own `_ => {}` arm bounds the conservative under-detection
         // documented on this module.
-        _ => walk_expr_children(e, &mut |sub| collect_expr(sub, indexed, written)),
+        _ => walk_expr_children(e, &mut |sub| collect_expr(sub, indexed)),
     }
 }
 

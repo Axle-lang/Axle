@@ -226,12 +226,11 @@ impl<'a> HirVisit for BodyScanner<'a> {
         // `HirCallTarget::Constructor`. Treat the allocation as a call
         // edge to `Foo`'s ctor so a throwing constructor taints the
         // allocating function (then the caller's post-call poll fires).
-        match &expr.kind {
-            HirExprKind::HeapAlloc(a)
-            | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a) => self.record_ctor_edge(a.ty),
-            HirExprKind::ArenaAlloc(a) => self.record_ctor_edge(a.ty),
-            _ => {}
+        // The alloc-variant set lives once in `HirExpr::allocation_ctor_type`
+        // (lock-step with `alloc_tier`), so a new allocation kind can't
+        // silently drop the ctor edge here.
+        if let Some(ty) = expr.allocation_ctor_type() {
+            self.record_ctor_edge(ty);
         }
         if let HirExprKind::Call(call) = &expr.kind {
             match &call.target {

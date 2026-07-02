@@ -22,6 +22,7 @@
 //! at every site that decides on the tier.
 
 use crate::expr::{HirExpr, HirExprKind};
+use crate::ids::TypeId;
 use crate::ty::HirType;
 
 /// Storage tier of a value in the Axle memory model.
@@ -56,6 +57,23 @@ impl HirExpr {
             HirExprKind::ArenaAlloc(_) => Some(Tier::Arena),
             HirExprKind::HeapAlloc(_) => Some(Tier::Heap),
             HirExprKind::SharedAlloc(_) => Some(Tier::Shared),
+            _ => None,
+        }
+    }
+
+    /// `Some(ty)` when `self` is a `new`-allocation whose constructor may
+    /// run — the allocated type, across all four storage tiers. `None` for
+    /// every other expression. Covers exactly the alloc-variant set of
+    /// [`Self::alloc_tier`]; the two MUST stay in lock-step when an
+    /// allocation variant is added (a missed edge here silently swallows a
+    /// throwing constructor's exception in `may_throw`).
+    pub fn allocation_ctor_type(&self) -> Option<TypeId> {
+        #[allow(clippy::wildcard_enum_match_arm)]
+        match &self.kind {
+            HirExprKind::StackAlloc(a)
+            | HirExprKind::HeapAlloc(a)
+            | HirExprKind::SharedAlloc(a) => Some(a.ty),
+            HirExprKind::ArenaAlloc(a) => Some(a.ty),
             _ => None,
         }
     }
