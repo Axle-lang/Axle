@@ -25,10 +25,9 @@
 //! bindings and never changes which return paths are owning producers.
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
-    LocalId,
+    HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 use std::collections::HashSet;
 
@@ -142,14 +141,14 @@ fn holds_owned_locals(
     struct Collect<'a> {
         native: &'a HashSet<u32>,
         owning: &'a HashSet<u32>,
-        reassigned: &'a HashSet<u32>,
+        reassigned: &'a HashSet<LocalId>,
         facts: &'a OwnershipFacts,
         holds: &'a mut HashSet<u32>,
     }
     impl HirVisit for Collect<'_> {
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-                if matches!(decl.ty, HirType::String) && !self.reassigned.contains(&decl.local.0) {
+                if matches!(decl.ty, HirType::String) && !self.reassigned.contains(&decl.local) {
                     if let Some(init) = decl.init.as_ref() {
                         if is_owning_producer(
                             init,
@@ -178,23 +177,8 @@ fn holds_owned_locals(
 }
 
 /// Locals written anywhere after their declaration (any assignment form).
-fn reassigned_locals(f: &HirFunction) -> HashSet<u32> {
-    struct W {
-        out: HashSet<u32>,
-    }
-    impl HirVisit for W {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if let Some(LocalId(id)) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
-                self.out.insert(id);
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut w = W {
-        out: HashSet::new(),
-    };
-    walk_hir_block(&mut w, &f.body);
-    w.out
+fn reassigned_locals(f: &HirFunction) -> HashSet<LocalId> {
+    crate::hir_shared::local_collect::collect_local_writes(&f.body)
 }
 
 /// `true` when `expr` produces (or forwards) a freshly-owned string buffer.
