@@ -182,6 +182,13 @@ impl HirNodeId {
     }
 }
 
+impl From<u32> for HirNodeId {
+    /// The `From<u32>` the generic `IdAllocator<HirNodeId>` mints through.
+    fn from(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 /// Identifier of an interned string literal stored on the
 /// [`crate::HirProgram`]. Lets HIR nodes stay Copy-friendly for
 /// lookups.

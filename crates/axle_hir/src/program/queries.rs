@@ -8,45 +8,17 @@ use crate::program::{HirFunction, HirLambda, HirTypeDef};
 use axle_diagnostics::Span;
 
 /// Detachable minter of fresh [`HirNodeId`]s for Phase-2 passes that
-/// introduce nodes after AST→HIR lowering (inline, refcount-inc /
-/// drop insertion, loop rewriting). Obtained from
-/// [`HirProgram::take_node_id_allocator`] and handed back with
-/// [`HirProgram::restore_node_id_allocator`]. `fresh` is the only
+/// introduce nodes after AST→HIR lowering (inline, refcount-inc / drop
+/// insertion, loop rewriting) — the generic
+/// [`axle_common::id_alloc::IdAllocator`] specialised to [`HirNodeId`].
+/// Obtained from [`HirProgram::take_node_id_allocator`] and handed back
+/// with [`HirProgram::restore_node_id_allocator`]. `fresh` is the only
 /// place the high-water mark advances, so the increment cannot be
-/// forgotten — the failure mode of the open-coded `*cursor += 1`
-/// pattern it replaces (a dropped bump silently re-issues an id,
-/// colliding two distinct nodes).
+/// forgotten — the failure mode of the open-coded `*cursor += 1` pattern
+/// (a dropped bump silently re-issues an id, colliding two distinct nodes).
 ///
 /// [`HirNodeId`]: crate::HirNodeId
-#[derive(Debug)]
-pub struct NodeIdAllocator {
-    next: u32,
-}
-
-impl NodeIdAllocator {
-    /// Seed an allocator at `next`. Prefer
-    /// [`HirProgram::take_node_id_allocator`] when the seed is the
-    /// program's high-water mark; this constructor exists for the
-    /// lowering phase, whose counter lives on `LowerCtx` rather than
-    /// on the (not-yet-published) `HirProgram`.
-    pub fn new(next: u32) -> Self {
-        Self { next }
-    }
-
-    /// Mint a fresh id and advance the high-water mark.
-    pub fn fresh(&mut self) -> crate::HirNodeId {
-        let id = crate::HirNodeId::new(self.next);
-        self.next += 1;
-        id
-    }
-
-    /// The next id value that would be handed out — i.e. the current
-    /// high-water mark. Used by callers that must sync a second
-    /// counter (the lowering-phase `LowerCtx`) after the walk.
-    pub fn high_water(&self) -> u32 {
-        self.next
-    }
-}
+pub type NodeIdAllocator = axle_common::id_alloc::IdAllocator<crate::HirNodeId>;
 
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
