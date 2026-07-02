@@ -22,6 +22,7 @@
 //! operands are left untouched so evaluation order is preserved.
 
 use super::next_local_id;
+use axle_common::id_alloc::IdAllocator;
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
@@ -49,7 +50,9 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 struct Rewriter<'a> {
     ids: &'a mut NodeIdAllocator,
-    next_local: u32,
+    /// Per-function local minter — the shared checked allocator, so the
+    /// bump can't be dropped or wrap silently.
+    locals: IdAllocator<LocalId>,
     new_locals: Vec<HirLocal>,
 }
 
@@ -63,7 +66,7 @@ impl<'a> Rewriter<'a> {
     fn new(ids: &'a mut NodeIdAllocator, next_local: u32) -> Self {
         Self {
             ids,
-            next_local,
+            locals: IdAllocator::new(next_local),
             new_locals: Vec::new(),
         }
     }
@@ -164,8 +167,7 @@ impl<'a> Rewriter<'a> {
     }
 
     fn fresh_local(&mut self, span: axle_diagnostics::Span) -> LocalId {
-        let id = LocalId::new(self.next_local);
-        self.next_local += 1;
+        let id = self.locals.fresh();
         self.new_locals.push(HirLocal {
             id,
             name: axle_hir::naming::string_temp_name(id.0),

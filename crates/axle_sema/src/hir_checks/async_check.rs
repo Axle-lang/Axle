@@ -379,13 +379,12 @@ mod tests {
     /// have to replay on the suspend/resume edges.
     #[test]
     fn test_async_check_await_in_try_finally_emits_e0722() {
-        use axle_hir::{HirTryCatchStmt, LocalId};
+        use axle_hir::HirTryCatchStmt;
         let try_body = HirBlock {
             stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
             result: None,
             span: sp(),
         };
-        let _ = LocalId::new(0);
         let body = vec![HirStmt::new(
             HirStmtKind::TryCatch(HirTryCatchStmt {
                 try_block: try_body,

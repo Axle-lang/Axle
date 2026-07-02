@@ -26,17 +26,31 @@ use super::{
 
 type XformEntry = PassEntry<HirProgram, (), TransformsToggle>;
 
-/// One transform row: its label, the toggle field that gates it, and the
-/// rewrite entry point. Transforms carry no `requires` (order is the row
-/// order) and no `on_ran` hook.
+/// One transform row with no ordering dependency: its label, the toggle
+/// field that gates it, and the rewrite entry point. No `on_ran` hook.
 fn xform(
     label: &'static str,
     gate: fn(&TransformsToggle) -> bool,
     run: fn(&mut HirProgram, &mut ()),
 ) -> XformEntry {
+    xform_req(label, &[], gate, run)
+}
+
+/// A transform row that declares ordering `requires` — labels that must
+/// run earlier in the **same** half. The dependencies documented in
+/// [`super::pipeline`] as prose ("cse runs after licm", …) are encoded
+/// here so [`Schedule::validate_order`] (a debug tripwire in
+/// [`Schedule::run`]) trips loudly on a reorder that violates them,
+/// instead of only reddening the pinned-label test.
+fn xform_req(
+    label: &'static str,
+    requires: &'static [&'static str],
+    gate: fn(&TransformsToggle) -> bool,
+    run: fn(&mut HirProgram, &mut ()),
+) -> XformEntry {
     PassEntry {
         label,
-        requires: &[],
+        requires,
         gate,
         run,
         on_ran: no_hook,
@@ -74,8 +88,10 @@ fn post_check_schedule() -> Schedule<HirProgram, (), TransformsToggle> {
             |t| t.inline_trivial,
             |p, _| inline_trivial::run(p),
         ),
-        xform(
+        // Runs after `inline_trivial` (sees the post-inline shape).
+        xform_req(
             "self_tail_call",
+            &["inline_trivial"],
             |t| t.self_tail_call,
             |p, _| self_tail_call::run(p),
         ),
@@ -84,25 +100,47 @@ fn post_check_schedule() -> Schedule<HirProgram, (), TransformsToggle> {
             |t| t.strength_reduce,
             |p, _| strength_reduce::run(p),
         ),
-        xform("licm", |t| t.licm, |p, _| licm::run(p)),
-        xform("cse", |t| t.cse, |p, _| cse::run(p)),
-        xform("dce", |t| t.dce, |p, _| dce::run(p)),
-        xform(
+        // Runs after `strength_reduce` (hoists its rewritten form).
+        xform_req(
+            "licm",
+            &["strength_reduce"],
+            |t| t.licm,
+            |p, _| licm::run(p),
+        ),
+        // Runs after `licm`.
+        xform_req("cse", &["licm"], |t| t.cse, |p, _| cse::run(p)),
+        // `cse`/`licm` both run before `dce` (a hoisted/CSE'd temp that ends
+        // up single-use is then cleaned up).
+        xform_req("dce", &["licm", "cse"], |t| t.dce, |p, _| dce::run(p)),
+        // Runs after DCE (so an about-to-be-deleted bind isn't rewritten).
+        xform_req(
             "uninit_alloc",
+            &["dce"],
             |t| t.uninit_alloc,
             |p, _| uninit_alloc::run(p),
         ),
-        xform(
+        // Runs after `inline_trivial` / `dce` (predicate not folded out).
+        xform_req(
             "monotonic_break",
+            &["inline_trivial", "dce"],
             |t| t.monotonic_break,
             |p, _| monotonic_break::run(p),
         ),
-        xform(
+        // Runs after the restructuring passes (sees final loop shapes).
+        xform_req(
             "auto_vectorize",
+            &["dce", "monotonic_break"],
             |t| t.auto_vectorize,
             |p, _| auto_vectorize::run(p),
         ),
-        xform("slot_class", |t| t.slot_class, |p, _| slot_class::run(p)),
+        // Final annotation: after `self_tail_call` / `auto_vectorize` so it
+        // keeps their reassigned induction/shadow locals as `Alloca`.
+        xform_req(
+            "slot_class",
+            &["self_tail_call", "auto_vectorize"],
+            |t| t.slot_class,
+            |p, _| slot_class::run(p),
+        ),
     ])
 }
 
@@ -143,6 +181,19 @@ mod tests {
                 "escape_promote",
             ]
         );
+    }
+
+    #[test]
+    fn test_pre_check_schedule_declared_order_satisfies_requires() {
+        assert!(pre_check_schedule().validate_order().is_ok());
+    }
+
+    #[test]
+    fn test_post_check_schedule_declared_order_satisfies_requires() {
+        // The encoded `requires` (self_tail_call after inline_trivial, cse
+        // after licm, dce after cse, …) must hold under the pinned row
+        // order — this is the semantic guard the pinned-label test lacks.
+        assert!(post_check_schedule().validate_order().is_ok());
     }
 
     #[test]

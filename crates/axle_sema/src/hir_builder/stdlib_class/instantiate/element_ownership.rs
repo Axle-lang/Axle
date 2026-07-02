@@ -54,7 +54,7 @@ use axle_hir::visitor::{
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ContainerMove, FunctionId, HirBlock, HirCallTarget, HirExpr,
     HirExprKind, HirField, HirFunction, HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType,
-    MethodId, NodeIdAllocator, TypeId,
+    MethodId, NodeBuilder, NodeIdAllocator, TypeId,
 };
 use std::collections::HashSet;
 
@@ -205,14 +205,8 @@ impl IncWalker<'_> {
 
     fn mk_inc_stmt(&mut self, source: &HirExpr, span: axle_diagnostics::Span) -> HirStmt {
         let class_id = source.ty.peel_class_id();
-        let inner = HirExpr::new(
-            self.ids.fresh(),
-            span,
-            source.ty.clone(),
-            source.kind.clone(),
-        );
-        let inc = HirExpr::new(
-            self.ids.fresh(),
+        let inner = self.build_expr(span, source.ty.clone(), source.kind.clone());
+        let inc = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::RefcountInc {
@@ -221,6 +215,12 @@ impl IncWalker<'_> {
             },
         );
         HirStmt::new(HirStmtKind::Expression(inc), span)
+    }
+}
+
+impl NodeBuilder for IncWalker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
     }
 }
 
@@ -357,8 +357,7 @@ impl ReclaimWalker<'_> {
             refresher.visit_expr(&mut recv_clone);
             refresher.visit_expr(&mut idx_clone);
         }
-        let place = HirExpr::new(
-            self.ids.fresh(),
+        let place = self.build_expr(
             span,
             value_ty.clone(),
             HirExprKind::Index(HirIndexExpr {
@@ -372,6 +371,12 @@ impl ReclaimWalker<'_> {
             HirStmtKind::ReclaimSlot { place, cleanup },
             span,
         ))
+    }
+}
+
+impl NodeBuilder for ReclaimWalker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
     }
 }
 

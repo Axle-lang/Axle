@@ -70,10 +70,15 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
     } = program;
 
     for f in functions.iter_mut() {
-        // Skip async / native — async bodies are state-machine-lowered
-        // later and their alloc lifetimes don't follow the synchronous
-        // function-exit reset model; native fns have no body.
-        if f.is_async || f.is_native {
+        // Skip async / native / carried — async bodies are state-machine-
+        // lowered later and their alloc lifetimes don't follow the
+        // synchronous function-exit reset model; native fns have no body;
+        // a carried stdlib body already had its drop/free statements placed
+        // against the un-promoted shape at stdlib build time, so promoting a
+        // `HeapAlloc` to `ArenaAlloc` here would free it via `axle_arena_reset`
+        // and desync that cleanup — the same reason the stack pass,
+        // `refcount_balance`, and `drop_insertion` all skip `carried_body`.
+        if f.is_async || f.is_native || f.carried_body {
             continue;
         }
         let frame = collect_frame_escape(&f.body, facts);
@@ -188,6 +193,45 @@ mod tests {
         assert!(
             matches!(e.kind, HirExprKind::ArenaAlloc(_)),
             "scope-local alloc must promote to ArenaAlloc; got {:?}",
+            e.kind
+        );
+    }
+
+    /// The same scope-local, arena-promotable `HeapAlloc` as
+    /// `standalone_alloc_promotes_to_arena`, but in a `carried_body`
+    /// function, must stay `HeapAlloc`: its drop/free statements were
+    /// placed against the un-promoted shape at stdlib build time, so
+    /// promoting it here would free it via `axle_arena_reset` and desync
+    /// that cleanup — the skip the stack pass / `refcount_balance` /
+    /// `drop_insertion` already honour.
+    #[test]
+    fn carried_alloc_stays_heap() {
+        let ty = TypeId::new(0);
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(heap_node(1, ty)),
+                sp(),
+            )],
+            sp(),
+        );
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            body,
+            span: sp(),
+            carried_body: true,
+            ..Default::default()
+        });
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
+        let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+            unreachable!("test fixture inserted an Expression statement above");
+        };
+        assert!(
+            matches!(e.kind, HirExprKind::HeapAlloc(_)),
+            "carried-body scope-local alloc must stay HeapAlloc; got {:?}",
             e.kind
         );
     }

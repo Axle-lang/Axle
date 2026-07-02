@@ -56,12 +56,16 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // loop is the kernel's; the transfer (`fn_returns_owned`, monotone in
     // `owning`) is the policy.
     let owning = axle_sema_kernel::dataflow::grow_fixpoint(&candidates, |id, owning| {
-        fn_returns_owned(
-            &program.functions[id as usize],
-            &native_string_fns,
-            owning,
-            &facts,
-        )
+        let f = &program.functions[id as usize];
+        // The kernel hands back bare `u32` ids with no bounds context, so
+        // this indexing relies on `FunctionId.0 == functions vec index`.
+        // Fail loud in debug if that ever diverges rather than silently
+        // classifying the wrong function.
+        debug_assert_eq!(
+            f.id.0, id,
+            "returns_owned_string indexes functions by FunctionId.0; index/id diverged"
+        );
+        fn_returns_owned(f, &native_string_fns, owning, &facts)
     });
 
     for f in program.functions.iter_mut() {
