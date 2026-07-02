@@ -34,7 +34,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 /// no-op). Short-circuits as soon as one is observed — for arena-heavy
 /// code the walk bails out at the first hit.
 fn body_uses_arena(body: &HirBlock) -> bool {
-    axle_hir::probes::block_contains_arena_alloc(body)
+    axle_hir::block_contains_arena_alloc(body)
 }
 
 #[cfg(test)]

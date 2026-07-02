@@ -51,19 +51,18 @@
 // === HIR modules ===
 pub mod analysis;
 pub mod array_fill;
+pub mod build;
 pub mod builtins;
 pub mod control_flow;
 pub mod expr;
 pub mod ids;
 pub mod indices;
-pub mod local_collect;
 pub mod naming;
-pub mod node_builder;
 pub mod ops;
 pub mod pattern;
 pub mod primitive_methods;
-pub mod probes;
 pub mod program;
+pub mod query;
 pub mod span_index;
 pub mod stdlib_metadata;
 pub mod stmt;
@@ -71,6 +70,7 @@ pub mod ty;
 pub mod visitor;
 
 // === Re-exports: new HIR ===
+pub use build::NodeBuilder;
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, CompoundOp, ControlFlowRef, ExprFamily,
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirAwaitTimeout,
@@ -86,8 +86,6 @@ pub use ids::{
     MethodId, ParamId, StringId, TypeId,
 };
 pub use indices::TypeIndices;
-pub use local_collect::{collect_local_reads, collect_local_writes};
-pub use node_builder::NodeBuilder;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
@@ -96,6 +94,8 @@ pub use program::{
     HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
     ParamAbiAttrs, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
 };
+pub use query::probes::block_contains_arena_alloc;
+pub use query::{collect_local_reads, collect_local_writes};
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
     HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,

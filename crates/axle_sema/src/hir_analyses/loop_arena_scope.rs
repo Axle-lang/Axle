@@ -200,7 +200,7 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
 }
 
 fn block_has_arena_alloc(block: &HirBlock) -> bool {
-    axle_hir::probes::block_contains_arena_alloc(block)
+    axle_hir::block_contains_arena_alloc(block)
 }
 
 struct Checker<'a> {
