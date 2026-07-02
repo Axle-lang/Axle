@@ -18,6 +18,7 @@
 //! join arm. A transition is a bare `__state = j` store — the arm falls
 //! out of the else-if chain and the `while(true)` re-dispatches.
 
+use crate::hir_shared::node_builder::NodeBuilder;
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -95,6 +96,12 @@ struct Segmenter<'a> {
     targeted: std::collections::HashSet<usize>,
 }
 
+impl NodeBuilder for Segmenter<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
 impl Segmenter<'_> {
     fn rewriter(&mut self) -> RefRewriter<'_> {
         RefRewriter {
@@ -155,8 +162,7 @@ impl Segmenter<'_> {
             let mut rw = self.rewriter();
             let receiver = rw.frame_receiver(span);
             HirStmt::new(
-                HirStmtKind::Expression(HirExpr::new(
-                    self.ids.fresh(),
+                HirStmtKind::Expression(self.build_expr(
                     span,
                     HirType::Unit,
                     HirExprKind::Assign(HirAssignExpr {
@@ -185,14 +191,12 @@ impl Segmenter<'_> {
         let guard_read = self
             .rewriter()
             .field_read(pend_idx, handle_ty.clone(), span);
-        let is_done = HirExpr::new(
-            self.ids.fresh(),
+        let is_done = self.build_expr(
             span,
             HirType::Bool,
             HirExprKind::FutureIsDone(Box::new(guard_read)),
         );
-        let not_done = HirExpr::new(
-            self.ids.fresh(),
+        let not_done = self.build_expr(
             span,
             HirType::Bool,
             HirExprKind::Unary(HirUnaryExpr {
@@ -236,8 +240,7 @@ impl Segmenter<'_> {
                 (HirType::Unit, AwaitRuntime::Coro)
             }
         };
-        let awaited = HirExpr::new(
-            self.ids.fresh(),
+        let awaited = self.build_expr(
             span,
             result_ty,
             HirExprKind::Await(HirAwait {
@@ -247,8 +250,7 @@ impl Segmenter<'_> {
         );
         let reentry = match slot_assign {
             Some(target) => HirStmt::new(
-                HirStmtKind::Expression(HirExpr::new(
-                    self.ids.fresh(),
+                HirStmtKind::Expression(self.build_expr(
                     span,
                     HirType::Unit,
                     HirExprKind::Assign(HirAssignExpr {
@@ -360,14 +362,8 @@ impl Segmenter<'_> {
     /// `frame.__state == k`
     fn state_eq(&mut self, k: i64, span: Span) -> HirExpr {
         let state = self.rewriter().field_read(0, HirType::I64, span);
-        let lit = HirExpr::new(
-            self.ids.fresh(),
-            span,
-            HirType::I64,
-            HirExprKind::IntLiteral(k),
-        );
-        HirExpr::new(
-            self.ids.fresh(),
+        let lit = self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(k));
+        self.build_expr(
             span,
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {

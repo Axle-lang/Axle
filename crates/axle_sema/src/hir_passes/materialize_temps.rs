@@ -22,6 +22,7 @@
 //! operands are left untouched so evaluation order is preserved.
 
 use super::next_local_id;
+use crate::hir_shared::node_builder::NodeBuilder;
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
@@ -50,6 +51,12 @@ struct Rewriter<'a> {
     ids: &'a mut NodeIdAllocator,
     next_local: u32,
     new_locals: Vec<HirLocal>,
+}
+
+impl NodeBuilder for Rewriter<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl<'a> Rewriter<'a> {
@@ -142,12 +149,7 @@ impl<'a> Rewriter<'a> {
         }
         let span = expr.span;
         let local = self.fresh_local(span);
-        let placeholder = HirExpr::new(
-            self.ids.fresh(),
-            span,
-            HirType::String,
-            HirExprKind::Local(local),
-        );
+        let placeholder = self.build_expr(span, HirType::String, HirExprKind::Local(local));
         let init = std::mem::replace(expr, placeholder);
         hoisted.push(HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
