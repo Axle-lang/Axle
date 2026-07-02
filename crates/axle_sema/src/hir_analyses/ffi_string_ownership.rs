@@ -102,12 +102,19 @@ impl OwnershipTables {
     /// argument — the caller must then drop the owned-FFI-string flag.
     ///
     /// A **method** call is conservatively retained: a user-class method
-    /// can park any argument in a container it owns (`HashMap.put` stores
-    /// its key/value into `this.keys[]`), which the borrowed-parameter
-    /// annotation does not capture. Dropping the flag leaks (safe); keeping
-    /// it would free a pointer the collection still holds (use-after-free).
-    /// Free-function / native calls keep the precise `own`-param reading —
-    /// a borrowed argument is never retained there.
+    /// can park a borrowed argument in a field it owns (`Box.set(v)` →
+    /// `this.s = v`) with no ownership annotation to capture it. Only the
+    /// stdlib collection mutators carry the precise `container_move`
+    /// stamp; a user method has none, so absent a per-method retention
+    /// analysis the safe reading is "assume retained". Dropping the flag
+    /// leaks (safe); keeping it would let the scope-exit / per-iteration
+    /// free release a pointer the callee still holds — a use-after-free
+    /// (proven: a `Box` reading its stored string after a build loop).
+    ///
+    /// A **resolvable free-function / native** call reads the precise
+    /// `own`-parameter fact (the same one `drop_insertion` reads, keeping
+    /// the two passes in lock-step) — so a borrowed, non-retaining argument
+    /// (`__stringByteAt`, …) stays freeable and gets its per-iteration free.
     fn arg_is_moved(&self, target: &HirCallTarget, i: usize) -> bool {
         if matches!(target, HirCallTarget::Method { .. }) {
             return true;

@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A `let s = <concat>` built each loop iteration and passed to a method
+// that PARKS it in a field (`Box.set` → `this.s = v`) must NOT be freed
+// on the loop back-edge — the field still points at it after the loop.
+// Guards the conservative "a method may retain its argument" rule in
+// `ffi_string_ownership::arg_is_moved`: narrowing it to the collection
+// `container_move` stamp alone frees `s` per iteration → the post-loop
+// read is a use-after-free (observed as a wrong byte).
+class Box {
+    s : string;
+    constructor() { this.s = "init"; }
+    fn set(v : string) : void { this.s = v; }
+    fn get() : string { return this.s; }
+}
+
+fn main() : i32 {
+    let b : Box = new Box();
+    for (i of 0..1000) {
+        let s : string = "value_number_" + I64::toString(i as i64);
+        b.set(s);
+    }
+    // b.s holds the last iteration's buffer; a per-iteration free would
+    // have released it. 'v' == 118.
+    if (b.get().byteAt(0) != 118) { return 1; }
+    return 0;
+}
