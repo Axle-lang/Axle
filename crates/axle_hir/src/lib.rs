@@ -35,39 +35,42 @@
 //! - [`naming`] — HIR-internal name conventions (ctor/dtor keys,
 //!   async-frame and temp labels) shared across the sema/codegen
 //!   boundary.
-//! - [`control_flow`] — control-flow predicates over `HirStmt`
-//!   (`expr_can_break`, …) consumed by the sema walkers.
-//! - [`array_fill`] — the shared memset-shape predicate, the
-//!   anti-drift home read by both sema and codegen.
-//! - [`builtins`] — the `BuiltinId` → name table for builtin calls.
-//! - [`indices`] — `TypeIndices`, read-only derived indices over the
-//!   program's types.
-//! - [`span_index`] — span-keyed lookup acceleration for the LSP.
 //! - [`stdlib_metadata`] — the serialised stdlib-export blob
 //!   (`stdlib_meta.bin`) codec and lookup table.
-//! - [`visitor`] — `HirVisit` / `HirVisitMut` traits with exhaustive
-//!   `walk_hir_*` defaults.
+//!
+//! Helper bases (grouped by responsibility, re-exported at the crate root
+//! so `axle_hir::<module>::…` paths stay stable):
+//!
+//! - [`visitor`] — the traversal machinery: `HirVisit` / `HirVisitMut`
+//!   traits with exhaustive `walk_hir_*` defaults.
+//! - [`build`] — HIR construction: the [`NodeBuilder`] fresh-node maker.
+//! - [`query`] — read-only derivations that walk / interrogate the HIR:
+//!   `local_collect` (read/write sets), `probes` (subtree shape probes),
+//!   `control_flow` (predicates over `HirStmt`), `array_fill` (memset-shape
+//!   predicate), `indices` (`TypeIndices`), `span_index` (LSP span lookup).
+//! - [`tables`] — static lookup tables: `builtins` (`BuiltinId` → name),
+//!   `primitive_methods` (primitive-type method table).
 //!
 // === HIR modules ===
 pub mod analysis;
-pub mod array_fill;
 pub mod build;
-pub mod builtins;
-pub mod control_flow;
 pub mod expr;
 pub mod ids;
-pub mod indices;
 pub mod naming;
 pub mod ops;
 pub mod pattern;
-pub mod primitive_methods;
 pub mod program;
 pub mod query;
-pub mod span_index;
 pub mod stdlib_metadata;
 pub mod stmt;
+pub mod tables;
 pub mod ty;
 pub mod visitor;
+
+// Module re-exports keep the `axle_hir::<module>::…` paths stable after
+// the `query/` + `tables/` grouping, so external consumers are untouched.
+pub use query::{array_fill, control_flow, span_index};
+pub use tables::{builtins, primitive_methods};
 
 // === Re-exports: new HIR ===
 pub use build::NodeBuilder;
@@ -85,7 +88,6 @@ pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
     MethodId, ParamId, StringId, TypeId,
 };
-pub use indices::TypeIndices;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
@@ -94,6 +96,7 @@ pub use program::{
     HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
     ParamAbiAttrs, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,
 };
+pub use query::indices::TypeIndices;
 pub use query::probes::block_contains_arena_alloc;
 pub use query::{collect_local_reads, collect_local_writes};
 pub use stmt::{

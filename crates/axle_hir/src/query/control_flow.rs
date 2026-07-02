@@ -57,8 +57,8 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         HirStmtKind::If(i) => {
             let then_ok = block_terminates(&i.then_block, tail_is_exit);
             let else_ok = match i.else_branch() {
-                Some(super::stmt::HirElseRef::Block(b)) => block_terminates(b, tail_is_exit),
-                Some(super::stmt::HirElseRef::ElseIf(ei)) => stmt_terminates(ei, tail_is_exit),
+                Some(crate::stmt::HirElseRef::Block(b)) => block_terminates(b, tail_is_exit),
+                Some(crate::stmt::HirElseRef::ElseIf(ei)) => stmt_terminates(ei, tail_is_exit),
                 None => false,
             };
             then_ok && else_ok
