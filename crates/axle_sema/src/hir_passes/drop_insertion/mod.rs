@@ -93,9 +93,9 @@ use collectors::{
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
 
-use super::escape::{build_lookup_tables, CalleeOwnershipMap, MethodFidMap};
 use super::next_local_id;
 use crate::error::SemanticError;
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{
@@ -147,7 +147,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // params are `own` (a true move) vs borrowed, and which functions
     // provably return a fresh owned object. Computed once under a shared
     // borrow, before the mutable per-function rewrite loop.
-    let (callee_ownership, method_fids) = build_lookup_tables(program);
+    let facts = OwnershipFacts::build(program);
     let returns_owned_fresh = returns_fresh::compute(program);
     // Enums with a resource-owning payload field (`string` or an owning
     // object `HeapOwned<User>`): a local of one needs a tag-keyed
@@ -157,8 +157,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let tables = ProgramTables {
         destructors: &destructors,
         owning_enums: &owning_enums,
-        callee_ownership: &callee_ownership,
-        method_fids: &method_fids,
+        facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
@@ -193,8 +192,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
 struct ProgramTables<'a> {
     destructors: &'a HashSet<TypeId>,
     owning_enums: &'a HashSet<TypeId>,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
+    facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [bool],
 }
 
@@ -227,11 +225,10 @@ fn rewrite_function(
         next_local_id: next_id,
         new_locals: Vec::new(),
         transition_consumed: collect_transition_consumed(&f.body),
-        moved_out: collect_moved_out(&f.body, tables.callee_ownership, tables.method_fids),
+        moved_out: collect_moved_out(&f.body, tables.facts),
         explicit_freed: collect_explicit_freed(&f.body),
         array_drops: HashMap::new(),
-        callee_ownership: tables.callee_ownership,
-        method_fids: tables.method_fids,
+        facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
         unwind_stamps,
     };
@@ -346,17 +343,13 @@ pub(super) struct Walker<'a> {
     /// `let b = a` alias / reassignment defuse consults so the inline
     /// value's owned fields are freed exactly once.
     pub(super) owned_enum_locals: HashSet<LocalId>,
-    /// Per-callee parameter ownership, shared with the escape passes.
-    /// Lets the `Return` handler tell a borrowed argument (which the
-    /// callee cannot hand back) from one that may alias the returned
-    /// value, so a scratch passed borrowed into the returned call is
-    /// still freed.
-    pub(super) callee_ownership: &'a CalleeOwnershipMap,
-    /// Class-method dispatch table (`TypeId.0` → `MethodId.0` →
-    /// `FunctionId.0`). Resolves a `Call`-init method receiver to its
-    /// `FunctionId` so [`Self::call_returns_fresh_owned`] can consult
-    /// `returns_owned_fresh` for `let m = obj.make()` bindings.
-    pub(super) method_fids: &'a MethodFidMap,
+    /// Shared callee argument-ownership facts (resolution + per-param
+    /// ownership), also used by the escape passes. Lets the `Return`
+    /// handler tell a borrowed argument (which the callee cannot hand
+    /// back) from one that may alias the returned value, and resolves a
+    /// `Call`-init method receiver to its `FunctionId` so
+    /// [`Self::call_returns_fresh_owned`] can consult `returns_owned_fresh`.
+    pub(super) facts: &'a OwnershipFacts,
     /// `returns_owned_fresh[fid.0]` — `true` when that function provably
     /// returns a freshly-allocated owned object on every path. Gates the
     /// `Call`-init `DropOwnedObject` registration so a returned alias

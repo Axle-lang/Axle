@@ -5,10 +5,8 @@
 //! be safely promoted to arena by the rewriter in `promote.rs`.
 
 use super::frame_util::{alias_source_local, is_heap_owned_object};
-use crate::hir_passes::escape::{
-    callee_retains_arg_async, ctor_retains_arg, resolve_call_fid, CalleeAsyncMap,
-    CalleeOwnershipMap, CtorOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
-};
+use crate::hir_passes::escape::{OriginMap, OriginVariants};
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 use std::collections::{HashMap, HashSet};
@@ -34,10 +32,7 @@ pub(super) struct FrameWalker<'a> {
     reassigned_into: HashMap<u32, Vec<HirNodeId>>,
     reassign_aliases: Vec<(u32, u32)>,
     local_origins: &'a OriginMap,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
-    callee_async: &'a CalleeAsyncMap,
-    ctor_ownership: &'a CtorOwnershipMap,
+    facts: &'a OwnershipFacts,
     /// Stack of currently visited alloc nodes — top is the parent
     /// container for any struct/array/tuple init child.
     alloc_stack: Vec<HirNodeId>,
@@ -170,7 +165,7 @@ impl<'a> FrameWalker<'a> {
     /// the destructor also frees (double free). A `borrow` / inline
     /// argument is tied to the container. Mirror of the plain-call path.
     fn place_ctor_arg(&mut self, container: HirNodeId, class: u32, i: usize, arg: &HirExpr) {
-        if ctor_retains_arg(class, i, self.ctor_ownership) {
+        if self.facts.ctor_retains_arg(class, i) {
             self.mark_frame(arg);
         } else {
             self.add_alloc_dep(container, arg);
@@ -300,9 +295,8 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 // heap coroutine frame outliving the call, so an arena
                 // pointer reaching one dangles after the frame resets).
                 // Resolution shared with the stack-escape pass.
-                let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, arg) in c.args.iter().enumerate() {
-                    if callee_retains_arg_async(fid, i, self.callee_ownership, self.callee_async) {
+                    if self.facts.retains_arg_async(&c.target, i) {
                         self.mark_frame(arg);
                     }
                 }
@@ -393,13 +387,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
 /// **function**. Allocs whose only escape positions are scope-local
 /// (held by a non-frame-escaping container) end up outside the set,
 /// making them eligible for arena promotion.
-pub(super) fn collect_frame_escape(
-    block: &HirBlock,
-    callee_ownership: &CalleeOwnershipMap,
-    method_fids: &MethodFidMap,
-    callee_async: &CalleeAsyncMap,
-    ctor_ownership: &CtorOwnershipMap,
-) -> HashSet<HirNodeId> {
+pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::AllFour);
     let mut w = FrameWalker {
         direct: HashSet::new(),
@@ -409,10 +397,7 @@ pub(super) fn collect_frame_escape(
         reassigned_into: HashMap::new(),
         reassign_aliases: Vec::new(),
         local_origins: &local_origins,
-        callee_ownership,
-        method_fids,
-        callee_async,
-        ctor_ownership,
+        facts,
         alloc_stack: Vec::new(),
     };
     w.visit_block(block);

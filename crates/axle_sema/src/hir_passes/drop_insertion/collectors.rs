@@ -14,9 +14,7 @@
 //!
 //! Each is a small `HirVisit` pass over the function body.
 
-use crate::hir_passes::escape::{
-    callee_retains_arg, resolve_call_fid, CalleeOwnershipMap, MethodFidMap,
-};
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
@@ -67,13 +65,11 @@ pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
 /// argument (a receiver returns `this`; a ctor stores args into fields).
 pub(super) fn collect_exit_escaping_locals(
     expr: &HirExpr,
-    callee_ownership: &CalleeOwnershipMap,
-    method_fids: &MethodFidMap,
+    facts: &OwnershipFacts,
 ) -> HashSet<LocalId> {
     let mut v = ExitEscapeCollector {
         locals: HashSet::new(),
-        callee_ownership,
-        method_fids,
+        facts,
     };
     v.visit_expr(expr);
     v.locals
@@ -103,15 +99,10 @@ pub(super) fn collect_transition_consumed(body: &HirBlock) -> HashSet<LocalId> {
 /// `let m = make(); m.use();` binding stays freeable here. An unknown
 /// callee (constructor / builtin / lambda / import — no param list) is
 /// conservatively treated as a move, which at worst leaks (memory-safe).
-pub(super) fn collect_moved_out(
-    body: &HirBlock,
-    callee_ownership: &CalleeOwnershipMap,
-    method_fids: &MethodFidMap,
-) -> HashSet<LocalId> {
+pub(super) fn collect_moved_out(body: &HirBlock, facts: &OwnershipFacts) -> HashSet<LocalId> {
     let mut v = MovedOutCollector {
         moved: HashSet::new(),
-        callee_ownership,
-        method_fids,
+        facts,
     };
     v.visit_block(body);
     v.moved
@@ -142,8 +133,7 @@ impl HirVisit for LocalCollector {
 
 struct ExitEscapeCollector<'a> {
     locals: HashSet<LocalId>,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
+    facts: &'a OwnershipFacts,
 }
 
 impl HirVisit for ExitEscapeCollector<'_> {
@@ -157,9 +147,8 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // hand back. A borrowed positional arg cannot be the return
             // (E0513), so pruning its subtree keeps that local freeable.
             HirExprKind::Call(c) if matches!(c.target, HirCallTarget::Function(_)) => {
-                let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, a) in c.args.iter().enumerate() {
-                    if callee_retains_arg(fid, i, self.callee_ownership) {
+                    if self.facts.retains_arg(&c.target, i) {
                         self.visit_expr(a);
                     }
                 }
@@ -202,8 +191,7 @@ impl HirVisit for ExplicitFreeCollector {
 
 struct MovedOutCollector<'a> {
     moved: HashSet<LocalId>,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
+    facts: &'a OwnershipFacts,
 }
 
 impl HirVisit for MovedOutCollector<'_> {
@@ -213,10 +201,9 @@ impl HirVisit for MovedOutCollector<'_> {
                 // An argument is moved only when the callee keeps it (an
                 // `own` param); a borrowed param / method receiver does not
                 // move it. The resolution is shared with the escape passes.
-                let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, a) in c.args.iter().enumerate() {
                     if let HirExprKind::Local(id) = a.kind {
-                        if callee_retains_arg(fid, i, self.callee_ownership) {
+                        if self.facts.retains_arg(&c.target, i) {
                             self.moved.insert(id);
                         }
                     }
@@ -333,23 +320,24 @@ mod exit_escape_tests {
     fn test_collect_exit_escaping_prunes_borrowed_fn_arg() {
         // `return f(buf)` where `buf` is a borrowed param: the fresh
         // `string` can't alias `buf`, so it is pruned (stays freeable).
-        let ownership = vec![vec![OwnershipKind::Borrowed]];
-        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &ownership, &Vec::new());
+        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new());
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &facts);
         assert!(!escaping.contains(&LocalId::new(7)));
     }
 
     #[test]
     fn test_collect_exit_escaping_keeps_own_fn_arg() {
         // An `own` param may be handed back by the callee — kept.
-        let ownership = vec![vec![OwnershipKind::Owned]];
-        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &ownership, &Vec::new());
+        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Owned]], Vec::new());
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &facts);
         assert!(escaping.contains(&LocalId::new(7)));
     }
 
     #[test]
     fn test_collect_exit_escaping_keeps_directly_returned_local() {
         // `return buf` — the local IS the value, never freeable.
-        let escaping = collect_exit_escaping_locals(&local(7), &Vec::new(), &Vec::new());
+        let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
+        let escaping = collect_exit_escaping_locals(&local(7), &facts);
         assert!(escaping.contains(&LocalId::new(7)));
     }
 }

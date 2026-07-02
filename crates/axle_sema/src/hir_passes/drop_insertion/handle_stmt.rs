@@ -341,8 +341,7 @@ impl Walker<'_> {
                 // Locals that may alias the value (everything except a
                 // scratch passed borrowed into the returned call, which
                 // E0513 forbids the callee from handing back).
-                let escaping =
-                    collect_exit_escaping_locals(&e, self.callee_ownership, self.method_fids);
+                let escaping = collect_exit_escaping_locals(&e, self.facts);
                 if self.reads_freeable_owning_binding(&e, &escaping) {
                     // A freeable scratch hides in the value: hoist the value,
                     // free every owning binding except the ones it aliases,
@@ -463,8 +462,8 @@ mod tests {
         let mut errors = Vec::new();
         let destructors = HashSet::new();
         let owning_enums = HashSet::new();
-        let callee_ownership = crate::hir_passes::escape::CalleeOwnershipMap::default();
-        let method_fids = crate::hir_passes::escape::MethodFidMap::default();
+        let facts =
+            crate::hir_shared::ownership_facts::OwnershipFacts::from_tables(Vec::new(), Vec::new());
         let returns_owned_fresh: Vec<bool> = Vec::new();
         let mut unwind_stamps = HashMap::new();
         let mut walker = Walker {
@@ -486,8 +485,7 @@ mod tests {
             array_drops: HashMap::new(),
             owning_enums: &owning_enums,
             owned_enum_locals: HashSet::new(),
-            callee_ownership: &callee_ownership,
-            method_fids: &method_fids,
+            facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,
             unwind_stamps: &mut unwind_stamps,
         };

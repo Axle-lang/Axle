@@ -48,7 +48,7 @@ mod escape;
 mod frame_util;
 mod promote;
 
-use super::{CalleeAsyncMap, CalleeOwnershipMap, CtorOwnershipMap, MethodFidMap};
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{HirFunctionKind, HirProgram, TypeId};
 use std::collections::HashSet;
@@ -60,13 +60,7 @@ use promote::ArenaPromoter;
 /// Must run **after** `super::promote_stack_allocations` — the
 /// stack pass clears the trivially-non-escaping case first, leaving
 /// only allocs that escape SOMEWHERE for this pass to classify.
-pub(super) fn promote_arena_allocations(
-    program: &mut HirProgram,
-    callee_ownership: &CalleeOwnershipMap,
-    method_fids: &MethodFidMap,
-    callee_async: &CalleeAsyncMap,
-    ctor_ownership: &CtorOwnershipMap,
-) {
+pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &OwnershipFacts) {
     let classes_with_dtor = collect_destructor_classes(program);
     let HirProgram {
         functions,
@@ -82,13 +76,7 @@ pub(super) fn promote_arena_allocations(
         if f.is_async || f.is_native {
             continue;
         }
-        let frame = collect_frame_escape(
-            &f.body,
-            callee_ownership,
-            method_fids,
-            callee_async,
-            ctor_ownership,
-        );
+        let frame = collect_frame_escape(&f.body, facts);
         ArenaPromoter::new(frame, &classes_with_dtor, stdlib_handle_classes)
             .visit_block(&mut f.body);
     }
@@ -115,6 +103,7 @@ fn collect_destructor_classes(program: &HirProgram) -> HashSet<TypeId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_shared::ownership_facts::OwnershipFacts;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -152,33 +141,6 @@ mod tests {
         prog
     }
 
-    fn callee_ownership(prog: &HirProgram) -> CalleeOwnershipMap {
-        prog.functions
-            .iter()
-            .map(|f| f.params.iter().map(|p| p.ownership).collect())
-            .collect()
-    }
-
-    fn method_fids(prog: &HirProgram) -> MethodFidMap {
-        prog.types
-            .iter()
-            .map(|(_, def)| match def {
-                axle_hir::HirTypeDef::Class { methods, .. } => {
-                    methods.iter().map(|fid| fid.0).collect()
-                }
-                _ => Vec::new(),
-            })
-            .collect()
-    }
-
-    fn async_table(prog: &HirProgram) -> CalleeAsyncMap {
-        prog.functions.iter().map(|f| f.is_async).collect()
-    }
-
-    fn ctor_ownership(prog: &HirProgram) -> CtorOwnershipMap {
-        super::super::build_ctor_ownership(prog)
-    }
-
     /// Returned alloc must remain `HeapAlloc` — it crosses the
     /// function boundary so the arena reset would dangle the caller.
     #[test]
@@ -192,11 +154,8 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let co = callee_ownership(&prog);
-        let mf = method_fids(&prog);
-        let at = async_table(&prog);
-        let cto = ctor_ownership(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -221,11 +180,8 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let co = callee_ownership(&prog);
-        let mf = method_fids(&prog);
-        let at = async_table(&prog);
-        let cto = ctor_ownership(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -270,11 +226,8 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let co = callee_ownership(&prog);
-        let mf = method_fids(&prog);
-        let at = async_table(&prog);
-        let cto = ctor_ownership(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -310,11 +263,8 @@ mod tests {
             sp(),
         );
         let mut prog = make_program(body);
-        let co = callee_ownership(&prog);
-        let mf = method_fids(&prog);
-        let at = async_table(&prog);
-        let cto = ctor_ownership(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted a Return(Some(_)) above");
         };
@@ -373,11 +323,8 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        let co = callee_ownership(&prog);
-        let mf = method_fids(&prog);
-        let at = async_table(&prog);
-        let cto = ctor_ownership(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -488,11 +435,8 @@ mod tests {
                 ..Default::default()
             });
         }
-        let co = callee_ownership(&prog);
-        let mf = method_fids(&prog);
-        let at = async_table(&prog);
-        let cto = ctor_ownership(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };
@@ -531,11 +475,8 @@ mod tests {
         push_empty_class(&mut prog, 0, "Box");
         push_empty_class(&mut prog, 1, "Inner");
         push_ctor(&mut prog, 1, box_ty, OwnershipKind::Borrowed);
-        let co = callee_ownership(&prog);
-        let mf = method_fids(&prog);
-        let at = async_table(&prog);
-        let cto = ctor_ownership(&prog);
-        promote_arena_allocations(&mut prog, &co, &mf, &at, &cto);
+        let facts = OwnershipFacts::build(&prog);
+        promote_arena_allocations(&mut prog, &facts);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("test fixture inserted an Expression statement above");
         };

@@ -30,9 +30,33 @@ pub(crate) struct OwnershipFacts {
     param_ownership: Vec<Vec<OwnershipKind>>,
     /// Class method dispatch: `TypeId.0` → `MethodId.0` → `FunctionId.0`.
     method_fids: Vec<Vec<u32>>,
+    /// Constructor *value*-parameter ownership by `TypeId.0` → value-param
+    /// index. The implicit `self` receiver (param 0) is peeled, so a
+    /// `new Class(a, b)` allocation's `args[i]` maps to entry `[i]`.
+    ctor_ownership: Vec<Vec<OwnershipKind>>,
+    /// `is_async` by `FunctionId.0` — an async callee heap-frames every
+    /// argument regardless of the declared convention.
+    is_async: Vec<bool>,
 }
 
 impl OwnershipFacts {
+    /// Build directly from the two core tables — for unit tests that
+    /// exercise a resolver without a whole `HirProgram`. Constructors and
+    /// async flags default empty (their predicates then answer the
+    /// no-record default).
+    #[cfg(test)]
+    pub(crate) fn from_tables(
+        param_ownership: Vec<Vec<OwnershipKind>>,
+        method_fids: Vec<Vec<u32>>,
+    ) -> Self {
+        Self {
+            param_ownership,
+            method_fids,
+            ctor_ownership: Vec::new(),
+            is_async: Vec::new(),
+        }
+    }
+
     /// Snapshot the program's callee argument-ownership facts once.
     pub(crate) fn build(program: &HirProgram) -> Self {
         let param_ownership = program
@@ -50,9 +74,22 @@ impl OwnershipFacts {
                 _ => Vec::new(),
             })
             .collect();
+        let mut ctor_ownership: Vec<Vec<OwnershipKind>> = vec![Vec::new(); program.types.len()];
+        for f in &program.functions {
+            if let axle_hir::HirFunctionKind::Constructor { class, .. } = f.kind {
+                if let Some(slot) = ctor_ownership.get_mut(class.0 as usize) {
+                    // Param 0 is the implicit `self` receiver; a
+                    // `new Class(..)` allocation's value args start at 1.
+                    *slot = f.params.iter().skip(1).map(|p| p.ownership).collect();
+                }
+            }
+        }
+        let is_async = program.functions.iter().map(|f| f.is_async).collect();
         Self {
             param_ownership,
             method_fids,
+            ctor_ownership,
+            is_async,
         }
     }
 
@@ -90,5 +127,33 @@ impl OwnershipFacts {
             Some(k) => k.retains_argument(),
             None => true,
         }
+    }
+
+    /// The escape-pass variant of [`Self::retains_arg`]: an `async` callee
+    /// retains EVERY argument (moved into a heap coroutine frame the
+    /// caller's `Future` owns, outliving the synchronous return). Strictly
+    /// more conservative than [`Self::retains_arg`] — it can only widen the
+    /// heap-resident set, never shrink it.
+    pub(crate) fn retains_arg_async(&self, target: &HirCallTarget, i: usize) -> bool {
+        if let Some(fid) = self.resolve(target) {
+            if self.is_async.get(fid as usize).copied().unwrap_or(true) {
+                return true;
+            }
+        }
+        self.retains_arg(target, i)
+    }
+
+    /// `true` when the constructor of `class` keeps ownership of value
+    /// argument `i` past return (its value parameter is `own`). A class
+    /// with no recorded constructor, or an out-of-range index, is `false`:
+    /// the value is a `borrow` / inline aggregate child that may share the
+    /// container's (arena/stack) lifetime — the mirror of [`Self::retains_arg`]
+    /// for a `new Class(..)` allocation, which carries no static call target.
+    pub(crate) fn ctor_retains_arg(&self, class: u32, i: usize) -> bool {
+        self.ctor_ownership
+            .get(class as usize)
+            .and_then(|params| params.get(i))
+            .map(|k| k.retains_argument())
+            .unwrap_or(false)
     }
 }

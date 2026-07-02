@@ -192,7 +192,7 @@ impl Walker<'_> {
         let skip = if super::is_returnable_pod(&ty) {
             HashSet::new()
         } else {
-            collect_exit_escaping_locals(&result, self.callee_ownership, self.method_fids)
+            collect_exit_escaping_locals(&result, self.facts)
         };
         let (tmp, decl) = self.hoist_into_temp(*result, block.span);
         rewritten.push(decl);
@@ -360,7 +360,7 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init.kind else {
             return false;
         };
-        let fid = crate::hir_passes::escape::resolve_call_fid(&call.target, self.method_fids);
+        let fid = self.facts.resolve(&call.target);
         fid.is_some_and(|f| {
             self.returns_owned_fresh
                 .get(f as usize)
