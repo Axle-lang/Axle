@@ -227,6 +227,7 @@ pub struct HirFunction {
     /// any reader that depends on the analysis having run must
     /// gate on it via the `may_throw::compute` invocation in the
     /// HIR-builder pipeline.
+    #[serde(default)]
     pub may_throw: bool,
     /// `true` when this `String`-returning function transfers ownership
     /// of a freshly-allocated buffer to its caller — every `return` /
@@ -246,6 +247,7 @@ pub struct HirFunction {
     /// fresh `HirFunction` before the analysis ran is conservatively
     /// non-owning, so no caller frees a value the analysis hasn't proven
     /// owned.
+    #[serde(default)]
     pub returns_owned_string: bool,
     /// `true` when this function's body contains a reachable
     /// `HirExprKind::ArenaAlloc`. Computed by

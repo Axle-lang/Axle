@@ -89,6 +89,15 @@ impl LocalId {
     }
 }
 
+impl From<u32> for LocalId {
+    /// The `From<u32>` the generic `IdAllocator<LocalId>` mints through, so a
+    /// per-function local minter is the shared checked allocator, not an
+    /// open-coded `next_local += 1`.
+    fn from(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 /// Identifier of a function parameter within a [`crate::HirFunction`].
 #[derive(
     Debug,

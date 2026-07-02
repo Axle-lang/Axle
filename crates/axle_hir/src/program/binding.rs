@@ -155,6 +155,7 @@ pub struct HirLocal {
     /// `#[axle_native]` shim. Codegen emits `axle_string_free` at
     /// function exit. Populated by
     /// `analysis::ffi_string_ownership::compute`.
+    #[serde(default)]
     pub owns_ffi_string: bool,
     /// `Some(N)` when the local was initialised by a `T[N]` /
     /// `T[N](v)` / `malloc<T>(N)` expression with a constant `N`.

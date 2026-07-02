@@ -81,9 +81,11 @@ impl HirIfStmt {
     /// The terminal `else { … }` block, if the else arm is a block
     /// (`None` for a bare `if` or an `else if` chain).
     pub fn else_block(&self) -> Option<&HirBlock> {
+        // Exhaustive (no `_`): a new `HirElse` variant must be classified
+        // here rather than silently returning `None`.
         match &self.else_arm {
             Some(HirElse::Block(block)) => Some(block),
-            _ => None,
+            Some(HirElse::ElseIf(_)) | None => None,
         }
     }
 
@@ -92,7 +94,7 @@ impl HirIfStmt {
     pub fn else_if(&self) -> Option<&HirStmt> {
         match &self.else_arm {
             Some(HirElse::ElseIf(stmt)) => Some(stmt),
-            _ => None,
+            Some(HirElse::Block(_)) | None => None,
         }
     }
 }

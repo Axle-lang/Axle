@@ -37,3 +37,41 @@ pub trait NodeBuilder {
         HirExpr::error(self.node_ids().fresh(), span, ty)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::HirNodeId;
+
+    struct Carrier {
+        ids: NodeIdAllocator,
+    }
+    impl NodeBuilder for Carrier {
+        fn node_ids(&mut self) -> &mut NodeIdAllocator {
+            &mut self.ids
+        }
+    }
+
+    #[test]
+    fn test_build_expr_mints_fresh_increasing_ids() {
+        let mut c = Carrier {
+            ids: NodeIdAllocator::new(10),
+        };
+        let a = c.build_expr(Span::dummy(), HirType::Unit, HirExprKind::This);
+        let b = c.build_expr(Span::dummy(), HirType::Unit, HirExprKind::This);
+        assert_eq!(a.id, HirNodeId::new(10));
+        assert_eq!(b.id, HirNodeId::new(11));
+        assert_ne!(a.id, b.id, "each build_expr must mint a distinct id");
+    }
+
+    #[test]
+    fn test_build_error_is_error_kind_with_fresh_id() {
+        let mut c = Carrier {
+            ids: NodeIdAllocator::new(0),
+        };
+        let e = c.build_error(Span::dummy(), HirType::Unit);
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(e.id, HirNodeId::new(0));
+        assert_eq!(e.ty, HirType::Unit);
+    }
+}
