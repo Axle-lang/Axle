@@ -2,22 +2,26 @@
 //! its argument", built once from the program and read by every pass that
 //! reasons about argument ownership.
 //!
-//! Three passes historically re-derived the same two facts — (1) a call
-//! target → `FunctionId` resolution, (2) a per-parameter ownership lookup
-//! — independently: the escape / arena promoter (`hir_passes::escape`,
-//! shared with `drop_insertion`), the FFI-string owner
-//! (`hir_analyses::ffi_string_ownership`, a self-admitted clone), and the
-//! E0501 move-into-slot check (`hir_checks::ownership::flow`). Divergence
-//! between them mis-frees or leaks with no diagnostic. This type is that
-//! resolution, once.
+//! Passes historically re-derived the same two facts — (1) a call target →
+//! `FunctionId` resolution, (2) a per-parameter `own` ownership lookup —
+//! independently. This type is that resolution, once, read by the escape /
+//! arena promoter (`hir_passes::escape`, shared with `drop_insertion`) and
+//! the FFI-string owner (`hir_analyses::ffi_string_ownership`, formerly a
+//! self-admitted clone). Divergence between those mis-frees or leaks with
+//! no diagnostic.
 //!
-//! It exposes the raw facts plus the named predicate *variants* each
+//! It carries the raw tables (`param_ownership`, `method_fids`,
+//! `ctor_ownership`, `is_async`) plus the named predicate *variants* each
 //! consumer needs — the predicates genuinely differ (escape reads `own`
-//! only; E0501 reads `own` OR a `container_move == Consumes` reclaim
-//! stamp; the FFI-string owner adds a conservative "any method may retain"
+//! only; the FFI-string owner adds a conservative "any method may retain"
 //! rule at its own site), so the shared part is the tables + resolution,
-//! not one merged verdict. Each variant is documented policy, not a hidden
-//! second copy.
+//! not one merged verdict.
+//!
+//! NOT covered here: the E0501 move-into-slot check
+//! (`hir_checks::ownership::flow`) reads a parameter's `container_move`
+//! stamp directly off `HirParameter` — this type carries no `container_move`
+//! table. It resolves its callee separately (its `Constructor` handling and
+//! `container_move` predicate are E0501-specific).
 
 use axle_common::OwnershipKind;
 use axle_hir::{HirCallTarget, HirProgram};
