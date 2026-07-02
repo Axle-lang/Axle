@@ -56,6 +56,7 @@ pub mod control_flow;
 pub mod expr;
 pub mod ids;
 pub mod indices;
+pub mod local_collect;
 pub mod naming;
 pub mod node_builder;
 pub mod ops;
@@ -84,6 +85,7 @@ pub use ids::{
     MethodId, ParamId, StringId, TypeId,
 };
 pub use indices::TypeIndices;
+pub use local_collect::{collect_local_reads, collect_local_writes};
 pub use node_builder::NodeBuilder;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;

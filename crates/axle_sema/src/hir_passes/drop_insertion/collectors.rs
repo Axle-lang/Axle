@@ -46,7 +46,7 @@ pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
 
 /// Collect every `LocalId` referenced (read) anywhere inside `expr`.
 pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
-    crate::hir_shared::local_collect::collect_local_reads(expr)
+    axle_hir::collect_local_reads(expr)
 }
 
 /// Collect the locals that may *alias the value* `expr` produces — the

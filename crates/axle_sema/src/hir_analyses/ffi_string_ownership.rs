@@ -75,7 +75,7 @@ fn arg_is_moved(facts: &OwnershipFacts, target: &HirCallTarget, i: usize) -> boo
 /// flag leaks the buffer instead — a leak is safe, a dangling pointer
 /// is not, so the conservative direction is always to drop.
 fn collect_candidate_reads(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut HashSet<u32>) {
-    for id in crate::hir_shared::local_collect::collect_local_reads(expr) {
+    for id in axle_hir::collect_local_reads(expr) {
         if candidates.contains(&id.0) {
             out.insert(id.0);
         }

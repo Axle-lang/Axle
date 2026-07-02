@@ -174,7 +174,7 @@ fn holds_owned_locals(
 
 /// Locals written anywhere after their declaration (any assignment form).
 fn reassigned_locals(f: &HirFunction) -> HashSet<LocalId> {
-    crate::hir_shared::local_collect::collect_local_writes(&f.body)
+    axle_hir::collect_local_writes(&f.body)
 }
 
 /// `true` when `expr` produces (or forwards) a freshly-owned string buffer.

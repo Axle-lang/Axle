@@ -1,16 +1,19 @@
 //! Shared HIR-walk collectors — the reusable "walk a subtree, gather the
-//! locals" helpers that retire the per-pass bespoke `impl HirVisit`
-//! structs. A pass wanting the set of locals a value reads calls
+//! locals" helpers that retire per-consumer bespoke `impl HirVisit`
+//! structs. A consumer wanting the set of locals a value reads calls
 //! [`collect_local_reads`] instead of re-declaring a one-off visitor.
+//!
+//! Lives in `axle_hir` (L1): a pure HIR walk over `HirExpr` / `HirBlock`,
+//! usable by any HIR consumer.
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, LocalId};
+use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use crate::{HirBlock, HirExpr, HirExprKind, HirLValue, LocalId};
 use std::collections::HashSet;
 
 /// Every `LocalId` that appears as a read (a `Local(id)` expression)
 /// anywhere in `expr`'s subtree. Write targets are *not* included — a
-/// pass that also needs assignment lvalues wants a different walk.
-pub(crate) fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
+/// consumer that also needs assignment lvalues wants a different walk.
+pub fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
     struct Reads(HashSet<LocalId>);
     impl HirVisit for Reads {
         fn visit_expr(&mut self, expr: &HirExpr) {
@@ -29,7 +32,7 @@ pub(crate) fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
 /// bare local) anywhere in `block`. A `Field` / `Index` / `Deref` write
 /// reaches its root through a receiver the canonical descent visits as a
 /// read, so only a direct `Local` write target lands here.
-pub(crate) fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
+pub fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
     struct Writes(HashSet<LocalId>);
     impl HirVisit for Writes {
         fn visit_expr(&mut self, expr: &HirExpr) {
@@ -47,8 +50,8 @@ pub(crate) fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{HirNodeId, HirType};
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType};
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)

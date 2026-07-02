@@ -15,9 +15,7 @@
 //!   call-target → `FunctionId` resolver + per-parameter `own` ownership
 //!   table, built once from the program.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
-//! - [`local_collect`] — walk-a-subtree local read/write collectors.
 
-pub(crate) mod local_collect;
 pub(crate) mod ownership_facts;
 pub(crate) mod probes;
 pub(crate) mod string_facts;
