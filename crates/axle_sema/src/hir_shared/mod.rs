@@ -17,5 +17,4 @@
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
 
 pub(crate) mod ownership_facts;
-pub(crate) mod probes;
 pub(crate) mod string_facts;

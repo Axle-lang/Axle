@@ -1,13 +1,15 @@
 //! Boolean subtree probes — short-circuiting `HirVisit` walks that answer
 //! "does this block contain shape X?". Shared so the same probe isn't
-//! re-spelled per analysis.
+//! re-spelled per consumer.
+//!
+//! Lives in `axle_hir` (L1): pure HIR walks, usable by any consumer.
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use crate::{HirBlock, HirExpr, HirExprKind};
 
 /// `true` when `block` contains at least one `ArenaAlloc` expression.
 /// Short-circuits at the first hit (arena-heavy code bails immediately).
-pub(crate) fn block_contains_arena_alloc(block: &HirBlock) -> bool {
+pub fn block_contains_arena_alloc(block: &HirBlock) -> bool {
     #[derive(Default)]
     struct Detector {
         found: bool,
@@ -25,6 +27,6 @@ pub(crate) fn block_contains_arena_alloc(block: &HirBlock) -> bool {
         }
     }
     let mut d = Detector::default();
-    axle_hir::visitor::walk_hir_block(&mut d, block);
+    walk_hir_block(&mut d, block);
     d.found
 }

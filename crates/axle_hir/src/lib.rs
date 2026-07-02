@@ -62,6 +62,7 @@ pub mod node_builder;
 pub mod ops;
 pub mod pattern;
 pub mod primitive_methods;
+pub mod probes;
 pub mod program;
 pub mod span_index;
 pub mod stdlib_metadata;
