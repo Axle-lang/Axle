@@ -13,6 +13,7 @@ use super::{
     collectors::{collect_exit_escaping_locals, collect_locals},
     Walker,
 };
+use crate::hir_shared::node_builder::NodeBuilder;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
@@ -21,10 +22,6 @@ use axle_hir::{
 };
 
 impl Walker<'_> {
-    pub(super) fn fresh_id(&mut self) -> HirNodeId {
-        self.ids.fresh()
-    }
-
     /// The owning bindings to release, in LIFO drop order (innermost
     /// scope first, reverse registration within each scope), across scopes
     /// `[from..]` and keeping only those `keep` accepts. Shared core of the
@@ -202,8 +199,7 @@ impl Walker<'_> {
             }
             rewritten.push(self.mk_dec_stmt(local, block.span));
         }
-        block.result = Some(Box::new(HirExpr::new(
-            self.fresh_id(),
+        block.result = Some(Box::new(self.build_expr(
             block.span,
             ty,
             HirExprKind::Local(tmp),

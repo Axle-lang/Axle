@@ -13,6 +13,7 @@ use super::{
     is_heap_array, is_returnable_pod, Walker,
 };
 use crate::error::SemanticError;
+use crate::hir_shared::node_builder::NodeBuilder;
 use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 use std::collections::HashSet;
@@ -334,7 +335,7 @@ impl Walker<'_> {
                 let (tmp, decl) = self.hoist_into_temp(e, span);
                 out.push(decl);
                 self.emit_exit_decs(out, &HashSet::new(), span);
-                let ret = HirExpr::new(self.fresh_id(), span, ty, HirExprKind::Local(tmp));
+                let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
                 out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
             }
             Some(e) => {
@@ -350,7 +351,7 @@ impl Walker<'_> {
                     let (tmp, decl) = self.hoist_into_temp(e, span);
                     out.push(decl);
                     self.emit_exit_decs(out, &escaping, span);
-                    let ret = HirExpr::new(self.fresh_id(), span, ty, HirExprKind::Local(tmp));
+                    let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
                     out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
                 } else {
                     // Every read may alias the result: skip it and return the

@@ -95,6 +95,7 @@ use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBuffer
 
 use super::next_local_id;
 use crate::error::SemanticError;
+use crate::hir_shared::node_builder::NodeBuilder;
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
@@ -360,6 +361,12 @@ pub(super) struct Walker<'a> {
     /// [`Self::stamp_throwing_calls`]; drained into
     /// `HirProgram::call_site_unwind_cleanups` after the walk.
     pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, Vec<HirStmt>>,
+}
+
+impl NodeBuilder for Walker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl HirStmtRewrite for Walker<'_> {

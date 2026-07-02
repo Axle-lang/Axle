@@ -12,6 +12,7 @@
 //! the documented MVP evaluation-order trade for `g() + await f`
 //! shapes.
 
+use crate::hir_shared::node_builder::NodeBuilder;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::async_await_temp_name;
@@ -46,6 +47,12 @@ pub(super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
 struct Hoister<'a> {
     ids: &'a mut NodeIdAllocator,
     locals: &'a mut Vec<HirLocal>,
+}
+
+impl NodeBuilder for Hoister<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl HirStmtRewrite for Hoister<'_> {
@@ -127,12 +134,7 @@ impl Hoister<'_> {
             let local = self.fresh_local(&e.ty, span);
             let await_expr = std::mem::replace(
                 e,
-                HirExpr::new(
-                    self.ids.fresh(),
-                    span,
-                    e.ty.clone(),
-                    HirExprKind::Local(local),
-                ),
+                self.build_expr(span, e.ty.clone(), HirExprKind::Local(local)),
             );
             out.push(HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {
