@@ -21,14 +21,13 @@ use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 /// Flag every value-position use of a trait that has zero implementors.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mut flagged: HashSet<TypeId> = HashSet::new();
-    for f in &program.functions {
-        // A native FFI stub (`execute(Runnable)`) and a carried-body stdlib
-        // collection internal carry trait-typed signatures whose implementor
-        // legitimately lives in another unit — they are not user value uses
-        // that reach a local dispatch table, so they never ICE here. Skipping
-        // them keeps the check to user-authored value positions.
-        if f.is_native || f.carried_body {
-            continue;
+    super::harness::for_each_user_function(program, errors, |f, errors| {
+        // A carried-body stdlib collection internal carries trait-typed
+        // signatures whose implementor legitimately lives in another unit —
+        // not a user value use that reaches a local dispatch table, so it
+        // never ICEs here. (The harness already skips `is_native`.)
+        if f.carried_body {
+            return;
         }
         for p in &f.params {
             consider(program, &p.ty, p.span, &mut flagged, errors);
@@ -37,7 +36,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         for l in &f.locals {
             consider(program, &l.ty, l.span, &mut flagged, errors);
         }
-    }
+    });
     for (_, def) in &program.types {
         let (HirTypeDef::Class { fields, .. } | HirTypeDef::Struct { fields, .. }) = def else {
             continue;
