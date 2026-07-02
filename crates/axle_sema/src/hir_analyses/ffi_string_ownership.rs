@@ -35,98 +35,36 @@
 //! method / lambda / import — no static parameter list) is treated as
 //! a move for the same conservative reason.
 
-use axle_common::OwnershipKind;
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, LocalId,
+    HirStmtKind, HirType, LocalId,
 };
 use std::collections::HashSet;
 
-/// Per-callee parameter ownership indexed by `FunctionId.0`, paired
-/// with a class-method dispatch table indexed by `TypeId.0` (each
-/// inner vec maps `MethodId.0` → `FunctionId.0`). Lets the
-/// disqualifier resolve a `Call` argument's parameter ownership in
-/// O(1), mirroring `hir_passes::escape::build_lookup_tables` — the
-/// fact (which callee params are `own`) is the same one
-/// `drop_insertion` reads, so the two passes stay in lock-step.
-struct OwnershipTables {
-    callee_ownership: Vec<Vec<OwnershipKind>>,
-    method_fids: Vec<Vec<u32>>,
-}
-
-impl OwnershipTables {
-    fn build(program: &HirProgram) -> Self {
-        let callee_ownership = program
-            .functions
-            .iter()
-            .map(|f| f.params.iter().map(|p| p.ownership).collect())
-            .collect();
-        let method_fids = program
-            .types
-            .iter()
-            .map(|(_, def)| match def {
-                HirTypeDef::Class { methods, .. } => methods.iter().map(|m| m.0).collect(),
-                _ => Vec::new(),
-            })
-            .collect();
-        Self {
-            callee_ownership,
-            method_fids,
-        }
-    }
-
-    /// Resolve a call target to its `FunctionId.0`, or `None` for a
-    /// target with no static parameter list (constructor / builtin /
-    /// trait method / vector builtin / lambda / import).
-    fn resolve_fid(&self, target: &HirCallTarget) -> Option<u32> {
-        match target {
-            HirCallTarget::Function(fid) => Some(fid.0),
-            HirCallTarget::Method { class, method } => self
-                .method_fids
-                .get(class.0 as usize)
-                .and_then(|m| m.get(method.0 as usize))
-                .copied(),
-            HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Builtin(_)
-            | HirCallTarget::Constructor(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Lambda(_)
-            | HirCallTarget::Import(_) => None,
-        }
-    }
-
-    /// `true` when callee parameter `i` may take ownership of its
-    /// argument — the caller must then drop the owned-FFI-string flag.
-    ///
-    /// A **method** call is conservatively retained: a user-class method
-    /// can park a borrowed argument in a field it owns (`Box.set(v)` →
-    /// `this.s = v`) with no ownership annotation to capture it. Only the
-    /// stdlib collection mutators carry the precise `container_move`
-    /// stamp; a user method has none, so absent a per-method retention
-    /// analysis the safe reading is "assume retained". Dropping the flag
-    /// leaks (safe); keeping it would let the scope-exit / per-iteration
-    /// free release a pointer the callee still holds — a use-after-free
-    /// (proven: a `Box` reading its stored string after a build loop).
-    ///
-    /// A **resolvable free-function / native** call reads the precise
-    /// `own`-parameter fact (the same one `drop_insertion` reads, keeping
-    /// the two passes in lock-step) — so a borrowed, non-retaining argument
-    /// (`__stringByteAt`, …) stays freeable and gets its per-iteration free.
-    fn arg_is_moved(&self, target: &HirCallTarget, i: usize) -> bool {
-        if matches!(target, HirCallTarget::Method { .. }) {
-            return true;
-        }
-        let Some(fid) = self.resolve_fid(target) else {
-            return true;
-        };
-        let Some(params) = self.callee_ownership.get(fid as usize) else {
-            return true;
-        };
-        params.get(i).map(|k| k.retains_argument()).unwrap_or(true)
-    }
+/// `true` when passing a candidate as argument `i` of `target` moves the
+/// buffer out — the caller must then drop the owned-FFI-string flag.
+///
+/// Ownership resolution is shared through [`OwnershipFacts`]; this adds the
+/// one FFI-string-specific *policy* on top: a **method** call is
+/// conservatively retained. A user-class method can park a borrowed
+/// argument in a field it owns (`Box.set(v)` → `this.s = v`) with no
+/// ownership annotation to capture it; only stdlib collection mutators
+/// carry the precise `container_move` stamp, so absent a per-method
+/// retention analysis the safe reading is "assume retained". Dropping the
+/// flag leaks (safe); keeping it would let the scope-exit / per-iteration
+/// free release a pointer the callee still holds — a use-after-free
+/// (proven: a `Box` reading its stored string after a build loop).
+///
+/// A **resolvable free-function / native** call reads the precise
+/// `own`-parameter fact (the same [`OwnershipFacts::retains_arg`] the
+/// escape / drop passes read), so a borrowed, non-retaining argument
+/// (`__stringByteAt`, …) stays freeable and gets its per-iteration free.
+fn arg_is_moved(facts: &OwnershipFacts, target: &HirCallTarget, i: usize) -> bool {
+    matches!(target, HirCallTarget::Method { .. }) || facts.retains_arg(target, i)
 }
 
 /// Collect every candidate `Local` read anywhere in `expr`'s subtree
@@ -179,7 +117,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // Per-callee parameter ownership, snapshotted once under a shared
     // borrow before the mutable per-function loop. Used to disqualify a
     // candidate moved into a callee `own` parameter.
-    let ownership = OwnershipTables::build(program);
+    let ownership = OwnershipFacts::build(program);
 
     for f in program.functions.iter_mut() {
         if f.is_native {
@@ -193,7 +131,7 @@ fn annotate(
     f: &mut HirFunction,
     native_string_fns: &HashSet<u32>,
     owned_returning_fns: &HashSet<u32>,
-    ownership: &OwnershipTables,
+    ownership: &OwnershipFacts,
 ) {
     let mut candidates: HashSet<u32> = HashSet::new();
     collect_candidates(
@@ -222,13 +160,13 @@ fn collect_candidates(
     body: &axle_hir::HirBlock,
     native_string_fns: &HashSet<u32>,
     owned_returning_fns: &HashSet<u32>,
-    ownership: &OwnershipTables,
+    ownership: &OwnershipFacts,
     out: &mut HashSet<u32>,
 ) {
     struct Collector<'a> {
         native_string_fns: &'a HashSet<u32>,
         owned_returning_fns: &'a HashSet<u32>,
-        ownership: &'a OwnershipTables,
+        ownership: &'a OwnershipFacts,
         out: &'a mut HashSet<u32>,
     }
     impl<'a> HirVisit for Collector<'a> {
@@ -266,7 +204,7 @@ fn collect_candidates(
 /// disqualifier pass still excludes any such local that is reassigned or
 /// returned, so the buffer is freed exactly once.
 ///
-/// The callee is resolved through [`OwnershipTables::resolve_fid`], so a
+/// The callee is resolved through [`OwnershipFacts::resolve`], so a
 /// static-method native (`I64::toString`, dispatched as a `Method`
 /// target) is recognised exactly like a free-function shim — both own the
 /// buffer they return. An unresolvable target (trait method / builtin /
@@ -276,11 +214,11 @@ fn produces_owned_string(
     expr: &HirExpr,
     native_string_fns: &HashSet<u32>,
     owned_returning_fns: &HashSet<u32>,
-    ownership: &OwnershipTables,
+    ownership: &OwnershipFacts,
 ) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
-        HirExprKind::Call(call) => match ownership.resolve_fid(&call.target) {
+        HirExprKind::Call(call) => match ownership.resolve(&call.target) {
             Some(fid) => native_string_fns.contains(&fid) || owned_returning_fns.contains(&fid),
             None => false,
         },
@@ -310,11 +248,11 @@ fn escapes_via_lvalue(target: &HirLValue) -> bool {
 fn disqualified_locals(
     f: &HirFunction,
     candidates: &HashSet<u32>,
-    ownership: &OwnershipTables,
+    ownership: &OwnershipFacts,
 ) -> HashSet<u32> {
     struct Disqualifier<'a> {
         candidates: &'a HashSet<u32>,
-        ownership: &'a OwnershipTables,
+        ownership: &'a OwnershipFacts,
         out: HashSet<u32>,
     }
     impl<'a> HirVisit for Disqualifier<'a> {
@@ -374,7 +312,7 @@ fn disqualified_locals(
                     for (i, arg) in call.args.iter().enumerate() {
                         if let HirExprKind::Local(LocalId(id)) = arg.kind {
                             if self.candidates.contains(&id)
-                                && self.ownership.arg_is_moved(&call.target, i)
+                                && arg_is_moved(self.ownership, &call.target, i)
                             {
                                 self.out.insert(id);
                             }
@@ -436,6 +374,7 @@ fn disqualified_locals(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
@@ -450,7 +389,7 @@ mod tests {
     /// A function taking a single `String` parameter with the given
     /// ownership (`own` vs the default borrow). Pushed so its
     /// `FunctionId.0` equals its insertion index — which is what
-    /// `OwnershipTables` indexes on.
+    /// `OwnershipFacts` indexes on.
     fn consumer_fn(name: &str, ownership: OwnershipKind) -> HirFunction {
         let mut f = dummy_fn(name, HirBlock::new(vec![], sp()), false, HirType::Unit);
         f.params = vec![HirParameter {
