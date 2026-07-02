@@ -19,7 +19,6 @@
 //!   throughout.
 
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::visitor::HirVisitMut;
 use axle_hir::{HirFunction, HirType, NodeIdAllocator, TypeId};
 
 use super::body_subst::BodySubstituter;
@@ -250,7 +249,7 @@ fn substitute_body_types(
         ids: &mut ids,
         failures: Vec::new(),
     };
-    subst.visit_block(&mut new_fn.body);
+    subst.run(&mut new_fn.body);
     // Param types were already substituted via `map_ty`; their ids carry
     // over from the clone unchanged.
     for l in &mut new_fn.locals {

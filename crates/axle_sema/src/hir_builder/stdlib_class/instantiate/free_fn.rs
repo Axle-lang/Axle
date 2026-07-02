@@ -14,7 +14,6 @@ use super::subst::substitute;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
-use axle_hir::visitor::HirVisitMut;
 use axle_hir::{FunctionId, HirExpr, HirFunction, HirType, NodeIdAllocator};
 
 /// Monomorphise a call to the generic free function `template_fid`: infer the
@@ -105,7 +104,7 @@ fn instantiate(ctx: &mut LowerCtx, template_fid: FunctionId, concrete: &[HirType
         ids: &mut ids,
         failures: Vec::new(),
     };
-    subst.visit_block(&mut f.body);
+    subst.run(&mut f.body);
     for l in &mut f.locals {
         l.ty = subst.rewrite_ty(&l.ty);
     }
