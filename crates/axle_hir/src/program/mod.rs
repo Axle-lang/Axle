@@ -14,6 +14,7 @@
 mod alloc_strategy;
 mod analyses_run;
 mod binding;
+mod call_resolve;
 mod dispatch_tables;
 mod function;
 #[cfg(debug_assertions)]
