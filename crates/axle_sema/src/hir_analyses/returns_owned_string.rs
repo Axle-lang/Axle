@@ -41,36 +41,23 @@ pub(crate) fn compute(program: &mut HirProgram) {
         .collect();
 
     // Only user functions that return `String` can transfer ownership.
-    let candidates: Vec<usize> = program
+    let candidates: Vec<u32> = program
         .functions
         .iter()
-        .enumerate()
-        .filter(|(_, f)| !f.is_native && matches!(f.return_type, HirType::String))
-        .map(|(i, _)| i)
+        .filter(|f| !f.is_native && matches!(f.return_type, HirType::String))
+        .map(|f| f.id.0)
         .collect();
     if candidates.is_empty() {
         return;
     }
 
     // Monotone fixpoint: a function joins `owning` once every return path is
-    // an owning producer under the current set; iterate until stable.
-    let mut owning: HashSet<u32> = HashSet::new();
-    loop {
-        let mut changed = false;
-        for &i in &candidates {
-            let f = &program.functions[i];
-            if owning.contains(&f.id.0) {
-                continue;
-            }
-            if fn_returns_owned(f, &native_string_fns, &owning) {
-                owning.insert(f.id.0);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    // an owning producer under the current set. The iterate-until-stable
+    // loop is the kernel's; the transfer (`fn_returns_owned`, monotone in
+    // `owning`) is the policy.
+    let owning = axle_sema_kernel::dataflow::grow_fixpoint(&candidates, |id, owning| {
+        fn_returns_owned(&program.functions[id as usize], &native_string_fns, owning)
+    });
 
     for f in program.functions.iter_mut() {
         f.returns_owned_string = owning.contains(&f.id.0);
