@@ -143,6 +143,10 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             // `super(args)` `base_ctor` is a `FunctionId` resolved against
             // the user program at synthesis (not a type), so it is invariant
             // across the per-instance substitution.
+            // `ReclaimSlot` is inserted *after* this substitution runs (its
+            // `cleanup` class ids are already computed from the concrete
+            // element type), so it never appears here — the `place` sub-expr
+            // would ride `walk_hir_stmt_mut` regardless.
             HirStmtKind::SuperCall(_)
             | HirStmtKind::Expression(_)
             | HirStmtKind::Return(_)
@@ -158,6 +162,7 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
+            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::DropArray { .. }

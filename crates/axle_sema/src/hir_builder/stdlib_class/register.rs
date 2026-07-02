@@ -102,6 +102,7 @@ pub(super) fn register_synthetic_ctor(
                 span,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                container_move: axle_hir::ContainerMove::None,
             });
         }
         let return_type = HirType::User(class_id);
@@ -174,6 +175,7 @@ pub(super) fn register_exception_ctor(
                 span,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                container_move: axle_hir::ContainerMove::None,
             },
         ];
         // `this.message = message` — receiver is `This` (not the self
@@ -307,6 +309,7 @@ pub(super) fn register_external_ctor(
                 span,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                container_move: axle_hir::ContainerMove::None,
             });
         }
         let mut hf = HirFunction {
@@ -389,6 +392,7 @@ pub(super) fn register_empty_ctor(
                 span,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                container_move: axle_hir::ContainerMove::None,
             });
         }
         let hf = HirFunction {

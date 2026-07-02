@@ -121,6 +121,7 @@ impl Tre<'_> {
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }
@@ -182,6 +183,7 @@ impl Tre<'_> {
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }

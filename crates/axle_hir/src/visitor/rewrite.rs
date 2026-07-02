@@ -156,6 +156,7 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }
@@ -251,6 +252,7 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
         | HirStmtKind::Synchronized(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }

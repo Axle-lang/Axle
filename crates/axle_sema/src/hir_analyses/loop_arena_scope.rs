@@ -122,6 +122,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }

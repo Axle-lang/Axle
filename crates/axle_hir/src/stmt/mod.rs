@@ -272,6 +272,26 @@ pub enum HirStmtKind {
         element_cleanup: ArrayElementCleanup,
     },
 
+    /// Compiler-inserted reclaim of a single owned array slot **before**
+    /// a mutator overwrites it. `place` is the `receiver[idx]` read of the
+    /// slot about to be stored into (a [`crate::HirExprKind::Index`]);
+    /// codegen loads the current value, skips a null slot, and applies
+    /// `cleanup` to release the displaced element. Reuses the same
+    /// [`ArrayElementCleanup`] dispositions the `FreeArray` per-slot walk
+    /// emits (`FreeString` frees an owned `string`, `RefcountDec` decs a
+    /// co-owned `Shared<U>`, `DtorThenFree` tears down an owned class), so
+    /// there is no reclaim-specific runtime call.
+    ///
+    /// Inserted by `axle_sema`'s per-instantiation reclaim rewrite (sibling
+    /// of the element store-inc) only in a **public collection mutator**,
+    /// never an internal rehash/grow helper — a helper store is fed a
+    /// *moved* element, so reclaiming it would double-free. Closes the
+    /// put-overwrite / remove-then-reuse element leak (§07 audit, Étape 2).
+    ReclaimSlot {
+        place: HirExpr,
+        cleanup: ArrayElementCleanup,
+    },
+
     /// Compiler-inserted release of an owned `AxleString` buffer
     /// (`axle_string_free(ptr)`). Inserted at the scope exit of
     /// every binding sema flagged as owning an FFI-returned string.

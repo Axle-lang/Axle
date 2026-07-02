@@ -86,7 +86,7 @@ pub use indices::TypeIndices;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    FpMode, HirAllocStrategy, HirConstValue, HirEnumVariant, HirField, HirFunction,
+    ContainerMove, FpMode, HirAllocStrategy, HirConstValue, HirEnumVariant, HirField, HirFunction,
     HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram, HirTraitMethod,
     HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering, MallocRuntimeCheck, NodeIdAllocator,
     ParamAbiAttrs, SlotClass, TraitBoxRow, TraitDefaultImpl, WhenMethod,

@@ -353,6 +353,13 @@ pub const LL_ARR_FREE_CLEANUP_BB: &str = "arr.free.cleanup";
 pub const LL_ARR_FREE_CONT_BB: &str = "arr.free.cont";
 pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
 pub const LL_ARR_FREE_STRING_CALL: &str = "arr.free.string";
+// Single-slot reclaim (`mem/reclaim_slot.rs`): drop the displaced element
+// of an owned collection slot before a mutator overwrites it. One
+// iteration of the `arr.free` walk (null-skip + per-slot cleanup), so the
+// vocabulary mirrors `LL_ARR_FREE_*` under its own prefix.
+pub const LL_RECLAIM_IS_NULL: &str = "reclaim.is_null";
+pub const LL_RECLAIM_CLEANUP_BB: &str = "reclaim.cleanup";
+pub const LL_RECLAIM_CONT_BB: &str = "reclaim.cont";
 // Memset fast path (`fill_heap_buffer` → `emit_memset_fill`): the
 // element count widened to `i64` and the resulting byte count fed
 // to `llvm.memset`. Distinct from `LL_ARR_FILL_*` so the two

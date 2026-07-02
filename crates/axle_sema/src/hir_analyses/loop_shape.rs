@@ -84,6 +84,7 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
         | HirStmtKind::Throw(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }

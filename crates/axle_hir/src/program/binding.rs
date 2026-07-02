@@ -30,6 +30,33 @@ pub enum SlotClass {
     Alloca,
 }
 
+/// Whether a call **moves** its matching argument into a container slot
+/// the callee owns move-in (a collection mutator storing an owned
+/// `string` / owned class element), consuming the source binding.
+///
+/// Orthogonal to [`OwnershipKind::Owned`] on purpose: `Owned` is read by
+/// escape analysis, `drop_insertion::collect_moved_out`, and
+/// `ffi_string_ownership`, so promoting a collection parameter to `own`
+/// would perturb those passes. This bare signal is stamped by the
+/// per-instantiation reclaim rewrite and read **only** by the E0501
+/// consume site (`hir_checks::ownership::flow::diagnostics`), which
+/// transitions the argument to `Consumed` so a later read fires
+/// `use_after_consume`. A two-variant enum, not a `bool` (CONV-015).
+///
+/// Stamped for move-in dispositions (`FreeString`; `DtorThenFree` once
+/// owned-class collections land) — **never** a co-owned `Shared<U>`
+/// element, whose store inc's the source (the caller keeps its
+/// reference), so consuming it would break co-ownership.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ContainerMove {
+    /// The argument is not moved into an owned container slot.
+    #[default]
+    None,
+    /// The argument is moved into a move-in owned container slot — the
+    /// source binding is consumed at the call site.
+    Consumes,
+}
+
 /// One parameter of a function — resolved name, type, ownership, id.
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirParameter {
@@ -38,6 +65,11 @@ pub struct HirParameter {
     pub ty: HirType,
     pub ownership: OwnershipKind,
     pub span: Span,
+    /// Whether passing an argument here moves it into a move-in owned
+    /// container slot (consuming the source). Stamped by the reclaim
+    /// rewrite, read only by the E0501 consume site. See [`ContainerMove`].
+    #[serde(default)]
+    pub container_move: ContainerMove,
     /// Storage class decided by sema's `slot_class_annotate` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,

@@ -229,6 +229,7 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }

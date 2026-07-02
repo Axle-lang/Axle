@@ -102,6 +102,7 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }
@@ -158,6 +159,7 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         | HirStmtKind::Throw(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }

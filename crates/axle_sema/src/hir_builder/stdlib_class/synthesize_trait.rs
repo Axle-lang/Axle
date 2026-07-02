@@ -82,6 +82,7 @@ pub(in crate::hir_builder) fn synthesize_trait(
                     span,
                     slot_class: axle_hir::SlotClass::default(),
                     abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    container_move: axle_hir::ContainerMove::None,
                 });
             }
             let return_type = lower_type_ref(ctx, &m.return_type, span);

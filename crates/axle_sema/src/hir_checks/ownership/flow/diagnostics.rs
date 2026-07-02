@@ -10,7 +10,9 @@ use super::tracker::Tracker;
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirLValue, HirTypeDef, PlaceRef};
+use axle_hir::{
+    ContainerMove, FunctionId, HirCallExpr, HirCallTarget, HirLValue, HirTypeDef, PlaceRef,
+};
 
 /// Check whether `key` is in a state that admits a read at `span`.
 /// Emits the matching diagnostic on consumed / dropped /
@@ -60,7 +62,15 @@ pub(super) fn apply_call_consume(
         return;
     };
     for (arg, callee_param) in c.args.iter().zip(callee.params.iter()) {
-        if !matches!(callee_param.ownership, OwnershipKind::Owned) {
+        // A param consumes its argument when it is declared `own<T>`, or when
+        // sema's reclaim rewrite stamped it as a move into a move-in owned
+        // container slot (`container_move == Consumes`). The latter is stamped
+        // only for mono-owner dispositions (`FreeString` today, owned-class
+        // later) — never a co-owned `Shared<U>` element, which the caller
+        // keeps a reference to.
+        let consumes_arg = matches!(callee_param.ownership, OwnershipKind::Owned)
+            || matches!(callee_param.container_move, ContainerMove::Consumes);
+        if !consumes_arg {
             continue;
         }
         let Some(key) = arg.as_place().and_then(key_of) else {

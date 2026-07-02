@@ -109,6 +109,7 @@ impl NonNegCollector {
                 self.collect_expr(e);
             }
             HirStmtKind::FreeArray { ptr, .. } => self.collect_expr(ptr),
+            HirStmtKind::ReclaimSlot { place, .. } => self.collect_expr(place),
             HirStmtKind::StackDtor { ptr, .. } => self.collect_expr(ptr),
             HirStmtKind::DropOwnedObject { ptr, .. } => self.collect_expr(ptr),
             HirStmtKind::DropEnumPayload { .. } => {}

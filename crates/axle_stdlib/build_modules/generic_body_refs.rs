@@ -278,6 +278,8 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             | S::Synchronized(_)
             | S::Defer(_)
             | S::Free(_)
+            // Inserted only at instantiation; a template body never carries it.
+            | S::ReclaimSlot { .. }
             | S::StringFree(_)
             | S::MutexDestroy(_)
             | S::DropArray { .. }

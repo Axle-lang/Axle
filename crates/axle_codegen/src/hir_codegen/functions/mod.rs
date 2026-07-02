@@ -288,6 +288,7 @@ mod tests {
             span: Span::dummy(),
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            container_move: Default::default(),
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

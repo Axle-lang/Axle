@@ -86,7 +86,7 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 /// releases storage and never runs a user destructor, so the dtor call
 /// must come from here or U's RAII resources leak on the array's last
 /// owning drop.
-fn emit_refcount_dec_slot<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn emit_refcount_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class: Option<axle_hir::TypeId>,
     slot_ptr: PointerValue<'ctx>,
@@ -146,7 +146,7 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
 /// is released in one call. The walk only reaches this for a non-null slot
 /// (its null-skip), and the runtime's `axle_string_free` no-ops on a
 /// literal (the static length-tag), so no guard is needed here.
-fn emit_free_string_slot<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     slot_ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {

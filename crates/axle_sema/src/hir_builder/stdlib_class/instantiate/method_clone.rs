@@ -50,6 +50,12 @@ pub(super) struct Instantiation<'a> {
     /// [`super::element_ownership::internal_helper_fids`]; empty for a
     /// non-collection generic class.
     pub(super) internal_helpers: &'a std::collections::HashSet<axle_hir::FunctionId>,
+    /// Layout indices of this instantiation's backing `string[]` fields (a
+    /// template `T[]` monomorphised to `string[]`). Drives the reclaim +
+    /// consume of an owned `string` element store; empty when no argument is
+    /// `string`. Computed once per site by
+    /// [`super::element_ownership::owned_string_array_fields`].
+    pub(super) owned_string_fields: &'a std::collections::HashSet<u32>,
 }
 
 /// Clone a template method per-instantiation: signature substituted,
@@ -68,6 +74,7 @@ pub(super) fn clone_method_for_instance(
         template_id,
         instance_id,
         internal_helpers,
+        owned_string_fields,
     } = *inst;
     let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
 
@@ -178,6 +185,7 @@ pub(super) fn clone_method_for_instance(
             template_id,
             instance_id,
             store_inc_allowed,
+            owned_string_fields,
         );
     }
 
@@ -232,6 +240,7 @@ fn substitute_body_types(
     template_id: TypeId,
     instance_id: TypeId,
     store_inc_allowed: bool,
+    owned_string_fields: &std::collections::HashSet<u32>,
 ) {
     let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
     let mut subst = BodySubstituter {
@@ -261,6 +270,15 @@ fn substitute_body_types(
     // released its `&mut ids` borrow) and before `high_water` (it mints ids).
     if new_fn.carried_body && store_inc_allowed {
         super::element_ownership::insert_element_incs(&mut new_fn.body, &mut ids);
+        // Sibling of the store-inc: drop the displaced element before each
+        // move-in / co-own store (closing the put-overwrite / slot-reuse
+        // leak) and mark a moved-in `string` source parameter consumed so a
+        // later user read fires E0501. Same gate — never a rehash helper.
+        super::element_ownership::insert_reclaim_and_mark_moves(
+            new_fn,
+            &mut ids,
+            owned_string_fields,
+        );
     }
     // Sync both the live `LowerCtx` counter and its published snapshot on
     // `HirProgram` so later `alloc_hir_node_id` calls keep handing out

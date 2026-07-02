@@ -147,6 +147,7 @@ mod tests {
                     span: sp,
                     slot_class: axle_hir::SlotClass::Direct,
                     abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    container_move: Default::default(),
                 },
                 HirParameter {
                     id: ParamId::new(1),
@@ -156,6 +157,7 @@ mod tests {
                     span: sp,
                     slot_class: axle_hir::SlotClass::Direct,
                     abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    container_move: Default::default(),
                 },
             ],
             return_type: HirType::String,

@@ -344,6 +344,14 @@ fn try_instantiate_inner(
     // store-inc is suppressed (they move, not co-own). Computed once per site.
     let internal_helpers =
         element_ownership::internal_helper_fids(ctx, template_id, &template_methods);
+    // Layout indices of the backing `string[]` fields (a template `T[]`
+    // monomorphised to `string[]`). Computed once: threaded into the method
+    // clones (reclaim + consume of an owned string element store) and reused
+    // below to stamp the instance's element-owning teardown.
+    let owned_string_fields: std::collections::HashSet<u32> =
+        element_ownership::owned_string_array_fields(&template_fields, &resolved_args)
+            .into_iter()
+            .collect();
     let inst = method_clone::Instantiation {
         template_class_name: name,
         mono_dims: &mono_dims,
@@ -351,6 +359,7 @@ fn try_instantiate_inner(
         template_id,
         instance_id,
         internal_helpers: &internal_helpers,
+        owned_string_fields: &owned_string_fields,
     };
     let mut fid_map: std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId> =
         std::collections::HashMap::new();
@@ -370,7 +379,7 @@ fn try_instantiate_inner(
     // `string[]`) as element-owning, so this instance's synthesised
     // destructor frees each live slot via `FreeString`. Sibling of the
     // element-store-inc pass; read by `synth_dtor`.
-    for idx in element_ownership::owned_string_array_fields(&template_fields, &resolved_args) {
+    for &idx in &owned_string_fields {
         ctx.program
             .owned_string_array_fields
             .insert((instance_id, idx));

@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0501
+// `ArrayList<string>.add(s)` moves the owned `string` element into the list,
+// which becomes its sole owner (freed once at teardown). Reading `s` after the
+// move is a use-after-move → E0501, the same rule an `own<T>` argument enforces.
+// The reclaim rewrite stamps `add`'s `string` element parameter
+// `ContainerMove::Consumes`.
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let l : ArrayList<string> = new ArrayList<string>();
+    let s : string = "e_" + "x";
+    l.add(s);
+    // `s` was moved into the list above — this read is E0501.
+    return s.byteAt(0) as i32;
+}

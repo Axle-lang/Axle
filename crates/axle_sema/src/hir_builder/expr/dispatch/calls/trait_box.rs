@@ -206,6 +206,7 @@ fn synth_ctor(ctx: &mut LowerCtx, box_id: TypeId, prim: &HirType, span: axle_dia
             span,
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            container_move: axle_hir::ContainerMove::None,
         },
     ];
     // `this.<field> = value` — receiver is `This` so the ctor-init analysis

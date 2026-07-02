@@ -167,6 +167,7 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         HirStmtKind::Defer(inner) => v.visit_stmt(inner),
         HirStmtKind::Free(e) => v.visit_expr(e),
         HirStmtKind::FreeArray { ptr, .. } => v.visit_expr(ptr),
+        HirStmtKind::ReclaimSlot { place, .. } => v.visit_expr(place),
         HirStmtKind::StringFree(e) | HirStmtKind::MutexDestroy(e) => v.visit_expr(e),
         HirStmtKind::StackDtor { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::DropOwnedObject { ptr, .. } => v.visit_expr(ptr),

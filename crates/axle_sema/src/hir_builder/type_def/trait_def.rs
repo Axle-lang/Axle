@@ -40,6 +40,7 @@ fn lower_contract_method(
             span: p.span,
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            container_move: axle_hir::ContainerMove::None,
         })
         .collect();
     let return_type = resolve_type(ctx, return_type, span);

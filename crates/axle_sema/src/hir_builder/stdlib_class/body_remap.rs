@@ -238,6 +238,9 @@ impl<'a> HirVisitMut for StdlibBodyRemapper<'a> {
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
+            // Inserted after this remap runs (only on carried collection
+            // instances); never reached here.
+            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::DropArray { .. }

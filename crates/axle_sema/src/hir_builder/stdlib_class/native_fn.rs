@@ -66,6 +66,7 @@ pub(super) fn make_native_params(
             span,
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            container_move: axle_hir::ContainerMove::None,
         });
     }
     params

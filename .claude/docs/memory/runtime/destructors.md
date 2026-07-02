@@ -62,11 +62,25 @@ store, not a co-owning param store) and frees the old buffer bare, so a moved
 element is never freed by the old buffer's teardown — the `FreeString` leaf
 inherits this move-safety verbatim as a peer of `RefcountDec`.
 
-Still deferred (a memory-safe leak, not a crash): the **reclaim** of an element
-displaced without a move-out — `HashMap.put` over an existing key, `remove`,
-`clear` — abandons the prior payload. Closing it needs a move-aware reclaim
-drop at those sites, which dispatches on the same `ArrayElementCleanup` so it
-unifies the `string` and `Shared<U>` / owned-class reclaim leaks at once.
+The **reclaim** of an element displaced without a move-out — `HashMap.put` over
+an existing key, an insert into a `remove` tombstone — is closed by a
+`HirStmtKind::ReclaimSlot { place, cleanup }` node inserted before the
+overwriting store. `instantiate::element_ownership::insert_reclaim_and_mark_moves`
+(sibling of the store-inc, under the same public-mutator gate) drops the
+displaced slot; codegen (`hir_codegen::mem::reclaim_slot`) loads the slot,
+null-skips, and dispatches on the **same** `ArrayElementCleanup` disposition as
+the teardown walk (`FreeString` frees the displaced string, `RefcountDec` decs a
+co-owned `Shared<U>`), so one mechanism unifies the `string` and `Shared<U>`
+reclaims. A null (fresh / tombstoned) slot is a no-op, so a plain insert is
+unaffected; the rewrite never runs in a rehash/grow helper (the displaced
+element there is a move, not a drop).
+
+For a move-in owned `string` element the rewrite also stamps the source
+parameter `ContainerMove::Consumes`, so the ownership flow check rejects a
+use-after-move-into-collection with E0501 — a co-owned `Shared<U>` element is
+**never** consumed (the caller keeps its reference). Owned-class (`HeapOwned`)
+elements are the pending follow-on: the `classify` / disposition path is already
+general (`DtorThenFree`), but their fields are not yet stamped or consumed.
 
 ### Arena objects
 

@@ -95,6 +95,7 @@ fn lower_params(ctx: &mut LowerCtx, params: &[LambdaParam], span: Span) -> Vec<H
                 span,
                 slot_class: axle_hir::SlotClass::default(),
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                container_move: axle_hir::ContainerMove::None,
             }
         })
         .collect()

@@ -237,6 +237,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
             span: Span::dummy(),
             slot_class: axle_hir::SlotClass::default(),
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            container_move: Default::default(),
         }],
         return_type: HirType::Unit,
         body: HirBlock::new(body, Span::dummy()),

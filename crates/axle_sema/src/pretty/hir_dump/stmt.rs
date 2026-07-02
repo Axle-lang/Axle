@@ -117,6 +117,21 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                 }
             }
         }
+        HirStmtKind::ReclaimSlot { place, cleanup } => {
+            write_indent(out, indent);
+            let tag = match cleanup {
+                axle_hir::ArrayElementCleanup::None => "none",
+                axle_hir::ArrayElementCleanup::RefcountDec(_) => "refcount_dec",
+                axle_hir::ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
+                axle_hir::ArrayElementCleanup::FreeString => "free_string",
+            };
+            let _ = writeln!(
+                out,
+                "reclaim_slot({}) [{}];",
+                expr_to_str(program, place),
+                tag
+            );
+        }
         HirStmtKind::StringFree(e) => {
             write_indent(out, indent);
             let _ = writeln!(out, "string_free({});", expr_to_str(program, e));

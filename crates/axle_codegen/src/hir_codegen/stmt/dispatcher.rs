@@ -17,6 +17,7 @@ use super::{
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
+use crate::hir_codegen::mem::reclaim_slot;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
 pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
@@ -82,6 +83,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             ptr,
             element_cleanup,
         } => array_free::lower_free_array(cg, ptr, element_cleanup),
+        HirStmtKind::ReclaimSlot { place, cleanup } => reclaim_slot::lower(cg, place, cleanup),
         HirStmtKind::StringFree(e) => cleanup::lower_string_free(cg, e),
         HirStmtKind::MutexDestroy(e) => cleanup::lower_mutex_destroy(cg, e),
         HirStmtKind::StackDtor { class, ptr } => cleanup::lower_stack_dtor(cg, *class, ptr),
