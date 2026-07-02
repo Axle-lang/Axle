@@ -118,13 +118,11 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             HirExprKind::ArenaAlloc(a) => a.ty = self.tid(a.ty),
             HirExprKind::StructInit(s) => s.ty = self.tid(s.ty),
             HirExprKind::MallocArray(m) => m.elem = self.ty(&m.elem),
-            // `CmpBinary.unified_ty` is remapped; `ArithBinary.unified_ty`
-            // (in the no-op list below) is not, because arithmetic unifies
-            // only to a numeric primitive / `Unit` — never a `User` /
-            // `TypeParam` — so `map_ty` on it is the identity. Should generic
-            // or overloaded arithmetic ever produce a `User` unified type,
-            // move `ArithBinary` up here alongside `CmpBinary`.
+            // `unified_ty` can carry a `User` / `TypeParam` type; a stale
+            // template id surviving monomorphisation into an instance body
+            // is a silent miscompile, so both binary payloads retarget it.
             HirExprKind::CmpBinary(c) => c.unified_ty = self.ty(&c.unified_ty),
+            HirExprKind::ArithBinary(b) => b.unified_ty = self.ty(&b.unified_ty),
             HirExprKind::EnumCtor { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
             HirExprKind::ScopedPath { namespace, .. } => *namespace = self.tid(*namespace),
             HirExprKind::Cast(c) => c.to = self.ty(&c.to),
@@ -158,7 +156,6 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::Global(_)
             | HirExprKind::Index(_)
             | HirExprKind::This
-            | HirExprKind::ArithBinary(_)
             | HirExprKind::LogicBinary(_)
             | HirExprKind::BitBinary(_)
             | HirExprKind::RangeBinary(_)
@@ -373,6 +370,55 @@ mod tests {
                 method: MethodId::new(1),
             }
         );
+    }
+
+    #[test]
+    fn test_rewrite_retargets_arith_and_cmp_unified_ty() {
+        // A template-typed `unified_ty` surviving un-remapped in an instance
+        // body would make codegen coerce operands against the stale template
+        // id — a silent miscompile. Both binary payloads carrying the field
+        // must retarget it.
+        fn user3(kind: HirExprKind) -> Box<HirExpr> {
+            Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::User(tid(3)),
+                kind,
+            ))
+        }
+        let arith = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(tid(3)),
+            HirExprKind::ArithBinary(crate::HirArithBinary {
+                op: crate::ArithOp::Add,
+                lhs: user3(HirExprKind::This),
+                rhs: user3(HirExprKind::This),
+                unified_ty: HirType::User(tid(3)),
+            }),
+        );
+        let mut block = HirBlock::empty(Span::dummy());
+        block.result = Some(Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(crate::HirCmpBinary {
+                op: crate::CmpOp::Eq,
+                lhs: Box::new(arith),
+                rhs: user3(HirExprKind::This),
+                unified_ty: HirType::User(tid(3)),
+            }),
+        )));
+        let mut ids = NodeIdAllocator::new(0);
+        with_map3to11(&mut block, &mut ids);
+        let HirExprKind::CmpBinary(cmp) = &block.result.as_ref().unwrap().kind else {
+            unreachable!("test fixture set a CmpBinary result above");
+        };
+        assert_eq!(cmp.unified_ty, HirType::User(tid(11)));
+        let HirExprKind::ArithBinary(arith) = &cmp.lhs.kind else {
+            unreachable!("test fixture nested an ArithBinary lhs above");
+        };
+        assert_eq!(arith.unified_ty, HirType::User(tid(11)));
     }
 
     #[test]
