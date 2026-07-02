@@ -411,12 +411,97 @@ mod tests {
     use super::*;
     use axle_common::Mutability;
     use axle_hir::{
-        HirAllocStrategy, HirAllocation, HirExpr, HirExprKind, HirFunction, HirLocal, HirNodeId,
-        HirStmtKind, HirVariableDecl, TypeId,
+        ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirExpr, HirExprKind,
+        HirFunction, HirLValue, HirLocal, HirNodeId, HirStmtKind, HirVariableDecl, TypeId,
     };
 
     fn sp() -> Span {
         Span::new(0, 1)
+    }
+
+    fn array_dyn_ty() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        }
+    }
+
+    /// `let a<id> : i32[] = <uninit>;` — a dynamic-array local that
+    /// `handle_variable_decl` registers in `owned_array_locals` (the
+    /// `is_heap_array` branch), so its scope exit emits a `FreeArray`.
+    fn array_local_decl(id: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("a{id}"),
+                ty: array_dyn_ty(),
+                init: None,
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn array_local(id: u32) -> HirLocal {
+        HirLocal {
+            id: LocalId::new(id),
+            name: format!("a{id}"),
+            ty: array_dyn_ty(),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// A tail-**result** re-aliasing assign `{ let a; let b; a = b }` between
+    /// two single-owner dynamic-array locals frees the shared libc buffer
+    /// exactly ONCE. Unlike the statement path (defused explicitly by
+    /// `defuse_realiased_assigns`), the block **result** path is safe by a
+    /// different mechanism: the result reads `b` (a frame binding), so
+    /// `finalize_block_tail` always HOISTS it into a temp and
+    /// `hoist_result_past_decs` skips the escaping alias
+    /// (`collect_exit_escaping_locals`), emitting a single `FreeArray`. This
+    /// test pins that safety so a future hoist/escape refactor cannot silently
+    /// reintroduce the double-free (the 0xC0000409 family).
+    #[test]
+    fn test_free_array_reassign_as_block_result_freed_once() {
+        let (a, b) = (LocalId::new(0), LocalId::new(1));
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            array_dyn_ty(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(a),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    array_dyn_ty(),
+                    HirExprKind::Local(b),
+                )),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::with_result(
+                vec![array_local_decl(0), array_local_decl(1)],
+                assign,
+                sp(),
+            ),
+            locals: vec![array_local(0), array_local(1)],
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_free_arrays(&prog.functions[0].body),
+            1,
+            "a tail-result re-aliasing assign between two dynamic-array locals \
+             must free the shared buffer once, not once per alias (double-free)"
+        );
     }
 
     fn shared_ty() -> HirType {
