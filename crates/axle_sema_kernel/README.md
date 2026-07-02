@@ -19,12 +19,18 @@ Depends only on `axle_common`. References no Axle domain type
   without ever re-sorting. A pass is identified by its `&'static str`
   label (the label is the id, so there is no parallel enum to sync).
 
-- **`dataflow`** *(added in a later step)* — a monotone fixpoint engine:
-  a generic `Lattice` / `Transfer` / `solve` over a graph (CFG or call
-  graph), returning the stable per-node states plus convergence metrics.
+- **`dataflow`** — least-fixpoint helpers over bare `u32` node ids, for
+  the "a set that only ever grows" classifications a semantic phase
+  repeats. Two entry points: `grow_fixpoint(candidates, admits)` iterates
+  a whole-set membership predicate to a least fixpoint; `propagate(seeds,
+  successors)` is worklist reachability over a sparse edge relation. Node
+  ids are `u32` and the predicate / successor relation is a caller
+  closure, so nothing here names an Axle type. Termination is structural
+  (the working set is append-only and bounded by the candidates).
 
 ## Consumers
 
 `axle_sema` uses `pass::Schedule` to drive its analyses / checks /
-transforms tables, and `dataflow::solve` for its genuine monotone
-fixpoints (`may_throw`, `returns_owned_string`, ownership flow).
+transforms tables; `dataflow::grow_fixpoint` for `returns_owned_string`;
+and `dataflow::propagate` for `may_throw` (taint along inverse call
+edges).

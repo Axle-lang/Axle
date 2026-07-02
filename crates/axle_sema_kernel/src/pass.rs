@@ -54,14 +54,25 @@ pub struct Schedule<U, S, C> {
     entries: Vec<PassEntry<U, S, C>>,
 }
 
-/// An ordering violation: `pass` declares a `requires` on `missing`,
-/// but `missing` does not appear earlier in the schedule.
+/// A schedule well-formedness violation surfaced by
+/// [`Schedule::validate_order`].
 #[derive(Debug, PartialEq, Eq)]
-pub struct OrderError {
-    /// The pass whose `requires` is unmet.
-    pub pass: &'static str,
-    /// The required label that is absent (or declared later).
-    pub missing: &'static str,
+pub enum OrderError {
+    /// `pass` declares a `requires` on `missing`, but `missing` does not
+    /// appear earlier in the schedule (absent, or declared later).
+    MissingRequire {
+        /// The pass whose `requires` is unmet.
+        pass: &'static str,
+        /// The required label that is absent (or declared later).
+        missing: &'static str,
+    },
+    /// Two entries share `label`. The label is the pass id, so a duplicate
+    /// makes any `requires` on it ambiguous — a later pass's dependency
+    /// could be "satisfied" by the wrong homonym. Rejected outright.
+    DuplicateLabel {
+        /// The label that appears more than once.
+        label: &'static str,
+    },
 }
 
 impl<U, S, C> Schedule<U, S, C> {
@@ -88,22 +99,30 @@ impl<U, S, C> Schedule<U, S, C> {
         }
     }
 
-    /// Check that every pass's `requires` labels appear strictly
-    /// earlier. Does not reorder — order is authored, not inferred.
+    /// Check that every pass's `requires` labels appear strictly earlier,
+    /// and that no label is declared twice. Does not reorder — order is
+    /// authored, not inferred.
     ///
     /// # Errors
-    /// Returns the first [`OrderError`] found (a `requires` label that is
-    /// absent or declared later than the pass that needs it).
+    /// Returns the first [`OrderError`] found: an
+    /// [`OrderError::DuplicateLabel`] when a label repeats, or an
+    /// [`OrderError::MissingRequire`] when a `requires` label is absent or
+    /// declared later than the pass that needs it.
     pub fn validate_order(&self) -> Result<(), OrderError> {
         let mut seen: Vec<&'static str> = Vec::with_capacity(self.entries.len());
         for e in &self.entries {
             for &req in e.requires {
                 if !seen.contains(&req) {
-                    return Err(OrderError {
+                    return Err(OrderError::MissingRequire {
                         pass: e.label,
                         missing: req,
                     });
                 }
+            }
+            // The label is the pass id; a duplicate makes `requires`
+            // resolution ambiguous, so reject before recording it.
+            if seen.contains(&e.label) {
+                return Err(OrderError::DuplicateLabel { label: e.label });
             }
             seen.push(e.label);
         }
@@ -188,10 +207,83 @@ mod tests {
         ]);
         assert_eq!(
             bad.validate_order(),
-            Err(OrderError {
+            Err(OrderError::MissingRequire {
                 pass: "b",
                 missing: "a"
             })
+        );
+    }
+
+    #[test]
+    fn test_validate_order_rejects_requires_on_undeclared_label() {
+        // "c" is required but never declared anywhere — distinct from the
+        // "declared later" case, same rejection.
+        let bad: Schedule<Unit, (), ()> = Schedule::new(vec![PassEntry {
+            label: "a",
+            requires: &["c"],
+            gate: always,
+            run: run_a,
+            on_ran: no_hook,
+        }]);
+        assert_eq!(
+            bad.validate_order(),
+            Err(OrderError::MissingRequire {
+                pass: "a",
+                missing: "c"
+            })
+        );
+    }
+
+    #[test]
+    fn test_validate_order_rejects_mutual_requires_cycle() {
+        // "a" requires "b" and "b" requires "a": no linear order places both
+        // deps earlier, so one arm necessarily reports a MissingRequire.
+        let cyclic: Schedule<Unit, (), ()> = Schedule::new(vec![
+            PassEntry {
+                label: "a",
+                requires: &["b"],
+                gate: always,
+                run: run_a,
+                on_ran: no_hook,
+            },
+            PassEntry {
+                label: "b",
+                requires: &["a"],
+                gate: always,
+                run: run_b,
+                on_ran: no_hook,
+            },
+        ]);
+        assert_eq!(
+            cyclic.validate_order(),
+            Err(OrderError::MissingRequire {
+                pass: "a",
+                missing: "b"
+            })
+        );
+    }
+
+    #[test]
+    fn test_validate_order_rejects_duplicate_label() {
+        let dup: Schedule<Unit, (), ()> = Schedule::new(vec![
+            PassEntry {
+                label: "a",
+                requires: &[],
+                gate: always,
+                run: run_a,
+                on_ran: no_hook,
+            },
+            PassEntry {
+                label: "a",
+                requires: &[],
+                gate: always,
+                run: run_a,
+                on_ran: no_hook,
+            },
+        ]);
+        assert_eq!(
+            dup.validate_order(),
+            Err(OrderError::DuplicateLabel { label: "a" })
         );
     }
 

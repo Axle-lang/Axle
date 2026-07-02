@@ -142,6 +142,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Build a φ-node of type `ty` with the given `(value, block)`
     /// incomings, named `label`.
     ///
+    /// `incomings` must be non-empty: a zero-incoming φ is invalid IR that
+    /// only `module.verify()` would reject downstream, so this is guarded in
+    /// debug builds. Use [`Self::phi_node`] for the two-phase loop-header
+    /// case where incomings are added after the back-edge exists.
+    ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
     pub fn phi(
@@ -150,6 +155,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         incomings: &[(BasicValueEnum<'ctx>, BasicBlock<'ctx>)],
         label: &str,
     ) -> IrResult<BasicValueEnum<'ctx>> {
+        debug_assert!(
+            !incomings.is_empty(),
+            "phi(): a φ-node needs at least one incoming edge (empty φ is invalid IR)"
+        );
         let phi = self.builder.build_phi(ty, label)?;
         let refs: Vec<(&dyn BasicValue<'ctx>, BasicBlock<'ctx>)> = incomings
             .iter()

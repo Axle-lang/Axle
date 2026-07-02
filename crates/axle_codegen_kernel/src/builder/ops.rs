@@ -51,6 +51,22 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
     }
 
+    /// Pointer comparison `lhs <op> rhs`. LLVM accepts `icmp` directly on
+    /// pointer operands (use an eq/ne predicate), sparing a `ptrtoint`
+    /// detour when both sides are already pointers.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn ptr_compare(
+        &self,
+        op: IntPredicate,
+        lhs: PointerValue<'ctx>,
+        rhs: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
+    }
+
     /// Stack-allocate a `ty` slot named `name`.
     ///
     /// # Errors
@@ -287,6 +303,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`inkwell::values::PhiValue::add_incoming`]. Use [`Self::phi`] when
     /// all incomings are known upfront.
     ///
+    /// Precondition (caller-owned, not assertable at build time): at least
+    /// one incoming edge must be added before the block is finalized — a
+    /// φ left with zero incomings is invalid IR that only `verify()` flags.
+    ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
     pub fn phi_node<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<PhiValue<'ctx>> {
@@ -314,5 +334,149 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
             BasicTypeEnum::ScalableVectorType(vt) => vt.const_zero().into(),
         }
+    }
+
+    // General GEPs (`build_gep` / `build_in_bounds_gep`) intentionally stay
+    // in `axle_codegen`: inkwell exposes them as `unsafe`, which this crate
+    // forbids (`#![forbid(unsafe_code)]`). Only the safe `struct_gep` lives
+    // here; arbitrary pointer arithmetic keeps its `// SAFETY:` note there.
+
+    /// `true` when `ptr` is null (`ptr == null`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn is_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_is_null(ptr, name)?)
+    }
+
+    /// `true` when `ptr` is non-null (`ptr != null`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn is_not_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_is_not_null(ptr, name)?)
+    }
+
+    /// Integer `lhs + rhs` (two's-complement wrapping).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_add(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_add(lhs, rhs, name)?)
+    }
+
+    /// Integer `lhs - rhs` (two's-complement wrapping).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_sub(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_sub(lhs, rhs, name)?)
+    }
+
+    /// Integer `lhs * rhs` (two's-complement wrapping).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_mul(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_mul(lhs, rhs, name)?)
+    }
+
+    /// Integer `lhs + rhs` with `nsw` (no signed wrap): signed overflow is
+    /// poison, so an induction variable proven in-range keeps the canonical
+    /// shape SCEV / IndVarSimplify expect.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_nsw_add(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_nsw_add(lhs, rhs, name)?)
+    }
+
+    /// Bitwise `lhs & rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn and(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_and(lhs, rhs, name)?)
+    }
+
+    /// `cond ? then : els` as an SSA `select` (no branch, both arms already
+    /// evaluated). `cond` is an `i1`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn select<V: BasicValue<'ctx>>(
+        &self,
+        cond: IntValue<'ctx>,
+        then: V,
+        els: V,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        Ok(self.builder.build_select(cond, then, els, name)?)
+    }
+
+    /// Reinterpret `ptr` as the integer type `int_ty` (`ptrtoint`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn ptr_to_int(
+        &self,
+        ptr: PointerValue<'ctx>,
+        int_ty: IntType<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_ptr_to_int(ptr, int_ty, name)?)
+    }
+
+    /// Zero-extend `value` to the wider integer type `ty`. Use
+    /// [`Self::int_z_extend_or_bit_cast`] when `value` may already be `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_z_extend(
+        &self,
+        value: IntValue<'ctx>,
+        ty: IntType<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_z_extend(value, ty, name)?)
+    }
+
+    /// Sign-extend `value` to the wider integer type `ty`. Use
+    /// [`Self::int_s_extend_or_bit_cast`] when `value` may already be `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_s_extend(
+        &self,
+        value: IntValue<'ctx>,
+        ty: IntType<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_s_extend(value, ty, name)?)
     }
 }

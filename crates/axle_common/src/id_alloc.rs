@@ -7,6 +7,15 @@
 //! and corrupts anything keyed on id identity (a GEP, an alloca, a
 //! node-id-keyed analysis). Generic over the newtype `Id`, so a `LocalId`
 //! allocator can never hand out a `HirNodeId`.
+//!
+//! There is deliberately no `freeze` / write-once type-state (the
+//! `FrozenVec` / `FrozenMap` experiment was removed as unadopted): because
+//! ids are strictly monotonic, a late `fresh()` always yields a value
+//! *higher* than anything already observed and never renumbers an existing
+//! entry, so the "late allocation shifts observed indices" hazard CONV-027
+//! guards against cannot arise here. The write-once contract on the tables
+//! *addressed* by these ids stays enforced by borrow discipline (readers
+//! hold `&` while the table is live) plus the codegen-side `freeze` assert.
 
 use std::marker::PhantomData;
 
@@ -75,5 +84,24 @@ mod tests {
     fn test_id_allocator_seeds_at_given_mark() {
         let a: IdAllocator<Tid> = IdAllocator::new(0);
         assert_eq!(a.high_water(), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "id u32 space exhausted")]
+    fn test_id_allocator_panics_on_u32_exhaustion() {
+        // Seeded at the last value: minting once hands out u32::MAX, then the
+        // checked bump overflows and must panic rather than wrap to 0 (which
+        // would re-issue id 0 and alias two entities).
+        let mut a: IdAllocator<Tid> = IdAllocator::new(u32::MAX);
+        let _ = a.fresh();
+    }
+
+    #[test]
+    fn test_id_allocator_mints_distinct_contiguous_ids() {
+        let mut a: IdAllocator<Tid> = IdAllocator::new(0);
+        let ids: Vec<u32> = (0..1000).map(|_| a.fresh().0).collect();
+        // Strictly increasing and contiguous — no collision, no gap.
+        assert!(ids.iter().enumerate().all(|(i, &v)| v == i as u32));
+        assert_eq!(a.high_water(), 1000);
     }
 }

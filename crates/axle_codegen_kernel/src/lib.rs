@@ -21,5 +21,8 @@
 pub mod builder;
 pub mod diamond;
 
+#[cfg(test)]
+mod tests;
+
 pub use builder::{FnBuilder, IrError, IrResult};
 pub use diamond::Diamond;

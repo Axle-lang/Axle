@@ -1,6 +1,8 @@
 //! Monotone fixpoint over integer node ids — the language-agnostic engine
 //! under the call-graph classifications `axle_sema` repeats by hand
-//! (`returns_owned_string`, `may_throw`, `returns_fresh`, …).
+//! (`returns_owned_string` via [`grow_fixpoint`], `may_throw` via
+//! [`propagate`], and any future whole-set / reachability taint of the same
+//! shape).
 //!
 //! Each of those is the same shape: a set of nodes that only ever *grows*,
 //! where a node joins once a monotone predicate holds of it under the set
@@ -17,13 +19,15 @@ use std::collections::{HashSet, VecDeque};
 /// pass adds nothing. Returns the stable set.
 ///
 /// # Contract
-/// `admits` MUST be **monotone** in the set: once it returns `true` for a
-/// node under some set `S`, it must keep returning `true` under every
-/// superset of `S`. Monotonicity is what guarantees termination — the set
-/// grows by at least one element each non-final round and is bounded by
-/// `candidates`, so the loop runs at most `candidates.len()` rounds. A
-/// non-monotone predicate may loop forever or converge to a set that
-/// depends on iteration order; the caller owns that invariant.
+/// `admits` SHOULD be **monotone** in the set: once it returns `true` for a
+/// node under some set `S`, it should keep returning `true` under every
+/// superset of `S`. Termination itself is *structural*, not contingent on
+/// monotonicity — the working set is append-only and bounded by the
+/// distinct `candidates`, so it grows by at least one element each non-final
+/// round and the loop runs at most `candidates.len()` productive rounds
+/// regardless of the predicate. What monotonicity buys is a *well-defined
+/// result*: a non-monotone predicate still terminates, but converges to a
+/// set that depends on iteration order. The caller owns that invariant.
 ///
 /// A node already in the set is never re-tested, so `admits` is called at
 /// most once per (node, growth-step) pair.
@@ -135,6 +139,64 @@ mod tests {
     #[test]
     fn propagate_handles_cycles_without_looping() {
         // A cycle 1→2→1 must terminate (each node enqueued once).
+        let succ = |n: u32| match n {
+            1 => vec![2],
+            2 => vec![1],
+            _ => vec![],
+        };
+        let out = propagate([1u32], succ);
+        assert_eq!(out, HashSet::from([1, 2]));
+    }
+
+    #[test]
+    fn grow_fixpoint_terminates_under_a_non_monotone_predicate() {
+        // The append-only bounded set makes termination *structural*, so
+        // even a non-monotone predicate (admits n only while 2 is ABSENT —
+        // it stops holding once 2 joins) must still terminate. It converges
+        // to an order-dependent set, but it does not loop forever.
+        let non_monotone = |n: u32, set: &HashSet<u32>| match n {
+            2 => true,
+            _ => !set.contains(&2),
+        };
+        // No assertion on the exact set (it is order-dependent by design);
+        // the test's contract is simply that this returns at all.
+        let out = grow_fixpoint(&[1, 2, 3], non_monotone);
+        assert!(out.contains(&2));
+    }
+
+    #[test]
+    fn grow_fixpoint_result_is_order_independent_for_monotone_predicate() {
+        // A monotone chain 1→2→3; the converged set must be identical
+        // regardless of candidate ordering — the engine's core guarantee.
+        let deps = |n: u32, set: &HashSet<u32>| match n {
+            1 => true,
+            2 => set.contains(&1),
+            3 => set.contains(&2),
+            _ => false,
+        };
+        let ascending = grow_fixpoint(&[1, 2, 3], deps);
+        let descending = grow_fixpoint(&[3, 2, 1], deps);
+        let with_dupes = grow_fixpoint(&[3, 3, 1, 2, 2, 1], deps);
+        assert_eq!(ascending, HashSet::from([1, 2, 3]));
+        assert_eq!(ascending, descending);
+        assert_eq!(ascending, with_dupes);
+    }
+
+    #[test]
+    fn propagate_taints_from_multiple_seeds_and_excludes_isolated_nodes() {
+        // Edges 1→2, 3→4; 5 isolated. Seeds {1,3} taint {1,2,3,4}, never 5.
+        let succ = |n: u32| match n {
+            1 => vec![2],
+            3 => vec![4],
+            _ => vec![],
+        };
+        let out = propagate([1u32, 3u32], succ);
+        assert_eq!(out, HashSet::from([1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn propagate_handles_a_successor_pointing_back_to_a_seed() {
+        // 1(seed)→2→1: the back-edge to the seed must not re-enqueue it.
         let succ = |n: u32| match n {
             1 => vec![2],
             2 => vec![1],
