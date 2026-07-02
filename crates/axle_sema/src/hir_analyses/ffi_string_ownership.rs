@@ -200,6 +200,7 @@ fn annotate(
         &f.body,
         native_string_fns,
         owned_returning_fns,
+        ownership,
         &mut candidates,
     );
     if candidates.is_empty() {
@@ -221,11 +222,13 @@ fn collect_candidates(
     body: &axle_hir::HirBlock,
     native_string_fns: &HashSet<u32>,
     owned_returning_fns: &HashSet<u32>,
+    ownership: &OwnershipTables,
     out: &mut HashSet<u32>,
 ) {
     struct Collector<'a> {
         native_string_fns: &'a HashSet<u32>,
         owned_returning_fns: &'a HashSet<u32>,
+        ownership: &'a OwnershipTables,
         out: &'a mut HashSet<u32>,
     }
     impl<'a> HirVisit for Collector<'a> {
@@ -237,6 +240,7 @@ fn collect_candidates(
                             init,
                             self.native_string_fns,
                             self.owned_returning_fns,
+                            self.ownership,
                         ) {
                             self.out.insert(decl.local.0);
                         }
@@ -249,6 +253,7 @@ fn collect_candidates(
     let mut c = Collector {
         native_string_fns,
         owned_returning_fns,
+        ownership,
         out,
     };
     axle_hir::visitor::walk_hir_block(&mut c, body);
@@ -260,18 +265,24 @@ fn collect_candidates(
 /// transfer ownership of its result (`returns_owned_string`). The
 /// disqualifier pass still excludes any such local that is reassigned or
 /// returned, so the buffer is freed exactly once.
+///
+/// The callee is resolved through [`OwnershipTables::resolve_fid`], so a
+/// static-method native (`I64::toString`, dispatched as a `Method`
+/// target) is recognised exactly like a free-function shim — both own the
+/// buffer they return. An unresolvable target (trait method / builtin /
+/// lambda) conservatively does not qualify: a missed owned temp leaks
+/// (memory-safe), never a double-free.
 fn produces_owned_string(
     expr: &HirExpr,
     native_string_fns: &HashSet<u32>,
     owned_returning_fns: &HashSet<u32>,
+    ownership: &OwnershipTables,
 ) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
-        HirExprKind::Call(call) => match call.target {
-            HirCallTarget::Function(fid) => {
-                native_string_fns.contains(&fid.0) || owned_returning_fns.contains(&fid.0)
-            }
-            _ => false,
+        HirExprKind::Call(call) => match ownership.resolve_fid(&call.target) {
+            Some(fid) => native_string_fns.contains(&fid) || owned_returning_fns.contains(&fid),
+            None => false,
         },
         _ => false,
     }
