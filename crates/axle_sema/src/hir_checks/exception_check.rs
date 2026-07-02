@@ -308,24 +308,13 @@ impl<'a> ExceptionVisitor<'a> {
     /// is out of range — those targets behave as throws-free.
     fn callee_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
         match target {
-            HirCallTarget::Function(fid) => Some(*fid),
-            HirCallTarget::Method { class, method } => {
-                if let HirTypeDef::Class { methods, .. } = self.program.type_def(*class) {
-                    methods.get(method.0 as usize).copied()
-                } else {
-                    None
-                }
-            }
+            // O(1) ctor index (a `Constructor` has no positional method
+            // slot the shared resolver indexes).
             HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
-            // A trait call has no single static callee — its
-            // checked-throws clause is the union over implementors,
-            // resolved when the dispatch table lands. No static
-            // signature to inspect here.
-            HirCallTarget::TraitMethod { .. } => None,
-            HirCallTarget::Builtin(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Lambda(_)
-            | HirCallTarget::Import(_) => None,
+            // `Function` / `Method` (+ everything else → `None`, incl. a
+            // trait call whose throws-clause is a union resolved at the
+            // dispatch table) route through the canonical resolver.
+            _ => self.program.resolve_call_fid(target),
         }
     }
 }

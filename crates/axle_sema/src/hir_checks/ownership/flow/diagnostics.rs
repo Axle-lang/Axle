@@ -141,14 +141,8 @@ pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
 /// threading `TypeIndices` into the tracker.
 fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
     match target {
-        HirCallTarget::Function(fid) => Some(*fid),
-        HirCallTarget::Method { class, method } => {
-            if let HirTypeDef::Class { methods, .. } = t.program.type_def(*class) {
-                methods.get(method.0 as usize).copied()
-            } else {
-                None
-            }
-        }
+        // A `new Class(..)` allocation has no positional method slot the
+        // shared resolver indexes; resolve its ctor by name.
         HirCallTarget::Constructor(class) => {
             let HirTypeDef::Class { name, .. } = t.program.type_def(*class) else {
                 return None;
@@ -160,13 +154,8 @@ fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
                 .find(|f| f.name == qualified)
                 .map(|f| f.id)
         }
-        // A trait call resolves to a class body only at the
-        // RTTI dispatch site; there is no single static signature to
-        // read ownership annotations from here.
-        HirCallTarget::TraitMethod { .. } => None,
-        HirCallTarget::Builtin(_)
-        | HirCallTarget::VectorBuiltin { .. }
-        | HirCallTarget::Lambda(_)
-        | HirCallTarget::Import(_) => None,
+        // `Function` / `Method` (+ everything else → `None`) route through
+        // the one canonical positional resolver.
+        _ => t.program.resolve_call_fid(target),
     }
 }
