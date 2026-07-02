@@ -20,11 +20,12 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirLocal,
-    HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
 use super::synth;
 use crate::hir_passes::next_local_id;
+use crate::hir_shared::node_builder::NodeBuilder;
 
 /// Mutating context for one function's TRE rewrite.
 pub(super) struct Tre<'a> {
@@ -37,11 +38,13 @@ pub(super) struct Tre<'a> {
     pub map: HashMap<ParamId, LocalId>,
 }
 
-impl Tre<'_> {
-    fn fresh(&mut self) -> HirNodeId {
-        self.ids.fresh()
+impl NodeBuilder for Tre<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
     }
+}
 
+impl Tre<'_> {
     /// Register a fresh `Alloca`-backed temporary of type `ty` and return
     /// its id (see [`crate::hir_passes::next_local_id`]).
     fn fresh_local(&mut self, ty: &HirType, span: Span) -> LocalId {
@@ -230,8 +233,7 @@ impl Tre<'_> {
     }
 
     fn assign(&mut self, target: LocalId, value: HirExpr, span: Span) -> HirStmt {
-        let assign = HirExpr::new(
-            self.fresh(),
+        let assign = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
@@ -243,7 +245,7 @@ impl Tre<'_> {
     }
 
     fn local_ref(&mut self, id: LocalId, ty: &HirType, span: Span) -> HirExpr {
-        HirExpr::new(self.fresh(), span, ty.clone(), HirExprKind::Local(id))
+        self.build_expr(span, ty.clone(), HirExprKind::Local(id))
     }
 }
 

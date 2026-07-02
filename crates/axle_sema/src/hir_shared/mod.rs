@@ -16,5 +16,6 @@
 //!   `container_move` table, built once from the program.
 
 pub(crate) mod local_collect;
+pub(crate) mod node_builder;
 pub(crate) mod ownership_facts;
 pub(crate) mod string_facts;
