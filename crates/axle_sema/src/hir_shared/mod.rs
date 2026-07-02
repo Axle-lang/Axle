@@ -17,3 +17,4 @@
 
 pub(crate) mod local_collect;
 pub(crate) mod ownership_facts;
+pub(crate) mod string_facts;

@@ -24,10 +24,11 @@
 //! the pre-`materialize_temps` HIR — materialising temps only *adds* `let`
 //! bindings and never changes which return paths are owning producers.
 
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, LocalId,
+    HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
+    LocalId,
 };
 use std::collections::HashSet;
 
@@ -51,12 +52,21 @@ pub(crate) fn compute(program: &mut HirProgram) {
         return;
     }
 
+    // Shared resolver so the owning-producer predicate resolves a
+    // static-method callee the same way `ffi_string_ownership` does.
+    let facts = OwnershipFacts::build(program);
+
     // Monotone fixpoint: a function joins `owning` once every return path is
     // an owning producer under the current set. The iterate-until-stable
     // loop is the kernel's; the transfer (`fn_returns_owned`, monotone in
     // `owning`) is the policy.
     let owning = axle_sema_kernel::dataflow::grow_fixpoint(&candidates, |id, owning| {
-        fn_returns_owned(&program.functions[id as usize], &native_string_fns, owning)
+        fn_returns_owned(
+            &program.functions[id as usize],
+            &native_string_fns,
+            owning,
+            &facts,
+        )
     });
 
     for f in program.functions.iter_mut() {
@@ -69,8 +79,9 @@ fn fn_returns_owned(
     f: &HirFunction,
     native_string_fns: &HashSet<u32>,
     owning: &HashSet<u32>,
+    facts: &OwnershipFacts,
 ) -> bool {
-    let holds_owned = holds_owned_locals(f, native_string_fns, owning);
+    let holds_owned = holds_owned_locals(f, native_string_fns, owning, facts);
 
     // Walk every value that leaves the function — explicit `return e`
     // anywhere in the body — checking each against `is_owning_producer`
@@ -81,6 +92,7 @@ fn fn_returns_owned(
         native: &'a HashSet<u32>,
         owning: &'a HashSet<u32>,
         holds_owned: &'a HashSet<u32>,
+        facts: &'a OwnershipFacts,
         any: bool,
         all_owning: bool,
     }
@@ -88,7 +100,7 @@ fn fn_returns_owned(
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if let HirStmtKind::Return(Some(e)) = &stmt.kind {
                 self.any = true;
-                if !is_owning_producer(e, self.native, self.owning, self.holds_owned) {
+                if !is_owning_producer(e, self.native, self.owning, self.holds_owned, self.facts) {
                     self.all_owning = false;
                 }
             }
@@ -99,6 +111,7 @@ fn fn_returns_owned(
         native: native_string_fns,
         owning,
         holds_owned: &holds_owned,
+        facts,
         any: false,
         all_owning: true,
     };
@@ -106,7 +119,7 @@ fn fn_returns_owned(
     // The body tail (implicit return) leaves the function too.
     if let Some(tail) = f.body.result.as_ref() {
         r.any = true;
-        if !is_owning_producer(tail, native_string_fns, owning, &holds_owned) {
+        if !is_owning_producer(tail, native_string_fns, owning, &holds_owned, facts) {
             r.all_owning = false;
         }
     }
@@ -119,6 +132,7 @@ fn holds_owned_locals(
     f: &HirFunction,
     native_string_fns: &HashSet<u32>,
     owning: &HashSet<u32>,
+    facts: &OwnershipFacts,
 ) -> HashSet<u32> {
     let reassigned = reassigned_locals(f);
     let mut holds: HashSet<u32> = HashSet::new();
@@ -129,6 +143,7 @@ fn holds_owned_locals(
         native: &'a HashSet<u32>,
         owning: &'a HashSet<u32>,
         reassigned: &'a HashSet<u32>,
+        facts: &'a OwnershipFacts,
         holds: &'a mut HashSet<u32>,
     }
     impl HirVisit for Collect<'_> {
@@ -136,7 +151,13 @@ fn holds_owned_locals(
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if matches!(decl.ty, HirType::String) && !self.reassigned.contains(&decl.local.0) {
                     if let Some(init) = decl.init.as_ref() {
-                        if is_owning_producer(init, self.native, self.owning, self.holds) {
+                        if is_owning_producer(
+                            init,
+                            self.native,
+                            self.owning,
+                            self.holds,
+                            self.facts,
+                        ) {
                             self.holds.insert(decl.local.0);
                         }
                     }
@@ -149,6 +170,7 @@ fn holds_owned_locals(
         native: native_string_fns,
         owning,
         reassigned: &reassigned,
+        facts,
         holds: &mut holds,
     };
     walk_hir_block(&mut c, &f.body);
@@ -181,16 +203,21 @@ fn is_owning_producer(
     native_string_fns: &HashSet<u32>,
     owning: &HashSet<u32>,
     holds_owned: &HashSet<u32>,
+    facts: &OwnershipFacts,
 ) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
         HirExprKind::StringLiteral(_) => true,
-        HirExprKind::Call(call) => match call.target {
-            HirCallTarget::Function(fid) => {
-                native_string_fns.contains(&fid.0) || owning.contains(&fid.0)
-            }
-            _ => false,
-        },
+        // A call whose resolved callee returns a fresh owned buffer — a
+        // native shim or a proven owned-returning fn/method. Method-aware
+        // through the shared resolver, in lock-step with
+        // `ffi_string_ownership` (else a `return T::toString(n)` leaks).
+        HirExprKind::Call(call) => crate::hir_shared::string_facts::call_returns_owned_string(
+            &call.target,
+            native_string_fns,
+            owning,
+            facts,
+        ),
         HirExprKind::Local(LocalId(id)) => holds_owned.contains(id),
         _ => false,
     }

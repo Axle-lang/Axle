@@ -207,10 +207,12 @@ fn produces_owned_string(
 ) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
-        HirExprKind::Call(call) => match ownership.resolve(&call.target) {
-            Some(fid) => native_string_fns.contains(&fid) || owned_returning_fns.contains(&fid),
-            None => false,
-        },
+        HirExprKind::Call(call) => crate::hir_shared::string_facts::call_returns_owned_string(
+            &call.target,
+            native_string_fns,
+            owned_returning_fns,
+            ownership,
+        ),
         _ => false,
     }
 }
