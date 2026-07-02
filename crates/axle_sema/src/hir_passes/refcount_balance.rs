@@ -323,7 +323,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr, HirLocal,
-        HirVariableDecl, TypeId,
+        HirNodeId, HirVariableDecl, TypeId,
     };
 
     fn sp() -> Span {
