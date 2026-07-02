@@ -46,7 +46,7 @@ use axle_hir::{
     HirStmtKind, HirType, HirVariableDecl, LocalId, MutationRef, NodeIdAllocator, ParamId, UnaryOp,
 };
 
-use super::{next_local_id, record_binding_write};
+use super::record_binding_write;
 
 /// Structural fingerprint of a CSE-eligible subexpression. Excludes node
 /// id and span (two source occurrences differ there but must compare
@@ -210,15 +210,7 @@ impl Cse<'_> {
     /// Register a fresh `Alloca`-backed temporary (see
     /// [`crate::hir_passes::next_local_id`]).
     fn fresh_local(&mut self, ty: &HirType, span: axle_diagnostics::Span) -> LocalId {
-        let id = LocalId::new(next_local_id(self.locals));
-        self.locals.push(HirLocal {
-            id,
-            name: "_cse".to_string(),
-            ty: ty.clone(),
-            span,
-            ..HirLocal::default()
-        });
-        id
+        super::push_local(self.locals, "_cse", ty.clone(), span)
     }
 }
 

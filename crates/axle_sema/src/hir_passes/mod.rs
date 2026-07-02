@@ -29,7 +29,34 @@ pub mod uninit_alloc;
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirLocal, LocalId, ParamId};
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirLocal, HirType, LocalId, ParamId};
+
+/// Mint a fresh `LocalId` past the current max and push a default
+/// `HirLocal` carrying it, returning the id. The one home for the
+/// "next id + push a pass temporary" dance; a pass that mints one local
+/// at a time off the live `locals` vec calls this instead of re-spelling
+/// the `next_local_id` + `HirLocal { .. ..default() }` literal.
+///
+/// This recomputes the max per call (via [`next_local_id`]) — fine for a
+/// pass minting a handful of temporaries; a pass minting many in a tight
+/// loop keeps its own O(1) running counter instead.
+pub(crate) fn push_local(
+    locals: &mut Vec<HirLocal>,
+    name: &str,
+    ty: HirType,
+    span: Span,
+) -> LocalId {
+    let id = LocalId::new(next_local_id(locals));
+    locals.push(HirLocal {
+        id,
+        name: name.to_string(),
+        ty,
+        span,
+        ..HirLocal::default()
+    });
+    id
+}
 
 /// Record into `locals` / `params` any *binding* reassignment or
 /// address-of `expr` performs at its own node (`x = …`, `x += …`, `x++`,

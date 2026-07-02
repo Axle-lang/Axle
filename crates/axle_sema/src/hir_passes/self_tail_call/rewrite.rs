@@ -24,7 +24,6 @@ use axle_hir::{
 };
 
 use super::synth;
-use crate::hir_passes::next_local_id;
 use crate::hir_shared::node_builder::NodeBuilder;
 
 /// Mutating context for one function's TRE rewrite.
@@ -48,15 +47,7 @@ impl Tre<'_> {
     /// Register a fresh `Alloca`-backed temporary of type `ty` and return
     /// its id (see [`crate::hir_passes::next_local_id`]).
     fn fresh_local(&mut self, ty: &HirType, span: Span) -> LocalId {
-        let id = LocalId::new(next_local_id(self.locals));
-        self.locals.push(HirLocal {
-            id,
-            name: "tre.tmp".to_string(),
-            ty: ty.clone(),
-            span,
-            ..HirLocal::default()
-        });
-        id
+        crate::hir_passes::push_local(self.locals, "tre.tmp", ty.clone(), span)
     }
 
     /// Replace every `Param` read / write whose id is in [`Self::map`]
