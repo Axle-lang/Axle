@@ -200,25 +200,7 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
 }
 
 fn block_has_arena_alloc(block: &HirBlock) -> bool {
-    #[derive(Default)]
-    struct Detector {
-        found: bool,
-    }
-    impl HirVisit for Detector {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if self.found {
-                return;
-            }
-            if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
-                self.found = true;
-                return;
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut d = Detector::default();
-    walk_hir_block(&mut d, block);
-    d.found
+    crate::hir_shared::probes::block_contains_arena_alloc(block)
 }
 
 struct Checker<'a> {

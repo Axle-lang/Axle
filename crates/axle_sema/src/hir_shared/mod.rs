@@ -22,4 +22,5 @@
 pub(crate) mod local_collect;
 pub(crate) mod node_builder;
 pub(crate) mod ownership_facts;
+pub(crate) mod probes;
 pub(crate) mod string_facts;
