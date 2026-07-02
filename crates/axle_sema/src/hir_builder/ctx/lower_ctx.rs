@@ -9,7 +9,10 @@ use crate::hir_builder::exports::{CrateItem, ExportTable};
 use crate::hir_builder::tables::NamingCache;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{CrateId, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, TypeId};
+use axle_hir::{
+    CrateId, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, NodeBuilder, NodeIdAllocator,
+    StringId, TypeId,
+};
 
 /// Context threaded through every AST→HIR conversion function.
 ///
@@ -18,7 +21,7 @@ use axle_hir::{CrateId, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, Str
 ///
 ///   * Per-program state — the `HirProgram` under construction,
 ///     the error sink, the naming cache, the stdlib metadata, the
-///     SIMD capability snapshot, the `next_hir_node_id` counter.
+///     SIMD capability snapshot, the `node_ids` allocator.
 ///     These live directly on `LowerCtx`.
 ///   * Per-function state — the lexical scope, the locals buffer,
 ///     the current class / self / bounds / null narrowing, the
@@ -77,7 +80,9 @@ pub(crate) struct LowerCtx {
     /// baseline through `SimdCapabilities::baseline()`.
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
 
-    pub(super) next_hir_node_id: u32,
+    /// The HIR node-id minter (the same `NodeIdAllocator` the post-lowering
+    /// passes use, so both halves of sema share one fresh-id mechanism).
+    pub(super) node_ids: NodeIdAllocator,
 
     /// Per-function lowering state. Reset by `begin_function`,
     /// snapshotted en bloc by `save_function_state` for nested-fn
@@ -141,7 +146,7 @@ impl LowerCtx {
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             simd_capabilities: None,
-            next_hir_node_id: 0,
+            node_ids: NodeIdAllocator::new(0),
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),
             generic_instances: std::collections::HashMap::new(),
@@ -339,7 +344,15 @@ impl LowerCtx {
     pub(crate) fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }
+}
 
+impl NodeBuilder for LowerCtx {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        &mut self.node_ids
+    }
+}
+
+impl LowerCtx {
     /// Look up a type by name, emitting `E0014` on miss and returning
     /// `None`. Callers that must keep lowering despite a miss wrap
     /// the expression in `ctx.make_error(span, HirType::Error)` —

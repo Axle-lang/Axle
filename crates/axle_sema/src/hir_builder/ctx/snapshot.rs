@@ -15,7 +15,7 @@
 
 use super::function_ctx::FunctionCtx;
 use super::lower_ctx::LowerCtx;
-use axle_hir::{HirNodeId, LocalId, ParamId};
+use axle_hir::{HirNodeId, LocalId, NodeIdAllocator, ParamId};
 
 /// Opaque snapshot of the per-function state of [`LowerCtx`]. Captured
 /// by [`LowerCtx::save_function_state`] before lowering a nested
@@ -37,16 +37,14 @@ impl LowerCtx {
     /// `SemaPipeline::freeze` so Phase 2 passes (`inline_trivial`) can
     /// mint additional ids on top of the same high-water mark.
     pub(crate) fn alloc_hir_node_id(&mut self) -> HirNodeId {
-        let id = HirNodeId::new(self.next_hir_node_id);
-        self.next_hir_node_id += 1;
-        id
+        self.node_ids.fresh()
     }
 
     /// Read-only view on the next-id counter, used by
     /// `SemaPipeline::freeze` to seed `HirProgram::next_node_id` once
     /// lowering is done.
     pub(crate) fn next_hir_node_id(&self) -> u32 {
-        self.next_hir_node_id
+        self.node_ids.high_water()
     }
 
     /// Write-back the next-id counter after an out-of-band id minting
@@ -55,7 +53,7 @@ impl LowerCtx {
     /// post-loop high-water mark so subsequent `alloc_hir_node_id`
     /// calls keep handing out fresh ids.
     pub(crate) fn set_next_hir_node_id(&mut self, v: u32) {
-        self.next_hir_node_id = v;
+        self.node_ids = NodeIdAllocator::new(v);
     }
 
     /// Mint a fresh [`LocalId`]. Per-function numbering is the
