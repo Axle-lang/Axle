@@ -83,7 +83,7 @@ fn handle_type_is_portable(ty: &HirType) -> bool {
 
 /// Walk the program and push an error per violated async rule.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         // E0724 can appear in ANY body (a sync fn spawning an async
         // one); the body-shape rules only apply to async bodies.
         let mut v = AsyncRules {
@@ -102,7 +102,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             v.errors.push(SemanticError::async_without_await(f.span));
         }
         walk_hir_block(&mut v, &f.body);
-    }
+    });
 }
 
 /// `true` when the body contains at least one suspension point —

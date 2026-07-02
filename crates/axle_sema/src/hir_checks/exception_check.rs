@@ -53,7 +53,7 @@ use std::collections::HashSet;
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         // The function's own `!` set, as the `TypeId` of each declared
         // exception class — coverage is decided by id, not simple name,
         // so a same-named class from another crate cannot alias it.
@@ -68,7 +68,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             errors,
         };
         visitor.visit_block(&f.body);
-    }
+    });
 }
 
 struct ExceptionVisitor<'a> {

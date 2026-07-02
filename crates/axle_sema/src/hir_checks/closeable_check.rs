@@ -64,9 +64,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // there's nothing to check — exit quietly.
         return;
     };
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         check_function(program, closeable_id, f, errors);
-    }
+    });
 }
 
 fn lookup_closeable_trait(program: &HirProgram) -> Option<TypeId> {
