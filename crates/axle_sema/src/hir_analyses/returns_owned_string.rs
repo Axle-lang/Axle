@@ -32,13 +32,9 @@ use axle_hir::{
 use std::collections::HashSet;
 
 pub(crate) fn compute(program: &mut HirProgram) {
-    // Native shims that return a malloc-backed `AxleString`.
-    let native_string_fns: HashSet<u32> = program
-        .functions
-        .iter()
-        .filter(|f| f.is_native && matches!(f.return_type, HirType::String))
-        .map(|f| f.id.0)
-        .collect();
+    // Native shims that return a malloc-backed `AxleString` — the one
+    // shared build (see `string_facts`).
+    let native_string_fns = crate::hir_shared::string_facts::native_string_fns(program);
 
     // Only user functions that return `String` can transfer ownership.
     let candidates: Vec<u32> = program

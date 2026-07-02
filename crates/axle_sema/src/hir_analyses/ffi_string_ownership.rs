@@ -83,15 +83,9 @@ fn collect_candidate_reads(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut 
 }
 
 pub(crate) fn compute(program: &mut HirProgram) {
-    // Snapshot which functions are `is_native` + return `String` so
-    // the per-function walk can match a `Call(Function(id))` without
-    // borrowing `program` mutably during iteration.
-    let native_string_fns: HashSet<u32> = program
-        .functions
-        .iter()
-        .filter(|f| f.is_native && matches!(f.return_type, HirType::String))
-        .map(|f| f.id.0)
-        .collect();
+    // The native `String` shims whose result a `let s = call()` local owns
+    // — the one shared build (see `string_facts`).
+    let native_string_fns = crate::hir_shared::string_facts::native_string_fns(program);
 
     // User functions that transfer ownership of a freshly-built string to
     // their caller (stamped by `returns_owned_string`). A `let s = f(...)`

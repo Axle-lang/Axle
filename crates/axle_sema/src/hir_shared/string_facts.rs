@@ -10,8 +10,22 @@
 //! Resolving through the shared [`OwnershipFacts`] keeps them in lock-step.
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
-use axle_hir::HirCallTarget;
+use axle_hir::{HirCallTarget, HirProgram, HirType};
 use std::collections::HashSet;
+
+/// The `FunctionId.0`s of the native shims that hand back a malloc-backed
+/// owned `AxleString` — `is_native` functions whose declared return type
+/// is `String`. Both `ffi_string_ownership` and `returns_owned_string`
+/// read this one build; a divergence (e.g. one gaining a `link_name`
+/// gate) would leak or double-free every native-string binding.
+pub(crate) fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
+    program
+        .functions
+        .iter()
+        .filter(|f| f.is_native && matches!(f.return_type, HirType::String))
+        .map(|f| f.id.0)
+        .collect()
+}
 
 /// `true` when the call's resolved callee returns a fresh owned `String`
 /// buffer — a native `String` shim (`native_string_fns`) or a function /
