@@ -942,6 +942,107 @@ fn known_nonneg_index_widens_with_zext() {
     );
 }
 
+/// Build `fn f()` whose body declares `arr : owned<string> = malloc<string>(2)`,
+/// then a `ReclaimSlot { place: arr[0], cleanup }` statement, then returns.
+/// Returns the emitted IR. Isolates the `mem/reclaim_slot` lowering: sema
+/// stamps the disposition (CONV-001); this drives it directly.
+#[cfg(test)]
+fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
+    use axle_hir::{HirIndexExpr, HirVariableDecl, LocalId};
+    let arr_ty = HirType::HeapOwned(Box::new(HirType::String));
+    let arr_local = LocalId::new(0);
+    let alloc = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            elem: HirType::String,
+            count: Box::new(int(2)),
+            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            runtime_check: axle_hir::MallocRuntimeCheck::None,
+            zero_data: true,
+        }),
+    );
+    let place = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::String,
+        HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                arr_ty.clone(),
+                HirExprKind::Local(arr_local),
+            )),
+            idx: Box::new(int(0)),
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::Elided,
+        }),
+    );
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: arr_local,
+                name: "arr".into(),
+                ty: arr_ty,
+                init: Some(alloc),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(HirStmtKind::ReclaimSlot { place, cleanup }, Span::dummy()),
+        HirStmt::new(HirStmtKind::Return(None), Span::dummy()),
+    ];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::Unit,
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    module.print_to_string().to_string()
+}
+
+/// A `FreeString` disposition emits the null-guarded single-slot reclaim:
+/// a `reclaim.is_null` test branching to `reclaim.cleanup` (which calls the
+/// string free) / `reclaim.cont`, and the builder must continue at
+/// `reclaim.cont` so the following return lowers into a live block (the
+/// module `verify()` inside the harness is the proof of that exit invariant).
+#[test]
+fn reclaim_slot_free_string_emits_null_guarded_cleanup() {
+    let ir = reclaim_slot_ir(axle_hir::ArrayElementCleanup::FreeString);
+    assert!(
+        ir.contains("reclaim.is_null")
+            && ir.contains("reclaim.cleanup")
+            && ir.contains("reclaim.cont"),
+        "FreeString reclaim must emit the null-guarded cleanup diamond — IR:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains(axle_common::abi::symbol::STRING_FREE),
+        "FreeString reclaim must call the string free shim — IR:\n{}",
+        ir,
+    );
+}
+
+/// A `None` disposition emits no reclaim control flow at all — sema never
+/// stamps a `ReclaimSlot` for a POD element, and the lowering guards
+/// defensively by returning before it even loads the slot.
+#[test]
+fn reclaim_slot_none_emits_no_control_flow() {
+    let ir = reclaim_slot_ir(axle_hir::ArrayElementCleanup::None);
+    assert!(
+        !ir.contains("reclaim."),
+        "None reclaim must emit no cleanup/cont blocks — IR:\n{}",
+        ir,
+    );
+}
+
 /// Error case (CONV-033): indexing a receiver that peels to no element
 /// type (here a bare `i32`) must surface the
 /// `index_receiver_not_indexable` internal error rather than panicking.

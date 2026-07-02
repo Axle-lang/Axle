@@ -260,25 +260,25 @@ fn cmp_pointers<'ctx, 'hir>(
             return Err(internal_err(msg::CMP_POINTERS_ORDERED_UNSUPPORTED));
         }
     };
-    let b = &cg.mcg.builder;
+    let fb = cg.ir();
     // Fast path: when both operands are pointers, LLVM accepts `icmp eq ptr`
     // directly — no need to detour through ptrtoint + int icmp. Saves two
     // instructions per pointer comparison.
     if let (BasicValueEnum::PointerValue(lp), BasicValueEnum::PointerValue(rp)) = (l_raw, r_raw) {
-        return Ok(b.build_int_compare(pred, lp, rp, labels::LL_ICMP)?.into());
+        return Ok(fb.ptr_compare(pred, lp, rp, labels::LL_ICMP)?.into());
     }
     let i64_ty = cg.context.i64_type();
     let li = match l_raw {
-        BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
+        BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
         other => other.into_int_value(),
     };
     let ri = match r_raw {
-        BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
+        BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
         other => other.into_int_value(),
     };
-    Ok(b.build_int_compare(pred, li, ri, labels::LL_ICMP)?.into())
+    Ok(fb.int_compare(pred, li, ri, labels::LL_ICMP)?.into())
 }
 
 /// Content equality for `string == string` / `string != string`.
