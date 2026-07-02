@@ -53,14 +53,15 @@
 //! user-visible binding shape) and before `cleanup` (the inserted
 //! incs are paired with the cleanup-emitted decs at scope exit).
 
+use crate::hir_shared::node_builder::NodeBuilder;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
     HirStmtRewrite,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirProgram, HirStmt,
+    HirStmtKind, HirType, LocalId, NodeIdAllocator,
 };
 
 /// The single classifier of "a binding whose strong refcount this pass
@@ -131,11 +132,13 @@ struct Walker<'a> {
     local_tys: &'a [(LocalId, HirType)],
 }
 
-impl<'a> Walker<'a> {
-    fn fresh_id(&mut self) -> HirNodeId {
-        self.ids.fresh()
+impl crate::hir_shared::node_builder::NodeBuilder for Walker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
     }
+}
 
+impl<'a> Walker<'a> {
     fn lookup_type(&self, local: LocalId) -> Option<&HirType> {
         self.local_tys
             .iter()
@@ -152,8 +155,7 @@ impl<'a> Walker<'a> {
         let class_id = source.ty.peel_class_id();
         let mut inner = source.clone();
         refresh_ids(&mut inner, self.ids);
-        let inc = HirExpr::new(
-            self.fresh_id(),
+        let inc = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::RefcountInc {
@@ -166,9 +168,8 @@ impl<'a> Walker<'a> {
 
     fn mk_dec_stmt(&mut self, local: LocalId, local_ty: HirType, span: Span) -> HirStmt {
         let class_id = local_ty.peel_class_id();
-        let inner = HirExpr::new(self.fresh_id(), span, local_ty, HirExprKind::Local(local));
-        let dec = HirExpr::new(
-            self.fresh_id(),
+        let inner = self.build_expr(span, local_ty, HirExprKind::Local(local));
+        let dec = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {

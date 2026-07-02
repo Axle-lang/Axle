@@ -38,6 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::hir_shared::node_builder::NodeBuilder;
 use axle_ast::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, HirVisit, HirVisitMut};
 use axle_hir::{
@@ -90,6 +91,12 @@ pub(super) fn run(program: &mut HirProgram) {
 struct Cse<'a> {
     ids: &'a mut NodeIdAllocator,
     locals: &'a mut Vec<HirLocal>,
+}
+
+impl crate::hir_shared::node_builder::NodeBuilder for Cse<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl HirVisitMut for Cse<'_> {
@@ -188,7 +195,7 @@ impl Cse<'_> {
             if let Some(key) = build_key(e, writes) {
                 if let Some(&tmp) = emitted.get(&key) {
                     let (span, ty) = (e.span, e.ty.clone());
-                    *e = HirExpr::new(self.ids.fresh(), span, ty, HirExprKind::Local(tmp));
+                    *e = self.build_expr(span, ty, HirExprKind::Local(tmp));
                     return;
                 }
             }
