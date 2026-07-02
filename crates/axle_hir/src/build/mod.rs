@@ -6,5 +6,7 @@
 //! reads the HIR) and [`crate::visitor`] (the traversal machinery).
 
 pub mod node_builder;
+pub mod type_id_rewrite;
 
 pub use node_builder::NodeBuilder;
+pub use type_id_rewrite::HirTypeIdRewrite;

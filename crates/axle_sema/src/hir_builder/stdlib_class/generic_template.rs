@@ -23,7 +23,7 @@
 
 use std::collections::HashMap;
 
-use super::body_remap::{MethodSlotRemapper, StdlibBodyRemapper};
+use super::body_remap::{remap_stdlib_body, MethodSlotRemapper};
 use super::instantiate::map_user_ids;
 use super::synthesize;
 use crate::hir_builder::ctx::LowerCtx;
@@ -79,15 +79,7 @@ pub(super) fn synthesise_generic_template_fn(
     // live lowering counter, then publish the high-water mark back so
     // later allocations stay unique (mirror of `substitute_body_types`).
     let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
-    {
-        let mut remap = StdlibBodyRemapper {
-            type_map: &type_map,
-            fn_map: &fn_map,
-            string_map: &string_map,
-            ids: &mut ids,
-        };
-        remap.visit_block(&mut f.body);
-    }
+    remap_stdlib_body(&mut f.body, &type_map, &fn_map, &string_map, &mut ids);
     let next = ids.high_water();
     ctx.program.next_node_id = next;
     ctx.set_next_hir_node_id(next);

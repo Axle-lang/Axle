@@ -73,7 +73,7 @@ pub use query::{array_fill, control_flow, span_index};
 pub use tables::{builtins, primitive_methods};
 
 // === Re-exports: new HIR ===
-pub use build::NodeBuilder;
+pub use build::{HirTypeIdRewrite, NodeBuilder};
 pub use expr::{
     AwaitRuntime, BoundsCheckPolicy, CallEffect, CompoundOp, ControlFlowRef, ExprFamily,
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirAwaitTimeout,
