@@ -54,21 +54,35 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     // Emit rhs evaluation.
     cg.ir().position(rhs_block);
     let r = cg.lower_int(rhs)?;
-    let rhs_exit = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.ir().br(merge_block)?;
+    // The rhs operand may itself diverge (`flag && { return }` / `x || throw`):
+    // a block-expr ending in `return` / `throw` / `break` terminates
+    // `rhs_block` and never reaches the merge. Capture its exit block, then
+    // bridge to the merge only when still live — and add the φ incoming only
+    // for a live edge, or the φ's predecessor set disagrees with the CFG and
+    // `module.verify()` rejects the function. Mirror of the guard
+    // `expr/control.rs::null_coalesce` carries for the same shape.
+    let rhs_exit = cg.ir().insert_block();
+    let rhs_live = cg.branch_if_live(merge_block)?;
 
     // Merge with phi.
     cg.ir().position(merge_block);
     let phi: PhiValue<'ctx> = cg
         .ir()
         .phi_node(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
-    phi.add_incoming(&[
-        (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
-        (&r as &dyn BasicValue<'ctx>, rhs_exit),
-    ]);
+    // The lhs short-circuit edge always reaches the merge (the `cond_br`
+    // false/true target); the rhs edge is added only when it actually flowed
+    // into the merge.
+    match (rhs_live, rhs_exit) {
+        (true, Some(exit)) => {
+            phi.add_incoming(&[
+                (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
+                (&r as &dyn BasicValue<'ctx>, exit),
+            ]);
+        }
+        _ => {
+            phi.add_incoming(&[(&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block)]);
+        }
+    }
     Ok(phi.as_basic_value())
 }
 
@@ -102,6 +116,52 @@ mod tests {
                 op: LogicOp::And,
                 lhs: Box::new(bool_lit(true)),
                 rhs: Box::new(bool_lit(false)),
+            }),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Bool,
+            body: HirBlock::new(vec![ret], Span::dummy()),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+    }
+
+    /// `&&` whose RHS operand DIVERGES (`flag && { return false; true }` —
+    /// a block-expr terminated by `return` before its tail). The RHS block
+    /// terminates, so lowering it leaves the builder on a terminated block:
+    /// without an early-terminator guard, `logic` would append a second `br`
+    /// and add a φ incoming from a predecessor that never reaches the merge →
+    /// `module.verify()` rejects the function. Mirror of the guard
+    /// `expr/control.rs::null_coalesce` already has.
+    #[test]
+    fn logic_and_rhs_diverges_verifies() {
+        let ctx = Context::create();
+        let diverging = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Block(Box::new(HirBlock::with_result(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(bool_lit(false))),
+                    Span::dummy(),
+                )],
+                bool_lit(true),
+                Span::dummy(),
+            ))),
+        );
+        let and = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+                op: LogicOp::And,
+                lhs: Box::new(bool_lit(true)),
+                rhs: Box::new(diverging),
             }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
