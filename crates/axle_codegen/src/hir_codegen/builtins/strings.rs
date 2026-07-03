@@ -119,7 +119,7 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
 
     let mut phi = cg.ir().phi_seal(i64_ty, labels::LL_STRLEN_INDEX)?;
     phi.add_incoming(&zero64, entry_bb);
-    let i_val = phi.value().into_int_value();
+    let i_val = expect_int(phi.value(), "strlen loop counter phi is i64")?;
     // SAFETY: `AxleString` is a NUL-terminated heap buffer
     // (`axle_runtime::marshal::AxleString` contract). The scan either
     // terminates at the NUL byte (always within the allocation) or earlier;

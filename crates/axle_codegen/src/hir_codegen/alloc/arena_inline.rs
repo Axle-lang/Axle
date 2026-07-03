@@ -355,5 +355,8 @@ fn emit_merge_phi<'ctx, 'hir>(
     let mut phi = cg.ir().phi_seal(ptr_ty, labels::LL_ARENA_PHI)?;
     phi.add_incoming(&fast_ptr, fast_end)
         .add_incoming(&slow_ptr, slow_end);
-    Ok(phi.seal()?.into_pointer_value())
+    Ok(expect_ptr(
+        phi.seal()?,
+        "arena fast/slow merge phi joins two pointers",
+    )?)
 }

@@ -411,7 +411,7 @@ fn cmp_string_nullable<'ctx, 'hir>(
     let mut phi = cg.ir().phi_seal(bool_ty, labels::LL_NULLABLE_STREQ)?;
     phi.add_incoming(&bool_ty.const_zero(), entry)
         .add_incoming(&eq, cmp_exit);
-    let equal = phi.seal()?.into_int_value();
+    let equal = expect_int(phi.seal()?, "nullable string-eq phi joins two i1 values")?;
     let res = match op {
         CmpOp::Eq => equal,
         _ => cg.ir().not(equal, labels::LL_LNOT)?,
