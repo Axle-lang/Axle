@@ -142,12 +142,7 @@ fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Opti
     Some(ctx.make_expr(
         span,
         r.field_ty,
-        HirExprKind::Field(HirFieldExpr {
-            receiver: Box::new(r.receiver),
-            index: r.index,
-            origin: r.class_id,
-            load_attrs: Default::default(),
-        }),
+        HirExprKind::Field(HirFieldExpr::new(Box::new(r.receiver), r.index, r.class_id)),
     ))
 }
 

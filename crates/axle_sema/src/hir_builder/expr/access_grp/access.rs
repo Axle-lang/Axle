@@ -43,12 +43,7 @@ pub(crate) fn field_access(
     ctx.make_expr(
         span,
         ty,
-        HirExprKind::Field(HirFieldExpr {
-            receiver: Box::new(receiver),
-            index,
-            origin: class_id,
-            load_attrs: Default::default(),
-        }),
+        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), index, class_id)),
     )
 }
 
@@ -130,12 +125,7 @@ pub(crate) fn safe_field_access(
     ctx.make_expr(
         span,
         ty,
-        HirExprKind::SafeField(HirFieldExpr {
-            receiver: Box::new(receiver),
-            index,
-            origin: class_id,
-            load_attrs: Default::default(),
-        }),
+        HirExprKind::SafeField(HirFieldExpr::new(Box::new(receiver), index, class_id)),
     )
 }
 

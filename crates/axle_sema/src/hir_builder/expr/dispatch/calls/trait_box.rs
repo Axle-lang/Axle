@@ -318,12 +318,7 @@ fn synth_one_shim(
         ctx.alloc_hir_node_id(),
         span,
         prim.clone(),
-        HirExprKind::Field(HirFieldExpr {
-            receiver: Box::new(receiver),
-            index: 0,
-            origin: box_id,
-            load_attrs: Default::default(),
-        }),
+        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, box_id)),
     );
     let mut call_args = Vec::with_capacity(1 + fwd_ids.len());
     call_args.push(field);

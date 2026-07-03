@@ -327,12 +327,7 @@ fn field_cleanup_stmt(
         ids.fresh(),
         span,
         field.ty.clone(),
-        HirExprKind::Field(HirFieldExpr {
-            receiver: Box::new(receiver),
-            index: field.index,
-            origin: class_id,
-            load_attrs: Default::default(),
-        }),
+        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), field.index, class_id)),
     );
     match &field.cleanup {
         FieldCleanup::FreeArray(element_cleanup) => HirStmt::new(
