@@ -1,26 +1,25 @@
 # Axle — the north-star surface
 
-The coherent **target** surface (decided in `.claude/rethink/**`), and where the
-shipped branch stands against it. This is the reference the `showcase.axle`
-north-star encodes; use it to tell an intended-but-unbuilt construct from a
+The coherent **target** surface, and where the shipped branch stands
+against it. Use it to tell an intended-but-unbuilt construct from a
 shipped one. `language.md` documents the **shipped** surface in detail.
 
 ## Surface decisions (the coherent target)
 
 | Decision | Target | Status |
 |---|---|---|
-| One capability contract keyword | `trait` (no `interface`) | **Shipped** — the `interface` keyword is fully removed (lexer, parser, sema, doc tooling); stdlib, samples and docs are trait-only. `interface` now lexes as a plain identifier. |
+| One capability contract keyword | `trait` (no `interface`) | **Shipped** — there is no `interface` keyword (lexer, parser, sema, doc tooling); stdlib, samples and docs are trait-only. `interface` lexes as a plain identifier. |
 | Supertypes after one `:` | `class C : Base, Trait1, Trait2` | **Shipped** (`:` form); legacy `extends`/`implements` still parse. |
 | One arm arrow | `=>` everywhere (`match` / `match type` / `impl Self` / lambda) | **Shipped** — `=>` is the only arm arrow. |
 | Generic bounds | `<T: A + B>` and a `where T: …` clause | `<T: A+B>` **shipped** (verified at instantiation, E0601); the `where` *clause* and `where T: … { … }` conditional method group are **design-only** — shipped spelling is the `when` block. |
-| Compile-time type switch | `match type T { … }` | **Shipped** (sema-resolved). Reaching it from a **free** generic `fn` has a parser gap; a generic *class method* works. |
+| Compile-time type switch | `match type T { … }` | **Shipped** (sema-resolved). Works in a generic *class method* and in a **free** generic `fn` (pin `T` via turbofish when it is not inferrable from the value arguments — `tests/samples/compile_pass/generics/turbofish_match_type.axle`). |
 | Generated boilerplate | `@derive(Eq, Ord, Hashable, ToString, Clone)` | **Shipped** (parser-synthesised). |
-| Trait objects | `dyn Trait` | **Shipped** as a clarity marker over RTTI dispatch; the real fat-pointer (`dyn Trait[]` heterogeneous boxing) is **design-only** (roadmap D15/D16). |
+| Trait objects | `dyn Trait` | **Shipped** as a clarity marker over RTTI dispatch; the real fat-pointer (`dyn Trait[]` heterogeneous boxing) is **design-only** (tracked in [`.claude/roadmap/remaining.md`](../roadmap/remaining.md)). |
 | Trait home impls | `impl Self { Type => … }` table | **Shipped** for single-method traits; dispatch on a concrete/primitive receiver works. |
-| Third-party bridge | `extension X : Tr wraps C` | **Design-only** — a transparent newtype that adds a trait impl to a type you don't own. Reverted once (ownership gap); see roadmap C12. |
+| Third-party bridge | `extension X : Tr wraps C` | **Design-only** — a transparent newtype that adds a trait impl to a type you don't own (blocked on an ownership gap; tracked in [`.claude/roadmap/remaining.md`](../roadmap/remaining.md)). |
 | Externally-extensible contract | `open trait` | **Design-only.** |
 | Closures | `(x) => expr` lambdas | **Design-only** (E0700); the `=>` lambda surface parses, codegen is pending. |
-| Collections of owned/`Shared` elements | `ArrayList<Shared<T>>` / `own` elements | **In progress** — `Shared<class>` now passes the ABI gate (step 1); the borrow/refcount discipline and the element teardown follow. See [`.claude/plans/owned-collections.md`](../plans/owned-collections.md). |
+| Collections of owned/`Shared` elements | `ArrayList<Shared<T>>` / `own` elements | **In progress** — `Shared<class>` passes the ABI gate; the borrow/refcount discipline and the element teardown remain open. See [`.claude/plans/owned-collections.md`](../plans/owned-collections.md). |
 
 ## Shipped, and documented in detail
 

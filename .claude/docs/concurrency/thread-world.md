@@ -19,14 +19,18 @@ boundary directly, so every `spawn fn(args)` emits a private thunk:
 3. emit __axle_spawn_thunk_N(ptr *mut u8) → i64:
      - unpack args from the block
      - call the target fn
-     - axle_spawn_args_free(block)
+     - axle_spawn_args_free(block, size)
      - return widened result
 4. axle_thread_spawn(thunk_ptr, args_ptr)      → i64 handle
 ```
 
-Return values are widened to `i64` by the thunk (`bool`/`i32` sext,
-`f64` bitcast, pointers ptrtoint) and narrowed back on `.join()`
-(`narrow_i64_to_hir_type` in `await_op.rs`).
+Return values are widened to `i64` by the thunk
+(`widen_value_to_i64` in `thunk.rs`: `bool`/`char` zext,
+`i8`/`i16`/`i32` sext, floats bitcast through `f64`, pointers
+ptrtoint; a composite result — tuple / struct / static array — is
+boxed into a heap block whose pointer rides the `i64`) and narrowed
+back on `.join()` (`narrow_i64_to_hir_type` in `await_op.rs`, which
+unboxes and frees a composite box).
 
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
 for the LLVM IR shape.

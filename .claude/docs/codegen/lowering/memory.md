@@ -144,6 +144,22 @@ Two HIR shapes reach codegen for dynamic-array release :
 - `HirStmtKind::Free(ptr)` — POD element type. Lowered as a single `libc::free(ptr)`.
 - `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`), then `libc::free(arr)` once the walk completes.
 
+## Slot reclaim — `mem/reclaim_slot.rs`
+
+`HirStmtKind::ReclaimSlot { place, cleanup }` releases the displaced
+element of one owned collection slot **before** a mutator overwrites it.
+Sema's reclaim rewrite stamps the node ahead of a
+`this.<arr>[slot] = elem` store ; `place` is the `receiver[idx]` read of
+the slot being overwritten (it carries the store's `idx_signedness` /
+bounds policy). Codegen loads the current value, skips a null slot (the
+same null-skip the `FreeArray` walk applies over sparse capacity), and
+dispatches on the sema-stamped `ArrayElementCleanup` disposition —
+reusing the per-slot cleanup emitters verbatim (`emit_free_string_slot`,
+`emit_refcount_dec_slot`, `emit_dtor_then_free`) : exactly one iteration
+of the `array_free` element walk without the loop. The current block
+continues at `reclaim.cont` (`LL_RECLAIM_*` labels), so the following
+store lowers into a live block.
+
 ## Transitions — `alloc/transitions.rs`
 
 `HirExprKind::ShareOwned(inner)` and `HirExprKind::TryUnwrapShared(inner)` lower the `own ↔ Shared<T>` boundary :

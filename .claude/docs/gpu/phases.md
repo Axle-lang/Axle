@@ -10,7 +10,7 @@ The generic `@name` annotation slot on AST declarations already exists (`axle_pa
 
 ## Phase 2 — Sema restrictions
 
-All the "❌" rules in [`kernel-restrictions.md`](kernel-restrictions.md), with diagnostics in the proposed `E0600`-`E0610` range.
+All the "❌" rules in [`kernel-restrictions.md`](kernel-restrictions.md), with dedicated diagnostics allocated from the catalogue's next free block at that point.
 
 ## Phase 3 — PTX codegen path
 

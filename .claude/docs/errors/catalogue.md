@@ -117,8 +117,8 @@ exhaustiveness (`expr::ctrl::match_expr`).
 
 | Code | Trigger |
 |---|---|
-| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness) |
-| E0504 | `own<T>` argument transferred from a binding the caller only borrowed |
+| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). Also fires on a use after a **move into an owning collection**: a call argument bound to a parameter stamped `ContainerMove::Consumes` (a move-in owned `string` element of `HashMap.put` / `HashSet.add` / `ArrayList.add`, stamped by `instantiate::element_ownership::insert_reclaim_and_mark_moves`) marks the binding `Consumed`, so a later read reports through the same `use_after_consume` factory. A co-owned `Shared<U>` element is never consumed — the caller keeps its reference. |
+| E0504 | `own<T>` argument transferred from a binding the caller only borrowed (a `Consumes`-stamped container parameter triggers the same borrow guard) |
 | E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |
 | E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
@@ -250,7 +250,7 @@ Monomorphisation-time rejections at the instantiation / call site. E0601 is mint
 | E0601 | A trait bound `<T: Trait>` is not satisfied by the concrete type argument supplied at the call site (`save(socket)` where `Socket` is not `Serialize`). The diagnostic points at the argument, not the generic definition. Satisfaction is by any of three paths — `class_implements`, the trait's `impl Self` table, or structural conformance. |
 | E0602 | A `match type` arm marked `unsupported "msg"` is selected — by a concrete scrutinee or at a generic instantiation. Raised in sema (carrying the author's message) so the residual node never reaches codegen. |
 | E0603 | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position. Hint: supply it explicitly with a turbofish call `make<Type>(…)`. |
-| E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with an element that is an owned / heap class (one carrying a destructor). A carried body's per-element cleanup is frozen and would never free those elements (a leak). Future resolution: per-instance re-derivation (the owned-collections workstream). Hint: use a value or primitive element type. |
+| E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with a **by-value owned / heap class** element — one declaring a destructor or owning a heap field (`owned_element_in_carried_collection` in `stdlib_class/instantiate/bounds.rs`). Such an element has no per-element store-inc, so the instance would leak it. `Shared<U>` and `string` elements are **not** gated: the per-instance `instantiate::element_ownership` pass balances the co-owned `Shared<U>` stores and the synthesised destructor frees the stamped owned `string` slots (see [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md) §"Generic stdlib collections"). Hint: use a value or primitive element type. |
 | E0605 | A trait with no implementing class at all (neither a primitive `impl Self` nor a box) is used as a value / parameter / field type. Its set of vtable rows is empty, so a value typed as that trait has nowhere to dispatch — the guard rejects it here rather than letting codegen ICE on the empty `trait_vtables`. Hint: add a class that implements the trait, or an `impl Self`. |
 | E0606 | A class satisfies a trait bound `<T: Trait>` structurally (it provides the required methods) but **omits a method the trait supplies a default for**, without declaring `implements Trait`. A default body is grafted only for an explicit implementor, so the structural class would carry no vtable row for that slot and a bounded call would abort at runtime. Rejected here. Hint: declare `implements Trait` on the class to inherit the default. |
 | E0608 | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form only binds against a generic function's type parameters, so the arguments have nothing to bind. Hint: remove the `<…>`. |
@@ -276,7 +276,7 @@ Codegen does not allocate `Exxxx` slots. It emits typed `CodegenError` variants:
 | `Internal { message }` | Invariant violation — sema bug that slipped through, or a contract breach between codegen helpers |
 | `RuntimeLibNotFound { lib_name, searched }` | `libaxle_runtime.a` / `libaxle_stdlib.a` missing from the search path |
 
-Message templates live in `axle_codegen::error::msg::*` (one submodule per topic: `layout`, `runtime`, `cast`, `builtin`, `exception`, `linker`, `invariants`). The `*_LEAKED_PAST_SEMA` markers in `invariants.rs` cover the codegen-side counterpart of each `E07xx` sema rejection — if a sema-clean compilation triggers one, sema regressed.
+Message templates live in `axle_codegen::error::msg::*` (one submodule per topic: `layout`, `runtime`, `cast`, `builtin`, `exception`, `linker`, `invariants`, `gate_violations`). The `*_LEAKED_PAST_SEMA` markers in `invariants.rs` cover the codegen-side counterpart of each `E07xx` sema rejection — if a sema-clean compilation triggers one, sema regressed. `invariants.rs` also carries `ir_shape_violation`, the wrapper for an `axle_codegen_kernel` IR-assembly refusal (`IrError::Shape`) surfaced as `Internal`.
 
 ## Implementation — adding a code
 

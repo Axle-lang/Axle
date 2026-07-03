@@ -21,7 +21,7 @@ free(buf);                                // explicit, or auto at scope exit
 ```
 
 `free(arr)` is also inserted automatically by
-[`hir_passes::drop_insertion`](../../../crates/axle_sema/src/hir_passes/drop_insertion)
+[`hir_passes::drop_insertion`](../../../../crates/axle_sema/src/hir_passes/drop_insertion)
 at scope exit for any local typed `HirType::Array { size: Dynamic, .. }`.
 Static-size arrays (`i32[5]`) skip the auto-free — they live on the
 stack and double-freeing a stack address corrupts the allocator.
@@ -34,8 +34,8 @@ stack and double-freeing a stack address corrupts the allocator.
 | `f32` / `f64`                        | safe | safe | POD bytes |
 | `string` (plain user `string[]`)     | safe | safe | a slot holds the `string` pointer, not the bytes it points at — no refcount; the array is *borrowed*, so no per-slot cleanup |
 | `string` (a collection's stamped backing `string[]`) | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeString }` ; owned elements freed once, no leak |
-| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk decrements each non-null slot ; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }` ; no leak |
-| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak |
+| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` on every store (co-own); a displaced live referent is not dec'd — a fresh slot is null (`zero_data`), an overwrite in user code conservatively leaks it, and a collection mutator reclaims it via `ReclaimSlot` | walk decrements each non-null slot ; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }` ; no leak at teardown |
+| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()` | copy of the incoming handle; a displaced slot is not dropped at the store (conservative leak, memory-safe) | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak at teardown |
 | Pointer / `ptr<T>` / opaque handles  | safe | safe | The array owns the handle bytes, not what they point at |
 
 A `string` value is a single pointer to a length-prefixed,
@@ -102,7 +102,7 @@ The **same** per-slot emitters (`emit_free_string_slot` / `emit_refcount_dec_slo
 
 ## Refcount on element assignment
 
-`arr[i] = x` for an element type that carries a refcount header runs both sides of the rebind through `hir_passes::refcount_balance` : `RefcountDec(load(target))` fires on the slot's prior value before the store, and `RefcountInc(rhs)` fires on the new value after. Codegen materialises both in `assignment/assign.rs::lower_assign`.
+`arr[i] = x` for a `Shared<U>` element is **co-ownership** : `hir_passes::refcount_balance` (`Walker::balance_assign`) prepends a `RefcountInc(x)` before the store, matched by the container's per-element `FreeArray { RefcountDec }` at teardown — the source keeps its own scope-exit dec (co-own, not a move), so N stores of one `Shared` raise the count by N and the N slot decs plus the source dec bring it to zero exactly once. The OLD slot referent is **not** dec'd at the store : an owning-element buffer is zero-initialised (`zero_data`), so a fresh slot is null, and overwriting an already-initialised slot in user code conservatively leaks the prior referent (memory-safe, never a double-free). Inside a generic collection mutator the overwrite *is* reclaimed — `instantiate::element_ownership::insert_reclaim_and_mark_moves` drops the displaced element via `HirStmtKind::ReclaimSlot` before the store (see §"Element cleanup walk").
 
 ## Aliasing — `let a = b` on a dynamic array
 

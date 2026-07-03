@@ -7,8 +7,10 @@ codegen to attach LLVM attributes.
 ## `analyses/may_throw.rs`
 
 Computes for each `HirFunction` whether it **can** throw (directly or
-via a transitive callee) via a worklist fixpoint over the call graph.
-The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
+via a transitive callee) via a worklist fixpoint over the call graph —
+the direct throwers seed `axle_sema_kernel::dataflow::propagate`, which
+taints along the inverse (caller) edges built in one body walk per
+function. The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
 (queried through `HirProgram::may_throw_for(id)`); the same result is
 mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
 lockstep so a consumer can read either representation.
@@ -101,9 +103,24 @@ deliberate follow-up; this pass only sees a syntactic `throw`.
 in one place; sema can already produce the richer variants without
 any codegen edit.
 
+## `analyses/returns_owned_string.rs`
+
+Classifies which user functions transfer ownership of a freshly-built
+`String` buffer to their caller, stamped as
+`HirFunction::returns_owned_string`. Runs early in `orchestrate::run`
+(before `materialize_temps` hoists such calls) as a
+`axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
+function joins once every return path hands back an owned buffer — a
+native `String` shim or an already-classified function, resolved
+through the shared `hir_shared::string_facts` /
+`ownership_facts::OwnershipFacts` (so a free function and a static
+method are treated identically). `ffi_string_ownership` reads the same
+shared predicate, keeping "who owns this string" in lock-step between
+the two passes.
+
 ## `analyses/ffi_string_ownership.rs`
 
-Marks every `AxleString` value returned by a `#[axle_native]` shim as owned-by-caller, stamped per binding as `HirLocal::owns_ffi_string`. Codegen reads the flag off the local at the binding's scope exit and emits `axle_string_free(ptr)` (ABI `symbol::STRING_FREE`) so the Rust-side `Vec<u8>` buffer is released without the user typing the call. Strings borrowed at the FFI surface (constant pointer, no `_owned` suffix on the shim) are flagged `false` and skip the free.
+Marks every `AxleString` value returned by a `#[axle_native]` shim (or by a `returns_owned_string` user function) as owned-by-caller, stamped per binding as `HirLocal::owns_ffi_string`. Codegen reads the flag off the local at the binding's scope exit and emits `axle_string_free(ptr)` (ABI `symbol::STRING_FREE`) so the Rust-side `Vec<u8>` buffer is released without the user typing the call. Strings borrowed at the FFI surface (constant pointer, no `_owned` suffix on the shim) are flagged `false` and skip the free.
 
 The analysis is the symmetric counterpart of the [`memory/runtime/destructors.md`](../../memory/runtime/destructors.md) pass: ownership decisions for the FFI surface are computed once here and consumed verbatim by codegen — no re-derivation at the call site.
 

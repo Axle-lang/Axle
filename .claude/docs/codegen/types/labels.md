@@ -33,7 +33,8 @@ them:
 - **Safe-field `?.`** — `LL_SAFE_*` (null-guard diamond).
 - **Refcount / ownership** — `LL_REFCOUNT_*`, `LL_SHARE_WRAP_FREE`,
   `LL_TRY_UNWRAP_*`, `LL_DOWNGRADE` / `LL_UPGRADE` / `LL_WEAK_DEC`,
-  `LL_DROP_OWNED_*`, `LL_DROP_ENUM_*`.
+  `LL_DROP_OWNED_*`, `LL_DROP_ENUM_*`, `LL_RECLAIM_*` (the
+  `ReclaimSlot` null-check / cleanup / continuation blocks).
 - **Aggregates** — `LL_TUPLE_*`, `LL_ENUM_*`, `LL_ARR_*` (array layout,
   fill loop, element cleanup), `LL_STRUCT_*`.
 - **Arithmetic / casts** — `LL_ADD` … `LL_FREM`, `LL_ICMP` / `LL_FCMP`,

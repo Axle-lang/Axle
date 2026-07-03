@@ -67,7 +67,7 @@ Notes:
 
 The pipeline upholds the following invariants. They are enforced either by tooling or by compile-time exhaustiveness:
 
-- **Layering (R-01 … R-08).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4. `tools/check_layers.sh` rejects violations.
+- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has zero `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` dependency.
 - **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
@@ -79,7 +79,7 @@ The `tools/check_*.sh` family validates each invariant in CI:
 
 | Script | Rule |
 |---|---|
-| `check_layers.sh` | Cross-crate dependency layering (R-01 … R-08) |
+| `check_layers.sh` | Cross-crate dependency layering (R-01 … R-09) |
 | `check_no_hir_visit_in_codegen.sh` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
 | `check_no_inline_ll_label.sh` | LLVM labels come from `axle_codegen::labels::*` |
 | `check_no_inline_abi_symbol.sh` | FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |

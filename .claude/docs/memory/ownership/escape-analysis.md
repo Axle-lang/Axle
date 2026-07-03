@@ -54,7 +54,7 @@ Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the escap
 
 ### 3. `arena/` sub-pass
 
-`hir_passes/escape/arena/{mod, escape, promote}.rs` — a third sub-pass
+`hir_passes/escape/arena/{mod, escape, promote, frame_util}.rs` — a third sub-pass
 runs after the heap → stack rewrite. Inside a function that already
 uses an arena, it promotes still-`StackAlloc` allocations whose
 non-trivial destructors would otherwise have to fire at frame pop to

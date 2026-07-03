@@ -137,9 +137,11 @@ leak / leave the refcount imbalanced.
 "Sema decides, codegen reads" closes the gap:
 
 1. **Sema** (`drop_insertion::stamp_throwing_calls`) snapshots, for every
-   site that can throw — each throwing `Call` **and** each ctor-invoking
+   site that can throw — each throwing `Call`, each ctor-invoking
    allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
-   `SharedAlloc`, recorded by the `CallIdCollector`) — the scope-exit
+   `SharedAlloc`), **and** each `Await` / `AwaitTimeout` (an await polls
+   for a coroutine / thread throw exactly like a throwing call), all
+   recorded by the `CallIdCollector` — the scope-exit
    cleanups active *at that point* in LIFO order, into
    `HirProgram::call_site_unwind_cleanups: HashMap<HirNodeId, Vec<HirStmt>>`.
 2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try
@@ -149,7 +151,10 @@ leak / leave the refcount imbalanced.
    passes the alloc expr's node id into the same post-call unwind check,
    so the locals live at `new C(…)` are released when the ctor throws
    (invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp`; sample
-   `memory/owned_locals_freed_on_ctor_throw.axle`).
+   `memory/owned_locals_freed_on_ctor_throw.axle`). The await lowerings
+   (`concurrency/await_op.rs`) thread the `Await` / `AwaitTimeout` node id
+   into the same check, so an owned local live across a throwing await is
+   released too (sample `memory/owned_locals_freed_on_await_unwind.axle`).
 
 Sound against double-free: this edge propagates **out of** the frame, so
 the normal-path decs for those same locals are never also reached, and

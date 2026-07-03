@@ -30,7 +30,7 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
               └──────────────┘
 ```
 
-There is no separate `LiveShared` lattice state. Refcount balance is tracked **outside** the state lattice, by two per-binding counters (`retain_counts` / `release_counts` in `flow/tracker.rs`) fed by the `RefcountInc` statements `hir_passes::refcount_balance` inserts on alias / arg-pass and the `RefcountDec` statements `hir_passes::drop_insertion` inserts at scope exit. At function exit the walker emits **E0508** for any binding whose retains ≠ releases.
+There is no separate `LiveShared` lattice state. Refcount balance is tracked **outside** the state lattice, by two per-binding counters (`retain_counts` / `release_counts` in `flow/tracker.rs`) fed by the `RefcountInc` statements `hir_passes::refcount_balance` inserts at alias and co-ownership store sites and the `RefcountDec` statements `hir_passes::drop_insertion` inserts at scope exit. At function exit the walker emits **E0508** for any binding whose retains ≠ releases.
 
 A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` widens to `MaybeConsumed` (E0505 on any subsequent read) ; `Dropped` always wins over readable variants.
 
@@ -38,8 +38,8 @@ A binding is **branch-aware** : it can be `Consumed` on one path and readable on
 
 | Code | Trigger |
 |---|---|
-| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness) |
-| E0504 | `own<T>` argument transferred from a binding the caller only borrowed |
+| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). A call argument bound to a parameter stamped `ContainerMove::Consumes` — a move-in owned `string` into a collection mutator (`HashMap.put` / `HashSet.add` / `ArrayList.add`) — consumes exactly like an `own` param, so a use after the move-into-collection reports here too |
+| E0504 | `own<T>` argument transferred from a binding the caller only borrowed (the same guard fires for a `Consumes`-stamped container parameter) |
 | E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |
 | E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |

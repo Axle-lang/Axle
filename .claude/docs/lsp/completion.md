@@ -129,11 +129,12 @@ the **offset-sensitive** producers (member access, in-scope locals)
 require `current_analysis` and return `[]` while the file doesn't
 compile — byte offsets from a stale analysis would resolve the wrong
 receiver. Stdlib items carry Markdown `documentation` from the
-embedded metadata (`doc_markup`). Pending:
+embedded metadata (`doc_markup`); the initial list ships a compact
+`data` descriptor per item and the stdlib doc text is fetched lazily
+in `completionItem/resolve` (`completion::resolve`), so a large
+prelude doesn't pay the doc-render cost up front. Pending:
 
 - **Built-in array methods** aren't in the member-items producer.
-- **`completionItem/resolve`** — items ship fully populated; lazy
-  doc resolution isn't needed yet.
 
 ## See also
 

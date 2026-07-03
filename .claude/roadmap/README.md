@@ -50,7 +50,7 @@ See [`remaining.md`](remaining.md) for the full breakdown.
 
 | File | Role |
 |---|---|
-| `.claude/docs/overview/crate-layout.md` | Architecture map + layering (R-01…R-08) for sema + codegen |
+| `.claude/docs/overview/crate-layout.md` | Architecture map + layering (R-01…R-09) for sema + codegen |
 | `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, profiling, debugging |
 | `.claude/audit/AXLE_SIMD.md` | SIMD surface (subsystem shipped; instance-form + lane extract/insert open) |
 
@@ -62,6 +62,7 @@ See [`remaining.md`](remaining.md) for the full breakdown.
 .claude/roadmap/
 ├── README.md               this file (overview + navigation)
 ├── remaining.md            open-work ledger
+├── optimisations.md        optimisation backlog
 └── lsp-roadmap.md          LSP open-work ledger (P0 salsa … P3 polish)
 ```
 

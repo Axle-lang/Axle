@@ -30,7 +30,7 @@ pub struct SimdCapabilities {
 
 ## Sema usage
 
-`AnalyzeOptions::simd_capabilities` (an `Option<SimdCapabilities>`) is set by the CLI from `host_simd_capabilities()`; LSP / test paths leave it as `None` and the analyses fall back to the permissive baseline. The value gates the `vectorize_width_unsupported` rejection (`axle_sema::error::msg::flow`, **E0292**) so the host's actual lane width drives the `@vectorize(width: N)` verdict.
+`AnalyzeOptions::simd_capabilities` (an `Option<SimdCapabilities>`) is set by the CLI from `host_simd_capabilities()`; LSP / test paths leave it as `None` and the analyses fall back to the permissive baseline. The value gates the `vectorize_width_unsupported` rejection (`axle_sema::error::msg::simd`, **E0292**) so the host's actual lane width drives the `@vectorize(width: N)` verdict.
 
 ## Cross-compile
 

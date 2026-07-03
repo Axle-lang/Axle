@@ -5,31 +5,41 @@ The pass that decides which `new T(...)` can live on the stack.
 ## Where
 
 `crates/axle_sema/src/hir_passes/escape/`
-- `collector.rs` — `EscapeCollector` (HirVisit read-only) for the heap → stack pass
+- `collector.rs` — `collect_escaped_block` (`EscapeCollector`, HirVisit read-only) for the heap → stack pass
 - `promoter.rs` — `StackPromoter` (HirVisitMut rewrite) for the heap → stack pass
-- `mod.rs` — orchestration; runs the heap→stack pass then the arena sub-pass
-- `arena/` — second sub-pass that promotes post-stack-promotion allocations from `StackAlloc` to `ArenaAlloc` inside functions that already use an arena. Layout: `arena/{mod, escape, promote}.rs`.
+- `origin.rs` — the shared `OriginMap` alias graph both sub-passes read
+- `mod.rs` — orchestration; builds the shared `OwnershipFacts`, runs the heap→stack pass then the arena sub-pass, and holds `peel_escape_receiver`
+- `arena/` — second sub-pass that promotes post-stack-promotion allocations from `StackAlloc` to `ArenaAlloc` inside functions that already use an arena. Layout: `arena/{mod, escape, frame_util, promote}.rs` (`escape.rs` = the exhaustive `FrameWalker` + `collect_frame_escape`; its container-edge fixpoint rides the kernel worklist `axle_sema_kernel::dataflow::propagate`).
 
 ## When
 
 Pre-check, after `array_idioms`, before safety walkers.
 
+Two whole function classes are skipped: an **`async` body** (it suspends by returning — a stack/arena promotion would die at every suspend while the value lives on in the frame) and a **`carried_body`** stdlib generic (its drop statements were placed against the un-promoted shape at stdlib build time; promoting here would desync that cleanup).
+
 ## Algorithm
 
-### Phase 1: EscapeCollector
+Callee argument retention is resolved through the shared
+`hir_shared::ownership_facts::OwnershipFacts` (built once per program):
+`retains_arg_async` for call arguments — an `async` callee retains
+**every** argument — and `ctor_retains_arg` for a `new Class(...)`
+allocation's value arguments (it carries no static call target).
+
+### Phase 1: escape collection (`collect_escaped_block`)
 Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks if in an escape position:
-- Return (return / throw)
-- Argument of a retaining callee (`own` param, `Shared<T>` arg, unknown)
+- Return (return / throw / block tail expression)
+- Argument of a retaining callee (`own` param, `Shared<T>` arg, unknown target, or ANY argument of an `async` callee)
 - Stored in struct field
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its teardown)
 - Pushed to a collection (`ArrayInit`, `TupleInit`)
 - Bound to try-resources
-- Materialised as `Ternary` / `If` branch
+- Materialised as a value-position branch of any conditional form — either branch of a `Ternary` / `If`, any `Match` arm body, either operand of `??` (routed through `HirExpr::for_each_conditional_branch`)
 - `spawn` argument (auto-promoted shared)
 - Field or index read whose value escapes (`obj.field`, `arr[i]`) — `peel_escape_receiver`
   peels to the container, which escapes instead (the container owns the field's
   allocation; a stack/arena promotion would free it before the escapee — the UAF
-  guard for a class-typed field read across a `spawn` boundary)
+  guard for a class-typed field read across a `spawn` boundary). A by-value
+  scalar read does not peel — a copied scalar cannot alias the container's storage.
 
 Borrowed (default) / `mut` parameters do **not** cause escape.
 

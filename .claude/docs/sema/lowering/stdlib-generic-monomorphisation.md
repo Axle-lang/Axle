@@ -39,14 +39,16 @@ its full lowered `HirFunction` — body included — plus a name table:
   **Names are the only stable key** across two independent `HirProgram`s (the
   stdlib build vs. the user compilation), so the user side re-maps ids by name.
 
-The collector is the **read-only mirror** of the user-side remapper
-(`StdlibBodyRemapper`): the set of id-bearing sites it walks must equal the
-set the remapper rewrites (CONV-001), and both are exhaustive (no `_` arm) so
-a new id-bearing HIR variant breaks the build on both sides at once. A body
-reaching an id with **no portable name** — a `LambdaId` (its subprogram lives
-in a separate table, not carried) or a `GlobalId` (program-relative) — fails
-the build with an actionable message rather than leaking a stale id; no
-generic collection uses either today. Schema is `CURRENT_SCHEMA_VERSION = 7`.
+The collector (`BodyRefCollector`, a read-only `HirVisit`) is the
+**mirror** of the user-side remap (`body_remap::remap_stdlib_body`, which
+drives the exhaustive `axle_hir::HirTypeIdRewrite` walker): the set of
+id-bearing sites it enumerates must equal the set the rewrite touches
+(CONV-001), and both walks are exhaustive so a new id-bearing HIR variant
+breaks the build on both sides at once. A body reaching an id with **no
+portable name** — a `LambdaId` (its subprogram lives in a separate table, not
+carried) or a `GlobalId` (program-relative) — fails the build with an
+actionable message rather than leaking a stale id; no generic collection uses
+either today. Schema is `CURRENT_SCHEMA_VERSION = 8`.
 
 ## The user-compilation side
 
@@ -57,16 +59,19 @@ template class from the carried bodies, then monomorphises per concrete arg:
    class's methods as real `HirFunction`s from each `generic_body` (a
    non-native body, not the old `is_native`-stub) and registers them.
 2. **Remap build-relative ids → user program** —
-   `stdlib_class::body_remap::StdlibBodyRemapper` walks the carried body and
-   rewrites every id site using the `generic_body_refs` name tables:
-   `TypeId` (in `HirType`, alloc strategies, field/struct-init origins,
-   type-checks, cast targets, match-type arms, …), `FunctionId` call targets,
-   `StringId` literals, and re-allocates `HirNodeId`s fresh. Self-method calls
-   are `HirCallTarget::Method { class, .. }` slots, remapped by name against
-   the instance's method table.
-3. **Monomorphise** — the existing `instantiate::BodySubstituter` substitutes
+   `stdlib_class::body_remap::remap_stdlib_body` drives the shared
+   `axle_hir::HirTypeIdRewrite` with hash-map closures built from the
+   `generic_body_refs` name tables, rewriting every id site: `TypeId` (in
+   `HirType`, alloc strategies, field/struct-init origins, type-checks, cast
+   targets, match-type arms, …), `FunctionId` call targets, `StringId`
+   literals, and re-allocates `HirNodeId`s fresh. Self-method calls are
+   `HirCallTarget::Method { class, .. }` slots, retargeted by
+   `body_remap::MethodSlotRemapper` against the instance's method table.
+3. **Monomorphise** — `instantiate::BodySubstituter` substitutes
    `TypeParam(i) → concrete_arg[i]` and `User(template) → User(instance)` over
-   the remapped body, cached per concrete-arg tuple (see
+   the remapped body (a `match type` fold prepass, then the same shared
+   `HirTypeIdRewrite` configured with the substitution maps), cached per
+   concrete-arg tuple (see
    [`../typing/traits-and-generics.md`](../typing/traits-and-generics.md)).
 4. **Emit locally** — `instantiate::method_clone` sets `link_name = None` on
    the user side (vs. the mangled stdlib symbol during the stdlib build), so
@@ -113,6 +118,24 @@ This makes `ArrayList<Shared<U>>` / `HashMap<K, Shared<U>>` /
 `HashSet<Shared<U>>` sound across grows and rehashes (drop-counter samples in
 `tests/samples/compile_pass/memory/`).
 
+Two sibling per-instance rewrites in `element_ownership` close the remaining
+element-teardown gaps:
+- **Displaced-slot reclaim** — `insert_reclaim_and_mark_moves` inserts a
+  `HirStmtKind::ReclaimSlot` before every move-in / co-own element store, so a
+  store that overwrites a still-live slot without moving it out (`HashMap.put`
+  over an existing key, an insert into a `remove` tombstone) drops the
+  displaced element first (a null slot is a no-op drop). For a move-in owned
+  `string` element it also stamps the source parameter
+  `ContainerMove::Consumes`, so a caller's use-after-move fires E0501. The
+  internal-helper gate keeps the reclaim out of rehash moves, exactly like the
+  store-inc gate.
+- **Owned `string` elements** — `owned_string_array_fields` records each
+  instance field whose template type is `TypeParam(i)[]` instantiated at
+  `string` into `HirProgram::owned_string_array_fields`; `synth_dtor` reads it
+  and classifies the field `StringElemOwnership::Owned`
+  (`ArrayElementCleanup::FreeString`), so the synthesised destructor frees
+  each live `string` slot.
+
 **Still gated (E0604).** A *by-value owned class* element (`ArrayList<Point>`
 where `Point` has a destructor or owns a heap field) has no per-element
 store-inc and per-instance `DtorThenFree` cleanup is still frozen as `None`, so
@@ -126,19 +149,22 @@ value : T, constructor(own value : T) … }` at `Box<Point>`). That body is
 not carried — it is the user's own function, so the standard
 escape-promotion and drop passes run on it: the `own`-into-field argument
 is held heap-resident (the arena escape walker reads the constructor's
-parameter ownership, [`hir_passes::escape::build_ctor_ownership`]) and the
+parameter ownership off the shared
+`hir_shared::ownership_facts::OwnershipFacts::ctor_retains_arg`) and the
 synthesised destructor frees the concrete field exactly once. Only the
 per-element cleanup of a *stdlib collection* remains open.
 
 ## Files
 
 - Metadata carry: `crates/axle_hir/src/stdlib_metadata/types.rs`
-  (`generic_body`, `generic_body_refs`, schema v7),
+  (`generic_body`, `generic_body_refs`, schema v8),
   `crates/axle_stdlib/build_modules/metadata.rs` (populate),
   `crates/axle_stdlib/build_modules/generic_body_refs.rs` (collector + guard).
+- Shared walker: `crates/axle_hir/src/build/type_id_rewrite.rs`
+  (`HirTypeIdRewrite`).
 - User side: `crates/axle_sema/src/hir_builder/stdlib_class/`
   `{generic_template, body_remap}.rs`, `instantiate/{body_subst, method_clone,
-  subst, element_ownership, bounds}.rs`.
+  subst, element_ownership, match_type_fold, bounds}.rs`.
 - Flag: `axle_hir::HirFunction::carried_body`.
 
 ## See also

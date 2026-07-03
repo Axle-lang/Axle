@@ -2,7 +2,7 @@
 
 > **STATUS** : SPEC ONLY.
 
-A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagnostic (proposed `E0600`-`E0610` — **not allocated until implementation starts**).
+A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagnostic — codes **not allocated until implementation starts**, and drawn from the catalogue's next free block (the `E06xx` range is already occupied by generics / traits).
 
 ## Disallowed
 
@@ -43,4 +43,4 @@ Each restriction is a `HirVisit` check walking the `@gpu` fn body, emitting `Sem
 
 - [`annotation.md`](annotation.md)
 - [`phases.md`](phases.md)
-- [`../errors/catalogue.md`](../errors/catalogue.md) — E0600 range reserved
+- [`../errors/catalogue.md`](../errors/catalogue.md) — the E0xxx allocation ledger (no GPU codes allocated)

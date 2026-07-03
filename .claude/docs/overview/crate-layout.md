@@ -1,8 +1,9 @@
 # Crate layout
 
-16 workspace crates organised in 4 layers. A 17th crate, `axle_fuzz`, is
-kept outside the workspace (`exclude` in the root `Cargo.toml`) because it
-is a nightly-only `cargo-fuzz` target — see `crates/axle_fuzz/README.md`.
+19 workspace crates organised in 5 layers (L0–L4). A 20th crate,
+`axle_fuzz`, is kept outside the workspace (`exclude` in the root
+`Cargo.toml`) because it is a nightly-only `cargo-fuzz` target — see
+`crates/axle_fuzz/README.md`.
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
@@ -15,7 +16,8 @@ is a nightly-only `cargo-fuzz` target — see `crates/axle_fuzz/README.md`.
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/axle_parser/README.md` |
 | `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/axle_sema/README.md` |
-| `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest, import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_diagnostics` / `axle_ast` / `axle_lexer` / `axle_parser` | — |
+| `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest, import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_diagnostics` / `axle_ast` / `axle_lexer` / `axle_parser` | `crates/axle_project/README.md` |
+| `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`. Called by `axle_cli` (`axle fmt`) and `axle_lsp` (`textDocument/formatting`); never reaches sema or codegen | — (see [`../fmt/README.md`](../fmt/README.md)) |
 | `axle_codegen` | L3 | HIR → LLVM IR via inkwell + binary via lld | `crates/axle_codegen/README.md` |
 | `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/axle_runtime/README.md` |
 | `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/axle_stdlib/README.md` |
@@ -29,12 +31,13 @@ is a nightly-only `cargo-fuzz` target — see `crates/axle_fuzz/README.md`.
 
 ## Layers
 
+- **L0 (kernel)** — language-agnostic mechanism (pass scheduler, fixpoint engine, IR builder); references no Axle domain type (R-09)
 - **L1 (domain)** — pure, no side effects, types + traits only
 - **L2 (analysis)** — pure functions on L1 structures (lexer, parser, sema)
-- **L3 (infrastructure)** — concrete implementations (LLVM codegen, runtime FFI, stdlib) + front-end support shared by the drivers (project/module resolution)
+- **L3 (infrastructure)** — concrete implementations (LLVM codegen, runtime FFI, stdlib) + front-end support shared by the drivers (project/module resolution, source formatting)
 - **L4 (handlers)** — user entry points (CLI, LSP, bench, doc generator)
 
-## Architectural rules (R-01 … R-08)
+## Architectural rules (R-01 … R-09)
 
 ### R-01 — Zero circular dependencies
 `tools/check_layers.sh` validates in CI. `Cargo.toml` files only mention crates of layer ≤ their own. The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
@@ -51,8 +54,8 @@ All runtime symbols are `pub const &str` in `axle_common::abi`. Never hand-typed
 ### R-05 — `IR → binary` stays in `axle_codegen::binary`
 `axle_cli` orchestrates, doesn't shell-exec `llc` / `lld` directly.
 
-### R-06 — `axle_codegen` depends only on `axle_common` + `axle_hir`
-Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml`.
+### R-06 — `axle_codegen` depends only on `axle_common` + `axle_diagnostics` + `axle_hir` (+ its L0 kernel `axle_codegen_kernel`)
+Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml` `[dependencies]`.
 
 ### R-07 — Layer declaration in every `lib.rs`
 ```rust
@@ -61,7 +64,7 @@ Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml
 ```
 
 ### R-08 — `axle_runtime` is linked into user binaries
-`crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_sema`, `axle_codegen`, `axle_cli`, `axle_stdlib` for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
+`crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_cli`, `axle_lsp`, `axle_stdlib` (and, dev-only, the sema / codegen test suites) for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
 
 ### R-09 — L0 kernel crates stay Axle-agnostic
 The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They depend only on `axle_common` (`axle_sema_kernel`) or `inkwell` (`axle_codegen_kernel`) and reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …). `axle_sema` / `axle_codegen` build their policy on top. `tools/check_l0_purity.sh` greps their sources and manifests; `tools/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.

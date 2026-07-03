@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify the L1-L4 architectural layering rules (R-01 … R-08, see
+# Verify the L0-L4 architectural layering rules (R-01 … R-09, see
 # .claude/docs/overview/crate-layout.md and CONV §0/§1).
 #
 # The script only inspects `[dependencies]` blocks — `[dev-dependencies]`

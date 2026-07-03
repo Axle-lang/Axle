@@ -45,7 +45,7 @@ user module (then prunes dead externals) before the pass pipeline runs.
 
 ## Layer
 
-L3. Depends on `axle_common` + `axle_hir` **only** (R-06). Zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer`.
+L3. Depends on `axle_common` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 `axle_codegen_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on (see [`pipeline/overview.md`](pipeline/overview.md) §"The L0 IR kernel" and `crates/axle_codegen_kernel/README.md`).
 
 ## Status
 
@@ -70,6 +70,9 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 6. **All runtime calls through `RuntimeCall`.**
 7. **All allocations dispatch on the sema-stamped `HirAllocStrategy`** — codegen emits the matching sequence, never re-derives the tier from size/threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
+9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`tools/check_no_burst_builder.sh`).
+10. **All value downcasts through `expect_*`** — inkwell's panicking `into_*_value()` is banned in production (`tools/check_no_into_value_panic.sh`).
+11. **All allocas in the entry block** — via `ProgramCodegen::build_entry_alloca` over the kernel's `alloca_in_entry` (`tools/check_alloca_in_entry.sh`).
 
 ## IR-shape policies
 
@@ -85,3 +88,4 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 - [`../overview/pipeline.md`](../overview/pipeline.md) — codegen's place
 - [`../sema/`](../sema/) — the HIR producer
 - [`../memory/runtime/allocator-routing.md`](../memory/runtime/allocator-routing.md) — how codegen routes allocs
+- `crates/axle_codegen_kernel/README.md` — the L0 IR-assembly kernel (`FnBuilder`, `Diamond`, `expect_*`)

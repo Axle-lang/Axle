@@ -6,10 +6,14 @@ re-inspecting the HIR shape. The **decision** lives in sema; codegen
 is a strict transcripteur (`match variant → emit IR`).
 
 The passes are scheduled by `hir_analyses::run_all`
-(`crates/axle_sema/src/hir_analyses/mod.rs`). Each one flips
-its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug
-build) catches any pass that didn't execute before codegen consumed
-the program.
+(`crates/axle_sema/src/hir_analyses/mod.rs`) over the ordered table in
+`hir_analyses/schedule.rs`, run in declared order by
+`axle_sema_kernel::pass::Schedule` (the `requires` column names the
+intra-phase data dependencies; `Schedule::try_new` rejects a violated
+order in every build profile). Each row's `on_ran` hook flips its bit
+on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build)
+catches any pass that didn't execute before codegen consumed the
+program.
 
 ## `alloc_routing`
 
@@ -214,11 +218,16 @@ stamped locals.
 
 A candidate is disqualified (flag dropped) when it is reassigned,
 returned, parked in a longer-lived aggregate / non-local lvalue, or
-**moved into a callee `own` parameter**. The move case reads the same
-per-callee parameter ownership `drop_insertion` consults, so a string
-handed to an `own` parameter is never freed both by the callee and by
-this pass's scope-exit `axle_string_free`. An unresolved callee (no
-static parameter list) is treated as a move. Dropping the flag leaks
+**moved into a callee `own` parameter**. The move case resolves the
+callee through the shared `hir_shared::ownership_facts::OwnershipFacts`
+— the same table `drop_insertion` and the escape promoter consult — so
+a string handed to an `own` parameter is never freed both by the callee
+and by this pass's scope-exit `axle_string_free`. Two conservative
+widenings sit on top (`arg_is_moved`): an unresolved callee (no static
+parameter list) is treated as a move, and **any `Method` target** is
+treated as a move regardless of its declared convention — a user-class
+method can park a borrowed argument in a field it owns with no
+ownership annotation to capture it. Dropping the flag leaks
 (memory-safe); the conservative direction is always to drop.
 
 The ownership flag lives on the HIR (`HirLocal::owns_ffi_string`),

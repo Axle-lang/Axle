@@ -22,7 +22,7 @@ axle_gpu_memcpy_h2d / d2h / d2d
 
 ## Handle table
 
-Mirrors `thread.rs` design — same `parking_lot::Mutex<HashMap>` shape, `OnceLock` lazy init, monotonic atomic id.
+Mirrors the `thread.rs` design — an `OnceLock`-lazy `parking_lot::Mutex` around the task registry (`task_table::TaskTable`), monotonic atomic id.
 
 Reuse is intentional: the awaiter contract is identical (`await f` on a `Future<T>` doesn't distinguish a thread handle from a GPU handle).
 

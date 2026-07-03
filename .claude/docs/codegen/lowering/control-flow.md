@@ -86,6 +86,12 @@ patterns are unsupported (open work tracked in
 - `continue`: jump to the loop header
 - `return`: flush defers + arena reset + `ret value`
 
+Both `break` and `continue` first emit everything registered *inside*
+the loop body — cleanups, deferred statements, owned-`AxleString` frees
+and `finally` bodies — above the depth snapshots the `LoopContext` took
+at loop entry (`cleanup_depth` / `defer_depth` / `ffi_string_depth` /
+`finally_depth`), so nothing leaks past the branch out.
+
 `return` orchestrates via [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md):
 1. Flush `defer_stack` LIFO
 2. Emit `axle_arena_reset()` if `function_uses_arena`
@@ -96,8 +102,9 @@ patterns are unsupported (open work tracked in
 
 - `termination.rs` — emits `unreachable` / `ret void` / `ret value` per
   context (centralised helper). It also owns
-  `current_block_is_terminated()` — `get_insert_block().get_terminator().is_some()`
-  — the guard every exit / cleanup site checks before emitting more IR.
+  `current_block_is_terminated()` — the kernel `FnBuilder`'s
+  insert-block terminator probe, read through `cg.ir()` — the guard
+  every exit / cleanup site checks before emitting more IR.
   A `defer return;` (or any abrupt transfer inside a `defer` / `finally`
   body) leaves the current block already terminated; the guard makes the
   post-call check, the defer flush, the finally emission, and the

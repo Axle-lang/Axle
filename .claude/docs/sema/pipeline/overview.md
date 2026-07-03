@@ -1,6 +1,8 @@
 # Sema pipeline — staged orchestration
 
-`SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator; `build_with_ctx` (in `hir_builder/mod.rs`) is a one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`. `run()` drives one method per phase behind two `errors.is_empty()` gates: the first guards the optimise/escape half (it runs only when lowering left no errors), the second guards async lowering + the post-check transforms + analyses + debug invariant asserts (they run only when the blocking checks then left no errors, so no phase ever runs on a HIR a check has already rejected). The order below is non-negotiable — every step's position is justified by an invariant a later step depends on. Each phase method carries a doc comment documenting that rationale.
+`SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator; `build_with_ctx` (in `hir_builder/mod.rs`) is a one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`. The pipeline module is split along the phase boundary: `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, export recording, body lowering, crate-symbol mangling), `pipeline/orchestrate.rs` holds the late phases (schedules, async lowering, invariants). `run()` drives one method per phase behind two `errors.is_empty()` gates: the first guards the optimise/escape half (it runs only when lowering left no errors), the second guards async lowering + the post-check transforms + analyses + debug invariant asserts (they run only when the blocking checks then left no errors, so no phase ever runs on a HIR a check has already rejected). The order below is non-negotiable — every step's position is justified by an invariant a later step depends on. Each phase method carries a doc comment documenting that rationale.
+
+The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **schedule tables** run by the L0 kernel scheduler `axle_sema_kernel::pass::Schedule`: each row is a `PassEntry { label, requires, gate, run, on_ran }`, `Schedule::try_new` rejects a table whose `requires` labels are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `hir_shared::schedule_report` instead of running out of order), and `Schedule::run` executes in declared order, never re-sorting.
 
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.
 
@@ -31,7 +33,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                               dependency-crate dtor is     │
 │                               crate-mangled too)           │
 ├────────────────────────────────────────────────────────────┤
-│ 2. Pre-check transforms (hir_passes::pipeline::run_pre_check)│
+│ 2. Pre-check transforms                                    │
+│    (hir_passes::transforms_schedule::run_pre_check)        │
 │    const_fold                                              │
 │    → peephole + abs_idiom + array_idioms                   │
 │    → escape::promote_stack_allocations                     │
@@ -41,8 +44,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (CheckRegistry, hir_builder/pipeline/checks_run.rs —    │
-│     15 HirCheck adapters run in declared array order)      │
+│    (hir_builder/pipeline/checks_schedule.rs — 14 schedule  │
+│     rows: 11 read-only checks + 3 mutating transforms,     │
+│     run in declared order by the kernel Schedule)          │
 │    ownership::check         — E0281/E0501/E0504/E0505/     │
 │                               E0506/E0508/E0513             │
 │    ⟂ refcount_balance::run  — RefcountInc on alias         │
@@ -80,18 +84,21 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    → licm → cse → dce → uninit_alloc → monotonic_break     │
 │    → auto_vectorize → slot_class                           │
 ├────────────────────────────────────────────────────────────┤
-│ 5. Analyses (hir_analyses::run_all), in this order         │
+│ 5. Analyses (hir_analyses::run_all over the                │
+│    hir_analyses/schedule.rs table), in this order          │
 │    may_throw · tail_call · call_effects · purity           │
 │    termination · cold_fn · arena_usage · ctor_init         │
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
 │    loop_unroll · index_signedness · main_signature         │
 │    tail_expr · param_abi_attrs · load_abi_attrs            │
-│    inline_decision · subclass_closure · trait_vtables  │
-│    template_body                                           │
+│    inline_decision · subclass_closure · trait_vtables      │
+│    trait_box_synth · template_body · intrinsic_lowering    │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
 │    program.assert_well_formed / assert_analyses_ran        │
 │    / validate_references                                   │
+│    then value_trait_use::check — E0605, gated              │
+│    require_main && !is_stdlib_module (needs trait_vtables) │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -110,21 +117,21 @@ The trivial inliner can substitute a body that surfaces consume / borrow pattern
 
 Async lowering sits **between** the blocking checks and the post-check transforms: the checks must see the natural bodies (drop-insertion's cleanups then travel through the frame rewrite), and `slot_class` (in post-check) must annotate the final coroutine machine shape. It is skipped when a blocking check errored, and on the LSP path (hover wants source-shaped HIR; the LSP never codegens).
 
-## The CheckRegistry
+## The blocking-check schedule
 
-The blocking sequence is declared as data in `CheckRegistry` (`hir_builder/pipeline/checks_run.rs`): fifteen `HirCheck` adapters — twelve read-only checks plus three interleaved mutating transforms (`refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared array order**. Each adapter's `requires()` edges encode the ordering invariants, and a debug-only `assert_topological` verifies the declared order is a valid linearisation of those edges (it never re-sorts, so the intermediate HIR downstream checks observe stays stable). The `CheckId` enum names every step.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: fourteen schedule rows — eleven read-only checks plus three interleaved mutating transforms (`refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Schedule`. Each row's `requires` labels encode the ordering invariants; `Schedule::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
 The three interleaved transforms sit inside the check block by design :
 
-- `refcount_balance` `requires(Ownership)`: runs **after** `ownership::check` (so the walker observes the user-visible binding shape) and **before** `drop_insertion` (so drop_insertion sees the balanced `RefcountInc` / `RefcountDec` pairs).
-- `drop_insertion` `requires(RefcountBalance)`: runs **after** `refcount_balance` and **before** `exception_check`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation. It is the one transform that also pushes errors.
-- `return_widening` `requires(ReturnType)`: widens return expressions only once the return type has been validated.
+- `refcount_balance` `requires: ["ownership"]`: runs **after** `ownership::check` (so the walker observes the user-visible binding shape) and **before** `drop_insertion` (so drop_insertion sees the balanced `RefcountInc` / `RefcountDec` pairs).
+- `drop_insertion` `requires: ["refcount_balance"]`: runs **after** `refcount_balance` and **before** `exception_check`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation. It is the one transform that also pushes errors.
+- `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 
-One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires(DoubleAwait)` (groups the concurrency diagnostics).
+One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires: ["double_await"]` (groups the concurrency diagnostics).
 
-`main_present` carries a `should_run` gate: it executes only when `require_main && !is_stdlib_module`, so stdlib modules and LSP / partial-edit analysis skip it.
+`main_present` is the one gated row (`gate_main_present`): it executes only when `require_main && !is_stdlib_module`, so stdlib modules and LSP / partial-edit analysis skip it.
 
-`escape::promote_arena_allocations` is chained off `promote_stack_allocations` rather than exposed as a separate `pipeline.rs` toggle — the two passes share the collector results (via the shared `OriginMap`) and would re-walk the program redundantly if split.
+`escape::promote_arena_allocations` is chained off `promote_stack_allocations` rather than exposed as a separate transform row / toggle — the two passes share one `OwnershipFacts` build and the collector results (via the shared `OriginMap`) and would re-walk the program redundantly if split.
 
 ## See also
 
