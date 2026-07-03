@@ -88,3 +88,25 @@ pub mod exception_name {
     pub const ILLEGAL_STATE: &str = "std/lang::IllegalStateException";
     pub const TIMEOUT: &str = "std/lang::TimeoutException";
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The escape passes stack-promote a caller allocation only when the
+    /// callee cannot retain it: exactly the `own` slot may. An inversion
+    /// here silently turns retained heap objects into dangling stack
+    /// slots.
+    #[test]
+    fn test_retains_argument_only_for_owned() {
+        assert!(OwnershipKind::Owned.retains_argument());
+        assert!(!OwnershipKind::Borrowed.retains_argument());
+        assert!(!OwnershipKind::Mutable.retains_argument());
+    }
+
+    #[test]
+    fn test_defaults_are_the_unannotated_spellings() {
+        assert_eq!(Mutability::default(), Mutability::Mutable);
+        assert_eq!(OwnershipKind::default(), OwnershipKind::Borrowed);
+    }
+}

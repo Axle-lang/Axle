@@ -42,10 +42,10 @@
 
 use std::os::raw::c_void;
 
-/// Allocator threshold matching `axle_common::abi::symbol::HINT_HUGE_PAGES_MIN_BYTES`.
-/// Kept as a private constant here so the runtime stays standalone
-/// (no `axle_common` dep — the runtime is the bottom of the stack).
-const HUGE_THRESHOLD: usize = 2 * 1024 * 1024;
+/// Allocator threshold, derived from the shared SSOT so the codegen
+/// routing decision (`limits::HUGE_PAGE_MIN_BYTES`) and the runtime
+/// allocator can never disagree on which sizes take the huge-page path.
+const HUGE_THRESHOLD: usize = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
 
 /// Drop-in `malloc(size)` replacement for codegen-emitted heap
 /// allocations whose size is statically known at codegen time.

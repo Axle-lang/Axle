@@ -255,3 +255,22 @@ pub fn simd_fma_symbol(elem_tag: &str, lanes: u32) -> String {
 pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
     format!("__axle_simd_reduce_{}_{}x{}", op_tag, elem_tag, lanes)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// These builders produce linker-visible symbols the runtime
+    /// exports under the same spelling — a drifted format string links
+    /// against nothing (or the wrong kernel).
+    #[test]
+    fn test_symbol_builders_produce_the_documented_spellings() {
+        assert_eq!(spawn_thunk_name(3), "__axle_spawn_thunk_3");
+        assert!(spawn_thunk_name(0).starts_with(SPAWN_THUNK_PREFIX));
+        assert_eq!(simd_fma_symbol("f32", 4), "__axle_simd_fma_f32x4");
+        assert_eq!(
+            simd_reduce_symbol("fadd", "f64", 2),
+            "__axle_simd_reduce_fadd_f64x2"
+        );
+    }
+}
