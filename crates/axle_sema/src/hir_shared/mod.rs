@@ -15,6 +15,10 @@
 //!   call-target → `FunctionId` resolver + per-parameter `own` ownership
 //!   table, built once from the program.
 //! - [`string_facts`] — the shared owned-`String` producer predicate.
+//! - [`schedule_report`] — the one sink turning a scheduler
+//!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
+//!   diagnostic.
 
 pub(crate) mod ownership_facts;
+pub(crate) mod schedule_report;
 pub(crate) mod string_facts;

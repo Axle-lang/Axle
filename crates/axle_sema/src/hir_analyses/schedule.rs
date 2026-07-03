@@ -6,16 +6,16 @@
 //! is [`axle_sema_kernel::pass::Schedule`].
 //!
 //! Order is load-bearing and authored here as data, not code. The
-//! `requires` column names the real intra-phase data dependencies so
-//! [`Schedule::validate_order`](axle_sema_kernel::pass::Schedule::validate_order)
-//! guards them (a debug tripwire; it never re-sorts). Dependencies on
-//! passes outside this phase (e.g. `alloc_routing` reading the transform
-//! `uninit_alloc`'s result) are honoured by phase ordering in
-//! `orchestrate`, not expressible here.
+//! `requires` column names the real intra-phase data dependencies;
+//! [`Schedule::try_new`](axle_sema_kernel::pass::Schedule::try_new)
+//! rejects a violated order in every build profile (it never re-sorts).
+//! Dependencies on passes outside this phase (e.g. `alloc_routing`
+//! reading the transform `uninit_alloc`'s result) are honoured by phase
+//! ordering in `orchestrate`, not expressible here.
 
 use super::*;
 use axle_hir::HirProgram;
-use axle_sema_kernel::pass::{always, no_hook, PassEntry, Schedule};
+use axle_sema_kernel::pass::{always, no_hook, OrderError, PassEntry, Schedule};
 
 /// One analysis row: its label, its intra-phase `requires`, the compute
 /// entry point, and the `analyses_run` bit it flips on completion.
@@ -39,8 +39,13 @@ macro_rules! analysis {
 /// `analyses_run` bit via `on_ran`, except `trait_box_synth` (which has
 /// no `AnalysesRun` field — it materialises vtable rows and is verified
 /// through the resulting dispatch, not a ran-bit).
-pub(super) fn analyses_schedule() -> Schedule<HirProgram, (), ()> {
-    Schedule::new(vec![
+///
+/// # Errors
+/// [`OrderError`] when the authored table violates its own `requires`
+/// column — a table-authoring bug, unreachable while the pinned-order
+/// tests hold.
+pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderError> {
+    Schedule::try_new(vec![
         // `may_throw` fixpoint: which user functions can propagate an
         // exception. Drives codegen's polling-skip optimisation.
         analysis!("may_throw", may_throw::compute, flips = may_throw),
@@ -190,12 +195,13 @@ mod tests {
 
     #[test]
     fn test_analyses_schedule_order_matches_expected_chain() {
-        let labels: Vec<&str> = analyses_schedule().labels().collect();
+        let schedule = analyses_schedule().expect("the authored analyses table is well-ordered");
+        let labels: Vec<&str> = schedule.labels().collect();
         assert_eq!(labels, EXPECTED_ORDER);
     }
 
     #[test]
     fn test_analyses_schedule_requires_are_satisfied_by_order() {
-        assert!(analyses_schedule().validate_order().is_ok());
+        assert!(analyses_schedule().is_ok());
     }
 }

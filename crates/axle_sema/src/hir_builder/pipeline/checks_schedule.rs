@@ -9,14 +9,16 @@
 //! Order is authored, never inferred: `requires`
 //! (refcount-balance after ownership, drop-insertion before exception
 //! propagation, return-widening after return-type) feeds
-//! [`Schedule::validate_order`](axle_sema_kernel::pass::Schedule::validate_order)
-//! — a debug tripwire — and never a re-sort, so the intermediate HIR the
-//! downstream checks observe stays byte-identical.
+//! [`Schedule::try_new`](axle_sema_kernel::pass::Schedule::try_new) —
+//! which rejects a violated order in every build profile — and never a
+//! re-sort, so the intermediate HIR the downstream checks observe stays
+//! byte-identical.
 
+use crate::hir_shared::schedule_report::report_schedule_error;
 use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 use axle_common::Profiler;
 use axle_hir::HirProgram;
-use axle_sema_kernel::pass::{always, no_hook, PassEntry, Schedule};
+use axle_sema_kernel::pass::{always, no_hook, OrderError, PassEntry, Schedule};
 
 /// Run-time flags that gate conditional steps.
 pub(super) struct CheckFlags {
@@ -52,8 +54,13 @@ fn gate_main_present(flags: &CheckFlags) -> bool {
 
 /// The blocking sequence, in execution order. The three steps flagged as
 /// mutating transforms rewrite the HIR rather than only diagnosing.
-fn blocking_checks() -> Schedule<HirProgram, Vec<SemanticError>, CheckFlags> {
-    Schedule::new(vec![
+///
+/// # Errors
+/// [`OrderError`] when the authored table violates its own `requires`
+/// column — a table-authoring bug, unreachable while the pinned-order
+/// tests hold.
+fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFlags>, OrderError> {
+    Schedule::try_new(vec![
         step("ownership", &[], |p, e| checks::ownership::check(p, e)),
         // Mutating transform: refcount balancing — after ownership settled the moves.
         step("refcount_balance", &["ownership"], |p, _e| {
@@ -101,14 +108,19 @@ fn blocking_checks() -> Schedule<HirProgram, Vec<SemanticError>, CheckFlags> {
 }
 
 /// Execute the blocking sequence in declared order, skipping the
-/// conditional `main_present` step when its gate opts out.
+/// conditional `main_present` step when its gate opts out. A malformed
+/// table (a `requires` violation) surfaces as an internal diagnostic in
+/// `errors` instead of running out of order.
 pub(super) fn run_blocking_checks(
     program: &mut HirProgram,
     errors: &mut Vec<SemanticError>,
     flags: &CheckFlags,
     prof: Option<&Profiler>,
 ) {
-    blocking_checks().run(program, errors, flags, prof);
+    match blocking_checks() {
+        Ok(schedule) => schedule.run(program, errors, flags, prof),
+        Err(e) => report_schedule_error(errors, &e),
+    }
 }
 
 #[cfg(test)]
@@ -136,13 +148,15 @@ mod tests {
 
     #[test]
     fn test_blocking_checks_order_matches_expected_chain() {
-        let labels: Vec<&str> = blocking_checks().labels().collect();
+        let schedule =
+            blocking_checks().expect("the authored blocking-check table is well-ordered");
+        let labels: Vec<&str> = schedule.labels().collect();
         assert_eq!(labels, EXPECTED_ORDER);
     }
 
     #[test]
     fn test_blocking_checks_requires_are_satisfied_by_order() {
-        assert!(blocking_checks().validate_order().is_ok());
+        assert!(blocking_checks().is_ok());
     }
 
     /// `gate_main_present` is the `require_main && !is_stdlib_module`

@@ -13,11 +13,13 @@ Depends only on `axle_common`. References no Axle domain type
 - **`pass`** — the pass scheduler. `Schedule<U, S, C>` runs an ordered
   list of `PassEntry` over a unit `U`, writing into a sink `S`, gated by
   a context `C`. It provides declared-order execution, per-pass timing
-  (via `axle_common::Profiler`), conditional `gate`, a post-run `on_ran`
-  hook (e.g. flipping an "analysis ran" bit), and `validate_order` — a
-  debug tripwire that checks each pass's `requires` appear earlier
-  without ever re-sorting. A pass is identified by its `&'static str`
-  label (the label is the id, so there is no parallel enum to sync).
+  (via `axle_common::Profiler`), conditional `gate`, and a post-run
+  `on_ran` hook (e.g. flipping an "analysis ran" bit). `try_new` is the
+  sole constructor and rejects a table whose `requires` are unmet or
+  whose labels collide — in every build profile, without ever
+  re-sorting — so a live `Schedule` is well-ordered by construction. A
+  pass is identified by its `&'static str` label (the label is the id,
+  so there is no parallel enum to sync).
 
 - **`dataflow`** — least-fixpoint helpers over bare `u32` node ids, for
   the "a set that only ever grows" classifications a semantic phase

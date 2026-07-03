@@ -180,8 +180,14 @@ impl PipelineConfig {
 /// `run_pre_check` + `run_post_check`.
 #[cfg(test)]
 pub(crate) fn run(program: &mut HirProgram, config: &PipelineConfig) {
-    super::transforms_schedule::run_pre_check(program, config, None);
-    super::transforms_schedule::run_post_check(program, config, None);
+    let mut errors = Vec::new();
+    super::transforms_schedule::run_pre_check(program, config, None, &mut errors);
+    super::transforms_schedule::run_post_check(program, config, None, &mut errors);
+    assert!(
+        errors.is_empty(),
+        "the authored transform tables are well-ordered: {:?}",
+        errors
+    );
 }
 
 #[cfg(test)]

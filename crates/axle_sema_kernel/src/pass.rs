@@ -3,19 +3,22 @@
 //! Runs an **ordered list of passes** over a mutable unit `U`, writing
 //! into a sink `S`, gated by a context `C`. It owns the mechanics every
 //! semantic phase repeats — declared order, per-pass timing, conditional
-//! gating, a post-run hook, and an order-validity check — while the
-//! policy (which passes, in which order, what each does) stays in the
-//! consumer.
+//! gating, a post-run hook, and order validation — while the policy
+//! (which passes, in which order, what each does) stays in the consumer.
 //!
 //! A pass is identified by its `&'static str` label — the label is the
 //! id, so there is no parallel enum to keep in sync.
 //!
-//! Entry invariant: passes run in the order they are declared; [`Schedule::run`]
-//! never re-sorts. [`Schedule::validate_order`] only *checks* that each
-//! pass's declared `requires` appear earlier — a debug tripwire, not a
-//! topological sort, so the intermediate unit stays byte-stable.
+//! Entry invariant: a `Schedule` only exists well-ordered.
+//! [`Schedule::try_new`] is the sole constructor and rejects a table
+//! whose `requires` are unmet or whose labels collide — in every build
+//! profile, so a malformed schedule can never run. Passes execute in
+//! the order they are declared; the scheduler never re-sorts (order is
+//! authored, not inferred), keeping the intermediate unit byte-stable.
 
 use axle_common::{timed, Profiler};
+use std::collections::HashSet;
+use std::fmt;
 
 /// One scheduled pass over a unit `U`.
 ///
@@ -23,7 +26,8 @@ use axle_common::{timed, Profiler};
 /// (checked, never reordered); `gate` decides whether to run given the
 /// context `C`; `on_ran` is a post-run hook — e.g. flipping an
 /// "analysis ran" bit on `U` — absorbing what would otherwise be a
-/// manual statement after every call.
+/// manual statement after every call. A gated-off pass is skipped
+/// entirely: neither `run` nor `on_ran` fires.
 pub struct PassEntry<U, S, C> {
     /// Stable label; doubles as the pass id and the timing name.
     pub label: &'static str,
@@ -49,13 +53,15 @@ pub fn no_hook<U>(_unit: &mut U) {}
 ///
 /// Carries the schedule's state (the entries) in `self` and exposes a
 /// single [`Schedule::run`] entry point — the "class that owns the
-/// ordered work" the pipeline calls once per phase.
+/// ordered work" the pipeline calls once per phase. Only constructible
+/// through [`Schedule::try_new`], so every live `Schedule` satisfies its
+/// declared `requires` order and has unique labels.
 pub struct Schedule<U, S, C> {
     entries: Vec<PassEntry<U, S, C>>,
 }
 
-/// A schedule well-formedness violation surfaced by
-/// [`Schedule::validate_order`].
+/// A schedule well-formedness violation rejected by
+/// [`Schedule::try_new`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum OrderError {
     /// `pass` declares a `requires` on `missing`, but `missing` does not
@@ -75,44 +81,36 @@ pub enum OrderError {
     },
 }
 
-impl<U, S, C> Schedule<U, S, C> {
-    /// Build a schedule from its entries, in run order.
-    pub fn new(entries: Vec<PassEntry<U, S, C>>) -> Self {
-        Self { entries }
-    }
-
-    /// Run every gated pass in declared order: time it, then fire its
-    /// `on_ran` hook. In debug builds the declared order is validated
-    /// first (a mis-ordered `requires` is a schedule bug, surfaced
-    /// loudly rather than silently mis-running).
-    pub fn run(&self, unit: &mut U, sink: &mut S, ctx: &C, prof: Option<&Profiler>) {
-        debug_assert!(
-            self.validate_order().is_ok(),
-            "pass schedule violates its declared `requires` order"
-        );
-        for e in &self.entries {
-            if !(e.gate)(ctx) {
-                continue;
+impl fmt::Display for OrderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OrderError::MissingRequire { pass, missing } => write!(
+                f,
+                "pass `{pass}` requires `{missing}`, which does not run earlier in the schedule"
+            ),
+            OrderError::DuplicateLabel { label } => {
+                write!(f, "pass label `{label}` is declared more than once")
             }
-            timed(prof, e.label, 2, || (e.run)(unit, sink));
-            (e.on_ran)(unit);
         }
     }
+}
 
-    /// Check that every pass's `requires` labels appear strictly earlier,
-    /// and that no label is declared twice. Does not reorder — order is
-    /// authored, not inferred.
+impl<U, S, C> Schedule<U, S, C> {
+    /// Build a schedule from its entries, in run order, verifying that
+    /// every pass's `requires` labels appear strictly earlier and that no
+    /// label is declared twice. Verification happens here — the sole
+    /// constructor — so it holds in every build profile; it never
+    /// reorders (order is authored, not inferred).
     ///
     /// # Errors
-    /// Returns the first [`OrderError`] found: an
-    /// [`OrderError::DuplicateLabel`] when a label repeats, or an
-    /// [`OrderError::MissingRequire`] when a `requires` label is absent or
-    /// declared later than the pass that needs it.
-    pub fn validate_order(&self) -> Result<(), OrderError> {
-        let mut seen: Vec<&'static str> = Vec::with_capacity(self.entries.len());
-        for e in &self.entries {
+    /// The first violation found: [`OrderError::MissingRequire`] when a
+    /// `requires` label is absent or declared later than the pass that
+    /// needs it, [`OrderError::DuplicateLabel`] when a label repeats.
+    pub fn try_new(entries: Vec<PassEntry<U, S, C>>) -> Result<Self, OrderError> {
+        let mut seen: HashSet<&'static str> = HashSet::with_capacity(entries.len());
+        for e in &entries {
             for &req in e.requires {
-                if !seen.contains(&req) {
+                if !seen.contains(req) {
                     return Err(OrderError::MissingRequire {
                         pass: e.label,
                         missing: req,
@@ -121,12 +119,24 @@ impl<U, S, C> Schedule<U, S, C> {
             }
             // The label is the pass id; a duplicate makes `requires`
             // resolution ambiguous, so reject before recording it.
-            if seen.contains(&e.label) {
+            if !seen.insert(e.label) {
                 return Err(OrderError::DuplicateLabel { label: e.label });
             }
-            seen.push(e.label);
         }
-        Ok(())
+        Ok(Self { entries })
+    }
+
+    /// Run every gated pass in declared order: time it, then fire its
+    /// `on_ran` hook. A gate that answers `false` skips the pass and its
+    /// hook.
+    pub fn run(&self, unit: &mut U, sink: &mut S, ctx: &C, prof: Option<&Profiler>) {
+        for e in &self.entries {
+            if !(e.gate)(ctx) {
+                continue;
+            }
+            timed(prof, e.label, 2, || (e.run)(unit, sink));
+            (e.on_ran)(unit);
+        }
     }
 
     /// The pass labels in run order — the basis for an "order == chain"
@@ -153,7 +163,7 @@ mod tests {
     }
 
     fn schedule() -> Schedule<Unit, (), ()> {
-        Schedule::new(vec![
+        Schedule::try_new(vec![
             PassEntry {
                 label: "a",
                 requires: &[],
@@ -169,6 +179,7 @@ mod tests {
                 on_ran: |u: &mut Unit| u.ran_b = true,
             },
         ])
+        .expect("this authored test schedule is well-ordered")
     }
 
     #[test]
@@ -183,13 +194,27 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_order_accepts_satisfied_requires() {
-        assert!(schedule().validate_order().is_ok());
+    fn test_try_new_accepts_an_empty_schedule_and_run_is_a_noop() {
+        let empty: Schedule<Unit, (), ()> =
+            Schedule::try_new(vec![]).expect("an empty schedule has no order to violate");
+        let mut u = Unit {
+            log: Vec::new(),
+            ran_b: false,
+        };
+        empty.run(&mut u, &mut (), &(), None);
+        assert!(u.log.is_empty());
+        assert_eq!(empty.labels().count(), 0);
     }
 
     #[test]
-    fn test_validate_order_rejects_requires_declared_later() {
-        let bad: Schedule<Unit, (), ()> = Schedule::new(vec![
+    fn test_labels_yields_declared_order() {
+        let labels: Vec<&str> = schedule().labels().collect();
+        assert_eq!(labels, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn test_try_new_rejects_requires_declared_later() {
+        let bad = Schedule::<Unit, (), ()>::try_new(vec![
             PassEntry {
                 label: "b",
                 requires: &["a"],
@@ -205,40 +230,60 @@ mod tests {
                 on_ran: no_hook,
             },
         ]);
-        assert_eq!(
-            bad.validate_order(),
+        assert!(matches!(
+            bad,
             Err(OrderError::MissingRequire {
                 pass: "b",
                 missing: "a"
             })
-        );
+        ));
     }
 
     #[test]
-    fn test_validate_order_rejects_requires_on_undeclared_label() {
+    fn test_try_new_rejects_requires_on_undeclared_label() {
         // "c" is required but never declared anywhere — distinct from the
         // "declared later" case, same rejection.
-        let bad: Schedule<Unit, (), ()> = Schedule::new(vec![PassEntry {
+        let bad = Schedule::<Unit, (), ()>::try_new(vec![PassEntry {
             label: "a",
             requires: &["c"],
             gate: always,
             run: run_a,
             on_ran: no_hook,
         }]);
-        assert_eq!(
-            bad.validate_order(),
+        assert!(matches!(
+            bad,
             Err(OrderError::MissingRequire {
                 pass: "a",
                 missing: "c"
             })
-        );
+        ));
     }
 
     #[test]
-    fn test_validate_order_rejects_mutual_requires_cycle() {
+    fn test_try_new_rejects_a_pass_requiring_itself() {
+        // A self-`requires` can never be satisfied: the label is not yet
+        // recorded when its own requirement is checked.
+        let bad = Schedule::<Unit, (), ()>::try_new(vec![PassEntry {
+            label: "a",
+            requires: &["a"],
+            gate: always,
+            run: run_a,
+            on_ran: no_hook,
+        }]);
+        assert!(matches!(
+            bad,
+            Err(OrderError::MissingRequire {
+                pass: "a",
+                missing: "a"
+            })
+        ));
+    }
+
+    #[test]
+    fn test_try_new_rejects_mutual_requires_cycle() {
         // "a" requires "b" and "b" requires "a": no linear order places both
         // deps earlier, so one arm necessarily reports a MissingRequire.
-        let cyclic: Schedule<Unit, (), ()> = Schedule::new(vec![
+        let cyclic = Schedule::<Unit, (), ()>::try_new(vec![
             PassEntry {
                 label: "a",
                 requires: &["b"],
@@ -254,18 +299,18 @@ mod tests {
                 on_ran: no_hook,
             },
         ]);
-        assert_eq!(
-            cyclic.validate_order(),
+        assert!(matches!(
+            cyclic,
             Err(OrderError::MissingRequire {
                 pass: "a",
                 missing: "b"
             })
-        );
+        ));
     }
 
     #[test]
-    fn test_validate_order_rejects_duplicate_label() {
-        let dup: Schedule<Unit, (), ()> = Schedule::new(vec![
+    fn test_try_new_rejects_duplicate_label() {
+        let dup = Schedule::<Unit, (), ()>::try_new(vec![
             PassEntry {
                 label: "a",
                 requires: &[],
@@ -281,28 +326,56 @@ mod tests {
                 on_ran: no_hook,
             },
         ]);
-        assert_eq!(
-            dup.validate_order(),
+        assert!(matches!(
+            dup,
             Err(OrderError::DuplicateLabel { label: "a" })
-        );
+        ));
     }
 
     #[test]
-    fn test_gate_false_skips_pass() {
-        let sched: Schedule<Unit, (), bool> = Schedule::new(vec![PassEntry {
+    fn test_gate_false_skips_pass_and_its_hook() {
+        let sched: Schedule<Unit, (), bool> = Schedule::try_new(vec![PassEntry {
             label: "a",
             requires: &[],
             gate: |on: &bool| *on,
             run: run_a,
-            on_ran: no_hook,
-        }]);
+            on_ran: |u: &mut Unit| u.ran_b = true,
+        }])
+        .expect("this authored test schedule is well-ordered");
         let mut u = Unit {
             log: Vec::new(),
             ran_b: false,
         };
         sched.run(&mut u, &mut (), &false, None);
         assert!(u.log.is_empty());
+        assert!(!u.ran_b, "a gated-off pass must not fire its on_ran hook");
         sched.run(&mut u, &mut (), &true, None);
         assert_eq!(u.log, vec!["a"]);
+        assert!(u.ran_b);
+    }
+
+    #[test]
+    fn test_run_records_one_sample_per_executed_pass() {
+        let prof = Profiler::new(None);
+        let mut u = Unit {
+            log: Vec::new(),
+            ran_b: false,
+        };
+        schedule().run(&mut u, &mut (), &(), Some(&prof));
+        let names: Vec<&str> = prof.samples().iter().map(|s| s.name).collect();
+        assert_eq!(names, vec!["a", "b"]);
+        assert!(prof.samples().iter().all(|s| s.depth == 2));
+    }
+
+    #[test]
+    fn test_order_error_display_names_the_labels() {
+        let missing = OrderError::MissingRequire {
+            pass: "b",
+            missing: "a",
+        };
+        let dup = OrderError::DuplicateLabel { label: "a" };
+        assert!(missing.to_string().contains("`b`"));
+        assert!(missing.to_string().contains("`a`"));
+        assert!(dup.to_string().contains("`a`"));
     }
 }

@@ -1,8 +1,9 @@
 //! Sema pipeline orchestration — the named-stage driver
-//! ([`orchestrate::SemaPipeline`]) and the declarative blocking-check
-//! schedule ([`checks_schedule`]).
+//! ([`orchestrate::SemaPipeline`], front half in [`front`]) and the
+//! declarative blocking-check schedule ([`checks_schedule`]).
 
 mod checks_schedule;
+mod front;
 mod orchestrate;
 mod support;
 

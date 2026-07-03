@@ -50,6 +50,7 @@ pub mod zero_init;
 
 mod schedule;
 
+use crate::SemanticError;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
 
@@ -59,7 +60,15 @@ use axle_hir::HirProgram;
 /// concrete list of analyses (the policy) lives in [`schedule`]. Adding
 /// a new analysis means adding one table row there plus its field on
 /// `axle_hir::program::AnalysesRun` — no separate manual flip, no
-/// separate registration list.
-pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
-    schedule::analyses_schedule().run(program, &mut (), &(), prof);
+/// separate registration list. A malformed table surfaces as an
+/// internal diagnostic in `errors` instead of running out of order.
+pub(crate) fn run_all(
+    program: &mut HirProgram,
+    prof: Option<&Profiler>,
+    errors: &mut Vec<SemanticError>,
+) {
+    match schedule::analyses_schedule() {
+        Ok(schedule) => schedule.run(program, &mut (), &(), prof),
+        Err(e) => crate::hir_shared::schedule_report::report_schedule_error(errors, &e),
+    }
 }

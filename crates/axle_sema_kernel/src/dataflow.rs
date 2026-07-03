@@ -63,6 +63,13 @@ where
 /// over [`grow_fixpoint`] when the successor relation is available as
 /// adjacency; prefer `grow_fixpoint` when membership is a whole-set
 /// predicate with no cheap edge index.
+///
+/// # Contract
+/// The caller owns the id universe: every id `successors` yields joins
+/// the result verbatim — the kernel has no node table to check it
+/// against, so an out-of-universe id is *not* filtered out. A caller
+/// whose edge relation can name unknown ids must bound it itself (e.g.
+/// a `map.get(&n)` that yields no successors for an unknown node).
 pub fn propagate<F, I>(seeds: impl IntoIterator<Item = u32>, mut successors: F) -> HashSet<u32>
 where
     F: FnMut(u32) -> I,
@@ -192,6 +199,31 @@ mod tests {
         };
         let out = propagate([1u32, 3u32], succ);
         assert_eq!(out, HashSet::from([1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn propagate_with_no_seeds_is_empty_and_never_calls_successors() {
+        let mut calls = 0u32;
+        let out = propagate(std::iter::empty(), |_n| {
+            calls += 1;
+            Vec::<u32>::new()
+        });
+        assert!(out.is_empty());
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn propagate_includes_ids_the_successor_relation_invents() {
+        // The kernel has no universe to bound against: an id yielded by
+        // `successors` joins the result verbatim, and is itself expanded.
+        // Bounding the relation is the caller's contract.
+        let succ = |n: u32| match n {
+            1 => vec![99],
+            99 => vec![100],
+            _ => vec![],
+        };
+        let out = propagate([1u32], succ);
+        assert_eq!(out, HashSet::from([1, 99, 100]));
     }
 
     #[test]

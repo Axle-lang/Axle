@@ -14,9 +14,11 @@
 //! within each half is authored as the row order — the kernel never
 //! re-sorts.
 
+use crate::hir_shared::schedule_report::report_schedule_error;
+use crate::SemanticError;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
-use axle_sema_kernel::pass::{no_hook, PassEntry, Schedule};
+use axle_sema_kernel::pass::{no_hook, OrderError, PassEntry, Schedule};
 
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
@@ -39,9 +41,8 @@ fn xform(
 /// A transform row that declares ordering `requires` — labels that must
 /// run earlier in the **same** half. The dependencies documented in
 /// [`super::pipeline`] as prose ("cse runs after licm", …) are encoded
-/// here so [`Schedule::validate_order`] (a debug tripwire in
-/// [`Schedule::run`]) trips loudly on a reorder that violates them,
-/// instead of only reddening the pinned-label test.
+/// here so [`Schedule::try_new`] rejects a reorder that violates them in
+/// every build profile, instead of only reddening the pinned-label test.
 fn xform_req(
     label: &'static str,
     requires: &'static [&'static str],
@@ -58,8 +59,13 @@ fn xform_req(
 }
 
 /// Phase A + Phase B (allocation) — runs **before** the blocking checks.
-fn pre_check_schedule() -> Schedule<HirProgram, (), TransformsToggle> {
-    Schedule::new(vec![
+///
+/// # Errors
+/// [`OrderError`] when the authored table violates its own `requires`
+/// column — a table-authoring bug, unreachable while the pinned-order
+/// tests hold.
+fn pre_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, OrderError> {
+    Schedule::try_new(vec![
         xform(
             "const_fold",
             |t| t.const_fold,
@@ -81,8 +87,13 @@ fn pre_check_schedule() -> Schedule<HirProgram, (), TransformsToggle> {
 }
 
 /// Phase B (inlining) + Phase C/F — runs **after** the blocking checks.
-fn post_check_schedule() -> Schedule<HirProgram, (), TransformsToggle> {
-    Schedule::new(vec![
+///
+/// # Errors
+/// [`OrderError`] when the authored table violates its own `requires`
+/// column — a table-authoring bug, unreachable while the pinned-order
+/// tests hold.
+fn post_check_schedule() -> Result<Schedule<HirProgram, (), TransformsToggle>, OrderError> {
+    Schedule::try_new(vec![
         xform(
             "inline_trivial",
             |t| t.inline_trivial,
@@ -146,22 +157,33 @@ fn post_check_schedule() -> Schedule<HirProgram, (), TransformsToggle> {
 
 /// Run the pre-check transform half in canonical order, gated by the
 /// config's toggles. `prof` records per-pass timing under `--verbose`.
+/// A malformed table surfaces as an internal diagnostic in `errors`
+/// instead of running out of order.
 pub(crate) fn run_pre_check(
     program: &mut HirProgram,
     config: &PipelineConfig,
     prof: Option<&Profiler>,
+    errors: &mut Vec<SemanticError>,
 ) {
-    pre_check_schedule().run(program, &mut (), &config.transforms, prof);
+    match pre_check_schedule() {
+        Ok(schedule) => schedule.run(program, &mut (), &config.transforms, prof),
+        Err(e) => report_schedule_error(errors, &e),
+    }
 }
 
 /// Run the post-check transform half in canonical order, gated by the
-/// config's toggles.
+/// config's toggles. A malformed table surfaces as an internal
+/// diagnostic in `errors` instead of running out of order.
 pub(crate) fn run_post_check(
     program: &mut HirProgram,
     config: &PipelineConfig,
     prof: Option<&Profiler>,
+    errors: &mut Vec<SemanticError>,
 ) {
-    post_check_schedule().run(program, &mut (), &config.transforms, prof);
+    match post_check_schedule() {
+        Ok(schedule) => schedule.run(program, &mut (), &config.transforms, prof),
+        Err(e) => report_schedule_error(errors, &e),
+    }
 }
 
 #[cfg(test)]
@@ -170,7 +192,8 @@ mod tests {
 
     #[test]
     fn test_pre_check_schedule_order_is_pinned() {
-        let labels: Vec<&str> = pre_check_schedule().labels().collect();
+        let schedule = pre_check_schedule().expect("the authored pre-check table is well-ordered");
+        let labels: Vec<&str> = schedule.labels().collect();
         assert_eq!(
             labels,
             vec![
@@ -185,7 +208,7 @@ mod tests {
 
     #[test]
     fn test_pre_check_schedule_declared_order_satisfies_requires() {
-        assert!(pre_check_schedule().validate_order().is_ok());
+        assert!(pre_check_schedule().is_ok());
     }
 
     #[test]
@@ -193,12 +216,14 @@ mod tests {
         // The encoded `requires` (self_tail_call after inline_trivial, cse
         // after licm, dce after cse, …) must hold under the pinned row
         // order — this is the semantic guard the pinned-label test lacks.
-        assert!(post_check_schedule().validate_order().is_ok());
+        assert!(post_check_schedule().is_ok());
     }
 
     #[test]
     fn test_post_check_schedule_order_is_pinned() {
-        let labels: Vec<&str> = post_check_schedule().labels().collect();
+        let schedule =
+            post_check_schedule().expect("the authored post-check table is well-ordered");
+        let labels: Vec<&str> = schedule.labels().collect();
         assert_eq!(
             labels,
             vec![

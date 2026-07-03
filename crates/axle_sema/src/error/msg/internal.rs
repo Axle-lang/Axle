@@ -89,6 +89,13 @@ impl SemanticError {
          have resolved every `auto` / inferred annotation before lowering. \
          This is a compiler bug — please report it"
     );
+
+    def_error!(
+        pass_schedule_invalid(detail: &str) = E0001,
+        "internal: a pass schedule failed its order validation ({detail}); \
+         the schedule table and its `requires` fell out of sync. This is a \
+         compiler bug — please report it"
+    );
 }
 
 /// Per-kind `pre_pass_missing` label formatters — keep the diagnostic
