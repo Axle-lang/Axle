@@ -224,20 +224,11 @@ impl AsyncRules<'_> {
     /// and a method receiver (`spawn obj.asyncMethod()`) alike; a trait
     /// method cannot be `async` today, so it never matches.
     fn spawn_target_is_async(&self, target: &HirCallTarget) -> bool {
-        match target {
-            HirCallTarget::Function(fid) => self
-                .program
-                .functions
-                .get(fid.0 as usize)
-                .map(|f| f.is_async)
-                .unwrap_or(false),
-            HirCallTarget::Method { class, method } => self
-                .program
-                .resolve_method(*class, *method)
-                .map(|f| f.is_async)
-                .unwrap_or(false),
-            _ => false,
-        }
+        self.program
+            .resolve_call_fid(target)
+            .and_then(|fid| self.program.functions.get(fid.0 as usize))
+            .map(|f| f.is_async)
+            .unwrap_or(false)
     }
 
     /// Walk `stmt` with `protected` set to `ctx`, restoring the
