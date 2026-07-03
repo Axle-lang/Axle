@@ -94,16 +94,13 @@ pub(super) fn register_synthetic_ctor(
             }
         };
         for (i, p_ty) in param_tys.iter().enumerate() {
-            params.push(HirParameter {
-                id: ctx.alloc_param_id(),
-                name: axle_hir::naming::synthetic_arg_name(i),
-                ty: lower_type_ref(ctx, p_ty, span),
-                ownership: axle_ast::OwnershipKind::default(),
+            params.push(HirParameter::new(
+                ctx.alloc_param_id(),
+                axle_hir::naming::synthetic_arg_name(i),
+                lower_type_ref(ctx, p_ty, span),
+                axle_ast::OwnershipKind::default(),
                 span,
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
-                container_move: axle_hir::ContainerMove::None,
-            });
+            ));
         }
         let return_type = HirType::User(class_id);
         let hf =
@@ -167,16 +164,13 @@ pub(super) fn register_exception_ctor(
         let self_ty = self_param.ty.clone();
         let params = vec![
             self_param,
-            HirParameter {
-                id: msg_id,
-                name: "message".to_string(),
-                ty: HirType::String,
-                ownership: axle_ast::OwnershipKind::default(),
+            HirParameter::new(
+                msg_id,
+                "message".to_string(),
+                HirType::String,
+                axle_ast::OwnershipKind::default(),
                 span,
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
-                container_move: axle_hir::ContainerMove::None,
-            },
+            ),
         ];
         // `this.message = message` — receiver is `This` (not the self
         // param) so the ctor-init analysis and codegen field-write path
@@ -301,16 +295,13 @@ pub(super) fn register_external_ctor(
         // pointer shape for this non-handle class.
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         for (i, p_ty) in ctor_params_meta.iter().enumerate() {
-            params.push(HirParameter {
-                id: ctx.alloc_param_id(),
-                name: axle_hir::naming::synthetic_arg_name(i),
-                ty: lower_type_ref(ctx, p_ty, span),
-                ownership: axle_ast::OwnershipKind::default(),
+            params.push(HirParameter::new(
+                ctx.alloc_param_id(),
+                axle_hir::naming::synthetic_arg_name(i),
+                lower_type_ref(ctx, p_ty, span),
+                axle_ast::OwnershipKind::default(),
                 span,
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
-                container_move: axle_hir::ContainerMove::None,
-            });
+            ));
         }
         let mut hf = HirFunction {
             id: FunctionId::new(0),
@@ -384,16 +375,13 @@ pub(super) fn register_empty_ctor(
         let self_id = ctx.alloc_param_id();
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         for (i, p_ty) in ctor_params_meta.iter().enumerate() {
-            params.push(HirParameter {
-                id: ctx.alloc_param_id(),
-                name: axle_hir::naming::synthetic_arg_name(i),
-                ty: lower_type_ref(ctx, p_ty, span),
-                ownership: axle_ast::OwnershipKind::default(),
+            params.push(HirParameter::new(
+                ctx.alloc_param_id(),
+                axle_hir::naming::synthetic_arg_name(i),
+                lower_type_ref(ctx, p_ty, span),
+                axle_ast::OwnershipKind::default(),
                 span,
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
-                container_move: axle_hir::ContainerMove::None,
-            });
+            ));
         }
         let hf = HirFunction {
             id: FunctionId::new(0),

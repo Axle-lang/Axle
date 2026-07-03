@@ -199,16 +199,13 @@ fn synth_ctor(ctx: &mut LowerCtx, box_id: TypeId, prim: &HirType, span: axle_dia
             ty: self_ty.clone(),
             ..HirParameter::self_param(box_id, span)
         },
-        HirParameter {
-            id: value_id,
-            name: naming::TRAIT_BOX_FIELD.to_string(),
-            ty: prim.clone(),
-            ownership: axle_ast::OwnershipKind::default(),
+        HirParameter::new(
+            value_id,
+            naming::TRAIT_BOX_FIELD.to_string(),
+            prim.clone(),
+            axle_ast::OwnershipKind::default(),
             span,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
-            container_move: axle_hir::ContainerMove::None,
-        },
+        ),
     ];
     // `this.<field> = value` — receiver is `This` so the ctor-init analysis
     // and codegen field-write path treat it like a hand-written ctor body.

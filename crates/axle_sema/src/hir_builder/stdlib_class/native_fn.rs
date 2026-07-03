@@ -58,16 +58,13 @@ pub(super) fn make_native_params(
                 lower_type_ref(ctx, p_ty, span),
             )
         };
-        params.push(HirParameter {
-            id: ctx.alloc_param_id(),
+        params.push(HirParameter::new(
+            ctx.alloc_param_id(),
             name,
-            ownership,
             ty,
+            ownership,
             span,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
-            container_move: axle_hir::ContainerMove::None,
-        });
+        ));
     }
     params
 }
