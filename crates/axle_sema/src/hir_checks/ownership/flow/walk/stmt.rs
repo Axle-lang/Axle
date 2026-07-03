@@ -2,7 +2,7 @@
 
 use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
 use super::expr::walk_expr;
-use super::walk_block;
+use super::{walk_block, walk_scoped_block};
 use crate::hir_checks::ownership::flow::diagnostics::key_of;
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
@@ -40,16 +40,10 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::If(i) => {
             walk_expr(t, &i.condition, state);
             let mut then_state = state.clone();
-            walk_block(t, &i.then_block, &mut then_state);
-            let mut then_locals: Vec<u32> = Vec::new();
-            collect_block_locals(&i.then_block, &mut then_locals);
-            then_state.forget_local_keys(&then_locals);
+            walk_scoped_block(t, &i.then_block, &mut then_state);
             let mut else_state = state.clone();
             if let Some(b) = i.else_block() {
-                walk_block(t, b, &mut else_state);
-                let mut else_locals: Vec<u32> = Vec::new();
-                collect_block_locals(b, &mut else_locals);
-                else_state.forget_local_keys(&else_locals);
+                walk_scoped_block(t, b, &mut else_state);
             } else if let Some(ei) = i.else_if() {
                 walk_stmt(t, ei, &mut else_state);
             }
@@ -123,27 +117,18 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::TryCatch(tc) => {
             let entry = state.clone();
             let mut try_state = entry.clone();
-            walk_block(t, &tc.try_block, &mut try_state);
-            let mut try_locals: Vec<u32> = Vec::new();
-            collect_block_locals(&tc.try_block, &mut try_locals);
-            try_state.forget_local_keys(&try_locals);
+            walk_scoped_block(t, &tc.try_block, &mut try_state);
             let mut merged: State = try_state;
             for c in &tc.catches {
                 let mut catch_state = entry.clone();
-                walk_block(t, &c.body, &mut catch_state);
-                let mut catch_locals: Vec<u32> = Vec::new();
-                collect_block_locals(&c.body, &mut catch_locals);
-                catch_state.forget_local_keys(&catch_locals);
+                walk_scoped_block(t, &c.body, &mut catch_state);
                 merged = merged.meet(&catch_state);
             }
             // `finally` runs on every exit path — walk it on the merged
             // post-try/catch state, then forget its own locals so they
             // don't leak past the construct.
             if let Some(fb) = &tc.finally_block {
-                walk_block(t, fb, &mut merged);
-                let mut finally_locals: Vec<u32> = Vec::new();
-                collect_block_locals(fb, &mut finally_locals);
-                merged.forget_local_keys(&finally_locals);
+                walk_scoped_block(t, fb, &mut merged);
             }
             *state = merged;
         }
@@ -163,10 +148,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             if let Some(lock) = &s.lock {
                 walk_expr(t, lock, state);
             }
-            walk_block(t, &s.body, state);
-            let mut body_locals: Vec<u32> = Vec::new();
-            collect_block_locals(&s.body, &mut body_locals);
-            state.forget_local_keys(&body_locals);
+            walk_scoped_block(t, &s.body, state);
         }
         HirStmtKind::SuperCall(sc) => {
             for a in &sc.args {
