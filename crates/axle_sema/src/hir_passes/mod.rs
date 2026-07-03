@@ -31,42 +31,16 @@ use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
 use axle_hir::{HirLocal, HirType, LocalId};
 
-/// Mint a fresh `LocalId` past the current max and push a default
-/// `HirLocal` carrying it, returning the id. The one home for the
-/// "next id + push a pass temporary" dance; a pass that mints one local
-/// at a time off the live `locals` vec calls this instead of re-spelling
-/// the `next_local_id` + `HirLocal { .. ..default() }` literal.
-///
-/// This recomputes the max per call (via [`next_local_id`]) — fine for a
-/// pass minting a handful of temporaries; a pass minting many in a tight
-/// loop keeps its own O(1) running counter instead.
-pub(crate) fn push_local(
-    locals: &mut Vec<HirLocal>,
-    name: &str,
-    ty: HirType,
-    span: Span,
-) -> LocalId {
-    let id = LocalId::new(next_local_id(locals));
-    locals.push(HirLocal {
-        id,
-        name: name.to_string(),
-        ty,
-        span,
-        ..HirLocal::default()
-    });
-    id
-}
-
-/// The next collision-free `LocalId.0` for a pass that mints a temporary:
-/// one past the current maximum (`locals` is neither sorted nor gap-free),
-/// `0` for an empty table. Shared by the temp-minting passes (`cse`,
-/// `self_tail_call`, `drop_insertion`).
+/// The next collision-free `LocalId.0` past the current maximum (`locals`
+/// is neither sorted nor gap-free), `0` for an empty table — the seed for
+/// [`LocalMinter::seeded`], the single home every temp-minting pass (`cse`,
+/// `self_tail_call`, `drop_insertion`, async normalize) now goes through.
 ///
 /// At the `u32` ceiling (4 billion locals in one function — unreachable
 /// for real programs) there is no free id left; rather than silently
 /// reuse the maximum (which would alias an existing `LocalId` and
 /// corrupt a GEP / alloca), the exhausted-space invariant is asserted.
-pub(crate) fn next_local_id(locals: &[HirLocal]) -> u32 {
+fn next_local_id(locals: &[HirLocal]) -> u32 {
     locals.iter().map(|l| l.id.0).max().map_or(0, |m| {
         m.checked_add(1)
             .expect("LocalId u32 space exhausted while minting a pass temporary")

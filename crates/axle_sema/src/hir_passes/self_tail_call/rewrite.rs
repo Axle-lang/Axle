@@ -19,8 +19,8 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirLocal,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
 use super::synth;
@@ -29,7 +29,9 @@ use axle_hir::NodeBuilder;
 /// Mutating context for one function's TRE rewrite.
 pub(super) struct Tre<'a> {
     pub ids: &'a mut NodeIdAllocator,
-    pub locals: &'a mut Vec<HirLocal>,
+    /// Detached `tre.tmp` minter — seeded past the shadows `prepare_shadows`
+    /// already appended, and drained onto `f.locals` after the walk.
+    pub minter: crate::hir_passes::LocalMinter,
     /// Shadow local per parameter position (`shadows[k]` shadows the
     /// `k`-th parameter). Indexed by the tail-call argument position.
     pub shadows: Vec<LocalId>,
@@ -45,9 +47,10 @@ impl NodeBuilder for Tre<'_> {
 
 impl Tre<'_> {
     /// Register a fresh `Alloca`-backed temporary of type `ty` and return
-    /// its id (see [`crate::hir_passes::next_local_id`]).
+    /// its id (see [`crate::hir_passes::LocalMinter`]).
     fn fresh_local(&mut self, ty: &HirType, span: Span) -> LocalId {
-        crate::hir_passes::push_local(self.locals, "tre.tmp", ty.clone(), span)
+        self.minter
+            .fresh(|_| "tre.tmp".to_string(), ty.clone(), span)
     }
 
     /// Replace every `Param` read / write whose id is in [`Self::map`]

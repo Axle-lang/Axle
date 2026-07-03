@@ -42,8 +42,8 @@ use axle_ast::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, MutationRef, NodeIdAllocator, ParamId, UnaryOp,
+    ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirVariableDecl, LocalId, MutationRef, NodeIdAllocator, ParamId, UnaryOp,
 };
 
 /// Structural fingerprint of a CSE-eligible subexpression. Excludes node
@@ -79,16 +79,19 @@ pub(super) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         let mut cse = Cse {
             ids: &mut ids,
-            locals: &mut f.locals,
+            minter: super::LocalMinter::seeded(&f.locals),
         };
         cse.visit_block(&mut f.body);
+        cse.minter.append_to(&mut f.locals);
     }
     program.restore_node_id_allocator(ids);
 }
 
 struct Cse<'a> {
     ids: &'a mut NodeIdAllocator,
-    locals: &'a mut Vec<HirLocal>,
+    /// Detached minter for `_cse` temporaries — appended onto the function's
+    /// `locals` after the walk (`fresh_local` never re-reads the live table).
+    minter: super::LocalMinter,
 }
 
 impl axle_hir::NodeBuilder for Cse<'_> {
@@ -206,9 +209,9 @@ impl Cse<'_> {
     }
 
     /// Register a fresh `Alloca`-backed temporary (see
-    /// [`crate::hir_passes::next_local_id`]).
+    /// [`crate::hir_passes::LocalMinter`]).
     fn fresh_local(&mut self, ty: &HirType, span: axle_diagnostics::Span) -> LocalId {
-        super::push_local(self.locals, "_cse", ty.clone(), span)
+        self.minter.fresh(|_| "_cse".to_string(), ty.clone(), span)
     }
 }
 
@@ -394,9 +397,10 @@ mod tests {
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         let mut cse = Cse {
             ids: &mut ids,
-            locals: &mut locals,
+            minter: super::LocalMinter::seeded(&locals),
         };
         cse.visit_block(&mut block);
+        cse.minter.append_to(&mut locals);
         block.stmts
     }
 

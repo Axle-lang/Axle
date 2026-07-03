@@ -100,13 +100,15 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
     let body_stmts = {
         let mut tre = Tre {
             ids,
-            locals: &mut f.locals,
+            minter: LocalMinter::seeded(&f.locals),
             shadows,
             map,
         };
         tre.swap_params(&mut f.body);
         let original = std::mem::take(&mut f.body.stmts);
-        tre.expand_block(original, self_id, arity)
+        let stmts = tre.expand_block(original, self_id, arity);
+        tre.minter.append_to(&mut f.locals);
+        stmts
     };
 
     let body_span = f.body.span;
