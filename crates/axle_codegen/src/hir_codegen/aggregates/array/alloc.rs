@@ -303,9 +303,8 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     let count_i64 = if count_v.get_type().get_bit_width() == 64 {
         count_v
     } else {
-        cg.mcg
-            .builder
-            .build_int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
+        cg.ir()
+            .int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
     };
     let size_v = match static_size_bytes(elem_ty) {
         Some(sz) => i64_ty.const_int(sz, false),
@@ -340,8 +339,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let i64_ty = self.context.i64_type();
         let malloc_ty = self.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
         let malloc = self.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
-        let b = &self.mcg.builder;
-        let site = b.build_call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
+        let site = self
+            .ir()
+            .call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
         attach_alloc_align(self, site, elem_ty);
         Ok(expect_ptr(
             llvm_helpers::call_site_basic(site)

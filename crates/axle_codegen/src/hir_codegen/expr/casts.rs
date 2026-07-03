@@ -103,15 +103,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if got == want {
             return Ok(iv);
         }
-        let b = &self.mcg.builder;
         if got < want {
             if got == 1 {
-                Ok(b.build_int_z_extend(iv, target, labels::LL_ZEXT)?)
+                Ok(self.ir().int_z_extend(iv, target, labels::LL_ZEXT)?)
             } else {
-                Ok(b.build_int_s_extend(iv, target, labels::LL_SEXT)?)
+                Ok(self.ir().int_s_extend(iv, target, labels::LL_SEXT)?)
             }
         } else {
-            Ok(b.build_int_truncate(iv, target, labels::LL_TRUNC)?)
+            Ok(self.ir().int_truncate(iv, target, labels::LL_TRUNC)?)
         }
     }
 }
@@ -228,11 +227,9 @@ fn reinterpret<'ctx, 'hir>(
         (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => Ok(v),
         // `ptr → i64` — LLVM `ptrtoint`. Used by user-side `unsafe`
         // code doing explicit pointer arith (`(p as i64 + i*4) as ptr<T>`).
-        (BasicValueEnum::PointerValue(p), inkwell::types::BasicTypeEnum::IntType(it)) => Ok(cg
-            .mcg
-            .builder
-            .build_ptr_to_int(p, it, labels::LL_PTR_TO_INT)?
-            .into()),
+        (BasicValueEnum::PointerValue(p), inkwell::types::BasicTypeEnum::IntType(it)) => {
+            Ok(cg.ir().ptr_to_int(p, it, labels::LL_PTR_TO_INT)?.into())
+        }
         // `i64 → ptr` — LLVM `inttoptr`. Other half of the same
         // pointer-arith roundtrip.
         (BasicValueEnum::IntValue(iv), inkwell::types::BasicTypeEnum::PointerType(pt)) => Ok(cg

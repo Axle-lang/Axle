@@ -51,6 +51,7 @@ mod arith;
 mod downcast;
 mod ops;
 mod phi_seal;
+mod vector;
 
 pub use downcast::{
     expect_aggregate_struct, expect_float, expect_int, expect_ptr, expect_struct, expect_vector,

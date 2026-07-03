@@ -33,12 +33,9 @@ pub(super) fn lower_select<'ctx, 'hir>(
     let b_vec = expect_vector(cg.lower_expr(&args[2])?, "select 'b' operand is a vector")?;
     let mask_ll_ty = mask_vec.get_type();
     let zero = mask_ll_ty.const_zero();
-    let cmp = cg.mcg.builder.build_int_compare(
-        IntPredicate::NE,
-        mask_vec,
-        zero,
-        labels::LL_VEC_SELECT,
-    )?;
+    let cmp =
+        cg.ir()
+            .vector_int_compare(IntPredicate::NE, mask_vec, zero, labels::LL_VEC_SELECT)?;
     let blended = cg
         .mcg
         .builder

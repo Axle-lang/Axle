@@ -11,10 +11,10 @@ use inkwell::builder::BuilderError;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType};
 use inkwell::values::{
     AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
-    CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionValue, IntValue,
-    PointerValue,
+    CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionValue, IntMathValue,
+    IntValue, PointerValue,
 };
-use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
+use inkwell::{AddressSpace, AtomicOrdering, FloatPredicate, IntPredicate};
 
 use super::{FnBuilder, IrError, IrResult};
 
@@ -189,8 +189,35 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn not(&self, value: IntValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
+    pub fn not<T: IntMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_not(value, name)?)
+    }
+
+    /// Extract field `index` of the aggregate `agg` (`extractvalue`). Returns
+    /// the field as a [`BasicValueEnum`].
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`] (e.g. `index` out of range).
+    pub fn extract_value<A: AggregateValue<'ctx>>(
+        &self,
+        agg: A,
+        index: u32,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        Ok(self.builder.build_extract_value(agg, index, name)?)
+    }
+
+    /// Emit a `fence` with the given atomic ordering.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn fence(
+        &self,
+        ordering: AtomicOrdering,
+        is_single_thread: bool,
+        name: &str,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self.builder.build_fence(ordering, is_single_thread, name)?)
     }
 
     /// Emit `call function(args)` named `name`, returning the call site
@@ -296,12 +323,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn xor(
-        &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
+    pub fn xor<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_xor(lhs, rhs, name)?)
     }
 
@@ -309,12 +331,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn or(
-        &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
+    pub fn or<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         Ok(self.builder.build_or(lhs, rhs, name)?)
     }
 

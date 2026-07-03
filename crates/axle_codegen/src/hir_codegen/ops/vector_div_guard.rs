@@ -32,7 +32,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     let lanes = vec_ty.get_size();
     let (bad_vec, panic_msg) = if vec_ty.get_element_type().is_float_type() {
         let zero = vec_ty.const_zero();
-        let bad = cg.mcg.builder.build_float_compare(
+        let bad = cg.ir().vector_float_compare(
             FloatPredicate::OEQ,
             rv,
             zero,
@@ -40,10 +40,10 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
         )?;
         (bad, "vector float division: a lane divisor is zero")
     } else {
-        let builder = &cg.mcg.builder;
         let zero = vec_ty.const_zero();
         let r_is_zero =
-            builder.build_int_compare(IntPredicate::EQ, rv, zero, labels::LL_VDIV_GUARD_RZERO)?;
+            cg.ir()
+                .vector_int_compare(IntPredicate::EQ, rv, zero, labels::LL_VDIV_GUARD_RZERO)?;
         if !signed {
             // `udiv` / `urem` only trap on a zero divisor — `INT_MIN / -1`
             // is not UB for unsigned lanes (those bit patterns are valid
@@ -67,20 +67,22 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             let neg_one = splat_int(neg_one_lane, lanes);
             let int_min = splat_int(int_min_lane, lanes);
 
-            let r_is_neg_one = builder.build_int_compare(
+            let r_is_neg_one = cg.ir().vector_int_compare(
                 IntPredicate::EQ,
                 rv,
                 neg_one,
                 labels::LL_VDIV_GUARD_RNEG1,
             )?;
-            let l_is_min = builder.build_int_compare(
+            let l_is_min = cg.ir().vector_int_compare(
                 IntPredicate::EQ,
                 lv,
                 int_min,
                 labels::LL_VDIV_GUARD_LMIN,
             )?;
-            let overflow = builder.build_and(r_is_neg_one, l_is_min, labels::LL_VDIV_GUARD_OVF)?;
-            let bad = builder.build_or(r_is_zero, overflow, labels::LL_VDIV_GUARD_BAD)?;
+            let overflow = cg
+                .ir()
+                .and(r_is_neg_one, l_is_min, labels::LL_VDIV_GUARD_OVF)?;
+            let bad = cg.ir().or(r_is_zero, overflow, labels::LL_VDIV_GUARD_BAD)?;
             (
                 bad,
                 "vector signed division: a lane divisor is zero or triggers \

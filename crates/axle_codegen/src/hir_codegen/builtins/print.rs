@@ -169,9 +169,8 @@ fn sext_to_i32<'ctx, 'hir>(
     let i32_ty = cg.context.i32_type();
     Ok(match value {
         BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
-            .mcg
-            .builder
-            .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
+            .ir()
+            .int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
             .into(),
         other => other,
     })
@@ -186,9 +185,8 @@ fn zext_to_i32<'ctx, 'hir>(
     let i32_ty = cg.context.i32_type();
     Ok(match value {
         BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
-            .mcg
-            .builder
-            .build_int_z_extend(iv, i32_ty, labels::LL_PRINT_ZEXT)?
+            .ir()
+            .int_z_extend(iv, i32_ty, labels::LL_PRINT_ZEXT)?
             .into(),
         other => other,
     })
@@ -218,7 +216,7 @@ fn ptr_to_i64<'ctx, 'hir>(
     value: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let as_int = cg.mcg.builder.build_ptr_to_int(
+    let as_int = cg.ir().ptr_to_int(
         expect_ptr(value, "print: ptr_to_i64 operand is a pointer")?,
         i64_ty,
         labels::LL_PTR_INT,

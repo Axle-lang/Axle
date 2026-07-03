@@ -26,15 +26,13 @@ pub(super) fn lower_splat<'ctx, 'hir>(
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let undef = vec_ty.get_undef();
     let zero_i32 = cg.context.i32_type().const_zero();
-    let single =
-        cg.mcg
-            .builder
-            .build_insert_element(undef, scalar, zero_i32, labels::LL_VEC_SPLAT)?;
+    let single = cg
+        .ir()
+        .insert_element(undef, scalar, zero_i32, labels::LL_VEC_SPLAT)?;
     let mask = cg.context.i32_type().vec_type(shape.lanes).const_zero();
-    let splatted =
-        cg.mcg
-            .builder
-            .build_shuffle_vector(single, undef, mask, labels::LL_VEC_SPLAT)?;
+    let splatted = cg
+        .ir()
+        .shuffle_vector(single, undef, mask, labels::LL_VEC_SPLAT)?;
     Ok(splatted.into())
 }
 
@@ -53,7 +51,7 @@ pub(super) fn lower_literal_construct<'ctx, 'hir>(
     for (i, arg) in args.iter().enumerate() {
         let val = cg.lower_expr(arg)?;
         let idx = cg.context.i32_type().const_int(i as u64, false);
-        let next = cg.mcg.builder.build_insert_element(
+        let next = cg.ir().insert_element(
             expect_vector(cur, "vector literal accumulator is a vector")?,
             val,
             idx,
