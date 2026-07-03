@@ -331,7 +331,81 @@ impl<'a> HirVisit for Checker<'a> {
                 self.escapes = true;
                 return;
             }
-            _ => {}
+            // No arena-ref smuggling at this node. Leaves/reads/operators
+            // carry no arena ref out; the guarded container/escape arms above
+            // fall through here when their child is NOT arena-typed. The
+            // opaque-capture kinds (`Spawn`/`AsyncBlock`/`Lambda`/`CoroCreate`)
+            // need no dedicated gate: a lambda is `E0700`-unimplemented, a
+            // spawn/async-block capturing an arena ref needs closure capture
+            // (also unimplemented), and a spawn/async *call* is a nested
+            // `Call` reached by `walk_hir_expr` below — so its arena-typed
+            // args hit the `Call` arm. Independently, the upstream
+            // arena-promotion pass frame-escapes every spawn/async operand, so
+            // an escaping alloc never becomes an `ArenaAlloc` this pass could
+            // reset. Enumerated (not `_`) so a NEW `HirExprKind` that can carry
+            // an arena ref into an escaping position breaks this match — the
+            // compile-time guard against recurrence of the ÉTAPE-11 UAF that
+            // this very pass missed (EnumCtor/ArrayRepeat/Cast).
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }
