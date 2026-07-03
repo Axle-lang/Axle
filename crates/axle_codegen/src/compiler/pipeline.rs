@@ -81,6 +81,11 @@ impl Compiler {
                 self.strip_dead_globals(&module)?;
             }
         }
+        // Every user-facing emit path (binary / ir / object / asm)
+        // inherits this single verification: invalid-but-linkable IR
+        // fails here as a typed `module_verify_failed` instead of an
+        // opaque pass-manager / lld error (or a silent -O0 miscompile).
+        verify_module(&module)?;
         Ok(module)
     }
 
@@ -213,9 +218,10 @@ impl Compiler {
 }
 
 /// Run `module.verify()` and map a failure to a typed
-/// [`CodegenError`]. Used by `compile_hir_to_bitcode`: the bitcode that
-/// is folded into other modules must be structurally valid, so it is
-/// verified before it leaves codegen.
+/// [`CodegenError`]. Used by `compile_hir_to_bitcode` (the bitcode
+/// folded into other modules must be structurally valid before it
+/// leaves codegen) and by `prepare_user_module`, so every user-facing
+/// emit path (binary / ir / object / asm) is verified too.
 pub(super) fn verify_module(module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
     module.verify().map_err(|errors| {
         codegen_err_vec(crate::error::msg::module_verify_failed(errors.to_string()))

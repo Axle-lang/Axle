@@ -12,11 +12,10 @@
 //! the children of the expression are still walked so their type
 //! info propagates.
 
-use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::expr::mem::ctor_check;
 use crate::hir_builder::stdlib_class;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::expression::FieldInit;
@@ -24,7 +23,7 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
+    ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
     HirFieldInit, HirStructInit, HirType, TypeId,
 };
 
@@ -108,7 +107,7 @@ fn lower_named_alloc(
                 ctx.walk_args_for_errors(args);
                 return ctx.make_error(span, HirType::Unit);
             }
-            check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
+            ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapShared(Box::new(HirType::User(ty_id))),
@@ -131,7 +130,7 @@ fn lower_named_alloc(
                 // against the synthetic ctor — stdlib handle
                 // classes were silently accepting wrong-arity calls
                 // before this guard.
-                check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
+                ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
                 return ctx.make_expr(
                     span,
                     HirType::User(ty_id),
@@ -142,7 +141,7 @@ fn lower_named_alloc(
                     }),
                 );
             }
-            check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
+            ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapOwned(Box::new(HirType::User(ty_id))),
@@ -187,106 +186,6 @@ pub(crate) fn new_expr(
         AllocShape::Heap
     };
     lower_named_alloc(ctx, class_name, args, generic_args, span, shape)
-}
-
-/// Validate `new Class(args)` against the class's constructor signature.
-///
-/// The constructor lives as a top-level `HirFunction` named
-/// `Class::__ctor` after synthesis (`naming::ctor_of`). Its first
-/// parameter is the receiver `this`, which `new Class(…)` supplies
-/// implicitly — user args compare against `params.len() - 1`. No-op
-/// when the ctor hasn't been registered yet (forward reference /
-/// parameterless default).
-/// Class-typed variant of [`check_ctor_signature`]. Looks the ctor
-/// up via the **instance**'s method table (`new` key) before falling
-/// back to the bare-name function lookup — generic-class
-/// instantiations like `Box<i32>` carry a cloned ctor whose params
-/// have already been substituted (`T → i32`), and that's the
-/// signature the call site must compare against, not the template's.
-fn check_ctor_signature_on(
-    ctx: &mut LowerCtx,
-    class_name: &str,
-    class_id: TypeId,
-    args: &mut [HirExpr],
-    span: Span,
-) {
-    let Some(param_types) = ctor_user_param_types_on(ctx, class_name, class_id) else {
-        return;
-    };
-    if !check_arity(ctx, param_types.len(), args.len(), span) {
-        return;
-    }
-    check_arg_types(ctx, args, &param_types);
-}
-
-/// Same as [`ctor_user_param_types`] but resolves the ctor through
-/// the class's method table first — needed for generic
-/// instantiations whose ctor was cloned per-`<T>` and is NOT
-/// registered under the bare `Class::__ctor` key.
-fn ctor_user_param_types_on(
-    ctx: &LowerCtx,
-    class_name: &str,
-    class_id: TypeId,
-) -> Option<Vec<HirType>> {
-    // Two ctor-registry conventions live side-by-side:
-    //   - User-declared ctors land under `CTOR_NAME` (`"__ctor"`)
-    //     via `lower_class_members`.
-    //   - Stdlib synthetic ctors land under
-    //     `stdlib_naming::CTOR_METHOD_KEY` (`"new"`) via
-    //     `stdlib_class::register::register_synthetic_ctor`.
-    // Probe both so generic-class instantiations resolve regardless
-    // of which path produced the original ctor.
-    let table = ctx.naming.sigs.method_tables.get(&class_id);
-    let entry = table
-        .and_then(|m| m.get(axle_hir::naming::CTOR_NAME))
-        .or_else(|| table.and_then(|m| m.get(axle_common::abi::stdlib_naming::CTOR_METHOD_KEY)))
-        .and_then(|entries| entries.first());
-    if let Some(entry) = entry {
-        if let Some(func) = ctx.program.functions.get(entry.function.0 as usize) {
-            return Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect());
-        }
-    }
-    let ctor_name = naming::ctor_of(class_name);
-    let fid = ctx.naming.ids.lookup_function(&ctor_name)?;
-    let func = ctx.program.functions.get(fid.0 as usize)?;
-    Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect())
-}
-
-/// Compare expected vs found arity at a call site. Emits E0006 and
-/// returns `false` on mismatch so the caller can skip per-arg type
-/// validation (which would only produce noise).
-fn check_arity(ctx: &mut LowerCtx, expected: usize, found: usize, span: Span) -> bool {
-    if expected == found {
-        return true;
-    }
-    ctx.err(SemanticError::wrong_argument_count(expected, found, span));
-    false
-}
-
-/// Per-argument assignability check, mirroring
-/// `expr::calls::check_call_signature` but specialised for the
-/// `new` site so the ctor's user-visible param list (no implicit
-/// receiver) feeds the loop directly.
-///
-/// Mutates each arg with the same `wrap_implicit_widening` cast
-/// that `check_call_signature` applies on regular call sites —
-/// without this, an `i32` user arg landing in an `i64` ctor slot
-/// would reach codegen un-widened and surface as a verify-time
-/// "Call parameter type does not match function signature!".
-fn check_arg_types(ctx: &mut LowerCtx, args: &mut [HirExpr], param_types: &[HirType]) {
-    for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
-        // Primitive→trait coercion (§5.11.5) at the `new Class(args)` site —
-        // a primitive ctor argument flowing into a trait-typed field box is
-        // wrapped exactly as on a regular call (see `calls::trait_box`).
-        if calls::try_box_coercion(ctx, arg, pty) {
-            continue;
-        }
-        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
-            continue;
-        }
-        calls::wrap_implicit_widening(arg, pty);
-    }
 }
 
 /// Compiler-inserted arena allocation — escape analysis chose to keep
