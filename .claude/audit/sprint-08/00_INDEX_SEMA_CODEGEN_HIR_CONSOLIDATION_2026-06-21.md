@@ -1,26 +1,25 @@
-# Index — Campagne de consolidation `sema` / `codegen` / `hir` (sprint-08)
+# Sprint-08 — clos (tombstone)
 
 > **Campagne** : 21 juin 2026 · **Périmètre** : `crates/axle_sema`,
 > `crates/axle_codegen`, `crates/axle_hir`.
 > **Volume initial** : 74 rapports, ~439 findings (dont 9 S1).
 
-## État
+Consolidation `sema` / `codegen` / `hir` **entièrement traitée**. Les
+74 rapports sont résolus et retirés au fil des passes ; les preuves
+finding par finding vivent dans l'historique git de ce dossier.
 
-Le sprint est **clos**. Les 74 rapports d'origine sont traités et
-retirés au fil des passes (l'historique git de ce dossier porte les
-preuves finding par finding) ; la dernière vague — chaînage OO des
-destructeurs, SSOT `self_ptr`, `module.verify()` sur tous les chemins
-d'émission, `HirLoopMeta`, dettes de tests — a fermé les 16 derniers.
+Les trois derniers résiduels sont clos le 2026-07-04 :
 
-Ne subsistent que **3 fiches de résiduels** non bloquants, chacune
-réduite à ses seuls items ouverts :
+- **`assert_well_formed` à l'entrée codegen** — câblé dans
+  `compiler/pipeline.rs::compile_module` (debug-only, miroir du check
+  de fin de sema).
+- **Lookups métadonnées O(M)** — mesurés (`--timings`, mario3d :
+  sema 9 ms total, les lookups n'apparaissent pas comme ligne
+  distincte) ; indexation déclinée, non justifiée.
+- **Couverture unitaire** — livrée : `drop_insertion`
+  (`emit_dec` + `walker_ops`) + 2 tripwires d'invariants, couples
+  E0504/E0505 dans `ownership/flow`, et `loop_shape` /
+  `call_effects` / `alloc_routing::strategy`.
 
-| Fiche | Résiduel | Nature |
-|---|---|---|
-| `AXLE_HIR_PROGRAM_IDTABLE_FREEZE` | `assert_well_formed` non appelé à l'entrée codegen | Décision à prendre (1 ligne debug-only, ou acter le filet sema-seul) |
-| `AXLE_HIR_STDLIB_METADATA_SERDE` | Lookups métadonnées O(M) | Perf S4 — mesurer via `--timings` avant d'indexer |
-| `AXLE_SEMA_TESTS_COVERAGE` | Couverture unitaire (drop_insertion/emit_dec, flow E0504-05, index_signedness annexes) | Dette de tests additive, pour `@tests` |
-
-Sévérités : **S1** crash / sûreté-mémoire · **S2** drift de contrat ou
-miscompile latent · **S3** convention / dette de test · **S4** info /
-cosmétique.
+Rien d'ouvert. Ce fichier ne subsiste que comme repère ; il peut être
+retiré au prochain nettoyage du dossier `audit/`.
