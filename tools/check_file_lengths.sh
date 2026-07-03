@@ -41,6 +41,8 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_hir/src/program/function.rs'  # the HirFunction struct definition — cohesive field set, no natural split
     'crates/axle_sema/src/hir_builder/ctx/lower_ctx.rs'  # the LowerCtx state container — cohesive lowering state, no natural split
     'crates/axle_hir/src/ty/classify.rs'      # one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split
+    'crates/axle_sema/src/hir_passes/escape/arena/escape.rs'  # frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split
+    'crates/axle_codegen_kernel/src/builder/ops.rs'  # kernel FnBuilder op-wrapper collection — cohesive one-statement wrappers over inkwell, split only arbitrarily
 )
 
 HITS=$(mktemp)
