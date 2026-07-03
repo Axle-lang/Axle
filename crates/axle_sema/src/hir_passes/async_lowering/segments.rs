@@ -24,7 +24,7 @@ use axle_hir::NodeBuilder;
 use axle_hir::{
     AwaitRuntime, CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
     HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt,
-    LoopUnrollDirective, NodeIdAllocator, UnaryOp,
+    NodeIdAllocator, UnaryOp,
 };
 
 use crate::hir_passes::async_lowering::frame::FrameLayout;
@@ -65,9 +65,7 @@ pub(super) fn build_machine(
                 HirExprKind::BoolLiteral(true),
             ),
             body: HirBlock::new(vec![dispatch], span),
-            vectorize_hint: None,
-            arena_per_iteration: false,
-            unroll_directive: LoopUnrollDirective::default(),
+            meta: Default::default(),
         }),
         span,
     );

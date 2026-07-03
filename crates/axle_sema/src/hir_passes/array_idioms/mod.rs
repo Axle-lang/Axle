@@ -550,10 +550,8 @@ mod tests {
                     }),
                 ),
                 body: HirBlock::new(vec![body_stmt], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
                 has_outer_continue: false,
+                meta: Default::default(),
             }),
             sp(),
         )

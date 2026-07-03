@@ -341,9 +341,7 @@ mod tests {
             HirStmtKind::While(crate::stmt::HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: block_of(vec![]),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: crate::stmt::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             Span::dummy(),
         );
@@ -358,9 +356,7 @@ mod tests {
             HirStmtKind::While(crate::stmt::HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: block_of(vec![break_stmt()]),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: crate::stmt::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             Span::dummy(),
         );
@@ -393,9 +389,7 @@ mod tests {
             HirStmtKind::While(crate::stmt::HirWhileStmt {
                 condition: wrap(HirExprKind::BoolLiteral(true)),
                 body: HirBlock::with_result(vec![], break_in_result, Span::dummy()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: crate::stmt::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             Span::dummy(),
         );

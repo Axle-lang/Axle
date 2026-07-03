@@ -163,9 +163,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: cond,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -199,9 +197,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: cond,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -230,9 +226,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: cond,
                 body: inner,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -261,9 +255,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: cond_var,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -295,9 +287,7 @@ mod tests {
             HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
                 body,
                 condition: cond,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -316,9 +306,7 @@ mod tests {
                 condition: None,
                 update: None,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );

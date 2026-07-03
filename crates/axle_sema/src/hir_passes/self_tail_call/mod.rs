@@ -52,8 +52,7 @@ use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, LoopUnrollDirective,
-    NodeIdAllocator, ParamId,
+    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, NodeIdAllocator, ParamId,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -122,9 +121,7 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: HirBlock::new(body_stmts, body_span),
-            vectorize_hint: None,
-            arena_per_iteration: false,
-            unroll_directive: LoopUnrollDirective::default(),
+            meta: Default::default(),
         }),
         span,
     );
@@ -417,7 +414,6 @@ mod tests {
     /// central safety gate of the pass).
     #[test]
     fn test_tre_does_not_rewrite_self_call_inside_while() {
-        use axle_hir::{HirWhileStmt, LoopUnrollDirective};
         // `fn fact(n, acc) { while (n<=1) { return fact(n-1, acc); } return acc; }`
         let inner_return = HirStmt::new(
             HirStmtKind::Return(Some(self_call(vec![
@@ -435,9 +431,7 @@ mod tests {
                     HirExprKind::BoolLiteral(true),
                 ),
                 body: HirBlock::new(vec![inner_return], Span::new(0, 1)),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::default(),
+                meta: Default::default(),
             }),
             Span::new(0, 1),
         );

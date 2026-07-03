@@ -57,7 +57,7 @@ pub(crate) struct LoopContext<'ctx> {
     /// branching out, so a `finally` nested in the loop fires on exit.
     pub(crate) finally_depth: usize,
     /// `Some(mark)` when the loop's body was stamped
-    /// `arena_per_iteration = true` by sema's
+    /// `HirLoopMeta::arena_per_iteration = true` by sema's
     /// `analysis::loop_arena_scope`. The runtime `mark` value is
     /// emitted at body entry ; every exit edge (break / continue /
     /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to

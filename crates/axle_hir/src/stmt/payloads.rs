@@ -99,26 +99,42 @@ impl HirIfStmt {
     }
 }
 
-/// `while cond { body }` payload.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct HirWhileStmt {
-    pub condition: HirExpr,
-    pub body: HirBlock,
+/// Optimisation metadata shared by the four loop payloads
+/// (`While` / `DoWhile` / `ForLoop` / `ForOf`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct HirLoopMeta {
     /// `@vectorize` hint copied verbatim from the AST. Codegen
     /// attaches an `!llvm.loop` metadata node carrying the matching
     /// `llvm.loop.vectorize.enable` property when this is `Some`.
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
     /// `true` when every arena allocation in the body is provably
     /// confined to one iteration. Codegen wraps the body between
-    /// `axle_arena_mark` and `axle_arena_reset_to_mark`, capping
-    /// peak arena RSS at one iteration's footprint. Computed by
-    /// [`axle_sema::hir_analyses::loop_arena_scope::compute`].
+    /// `axle_arena_mark` and `axle_arena_reset_to_mark`.
     pub arena_per_iteration: bool,
-    /// Final unroll / vectorise directive, decided by
-    /// `axle_sema::hir_analyses::loop_unroll`. Codegen
-    /// attaches the matching `!llvm.loop` metadata without
-    /// inspecting the body.
+    /// Final unroll / vectorise directive, decided by sema's
+    /// `loop_unroll` analysis.
     pub unroll_directive: LoopUnrollDirective,
+}
+
+impl HirLoopMeta {
+    /// Meta as lowered from source: the `@vectorize` hint carried
+    /// verbatim, the analysis-stamped fields at their pre-analysis
+    /// defaults (`loop_arena_scope` / `loop_unroll` fill them later).
+    pub fn from_source_hint(vectorize_hint: Option<axle_common::VectorizeHint>) -> Self {
+        Self {
+            vectorize_hint,
+            ..Self::default()
+        }
+    }
+}
+
+/// `while cond { body }` payload.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirWhileStmt {
+    pub condition: HirExpr,
+    pub body: HirBlock,
+    /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
+    pub meta: HirLoopMeta,
 }
 
 /// `do { body } while cond` payload.
@@ -126,11 +142,8 @@ pub struct HirWhileStmt {
 pub struct HirDoWhileStmt {
     pub body: HirBlock,
     pub condition: HirExpr,
-    pub vectorize_hint: Option<axle_common::VectorizeHint>,
-    /// See [`HirWhileStmt::arena_per_iteration`].
-    pub arena_per_iteration: bool,
-    /// See [`HirWhileStmt::unroll_directive`].
-    pub unroll_directive: LoopUnrollDirective,
+    /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
+    pub meta: HirLoopMeta,
 }
 
 /// C-style `for (init; cond; update) { body }` payload.
@@ -140,11 +153,8 @@ pub struct HirForLoopStmt {
     pub condition: Option<HirExpr>,
     pub update: Option<HirExpr>,
     pub body: HirBlock,
-    pub vectorize_hint: Option<axle_common::VectorizeHint>,
-    /// See [`HirWhileStmt::arena_per_iteration`].
-    pub arena_per_iteration: bool,
-    /// See [`HirWhileStmt::unroll_directive`].
-    pub unroll_directive: LoopUnrollDirective,
+    /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
+    pub meta: HirLoopMeta,
 }
 
 /// `for x of iterable { body }` payload.
@@ -153,7 +163,6 @@ pub struct HirForOfStmt {
     pub pattern: HirForPattern,
     pub iterable: HirExpr,
     pub body: HirBlock,
-    pub vectorize_hint: Option<axle_common::VectorizeHint>,
     /// `true` when `body` reaches an outer-`continue` (i.e. one
     /// targeting THIS loop, not a nested inner loop). Codegen reads
     /// the flag to pick between two emission shapes:
@@ -167,10 +176,8 @@ pub struct HirForOfStmt {
     /// Defaults to `false`; the field stays meaningful only after
     /// the analysis ran.
     pub has_outer_continue: bool,
-    /// See [`HirWhileStmt::arena_per_iteration`].
-    pub arena_per_iteration: bool,
-    /// See [`HirWhileStmt::unroll_directive`].
-    pub unroll_directive: LoopUnrollDirective,
+    /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
+    pub meta: HirLoopMeta,
 }
 
 /// `try { try_block } catch e : T { body } … finally { body }` payload.

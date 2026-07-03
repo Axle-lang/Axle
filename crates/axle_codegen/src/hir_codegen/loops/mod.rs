@@ -236,11 +236,11 @@ pub(super) fn lower_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     w: &axle_hir::HirWhileStmt,
 ) -> Result<(), CodegenError> {
-    let hint = vectorize_hint_from_directive(w.unroll_directive);
+    let hint = vectorize_hint_from_directive(w.meta.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::While)
         .with_condition(&w.condition)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(w.arena_per_iteration)
+        .with_arena_per_iteration(w.meta.arena_per_iteration)
         .build(&w.body)
 }
 
@@ -248,11 +248,11 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dw: &axle_hir::HirDoWhileStmt,
 ) -> Result<(), CodegenError> {
-    let hint = vectorize_hint_from_directive(dw.unroll_directive);
+    let hint = vectorize_hint_from_directive(dw.meta.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::DoWhile)
         .with_condition(&dw.condition)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(dw.arena_per_iteration)
+        .with_arena_per_iteration(dw.meta.arena_per_iteration)
         .build(&dw.body)
 }
 
@@ -277,10 +277,10 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fl: &axle_hir::HirForLoopStmt,
 ) -> Result<(), CodegenError> {
-    let hint = vectorize_hint_from_directive(fl.unroll_directive);
+    let hint = vectorize_hint_from_directive(fl.meta.unroll_directive);
     let mut b = HirLoopBuilder::new(cg, LoopShape::For)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(fl.arena_per_iteration);
+        .with_arena_per_iteration(fl.meta.arena_per_iteration);
     if let Some(i) = fl.init.as_deref() {
         b = b.with_init(i);
     }
@@ -317,7 +317,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
             // disable, non-affine indexed read → boost) into one
             // decision attached to the loop payload. Codegen just reads
             // it.
-            let effective_hint = vectorize_hint_from_directive(fo.unroll_directive);
+            let effective_hint = vectorize_hint_from_directive(fo.meta.unroll_directive);
             range::for_of_range(
                 cg,
                 &fo.pattern,

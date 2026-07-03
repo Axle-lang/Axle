@@ -188,9 +188,7 @@ impl Vectorizer<'_> {
                 condition: Some(cond),
                 update: Some(update),
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::default(),
+                meta: Default::default(),
             }),
             span,
         ))
@@ -218,10 +216,8 @@ impl Vectorizer<'_> {
                 pattern: HirForPattern::Identifier(plan.induction),
                 iterable,
                 body: plan.body.clone(),
-                vectorize_hint: None,
                 has_outer_continue: false,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::default(),
+                meta: Default::default(),
             }),
             span,
         )

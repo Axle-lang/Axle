@@ -153,7 +153,7 @@ struct AllocSites<'ctx> {
 /// Emit a `%mark = call i64 @axle_arena_mark()` snapshot of the
 /// arena's current state. Paired with [`emit_arena_reset_to_mark`]
 /// at every exit edge of a per-iteration-arena-scoped loop body
-/// (`HirWhileStmt::arena_per_iteration` & siblings).
+/// (`HirLoopMeta::arena_per_iteration` on every loop payload).
 pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<IntValue<'ctx>, CodegenError> {

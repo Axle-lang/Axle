@@ -408,9 +408,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: bool_lit(),
                 body: axle_hir::stmt::HirBlock::new(body, sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         )

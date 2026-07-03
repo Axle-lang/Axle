@@ -273,7 +273,7 @@ mod tests {
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::HirNodeId;
-    use crate::stmt::{HirForLoopStmt, HirIfStmt, HirWhileStmt, LoopUnrollDirective};
+    use crate::stmt::{HirForLoopStmt, HirIfStmt, HirWhileStmt};
     use crate::ty::HirType;
     use axle_diagnostics::Span;
 
@@ -341,9 +341,7 @@ mod tests {
                     HirExprKind::BoolLiteral(true),
                 ),
                 body: inner,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             Span::dummy(),
         );
@@ -367,9 +365,7 @@ mod tests {
                 )),
                 update: None,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             Span::dummy(),
         )

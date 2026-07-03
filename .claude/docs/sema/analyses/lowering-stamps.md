@@ -70,9 +70,9 @@ the heuristic detectors (small-trip + nested loops, non-affine
 indexed reads, strided-scatter shapes) into a single sema-decided
 directive.
 
-Stamps `unroll_directive: LoopUnrollDirective` onto every loop
-statement that carries the field — `HirForOfStmt`, `HirWhileStmt`,
-`HirDoWhileStmt`, `HirForLoopStmt`. Variants encode small-trip +
+Stamps `meta.unroll_directive: LoopUnrollDirective` (on the shared
+`HirLoopMeta` carried by every loop payload — `HirForOfStmt`,
+`HirWhileStmt`, `HirDoWhileStmt`, `HirForLoopStmt`). Variants encode small-trip +
 nested loops, non-affine indexed reads, and strided-scatter shapes.
 Codegen reads the variant at the latch and translates to
 `!llvm.loop.unroll.count` / `!llvm.loop.vectorize.enable` /
@@ -80,7 +80,7 @@ Codegen reads the variant at the latch and translates to
 
 ## `loop_arena_scope`
 
-Stamps `arena_per_iteration: bool` on loop variants whose body
+Stamps `meta.arena_per_iteration: bool` (`HirLoopMeta`) on loop variants whose body
 allocates into the arena without leaking refs past the iteration
 boundary. Codegen wraps the body between `axle_arena_mark()` and
 `axle_arena_reset_to_mark(mark)` so peak arena RSS stays bounded by

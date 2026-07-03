@@ -163,10 +163,8 @@ mod tests {
                 pattern: HirForPattern::Identifier(LocalId::new(0)),
                 iterable: range,
                 body: block(vec![]),
-                vectorize_hint: None,
                 has_outer_continue: false,
-                arena_per_iteration: false,
-                unroll_directive: Default::default(),
+                meta: Default::default(),
             }),
             Span::dummy(),
         );

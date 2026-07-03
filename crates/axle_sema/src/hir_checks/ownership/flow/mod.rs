@@ -168,9 +168,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: cond,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         )];
@@ -299,9 +297,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: cond,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         )];

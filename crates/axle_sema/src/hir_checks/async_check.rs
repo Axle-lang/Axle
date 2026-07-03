@@ -248,7 +248,6 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAwait, HirBlock, HirFunction, HirStmt, HirType, HirWhileStmt, LocalId,
-        LoopUnrollDirective,
     };
 
     fn sp() -> Span {
@@ -305,9 +304,7 @@ mod tests {
                     result: None,
                     span: sp(),
                 },
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::default(),
+                meta: Default::default(),
             }),
             sp(),
         )];

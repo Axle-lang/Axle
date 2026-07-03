@@ -104,7 +104,7 @@ pub use query::{
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
     HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall,
+    HirForPattern, HirIfStmt, HirLoopMeta, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall,
     HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
     HirWhileStmt, LoopUnrollDirective, NestedItemRef, StringElemOwnership,
 };

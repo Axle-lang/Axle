@@ -1,6 +1,6 @@
 //! Per-loop arena scope analysis — detect loop bodies whose arena
 //! allocations are provably confined to one iteration and stamp
-//! `arena_per_iteration = true` on the loop payload. Codegen reads
+//! `meta.arena_per_iteration = true` on the loop payload. Codegen reads
 //! the flag and wraps the body between `axle_arena_mark` and
 //! `axle_arena_reset_to_mark` so the per-thread arena's peak
 //! footprint stays bounded by one iteration's allocations.
@@ -20,7 +20,7 @@
 //!    - the returned/thrown value (covered by 2),
 //!    - passed as a function call argument (callee might keep it).
 //!
-//! Bodies that fail the rule keep `arena_per_iteration = false`: the
+//! Bodies that fail the rule keep `meta.arena_per_iteration = false`: the
 //! function-exit `axle_arena_reset` still bounds total RSS, just not
 //! per-iteration.
 //!
@@ -34,8 +34,8 @@ use axle_hir::{
 };
 use std::collections::HashSet;
 
-/// Walk every function body and set `arena_per_iteration` on each
-/// qualifying loop variant. Idempotent — running the pass twice
+/// Walk every function body and set `meta.arena_per_iteration` on
+/// each qualifying loop variant. Idempotent — running the pass twice
 /// yields the same flags.
 pub(crate) fn compute(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
@@ -60,11 +60,11 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             visible.insert(decl.local);
         }
         HirStmtKind::While(w) => {
-            w.arena_per_iteration = body_qualifies(&w.body, visible);
+            w.meta.arena_per_iteration = body_qualifies(&w.body, visible);
             annotate_block(&mut w.body, visible);
         }
         HirStmtKind::DoWhile(dw) => {
-            dw.arena_per_iteration = body_qualifies(&dw.body, visible);
+            dw.meta.arena_per_iteration = body_qualifies(&dw.body, visible);
             annotate_block(&mut dw.body, visible);
         }
         HirStmtKind::ForLoop(fl) => {
@@ -76,7 +76,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             if let Some(init) = &fl.init {
                 collect_decl_locals_in_stmt(init, &mut body_outer);
             }
-            fl.arena_per_iteration = body_qualifies(&fl.body, &body_outer);
+            fl.meta.arena_per_iteration = body_qualifies(&fl.body, &body_outer);
             annotate_block(&mut fl.body, &body_outer);
         }
         HirStmtKind::ForOf(fo) => {
@@ -87,7 +87,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             // emits — a sema↔codegen drift (the flag would lie). Keep it
             // `false` until the range lowering wires mark/reset; the
             // function-exit `axle_arena_reset` still bounds total RSS.
-            fo.arena_per_iteration = false;
+            fo.meta.arena_per_iteration = false;
             let body_outer = visible.clone();
             annotate_block(&mut fo.body, &body_outer);
         }
@@ -457,9 +457,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -472,7 +470,7 @@ mod tests {
         let HirStmtKind::While(w) = kind else {
             panic!("expected While")
         };
-        assert!(!w.arena_per_iteration);
+        assert!(!w.meta.arena_per_iteration);
     }
 
     #[test]
@@ -494,9 +492,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -507,7 +503,7 @@ mod tests {
         let HirStmtKind::While(w) = &prog.functions[0].body.stmts[0].kind else {
             panic!("expected While")
         };
-        assert!(w.arena_per_iteration);
+        assert!(w.meta.arena_per_iteration);
     }
 
     #[test]
@@ -533,9 +529,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -554,9 +548,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: outer_body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -568,7 +560,7 @@ mod tests {
             panic!("expected While")
         };
         assert!(
-            !w.arena_per_iteration,
+            !w.meta.arena_per_iteration,
             "outer must not qualify when a nested loop body carries ArenaAlloc"
         );
     }
@@ -609,9 +601,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -635,7 +625,7 @@ mod tests {
             panic!("expected While")
         };
         assert!(
-            !w.arena_per_iteration,
+            !w.meta.arena_per_iteration,
             "loop must not qualify when an arena ref is smuggled out via a struct literal"
         );
     }
@@ -672,9 +662,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: HirBlock::new(vec![assign], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -696,7 +684,7 @@ mod tests {
             panic!("expected While")
         };
         assert!(
-            !w.arena_per_iteration,
+            !w.meta.arena_per_iteration,
             "loop must not qualify when an arena ref is smuggled out via an enum payload"
         );
     }
@@ -721,9 +709,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
                 body: inner_body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -734,6 +720,6 @@ mod tests {
         let HirStmtKind::While(w) = &prog.functions[0].body.stmts[0].kind else {
             panic!("expected While")
         };
-        assert!(!w.arena_per_iteration);
+        assert!(!w.meta.arena_per_iteration);
     }
 }
