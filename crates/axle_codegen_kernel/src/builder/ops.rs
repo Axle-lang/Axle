@@ -79,6 +79,41 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_alloca(ty, name)?)
     }
 
+    /// Stack-allocate a `ty` slot named `name` in the function's **entry**
+    /// block, then restore the builder to its current insertion point.
+    ///
+    /// Every alloca must live in the entry block so `mem2reg` can promote it
+    /// and a loop body does not re-allocate a fresh slot per iteration (stack
+    /// overflow after ~60k iterations). Routing alloca emission through this
+    /// method makes the wrong-block hazard unreachable — the caller never
+    /// names a block, so it cannot emit into a loop body by mistake.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] if no block is positioned or the function has no
+    /// entry block; propagates an inkwell [`BuilderError`] from the alloca.
+    pub fn alloca_in_entry<T: BasicType<'ctx>>(
+        &self,
+        ty: T,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        let saved = self
+            .insert_block()
+            .ok_or(IrError::Shape("alloca_in_entry: no block is positioned"))?;
+        let function = saved.get_parent().ok_or(IrError::Shape(
+            "alloca_in_entry: positioned block has no parent function",
+        ))?;
+        let entry = function.get_first_basic_block().ok_or(IrError::Shape(
+            "alloca_in_entry: function has no entry block",
+        ))?;
+        match entry.get_first_instruction() {
+            Some(first) => self.position_before(&first),
+            None => self.position(entry),
+        }
+        let alloca = self.alloca(ty, name)?;
+        self.position(saved);
+        Ok(alloca)
+    }
+
     /// Load a `pointee_ty` value from `ptr`. Plain load — callers that
     /// need TBAA / `!align` / `!noundef` metadata use the codegen-side
     /// `typed_load` instead (it reads codegen state the kernel can't see).

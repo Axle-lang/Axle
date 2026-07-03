@@ -226,7 +226,11 @@ where
     let cont_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_CONT_BB);
     let exit_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_EXIT_BB);
 
-    let i_slot = cg.ir().alloca(i64_ty, labels::LL_ARR_FREE_I_SLOT)?;
+    // Entry-block alloca: `emit_element_walk` can run inside a user loop (a
+    // dynamic array declared-and-freed each iteration), so a body-positioned
+    // counter slot would re-allocate every iteration and overflow the stack.
+    // The per-invocation `store` below re-initialises it to 0.
+    let i_slot = cg.build_entry_alloca(i64_ty.into(), labels::LL_ARR_FREE_I_SLOT)?;
     cg.ir().store(i_slot, i64_ty.const_zero())?;
     cg.ir().br(header_bb)?;
 

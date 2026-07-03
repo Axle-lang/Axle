@@ -40,24 +40,28 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ty: BasicTypeEnum<'ctx>,
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
+        // The kernel owns the entry-block positioning — a wrong-block alloca
+        // is unreachable through this path — and returns with the builder
+        // restored to the caller's insertion point.
+        let alloca = self.ir().alloca_in_entry(ty, name)?;
+        // Emit `llvm.lifetime.start` right next to the alloca (in the entry
+        // block) and remember the slot so the matching `.end` fires on every
+        // clean function-exit. The builder is back at the caller's block, so
+        // re-find the alloca's block and position after it — the same shape
+        // `zero_init_alloca_in_entry` uses. Cheap no-op for an unsized type.
         let saved = self
             .ir()
             .insert_block()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let function = saved
-            .get_parent()
+        let alloca_inst = alloca
+            .as_instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let entry = function
-            .get_first_basic_block()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        match entry.get_first_instruction() {
-            Some(first) => self.ir().position_before(&first),
-            None => self.ir().position(entry),
+        match alloca_inst.get_next_instruction() {
+            Some(next) => self.ir().position_before(&next),
+            None => self
+                .ir()
+                .position(alloca_inst.get_parent().unwrap_or(saved)),
         }
-        let alloca = self.ir().alloca(ty, name)?;
-        // Emit `llvm.lifetime.start` right next to the alloca and
-        // remember the slot so the matching `.end` fires on every
-        // clean function-exit. Cheap no-op when the type is unsized.
         let slot = LifetimeSlot { ptr: alloca, ty };
         lifetime::emit_start(self.context, &self.mcg.module, &self.mcg.builder, slot);
         self.state.scopes.lifetime_slots.push(slot);
