@@ -9,7 +9,6 @@
 //! instantiation path; codegen sees a normal function, no `TypeParam` (CONV-001).
 
 use super::body_subst::BodySubstituter;
-use super::match_type_fold::MatchTypeInstFailure;
 use super::subst::substitute;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -121,16 +120,6 @@ fn instantiate(ctx: &mut LowerCtx, template_fid: FunctionId, concrete: &[HirType
 
     // A `match type` in the body that selected an `unsupported` arm or fell
     // through at this instantiation is a sema error, not a codegen leak.
-    for failure in failures {
-        match failure {
-            MatchTypeInstFailure::Unsupported { msg, span } => {
-                ctx.err(SemanticError::match_type_unsupported(&msg, span));
-            }
-            MatchTypeInstFailure::NonExhaustive { scrutinee, span } => {
-                let pretty = ctx.pretty_type(&scrutinee);
-                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
-            }
-        }
-    }
+    super::match_type_fold::emit_match_type_failures(ctx, failures);
     fid
 }

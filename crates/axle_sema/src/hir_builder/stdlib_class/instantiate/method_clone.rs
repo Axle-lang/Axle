@@ -22,9 +22,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{HirFunction, HirType, TypeId};
 
 use super::body_subst::BodySubstituter;
-use super::match_type_fold::MatchTypeInstFailure;
 use super::subst::{remap_user_id, substitute};
-use crate::error::SemanticError;
 
 /// Per-instantiation context shared by every method clone within
 /// the same `ClassName<T1, T2, ...>` site. Bundles the five
@@ -283,17 +281,7 @@ fn substitute_body_types(
         }
         failures
     });
-    for failure in failures {
-        match failure {
-            MatchTypeInstFailure::Unsupported { msg, span } => {
-                ctx.err(SemanticError::match_type_unsupported(&msg, span));
-            }
-            MatchTypeInstFailure::NonExhaustive { scrutinee, span } => {
-                let pretty = ctx.pretty_type(&scrutinee);
-                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
-            }
-        }
-    }
+    super::match_type_fold::emit_match_type_failures(ctx, failures);
 }
 
 /// Swap a template class name for an instance pretty-name inside a

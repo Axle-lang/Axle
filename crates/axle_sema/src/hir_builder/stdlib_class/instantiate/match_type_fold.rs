@@ -9,6 +9,8 @@
 //! raise in sema. Keeping the rejection in sema means no residual
 //! `HirExprKind::MatchType` ever reaches codegen (CONV-001).
 
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirMatchTypePattern, HirType};
@@ -22,6 +24,25 @@ pub(super) enum MatchTypeInstFailure {
     Unsupported { msg: String, span: Span },
     /// No arm matched the now-concrete scrutinee and there was no `_`.
     NonExhaustive { scrutinee: HirType, span: Span },
+}
+
+/// Drain the `match type` instantiation failures recorded by [`FoldMatchTypes`]
+/// into `ctx`'s diagnostic sink — the fan-out shared by every
+/// generic-instantiation caller (method clone, free-fn specialisation), so a
+/// rejected `unsupported` arm or a non-exhaustive switch surfaces the same
+/// diagnostic wherever it is instantiated.
+pub(super) fn emit_match_type_failures(ctx: &mut LowerCtx, failures: Vec<MatchTypeInstFailure>) {
+    for failure in failures {
+        match failure {
+            MatchTypeInstFailure::Unsupported { msg, span } => {
+                ctx.err(SemanticError::match_type_unsupported(&msg, span));
+            }
+            MatchTypeInstFailure::NonExhaustive { scrutinee, span } => {
+                let pretty = ctx.pretty_type(&scrutinee);
+                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+            }
+        }
+    }
 }
 
 /// Prepass over a body that collapses every now-concrete `match type` node
