@@ -226,13 +226,18 @@ impl IdTable {
         self.writable().module_aliases.insert(alias, prefix);
     }
 
+    /// Resolve a name through the two views — `local` (this crate) shadows
+    /// `base` (stdlib) — the shared shape of every `lookup_*`. The boolean
+    /// sibling (`local || base`) drives the collision checks
+    /// (`is_name_taken`, `try_insert_*`).
+    fn probe<'a, V>(&'a self, sel: impl Fn(&'a NameMaps) -> Option<&'a V>) -> Option<&'a V> {
+        sel(&self.local).or_else(|| sel(&self.base))
+    }
+
     /// Look up a module-form `use` alias (`local` then `base`). Returns
     /// the stdlib path prefix (e.g. `"std/numeric/math"`).
     pub(crate) fn lookup_module_alias(&self, alias: &str) -> Option<&str> {
-        self.local
-            .module_aliases
-            .get(alias)
-            .or_else(|| self.base.module_aliases.get(alias))
+        self.probe(|m| m.module_aliases.get(alias))
             .map(String::as_str)
     }
 
@@ -245,40 +250,26 @@ impl IdTable {
 
     /// Look up a top-level function by name (`local` then `base`).
     pub(crate) fn lookup_function(&self, name: &str) -> Option<FunctionId> {
-        self.local
-            .functions_by_name
-            .get(name)
-            .or_else(|| self.base.functions_by_name.get(name))
-            .copied()
+        self.probe(|m| m.functions_by_name.get(name)).copied()
     }
 
     /// Look up a top-level type (struct / class / trait / enum /
     /// alias) by name (`local` then `base`).
     pub(crate) fn lookup_type(&self, name: &str) -> Option<TypeId> {
-        self.local
-            .types_by_name
-            .get(name)
-            .or_else(|| self.base.types_by_name.get(name))
-            .copied()
+        self.probe(|m| m.types_by_name.get(name)).copied()
     }
 
     /// Look up a `use`-bound name and return the original symbol it
     /// aliases (`local` then `base`).
     pub(crate) fn lookup_import(&self, alias: &str) -> Option<&str> {
-        self.local
-            .imports_by_name
-            .get(alias)
-            .or_else(|| self.base.imports_by_name.get(alias))
+        self.probe(|m| m.imports_by_name.get(alias))
             .map(String::as_str)
     }
 
     /// Look up a top-level global declaration (`local` then `base`).
     /// Returns its id and declared type without cloning.
     pub(crate) fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
-        self.local
-            .globals_by_name
-            .get(name)
-            .or_else(|| self.base.globals_by_name.get(name))
+        self.probe(|m| m.globals_by_name.get(name))
             .map(|(id, ty)| (*id, ty))
     }
 
