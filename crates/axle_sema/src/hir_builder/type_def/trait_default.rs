@@ -34,7 +34,7 @@ use crate::hir_builder::function;
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl, TraitMethod};
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
+    naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
     NodeIdAllocator, TraitDefaultImpl, TypeId,
 };
 use std::collections::{HashMap, HashSet};
@@ -60,13 +60,7 @@ pub(in crate::hir_builder) fn reserve_trait_default_grafts(
         .map(|m| m.name.clone())
         .collect();
     for method_name in methods {
-        let placeholder = HirFunction {
-            kind: HirFunctionKind::Free,
-            name: naming::qualify(&c.name, &method_name),
-            body: HirBlock::empty(span),
-            span,
-            ..Default::default()
-        };
+        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
         ctx.program.trait_default_impls.push(TraitDefaultImpl {
             class_id,
@@ -98,13 +92,7 @@ fn reserve_metadata_grafts(
         if already {
             continue;
         }
-        let placeholder = HirFunction {
-            kind: HirFunctionKind::Free,
-            name: naming::qualify(&c.name, &method_name),
-            body: HirBlock::empty(span),
-            span,
-            ..Default::default()
-        };
+        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
         ctx.program.trait_default_impls.push(TraitDefaultImpl {
             class_id,
