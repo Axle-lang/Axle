@@ -4,7 +4,8 @@
 
 use super::HirProgram;
 use crate::expr::HirCallTarget;
-use crate::ids::FunctionId;
+use crate::ids::{FunctionId, TypeId};
+use crate::HirTypeDef;
 
 impl HirProgram {
     /// Resolve a call target to its top-level [`FunctionId`] by its
@@ -33,5 +34,25 @@ impl HirProgram {
             | HirCallTarget::Lambda(_)
             | HirCallTarget::Import(_) => None,
         }
+    }
+
+    /// Resolve a class's constructor to its [`FunctionId`] by name
+    /// ([`crate::naming::ctor_of`]) — a linear scan over `functions`, since a
+    /// `Constructor` target carries no positional method slot the canonical
+    /// [`Self::resolve_call_fid`] indexes. `None` for a non-class type or an
+    /// unregistered ctor.
+    ///
+    /// O(F) per call — right for a per-site resolution (a diagnostic); a
+    /// consumer resolving *every* class's ctor builds a batch
+    /// `name → FunctionId` index once instead (see `hir_analyses::may_throw`).
+    pub fn resolve_ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
+        let HirTypeDef::Class { name, .. } = self.type_def(class) else {
+            return None;
+        };
+        let qualified = crate::naming::ctor_of(name);
+        self.functions
+            .iter()
+            .find(|f| f.name == qualified)
+            .map(|f| f.id)
     }
 }

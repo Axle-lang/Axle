@@ -10,9 +10,7 @@ use super::tracker::Tracker;
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{
-    ContainerMove, FunctionId, HirCallExpr, HirCallTarget, HirLValue, HirTypeDef, PlaceRef,
-};
+use axle_hir::{ContainerMove, FunctionId, HirCallExpr, HirCallTarget, HirLValue, PlaceRef};
 
 /// Check whether `key` is in a state that admits a read at `span`.
 /// Emits the matching diagnostic on consumed / dropped /
@@ -143,17 +141,7 @@ fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
     match target {
         // A `new Class(..)` allocation has no positional method slot the
         // shared resolver indexes; resolve its ctor by name.
-        HirCallTarget::Constructor(class) => {
-            let HirTypeDef::Class { name, .. } = t.program.type_def(*class) else {
-                return None;
-            };
-            let qualified = axle_hir::naming::ctor_of(name);
-            t.program
-                .functions
-                .iter()
-                .find(|f| f.name == qualified)
-                .map(|f| f.id)
-        }
+        HirCallTarget::Constructor(class) => t.program.resolve_ctor_fid(*class),
         // `Function` / `Method` (+ everything else → `None`) route through
         // the one canonical positional resolver.
         _ => t.program.resolve_call_fid(target),
