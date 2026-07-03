@@ -22,6 +22,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::HirType;
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -98,7 +99,10 @@ pub(in crate::hir_codegen) fn present_flag<'ctx>(
                 .mcg
                 .builder
                 .build_extract_value(sv, 0, labels::LL_NULLABLE_PRESENT)?;
-            Ok(Some(f.into_int_value()))
+            Ok(Some(expect_int(
+                f,
+                "nullable present flag is the i1 tag in field 0",
+            )?))
         }
         _ => Ok(None),
     }

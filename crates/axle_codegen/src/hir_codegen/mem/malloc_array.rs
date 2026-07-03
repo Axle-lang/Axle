@@ -28,6 +28,7 @@ use crate::hir_codegen::aggregates::array::static_size_bytes;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr, expect_struct};
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
 use inkwell::types::BasicType;
@@ -123,9 +124,11 @@ fn emit_buffer_alloc<'ctx, 'hir>(
         let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
         let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty)?;
         let site = cg.ir().call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
-        return Ok(llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-            .into_pointer_value());
+        return Ok(expect_ptr(
+            llvm_helpers::call_site_basic(site)
+                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+            "huge-alloc runtime fn returns the buffer pointer",
+        )?);
     }
     cg.emit_libc_malloc(total, elem_ty)
 }
@@ -220,19 +223,23 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
         &[count.into(), size_v.into()],
         labels::LL_ARR_SIZE_MUL,
     )?;
-    let mul_res = llvm_helpers::call_site_basic(mul_site)
-        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-        .into_struct_value();
-    let product = cg
-        .mcg
-        .builder
-        .build_extract_value(mul_res, 0, labels::LL_ARR_SIZE_MUL_VAL)?
-        .into_int_value();
-    let mul_ovf = cg
-        .mcg
-        .builder
-        .build_extract_value(mul_res, 1, labels::LL_ARR_SIZE_MUL_OVF)?
-        .into_int_value();
+    let mul_res = expect_struct(
+        llvm_helpers::call_site_basic(mul_site)
+            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+        "umul.with.overflow.i64 returns a { i64, i1 } struct",
+    )?;
+    let product = expect_int(
+        cg.mcg
+            .builder
+            .build_extract_value(mul_res, 0, labels::LL_ARR_SIZE_MUL_VAL)?,
+        "product field 0 of the umul overflow struct is i64",
+    )?;
+    let mul_ovf = expect_int(
+        cg.mcg
+            .builder
+            .build_extract_value(mul_res, 1, labels::LL_ARR_SIZE_MUL_OVF)?,
+        "overflow field 1 of the umul struct is i1",
+    )?;
 
     // total = product + header, with the overflow bit (header-less
     // buffers skip the add and trap on the multiply alone).
@@ -246,19 +253,23 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
                 &[product.into(), header_v.into()],
                 labels::LL_ARR_SIZE_ADD,
             )?;
-            let add_res = llvm_helpers::call_site_basic(add_site)
-                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-                .into_struct_value();
-            let total = cg
-                .mcg
-                .builder
-                .build_extract_value(add_res, 0, labels::LL_ARR_SIZE_ADD_VAL)?
-                .into_int_value();
-            let add_ovf = cg
-                .mcg
-                .builder
-                .build_extract_value(add_res, 1, labels::LL_ARR_SIZE_ADD_OVF)?
-                .into_int_value();
+            let add_res = expect_struct(
+                llvm_helpers::call_site_basic(add_site)
+                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+                "uadd.with.overflow.i64 returns a { i64, i1 } struct",
+            )?;
+            let total = expect_int(
+                cg.mcg
+                    .builder
+                    .build_extract_value(add_res, 0, labels::LL_ARR_SIZE_ADD_VAL)?,
+                "sum field 0 of the uadd overflow struct is i64",
+            )?;
+            let add_ovf = expect_int(
+                cg.mcg
+                    .builder
+                    .build_extract_value(add_res, 1, labels::LL_ARR_SIZE_ADD_OVF)?,
+                "overflow field 1 of the uadd struct is i1",
+            )?;
             // Abort if either step overflowed: an under-sized buffer is a
             // heap-corruption primitive, so it must trap, not wrap.
             let bad = cg.ir().or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;

@@ -8,6 +8,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int};
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -31,8 +32,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // discriminant, then reconcile the tag width with the target int.
         CastKind::EnumToInt => {
             let tag = crate::hir_codegen::aggregates::unwrap_enum_tag(cg, v)?;
-            cg.match_int_width(tag.into_int_value(), target_ty.into_int_type())
-                .map(Into::into)
+            cg.match_int_width(
+                expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
+                target_ty.into_int_type(),
+            )
+            .map(Into::into)
         }
         // Upcast (child → parent) is a no-op since the child's LLVM
         // struct layout is a prefix of the parent's by construction.
@@ -68,8 +72,14 @@ fn width_match<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    cg.match_int_width(v.into_int_value(), target_ty.into_int_type())
-        .map(Into::into)
+    cg.match_int_width(
+        expect_int(
+            v,
+            "width_match reconciles an integer value against the target int width",
+        )?,
+        target_ty.into_int_type(),
+    )
+    .map(Into::into)
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -116,7 +126,7 @@ fn sitofp<'ctx, 'hir>(
         .mcg
         .builder
         .build_signed_int_to_float(
-            v.into_int_value(),
+            expect_int(v, "IntToFloat cast source lowers to an integer")?,
             target_ty.into_float_type(),
             labels::LL_SITOFP,
         )?
@@ -135,7 +145,7 @@ fn fptosi<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let fv = v.into_float_value();
+    let fv = expect_float(v, "FloatToInt cast source lowers to a float")?;
     let int_ty = target_ty.into_int_type();
     let float_bits = if fv.get_type() == cg.context.f32_type() {
         32
@@ -167,7 +177,7 @@ fn fpext<'ctx, 'hir>(
     Ok(cg
         .ir()
         .float_ext(
-            v.into_float_value(),
+            expect_float(v, "FloatWidening cast source lowers to a float")?,
             target_ty.into_float_type(),
             labels::LL_FPEXT,
         )?
@@ -183,7 +193,7 @@ fn fptrunc<'ctx, 'hir>(
     Ok(cg
         .ir()
         .float_trunc(
-            v.into_float_value(),
+            expect_float(v, "FloatTruncation cast source lowers to a float")?,
             target_ty.into_float_type(),
             labels::LL_FPTRUNC,
         )?
