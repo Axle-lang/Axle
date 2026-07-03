@@ -242,14 +242,14 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // unreachable in surface syntax.)
         if let HirExprKind::Assign(a) = &expr.kind {
             if let Some(via) = escape_via(&a.target) {
-                // A `Shared<T>` value stored into a *field* is co-ownership,
-                // not an escaping borrow: `refcount_balance` bumps the strong
-                // count at the store and the owner's destructor decrements it,
-                // so the value outlives the call legitimately (refcounted,
-                // never dangling). An array-element (`Index`) or pointer
-                // (`Deref`) store is NOT yet refcount-balanced — no inc rides
-                // an `Index` store — so a `Shared` there would leak / dangle
-                // and stays flagged until the element-ownership pass lands.
+                // A `Shared<T>` value stored into a *field* or an
+                // *array element* is co-ownership, not an escaping borrow:
+                // `refcount_balance::balance_assign` rides a strong-count inc
+                // on both `Field` and `Index` stores and the owner's
+                // destructor decrements it, so the value outlives the call
+                // legitimately (refcounted, never dangling). A pointer
+                // (`Deref`) store carries no inc, so a `Shared` stored there
+                // stays flagged.
                 let co_owned_store = matches!(a.value.ty, HirType::HeapShared(_))
                     && matches!(a.target, HirLValue::Field { .. } | HirLValue::Index { .. });
                 if !co_owned_store {

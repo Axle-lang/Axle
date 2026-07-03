@@ -7,11 +7,12 @@
 //! reachable id's **name** so user-side synthesis can re-map them by name —
 //! names are the only stable key across the two independent programs.
 //!
-//! This is the read-only mirror of `axle_sema`'s
-//! `stdlib_class::body_remap::StdlibBodyRemapper`: the set of id-bearing
-//! sites noted here MUST equal the set it rewrites, or a stdlib id leaks into
-//! the user program (CONV-001). Both walkers are exhaustive (no `_` arm), so a
-//! new id-bearing variant breaks the build on both sides simultaneously.
+//! This is the read-only mirror of the shared `axle_hir::HirTypeIdRewrite`
+//! walker (driven by `axle_sema`'s `stdlib_class::body_remap`): the set of
+//! id-bearing sites noted here MUST equal the set it rewrites, or a stdlib id
+//! leaks into the user program (CONV-001). Both walkers are exhaustive (no
+//! `_` arm), so a new id-bearing variant breaks the build on both sides
+//! simultaneously.
 
 use super::metadata::type_name_of;
 
@@ -55,7 +56,7 @@ pub(crate) fn collect_generic_body_refs(
         panic!(
             "generic stdlib method `{}` carries a body the user-side id remapper \
              cannot portably relocate: {}. Carry the missing id table in \
-             `GenericBodyRefs` (mirrored by `StdlibBodyRemapper`) before a generic \
+             `GenericBodyRefs` (mirrored by `HirTypeIdRewrite`) before a generic \
              stdlib class uses one, or keep it out of generic class bodies.",
             f.name,
             c.unportable.join(", ")
@@ -335,7 +336,7 @@ fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)
         // must break the build here so it is added to the recursion —
         // a silently-dropped id would leak a stdlib-build id unremapped
         // into the user program (the exact corruption the mirror with
-        // sema's `StdlibBodyRemapper` exists to prevent, CONV-001).
+        // `HirTypeIdRewrite` exists to prevent, CONV-001).
         T::I8
         | T::I16
         | T::I32

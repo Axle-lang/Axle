@@ -23,7 +23,7 @@
 //! thunk, which runs on a separate thread with no relationship to
 //! that state. The thunk owns no defers, no try-scope, no arena —
 //! a bare `build_return` is the right shape, and the thunk's own
-//! cleanup (the `axle_raw_free` of the args struct emitted just
+//! cleanup (the `axle_spawn_args_free` of the args struct emitted just
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
@@ -95,7 +95,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     };
 
     // For composite return types (Tuple / User struct / Array), the
-    // normal path boxes the result via `axle_raw_alloc` so it fits in
+    // normal path boxes the result via `axle_spawn_args_alloc` so it fits in
     // an `i64`. But when an exception is in flight, the runtime
     // discards the return value (`return 0` in both `thread.rs` and
     // `coro/consume.rs`) before `unbox_composite_result` can run on
@@ -166,7 +166,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 
     // Free the args struct before returning so spawn-with-args
     // doesn't leak. Zero-arg case was passed null — match that with
-    // `size == 0`, which `axle_raw_free` treats as a no-op.
+    // `size == 0`, which `axle_spawn_args_free` treats as a no-op.
     let free_fn_ty = cg
         .context
         .void_type()
@@ -254,7 +254,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 ///
 /// Composite returns (`Tuple` / `User` struct / `Array<Static>`) don't fit
 /// in an `i64`, so they get **boxed**: allocate a heap struct via
-/// `axle_raw_alloc(size_of(T))`, store the SSA value into it, and return
+/// `axle_spawn_args_alloc(size_of(T))`, store the SSA value into it, and return
 /// the pointer widened to `i64`. The matching
 /// [`super::await_op::narrow_i64_to_hir_type`] does the inverse — inttoptr,
 /// load, free — so the user-visible memory model is "the box exists exactly
@@ -330,9 +330,9 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
 }
 
 /// Allocate a result box of `size_of(target_ty)` via
-/// `axle_raw_alloc`, store the composite SSA value into it, and
+/// `axle_spawn_args_alloc`, store the composite SSA value into it, and
 /// return the pointer widened to `i64`. The await-side
-/// `narrow_i64_to_hir_type` pairs this with an `axle_raw_free`
+/// `narrow_i64_to_hir_type` pairs this with an `axle_spawn_args_free`
 /// using the same size so the freelist stays balanced.
 fn box_composite_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

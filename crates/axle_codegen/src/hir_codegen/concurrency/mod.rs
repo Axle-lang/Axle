@@ -13,7 +13,7 @@
 //!    return to `i64`.
 //! 2. If the callee takes arguments, the thunk also unpacks them
 //!    from a heap `ArgsStruct_N` passed via the pointer, and frees
-//!    the struct via `axle_raw_free` before returning.
+//!    the struct via `axle_spawn_args_free` before returning.
 //! 3. A single runtime call
 //!    `axle_thread_spawn(thunk_ptr, args_ptr) -> i64`
 //!    (`symbol::THREAD_SPAWN`) registers the thread and returns a
@@ -32,10 +32,10 @@
 //!
 //! At the spawn site, each argument is evaluated eagerly (before the
 //! thread starts). The resulting values are written into a fresh
-//! heap struct via `axle_raw_alloc(sizeof(ArgsStruct_N))`. The
+//! heap struct via `axle_spawn_args_alloc(sizeof(ArgsStruct_N))`. The
 //! matching thunk walks the same struct layout — `struct_gep` on
 //! each field, then load — and passes the loaded values to the
-//! target. Once the target returns, the thunk calls `axle_raw_free`
+//! target. Once the target returns, the thunk calls `axle_spawn_args_free`
 //! so no leak.
 //!
 //! ## Supported `spawn` shapes
@@ -62,8 +62,8 @@
 //!
 //! Composite return types (structs / tuples) **are** supported:
 //! the thunk boxes the result via
-//! `axle_raw_alloc`, ptrtoints to i64, and the matching `await`
-//! inttoptrs + loads + `axle_raw_free`. Sample
+//! `axle_spawn_args_alloc`, ptrtoints to i64, and the matching `await`
+//! inttoptrs + loads + `axle_spawn_args_free`. Sample
 //! `compile_pass/concurrency/spawn_struct_return.axle`.
 //!
 //! ## Module split

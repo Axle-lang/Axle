@@ -276,7 +276,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         // registry handle) — `Future<Socket>` resolves to it raw.
         HirType::User(id) if cg.hir.stdlib_handle_classes.contains(id) => Ok(raw.into()),
         // Composite results were boxed by the thunk via
-        // `axle_raw_alloc`. Mirror that: inttoptr to a struct
+        // `axle_spawn_args_alloc`. Mirror that: inttoptr to a struct
         // pointer, load the value, free the box. The user-visible
         // semantic is "the box exists exactly long enough for the
         // await to copy out" — same lifetime contract as the spawn
@@ -285,7 +285,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             unbox_composite_result(cg, raw, target_ty)
         }
         // Symmetric with `thunk::widen_value_to_i64`'s catch-all: sema's
-        // async return-type gate (E0727) rejects any handle type the i64
+        // async return-type gate (E0729) rejects any handle type the i64
         // round-trip can't carry, so reaching here is a sema↔codegen
         // drift, not a user-facing feature gap — surface it as an
         // internal error, the same class the widen side uses.
@@ -295,7 +295,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
 
 /// Inverse of `super::thunk::box_composite_result`. Cast the i64
 /// handle to a struct pointer, load the value, free the heap box
-/// (paired by size with the matching `axle_raw_alloc`), and return
+/// (paired by size with the matching `axle_spawn_args_alloc`), and return
 /// the SSA value.
 fn unbox_composite_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
