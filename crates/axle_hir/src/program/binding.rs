@@ -217,3 +217,20 @@ impl Default for HirLocal {
         }
     }
 }
+
+impl HirLocal {
+    /// A binding with real `(id, name, ty, span)` and every analysis-phase
+    /// field (`slot_class`, `owns_ffi_string`, `static_buf_count`,
+    /// `load_nonnull`) at its `Default` — the shape every lowering site builds
+    /// before the slot-class / ffi-string / static-buffer passes stamp the
+    /// rest. Mirrors [`crate::HirParameter::new`].
+    pub fn new(id: LocalId, name: String, ty: HirType, span: Span) -> Self {
+        Self {
+            id,
+            name,
+            ty,
+            span,
+            ..Default::default()
+        }
+    }
+}

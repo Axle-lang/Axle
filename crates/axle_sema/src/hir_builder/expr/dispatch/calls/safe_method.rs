@@ -25,8 +25,8 @@ use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind, NodeId};
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    CmpOp, HirBlock, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirLocal, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl,
+    CmpOp, HirBlock, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind,
+    HirType, HirVariableDecl,
 };
 
 pub(crate) fn safe_method_call(
@@ -48,13 +48,7 @@ pub(crate) fn safe_method_call(
     // and once as the call receiver, but evaluated a single time.
     let tmp = ctx.alloc_local_id();
     let tmp_name = format!("safe$recv${}", tmp.0);
-    ctx.fn_ctx.current_locals.push(HirLocal {
-        id: tmp,
-        name: tmp_name.clone(),
-        ty: recv_ty.clone(),
-        span,
-        ..Default::default()
-    });
+    ctx.push_local(tmp, &tmp_name, recv_ty.clone(), span);
     ctx.fn_ctx.scope.declare(
         tmp_name.clone(),
         Symbol {

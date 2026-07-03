@@ -10,8 +10,8 @@ use crate::hir_builder::tables::NamingCache;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, NodeBuilder,
-    NodeIdAllocator, StringId, TypeId,
+    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, LocalId,
+    NodeBuilder, NodeIdAllocator, StringId, TypeId,
 };
 
 /// Context threaded through every AST→HIR conversion function.
@@ -359,6 +359,24 @@ impl LowerCtx {
         callee_span: axle_diagnostics::Span,
     ) -> HirExpr {
         self.build_call(span, ty, target, args, callee_span)
+    }
+
+    /// Declare a fresh function-scope local: push `HirLocal::new(id, name, ty,
+    /// span)` onto the current function's `current_locals` buffer. Folds the
+    /// repeated `fn_ctx.current_locals.push(HirLocal { id, name, ty, span,
+    /// ..Default::default() })` boilerplate; the analysis-phase fields default
+    /// until their passes stamp them. Sites needing a non-default field (e.g.
+    /// `static_buf_count`) still build `HirLocal { field, ..HirLocal::new(…) }`.
+    pub(crate) fn push_local(
+        &mut self,
+        id: LocalId,
+        name: &str,
+        ty: HirType,
+        span: axle_diagnostics::Span,
+    ) {
+        self.fn_ctx
+            .current_locals
+            .push(HirLocal::new(id, name.to_string(), ty, span));
     }
 }
 

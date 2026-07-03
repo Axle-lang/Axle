@@ -36,8 +36,8 @@ use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, Expression as AstExpression, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirLocal, HirStmt,
-    HirStmtKind, HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
+    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
 };
 
 /// Synthetic slot holding the guarded expression's value across both
@@ -65,7 +65,7 @@ pub(crate) fn catch_expr(
 
     // 2. Result temp `__catch_tmp : T`, written on both arms.
     let tmp = ctx.alloc_local_id();
-    push_local(ctx, tmp, CATCH_TMP_NAME, result_ty.clone(), span);
+    ctx.push_local(tmp, CATCH_TMP_NAME, result_ty.clone(), span);
     let tmp_decl = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local: tmp,
@@ -94,7 +94,7 @@ pub(crate) fn catch_expr(
     let exc_name = binding
         .clone()
         .unwrap_or_else(|| CATCH_EXC_NAME.to_string());
-    push_local(ctx, exc_local, &exc_name, exc_ty.clone(), span);
+    ctx.push_local(exc_local, &exc_name, exc_ty.clone(), span);
     let handler_block = ctx.with_scope(|ctx| {
         ctx.fn_ctx.scope.declare(
             exc_name.clone(),
@@ -140,16 +140,6 @@ pub(crate) fn catch_expr(
 
 /// Register a synthetic local on the function so codegen allocates its
 /// slot (mirrors `stmt::exceptions::lower_catch` / `stmt::var_decl`).
-fn push_local(ctx: &mut LowerCtx, id: LocalId, name: &str, ty: HirType, span: Span) {
-    ctx.fn_ctx.current_locals.push(HirLocal {
-        id,
-        name: name.to_string(),
-        ty,
-        span,
-        ..Default::default()
-    });
-}
-
 /// `__catch_tmp = <value>;` as a statement.
 fn assign_tmp(ctx: &mut LowerCtx, tmp: LocalId, value: HirExpr, span: Span) -> HirStmt {
     let ty = value.ty.clone();

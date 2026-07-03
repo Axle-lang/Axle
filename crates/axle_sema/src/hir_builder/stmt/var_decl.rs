@@ -104,12 +104,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // `cg.current_local(id)`.
     let static_buf_count = init.as_ref().and_then(static_array_count);
     ctx.fn_ctx.current_locals.push(HirLocal {
-        id: local,
-        name: decl.name.clone(),
-        ty: ty.clone(),
-        span,
         static_buf_count,
-        ..Default::default()
+        ..HirLocal::new(local, decl.name.clone(), ty.clone(), span)
     });
 
     // Bind the local's static range when the initialiser has one.
