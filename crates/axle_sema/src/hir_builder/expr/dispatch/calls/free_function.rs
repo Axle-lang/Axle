@@ -5,7 +5,7 @@ use crate::hir_builder::ctx::{CallableResolution, LowerCtx};
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirType};
 
 use super::return_ty::{fn_return_type, resolve_return_type};
 use super::signature::{check_builtin_signature, check_call_signature};
@@ -109,16 +109,7 @@ pub(crate) fn function_call(
         _ => {}
     }
     let ty = resolve_return_type(ctx, &target);
-    ctx.make_expr(
-        span,
-        ty,
-        HirExprKind::Call(HirCallExpr {
-            target,
-            args: hir_args,
-            callee_span: callee.span,
-            effect: Default::default(),
-        }),
-    )
+    ctx.make_call(span, ty, target, hir_args, callee.span)
 }
 
 /// Outcome of resolving a bare-identifier callee: either the call is
@@ -306,15 +297,12 @@ fn build_function_call(
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     check_call_signature(ctx, fid, &mut hir_args, span);
     let ty = fn_return_type(ctx, fid);
-    ctx.make_expr(
+    ctx.make_call(
         span,
         ty,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::Function(fid),
-            args: hir_args,
-            callee_span: callee.span,
-            effect: Default::default(),
-        }),
+        HirCallTarget::Function(fid),
+        hir_args,
+        callee.span,
     )
 }
 

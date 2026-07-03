@@ -10,8 +10,8 @@ use crate::hir_builder::tables::NamingCache;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    CrateId, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, NodeBuilder, NodeIdAllocator,
-    StringId, TypeId,
+    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, NodeBuilder,
+    NodeIdAllocator, StringId, TypeId,
 };
 
 /// Context threaded through every AST→HIR conversion function.
@@ -343,6 +343,22 @@ impl LowerCtx {
     /// (undefined type, missing symbol, …).
     pub(crate) fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
+    }
+
+    /// Mint a fresh `Call` expression — the inherent shortcut over
+    /// [`NodeBuilder::build_call`] so lowering sites write `ctx.make_call(…)`
+    /// without importing the trait. Absorbs the `HirCallExpr` +
+    /// `effect: Default` boilerplate every call-lowering repeated; the
+    /// per-site `CallEffect` is stamped later by `hir_analyses::call_effects`.
+    pub(crate) fn make_call(
+        &mut self,
+        span: axle_diagnostics::Span,
+        ty: HirType,
+        target: HirCallTarget,
+        args: Vec<HirExpr>,
+        callee_span: axle_diagnostics::Span,
+    ) -> HirExpr {
+        self.build_call(span, ty, target, args, callee_span)
     }
 }
 

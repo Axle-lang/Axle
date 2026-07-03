@@ -51,7 +51,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, VectorOp, VectorShape};
+use axle_hir::{HirCallTarget, HirExpr, HirType, VectorOp, VectorShape};
 
 /// Detect `f32x8.method(args)` where the receiver name parses as a
 /// vector type. Returns `Some` with the lowered call, or `None`
@@ -194,15 +194,12 @@ pub(super) fn make_vec_call(
 ) -> HirExpr {
     ctx.program.uses_simd = true;
     let ty = super::return_ty::vector_builtin_return_type(shape, op);
-    ctx.make_expr(
+    ctx.make_call(
         span,
         ty,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::VectorBuiltin { shape, op },
-            args,
-            callee_span: span,
-            effect: Default::default(),
-        }),
+        HirCallTarget::VectorBuiltin { shape, op },
+        args,
+        span,
     )
 }
 

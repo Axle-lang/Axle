@@ -21,7 +21,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::stdlib_class;
 use axle_diagnostics::Span;
 use axle_hir::primitive_methods;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirType};
 
 /// Try to lower `receiver.method(args)` as a stdlib free-function
 /// call when `receiver.ty == HirType::String`. Returns `None` if
@@ -97,14 +97,11 @@ fn lower_to_free_fn(
     // `i32` argument against an `i64` declaration (invalid IR caught
     // by `module.verify()`).
     signature::check_call_signature(ctx, fid, &mut hir_args, span);
-    Some(ctx.make_expr(
+    Some(ctx.make_call(
         span,
         ret_ty,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::Function(fid),
-            args: hir_args,
-            callee_span,
-            effect: Default::default(),
-        }),
+        HirCallTarget::Function(fid),
+        hir_args,
+        callee_span,
     ))
 }

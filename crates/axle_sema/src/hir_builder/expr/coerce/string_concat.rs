@@ -9,7 +9,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::leaves::literals;
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
 
 /// Build a `StringConcat` from a `Binary(Add, _, _)` whose left or
 /// right operand is of `HirType::String`. Non-string operands are
@@ -109,15 +109,12 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
             }),
         );
     }
-    ctx.make_expr(
+    ctx.make_call(
         span,
         HirType::String,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::Function(fid),
-            args: vec![arg],
-            callee_span: span,
-            effect: Default::default(),
-        }),
+        HirCallTarget::Function(fid),
+        vec![arg],
+        span,
     )
 }
 
