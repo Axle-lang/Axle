@@ -22,36 +22,17 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tools/lib/test_boundary.sh
 source "${SCRIPT_DIR}/lib/test_boundary.sh"
+# shellcheck source=tools/lib/scan.sh
+source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGET_DIR="${ROOT}/crates/axle_codegen/src"
 
-HITS=$(mktemp)
-trap 'rm -f "$HITS"' EXIT
+hits=$(scan_production_hits '(^use[[:space:]]+.*HirVisit(Mut)?|^impl[[:space:]]+HirVisit(Mut)?)' "${TARGET_DIR}" || true)
 
-found_any=0
-PATTERN='(^use[[:space:]]+.*HirVisit(Mut)?|^impl[[:space:]]+HirVisit(Mut)?)'
-
-if [[ -d "$TARGET_DIR" ]]; then
-    while IFS= read -r file; do
-        line_hits=$(grep -nE "$PATTERN" "$file" || true)
-        if [[ -z "$line_hits" ]]; then continue; fi
-
-        test_start=$(test_boundary_line "$file")
-
-        while IFS= read -r hit; do
-            line_no=$(echo "$hit" | cut -d: -f1)
-            if (( line_no < test_start )); then
-                echo "[FORBIDDEN] ${file}:${line_no}: ${hit#*:}" >> "$HITS"
-                found_any=1
-            fi
-        done <<< "$line_hits"
-    done < <(find "$TARGET_DIR" -name '*.rs' -type f)
-fi
-
-if (( found_any == 1 )); then
+if [[ -n "$hits" ]]; then
     echo "HirVisit / HirVisitMut found in axle_codegen production code:"
-    cat "$HITS"
+    printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Codegen must not walk the HIR for analysis. Stamp the fact"
     echo "as a field on HirProgram / HirFunction via an"

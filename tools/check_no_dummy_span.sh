@@ -17,6 +17,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tools/lib/test_boundary.sh
 source "${SCRIPT_DIR}/lib/test_boundary.sh"
+# shellcheck source=tools/lib/scan.sh
+source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
@@ -24,49 +26,11 @@ TARGETS=(
     "${ROOT}/crates/axle_sema/src"
 )
 
-# Collect lines that mention Span::dummy(), then strip:
-# - test modules (#[cfg(test)] block lines and everything below `mod tests`)
-# - lines belonging to test fns (`fn test_…`)
-# - the test harness file path filter
-HITS=$(mktemp)
-trap 'rm -f "$HITS"' EXIT
+hits=$(scan_production_hits 'Span::dummy\(\)' "${TARGETS[@]}" || true)
 
-found_any=0
-for dir in "${TARGETS[@]}"; do
-    if [[ ! -d "$dir" ]]; then continue; fi
-    while IFS= read -r file; do
-        # Files named `tests.rs` / `*_tests.rs` are pulled in
-        # under `#[cfg(test)] #[path = "tests.rs"] mod tests;` from
-        # a sibling module — the gate is on the `mod` line, not
-        # inside the file itself, so heuristics that scan for
-        # `#[cfg(test)]` in the file miss them. Treat the whole
-        # file as test code.
-        base=$(basename "$file")
-        if [[ "$base" == "tests.rs" || "$base" == *"_tests.rs" ]]; then
-            continue
-        fi
-        # Find lines with Span::dummy()
-        line_hits=$(grep -n 'Span::dummy()' "$file" || true)
-        if [[ -z "$line_hits" ]]; then continue; fi
-
-        # Find the start of the test module, if any. If absent,
-        # use a sentinel (every line counts as production).
-        test_start=$(test_boundary_line "$file")
-
-        while IFS= read -r hit; do
-            line_no=$(echo "$hit" | cut -d: -f1)
-            if (( line_no < test_start )); then
-                # Production-code hit.
-                echo "[FORBIDDEN] ${file}:${line_no}: ${hit#*:}" >> "$HITS"
-                found_any=1
-            fi
-        done <<< "$line_hits"
-    done < <(find "$dir" -name '*.rs' -type f)
-done
-
-if (( found_any == 1 )); then
+if [[ -n "$hits" ]]; then
     echo "Span::dummy() found outside #[cfg(test)] in production code:"
-    cat "$HITS"
+    printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Use Span::Source(SourceSpan::new(...)) for real spans, or"
     echo "Span::RuntimeSynth { function } when synthesising codegen-only nodes."

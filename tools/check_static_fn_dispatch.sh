@@ -35,6 +35,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tools/lib/test_boundary.sh
 source "${SCRIPT_DIR}/lib/test_boundary.sh"
+# shellcheck source=tools/lib/scan.sh
+source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGET="${ROOT}/crates/axle_sema/src/hir_builder/expr"
@@ -44,39 +46,15 @@ if [[ ! -d "$TARGET" ]]; then
     exit 0
 fi
 
-HITS=$(mktemp)
-trap 'rm -f "$HITS"' EXIT
+# Anti-pattern: args.insert(0, … This …) where the enclosing context is a
+# static dispatch. The helper drops tests.rs/*_tests.rs/src/tests; the
+# extra `grep -vE '/tests/'` preserves the original's broader `*/tests/*`
+# whole-file skip.
+hits=$(scan_production_hits 'insert\(0.*This|This.*insert\(0' "$TARGET" | grep -vE '/tests/' || true)
 
-found_any=0
-
-# Pattern A: This insertion gated on is_static (any combo on the same line
-# or within a 3-line window would be caught by grep -A; we keep it simple
-# and check for `This` appearing inside a function whose name contains
-# "static" in the dispatch modules).
-while IFS= read -r file; do
-    base=$(basename "$file")
-    case "$base" in tests.rs|*_tests.rs) continue ;; esac
-    case "$file" in */tests/*) continue ;; esac
-
-    test_start=$(test_boundary_line "$file")
-
-    # Anti-pattern: args.insert(0, … This …) where the enclosing context
-    # is a static dispatch.  Grep for insert(0 near HirExprKind::This.
-    hits=$(grep -nE 'insert\(0.*This|This.*insert\(0' "$file" || true)
-    if [[ -n "$hits" ]]; then
-        while IFS= read -r hit; do
-            ln=$(echo "$hit" | cut -d: -f1)
-            (( ln < test_start )) || continue
-            rel="${file#"$ROOT/"}"
-            echo "[FORBIDDEN — This injected into arg list at position 0] ${rel}:${hit}" >> "$HITS"
-            found_any=1
-        done <<< "$hits"
-    fi
-done < <(find "$TARGET" -name '*.rs' -type f)
-
-if (( found_any == 1 )); then
+if [[ -n "$hits" ]]; then
     echo "Static-method dispatch guard violated:"
-    cat "$HITS"
+    printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN — This injected into arg list at position 0] \1: /'
     echo
     echo "Static functions have no implicit 'self' parameter."
     echo "Do not prepend HirExprKind::This to the argument list for static calls."
