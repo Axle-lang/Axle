@@ -18,10 +18,6 @@
 
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=tools/lib/test_boundary.sh
-source "${SCRIPT_DIR}/lib/test_boundary.sh"
-
 ROOT="${1:-$(pwd)}"
 THRESHOLD=450
 
@@ -45,16 +41,39 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_codegen_kernel/src/builder/ops.rs'  # kernel FnBuilder op-wrapper collection — cohesive one-statement wrappers over inkwell, split only arbitrarily
 )
 
-HITS=$(mktemp)
-trap 'rm -f "$HITS"' EXIT
+# One awk pass over every crate `.rs` file emits `<boundary> <total> <path>`
+# per file, replacing the per-file `wc -l` + `test_boundary_line` awk fork
+# (~1800 forks over ~900 files). The boundary detection MIRRORS
+# `tools/lib/test_boundary.sh` (a `#[cfg(test)]` counts only when it guards a
+# `mod` declaration) — keep the two in sync; `999999` marks a file with no
+# inline test module.
+report=$(find "${ROOT}/crates" -name '*.rs' -type f -print0 | xargs -0 -r awk '
+    function flush(   i, j, b) {
+        if (cur == "") return
+        b = 999999
+        for (i = 1; i <= n; i++) {
+            if (buf[i] ~ /^[[:space:]]*mod[[:space:]]+tests\b/) { b = i; break }
+            if (buf[i] ~ /^[[:space:]]*#\[cfg\(test\)\]/) {
+                if (buf[i] ~ /\bmod[[:space:]]/) { b = i; break }
+                j = i + 1
+                while (j <= n && (buf[j] ~ /^[[:space:]]*#\[/ || buf[j] ~ /^[[:space:]]*$/)) j++
+                if (j <= n && buf[j] ~ /^[[:space:]]*(pub[[:space:]]*(\([^)]*\))?[[:space:]]*)?mod[[:space:]]/) { b = i; break }
+            }
+        }
+        print b, n, cur
+    }
+    FILENAME != cur { flush(); cur = FILENAME; n = 0 }
+    { buf[++n] = $0 }
+    END { flush() }
+')
 
-found_any=0
-
-while IFS= read -r file; do
+hits=""
+while read -r boundary total file; do
+    [[ -z "$file" ]] && continue
     rel="${file#"$ROOT/"}"
     # Skip dedicated test files / dirs.
     case "$rel" in
-        */tests/*|*tests.rs|*/test_*.rs) continue ;;
+        */tests/* | *tests.rs | */test_*.rs) continue ;;
     esac
     # Skip allowlisted organic files.
     skip=0
@@ -63,25 +82,22 @@ while IFS= read -r file; do
             *"$pat"*) skip=1; break ;;
         esac
     done
-    if (( skip == 1 )); then continue; fi
+    ((skip == 1)) && continue
 
-    total=$(wc -l < "$file")
-    test_start=$(test_boundary_line "$file")
-    if (( test_start > total )); then
+    if ((boundary > total)); then
         prod_lines=$total
     else
-        prod_lines=$((test_start - 1))
+        prod_lines=$((boundary - 1))
     fi
 
-    if (( prod_lines > THRESHOLD )); then
-        echo "${prod_lines} ${rel}" >> "$HITS"
-        found_any=1
+    if ((prod_lines > THRESHOLD)); then
+        hits+="${prod_lines} ${rel}"$'\n'
     fi
-done < <(find "${ROOT}/crates" -name '*.rs' -type f)
+done <<<"$report"
 
-if (( found_any == 1 )); then
+if [[ -n "$hits" ]]; then
     echo "Files over ${THRESHOLD} production lines (excluding inline tests):"
-    sort -rn "$HITS" | awk '{printf "  %5d  %s\n", $1, $2}'
+    printf '%s' "$hits" | sort -rn | awk '{printf "  %5d  %s\n", $1, $2}'
     echo
     echo "Split the file into focused submodules or, if the bulk is a"
     echo "data table with no natural cohesion split, add the path to"
