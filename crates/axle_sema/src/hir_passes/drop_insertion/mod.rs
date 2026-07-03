@@ -93,8 +93,8 @@ use collectors::{
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
 
-use super::next_local_id;
 use crate::error::SemanticError;
+use crate::hir_passes::LocalMinter;
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
@@ -206,10 +206,6 @@ fn rewrite_function(
 ) {
     let local_tys: Vec<(LocalId, HirType)> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
-    // Seed the temp-local minter past every existing id so a hoisted
-    // return temp (see the `Return` arm of `handle_stmt`) can't collide
-    // with a binding the body already uses.
-    let next_id = next_local_id(&f.locals);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -223,8 +219,10 @@ fn rewrite_function(
         owning_enums: tables.owning_enums,
         owned_enum_locals: HashSet::new(),
         stack_dtor_classes: HashMap::new(),
-        next_local_id: next_id,
-        new_locals: Vec::new(),
+        // Seeded past every existing id so a hoisted return temp (the
+        // `Return` arm of `handle_stmt`) can't collide with a binding the
+        // body already uses.
+        minter: LocalMinter::seeded(&f.locals),
         transition_consumed: collect_transition_consumed(&f.body),
         moved_out: collect_moved_out(&f.body, tables.facts),
         explicit_freed: collect_explicit_freed(&f.body),
@@ -236,7 +234,7 @@ fn rewrite_function(
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
     // allocates a slot for them and the later analyses see them.
-    f.locals.append(&mut walker.new_locals);
+    walker.minter.append_to(&mut f.locals);
 }
 
 /// `true` for a return-value type that is a self-contained scalar copy:
@@ -309,12 +307,10 @@ pub(super) struct Walker<'a> {
     /// allocation, just the user-defined dtor that must run before
     /// the frame pops.
     pub(super) stack_dtor_classes: HashMap<LocalId, TypeId>,
-    /// Next free `LocalId.0` for a hoisted return-value temp. Seeded
-    /// past every existing local in [`rewrite_function`].
-    pub(super) next_local_id: u32,
-    /// Return-value temps minted during the walk, appended to the
-    /// function's `locals` once the walk completes.
-    pub(super) new_locals: Vec<axle_hir::HirLocal>,
+    /// Mints hoisted return-value temps — checked, seeded past every existing
+    /// local in [`rewrite_function`] — and buffers them until the walk ends,
+    /// when they are appended to the function's `locals`.
+    pub(super) minter: LocalMinter,
     /// Locals consumed by an `own ↔ Shared<T>` transition
     /// (`Shared::wrap(x)` / `Shared::try_unwrap(s)`). The transition
     /// codegen reclaims the operand's storage itself (free / refcount

@@ -21,6 +21,13 @@ use axle_hir::{
     LocalId, TypeId,
 };
 
+/// The id-derived name a hoisted return-value temp carries. Single-sourced
+/// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
+/// of reading the just-minted local back out of the minter.
+fn ret_temp_name(id: LocalId) -> String {
+    format!("__ret{}", id.0)
+}
+
 impl Walker<'_> {
     /// The owning bindings to release, in LIFO drop order (innermost
     /// scope first, reverse registration within each scope), across scopes
@@ -273,15 +280,7 @@ impl Walker<'_> {
     /// function's `locals`. Used to hoist a return value before the
     /// scope-exit frees (F3).
     pub(super) fn fresh_local(&mut self, ty: HirType, span: Span) -> LocalId {
-        let id = LocalId::new(self.next_local_id);
-        self.next_local_id += 1;
-        self.new_locals.push(axle_hir::HirLocal {
-            id,
-            name: format!("__ret{}", id.0),
-            ty: ty.clone(),
-            span,
-            ..Default::default()
-        });
+        let id = self.minter.fresh(ret_temp_name, ty.clone(), span);
         // Keep the type table in sync so a later emit that looks the
         // temp up resolves its type.
         self.local_tys.push((id, ty));
@@ -297,11 +296,8 @@ impl Walker<'_> {
     pub(super) fn hoist_into_temp(&mut self, init: HirExpr, span: Span) -> (LocalId, HirStmt) {
         let ty = init.ty.clone();
         let tmp = self.fresh_local(ty.clone(), span);
-        let name = self
-            .new_locals
-            .last()
-            .map(|l| l.name.clone())
-            .unwrap_or_default();
+        // The same convention `fresh_local` minted the temp under.
+        let name = ret_temp_name(tmp);
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: tmp,

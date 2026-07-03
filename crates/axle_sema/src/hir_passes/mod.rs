@@ -27,6 +27,7 @@ pub mod strength_reduce;
 pub mod transforms_schedule;
 pub mod uninit_alloc;
 
+use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
 use axle_hir::{HirLocal, HirType, LocalId};
 
@@ -70,4 +71,54 @@ pub(crate) fn next_local_id(locals: &[HirLocal]) -> u32 {
         m.checked_add(1)
             .expect("LocalId u32 space exhausted while minting a pass temporary")
     })
+}
+
+/// A pass-temporary local minter: a monotone [`IdAllocator<LocalId>`] (the
+/// checked bump — no open-coded `+= 1` / `saturating_add` alias hazard)
+/// plus a detached buffer of the `HirLocal`s it mints. The caller appends
+/// the buffer onto the function's live `locals` with [`Self::append_to`]
+/// after the walk, so the minter needs no borrow of `f.locals` during
+/// mutation.
+///
+/// Seed with [`Self::seeded`] (one past the current max — a fresh id never
+/// aliases an existing local; seeding at `len()` would).
+pub(crate) struct LocalMinter {
+    alloc: IdAllocator<LocalId>,
+    minted: Vec<HirLocal>,
+}
+
+impl LocalMinter {
+    /// Seed the id counter one past the current max local of `locals`.
+    pub(crate) fn seeded(locals: &[HirLocal]) -> Self {
+        Self {
+            alloc: IdAllocator::new(next_local_id(locals)),
+            minted: Vec::new(),
+        }
+    }
+
+    /// Mint a fresh `LocalId` and record a default `HirLocal` for it. `name`
+    /// receives the freshly-minted id so a caller whose naming convention is
+    /// id-derived (`__ret{n}`, an async temp) spells it once, at the mint.
+    pub(crate) fn fresh(
+        &mut self,
+        name: impl FnOnce(LocalId) -> String,
+        ty: HirType,
+        span: Span,
+    ) -> LocalId {
+        let id = self.alloc.fresh();
+        self.minted.push(HirLocal {
+            id,
+            name: name(id),
+            ty,
+            span,
+            ..HirLocal::default()
+        });
+        id
+    }
+
+    /// Append the minted locals onto a function's live `locals` vector.
+    pub(crate) fn append_to(self, locals: &mut Vec<HirLocal>) {
+        let mut minted = self.minted;
+        locals.append(&mut minted);
+    }
 }

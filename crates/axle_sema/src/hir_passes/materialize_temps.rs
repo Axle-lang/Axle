@@ -21,8 +21,7 @@
 //! chains (eagerly evaluated) are descended; short-circuit / conditional
 //! operands are left untouched so evaluation order is preserved.
 
-use super::next_local_id;
-use axle_common::id_alloc::IdAllocator;
+use crate::hir_passes::LocalMinter;
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
@@ -41,19 +40,17 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_native {
             continue;
         }
-        let mut rw = Rewriter::new(&mut ids, next_local_id(&f.locals));
+        let mut rw = Rewriter::new(&mut ids, &f.locals);
         rw.visit_block(&mut f.body);
-        f.locals.append(&mut rw.new_locals);
+        rw.minter.append_to(&mut f.locals);
     }
     program.restore_node_id_allocator(ids);
 }
 
 struct Rewriter<'a> {
     ids: &'a mut NodeIdAllocator,
-    /// Per-function local minter — the shared checked allocator, so the
-    /// bump can't be dropped or wrap silently.
-    locals: IdAllocator<LocalId>,
-    new_locals: Vec<HirLocal>,
+    /// Per-function string-temp minter (checked bump + detached buffer).
+    minter: LocalMinter,
 }
 
 impl NodeBuilder for Rewriter<'_> {
@@ -63,11 +60,10 @@ impl NodeBuilder for Rewriter<'_> {
 }
 
 impl<'a> Rewriter<'a> {
-    fn new(ids: &'a mut NodeIdAllocator, next_local: u32) -> Self {
+    fn new(ids: &'a mut NodeIdAllocator, locals: &[HirLocal]) -> Self {
         Self {
             ids,
-            locals: IdAllocator::new(next_local),
-            new_locals: Vec::new(),
+            minter: LocalMinter::seeded(locals),
         }
     }
 
@@ -167,15 +163,11 @@ impl<'a> Rewriter<'a> {
     }
 
     fn fresh_local(&mut self, span: axle_diagnostics::Span) -> LocalId {
-        let id = self.locals.fresh();
-        self.new_locals.push(HirLocal {
-            id,
-            name: axle_hir::naming::string_temp_name(id.0),
-            ty: HirType::String,
+        self.minter.fresh(
+            |id| axle_hir::naming::string_temp_name(id.0),
+            HirType::String,
             span,
-            ..Default::default()
-        });
-        id
+        )
     }
 }
 
