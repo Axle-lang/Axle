@@ -120,6 +120,15 @@ impl ParamId {
     }
 }
 
+impl From<u32> for ParamId {
+    /// The `From<u32>` the generic `IdAllocator<ParamId>` mints through, so a
+    /// per-function param minter is the shared checked allocator, not an
+    /// open-coded `next_param += 1`.
+    fn from(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 /// Identifier of a top-level function in a [`crate::HirProgram`].
 #[derive(
     Debug,

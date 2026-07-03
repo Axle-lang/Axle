@@ -7,6 +7,7 @@
 
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use crate::hir_builder::ctx::LowerCtx;
+use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType};
@@ -19,14 +20,14 @@ pub(super) fn with_saved_fn_counters<R>(
     ctx: &mut LowerCtx,
     f: impl FnOnce(&mut LowerCtx) -> R,
 ) -> R {
-    let saved_local = ctx.fn_ctx.next_local_id;
-    let saved_param = ctx.fn_ctx.next_param_id;
+    let saved_local = ctx.fn_ctx.next_local_id.high_water();
+    let saved_param = ctx.fn_ctx.next_param_id.high_water();
     // Param ids on the synthesised fn restart at 0 — the fn is
     // standalone, not nested inside the caller.
-    ctx.fn_ctx.next_param_id = 0;
+    ctx.fn_ctx.next_param_id = IdAllocator::new(0);
     let out = f(ctx);
-    ctx.fn_ctx.next_local_id = saved_local;
-    ctx.fn_ctx.next_param_id = saved_param;
+    ctx.fn_ctx.next_local_id = IdAllocator::new(saved_local);
+    ctx.fn_ctx.next_param_id = IdAllocator::new(saved_param);
     out
 }
 

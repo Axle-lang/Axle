@@ -16,7 +16,8 @@ use crate::hir_builder::bounds::BoundsScope;
 use crate::hir_builder::null_scope::NullScope;
 use crate::hir_builder::scope::ScopeEnv;
 use crate::hir_builder::type_scope::TypeScope;
-use axle_hir::{HirLocal, HirType, ParamId, TypeId};
+use axle_common::id_alloc::IdAllocator;
+use axle_hir::{HirLocal, HirType, LocalId, ParamId, TypeId};
 
 /// Per-function lowering state. Reset by `LowerCtx::begin_function`
 /// at the entry of every function body; snapshotted en bloc by
@@ -62,9 +63,9 @@ pub(crate) struct FunctionCtx {
     /// `ParamId(0)`/`LocalId(0)` convention is load-bearing on the codegen
     /// side (`bind_parameters` indexes `cg.params` by raw `ParamId.0`,
     /// `this_expr` hardcodes `Param(0)` as the implicit `self`).
-    pub(in crate::hir_builder) next_local_id: u32,
+    pub(in crate::hir_builder) next_local_id: IdAllocator<LocalId>,
     /// Per-function `ParamId` counter.
-    pub(in crate::hir_builder) next_param_id: u32,
+    pub(in crate::hir_builder) next_param_id: IdAllocator<ParamId>,
     /// Declared return type of the function currently being lowered, pinned
     /// by `HirFunctionBuilder::build` around the body walk. `None` outside a
     /// body (or for the rare builder path that doesn't set it). Read by
@@ -94,8 +95,8 @@ impl FunctionCtx {
             null_scope: NullScope::new(),
             type_scope: TypeScope::new(),
             current_return_type: None,
-            next_local_id: 0,
-            next_param_id: 0,
+            next_local_id: IdAllocator::new(0),
+            next_param_id: IdAllocator::new(0),
             unsafe_depth: 0,
         }
     }

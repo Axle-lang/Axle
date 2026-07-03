@@ -60,16 +60,12 @@ impl LowerCtx {
     /// caller's responsibility; this helper just hands out the
     /// next unused value.
     pub(crate) fn alloc_local_id(&mut self) -> LocalId {
-        let id = LocalId::new(self.fn_ctx.next_local_id);
-        self.fn_ctx.next_local_id += 1;
-        id
+        self.fn_ctx.next_local_id.fresh()
     }
 
     /// Mint a fresh [`ParamId`].
     pub(crate) fn alloc_param_id(&mut self) -> ParamId {
-        let id = ParamId::new(self.fn_ctx.next_param_id);
-        self.fn_ctx.next_param_id += 1;
-        id
+        self.fn_ctx.next_param_id.fresh()
     }
 
     /// Begin lowering a fresh function body. Installs a blank
