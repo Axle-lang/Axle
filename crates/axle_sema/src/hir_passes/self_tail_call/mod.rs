@@ -51,12 +51,12 @@ use std::collections::HashMap;
 use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, LoopUnrollDirective,
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, LoopUnrollDirective,
     NodeIdAllocator, ParamId,
 };
 
-use super::next_local_id;
+use crate::hir_passes::LocalMinter;
 use rewrite::{is_tail_self, Tre};
 
 /// Rewrite every eligible self-tail-recursive function into a loop.
@@ -140,27 +140,18 @@ fn prepare_shadows(
     ids: &mut NodeIdAllocator,
     span: Span,
 ) -> (Vec<LocalId>, HashMap<ParamId, LocalId>, Vec<HirStmt>) {
-    let mut next = next_local_id(&f.locals);
+    let mut minter = LocalMinter::seeded(&f.locals);
     let mut shadows = Vec::with_capacity(f.params.len());
     let mut map = HashMap::new();
     let mut seeds = Vec::with_capacity(f.params.len());
     for p in &f.params {
-        let local = LocalId::new(next);
-        next = next.saturating_add(1);
+        let local = minter.fresh(|_| format!("tre.{}", p.name), p.ty.clone(), f.span);
         shadows.push(local);
         map.insert(p.id, local);
         let param = HirExpr::new(ids.fresh(), span, p.ty.clone(), HirExprKind::Param(p.id));
         seeds.push(seed_decl(local, &p.name, &p.ty, param, span));
     }
-    for (i, p) in f.params.iter().enumerate() {
-        f.locals.push(HirLocal {
-            id: shadows[i],
-            name: format!("tre.{}", p.name),
-            ty: p.ty.clone(),
-            span: f.span,
-            ..HirLocal::default()
-        });
-    }
+    minter.append_to(&mut f.locals);
     (shadows, map, seeds)
 }
 
