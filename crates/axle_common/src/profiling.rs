@@ -118,3 +118,73 @@ pub fn timed<R>(
         None => f(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_disabled_profiler_runs_the_body_and_records_nothing() {
+        let prof = Profiler::disabled();
+        let out = prof.time("pass", 0, || 41 + 1);
+        assert_eq!(out, 42);
+        assert!(prof.samples().is_empty());
+    }
+
+    #[test]
+    fn test_timed_without_a_profiler_runs_the_body() {
+        let out = timed(None, "pass", 0, || "ran");
+        assert_eq!(out, "ran");
+    }
+
+    #[test]
+    fn test_time_returns_the_body_value_and_records_one_sample() {
+        let prof = Profiler::new(None);
+        let out = timed(Some(&prof), "pass", 1, || 7);
+        assert_eq!(out, 7);
+        let samples = prof.samples();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].name, "pass");
+        assert_eq!(samples[0].depth, 1);
+        assert_eq!(samples[0].rss_after, 0, "no probe wired: rss stays 0");
+        assert_eq!(samples[0].rss_delta, 0);
+    }
+
+    #[test]
+    fn test_nested_time_stamps_the_parent_before_its_children() {
+        // Samples are pushed on completion (children first), but
+        // `start_seq` is stamped on entry, so sorting by it yields the
+        // pre-order tree the renderer relies on.
+        let prof = Profiler::new(None);
+        prof.time("parent", 0, || {
+            prof.time("child_a", 1, || {});
+            prof.time("child_b", 1, || {});
+        });
+        let samples = prof.samples();
+        let seq_of = |name: &str| {
+            samples
+                .iter()
+                .find(|s| s.name == name)
+                .expect("every timed pass records a sample")
+                .start_seq
+        };
+        assert!(seq_of("parent") < seq_of("child_a"));
+        assert!(seq_of("child_a") < seq_of("child_b"));
+    }
+
+    #[test]
+    fn test_rss_delta_goes_negative_when_the_probe_reports_a_shrink() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // The probe is a bare `fn` pointer, so the shrinking sequence
+        // rides a static: 100 bytes before the pass, 40 after.
+        static NEXT_RSS: AtomicU64 = AtomicU64::new(100);
+        fn shrinking_probe() -> u64 {
+            NEXT_RSS.swap(40, Ordering::SeqCst)
+        }
+        let prof = Profiler::new(Some(shrinking_probe));
+        prof.time("pass", 0, || {});
+        let samples = prof.samples();
+        assert_eq!(samples[0].rss_after, 40);
+        assert_eq!(samples[0].rss_delta, -60);
+    }
+}

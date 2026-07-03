@@ -93,11 +93,12 @@ use collectors::{
 
 use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
 
-use super::escape::{build_lookup_tables, CalleeOwnershipMap, MethodFidMap};
-use super::next_local_id;
 use crate::error::SemanticError;
+use crate::hir_passes::LocalMinter;
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
+use axle_hir::NodeBuilder;
 use axle_hir::{
     ArraySize, HirBlock, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirType,
     LocalId, NodeIdAllocator, TypeId, TypeIndices,
@@ -137,17 +138,17 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // Snapshot the destructor registry once so the per-function
     // walker can decide between `RefcountDec` / `DtorThenFree` for
     // array-element cleanups without a re-walk.
-    let destructors: HashMap<TypeId, ()> = TypeIndices::compute(program)
+    let destructors: HashSet<TypeId> = TypeIndices::compute(program)
         .destructors
-        .iter()
-        .map(|(&t, _)| (t, ()))
+        .keys()
+        .copied()
         .collect();
     // Program-level lookups for the move/borrow-aware `moved_out`
     // collector and the `Call`-init owned-object teardown: which callee
     // params are `own` (a true move) vs borrowed, and which functions
     // provably return a fresh owned object. Computed once under a shared
     // borrow, before the mutable per-function rewrite loop.
-    let (callee_ownership, method_fids) = build_lookup_tables(program);
+    let facts = OwnershipFacts::build(program);
     let returns_owned_fresh = returns_fresh::compute(program);
     // Enums with a resource-owning payload field (`string` or an owning
     // object `HeapOwned<User>`): a local of one needs a tag-keyed
@@ -157,8 +158,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let tables = ProgramTables {
         destructors: &destructors,
         owning_enums: &owning_enums,
-        callee_ownership: &callee_ownership,
-        method_fids: &method_fids,
+        facts: &facts,
         returns_owned_fresh: &returns_owned_fresh,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
@@ -191,10 +191,9 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
 /// `returns_owned_fresh` set (`Call`-init owned-object teardown).
 #[derive(Clone, Copy)]
 struct ProgramTables<'a> {
-    destructors: &'a HashMap<TypeId, ()>,
+    destructors: &'a HashSet<TypeId>,
     owning_enums: &'a HashSet<TypeId>,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
+    facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [bool],
 }
 
@@ -207,10 +206,6 @@ fn rewrite_function(
 ) {
     let local_tys: Vec<(LocalId, HirType)> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
-    // Seed the temp-local minter past every existing id so a hoisted
-    // return temp (see the `Return` arm of `handle_stmt`) can't collide
-    // with a binding the body already uses.
-    let next_id = next_local_id(&f.locals);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -224,21 +219,22 @@ fn rewrite_function(
         owning_enums: tables.owning_enums,
         owned_enum_locals: HashSet::new(),
         stack_dtor_classes: HashMap::new(),
-        next_local_id: next_id,
-        new_locals: Vec::new(),
+        // Seeded past every existing id so a hoisted return temp (the
+        // `Return` arm of `handle_stmt`) can't collide with a binding the
+        // body already uses.
+        minter: LocalMinter::seeded(&f.locals),
         transition_consumed: collect_transition_consumed(&f.body),
-        moved_out: collect_moved_out(&f.body, tables.callee_ownership, tables.method_fids),
+        moved_out: collect_moved_out(&f.body, tables.facts),
         explicit_freed: collect_explicit_freed(&f.body),
         array_drops: HashMap::new(),
-        callee_ownership: tables.callee_ownership,
-        method_fids: tables.method_fids,
+        facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
         unwind_stamps,
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
     // allocates a slot for them and the later analyses see them.
-    f.locals.append(&mut walker.new_locals);
+    walker.minter.append_to(&mut f.locals);
 }
 
 /// `true` for a return-value type that is a self-contained scalar copy:
@@ -303,7 +299,7 @@ pub(super) struct Walker<'a> {
     /// `RefcountDec` (for `Shared<U>` elements) and
     /// `DtorThenFree(class)` (for `User<class>` elements with
     /// `~class()`).
-    pub(super) destructors: &'a HashMap<TypeId, ()>,
+    pub(super) destructors: &'a HashSet<TypeId>,
     /// Bindings whose initializer is a `StackAlloc` of a class that
     /// owns a destructor. Their scope-exit cleanup emits
     /// `HirStmtKind::StackDtor { class, ptr }` rather than the
@@ -311,12 +307,10 @@ pub(super) struct Walker<'a> {
     /// allocation, just the user-defined dtor that must run before
     /// the frame pops.
     pub(super) stack_dtor_classes: HashMap<LocalId, TypeId>,
-    /// Next free `LocalId.0` for a hoisted return-value temp. Seeded
-    /// past every existing local in [`rewrite_function`].
-    pub(super) next_local_id: u32,
-    /// Return-value temps minted during the walk, appended to the
-    /// function's `locals` once the walk completes.
-    pub(super) new_locals: Vec<axle_hir::HirLocal>,
+    /// Mints hoisted return-value temps — checked, seeded past every existing
+    /// local in [`rewrite_function`] — and buffers them until the walk ends,
+    /// when they are appended to the function's `locals`.
+    pub(super) minter: LocalMinter,
     /// Locals consumed by an `own ↔ Shared<T>` transition
     /// (`Shared::wrap(x)` / `Shared::try_unwrap(s)`). The transition
     /// codegen reclaims the operand's storage itself (free / refcount
@@ -346,17 +340,13 @@ pub(super) struct Walker<'a> {
     /// `let b = a` alias / reassignment defuse consults so the inline
     /// value's owned fields are freed exactly once.
     pub(super) owned_enum_locals: HashSet<LocalId>,
-    /// Per-callee parameter ownership, shared with the escape passes.
-    /// Lets the `Return` handler tell a borrowed argument (which the
-    /// callee cannot hand back) from one that may alias the returned
-    /// value, so a scratch passed borrowed into the returned call is
-    /// still freed.
-    pub(super) callee_ownership: &'a CalleeOwnershipMap,
-    /// Class-method dispatch table (`TypeId.0` → `MethodId.0` →
-    /// `FunctionId.0`). Resolves a `Call`-init method receiver to its
-    /// `FunctionId` so [`Self::call_returns_fresh_owned`] can consult
-    /// `returns_owned_fresh` for `let m = obj.make()` bindings.
-    pub(super) method_fids: &'a MethodFidMap,
+    /// Shared callee argument-ownership facts (resolution + per-param
+    /// ownership), also used by the escape passes. Lets the `Return`
+    /// handler tell a borrowed argument (which the callee cannot hand
+    /// back) from one that may alias the returned value, and resolves a
+    /// `Call`-init method receiver to its `FunctionId` so
+    /// [`Self::call_returns_fresh_owned`] can consult `returns_owned_fresh`.
+    pub(super) facts: &'a OwnershipFacts,
     /// `returns_owned_fresh[fid.0]` — `true` when that function provably
     /// returns a freshly-allocated owned object on every path. Gates the
     /// `Call`-init `DropOwnedObject` registration so a returned alias
@@ -367,6 +357,12 @@ pub(super) struct Walker<'a> {
     /// [`Self::stamp_throwing_calls`]; drained into
     /// `HirProgram::call_site_unwind_cleanups` after the walk.
     pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, Vec<HirStmt>>,
+}
+
+impl NodeBuilder for Walker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl HirStmtRewrite for Walker<'_> {
@@ -411,12 +407,97 @@ mod tests {
     use super::*;
     use axle_common::Mutability;
     use axle_hir::{
-        HirAllocStrategy, HirAllocation, HirExpr, HirExprKind, HirFunction, HirLocal, HirNodeId,
-        HirStmtKind, HirVariableDecl, TypeId,
+        ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirExpr, HirExprKind,
+        HirFunction, HirLValue, HirLocal, HirNodeId, HirStmtKind, HirVariableDecl, TypeId,
     };
 
     fn sp() -> Span {
         Span::new(0, 1)
+    }
+
+    fn array_dyn_ty() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        }
+    }
+
+    /// `let a<id> : i32[] = <uninit>;` — a dynamic-array local that
+    /// `handle_variable_decl` registers in `owned_array_locals` (the
+    /// `is_heap_array` branch), so its scope exit emits a `FreeArray`.
+    fn array_local_decl(id: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("a{id}"),
+                ty: array_dyn_ty(),
+                init: None,
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn array_local(id: u32) -> HirLocal {
+        HirLocal {
+            id: LocalId::new(id),
+            name: format!("a{id}"),
+            ty: array_dyn_ty(),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// A tail-**result** re-aliasing assign `{ let a; let b; a = b }` between
+    /// two single-owner dynamic-array locals frees the shared libc buffer
+    /// exactly ONCE. Unlike the statement path (defused explicitly by
+    /// `defuse_realiased_assigns`), the block **result** path is safe by a
+    /// different mechanism: the result reads `b` (a frame binding), so
+    /// `finalize_block_tail` always HOISTS it into a temp and
+    /// `hoist_result_past_decs` skips the escaping alias
+    /// (`collect_exit_escaping_locals`), emitting a single `FreeArray`. This
+    /// test pins that safety so a future hoist/escape refactor cannot silently
+    /// reintroduce the double-free (the 0xC0000409 family).
+    #[test]
+    fn test_free_array_reassign_as_block_result_freed_once() {
+        let (a, b) = (LocalId::new(0), LocalId::new(1));
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            array_dyn_ty(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(a),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    array_dyn_ty(),
+                    HirExprKind::Local(b),
+                )),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::with_result(
+                vec![array_local_decl(0), array_local_decl(1)],
+                assign,
+                sp(),
+            ),
+            locals: vec![array_local(0), array_local(1)],
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(f);
+        let mut errors = Vec::new();
+        run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            count_free_arrays(&prog.functions[0].body),
+            1,
+            "a tail-result re-aliasing assign between two dynamic-array locals \
+             must free the shared buffer once, not once per alias (double-free)"
+        );
     }
 
     fn shared_ty() -> HirType {

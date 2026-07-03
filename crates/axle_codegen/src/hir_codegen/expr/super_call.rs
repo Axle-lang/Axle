@@ -50,15 +50,13 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
     let self_slot = cg.resolve_param(ParamId(self_param_id), ctx_hint::SUPER_CALL_SELF)?;
     let ptr_ty = cg.opaque_ptr_type();
-    let self_val = self_slot.read(&cg.mcg.builder, ptr_ty.into(), labels::LL_SUPER_SELF)?;
+    let self_val = self_slot.read(cg.ir(), ptr_ty.into(), labels::LL_SUPER_SELF)?;
 
     // Lower the caller-supplied args and prepend `self`. Width
     // matching against the base ctor's LLVM signature is handled
     // upstream by `stmt::misc::super_arg_check` (`wrap_implicit_widening`
     // wraps mismatched numerics with a `HirCast` before this point).
     let lowered = args::lower_args_prepended(cg, self_val, &sc.args)?;
-    cg.mcg
-        .builder
-        .build_call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;
+    cg.ir().call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;
     Ok(())
 }

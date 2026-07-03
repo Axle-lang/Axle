@@ -24,6 +24,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -75,12 +76,9 @@ pub(super) fn deref<'ctx, 'hir>(
     if !v.is_pointer_value() {
         return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
     }
-    let ptr = v.into_pointer_value();
+    let ptr = expect_ptr(v, "deref operand is a pointer")?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    cg.mcg
-        .builder
-        .build_load(ty, ptr, labels::LL_DEREF)
-        .map_err(Into::into)
+    cg.ir().load(ty, ptr, labels::LL_DEREF).map_err(Into::into)
 }
 
 #[cfg(test)]

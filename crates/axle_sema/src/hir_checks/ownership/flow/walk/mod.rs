@@ -37,6 +37,20 @@ pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut Stat
     drain_deferred_frame(t, frame, state);
 }
 
+/// Walk `block` under `state`, then forget the block's own scope-locals: a
+/// binding declared inside a scoped block (an `if` / `try` / `catch` /
+/// `finally` / `synchronized` body) does not escape it, so a later branch
+/// `meet` must not see it. Pairing the walk with the forget in one call
+/// removes the "walked but forgot to forget" hazard when a new
+/// scoped-block-bearing `HirStmtKind` is added — the exhaustive `walk_stmt`
+/// match forces handling the walk, but cannot force the forget tail.
+pub(crate) fn walk_scoped_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
+    walk_block(t, block, state);
+    let mut locals: Vec<u32> = Vec::new();
+    branches::collect_block_locals(block, &mut locals);
+    state.forget_local_keys(&locals);
+}
+
 /// Walk a popped deferred frame LIFO. Each deferred body gets its
 /// own fresh frame pushed before the walk so a nested
 /// `defer { defer { … } }` lands on its own scope rather than

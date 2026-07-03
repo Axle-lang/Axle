@@ -19,6 +19,7 @@ use inkwell::IntPredicate;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
 /// `value` into every slot. The fast path emits a single
@@ -91,7 +92,7 @@ fn emit_memset_fill<'ctx, 'hir>(
         scalar_byte_size(elem_ty),
     ) {
         let total = i64_ty.const_int(c.saturating_mul(s), false);
-        cg.mcg.builder.build_memset(buffer, align, byte, total)?;
+        cg.ir().memset(buffer, align, byte, total)?;
         return Ok(());
     }
 
@@ -99,20 +100,16 @@ fn emit_memset_fill<'ctx, 'hir>(
     // up to that width so `build_int_mul` doesn't trip on
     // mismatched widths. `build_int_z_extend_or_bit_cast` is the
     // no-op when the widths already match.
-    let count_i64 = cg.mcg.builder.build_int_z_extend_or_bit_cast(
-        count,
-        i64_ty,
-        labels::LL_ARR_FILL_COUNT_I64,
-    )?;
+    let count_i64 =
+        cg.ir()
+            .int_z_extend_or_bit_cast(count, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
     let total_bytes =
         cg.mcg
             .builder
             .build_int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
     // `build_memset(dest, align, val, size)` lowers to
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
-    cg.mcg
-        .builder
-        .build_memset(buffer, align, byte, total_bytes)?;
+    cg.ir().memset(buffer, align, byte, total_bytes)?;
     Ok(())
 }
 
@@ -175,41 +172,30 @@ fn emit_loop_fill<'ctx, 'hir>(
     let one = counter_ty.const_int(1, false);
 
     let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
         .get_parent()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_DETACHED_BLOCK))?;
-    let cond_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_ARR_FILL_COND);
-    let body_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_ARR_FILL_BODY);
-    let exit_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_ARR_FILL_EXIT);
+    let cond_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_COND);
+    let body_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_BODY);
+    let exit_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_EXIT);
 
     let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
-    cg.mcg.builder.build_store(counter, zero)?;
-    cg.mcg.builder.build_unconditional_branch(cond_bb)?;
+    cg.ir().store(counter, zero)?;
+    cg.ir().br(cond_bb)?;
 
-    cg.mcg.builder.position_at_end(cond_bb);
-    let cur = cg
-        .mcg
-        .builder
-        .build_load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
-        .into_int_value();
-    let cmp =
-        cg.mcg
-            .builder
-            .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(cmp, body_bb, exit_bb)?;
+    cg.ir().position(cond_bb);
+    let cur = expect_int(
+        cg.ir().load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?,
+        "array-fill loop counter loads as an integer",
+    )?;
+    let cmp = cg
+        .ir()
+        .int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
+    cg.ir().cond_br(cmp, body_bb, exit_bb)?;
 
-    cg.mcg.builder.position_at_end(body_bb);
+    cg.ir().position(body_bb);
     // SAFETY: `cur` is the loop counter, kept in `0..count` by the
     // `ULT cur, count` guard above, and `buffer` is the `count`-element
     // allocation being filled — so the in-bounds GEP never steps past
@@ -219,15 +205,15 @@ fn emit_loop_fill<'ctx, 'hir>(
             .builder
             .build_in_bounds_gep(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
     };
-    cg.mcg.builder.build_store(gep, v)?;
+    cg.ir().store(gep, v)?;
     let next = cg
         .mcg
         .builder
         .build_int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
-    cg.mcg.builder.build_store(counter, next)?;
-    cg.mcg.builder.build_unconditional_branch(cond_bb)?;
+    cg.ir().store(counter, next)?;
+    cg.ir().br(cond_bb)?;
 
-    cg.mcg.builder.position_at_end(exit_bb);
+    cg.ir().position(exit_bb);
     Ok(())
 }
 

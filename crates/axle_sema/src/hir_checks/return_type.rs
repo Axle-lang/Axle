@@ -13,7 +13,7 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         ReturnTypeChecker {
             expected: &f.return_type,
             types: &program.types,
@@ -21,7 +21,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             errors,
         }
         .visit_block(&f.body);
-    }
+    });
 }
 
 struct ReturnTypeChecker<'a> {

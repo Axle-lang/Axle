@@ -172,14 +172,6 @@ pub const LL_IFX_ELSE: &str = "ifx.else";
 pub const LL_IFX_MERGE: &str = "ifx.merge";
 pub const LL_IFX_PHI: &str = "ifx.phi";
 
-/// Diagnostic branch names — used by `require_branch_exit` /
-/// `single_incoming_phi` in `expr::control` to label which branch
-/// of a value-producing `if` failed to surface an exit block.
-/// Not LLVM labels, but kept here so every `"then"` / `"else"`
-/// literal in codegen flows from one source.
-pub const DIAG_BRANCH_THEN: &str = "then";
-pub const DIAG_BRANCH_ELSE: &str = "else";
-
 /// Null-coalesce diamond — `lhs ?? rhs` builds a single
 /// `is_null lhs` check and routes through these labels for
 /// readability in the emitted IR (the value flows phi-style at
@@ -360,6 +352,14 @@ pub const LL_ARR_FREE_BODY_BB: &str = "arr.free.body";
 pub const LL_ARR_FREE_CLEANUP_BB: &str = "arr.free.cleanup";
 pub const LL_ARR_FREE_CONT_BB: &str = "arr.free.cont";
 pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
+pub const LL_ARR_FREE_STRING_CALL: &str = "arr.free.string";
+// Single-slot reclaim (`mem/reclaim_slot.rs`): drop the displaced element
+// of an owned collection slot before a mutator overwrites it. One
+// iteration of the `arr.free` walk (null-skip + per-slot cleanup), so the
+// vocabulary mirrors `LL_ARR_FREE_*` under its own prefix.
+pub const LL_RECLAIM_IS_NULL: &str = "reclaim.is_null";
+pub const LL_RECLAIM_CLEANUP_BB: &str = "reclaim.cleanup";
+pub const LL_RECLAIM_CONT_BB: &str = "reclaim.cont";
 // Memset fast path (`fill_heap_buffer` → `emit_memset_fill`): the
 // element count widened to `i64` and the resulting byte count fed
 // to `llvm.memset`. Distinct from `LL_ARR_FILL_*` so the two

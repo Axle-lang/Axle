@@ -135,8 +135,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(true),
                 then_block: HirBlock::new(vec![HirStmt::new(HirStmtKind::Continue, sp())], sp()),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             sp(),
         )

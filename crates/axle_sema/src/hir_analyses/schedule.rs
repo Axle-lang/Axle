@@ -1,0 +1,207 @@
+//! The analyses schedule — the ordered table of read-only stamps.
+//!
+//! This is the *policy* half of the analyses phase: which analyses run,
+//! in which order, and which `analyses_run` bit each flips. The
+//! *mechanism* (run in order, time each, fire `on_ran`, validate order)
+//! is [`axle_sema_kernel::pass::Schedule`].
+//!
+//! Order is load-bearing and authored here as data, not code. The
+//! `requires` column names the real intra-phase data dependencies;
+//! [`Schedule::try_new`](axle_sema_kernel::pass::Schedule::try_new)
+//! rejects a violated order in every build profile (it never re-sorts).
+//! Dependencies on passes outside this phase (e.g. `alloc_routing`
+//! reading the transform `uninit_alloc`'s result) are honoured by phase
+//! ordering in `orchestrate`, not expressible here.
+
+use super::*;
+use axle_hir::HirProgram;
+use axle_sema_kernel::pass::{always, no_hook, OrderError, PassEntry, Schedule};
+
+/// One analysis row: its label, its intra-phase `requires`, the compute
+/// entry point, and the `analyses_run` bit it flips on completion.
+macro_rules! analysis {
+    ($label:literal, $run:path $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
+        PassEntry {
+            label: $label,
+            requires: analysis!(@req $($req)?),
+            gate: always,
+            run: |p, _s| $run(p),
+            on_ran: analysis!(@flip $($flip)?),
+        }
+    };
+    (@req $req:expr) => { $req };
+    (@req) => { &[] };
+    (@flip $flip:ident) => { |p: &mut HirProgram| p.analyses_run.$flip = true };
+    (@flip) => { no_hook };
+}
+
+/// Build the read-only analyses schedule. Every row flips its
+/// `analyses_run` bit via `on_ran`, except `trait_box_synth` (which has
+/// no `AnalysesRun` field — it materialises vtable rows and is verified
+/// through the resulting dispatch, not a ran-bit).
+///
+/// # Errors
+/// [`OrderError`] when the authored table violates its own `requires`
+/// column — a table-authoring bug, unreachable while the pinned-order
+/// tests hold.
+pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderError> {
+    Schedule::try_new(vec![
+        // `may_throw` fixpoint: which user functions can propagate an
+        // exception. Drives codegen's polling-skip optimisation.
+        analysis!("may_throw", may_throw::compute, flips = may_throw),
+        // Tail-call detector — codegen reads `tail_call_sites` after
+        // `build_call` and stamps the LLVM `tail` qualifier.
+        analysis!("tail_call", tail_call::compute, flips = tail_call),
+        // Project the tail-call site set onto each `Call` node's
+        // `effect.tail_position`. Reads `tail_call`'s result.
+        analysis!(
+            "call_effects",
+            call_effects::run,
+            requires = &["tail_call"],
+            flips = call_effects
+        ),
+        // Per-fn purity classification — drives `memory(none)`.
+        analysis!("purity", purity::run, flips = purity),
+        // Per-fn termination — drives `willreturn` / `mustprogress`.
+        analysis!("termination", termination::compute, flips = termination),
+        // Per-fn "always throws" — drives the LLVM `cold` attribute.
+        analysis!("cold_fn", cold_fn::run, flips = cold_fn),
+        // Per-fn arena usage — drives `emit_arena_reset_if_used`.
+        analysis!("arena_usage", arena_usage::compute, flips = arena_usage),
+        // Per-ctor "all fields initialised" — drives the
+        // skip-pre-ctor-memset optimisation. (FFI-string ownership runs
+        // earlier, before async lowering; see `orchestrate`.)
+        analysis!("ctor_init", ctor_init::run, flips = ctor_init),
+        // Per-type "needs pre-ctor memset". Reads `ctor_inits_all`.
+        analysis!(
+            "zero_init",
+            zero_init::run,
+            requires = &["ctor_init"],
+            flips = zero_init
+        ),
+        // Per-loop "body has outer-continue" classification — drives
+        // codegen's increment-folded vs dedicated update-bb choice.
+        analysis!("loop_shape", loop_shape::run, flips = loop_shape),
+        // Per-allocation-site tier decision — stamps `HirAllocStrategy`.
+        // Runs after the `uninit_alloc` transform (phase-ordered in
+        // `orchestrate`), so no intra-phase `requires`.
+        analysis!("alloc_routing", alloc_routing::run, flips = alloc_routing),
+        // Per-loop arena-scope classification.
+        analysis!(
+            "loop_arena_scope",
+            loop_arena_scope::compute,
+            flips = loop_arena_scope
+        ),
+        // Per-loop unroll/vectorize directive.
+        analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
+        // Per-expression signedness stamps on index / range exprs.
+        analysis!(
+            "index_signedness",
+            index_signedness::run,
+            flips = index_signedness
+        ),
+        // Per-fn effective return type (`void main` → `i32 main`).
+        analysis!(
+            "main_signature",
+            main_signature::run,
+            flips = main_signature
+        ),
+        // Per-fn implicit-tail-return shape. Reads
+        // `effective_return_type`.
+        analysis!(
+            "tail_expr",
+            tail_expr::run,
+            requires = &["main_signature"],
+            flips = tail_expr
+        ),
+        // Per-parameter LLVM-ABI attribute summary.
+        analysis!(
+            "param_abi_attrs",
+            param_abi_attrs::run,
+            flips = param_abi_attrs
+        ),
+        // Per-field-load ABI attribute summary.
+        analysis!(
+            "load_abi_attrs",
+            load_abi_attrs::run,
+            flips = load_abi_attrs
+        ),
+        // Per-function `alwaysinline` decision.
+        analysis!(
+            "inline_decision",
+            inline_decision::run,
+            flips = inline_decision
+        ),
+        // Per-class subclass closure — exception-dispatch lookup.
+        analysis!(
+            "subclass_closure",
+            subclass_closure::run,
+            flips = subclass_closure
+        ),
+        // Per-`(trait, class)` dispatch row.
+        analysis!("trait_vtables", trait_vtables::run, flips = trait_vtables),
+        // Primitive→trait coercion boxes. Reads/extends `trait_vtables`,
+        // which clears and rebuilds the table, so this must run after.
+        // No `AnalysesRun` bit — verified through the dispatch it emits.
+        analysis!(
+            "trait_box_synth",
+            trait_box_synth::run,
+            requires = &["trait_vtables"]
+        ),
+        // Per-fn "is a generic-template body" stamp.
+        analysis!("template_body", template_body::run, flips = template_body),
+        // Per-fn faithful-libm intrinsic stamp (order-independent).
+        analysis!(
+            "intrinsic_lowering",
+            intrinsic_lowering::run,
+            flips = intrinsic_lowering
+        ),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The authored order — the exact analysis sequence codegen and the
+    /// downstream stamps depend on. Pinned so an accidental reorder or a
+    /// dropped row reddens here, not in a hard-to-trace miscompile.
+    const EXPECTED_ORDER: &[&str] = &[
+        "may_throw",
+        "tail_call",
+        "call_effects",
+        "purity",
+        "termination",
+        "cold_fn",
+        "arena_usage",
+        "ctor_init",
+        "zero_init",
+        "loop_shape",
+        "alloc_routing",
+        "loop_arena_scope",
+        "loop_unroll",
+        "index_signedness",
+        "main_signature",
+        "tail_expr",
+        "param_abi_attrs",
+        "load_abi_attrs",
+        "inline_decision",
+        "subclass_closure",
+        "trait_vtables",
+        "trait_box_synth",
+        "template_body",
+        "intrinsic_lowering",
+    ];
+
+    #[test]
+    fn test_analyses_schedule_order_matches_expected_chain() {
+        let schedule = analyses_schedule().expect("the authored analyses table is well-ordered");
+        let labels: Vec<&str> = schedule.labels().collect();
+        assert_eq!(labels, EXPECTED_ORDER);
+    }
+
+    #[test]
+    fn test_analyses_schedule_requires_are_satisfied_by_order() {
+        assert!(analyses_schedule().is_ok());
+    }
+}

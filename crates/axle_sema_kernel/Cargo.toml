@@ -1,0 +1,9 @@
+[package]
+name = "axle_sema_kernel"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+axle_common.workspace = true

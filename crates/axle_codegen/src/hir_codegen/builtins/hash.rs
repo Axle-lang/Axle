@@ -46,6 +46,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_hir::{HirExpr, HirType};
 use inkwell::module::Linkage;
@@ -95,7 +96,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         // probing isn't pathological on the monotonic-allocation
         // case.
         HirType::User(_) => {
-            let ptr_v = lowered.into_pointer_value();
+            let ptr_v = expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
             let i64_ty = cg.context.i64_type();
             let int_v = cg
                 .mcg
@@ -126,12 +127,12 @@ fn load_hash_key<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
 ) -> Result<(BasicValueEnum<'ctx>, BasicValueEnum<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let lo = cg.mcg.builder.build_load(
+    let lo = cg.ir().load(
         i64_ty,
         hash_seed_global(cg, LL_HASH_SEED_LO).as_pointer_value(),
         labels::LL_NOOP,
     )?;
-    let hi = cg.mcg.builder.build_load(
+    let hi = cg.ir().load(
         i64_ty,
         hash_seed_global(cg, LL_HASH_SEED_HI).as_pointer_value(),
         labels::LL_NOOP,
@@ -151,10 +152,10 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
     let symbol = stdlib_symbol::mangle(mod_path::RANDOM, fn_name::NEXT_I64);
     let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
     for name in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
-        let site = cg.mcg.builder.build_call(func, &[], labels::LL_NOOP)?;
+        let site = cg.ir().call(func, &[], labels::LL_NOOP)?;
         let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
         let g = hash_seed_global(cg, name);
-        cg.mcg.builder.build_store(g.as_pointer_value(), word)?;
+        cg.ir().store(g.as_pointer_value(), word)?;
     }
     Ok(())
 }
@@ -171,44 +172,43 @@ fn inline_mix_i64<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let (k0, k1) = load_hash_key(cg)?;
-    let k0 = k0.into_int_value();
-    let k1 = k1.into_int_value();
-    let x = v.into_int_value();
-    let builder = &cg.mcg.builder;
+    let k0 = expect_int(k0, "hash seed lo (k0) is i64")?;
+    let k1 = expect_int(k1, "hash seed hi (k1) is i64")?;
+    let x = expect_int(v, "hash_key integer key is i64")?;
     // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
-    let h0 = builder.build_xor(x, k0, labels::LL_NOOP)?;
+    let h0 = cg.ir().xor(x, k0, labels::LL_NOOP)?;
     let c1 = i64_ty.const_int(SPLITMIX64_MUL1, false);
     let h1 = {
-        let shifted = builder.build_right_shift(
+        let shifted = cg.ir().right_shift(
             h0,
             i64_ty.const_int(SPLITMIX64_SHIFT1, false),
             false,
             labels::LL_NOOP,
         )?;
-        let xored = builder.build_xor(h0, shifted, labels::LL_NOOP)?;
-        builder.build_int_mul(xored, c1, labels::LL_NOOP)?
+        let xored = cg.ir().xor(h0, shifted, labels::LL_NOOP)?;
+        cg.ir().int_mul(xored, c1, labels::LL_NOOP)?
     };
     let c2 = i64_ty.const_int(SPLITMIX64_MUL2, false);
     let h2 = {
-        let shifted = builder.build_right_shift(
+        let shifted = cg.ir().right_shift(
             h1,
             i64_ty.const_int(SPLITMIX64_SHIFT2, false),
             false,
             labels::LL_NOOP,
         )?;
-        let xored = builder.build_xor(h1, shifted, labels::LL_NOOP)?;
-        builder.build_int_mul(xored, c2, labels::LL_NOOP)?
+        let xored = cg.ir().xor(h1, shifted, labels::LL_NOOP)?;
+        cg.ir().int_mul(xored, c2, labels::LL_NOOP)?
     };
-    let shifted = builder.build_right_shift(
+    let shifted = cg.ir().right_shift(
         h2,
         i64_ty.const_int(SPLITMIX64_SHIFT3, false),
         false,
         labels::LL_NOOP,
     )?;
-    let h3 = builder.build_xor(h2, shifted, labels::LL_NOOP)?;
+    let h3 = cg.ir().xor(h2, shifted, labels::LL_NOOP)?;
     // Mask the bijection's output with the independent high key so a
     // single observed hash can't be inverted back to k0.
-    let keyed = builder.build_xor(h3, k1, labels::LL_NOOP)?;
+    let keyed = cg.ir().xor(h3, k1, labels::LL_NOOP)?;
     Ok(keyed.into())
 }
 
@@ -240,10 +240,9 @@ fn call_hash_string<'ctx, 'hir>(
     );
     let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
     let (k0, k1) = load_hash_key(cg)?;
-    let site =
-        cg.mcg
-            .builder
-            .build_call(func, &[s.into(), k0.into(), k1.into()], labels::LL_NOOP)?;
+    let site = cg
+        .ir()
+        .call(func, &[s.into(), k0.into(), k1.into()], labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())
 }
 
@@ -251,7 +250,7 @@ fn widen_int_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_v = v.into_int_value();
+    let int_v = expect_int(v, "hash_key narrow integer key is an integer")?;
     let i64_ty = cg.context.i64_type();
     if int_v.get_type().get_bit_width() == 64 {
         return Ok(int_v.into());

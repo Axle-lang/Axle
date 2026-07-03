@@ -54,7 +54,7 @@ newline.
 | `lower/decls.rs` | functions, variables, type aliases, `use`, annotations, the `pub` marker |
 | `lower/aggregates.rs` | `class` / `struct` / `trait` / `enum` and their members |
 | `lower/stmts.rs` | `let`/`if`/`while`/`for`/`match`/`try`/`return`/`defer`/blocks/… |
-| `lower/exprs/` | expressions (`mod.rs` dispatcher) + operator precedence / literal escaping (`atoms.rs`); `exprs/matching.rs` reconstructs a `match type T { Pattern => body, … }` arm-by-arm |
+| `lower/exprs/` | expressions (`mod.rs` dispatcher) + operator precedence / literal escaping (`atoms.rs`); `exprs/matching.rs` reconstructs a `match type T { Pattern => body, … }` arm-by-arm; `exprs/patterns.rs` lowers the value-`match` pattern grammar (variants, literals, ranges, or-patterns, struct shapes) |
 | `lower/types.rs` | type syntax (surface spelling, generics, SIMD, nullable, …) |
 
 Because parentheses are **not** stored on the AST, the expression lowerer

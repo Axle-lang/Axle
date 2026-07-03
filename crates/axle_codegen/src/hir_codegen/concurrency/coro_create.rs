@@ -35,13 +35,11 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
 
     // Word 0: __state = START. The pend / local fields are always
     // written before read by machine construction, so no memset.
-    let state_gep =
-        cg.mcg
-            .builder
-            .build_struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
-    cg.mcg
-        .builder
-        .build_store(state_gep, i64_ty.const_int(ASYNC_STATE_START as u64, false))?;
+    let state_gep = cg
+        .ir()
+        .struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
+    cg.ir()
+        .store(state_gep, i64_ty.const_int(ASYNC_STATE_START as u64, false))?;
 
     // Null the owned-string fields so the frame teardown's free is a no-op
     // until the body assigns them — `frame_pool` recycles frames, so a
@@ -55,26 +53,20 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     let owned_str_fields = hir_fn.async_owned_string_fields.clone();
     let null_ptr = ptr_ty.const_null();
     for &idx in &owned_str_fields {
-        let gep = cg.mcg.builder.build_struct_gep(
-            frame_st,
-            frame_ptr,
-            idx,
-            &labels::ll_field_gep(idx),
-        )?;
-        cg.mcg.builder.build_store(gep, null_ptr)?;
+        let gep = cg
+            .ir()
+            .struct_gep(frame_st, frame_ptr, idx, &labels::ll_field_gep(idx))?;
+        cg.ir().store(gep, null_ptr)?;
     }
 
     // Move the evaluated args into the parameter fields (1..=N).
     for (i, arg) in cc.args.iter().enumerate() {
         let value = cg.lower_expr(arg)?;
         let idx = (i + 1) as u32;
-        let gep = cg.mcg.builder.build_struct_gep(
-            frame_st,
-            frame_ptr,
-            idx,
-            &labels::ll_field_gep(idx),
-        )?;
-        cg.mcg.builder.build_store(gep, value)?;
+        let gep = cg
+            .ir()
+            .struct_gep(frame_st, frame_ptr, idx, &labels::ll_field_gep(idx))?;
+        cg.ir().store(gep, value)?;
     }
 
     // Owned-string field-offset descriptor: a static `[i64 x N]` of byte
@@ -104,7 +96,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     );
     let create_fn = cg.declare_runtime_fn(symbol::CORO_CREATE, create_ty)?;
     let resume_ptr = resume_fn.as_global_value().as_pointer_value();
-    let call = cg.mcg.builder.build_call(
+    let call = cg.ir().call(
         create_fn,
         &[
             resume_ptr.into(),

@@ -16,9 +16,7 @@ use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::Expression as AstExpression;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    GlobalId, HirExpr, HirExprKind, HirLocal, HirPattern, HirType, HirTypeDef, LocalId, TypeId,
-};
+use axle_hir::{GlobalId, HirExpr, HirExprKind, HirPattern, HirType, HirTypeDef, LocalId, TypeId};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen
 /// does not yet lower surface as [`HirPattern::Unsupported`] so the
@@ -56,13 +54,7 @@ pub(super) fn convert_pattern(
                         mutability: Mutability::Mutable,
                     },
                 );
-                ctx.fn_ctx.current_locals.push(HirLocal {
-                    id: local,
-                    name: name.clone(),
-                    ty: scrutinee_ty.clone(),
-                    span,
-                    ..Default::default()
-                });
+                ctx.push_local(local, name, scrutinee_ty.clone(), span);
                 HirPattern::Binding(local)
             }
         },
@@ -256,13 +248,7 @@ fn bind_payload_locals(
                     mutability: Mutability::Mutable,
                 },
             );
-            ctx.fn_ctx.current_locals.push(HirLocal {
-                id: local,
-                name: bind_name.clone(),
-                ty: field_ty,
-                span,
-                ..Default::default()
-            });
+            ctx.push_local(local, bind_name, field_ty, span);
             (i as u32, local)
         })
         .collect()

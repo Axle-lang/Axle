@@ -12,6 +12,7 @@ use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 use inkwell::types::{BasicType, VectorType};
@@ -28,7 +29,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = cg.lower_expr(&args[0])?.into_vector_value();
+    let v = expect_vector(cg.lower_expr(&args[0])?, "vec sum: operand is a vector")?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     if has_runtime_kernel(shape) && shape.elem.is_float() {
         return emit_runtime_reduce(
@@ -53,10 +54,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
             .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
         let zero = elem_ll.into_float_type().const_zero();
         let args: [BasicMetadataValueEnum<'ctx>; 2] = [zero.into(), v.into()];
-        let site = cg
-            .mcg
-            .builder
-            .build_call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
+        let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
         llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
     } else {
@@ -68,10 +66,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
             .get_function(&intrinsic_name)
             .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
         let args: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
-        let site = cg
-            .mcg
-            .builder
-            .build_call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
+        let site = cg.ir().call(func, &args, labels::LL_VEC_REDUCE_IADD)?;
         llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
     }
@@ -91,7 +86,10 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = cg.lower_expr(&args[0])?.into_vector_value();
+    let v = expect_vector(
+        cg.lower_expr(&args[0])?,
+        "vec reduce min/max: operand is a vector",
+    )?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let op = if is_max { VectorOp::Max } else { VectorOp::Min };
     if has_runtime_kernel(shape) && shape.elem.is_float() {
@@ -149,7 +147,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         .get_function(&intrinsic_name)
         .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
     let metadata: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
-    let site = cg.mcg.builder.build_call(func, &metadata, label)?;
+    let site = cg.ir().call(func, &metadata, label)?;
     llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
 }
@@ -185,20 +183,17 @@ fn emit_runtime_reduce<'ctx, 'hir>(
     // `alloc/stack.rs::build_entry_alloca` for the canonical idiom.
     let in_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_REDUCE_IN)?;
     let out_ptr = cg.build_entry_alloca(elem_ll, labels::LL_VEC_REDUCE_OUT)?;
-    cg.mcg.builder.build_store(in_ptr, inputs.v)?;
+    cg.ir().store(in_ptr, inputs.v)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
     let sym = symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.bit_tag(), inputs.shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty)?;
-    let _ = cg.mcg.builder.build_call(
+    let _ = cg.ir().call(
         f,
         &[in_ptr.into(), out_ptr.into()],
         labels::LL_VEC_REDUCE_OUT,
     )?;
-    let loaded = cg
-        .mcg
-        .builder
-        .build_load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_OUT)?;
+    let loaded = cg.ir().load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_OUT)?;
     Ok(loaded)
 }

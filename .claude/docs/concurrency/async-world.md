@@ -24,11 +24,15 @@ becomes roughly:
 
 ```
 fn fetch(__frame: *mut __AsyncFrame$fetch) : i64 {
-    match __frame.__state {
-        0 => { store partA args; __state = 1; return 0 }  // suspend
-        1 => { if !isDone(pending) { return 0 }           // re-entry guard
-               let r = await_consume(pending);
-               __state = DONE; widen(r + "!") }
+    while (true) {
+        if (__frame.__state == 0) {
+            __frame.__pend_0 = partA(__frame.x);      // register the inner future
+            __frame.__state = 1; return 0             // suspend
+        } else if (__frame.__state == 1) {
+            if !isDone(__frame.__pend_0) { return 0 } // re-entry guard
+            let r = await __frame.__pend_0;
+            __frame.__state = DONE; return widen(r + "!")
+        }
     }
 }
 ```
@@ -39,9 +43,15 @@ Key invariants:
 - A suspension `return 0` signals "not done yet" to the scheduler.
 - A final `return widened_result` with `__state = DONE` signals completion.
 
-Five sub-modules: `segments` (split body at suspension points),
-`frame` (synthesise the `__AsyncFrame$f` class), `rewrite` (produce the
-state-machine fn body), `normalize` (cleanup), `mod` (orchestrate).
+Five sub-modules: `normalize` (hoist every `await` into its own
+`let __awN = await …;` statement — the segmenter's single suspension
+shape), `frame` (synthesise the `__AsyncFrame$f` struct: `__state` at
+field 0, params, hoisted locals, then one `__pend_k` per await site),
+`rewrite` (`RefRewriter` — every `Local` / `Param` becomes a
+frame-field access, every `Return` is prefixed with the
+`__state = DONE` store), `segments` (split the statement stream at the
+await sites and assemble the `while(true)` dispatch machine), `mod`
+(orchestrate).
 
 See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
 
@@ -121,8 +131,12 @@ later throw in the same scheduler pass cannot overwrite the message a still-
 pending capture would deliver. When the awaiter consumes the handle,
 `axle_coro_await` re-stashes the exception (rebuilding the placeholder from
 the snapshot for a native throw) so the post-call poll fires normally on the
-awaiting thread. A bare `try`/`catch` around an `await` catches it inline
-(E0722 narrowed). See [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md).
+awaiting thread. The `Await` / `AwaitTimeout` node ids carry the same
+owned-local cleanup stamp a throwing call gets (drop_insertion's
+`CallIdCollector` includes them), so the unwind edge after the consume
+frees the locals live across the await instead of leaking them (codegen
+polls via `emit_post_call_unwind_check` in `await_op.rs`). A bare
+`try`/`catch` around an `await` catches it inline (E0722 narrowed). See [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md).
 
 ---
 

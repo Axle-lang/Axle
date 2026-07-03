@@ -18,7 +18,7 @@ use crate::hir_builder::types::resolve_type;
 use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirCatchClause, HirExpr, HirLocal, HirResourceDecl, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirCatchClause, HirExpr, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     // Flip the program-wide exception flag so codegen's
@@ -172,13 +172,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
     // exception pointer into. Without this, the bound name resolves
     // in scope but has no backing storage at codegen time, so a read
     // of the caught variable would address an undeclared slot.
-    ctx.fn_ctx.current_locals.push(HirLocal {
-        id: local,
-        name: c.variable_name.clone(),
-        ty: exc_ty.clone(),
-        span: c.span,
-        ..Default::default()
-    });
+    ctx.push_local(local, &c.variable_name, exc_ty.clone(), c.span);
     let body = ctx.with_scope(|ctx| {
         ctx.fn_ctx.scope.declare(
             c.variable_name.clone(),
@@ -215,13 +209,7 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
     // the resource binding when assembling the function. Same
     // rationale as `lower_catch` — without this, the name resolves
     // in scope but lacks an alloca slot.
-    ctx.fn_ctx.current_locals.push(HirLocal {
-        id: local,
-        name: r.name.clone(),
-        ty: ty.clone(),
-        span: r.span,
-        ..Default::default()
-    });
+    ctx.push_local(local, &r.name, ty.clone(), r.span);
     HirResourceDecl {
         local,
         name: r.name.clone(),

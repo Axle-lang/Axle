@@ -4,10 +4,8 @@
 //! [`super::promoter::StackPromoter`] to decide which allocations
 //! stay heap-resident vs. get rewritten to `StackAlloc`.
 
-use super::{
-    callee_retains_arg_async, resolve_call_fid, CalleeAsyncMap, CalleeOwnershipMap, MethodFidMap,
-    OriginMap, OriginVariants,
-};
+use super::{OriginMap, OriginVariants};
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 use std::collections::HashSet;
@@ -16,18 +14,14 @@ use std::collections::HashSet;
 /// `HirNodeId`s of `HeapAlloc` nodes that escape.
 pub(super) fn collect_escaped_block(
     block: &HirBlock,
-    callee_ownership: &CalleeOwnershipMap,
-    method_fids: &MethodFidMap,
-    callee_async: &CalleeAsyncMap,
+    facts: &OwnershipFacts,
 ) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
     let mut collector = EscapeCollector {
         escaped: HashSet::new(),
         escaped_locals: HashSet::new(),
         reassigns: Vec::new(),
-        callee_ownership,
-        method_fids,
-        callee_async,
+        facts,
         local_origins: &local_origins,
     };
     collector.visit_block(block);
@@ -53,9 +47,7 @@ struct EscapeCollector<'a> {
     escaped_locals: HashSet<u32>,
     /// `(target_local, source)` for every reassignment to a local.
     reassigns: Vec<(u32, ReassignSource)>,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
-    callee_async: &'a CalleeAsyncMap,
+    facts: &'a OwnershipFacts,
     local_origins: &'a OriginMap,
 }
 
@@ -212,9 +204,8 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // here; arena promotion is already disabled inside them, so
                 // the worst case is a heap alloc that could have been
                 // arena — never a use-after-free.)
-                let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, arg) in c.args.iter().enumerate() {
-                    if callee_retains_arg_async(fid, i, self.callee_ownership, self.callee_async) {
+                    if self.facts.retains_arg_async(&c.target, i) {
                         self.mark_if_heap(arg);
                     }
                 }

@@ -121,6 +121,20 @@ pub struct HirFieldExpr {
     pub load_attrs: LoadAbiAttrs,
 }
 
+impl HirFieldExpr {
+    /// A field access with real `(receiver, index, origin)` and `load_attrs`
+    /// at its `Default` — the shape sema builds before
+    /// `analysis::load_abi_attrs::run` stamps the load attributes.
+    pub fn new(receiver: Box<HirExpr>, index: u32, origin: TypeId) -> Self {
+        Self {
+            receiver,
+            index,
+            origin,
+            load_attrs: LoadAbiAttrs::default(),
+        }
+    }
+}
+
 /// LLVM attribute summary for a memory load that materialises a
 /// pointer-typed value. The fields mirror the LLVM `!nonnull`,
 /// `!noundef`, and `!dereferenceable` metadata. Only `nonnull` is

@@ -74,15 +74,13 @@ pub(in crate::hir_builder) fn synthesize_trait(
             // every `recv.method()` call site expect one extra argument.
             let mut params: Vec<HirParameter> = Vec::with_capacity(m.params.len());
             for (i, p_ty) in m.params.iter().enumerate() {
-                params.push(HirParameter {
-                    id: ctx.alloc_param_id(),
-                    name: axle_hir::naming::synthetic_arg_name(i),
-                    ty: lower_type_ref(ctx, p_ty, span),
-                    ownership: axle_ast::OwnershipKind::default(),
+                params.push(HirParameter::new(
+                    ctx.alloc_param_id(),
+                    axle_hir::naming::synthetic_arg_name(i),
+                    lower_type_ref(ctx, p_ty, span),
+                    axle_ast::OwnershipKind::default(),
                     span,
-                    slot_class: axle_hir::SlotClass::default(),
-                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
-                });
+                ));
             }
             let return_type = lower_type_ref(ctx, &m.return_type, span);
             // Reuse the class-side helper: it resolves each fully-

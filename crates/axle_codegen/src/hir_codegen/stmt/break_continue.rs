@@ -39,9 +39,7 @@ pub(in crate::hir_codegen) fn lower_break(cg: &mut ProgramCodegen) -> Result<(),
     if let Some(mark) = target.arena_mark {
         arena_inline::emit_arena_reset_to_mark(cg, mark)?;
     }
-    cg.mcg
-        .builder
-        .build_unconditional_branch(target.break_block)?;
+    cg.ir().br(target.break_block)?;
     Ok(())
 }
 
@@ -66,8 +64,6 @@ pub(in crate::hir_codegen) fn lower_continue(cg: &mut ProgramCodegen) -> Result<
     if let Some(mark) = target.arena_mark {
         arena_inline::emit_arena_reset_to_mark(cg, mark)?;
     }
-    cg.mcg
-        .builder
-        .build_unconditional_branch(target.continue_block)?;
+    cg.ir().br(target.continue_block)?;
     Ok(())
 }

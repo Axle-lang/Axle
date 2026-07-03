@@ -1,0 +1,24 @@
+//! Shared foundation for the post-lowering sema passes — the floor the
+//! analyses (`hir_analyses`), transforms (`hir_passes`), and checks
+//! (`hir_checks`) stand on *before* they reach the language-agnostic L0
+//! scheduler (`axle_sema_kernel`).
+//!
+//! The lowering half of sema has a mature carrier
+//! (`hir_builder::ctx::LowerCtx` / `FunctionCtx` / `tables::IdTable`); this
+//! module is the pass half's counterpart. Without it, safety-critical facts
+//! — most dangerously "does this callee retain / consume its argument" —
+//! get re-derived independently per pass, a silent drift channel. It holds
+//! the single source each pass reads down into instead of cloning sideways.
+//!
+//! Modules:
+//! - [`ownership_facts`] — [`ownership_facts::OwnershipFacts`]: the one
+//!   call-target → `FunctionId` resolver + per-parameter `own` ownership
+//!   table, built once from the program.
+//! - [`string_facts`] — the shared owned-`String` producer predicate.
+//! - [`schedule_report`] — the one sink turning a scheduler
+//!   [`OrderError`](axle_sema_kernel::pass::OrderError) into an internal
+//!   diagnostic.
+
+pub(crate) mod ownership_facts;
+pub(crate) mod schedule_report;
+pub(crate) mod string_facts;

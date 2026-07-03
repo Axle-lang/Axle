@@ -38,6 +38,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirNodeId, HirType};
 use inkwell::types::BasicType;
@@ -78,10 +79,12 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
         .lower_expr(inner)?
         .expect_pointer("Shared::wrap source")?;
     let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
-    let shared = RuntimeCall::new(cg, symbol::SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
-        .arg_int(size)
-        .build_basic(labels::LL_SHARED_ALLOC)?
-        .into_pointer_value();
+    let shared = expect_ptr(
+        RuntimeCall::new(cg, symbol::SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
+            .arg_int(size)
+            .build_basic(labels::LL_SHARED_ALLOC)?,
+        "axle_shared_alloc returns a pointer",
+    )?;
     // `axle_shared_alloc` surfaces OOM as a catchable Axle exception and
     // returns null; poll for it before dereferencing the result so the
     // exception propagates / is caught instead of memcpy-ing into null.
@@ -98,7 +101,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // concrete class. Alignment 1 is a conservative lower bound — both
     // pointers come from allocators that over-align — and never
     // mis-states the ABI.
-    cg.mcg.builder.build_memcpy(shared, 1, src, 1, size)?;
+    cg.ir().memcpy(shared, 1, src, 1, size)?;
     // The operand is `Consumed` at sema (and excluded from
     // drop-insertion), so reclaim its old buffer here.
     RuntimeCall::new(cg, symbol::FREE, RuntimeReturn::Void)
@@ -133,61 +136,50 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // returns 1 when the count just reached zero — i.e. this was the
     // last live strong reference.
     let i32_ty = cg.context.i32_type().as_basic_type_enum();
-    let rc = RuntimeCall::new(cg, symbol::REFCOUNT_DECREMENT, RuntimeReturn::Basic(i32_ty))
-        .arg_ptr(shared)
-        .build_basic(labels::LL_REFCOUNT_DEC)?
-        .into_int_value();
+    let rc = expect_int(
+        RuntimeCall::new(cg, symbol::REFCOUNT_DECREMENT, RuntimeReturn::Basic(i32_ty))
+            .arg_ptr(shared)
+            .build_basic(labels::LL_REFCOUNT_DEC)?,
+        "axle_refcount_decrement returns an i32",
+    )?;
 
     let function = cg.current_function()?;
-    let unique_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
-    let shared_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_TRY_UNWRAP_SHARED_BB);
-    let end_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_TRY_UNWRAP_END_BB);
+    let unique_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
+    let shared_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_SHARED_BB);
+    let end_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_END_BB);
 
     let one = cg.context.i32_type().const_int(1, false);
-    let is_unique = cg.mcg.builder.build_int_compare(
-        IntPredicate::EQ,
-        rc,
-        one,
-        labels::LL_TRY_UNWRAP_IS_UNIQUE,
-    )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(is_unique, unique_bb, shared_bb)?;
+    let is_unique =
+        cg.ir()
+            .int_compare(IntPredicate::EQ, rc, one, labels::LL_TRY_UNWRAP_IS_UNIQUE)?;
+    cg.ir().cond_br(is_unique, unique_bb, shared_bb)?;
 
     // Unique branch — we held the last reference. Copy the payload into
     // a fresh owned buffer, release the now-orphaned refcount header,
     // and yield the owned pointer.
-    cg.mcg.builder.position_at_end(unique_bb);
+    cg.ir().position(unique_bb);
     let own = cg.emit_struct_malloc(st)?;
-    cg.mcg.builder.build_memcpy(own, 1, shared, 1, size)?;
+    cg.ir().memcpy(own, 1, shared, 1, size)?;
     RuntimeCall::new(cg, symbol::SHARED_FREE, RuntimeReturn::Void)
         .arg_ptr(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
-    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+    cg.ir().br(end_bb)?;
 
     // Contended branch — another reference is still live. Our reference
     // is already released by the decrement above; yield `None`. No
     // restore-increment: the surviving holders own the object now.
-    cg.mcg.builder.position_at_end(shared_bb);
-    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+    cg.ir().position(shared_bb);
+    cg.ir().br(end_bb)?;
 
     // Merge — `Nullable<own T>` is an opaque pointer, so `Some` is the
     // owned pointer and `None` is `null`.
-    cg.mcg.builder.position_at_end(end_bb);
+    cg.ir().position(end_bb);
     let ptr_ty = cg.opaque_ptr_type();
     let null = ptr_ty.const_null();
-    let phi = cg
-        .mcg
-        .builder
-        .build_phi(ptr_ty, labels::LL_TRY_UNWRAP_RESULT)?;
-    phi.add_incoming(&[(&own, unique_bb), (&null, shared_bb)]);
-    Ok(phi.as_basic_value())
+    let mut phi = cg.ir().phi_seal(ptr_ty, labels::LL_TRY_UNWRAP_RESULT)?;
+    phi.add_incoming(&own, unique_bb)
+        .add_incoming(&null, shared_bb);
+    Ok(phi.seal()?)
 }
 
 /// `Shared::downgrade(s)` — bump the weak count, return the `Weak<T>`

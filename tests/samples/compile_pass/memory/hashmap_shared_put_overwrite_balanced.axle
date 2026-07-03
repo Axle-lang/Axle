@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// The generic reclaim unifies the deferred `Shared<U>` reclaim leak: a `put`
+// that overwrites an existing key's value runs a `ReclaimSlot` (`RefcountDec`)
+// on the displaced `Shared` value, decrementing it (and freeing + running the
+// destructor at zero). The new value keeps its balancing store-inc, and the
+// SOURCE is NOT consumed (co-ownership: the caller keeps its reference), so a
+// `Shared` element behaves exactly as before the reclaim except the displaced
+// value is no longer leaked.
+//
+// Rigorous probe: one persistent `HashMap<i32, Shared<Guard>>`, one fixed key
+// (`0`), 20 fresh `Shared<Guard>` values over one shared drop cell. Each
+// overwrite decs the prior value to zero → one Guard drop; the last value is
+// dropped at map teardown → exactly 20 drops. A missing reclaim would leak
+// (count < 20 and RSS growth); a double-dec would free early (count > 20 /
+// SIGSEGV).
+use std::collections::HashMap;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    constructor(c : i64) { this.cell = c; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    {
+        let m : HashMap<i32, Shared<Guard>> = new HashMap<i32, Shared<Guard>>();
+        let i : i32 = 0;
+        while (i < 20) {
+            let g : Shared<Guard> = new shared Guard(cell);
+            m.put(0, g);
+            i = i + 1;
+        }
+        let z : i32 = 0;
+    }
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+    return seen - 20;
+}

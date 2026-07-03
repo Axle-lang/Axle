@@ -61,6 +61,7 @@ points:
 | `DropOwnedObject { … }` | `free_stmt::lower_drop_owned_object` |
 | `DropArray { … }` | `free_stmt::lower_drop_array` |
 | `DropEnumPayload { … }` | `drop_enum::lower_drop_enum_payload` |
+| `ReclaimSlot { place, cleanup }` | `mem::reclaim_slot::lower` |
 | `TryCatch(…)` | `exceptions::lower_try_catch` |
 | `Synchronized(…)` | `synchronized::lower_synchronized` |
 | `Defer(inner)` | pushes onto `state.scopes.defer_stack` (emits no IR) |

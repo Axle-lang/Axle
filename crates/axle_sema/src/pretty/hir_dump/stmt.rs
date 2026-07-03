@@ -108,7 +108,29 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                         id.0
                     );
                 }
+                axle_hir::ArrayElementCleanup::FreeString => {
+                    let _ = writeln!(
+                        out,
+                        "free_array({}) [free_string];",
+                        expr_to_str(program, ptr)
+                    );
+                }
             }
+        }
+        HirStmtKind::ReclaimSlot { place, cleanup } => {
+            write_indent(out, indent);
+            let tag = match cleanup {
+                axle_hir::ArrayElementCleanup::None => "none",
+                axle_hir::ArrayElementCleanup::RefcountDec(_) => "refcount_dec",
+                axle_hir::ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
+                axle_hir::ArrayElementCleanup::FreeString => "free_string",
+            };
+            let _ = writeln!(
+                out,
+                "reclaim_slot({}) [{}];",
+                expr_to_str(program, place),
+                tag
+            );
         }
         HirStmtKind::StringFree(e) => {
             write_indent(out, indent);
@@ -227,12 +249,12 @@ fn write_if(out: &mut String, program: &HirProgram, i: &HirIfStmt, indent: usize
     write_block(out, program, &i.then_block, indent + 2);
     write_indent(out, indent);
     out.push('}');
-    if let Some(else_b) = &i.else_block {
+    if let Some(else_b) = i.else_block() {
         out.push_str(" else {\n");
         write_block(out, program, else_b, indent + 2);
         write_indent(out, indent);
         out.push('}');
-    } else if let Some(else_if) = &i.else_if {
+    } else if let Some(else_if) = i.else_if() {
         out.push_str(" else\n");
         write_stmt(out, program, else_if, indent);
         return;
@@ -391,8 +413,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_expr(),
                 then_block: empty_block(),
-                else_block: Some(empty_block()),
-                else_if: None,
+                else_arm: Some(axle_hir::HirElse::Block(empty_block())),
             }),
             Span::dummy(),
         );

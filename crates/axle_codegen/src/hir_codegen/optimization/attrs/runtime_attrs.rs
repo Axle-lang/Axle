@@ -511,12 +511,12 @@ mod tests {
     #[test]
     fn allocators_carry_alloc_family() {
         let by_family = [
-            ("malloc", sym::MALLOC),
-            ("malloc", sym::CALLOC),
-            ("axle_huge", sym::HUGE_ALLOC),
-            ("axle_huge", sym::HUGE_CALLOC),
-            ("axle_shared", sym::SHARED_ALLOC),
-            ("axle_arena", sym::ARENA_ALLOC_SLOW),
+            (attr::names::ALLOC_FAMILY_MALLOC, sym::MALLOC),
+            (attr::names::ALLOC_FAMILY_MALLOC, sym::CALLOC),
+            (attr::names::ALLOC_FAMILY_AXLE_HUGE, sym::HUGE_ALLOC),
+            (attr::names::ALLOC_FAMILY_AXLE_HUGE, sym::HUGE_CALLOC),
+            (attr::names::ALLOC_FAMILY_AXLE_SHARED, sym::SHARED_ALLOC),
+            (attr::names::ALLOC_FAMILY_AXLE_ARENA, sym::ARENA_ALLOC_SLOW),
         ];
         for (family, name) in by_family {
             let entry = CATALOG

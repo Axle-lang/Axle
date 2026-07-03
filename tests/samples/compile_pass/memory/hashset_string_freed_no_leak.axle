@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// HashSet<string> frees its owned string members at collection drop.
+//
+// A fresh set is built, given one heap-allocated string (a concatenation,
+// never a literal), then dropped at loop-scope exit. The synthesised
+// HashSet destructor classifies the stamped `keys : string[]` backing field
+// as `FreeString` and releases each live slot; unwritten open-addressing
+// slots are zeroed to null and skipped. Over 100k iterations the member is
+// reclaimed each time — RSS flat. A double-free would SIGSEGV → exit None;
+// a survivor is exit 0.
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 100000) {
+        let s : HashSet<string> = new HashSet<string>();
+        s.add("member_" + I64::toString(i));
+        i = i + 1;
+    }
+    return 0;
+}

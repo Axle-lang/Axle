@@ -6,7 +6,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
 
 use super::resolution::{resolve_method, resolve_overload};
 use super::return_ty::fn_return_type;
@@ -239,18 +239,15 @@ pub(crate) fn method_call(
     // Arity + arg-type checks against the method's full signature
     // (params[0] is the implicit `self`, mirrored by `hir_args[0]`).
     check_call_signature_subst(ctx, fn_id, &mut hir_args, span, &subst);
-    ctx.make_expr(
+    ctx.make_call(
         span,
         ty,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::Method {
-                class,
-                method: method_id,
-            },
-            args: hir_args,
-            callee_span: method_span,
-            effect: Default::default(),
-        }),
+        HirCallTarget::Method {
+            class,
+            method: method_id,
+        },
+        hir_args,
+        method_span,
     )
 }
 
@@ -321,15 +318,12 @@ pub(crate) fn static_identifier_call(
             // Type the call by the builtin's real return shape — a flat
             // `Unit` corrupts typechecks on value-returning builtins.
             let ret_ty = axle_hir::builtins::return_type_for(id).unwrap_or(HirType::Unit);
-            return Some(ctx.make_expr(
+            return Some(ctx.make_call(
                 span,
                 ret_ty,
-                HirExprKind::Call(HirCallExpr {
-                    target: HirCallTarget::Builtin(id),
-                    args: hir_args,
-                    callee_span: method_span,
-                    effect: Default::default(),
-                }),
+                HirCallTarget::Builtin(id),
+                hir_args,
+                method_span,
             ));
         }
     }
@@ -407,17 +401,14 @@ fn static_method_call(
         std::iter::once(receiver).chain(user_hir_args).collect()
     };
     check_call_signature(ctx, fn_id, &mut hir_args, span);
-    ctx.make_expr(
+    ctx.make_call(
         span,
         ty,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::Method {
-                class,
-                method: method_id,
-            },
-            args: hir_args,
-            callee_span: method_span,
-            effect: Default::default(),
-        }),
+        HirCallTarget::Method {
+            class,
+            method: method_id,
+        },
+        hir_args,
+        method_span,
     )
 }

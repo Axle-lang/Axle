@@ -18,6 +18,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType,
 };
@@ -70,7 +71,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
     let dst = offset_buffer(cg, buffer, start_offset_bytes)?;
-    cg.mcg.builder.build_memset(dst, align, byte, total_bytes)?;
+    cg.ir().memset(dst, align, byte, total_bytes)?;
     cg.invalidate_loads_through_buffer();
     Ok(())
 }
@@ -113,9 +114,8 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
         }
         ArrayBulkMode::RuntimeIntrinsic => {
-            cg.mcg
-                .builder
-                .build_memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
+            cg.ir()
+                .memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
         }
     }
     cg.invalidate_loads_through_buffer();
@@ -176,18 +176,14 @@ fn compute_byte_extent<'ctx, 'hir>(
     elem_storage_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let lo_v = cg.lower_expr(&range.lo)?.into_int_value();
-    let hi_v = cg.lower_expr(&range.hi)?.into_int_value();
-    let lo_i64 = cg.mcg.builder.build_int_s_extend_or_bit_cast(
-        lo_v,
-        i64_ty,
-        labels::LL_ARR_FILL_COUNT_I64,
-    )?;
-    let hi_i64 = cg.mcg.builder.build_int_s_extend_or_bit_cast(
-        hi_v,
-        i64_ty,
-        labels::LL_ARR_FILL_COUNT_I64,
-    )?;
+    let lo_v = cg.lower_int(&range.lo)?;
+    let hi_v = cg.lower_int(&range.hi)?;
+    let lo_i64 = cg
+        .ir()
+        .int_s_extend_or_bit_cast(lo_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
+    let hi_i64 = cg
+        .ir()
+        .int_s_extend_or_bit_cast(hi_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = cg
         .mcg
         .builder
@@ -252,7 +248,7 @@ fn clamp_count_nonneg<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let zero = i64_ty.const_zero();
-    let is_nonneg = cg.mcg.builder.build_int_compare(
+    let is_nonneg = cg.ir().int_compare(
         inkwell::IntPredicate::SGE,
         count,
         zero,
@@ -262,7 +258,7 @@ fn clamp_count_nonneg<'ctx, 'hir>(
         cg.mcg
             .builder
             .build_select(is_nonneg, count, zero, labels::LL_ARR_FILL_COUNT_I64)?;
-    Ok(clamped.into_int_value())
+    Ok(expect_int(clamped, "count-clamp select yields an integer")?)
 }
 
 fn is_zero_constant(v: IntValue) -> bool {

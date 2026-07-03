@@ -9,21 +9,18 @@
 use super::{is_local, single_index_assign, VecCtx, VectorPlan, Vectorizer};
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, CmpOp, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
     HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr,
-    HirLValue, HirLocal, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId, VectorOp, VectorShape,
+    HirLValue, HirLocal, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
+    VectorOp, VectorShape,
 };
 
 /// Source name given to the synthesised vector-loop induction local.
 const AUTOVEC_IV_NAME: &str = "autovec.iv";
 
 impl Vectorizer<'_> {
-    pub(super) fn fresh(&mut self) -> HirNodeId {
-        self.ids.fresh()
-    }
-
     /// Recursively rebuild the scalar RHS as a `Vec<elem, lanes>` value:
     /// each same-index load `s[induction]` becomes a `VectorLoad` over
     /// the vector loop's own induction `iv`, each loop-invariant scalar
@@ -78,8 +75,7 @@ impl Vectorizer<'_> {
                 let lhs = self.build_vec(&ab.lhs, ctx)?;
                 let rhs = self.build_vec(&ab.rhs, ctx)?;
                 let vec_ty = ctx.shape.vec();
-                Some(HirExpr::new(
-                    self.fresh(),
+                Some(self.build_expr(
                     expr.span,
                     vec_ty.clone(),
                     HirExprKind::ArithBinary(HirArithBinary {
@@ -156,8 +152,7 @@ impl Vectorizer<'_> {
         // cond: `iv < n_vec`
         let iv_ref = self.local_ref(iv, &ty, span);
         let n_vec = self.build_n_vec(plan, width);
-        let cond = HirExpr::new(
-            self.fresh(),
+        let cond = self.build_expr(
             span,
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
@@ -208,8 +203,7 @@ impl Vectorizer<'_> {
         let span = plan.span;
         let width = plan.shape.lanes as i64;
         let n_vec = self.build_n_vec(plan, width);
-        let iterable = HirExpr::new(
-            self.fresh(),
+        let iterable = self.build_expr(
             span,
             HirType::Range(Box::new(plan.iv_ty.clone())),
             HirExprKind::RangeBinary(HirRangeBinary {
@@ -301,8 +295,7 @@ impl Vectorizer<'_> {
             VectorOp::Store => HirType::Unit,
             _ => shape.vec(),
         };
-        HirExpr::new(
-            self.fresh(),
+        self.build_expr(
             span,
             ty,
             HirExprKind::Call(HirCallExpr {
@@ -322,8 +315,7 @@ impl Vectorizer<'_> {
         ty: &HirType,
         span: Span,
     ) -> HirExpr {
-        HirExpr::new(
-            self.fresh(),
+        self.build_expr(
             span,
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
@@ -337,8 +329,7 @@ impl Vectorizer<'_> {
 
     /// `id = value` as an assignment expression (its value type is `Unit`).
     fn assign_local(&mut self, id: LocalId, value: HirExpr, span: Span) -> HirExpr {
-        HirExpr::new(
-            self.fresh(),
+        self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
@@ -349,11 +340,11 @@ impl Vectorizer<'_> {
     }
 
     fn local_ref(&mut self, id: LocalId, ty: &HirType, span: Span) -> HirExpr {
-        HirExpr::new(self.fresh(), span, ty.clone(), HirExprKind::Local(id))
+        self.build_expr(span, ty.clone(), HirExprKind::Local(id))
     }
 
     fn int_lit(&mut self, v: i64, ty: &HirType, span: Span) -> HirExpr {
-        HirExpr::new(self.fresh(), span, ty.clone(), HirExprKind::IntLiteral(v))
+        self.build_expr(span, ty.clone(), HirExprKind::IntLiteral(v))
     }
 }
 

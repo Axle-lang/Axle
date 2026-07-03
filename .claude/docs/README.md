@@ -7,7 +7,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 16 crates and the L1-L4 layering rules
+3. **`overview/crate-layout.md`** — the 19 crates and the L0-L4 layering rules
 4. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `dyn` / `@derive`) and what is shipped vs design-only
 5. **`language.md`** — the shipped user surface in detail
 
@@ -21,6 +21,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 | [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |
 | [`codegen/`](codegen/) | LLVM codegen: lowering, optimization, binary emission |
 | [`lsp/`](lsp/) | Language Server Protocol: capabilities, semantic tokens, completion, identifier spans, VS Code extension |
+| [`fmt/`](fmt/) | Source formatter (`axle_fmt`): Wadler/Prettier-style pretty-printer, stops at the parser |
 | [`simd/`](simd/) | SIMD types + auto-vectorize (PARTIAL) |
 | [`gpu/`](gpu/) | GPU compute (SPEC ONLY) |
 | [`errors/`](errors/) | Error code catalogue + style guide |
@@ -36,7 +37,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 16 crates (a 17th, `axle_fuzz`, is a nightly-only
+The workspace has 19 crates (a 20th, `axle_fuzz`, is a nightly-only
 `cargo-fuzz` target kept outside the workspace). Each crate carries its
 own README :
 
@@ -48,8 +49,11 @@ own README :
 | `axle_parser` | `crates/axle_parser/README.md` |
 | `axle_ast` | `crates/axle_ast/README.md` |
 | `axle_hir` | `crates/axle_hir/README.md` |
+| `axle_sema_kernel` | `crates/axle_sema_kernel/README.md` |
 | `axle_sema` | `crates/axle_sema/README.md` |
 | `axle_project` | `crates/axle_project/README.md` |
+| `axle_fmt` | — (see [`fmt/README.md`](fmt/README.md)) |
+| `axle_codegen_kernel` | `crates/axle_codegen_kernel/README.md` |
 | `axle_codegen` | `crates/axle_codegen/README.md` |
 | `axle_runtime` | `crates/axle_runtime/README.md` |
 | `axle_stdlib` | `crates/axle_stdlib/README.md` |

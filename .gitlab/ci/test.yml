@@ -120,12 +120,11 @@ test:version-not-released:
 
 # Architectural guard scripts. They live in `tools/` and run pure
 # bash + grep — no LLVM, no cargo, so they fit cleanly alongside
-# `test:fmt`. Wired in audit Wave 1.4 because every one of them was
-# previously committed to the repo but never invoked by CI; a layer
-# violation, a `Span::dummy()` slipping into prod, or a
-# `format!("{:?}", ty)` in a user-facing diagnostic would have
-# survived to a release. Each script returns non-zero on first
-# offending line, so a single failing job pinpoints the regression.
+# `test:fmt`. A gate that is committed but never invoked by CI is
+# dead: a layer violation, a `Span::dummy()` slipping into prod, or
+# a `format!("{:?}", ty)` in a user-facing diagnostic would survive
+# to a release. Each script returns non-zero on the first offending
+# line, so the log pinpoints the regression.
 test:guards:
   stage: test
   needs: []
@@ -134,28 +133,19 @@ test:guards:
   variables:
     RUSTC_WRAPPER: ""
   script:
-    # `axle_codegen` depends on `axle_common` + `axle_hir` only; no
-    # crate may import a higher-numbered layer than its own.
-    - bash tools/check_layers.sh
-    # `Span::dummy()` is fine in tests but never in production
-    # diagnostics — a dummy span hides every column-and-line error
-    # rendering downstream.
-    - bash tools/check_no_dummy_span.sh
-    # User-facing diagnostics must render types via
-    # `axle_sema::pretty::pretty_type`, never via `{:?}`. The Debug
-    # representation leaks internal HIR enum variants.
-    - bash tools/check_no_debug_format_in_diag.sh
-    # `TypeId::new(0)` is the unresolved-type sentinel — a leak
-    # into prod aliases the pre-seeded 'Object' slot and corrupts
-    # GEPs / vtable lookups.
-    - bash tools/check_no_typeid_zero.sh
-    # A hand-rolled HIR statement walk must not end in a wildcard arm:
-    # a HirStmtKind added later would be silently skipped.
-    - bash tools/check_no_hir_stmt_walk_wildcard.sh
-    # A full HIR statement walk (≥4 loop variants) must ride
-    # axle_hir::visitor (or delegate descent to walk_hir_stmt*), not
-    # re-roll the descent skeleton by hand.
-    - bash tools/check_no_manual_full_hir_walk.sh
+    # The full watchdog suite — the authoritative list is the §11 table
+    # of .claude/rules/CONVENTIONS.md; a hand-maintained subset here
+    # would leave the other gates dead in CI. check_windows_cross.sh is
+    # skipped: it needs a Rust toolchain + the x86_64-pc-windows-gnu
+    # rust-std, which this checkout-only job does not install.
+    - |
+      failed=0
+      for s in tools/check_*.sh; do
+        [ "$s" = "tools/check_windows_cross.sh" ] && continue
+        echo "== $s"
+        bash "$s" || failed=1
+      done
+      exit "$failed"
 
 test:clippy:
   stage: test

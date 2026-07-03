@@ -54,13 +54,13 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             }
             HirStmtKind::If(stmt) => {
                 scan_block(&stmt.then_block, out);
-                if let Some(else_block) = &stmt.else_block {
+                if let Some(else_block) = stmt.else_block() {
                     scan_block(else_block, out);
                 }
-                if let Some(else_if) = &stmt.else_if {
+                if let Some(else_if) = stmt.else_if() {
                     if let HirStmtKind::If(_) = &else_if.kind {
                         // Wrap in a single-stmt block reuse path.
-                        let nested = HirBlock::new(vec![(**else_if).clone()], else_if.span);
+                        let nested = HirBlock::new(vec![else_if.clone()], else_if.span);
                         scan_block(&nested, out);
                     }
                 }
@@ -96,6 +96,7 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }

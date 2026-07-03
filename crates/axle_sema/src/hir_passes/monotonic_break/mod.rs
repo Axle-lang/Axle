@@ -194,8 +194,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_block: None,
-            else_if: None,
+            else_arm: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
         let f = ForbiddenLocals::for_tests(&[], &[]);
@@ -214,8 +213,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_block,
-            else_if: None,
+            else_arm: else_block.map(axle_hir::HirElse::Block),
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
         let f = ForbiddenLocals::for_tests(&[], &[]);
@@ -230,8 +228,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_block: None,
-            else_if: None,
+            else_arm: None,
         };
         let body = HirBlock::new(
             vec![
@@ -252,8 +249,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_block: None,
-            else_if: None,
+            else_arm: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
         let f = ForbiddenLocals::for_tests(&[0], &[]); // local 0 was assigned false
@@ -268,8 +264,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_block: None,
-            else_if: None,
+            else_arm: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
         let f = ForbiddenLocals::for_tests(&[], &[]);
@@ -293,8 +288,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_block: None,
-            else_if: None,
+            else_arm: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
         // The real scan (not `for_tests`) must classify the dynamic
@@ -321,8 +315,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_block: None,
-            else_if: None,
+            else_arm: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
         let f = ForbiddenLocals::for_tests(&[], &[]);
@@ -348,8 +341,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_block: None,
-            else_if: None,
+            else_arm: None,
         };
         let mut body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
 
@@ -371,7 +363,7 @@ mod tests {
             matches!(check.condition.kind, HirExprKind::Local(LocalId(_))),
             "break-check condition must be the bare flag local (not negated)"
         );
-        assert!(check.else_block.is_none() && check.else_if.is_none());
+        assert!(check.else_block().is_none() && check.else_if().is_none());
         assert!(matches!(
             check.then_block.stmts.as_slice(),
             [HirStmt {

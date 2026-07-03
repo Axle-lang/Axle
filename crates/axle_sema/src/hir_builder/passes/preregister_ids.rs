@@ -76,13 +76,7 @@ impl RegisterVisitor<'_> {
     fn take_fn(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> FunctionId {
         // `id` is left at its `Default`; `push_function` assigns the real
         // id (the vector length at push time), so a placeholder would mislead.
-        let placeholder = axle_hir::HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            name: name.to_string(),
-            body: axle_hir::HirBlock::empty(span),
-            span,
-            ..Default::default()
-        };
+        let placeholder = axle_hir::HirFunction::placeholder(name.to_string(), span);
         let id = ctx.program.push_function(placeholder);
         debug_assert_eq!(
             id.0 as usize,

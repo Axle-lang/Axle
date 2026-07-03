@@ -209,6 +209,7 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             // it explicitly because we bypass sema.
             slot_class: axle_hir::SlotClass::Direct,
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            container_move: Default::default(),
         }],
         return_type: HirType::I32,
         body: HirBlock::new(

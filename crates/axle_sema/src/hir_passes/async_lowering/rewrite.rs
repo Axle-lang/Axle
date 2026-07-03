@@ -17,6 +17,7 @@ use axle_hir::{
 
 use crate::hir_passes::async_lowering::frame::FrameLayout;
 use crate::hir_passes::async_lowering::{synth, FRAME_PARAM};
+use axle_hir::NodeBuilder;
 
 /// Rewrite `block` in place against `layout`. `ids` mints node ids
 /// for the synthesised frame accesses.
@@ -27,6 +28,12 @@ pub(super) struct RefRewriter<'a> {
     /// inherited by synthesised nodes that have no span of their
     /// own (lvalue receivers).
     pub(super) current_span: Span,
+}
+
+impl NodeBuilder for RefRewriter<'_> {
+    fn node_ids(&mut self) -> &mut axle_hir::NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl RefRewriter<'_> {
@@ -57,15 +64,16 @@ impl RefRewriter<'_> {
             match d.init.take() {
                 Some(mut init) => {
                     self.visit_expr(&mut init);
-                    let assign = HirExpr::new(
-                        self.ids.fresh(),
+                    let recv = self.frame_receiver(span);
+                    let origin = self.layout.type_id;
+                    let assign = self.build_expr(
                         span,
                         HirType::Unit,
                         HirExprKind::Assign(HirAssignExpr {
                             target: HirLValue::Field {
-                                receiver: Box::new(self.frame_receiver(span)),
+                                receiver: Box::new(recv),
                                 index,
-                                origin: self.layout.type_id,
+                                origin,
                             },
                             value: Box::new(init),
                         }),
@@ -99,21 +107,17 @@ impl RefRewriter<'_> {
     /// `frame.__state = <state>;` — field 0 store, the word the
     /// runtime pump reads.
     pub(super) fn state_store(&mut self, state: i64, span: Span) -> HirStmt {
-        let value = HirExpr::new(
-            self.ids.fresh(),
-            span,
-            HirType::I64,
-            HirExprKind::IntLiteral(state),
-        );
-        let assign = HirExpr::new(
-            self.ids.fresh(),
+        let value = self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(state));
+        let recv = self.frame_receiver(span);
+        let origin = self.layout.type_id;
+        let assign = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
-                    receiver: Box::new(self.frame_receiver(span)),
+                    receiver: Box::new(recv),
                     index: 0,
-                    origin: self.layout.type_id,
+                    origin,
                 },
                 value: Box::new(value),
             }),
@@ -123,24 +127,20 @@ impl RefRewriter<'_> {
 
     /// The frame pointer — the rewritten function's sole parameter.
     pub(super) fn frame_receiver(&mut self, span: Span) -> HirExpr {
-        HirExpr::new(
-            self.ids.fresh(),
-            span,
-            HirType::HeapOwned(Box::new(HirType::User(self.layout.type_id))),
-            HirExprKind::Param(FRAME_PARAM),
-        )
+        let ty = HirType::HeapOwned(Box::new(HirType::User(self.layout.type_id)));
+        self.build_expr(span, ty, HirExprKind::Param(FRAME_PARAM))
     }
 
     pub(super) fn field_read(&mut self, index: u32, ty: HirType, span: Span) -> HirExpr {
         let receiver = self.frame_receiver(span);
-        HirExpr::new(
-            self.ids.fresh(),
+        let origin = self.layout.type_id;
+        self.build_expr(
             span,
             ty,
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(receiver),
                 index,
-                origin: self.layout.type_id,
+                origin,
                 load_attrs: Default::default(),
             }),
         )

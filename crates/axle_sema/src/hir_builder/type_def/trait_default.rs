@@ -34,7 +34,7 @@ use crate::hir_builder::function;
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl, TraitMethod};
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, FunctionId, HirBlock, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
+    naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
     NodeIdAllocator, TraitDefaultImpl, TypeId,
 };
 use std::collections::{HashMap, HashSet};
@@ -60,13 +60,7 @@ pub(in crate::hir_builder) fn reserve_trait_default_grafts(
         .map(|m| m.name.clone())
         .collect();
     for method_name in methods {
-        let placeholder = HirFunction {
-            kind: HirFunctionKind::Free,
-            name: naming::qualify(&c.name, &method_name),
-            body: HirBlock::empty(span),
-            span,
-            ..Default::default()
-        };
+        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
         ctx.program.trait_default_impls.push(TraitDefaultImpl {
             class_id,
@@ -98,13 +92,7 @@ fn reserve_metadata_grafts(
         if already {
             continue;
         }
-        let placeholder = HirFunction {
-            kind: HirFunctionKind::Free,
-            name: naming::qualify(&c.name, &method_name),
-            body: HirBlock::empty(span),
-            span,
-            ..Default::default()
-        };
+        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
         ctx.program.trait_default_impls.push(TraitDefaultImpl {
             class_id,
@@ -275,15 +263,13 @@ fn reconstruct_metadata_default(
         l.ty = remap_type(&l.ty, &type_map);
     }
     // Fresh node ids + node-type re-map, publishing the high-water mark back.
-    let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
-    MetaBodyRemap {
-        type_map: &type_map,
-        ids: &mut ids,
-    }
-    .visit_block(&mut f.body);
-    let next = ids.high_water();
-    ctx.program.next_node_id = next;
-    ctx.set_next_hir_node_id(next);
+    ctx.with_node_ids(|ids| {
+        MetaBodyRemap {
+            type_map: &type_map,
+            ids,
+        }
+        .visit_block(&mut f.body);
+    });
     // Rebind onto the user class; `carried_body` keeps later transforms from
     // re-inserting the already-lowered body's cleanup (double-free).
     let self_param = match &f.kind {

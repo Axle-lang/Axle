@@ -23,6 +23,7 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 use crate::hir_codegen::ctx::llvm_helpers;
+use axle_codegen_kernel::expect_ptr;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 
 /// Which allocator tier a heap buffer is routed to. The choice is
@@ -89,9 +90,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     let len_const = i64_ty.const_int(total, false);
     let alignment = elem_size.clamp(1, 16) as u32;
     let _ = is_zero_fill; // both branches collapse to the same memset call today
-    cg.mcg
-        .builder
-        .build_memset(alloca, alignment, fill, len_const)?;
+    cg.ir().memset(alloca, alignment, fill, len_const)?;
     Ok(Some(alloca))
 }
 
@@ -144,7 +143,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         }
         HugeChoice::Libc => cg.declare_runtime_fn(axle_common::abi::symbol::CALLOC, calloc_ty)?,
     };
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         callee_fn,
         &[nmemb.into(), size.into()],
         labels::LL_MALLOC_ARR,
@@ -155,9 +154,11 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     // libc OOM contract) so loads can be hoisted / vectorised —
     // parity with the malloc path.
     attach_dereferenceable(cg, site, total_bytes);
-    let ptr = llvm_helpers::call_site_basic(site)
-        .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
-        .into_pointer_value();
+    let ptr = expect_ptr(
+        llvm_helpers::call_site_basic(site)
+            .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?,
+        "calloc returns a pointer",
+    )?;
     Ok(Some(ptr))
 }
 
@@ -242,15 +243,16 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let size_const = i64_ty.const_int(total, false);
                 let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty)?;
-                let site =
-                    cg.mcg
-                        .builder
-                        .build_call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
+                let site = cg
+                    .ir()
+                    .call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
-                let ptr = llvm_helpers::call_site_basic(site)
-                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-                    .into_pointer_value();
+                let ptr = expect_ptr(
+                    llvm_helpers::call_site_basic(site)
+                        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+                    "huge_alloc returns a pointer",
+                )?;
                 return Ok(ptr);
             }
             if total <= u32::MAX as u64 {
@@ -262,16 +264,16 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 let size_const = i64_ty.const_int(total, false);
                 let malloc_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let malloc = cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
-                let site = cg.mcg.builder.build_call(
-                    malloc,
-                    &[size_const.into()],
-                    labels::LL_MALLOC_ARR,
-                )?;
+                let site = cg
+                    .ir()
+                    .call(malloc, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
-                let ptr = llvm_helpers::call_site_basic(site)
-                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-                    .into_pointer_value();
+                let ptr = expect_ptr(
+                    llvm_helpers::call_site_basic(site)
+                        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+                    "malloc returns a pointer",
+                )?;
                 return Ok(ptr);
             }
         }
@@ -301,9 +303,8 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     let count_i64 = if count_v.get_type().get_bit_width() == 64 {
         count_v
     } else {
-        cg.mcg
-            .builder
-            .build_int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
+        cg.ir()
+            .int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
     };
     let size_v = match static_size_bytes(elem_ty) {
         Some(sz) => i64_ty.const_int(sz, false),
@@ -338,12 +339,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let i64_ty = self.context.i64_type();
         let malloc_ty = self.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
         let malloc = self.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
-        let b = &self.mcg.builder;
-        let site = b.build_call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
+        let site = self
+            .ir()
+            .call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
         attach_alloc_align(self, site, elem_ty);
-        Ok(llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-            .into_pointer_value())
+        Ok(expect_ptr(
+            llvm_helpers::call_site_basic(site)
+                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+            "malloc returns a pointer",
+        )?)
     }
 
     /// Allocate heap storage for one `st`-typed value: `sizeof(st)`
@@ -357,7 +361,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let size = st
             .size_of()
             .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
-        let size_i64 = self.mcg.builder.build_int_z_extend_or_bit_cast(
+        let size_i64 = self.ir().int_z_extend_or_bit_cast(
             size,
             self.context.i64_type(),
             labels::LL_ALLOC_SIZE,

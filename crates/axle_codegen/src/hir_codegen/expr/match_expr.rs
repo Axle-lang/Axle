@@ -11,6 +11,7 @@ use super::{mem, slot};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -25,9 +26,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
 
     let current_fn = cg.current_function()?;
 
-    let merge_bb = cg
-        .context
-        .append_basic_block(current_fn, labels::LL_MATCH_MERGE);
+    let merge_bb = cg.ir().append_in(current_fn, labels::LL_MATCH_MERGE);
     // No initial `zero_of` store: a non-exhaustive fall-through is
     // routed to `unreachable` below, so the alloca is only ever
     // observed via an arm body's store. A pre-store would silently
@@ -36,12 +35,8 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     let merge_alloca = cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
 
     for (i, arm) in arms.iter().enumerate() {
-        let arm_body_bb = cg
-            .context
-            .append_basic_block(current_fn, &labels::ll_match_arm(i));
-        let next_bb = cg
-            .context
-            .append_basic_block(current_fn, &labels::ll_match_next(i));
+        let arm_body_bb = cg.ir().append_in(current_fn, &labels::ll_match_arm(i));
+        let next_bb = cg.ir().append_in(current_fn, &labels::ll_match_next(i));
 
         // Pattern-matching emission also discovers the arm's
         // bindings (top-level `Binding` plus any nested inside a
@@ -56,36 +51,32 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // arm needs to evaluate the guard *after* the bindings are
         // in scope but before the body runs, so we route the
         // matched case through a dedicated guard-check BB.
-        let guard_bb = arm.guard.as_ref().map(|_| {
-            cg.context
-                .append_basic_block(current_fn, &labels::ll_match_guard(i))
-        });
+        let guard_bb = arm
+            .guard
+            .as_ref()
+            .map(|_| cg.ir().append_in(current_fn, &labels::ll_match_guard(i)));
         let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
-        cg.mcg
-            .builder
-            .build_conditional_branch(matches, on_match_bb, next_bb)?;
+        cg.ir().cond_br(matches, on_match_bb, next_bb)?;
 
         // If the arm has a guard, lower it inside `guard_bb` and
         // route true → arm_body, false → next_arm. The bindings (if
         // any) are already in `cg.state.bindings.locals` so the guard
         // expression resolves them correctly.
         if let Some(guard) = &arm.guard {
-            cg.mcg.builder.position_at_end(on_match_bb);
-            let guard_val = cg.lower_expr(guard)?.into_int_value();
-            cg.mcg
-                .builder
-                .build_conditional_branch(guard_val, arm_body_bb, next_bb)?;
+            cg.ir().position(on_match_bb);
+            let guard_val = cg.lower_int(guard)?;
+            cg.ir().cond_br(guard_val, arm_body_bb, next_bb)?;
         }
 
-        cg.mcg.builder.position_at_end(arm_body_bb);
+        cg.ir().position(arm_body_bb);
         let body_val = cg.lower_expr(&arm.body)?;
         // The body may itself terminate the block (an inner `return` /
         // `throw` / `break` reached through a `Block` expr). Storing
         // and branching into an already-terminated block would emit a
         // second terminator, which the LLVM verifier rejects.
         if !cg.current_block_is_terminated() {
-            cg.mcg.builder.build_store(merge_alloca, body_val)?;
-            cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+            cg.ir().store(merge_alloca, body_val)?;
+            cg.ir().br(merge_bb)?;
         }
         // Restore each binding's prior slot (or remove if absent)
         // in reverse order so nested bindings unwind correctly.
@@ -100,7 +91,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
             }
         }
 
-        cg.mcg.builder.position_at_end(next_bb);
+        cg.ir().position(next_bb);
     }
 
     // After every arm has been tested, no pattern matched. Sema's
@@ -118,10 +109,9 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         labels::LL_MATCH_NONEXHAUSTIVE_ABORT,
     )?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
-    cg.mcg
-        .builder
-        .build_load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
+    cg.ir().position(merge_bb);
+    cg.ir()
+        .load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
         .map_err(Into::into)
 }
 
@@ -238,10 +228,7 @@ fn match_struct<'ctx, 'hir>(
         let field_llvm_ty = struct_ty
             .get_field_type_at_index(phys_idx)
             .ok_or_else(|| internal_err(msg::struct_pattern_field_idx_oor(phys_idx)))?;
-        let field_val = cg
-            .mcg
-            .builder
-            .build_load(field_llvm_ty, gep, labels::LL_FIELD_LOAD)?;
+        let field_val = cg.ir().load(field_llvm_ty, gep, labels::LL_FIELD_LOAD)?;
         let sub_match = pattern_matches(cg, sub_pat, field_val, bindings)?;
         acc = Some(match acc {
             None => sub_match,
@@ -277,7 +264,7 @@ fn match_or<'ctx, 'hir>(
     let mut acc = pattern_matches(cg, first, scrutinee, bindings)?;
     for branch in iter {
         let next = pattern_matches(cg, branch, scrutinee, bindings)?;
-        acc = cg.mcg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
+        acc = cg.ir().or(acc, next, labels::LL_MATCH_EQ)?;
     }
     Ok(acc)
 }
@@ -311,11 +298,13 @@ fn match_int_eq<'ctx, 'hir>(
     value: u64,
     signed: bool,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let sv = scrutinee.into_int_value();
+    let sv = expect_int(
+        scrutinee,
+        "match literal-arm scrutinee lowers to an integer",
+    )?;
     let lit = sv.get_type().const_int(value, signed);
-    cg.mcg
-        .builder
-        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+    cg.ir()
+        .int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 
@@ -336,7 +325,7 @@ fn match_int_range<'ctx, 'hir>(
     hi: &axle_hir::HirExpr,
     inclusive: bool,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let sv = scrutinee.into_int_value();
+    let sv = expect_int(scrutinee, "match range scrutinee lowers to an integer")?;
     let int_ty = sv.get_type();
     let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
     let hi_val = coerce_to_int_type(cg, hi, int_ty)?;
@@ -345,16 +334,12 @@ fn match_int_range<'ctx, 'hir>(
     } else {
         inkwell::IntPredicate::SLT
     };
-    let ge_lo = cg.mcg.builder.build_int_compare(
-        inkwell::IntPredicate::SGE,
-        sv,
-        lo_val,
-        labels::LL_MATCH_EQ,
-    )?;
+    let ge_lo = cg
+        .ir()
+        .int_compare(inkwell::IntPredicate::SGE, sv, lo_val, labels::LL_MATCH_EQ)?;
     let lt_hi = cg
-        .mcg
-        .builder
-        .build_int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
+        .ir()
+        .int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
     cg.mcg
         .builder
         .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
@@ -372,11 +357,13 @@ fn match_const_eq<'ctx, 'hir>(
     scrutinee: BasicValueEnum<'ctx>,
     value: &axle_hir::HirExpr,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let sv = scrutinee.into_int_value();
+    let sv = expect_int(
+        scrutinee,
+        "match const-pattern scrutinee lowers to an integer",
+    )?;
     let val = coerce_to_int_type(cg, value, sv.get_type())?;
-    cg.mcg
-        .builder
-        .build_int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
+    cg.ir()
+        .int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
 
@@ -390,7 +377,7 @@ fn coerce_to_int_type<'ctx, 'hir>(
     expr: &axle_hir::HirExpr,
     target_ty: inkwell::types::IntType<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let v = cg.lower_expr(expr)?.into_int_value();
+    let v = cg.lower_int(expr)?;
     if v.get_type() == target_ty {
         return Ok(v);
     }

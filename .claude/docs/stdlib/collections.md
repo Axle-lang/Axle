@@ -15,7 +15,7 @@ stdlib metadata** — see
 There are **no hand-written per-`(K, V)` factory shims** any more, and **no
 fixed type matrix**: any type argument works (primitives, strings, user
 classes, nested generics), bounded only by what `hash_key` accepts for a
-*key* and by the owned-element limitation below.
+*key* and by the owned-element rules below.
 
 - `ArrayList<T>` — a growing array (`data : T[]` over `libc_malloc`, ×2
   growth) in `axle/collections/arraylist.axle`.
@@ -34,21 +34,32 @@ can hash (i32 / i64 / string / a class by pointer identity); `f64` keys are
 rejected (NaN-inequality + float-precision-as-equality footguns) — collect
 floats in an `ArrayList<f64>`.
 
-**Owned-element limitation.** A collection of elements that need per-element
-teardown — a `Shared<U>` element or an `own` class element — does not yet
-compile: the element-store `add(value)` stores a borrow into a backing-array
-slot that outlives the call, so it escapes its owner (E0513). (Writing the
-nested type now *parses* — `ArrayList<Shared<Point>>` — since the parser
-splits the fused `>>` close; the rejection is the store-escape, not the type
-syntax or its ABI, which `mono_dimension_in` already flattens to `i64`.) Until
-the fix lands, the carried bodies freeze per-element cleanup as `None`, so the
-leak it would cause is unreachable. The design that lifts the blocker
-(refcounted `Shared<U>` elements first — re-classify the slot cleanup to
-`RefcountDec` and balance an inc-on-store / dec-on-drop per instance — then
-`own` move-elements) is in
-[`.claude/plans/owned-collections.md`](../../plans/owned-collections.md); see
-also [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
-and `.claude/roadmap/remaining.md`.
+**Owned-element teardown.** Element ownership is re-derived per
+monomorphised instance (the carried bodies store an abstract `TypeParam`
+element; `hir_builder::stdlib_class::instantiate` re-classifies once the
+element type is concrete):
+
+- **`Shared<U>` elements compile** — co-owned. Every public-mutator element
+  store gets a balancing `RefcountInc`
+  (`instantiate::element_ownership::insert_element_incs`), the synthesised
+  destructor decs each live slot, and an overwrite of a still-live slot
+  (`put` over an existing key, an insert into a `remove` tombstone) is
+  reclaimed by a `HirStmtKind::ReclaimSlot` before the store. The caller
+  keeps its reference — a `Shared<U>` element is never consumed.
+- **`string` elements are owned by the instance** — the backing
+  `T[] → string[]` fields are stamped (`HirProgram::owned_string_array_fields`)
+  so the synthesised destructor frees each live slot via `axle_string_free`,
+  and a move-in `string` argument is consumed
+  (`ContainerMove::Consumes` — a use after the move is **E0501**).
+- **By-value owned / heap class elements are rejected** at the
+  instantiation site with **E0604** (a class declaring a destructor or
+  owning a heap field has no per-element store-inc, so the instance would
+  leak it). Use a value / primitive element or wrap the class in
+  `Shared<T>`.
+
+See [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
+§"Generic stdlib collections" for the full teardown mechanics and
+[`../errors/catalogue.md`](../errors/catalogue.md) for E0604 / E0501.
 
 ## `class ArrayList<T>`
 

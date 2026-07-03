@@ -10,7 +10,15 @@
 pub struct NodeId(pub u32);
 
 impl NodeId {
+    /// Wrap a raw counter value. `u32::MAX` is reserved for
+    /// [`Self::synthetic`]: a real node minted with it would be
+    /// indistinguishable from a placeholder, so every consumer branching
+    /// on [`Self::is_synthetic`] would misclassify it.
     pub const fn new(id: u32) -> NodeId {
+        debug_assert!(
+            id != u32::MAX,
+            "u32::MAX is the synthetic-node sentinel; a real NodeId must not alias it"
+        );
         NodeId(id)
     }
 
@@ -58,5 +66,21 @@ mod tests {
         let id2 = NodeId::new(20);
         assert!(id1 < id2);
         assert!(id2 > id1);
+    }
+
+    #[test]
+    fn test_node_id_synthetic_is_the_max_sentinel() {
+        let s = NodeId::synthetic();
+        assert_eq!(s.raw(), u32::MAX);
+        assert!(s.is_synthetic());
+        assert!(!NodeId::new(0).is_synthetic());
+        assert!(!NodeId::new(u32::MAX - 1).is_synthetic());
+    }
+
+    #[test]
+    #[should_panic(expected = "synthetic-node sentinel")]
+    #[cfg(debug_assertions)]
+    fn test_node_id_new_rejects_the_sentinel_value_in_debug() {
+        let _ = NodeId::new(u32::MAX);
     }
 }

@@ -1,0 +1,197 @@
+//! [`FnBuilder`] guard + downcast coverage — every typed `Shape` error
+//! path, in every build profile (none of these guards is a
+//! `debug_assert!`, so each is testable as a returned error).
+
+use super::i64_fn_fixture;
+use crate::builder::{expect_float, expect_int, expect_ptr, expect_struct, expect_vector};
+use crate::{FnBuilder, IrError};
+use inkwell::context::Context;
+use inkwell::AddressSpace;
+
+#[test]
+fn append_without_a_positioned_function_is_a_shape_error() {
+    let ctx = Context::create();
+    let builder = ctx.create_builder();
+    let fb = FnBuilder::new(&ctx, &builder);
+    // No insert block → no enclosing function → Shape error, not a panic.
+    assert!(matches!(fb.append("x"), Err(IrError::Shape(_))));
+    assert!(matches!(fb.current_function(), Err(IrError::Shape(_))));
+}
+
+#[test]
+fn append_in_reaches_an_explicit_function_without_positioning() {
+    let ctx = Context::create();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let fresh = ctx.create_builder();
+    // `fresh` has no insert block, but the explicit-function form needs
+    // none.
+    let fb = FnBuilder::new(&ctx, &fresh);
+    let bb = fb.append_in(f, "extra");
+    assert_eq!(bb.get_parent(), Some(f));
+    // Terminate both blocks so the module stays valid.
+    let positioned = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+    positioned.br(bb).unwrap();
+    positioned.position(bb);
+    positioned.ret(Some(&i64t.const_zero())).unwrap();
+    assert_valid!(module);
+}
+
+#[test]
+fn phi_with_zero_incomings_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    // A zero-incoming φ is invalid IR. The guard must be a typed Shape error
+    // in EVERY build profile — a debug_assert! would compile out in release
+    // and ship the invalid φ. (This test is only writable because the guard
+    // returns instead of panicking.)
+    assert!(matches!(
+        fb.phi(i64t.into(), &[], "p"),
+        Err(IrError::Shape(_))
+    ));
+}
+
+#[test]
+fn phi_with_mismatched_incoming_type_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let f64t = ctx.f64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let entry = f.get_first_basic_block().unwrap();
+    // An f64 incoming on an i64 φ is invalid IR only verify() would catch.
+    assert!(matches!(
+        fb.phi(i64t.into(), &[(f64t.const_zero().into(), entry)], "p"),
+        Err(IrError::Shape(_))
+    ));
+}
+
+#[test]
+fn terminator_ops_on_a_terminated_block_are_shape_errors() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let other = fb.append("other").unwrap();
+    fb.ret(Some(&i64t.const_zero())).unwrap();
+    // The block now has a terminator: a second one would be invalid IR,
+    // refused as a typed error in every build profile.
+    assert!(matches!(fb.br(other), Err(IrError::Shape(_))));
+    let cond = fb.const_bool(true);
+    assert!(matches!(
+        fb.cond_br(cond, other, other),
+        Err(IrError::Shape(_))
+    ));
+    assert!(matches!(
+        fb.ret(Some(&i64t.const_zero())),
+        Err(IrError::Shape(_))
+    ));
+    assert!(matches!(fb.unreachable(), Err(IrError::Shape(_))));
+    assert!(matches!(
+        fb.switch(i64t.const_zero(), other, &[]),
+        Err(IrError::Shape(_))
+    ));
+    let _keeps_f_alive = f;
+}
+
+#[test]
+fn is_terminated_flips_after_a_terminator() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    assert!(!fb.is_terminated(), "fresh block has no terminator");
+    fb.ret(Some(&i64t.const_zero())).unwrap();
+    assert!(fb.is_terminated(), "block is terminated after ret");
+}
+
+#[test]
+fn is_terminated_is_false_without_a_positioned_block() {
+    let ctx = Context::create();
+    let builder = ctx.create_builder();
+    let fb = FnBuilder::new(&ctx, &builder);
+    assert!(!fb.is_terminated());
+}
+
+#[test]
+fn struct_gep_out_of_range_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.i64_type();
+    let fb = FnBuilder::new(&ctx, &builder);
+
+    let st = ctx.struct_type(&[i64t.into()], false);
+    let ptr = fb.alloca(st, "s").unwrap();
+    // Field 5 on a 1-field struct → out of range → Shape error, not a panic.
+    assert!(matches!(
+        fb.struct_gep(st, ptr, 5, "oob"),
+        Err(IrError::Shape(_))
+    ));
+    // A non-struct pointee is the other structural misuse, and must not be
+    // mislabelled as an out-of-range index.
+    assert!(matches!(
+        fb.struct_gep(i64t, ptr, 0, "notstruct"),
+        Err(IrError::Shape("struct_gep pointee is not a struct"))
+    ));
+    // Field 0 is valid.
+    assert!(fb.struct_gep(st, ptr, 0, "ok").is_ok());
+}
+
+#[test]
+fn zero_of_covers_every_basic_type_variant() {
+    let ctx = Context::create();
+    let builder = ctx.create_builder();
+    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.i64_type();
+
+    assert!(fb.zero_of(i64t.into()).is_int_value());
+    assert!(fb.zero_of(ctx.f64_type().into()).is_float_value());
+    assert!(fb
+        .zero_of(ctx.ptr_type(AddressSpace::default()).into())
+        .is_pointer_value());
+    assert!(fb.zero_of(i64t.array_type(3).into()).is_array_value());
+    assert!(fb
+        .zero_of(ctx.struct_type(&[i64t.into()], false).into())
+        .is_struct_value());
+    assert!(fb.zero_of(i64t.vec_type(4).into()).is_vector_value());
+    assert!(fb
+        .zero_of(i64t.scalable_vec_type(4).into())
+        .is_scalable_vector_value());
+}
+
+#[test]
+fn downcasts_return_the_typed_value_on_a_kind_match() {
+    let ctx = Context::create();
+    let i64t = ctx.i64_type();
+    let f64t = ctx.f64_type();
+    let ptr = ctx.ptr_type(AddressSpace::default());
+    let st = ctx.struct_type(&[i64t.into()], false);
+
+    assert!(expect_int(i64t.const_zero().into(), "int").is_ok());
+    assert!(expect_float(f64t.const_zero().into(), "float").is_ok());
+    assert!(expect_ptr(ptr.const_null().into(), "ptr").is_ok());
+    assert!(expect_struct(st.const_zero().into(), "struct").is_ok());
+    assert!(expect_vector(i64t.vec_type(4).const_zero().into(), "vec").is_ok());
+}
+
+#[test]
+fn downcasts_surface_a_kind_mismatch_as_the_named_invariant() {
+    let ctx = Context::create();
+    let i64t = ctx.i64_type();
+    let int = i64t.const_zero().into();
+    let float = ctx.f64_type().const_zero().into();
+
+    // The Shape payload is the caller's invariant, so the diagnostic
+    // names the violated expectation instead of aborting the process.
+    assert!(matches!(
+        expect_int(float, "arith operand must be an int"),
+        Err(IrError::Shape("arith operand must be an int"))
+    ));
+    assert!(matches!(expect_float(int, "f"), Err(IrError::Shape("f"))));
+    assert!(matches!(expect_ptr(int, "p"), Err(IrError::Shape("p"))));
+    assert!(matches!(expect_struct(int, "s"), Err(IrError::Shape("s"))));
+    assert!(matches!(expect_vector(int, "v"), Err(IrError::Shape("v"))));
+}

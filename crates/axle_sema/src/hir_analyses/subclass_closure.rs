@@ -28,19 +28,33 @@ pub(crate) fn run(program: &mut HirProgram) {
         .iter()
         .filter_map(|(id, def)| matches!(def, HirTypeDef::Class { .. }).then_some(*id))
         .collect();
+
+    // Inverse `base` edges: `children[b]` = classes whose direct base is `b`.
+    // Built once (O(N)) so the transitive descendants of each parent come
+    // from a worklist reachability instead of re-walking every `sub`'s base
+    // chain per (sub, parent) pair.
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (id, def) in program.types.iter() {
+        if let HirTypeDef::Class { base: Some(b), .. } = def {
+            children.entry(b.0).or_default().push(id.0);
+        }
+    }
+
     let mut closure: HashMap<TypeId, Vec<TypeId>> = HashMap::with_capacity(class_ids.len());
     for parent in &class_ids {
-        // Seed with the parent itself so callers can treat the list
-        // as the complete dispatch table without prepending it.
+        // Transitive descendants of `parent` (includes `parent` as the seed).
+        let descendants = axle_sema_kernel::dataflow::propagate([parent.0], |n| {
+            children.get(&n).cloned().unwrap_or_default()
+        });
+        // Emit `parent` first, then every descendant in `program.types`
+        // declaration order — the exact ordering the dispatch IR relies on.
         let mut ids: Vec<TypeId> = vec![*parent];
-        for sub in &class_ids {
-            if sub == parent {
-                continue;
-            }
-            if program.class_extends(*sub, *parent) {
-                ids.push(*sub);
-            }
-        }
+        ids.extend(
+            class_ids
+                .iter()
+                .copied()
+                .filter(|sub| sub != parent && descendants.contains(&sub.0)),
+        );
         closure.insert(*parent, ids);
     }
     program.subclass_closure = closure;

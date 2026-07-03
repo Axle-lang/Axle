@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// Owned FFI strings bound per iteration are freed on the loop back-edge
+// (not just once at function exit) — no per-iteration leak, no UAF. A
+// double-free from freeing an escaped string would SIGSEGV.
+fn main() : i32 {
+    let acc : i32 = 0;
+    for (i of 0..100000) {
+        let s : string = "aaaaa" + "bbbbb" + "ccccc";
+        acc = acc + (s.byteAt(0) as i32);
+    }
+    if (acc != 9700000) { return 1; }
+    return 0;
+}

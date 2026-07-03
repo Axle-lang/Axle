@@ -83,7 +83,7 @@ fn handle_type_is_portable(ty: &HirType) -> bool {
 
 /// Walk the program and push an error per violated async rule.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         // E0724 can appear in ANY body (a sync fn spawning an async
         // one); the body-shape rules only apply to async bodies.
         let mut v = AsyncRules {
@@ -102,7 +102,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             v.errors.push(SemanticError::async_without_await(f.span));
         }
         walk_hir_block(&mut v, &f.body);
-    }
+    });
 }
 
 /// `true` when the body contains at least one suspension point —
@@ -224,20 +224,11 @@ impl AsyncRules<'_> {
     /// and a method receiver (`spawn obj.asyncMethod()`) alike; a trait
     /// method cannot be `async` today, so it never matches.
     fn spawn_target_is_async(&self, target: &HirCallTarget) -> bool {
-        match target {
-            HirCallTarget::Function(fid) => self
-                .program
-                .functions
-                .get(fid.0 as usize)
-                .map(|f| f.is_async)
-                .unwrap_or(false),
-            HirCallTarget::Method { class, method } => self
-                .program
-                .resolve_method(*class, *method)
-                .map(|f| f.is_async)
-                .unwrap_or(false),
-            _ => false,
-        }
+        self.program
+            .resolve_call_fid(target)
+            .and_then(|fid| self.program.functions.get(fid.0 as usize))
+            .map(|f| f.is_async)
+            .unwrap_or(false)
     }
 
     /// Walk `stmt` with `protected` set to `ctx`, restoring the
@@ -379,13 +370,12 @@ mod tests {
     /// have to replay on the suspend/resume edges.
     #[test]
     fn test_async_check_await_in_try_finally_emits_e0722() {
-        use axle_hir::{HirTryCatchStmt, LocalId};
+        use axle_hir::HirTryCatchStmt;
         let try_body = HirBlock {
             stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
             result: None,
             span: sp(),
         };
-        let _ = LocalId::new(0);
         let body = vec![HirStmt::new(
             HirStmtKind::TryCatch(HirTryCatchStmt {
                 try_block: try_body,

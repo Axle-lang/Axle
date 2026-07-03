@@ -27,6 +27,7 @@ use super::{arena_inline, exceptions};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -183,9 +184,10 @@ fn emit_shared_alloc<'ctx, 'hir>(
     let ret = RuntimeCall::new(cg, SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
         .arg_int(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
-    let ptr = ret
-        .ok_or_else(|| internal_err(msg::runtime_alloc_void(SHARED_ALLOC)))?
-        .into_pointer_value();
+    let ptr = expect_ptr(
+        ret.ok_or_else(|| internal_err(msg::runtime_alloc_void(SHARED_ALLOC)))?,
+        "shared_alloc: runtime returns the payload pointer",
+    )?;
     Ok(ptr)
 }
 
@@ -245,9 +247,7 @@ fn invoke_ctor<'ctx, 'hir>(
     };
     let ctor = cg.resolve_function(ctor_fid)?;
     let lowered = args::lower_args_prepended(cg, ptr.into(), args)?;
-    cg.mcg
-        .builder
-        .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
+    cg.ir().call(ctor, &lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
         // The allocating expression's node id carries sema's stamped
         // owned-local cleanup list (the drop-insertion CallIdCollector
@@ -322,9 +322,8 @@ fn stdlib_handle_new<'ctx, 'hir>(
 
     let lowered = args::lower_args(cg, args)?;
     let site = cg
-        .mcg
-        .builder
-        .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
+        .ir()
+        .call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
     cg.call_basic_value(site, "stdlib handle `_new` must return an i64")
 }
 
@@ -345,9 +344,8 @@ fn struct_size_i64<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
     let i64_ty = cg.context.i64_type();
     Ok(cg
-        .mcg
-        .builder
-        .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
+        .ir()
+        .int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
 }
 
 /// `true` iff `ty` is a class (and thus carries the `__type_id` RTTI

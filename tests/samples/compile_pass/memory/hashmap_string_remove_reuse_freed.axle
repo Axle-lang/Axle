@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A `remove` tombstones its slot but leaves the key pointer in place (the
+// audited reclaim hole). The next `put` that claims that tombstone slot runs a
+// `ReclaimSlot` (`FreeString`) on `this.keys[slot] = key`, freeing the stale
+// removed key before storing the new one. So slot reuse — not a dedicated
+// `remove`-side free — closes the removed-key leak.
+//
+// One persistent map. Each iteration inserts a fresh heap key of a *fixed*
+// content (`"rk_" + "const"`), then removes that entry by a content-equal
+// literal (a static, no-op free). The heap key inserted this iteration is
+// freed when next iteration's `put` reuses the tombstone; the last one is freed
+// at teardown. RSS stays flat over 100k iterations; a double-free would
+// SIGSEGV → exit None.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<string, i32> = new HashMap<string, i32>();
+    let i : i64 = 0;
+    while (i < 100000) {
+        let k : string = "rk_" + "const";
+        m.put(k, i as i32);
+        m.remove("rk_const");
+        i = i + 1;
+    }
+    return 0;
+}

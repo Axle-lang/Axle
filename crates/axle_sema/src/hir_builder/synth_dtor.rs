@@ -32,14 +32,24 @@ use std::collections::HashSet;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, CrateId, HirBlock, HirExpr, HirExprKind, HirFieldExpr,
     HirFunction, HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, NodeIdAllocator, ParamId, TypeId,
+    HirTypeDef, NodeIdAllocator, ParamId, StringElemOwnership, TypeId,
 };
 
 /// `true` for a field whose value owns a heap allocation this pass
 /// knows how to release. The element cleanup of an owned `T[]` reuses
 /// the shared [`ArrayElementCleanup::classify`] so a synthesised dtor
 /// and a local's scope-exit cleanup release the same element shape.
-fn owned_field_cleanup(ty: &HirType, has_dtor: &HashSet<TypeId>) -> Option<FieldCleanup> {
+///
+/// `string_elems` gates the `string[]` field: a collection backing array
+/// stamped element-owning at instantiation passes
+/// [`StringElemOwnership::Owned`] (each live slot is `FreeString`d); a
+/// plain user `string[]` field passes [`StringElemOwnership::Borrowed`]
+/// and its elements are left alone.
+fn owned_field_cleanup(
+    ty: &HirType,
+    has_dtor: &HashSet<TypeId>,
+    string_elems: StringElemOwnership,
+) -> Option<FieldCleanup> {
     match ty {
         HirType::Array {
             size: ArraySize::Dynamic,
@@ -47,6 +57,7 @@ fn owned_field_cleanup(ty: &HirType, has_dtor: &HashSet<TypeId>) -> Option<Field
         } => Some(FieldCleanup::FreeArray(ArrayElementCleanup::classify(
             elem,
             |c| has_dtor.contains(&c),
+            string_elems,
         ))),
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
         // A single-object `HeapOwned<T>` field owns one heap allocation:
@@ -164,13 +175,19 @@ pub(crate) fn run(program: &mut HirProgram) {
         }
     }
 
+    // `(class, field index)` of every collection backing `string[]` field
+    // that owns its elements — stamped at instantiation, read here to
+    // classify the field as `FreeString`. Cloned so the plan build below can
+    // borrow `program.types` immutably in the same expression.
+    let owned_string = program.owned_string_array_fields.clone();
+
     // Snapshot the synthesis plan under a shared borrow before the
     // mutable `push_function` calls.
     let plans: Vec<DtorPlan> = program
         .types
         .iter()
         .filter_map(|(tid, def)| {
-            let mut plan = plan_for_class(*tid, def, &explicit, &all_dtors)?;
+            let mut plan = plan_for_class(*tid, def, &explicit, &all_dtors, &owned_string)?;
             plan.crate_id = class_crate_id(program, *tid);
             Some(plan)
         })
@@ -224,6 +241,7 @@ fn plan_for_class(
     def: &HirTypeDef,
     explicit: &HashSet<TypeId>,
     all_dtors: &HashSet<TypeId>,
+    owned_string: &HashSet<(TypeId, u32)>,
 ) -> Option<DtorPlan> {
     let HirTypeDef::Class {
         name, fields, span, ..
@@ -246,7 +264,12 @@ fn plan_for_class(
         .iter()
         .enumerate()
         .filter_map(|(i, f)| {
-            owned_field_cleanup(&f.ty, all_dtors).map(|cleanup| OwnedField {
+            let string_elems = if owned_string.contains(&(tid, i as u32)) {
+                StringElemOwnership::Owned
+            } else {
+                StringElemOwnership::Borrowed
+            };
+            owned_field_cleanup(&f.ty, all_dtors, string_elems).map(|cleanup| OwnedField {
                 index: i as u32,
                 ty: f.ty.clone(),
                 cleanup,
@@ -304,12 +327,7 @@ fn field_cleanup_stmt(
         ids.fresh(),
         span,
         field.ty.clone(),
-        HirExprKind::Field(HirFieldExpr {
-            receiver: Box::new(receiver),
-            index: field.index,
-            origin: class_id,
-            load_attrs: Default::default(),
-        }),
+        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), field.index, class_id)),
     );
     match &field.cleanup {
         FieldCleanup::FreeArray(element_cleanup) => HirStmt::new(
@@ -482,6 +500,56 @@ mod tests {
             ),
             other => panic!("expected Expression(WeakDec), got {other:?}"),
         }
+    }
+
+    /// A collection instance whose backing `string[]` field is stamped
+    /// element-owning frees each live slot via `FreeString`. An unstamped
+    /// `string[]` field of the same shape stays `None` (its elements may
+    /// alias) — the gate that bounds the string-teardown blast radius.
+    #[test]
+    fn stamped_string_array_field_uses_free_string() {
+        let mut p = HirProgram::new();
+        let owned = TypeId::new(20);
+        let plain = TypeId::new(21);
+        p.types.push((
+            owned,
+            class_with_fields("OwnedKeys", vec![("keys", dyn_arr(HirType::String))]),
+        ));
+        p.types.push((
+            plain,
+            class_with_fields("PlainKeys", vec![("keys", dyn_arr(HirType::String))]),
+        ));
+        // Only the first class's field is stamped element-owning.
+        p.owned_string_array_fields.insert((owned, 0));
+        run(&mut p);
+
+        let owned_dtor = p
+            .functions
+            .iter()
+            .find(|f| matches!(f.kind, HirFunctionKind::Destructor { class, .. } if class == owned))
+            .expect("owned class gets a synthesised dtor");
+        assert!(
+            matches!(
+                &owned_dtor.body.stmts[0].kind,
+                HirStmtKind::FreeArray { element_cleanup, .. }
+                    if *element_cleanup == ArrayElementCleanup::FreeString
+            ),
+            "stamped string[] field frees each slot via FreeString"
+        );
+
+        let plain_dtor = p
+            .functions
+            .iter()
+            .find(|f| matches!(f.kind, HirFunctionKind::Destructor { class, .. } if class == plain))
+            .expect("plain class gets a synthesised dtor");
+        assert!(
+            matches!(
+                &plain_dtor.body.stmts[0].kind,
+                HirStmtKind::FreeArray { element_cleanup, .. }
+                    if *element_cleanup == ArrayElementCleanup::None
+            ),
+            "unstamped string[] field leaves its elements alone"
+        );
     }
 
     #[test]

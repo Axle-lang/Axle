@@ -17,6 +17,7 @@ use super::{
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
+use crate::hir_codegen::mem::reclaim_slot;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
 pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
@@ -56,13 +57,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             var_decl::lower_variable_decl(cg, v.local, &v.name, &v.ty, v.init.as_ref())
         }
 
-        HirStmtKind::If(i) => if_stmt::lower_if(
-            cg,
-            &i.condition,
-            &i.then_block,
-            i.else_block.as_ref(),
-            i.else_if.as_deref(),
-        ),
+        HirStmtKind::If(i) => {
+            if_stmt::lower_if(cg, &i.condition, &i.then_block, i.else_block(), i.else_if())
+        }
 
         HirStmtKind::While(w) => loops::lower_while(cg, w),
         HirStmtKind::DoWhile(dw) => loops::lower_do_while(cg, dw),
@@ -86,6 +83,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             ptr,
             element_cleanup,
         } => array_free::lower_free_array(cg, ptr, element_cleanup),
+        HirStmtKind::ReclaimSlot { place, cleanup } => reclaim_slot::lower(cg, place, cleanup),
         HirStmtKind::StringFree(e) => cleanup::lower_string_free(cg, e),
         HirStmtKind::MutexDestroy(e) => cleanup::lower_mutex_destroy(cg, e),
         HirStmtKind::StackDtor { class, ptr } => cleanup::lower_stack_dtor(cg, *class, ptr),

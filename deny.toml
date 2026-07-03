@@ -35,6 +35,17 @@ ignore = [
     # concatenation). Suggested replacements (`pastey`,
     # `with_builtin_macros`) require API churn for cosmetics.
     { id = "RUSTSEC-2024-0436", reason = "paste is feature-complete; no safe upgrade exists per the advisory itself" },
+    # RUSTSEC-2026-0194 / RUSTSEC-2026-0195 — quick-xml < 0.41
+    # (quadratic duplicate-attribute check; unbounded namespace
+    # allocation in `NsReader`). Both require attacker-controlled XML
+    # input. quick-xml reaches us only as a non-optional transitive
+    # dep of `inferno` (flamegraph backend of axle_bench), a local
+    # developer profiling tool fed locally-generated perf data —
+    # never remote or untrusted XML. inferno pins `^0.39`, so the fix
+    # needs an upstream release; drop these entries when
+    # `cargo tree -i quick-xml` resolves to >= 0.41.
+    { id = "RUSTSEC-2026-0194", reason = "transitive via inferno (axle_bench, local profiling tool); no untrusted XML input; upstream pins ^0.39" },
+    { id = "RUSTSEC-2026-0195", reason = "transitive via inferno (axle_bench, local profiling tool); no untrusted XML input; upstream pins ^0.39" },
 ]
 
 [licenses]
@@ -47,7 +58,6 @@ allow = [
     "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
-    "BSD-3-Clause",
     "Unicode-3.0",
     "MPL-2.0",
     # Pulled in by `inferno` (perf flamegraph backend, axle_bench).

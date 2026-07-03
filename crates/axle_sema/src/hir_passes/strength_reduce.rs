@@ -20,143 +20,150 @@
 
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType,
+    ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirProgram, HirType, NodeIdAllocator,
 };
 
 /// Public entry: apply strength reduction across every function in
 /// `program`.
 pub(super) fn run(program: &mut HirProgram) {
-    let mut sr = StrengthReducer;
+    // Own the allocator so synthesised bit-shift / mul children get FRESH
+    // node ids (a shared id would confuse later id-keyed analyses).
+    let mut ids = program.take_node_id_allocator();
+    let mut sr = StrengthReducer { ids: &mut ids };
     sr.visit_program(program);
+    program.restore_node_id_allocator(ids);
 }
 
-struct StrengthReducer;
+struct StrengthReducer<'a> {
+    ids: &'a mut NodeIdAllocator,
+}
 
-impl HirVisitMut for StrengthReducer {
+impl NodeBuilder for StrengthReducer<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl HirVisitMut for StrengthReducer<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
-        try_rewrite_in_place(expr);
+        self.try_rewrite_in_place(expr);
     }
 }
 
-fn try_rewrite_in_place(expr: &mut HirExpr) {
-    if !matches!(
-        expr.ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
-    ) {
-        return;
-    }
-    // `x + x*c → x*(c+1)` / `x - x*c → x*(1-c)` runs before the
-    // `mul -> shl` rewrite so the resulting `x*(c+1)` itself folds
-    // into `x<<n` when `c+1` is a power of two — the dispatch
-    // falls through to the Mul check unconditionally.
-    try_rewrite_self_linear_combo(expr);
-    let HirExprKind::ArithBinary(ab) = &expr.kind else {
-        return;
-    };
-    if !matches!(ab.op, ArithOp::Mul) {
-        return;
-    }
-    // Pick the literal side. Multiplication is commutative for the
-    // primitives we reach here, so try `rhs` first then `lhs`.
-    let (var_side, lit_value) = match (ab.rhs.as_int_literal(), ab.lhs.as_int_literal()) {
-        (Some(v), _) => (ab.lhs.clone(), v),
-        (None, Some(v)) => (ab.rhs.clone(), v),
-        _ => return,
-    };
-    if lit_value <= 0 {
-        return;
-    }
-    let value = lit_value as u64;
-    if !value.is_power_of_two() {
-        return;
-    }
-    let shift = value.trailing_zeros() as i64;
-    let lit_ty = expr.ty.clone();
-    let shift_span = Span::Inherited {
-        from: expr.span.primary(),
-        reason: SyntheticReason::StrengthReduce,
-    };
-    let shift_lit = HirExpr::new(
-        HirNodeId::new(0),
-        shift_span,
-        lit_ty,
-        HirExprKind::IntLiteral(shift),
-    );
-    let bit = HirBitBinary {
-        op: BitOp::Shl,
-        lhs: var_side,
-        rhs: Box::new(shift_lit),
-    };
-    expr.kind = HirExprKind::BitBinary(bit);
-}
-
-/// `x + x*c` → `x*(c+1)` and `x*c + x` → `x*(c+1)`.
-/// `x - x*c` → `x*(1-c)` and `x*c - x` → `x*(c-1)`.
-///
-/// Returns `true` when the rewrite fired so the caller can re-check
-/// the (now `Mul`) expression against the power-of-two shl path.
-///
-/// Conservative shape: the variable side must be a pure leaf
-/// (`Local` / `Param` / `This`) — otherwise duplicating or eliding it
-/// could re-order a side effect. The literal side must be a small
-/// `IntLiteral` whose `c+1` / `1-c` doesn't overflow `i64`.
-fn try_rewrite_self_linear_combo(expr: &mut HirExpr) -> bool {
-    let HirExprKind::ArithBinary(ab) = &expr.kind else {
-        return false;
-    };
-    let outer_op = ab.op;
-    if !matches!(outer_op, ArithOp::Add | ArithOp::Sub) {
-        return false;
-    }
-    let lhs = &*ab.lhs;
-    let rhs = &*ab.rhs;
-    // Try shapes:
-    //   Add: (x, Mul(x, c))  → c+1   ; (Mul(x, c), x) → c+1
-    //   Sub: (x, Mul(x, c))  → 1-c   ; (Mul(x, c), x) → c-1
-    let (var, fold) = if let Some((v, c)) = match_self_times_lit(lhs, rhs) {
-        // shape: (x, Mul(x, c))
-        let folded = match outer_op {
-            ArithOp::Add => c.checked_add(1),
-            ArithOp::Sub => 1i64.checked_sub(c),
-            _ => None,
+impl StrengthReducer<'_> {
+    fn try_rewrite_in_place(&mut self, expr: &mut HirExpr) {
+        if !matches!(
+            expr.ty,
+            HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
+        ) {
+            return;
+        }
+        // `x + x*c → x*(c+1)` / `x - x*c → x*(1-c)` runs before the
+        // `mul -> shl` rewrite so the resulting `x*(c+1)` itself folds
+        // into `x<<n` when `c+1` is a power of two — the dispatch
+        // falls through to the Mul check unconditionally.
+        self.try_rewrite_self_linear_combo(expr);
+        let HirExprKind::ArithBinary(ab) = &expr.kind else {
+            return;
         };
-        (v, folded)
-    } else if let Some((v, c)) = match_self_times_lit(rhs, lhs) {
-        // shape: (Mul(x, c), x)
-        let folded = match outer_op {
-            ArithOp::Add => c.checked_add(1),
-            ArithOp::Sub => c.checked_sub(1),
-            _ => None,
+        if !matches!(ab.op, ArithOp::Mul) {
+            return;
+        }
+        // Pick the literal side. Multiplication is commutative for the
+        // primitives we reach here, so try `rhs` first then `lhs`.
+        let (var_side, lit_value) = match (ab.rhs.as_int_literal(), ab.lhs.as_int_literal()) {
+            (Some(v), _) => (ab.lhs.clone(), v),
+            (None, Some(v)) => (ab.rhs.clone(), v),
+            _ => return,
         };
-        (v, folded)
-    } else {
-        return false;
-    };
-    let Some(new_c) = fold else {
-        return false;
-    };
+        if lit_value <= 0 {
+            return;
+        }
+        let value = lit_value as u64;
+        if !value.is_power_of_two() {
+            return;
+        }
+        let shift = value.trailing_zeros() as i64;
+        let lit_ty = expr.ty.clone();
+        let shift_span = Span::Inherited {
+            from: expr.span.primary(),
+            reason: SyntheticReason::StrengthReduce,
+        };
+        let shift_lit = self.build_expr(shift_span, lit_ty, HirExprKind::IntLiteral(shift));
+        let bit = HirBitBinary {
+            op: BitOp::Shl,
+            lhs: var_side,
+            rhs: Box::new(shift_lit),
+        };
+        expr.kind = HirExprKind::BitBinary(bit);
+    }
 
-    let lit_ty = expr.ty.clone();
-    let span = Span::Inherited {
-        from: expr.span.primary(),
-        reason: SyntheticReason::StrengthReduce,
-    };
-    let lit_node = HirExpr::new(
-        HirNodeId::new(0),
-        span,
-        lit_ty.clone(),
-        HirExprKind::IntLiteral(new_c),
-    );
-    let var_node = HirExpr::new(HirNodeId::new(0), span, var.ty.clone(), var.kind.clone());
-    expr.kind = HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-        op: ArithOp::Mul,
-        lhs: Box::new(var_node),
-        rhs: Box::new(lit_node),
-        unified_ty: lit_ty,
-    });
-    true
+    /// `x + x*c` → `x*(c+1)` and `x*c + x` → `x*(c+1)`.
+    /// `x - x*c` → `x*(1-c)` and `x*c - x` → `x*(c-1)`.
+    ///
+    /// Returns `true` when the rewrite fired so the caller can re-check
+    /// the (now `Mul`) expression against the power-of-two shl path.
+    ///
+    /// Conservative shape: the variable side must be a pure leaf
+    /// (`Local` / `Param` / `This`) — otherwise duplicating or eliding it
+    /// could re-order a side effect. The literal side must be a small
+    /// `IntLiteral` whose `c+1` / `1-c` doesn't overflow `i64`.
+    fn try_rewrite_self_linear_combo(&mut self, expr: &mut HirExpr) -> bool {
+        let HirExprKind::ArithBinary(ab) = &expr.kind else {
+            return false;
+        };
+        let outer_op = ab.op;
+        if !matches!(outer_op, ArithOp::Add | ArithOp::Sub) {
+            return false;
+        }
+        let lhs = &*ab.lhs;
+        let rhs = &*ab.rhs;
+        // Try shapes:
+        //   Add: (x, Mul(x, c))  → c+1   ; (Mul(x, c), x) → c+1
+        //   Sub: (x, Mul(x, c))  → 1-c   ; (Mul(x, c), x) → c-1
+        let (var, fold) = if let Some((v, c)) = match_self_times_lit(lhs, rhs) {
+            // shape: (x, Mul(x, c))
+            let folded = match outer_op {
+                ArithOp::Add => c.checked_add(1),
+                ArithOp::Sub => 1i64.checked_sub(c),
+                _ => None,
+            };
+            (v, folded)
+        } else if let Some((v, c)) = match_self_times_lit(rhs, lhs) {
+            // shape: (Mul(x, c), x)
+            let folded = match outer_op {
+                ArithOp::Add => c.checked_add(1),
+                ArithOp::Sub => c.checked_sub(1),
+                _ => None,
+            };
+            (v, folded)
+        } else {
+            return false;
+        };
+        let Some(new_c) = fold else {
+            return false;
+        };
+
+        let lit_ty = expr.ty.clone();
+        let span = Span::Inherited {
+            from: expr.span.primary(),
+            reason: SyntheticReason::StrengthReduce,
+        };
+        let var_ty = var.ty.clone();
+        let var_kind = var.kind.clone();
+        let lit_node = self.build_expr(span, lit_ty.clone(), HirExprKind::IntLiteral(new_c));
+        let var_node = self.build_expr(span, var_ty, var_kind);
+        expr.kind = HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            op: ArithOp::Mul,
+            lhs: Box::new(var_node),
+            rhs: Box::new(lit_node),
+            unified_ty: lit_ty,
+        });
+        true
+    }
 }
 
 /// If `left` is a pure leaf `x` and `right` is `Mul(x, IntLit(c))` (or
@@ -189,7 +196,14 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_hir::{HirArithBinary, HirNodeId, LocalId};
+    use axle_hir::{HirArithBinary, HirNodeId, LocalId, NodeIdAllocator};
+
+    /// Run the in-place rewrite with a throwaway allocator (the tests only
+    /// assert node *shape*, not id values).
+    fn reduce(e: &mut HirExpr) {
+        let mut ids = NodeIdAllocator::new(1);
+        StrengthReducer { ids: &mut ids }.try_rewrite_in_place(e);
+    }
 
     fn lit(v: i64) -> HirExpr {
         HirExpr::new(
@@ -226,7 +240,7 @@ mod tests {
     #[test]
     fn mul_by_power_of_two_becomes_shl() {
         let mut e = arith(ArithOp::Mul, var(), lit(8), HirType::I32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         match &e.kind {
             HirExprKind::BitBinary(bb) => {
                 assert!(matches!(bb.op, BitOp::Shl));
@@ -239,14 +253,14 @@ mod tests {
     #[test]
     fn mul_by_three_stays_unchanged() {
         let mut e = arith(ArithOp::Mul, var(), lit(3), HirType::I32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }
 
     #[test]
     fn add_is_never_rewritten() {
         let mut e = arith(ArithOp::Add, var(), lit(8), HirType::I32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }
 
@@ -256,7 +270,7 @@ mod tests {
         // x + x*5
         let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
         let mut e = arith(ArithOp::Add, var(), inner, HirType::I32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         match &e.kind {
             HirExprKind::ArithBinary(ab) => {
                 assert!(matches!(ab.op, ArithOp::Mul));
@@ -272,7 +286,7 @@ mod tests {
     fn add_self_times_c_plus_self_becomes_mul_c_plus_one() {
         let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
         let mut e = arith(ArithOp::Add, inner, var(), HirType::I32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         match &e.kind {
             HirExprKind::ArithBinary(ab) => {
                 assert!(matches!(ab.op, ArithOp::Mul));
@@ -287,7 +301,7 @@ mod tests {
     fn sub_self_minus_self_times_c_becomes_mul_one_minus_c() {
         let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
         let mut e = arith(ArithOp::Sub, var(), inner, HirType::I32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         match &e.kind {
             HirExprKind::ArithBinary(ab) => {
                 assert!(matches!(ab.op, ArithOp::Mul));
@@ -303,7 +317,7 @@ mod tests {
     fn sub_self_times_c_minus_self_chains_into_shl() {
         let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
         let mut e = arith(ArithOp::Sub, inner, var(), HirType::I32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         // After the linear-combo rewrite we get `x*4`; the same
         // `try_rewrite_in_place` invocation then reaches the
         // power-of-two arm and converts to `x << 2`.
@@ -327,7 +341,7 @@ mod tests {
         );
         let inner = arith(ArithOp::Mul, y, lit(5), HirType::I32);
         let mut e = arith(ArithOp::Add, var(), inner, HirType::I32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         // Still an Add — no rewrite.
         match &e.kind {
             HirExprKind::ArithBinary(ab) => assert!(matches!(ab.op, ArithOp::Add)),
@@ -338,7 +352,7 @@ mod tests {
     #[test]
     fn float_mul_is_left_alone() {
         let mut e = arith(ArithOp::Mul, var(), lit(8), HirType::F32);
-        try_rewrite_in_place(&mut e);
+        reduce(&mut e);
         assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }
 }

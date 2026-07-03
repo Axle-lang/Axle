@@ -1,0 +1,463 @@
+//! [`FnBuilder`] memory / compare / call / cast operations.
+//!
+//! Second `impl` block for [`super::FnBuilder`] — the store / load /
+//! alloca / compare / call / intrinsic / width-cast ops, split from the
+//! control-flow core in `mod.rs` and the integer arithmetic in `arith.rs`
+//! to keep each file focused. Being a descendant module of the struct's,
+//! it reaches the private `ctx` / `builder` fields directly.
+
+use inkwell::basic_block::BasicBlock;
+use inkwell::builder::BuilderError;
+use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType};
+use inkwell::values::{
+    AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
+    CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionValue, IntMathValue,
+    IntValue, PointerValue,
+};
+use inkwell::{AddressSpace, AtomicOrdering, FloatPredicate, IntPredicate};
+
+use super::{FnBuilder, IrError, IrResult};
+
+impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
+    /// Store `value` at `ptr`. Returns the store instruction.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn store<V: BasicValue<'ctx>>(
+        &self,
+        ptr: PointerValue<'ctx>,
+        value: V,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self.builder.build_store(ptr, value)?)
+    }
+
+    /// Emit a `return value` (or `return void` when `value` is `None`).
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when the current block is already terminated
+    /// (a second terminator is invalid IR); otherwise propagates an
+    /// inkwell [`BuilderError`].
+    pub fn ret(&self, value: Option<&dyn BasicValue<'ctx>>) -> IrResult<InstructionValue<'ctx>> {
+        self.require_open_block("ret on an already-terminated block")?;
+        Ok(self.builder.build_return(value)?)
+    }
+
+    /// Integer comparison `lhs <op> rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_compare(
+        &self,
+        op: IntPredicate,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
+    }
+
+    /// Pointer comparison `lhs <op> rhs`. LLVM accepts `icmp` directly on
+    /// pointer operands (use an eq/ne predicate), sparing a `ptrtoint`
+    /// detour when both sides are already pointers.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn ptr_compare(
+        &self,
+        op: IntPredicate,
+        lhs: PointerValue<'ctx>,
+        rhs: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
+    }
+
+    /// Stack-allocate a `ty` slot named `name` **at the current insertion
+    /// point** — the raw primitive. Crate-private on purpose: an alloca in a
+    /// loop body re-allocates a fresh slot per iteration (stack overflow after
+    /// ~60k iterations), so the only reachable path for consumers is
+    /// [`Self::alloca_in_entry`], which forces entry-block placement. This
+    /// exists solely as its building block.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub(crate) fn alloca<T: BasicType<'ctx>>(
+        &self,
+        ty: T,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        Ok(self.builder.build_alloca(ty, name)?)
+    }
+
+    /// Stack-allocate a `ty` slot named `name` in the function's **entry**
+    /// block, then restore the builder to its current insertion point.
+    ///
+    /// Every alloca must live in the entry block so `mem2reg` can promote it
+    /// and a loop body does not re-allocate a fresh slot per iteration (stack
+    /// overflow after ~60k iterations). Routing alloca emission through this
+    /// method makes the wrong-block hazard unreachable — the caller never
+    /// names a block, so it cannot emit into a loop body by mistake.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] if no block is positioned or the function has no
+    /// entry block; propagates an inkwell [`BuilderError`] from the alloca.
+    pub fn alloca_in_entry<T: BasicType<'ctx>>(
+        &self,
+        ty: T,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        let saved = self
+            .insert_block()
+            .ok_or(IrError::Shape("alloca_in_entry: no block is positioned"))?;
+        let function = saved.get_parent().ok_or(IrError::Shape(
+            "alloca_in_entry: positioned block has no parent function",
+        ))?;
+        let entry = function.get_first_basic_block().ok_or(IrError::Shape(
+            "alloca_in_entry: function has no entry block",
+        ))?;
+        match entry.get_first_instruction() {
+            Some(first) => self.position_before(&first),
+            None => self.position(entry),
+        }
+        let alloca = self.alloca(ty, name)?;
+        self.position(saved);
+        Ok(alloca)
+    }
+
+    /// Load a `pointee_ty` value from `ptr`. Plain load — callers that
+    /// need TBAA / `!align` / `!noundef` metadata use the codegen-side
+    /// `typed_load` instead (it reads codegen state the kernel can't see).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn load<T: BasicType<'ctx>>(
+        &self,
+        pointee_ty: T,
+        ptr: PointerValue<'ctx>,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        Ok(self.builder.build_load(pointee_ty, ptr, name)?)
+    }
+
+    /// GEP the `index`-th field of a `pointee_ty` aggregate at `ptr`
+    /// (the safe, in-bounds struct GEP — general pointer arithmetic
+    /// stays behind `unsafe` in codegen).
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] naming the structural violation (index out of
+    /// range, pointee not a struct); any other cause keeps its original
+    /// [`BuilderError`] rather than being masked by a wrong label.
+    pub fn struct_gep<T: BasicType<'ctx>>(
+        &self,
+        pointee_ty: T,
+        ptr: PointerValue<'ctx>,
+        index: u32,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
+        self.builder
+            .build_struct_gep(pointee_ty, ptr, index, name)
+            .map_err(|e| match e {
+                BuilderError::GEPIndex => IrError::Shape("struct_gep field index out of range"),
+                BuilderError::GEPPointee => IrError::Shape("struct_gep pointee is not a struct"),
+                BuilderError::UnsetPosition
+                | BuilderError::AlignmentError(_)
+                | BuilderError::ExtractOutOfRange
+                | BuilderError::BitwidthError
+                | BuilderError::PointeeTypeMismatch
+                | BuilderError::NotSameType
+                | BuilderError::NotPointerOrInteger
+                | BuilderError::CmpxchgOrdering(_)
+                | BuilderError::AtomicOrdering(_) => IrError::Builder(e),
+            })
+    }
+
+    /// Float comparison `lhs <op> rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn float_compare(
+        &self,
+        op: FloatPredicate,
+        lhs: FloatValue<'ctx>,
+        rhs: FloatValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_float_compare(op, lhs, rhs, name)?)
+    }
+
+    /// Bitwise `not value`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn not<T: IntMathValue<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
+        Ok(self.builder.build_not(value, name)?)
+    }
+
+    /// Extract field `index` of the aggregate `agg` (`extractvalue`). Returns
+    /// the field as a [`BasicValueEnum`].
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`] (e.g. `index` out of range).
+    pub fn extract_value<A: AggregateValue<'ctx>>(
+        &self,
+        agg: A,
+        index: u32,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        Ok(self.builder.build_extract_value(agg, index, name)?)
+    }
+
+    /// Emit a `fence` with the given atomic ordering.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn fence(
+        &self,
+        ordering: AtomicOrdering,
+        is_single_thread: bool,
+        name: &str,
+    ) -> IrResult<InstructionValue<'ctx>> {
+        Ok(self.builder.build_fence(ordering, is_single_thread, name)?)
+    }
+
+    /// Emit `call function(args)` named `name`, returning the call site
+    /// (callers read its basic value, or ignore it for a void call).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn call(
+        &self,
+        function: FunctionValue<'ctx>,
+        args: &[BasicMetadataValueEnum<'ctx>],
+        name: &str,
+    ) -> IrResult<CallSiteValue<'ctx>> {
+        Ok(self.builder.build_call(function, args, name)?)
+    }
+
+    /// `memset(dest, val, size)` with `dest` aligned to `align` bytes.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn memset(
+        &self,
+        dest: PointerValue<'ctx>,
+        align: u32,
+        val: IntValue<'ctx>,
+        size: IntValue<'ctx>,
+    ) -> IrResult<PointerValue<'ctx>> {
+        Ok(self.builder.build_memset(dest, align, val, size)?)
+    }
+
+    /// `memcpy(dest, src, size)` with the given source/destination byte
+    /// alignments.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn memcpy(
+        &self,
+        dest: PointerValue<'ctx>,
+        dest_align: u32,
+        src: PointerValue<'ctx>,
+        src_align: u32,
+        size: IntValue<'ctx>,
+    ) -> IrResult<PointerValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_memcpy(dest, dest_align, src, src_align, size)?)
+    }
+
+    /// Position the builder immediately before `instruction`.
+    pub fn position_before(&self, instruction: &InstructionValue<'ctx>) {
+        self.builder.position_before(instruction);
+    }
+
+    /// Sign-extend (or bit-cast when already wide enough) `value` to
+    /// `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_s_extend_or_bit_cast(
+        &self,
+        value: IntValue<'ctx>,
+        ty: IntType<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_int_s_extend_or_bit_cast(value, ty, name)?)
+    }
+
+    /// Zero-extend (or bit-cast) `value` to `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn int_z_extend_or_bit_cast(
+        &self,
+        value: IntValue<'ctx>,
+        ty: IntType<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_int_z_extend_or_bit_cast(value, ty, name)?)
+    }
+
+    /// Emit a `switch` on `value` with the given `(case_value, block)`
+    /// arms and an `else_block` default.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when the current block is already terminated
+    /// (a second terminator is invalid IR); otherwise propagates an
+    /// inkwell [`BuilderError`].
+    pub fn switch(
+        &self,
+        value: IntValue<'ctx>,
+        else_block: BasicBlock<'ctx>,
+        cases: &[(IntValue<'ctx>, BasicBlock<'ctx>)],
+    ) -> IrResult<InstructionValue<'ctx>> {
+        self.require_open_block("switch on an already-terminated block")?;
+        Ok(self.builder.build_switch(value, else_block, cases)?)
+    }
+
+    /// Bitwise `lhs ^ rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn xor<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        Ok(self.builder.build_xor(lhs, rhs, name)?)
+    }
+
+    /// Bitwise `lhs | rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn or<T: IntMathValue<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
+        Ok(self.builder.build_or(lhs, rhs, name)?)
+    }
+
+    /// Truncate `value` to the narrower float type `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn float_trunc(
+        &self,
+        value: FloatValue<'ctx>,
+        ty: FloatType<'ctx>,
+        name: &str,
+    ) -> IrResult<FloatValue<'ctx>> {
+        Ok(self.builder.build_float_trunc(value, ty, name)?)
+    }
+
+    /// Extend `value` to the wider float type `ty`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn float_ext(
+        &self,
+        value: FloatValue<'ctx>,
+        ty: FloatType<'ctx>,
+        name: &str,
+    ) -> IrResult<FloatValue<'ctx>> {
+        Ok(self.builder.build_float_ext(value, ty, name)?)
+    }
+
+    /// Bit-cast `value` to `ty` (no bit reinterpretation cost).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn bit_cast<V: BasicValue<'ctx>, T: BasicType<'ctx>>(
+        &self,
+        value: V,
+        ty: T,
+        name: &str,
+    ) -> IrResult<BasicValueEnum<'ctx>> {
+        Ok(self.builder.build_bit_cast(value, ty, name)?)
+    }
+
+    /// Intern `text` as a global string constant, returning its global.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<GlobalValue<'ctx>> {
+        Ok(self.builder.build_global_string_ptr(text, name)?)
+    }
+
+    /// Begin a two-phase φ as a [`PhiSeal`](super::PhiSeal) type-state: an empty φ whose
+    /// incomings are added later and whose `seal()` refuses a zero-incoming
+    /// (invalid-IR) φ, enforcing the "≥1 incoming before use" precondition
+    /// structurally rather than leaving it to LLVM's `verify()`. Use
+    /// [`Self::phi`] when all incomings are known upfront.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn phi_seal<T: BasicType<'ctx>>(
+        &self,
+        ty: T,
+        name: &str,
+    ) -> IrResult<super::PhiSeal<'ctx>> {
+        Ok(super::PhiSeal::new(self.builder.build_phi(ty, name)?))
+    }
+
+    /// Insert `value` at field `index` of the aggregate `agg`, named `name`
+    /// — the guarded wrapper over `build_insert_value`. Returns an
+    /// [`AggregateValueEnum`] (not a [`BasicValueEnum`]); downcast it with
+    /// [`super::expect_aggregate_struct`] instead of the panicking
+    /// `into_struct_value()`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`] (e.g. `index` out of range for
+    /// the aggregate).
+    pub fn insert_value<A: AggregateValue<'ctx>, V: BasicValue<'ctx>>(
+        &self,
+        agg: A,
+        value: V,
+        index: u32,
+        name: &str,
+    ) -> IrResult<AggregateValueEnum<'ctx>> {
+        Ok(self.builder.build_insert_value(agg, value, index, name)?)
+    }
+
+    /// The default opaque LLVM pointer type (`ptr` in textual IR).
+    pub fn opaque_ptr_type(&self) -> PointerType<'ctx> {
+        self.ctx.ptr_type(AddressSpace::default())
+    }
+
+    /// An `i1` constant.
+    pub fn const_bool(&self, value: bool) -> IntValue<'ctx> {
+        self.ctx.bool_type().const_int(u64::from(value), false)
+    }
+
+    /// The zero / null value of an LLVM basic type.
+    pub fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
+        match ty {
+            BasicTypeEnum::IntType(it) => it.const_zero().into(),
+            BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
+            BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
+            BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
+            BasicTypeEnum::StructType(st) => st.const_zero().into(),
+            BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
+            BasicTypeEnum::ScalableVectorType(vt) => vt.const_zero().into(),
+        }
+    }
+
+    // General GEPs (`build_gep` / `build_in_bounds_gep`) intentionally stay
+    // in `axle_codegen`: inkwell exposes them as `unsafe`, which this crate
+    // forbids (`#![forbid(unsafe_code)]`). Only the safe `struct_gep` lives
+    // here; arbitrary pointer arithmetic keeps its `// SAFETY:` note there.
+
+    /// `true` when `ptr` is null (`ptr == null`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn is_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_is_null(ptr, name)?)
+    }
+
+    /// `true` when `ptr` is non-null (`ptr != null`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn is_not_null(&self, ptr: PointerValue<'ctx>, name: &str) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_is_not_null(ptr, name)?)
+    }
+}

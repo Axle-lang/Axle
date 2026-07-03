@@ -9,15 +9,16 @@
 //! raise in sema. Keeping the rejection in sema means no residual
 //! `HirExprKind::MatchType` ever reaches codegen (CONV-001).
 
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirMatchTypePattern, HirType};
 
-use super::body_subst::BodySubstituter;
-
 /// A `match type` resolution that fails at a generic instantiation. The
-/// substituter has no access to the diagnostic sink, so it records the
-/// failure; the caller (`method_clone::substitute_body_types`, which holds
-/// `ctx`) drains it into `ctx.err`.
+/// fold has no access to the diagnostic sink, so it records the failure;
+/// the caller (`method_clone::substitute_body_types`, which holds `ctx`)
+/// drains it into `ctx.err`.
 pub(super) enum MatchTypeInstFailure {
     /// The instantiation selected an `unsupported "msg"` arm.
     Unsupported { msg: String, span: Span },
@@ -25,15 +26,57 @@ pub(super) enum MatchTypeInstFailure {
     NonExhaustive { scrutinee: HirType, span: Span },
 }
 
+/// Drain the `match type` instantiation failures recorded by [`FoldMatchTypes`]
+/// into `ctx`'s diagnostic sink — the fan-out shared by every
+/// generic-instantiation caller (method clone, free-fn specialisation), so a
+/// rejected `unsupported` arm or a non-exhaustive switch surfaces the same
+/// diagnostic wherever it is instantiated.
+pub(super) fn emit_match_type_failures(ctx: &mut LowerCtx, failures: Vec<MatchTypeInstFailure>) {
+    for failure in failures {
+        match failure {
+            MatchTypeInstFailure::Unsupported { msg, span } => {
+                ctx.err(SemanticError::match_type_unsupported(&msg, span));
+            }
+            MatchTypeInstFailure::NonExhaustive { scrutinee, span } => {
+                let pretty = ctx.pretty_type(&scrutinee);
+                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+            }
+        }
+    }
+}
+
+/// Prepass over a body that collapses every now-concrete `match type` node
+/// to its chosen arm, in place. Runs BEFORE the id/type rewrite
+/// ([`super::body_subst::BodySubstituter::run`]), which then substitutes
+/// the spliced arm bodies — equivalent to the previous interleaved fold,
+/// since the fold is non-mutating except the splice and is top-down either
+/// way. `rewrite_ty` is the substituter's type map (used only to pick the
+/// arm); failures accumulate into `failures`.
+pub(super) struct FoldMatchTypes<'a> {
+    pub(super) rewrite_ty: &'a dyn Fn(&HirType) -> HirType,
+    pub(super) failures: &'a mut Vec<MatchTypeInstFailure>,
+}
+
+impl HirVisitMut for FoldMatchTypes<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        fold(self.rewrite_ty, self.failures, expr);
+        walk_hir_expr_mut(self, expr);
+    }
+}
+
 /// Collapse a now-concrete `match type` node in `expr` to its chosen arm,
 /// in place, looping so a nested `match type` arm folds in the same pass.
 /// On a selected `unsupported` arm or a non-exhaustive switch, push a
-/// [`MatchTypeInstFailure`] onto the substituter and stop (the node is left
-/// for the id/type rewrite, but sema will error before codegen).
-pub(super) fn fold(subst: &mut BodySubstituter, expr: &mut HirExpr) {
+/// [`MatchTypeInstFailure`] and stop (the node is left for the id/type
+/// rewrite, but sema will error before codegen).
+fn fold(
+    rewrite_ty: &dyn Fn(&HirType) -> HirType,
+    failures: &mut Vec<MatchTypeInstFailure>,
+    expr: &mut HirExpr,
+) {
     loop {
         // One arm choice, computed under an immutable borrow of `expr` so the
-        // mutating actions below run after it (no overlap with `subst.failures`).
+        // mutating actions below run after it.
         enum Pick {
             Body(HirExpr),
             Unsupported(String, Span),
@@ -43,13 +86,13 @@ pub(super) fn fold(subst: &mut BodySubstituter, expr: &mut HirExpr) {
             let HirExprKind::MatchType(mt) = &expr.kind else {
                 break;
             };
-            let scrut = subst.rewrite_ty(&mt.scrutinee_ty);
+            let scrut = rewrite_ty(&mt.scrutinee_ty);
             let arm = mt
                 .arms
                 .iter()
                 .find(|arm| {
                     matches!(&arm.pattern, HirMatchTypePattern::Exact(p)
-                        if subst.rewrite_ty(p) == scrut)
+                        if rewrite_ty(p) == scrut)
                 })
                 .or_else(|| {
                     mt.arms
@@ -67,15 +110,11 @@ pub(super) fn fold(subst: &mut BodySubstituter, expr: &mut HirExpr) {
         match pick {
             Pick::Body(body) => *expr = body,
             Pick::Unsupported(msg, span) => {
-                subst
-                    .failures
-                    .push(MatchTypeInstFailure::Unsupported { msg, span });
+                failures.push(MatchTypeInstFailure::Unsupported { msg, span });
                 break;
             }
             Pick::NoMatch(scrutinee, span) => {
-                subst
-                    .failures
-                    .push(MatchTypeInstFailure::NonExhaustive { scrutinee, span });
+                failures.push(MatchTypeInstFailure::NonExhaustive { scrutinee, span });
                 break;
             }
         }

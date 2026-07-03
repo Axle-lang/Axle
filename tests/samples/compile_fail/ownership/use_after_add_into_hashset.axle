@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0501
+// `HashSet<string>.add(s)` moves the owned `string` into the set (its sole
+// owner, freed once at teardown). Reading `s` after the move is a
+// use-after-move → E0501. The reclaim rewrite stamps `add`'s `string` element
+// parameter `ContainerMove::Consumes`.
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let hs : HashSet<string> = new HashSet<string>();
+    let s : string = "m_" + "x";
+    hs.add(s);
+    // `s` was moved into the set above — this read is E0501.
+    return s.byteAt(0) as i32;
+}

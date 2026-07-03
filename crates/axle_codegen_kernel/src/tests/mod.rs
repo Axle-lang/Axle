@@ -1,0 +1,40 @@
+//! `verify()`-backed tests for the IR-assembly kernel.
+//!
+//! Each test builds a tiny function through [`FnBuilder`](crate::FnBuilder)
+//! / [`Diamond`](crate::Diamond) and asserts the module passes
+//! `module.verify()` — the only check that catches invalid-but-linkable
+//! IR (an empty φ, a fallthrough into an unterminated block, a φ with a
+//! wrong predecessor). Split by concern: [`diamond`] (the φ-seal, the
+//! kernel's highest-risk path), [`builder_core`] (guards + downcasts),
+//! [`ops_coverage`] (every emitting op builds valid IR).
+
+use inkwell::builder::Builder;
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::values::FunctionValue;
+
+/// Assert the module is valid IR, printing it on failure.
+macro_rules! assert_valid {
+    ($module:expr) => {
+        assert!(
+            $module.verify().is_ok(),
+            "module.verify() rejected the IR:\n{}",
+            $module.print_to_string().to_string()
+        );
+    };
+}
+
+mod builder_core;
+mod diamond;
+mod ops_coverage;
+
+/// A `fn f(i64) -> i64` fixture with the builder positioned at a fresh
+/// `entry` block — the boilerplate every test repeats.
+fn i64_fn_fixture(ctx: &Context) -> (Module<'_>, Builder<'_>, FunctionValue<'_>) {
+    let module = ctx.create_module("t");
+    let builder = ctx.create_builder();
+    let i64t = ctx.i64_type();
+    let f = module.add_function("f", i64t.fn_type(&[i64t.into()], false), None);
+    builder.position_at_end(ctx.append_basic_block(f, "entry"));
+    (module, builder, f)
+}

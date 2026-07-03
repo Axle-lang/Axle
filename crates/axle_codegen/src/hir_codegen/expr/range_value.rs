@@ -54,24 +54,20 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     // `aggregates::tuple_init`.
     let alloca = cg.build_entry_alloca(struct_ty.as_basic_type_enum(), labels::LL_RANGE_ALLOCA)?;
     let f0 = cg
-        .mcg
-        .builder
-        .build_struct_gep(struct_ty, alloca, 0, labels::LL_RANGE_START)?;
-    cg.mcg.builder.build_store(f0, lo_v)?;
+        .ir()
+        .struct_gep(struct_ty, alloca, 0, labels::LL_RANGE_START)?;
+    cg.ir().store(f0, lo_v)?;
     let f1 = cg
-        .mcg
-        .builder
-        .build_struct_gep(struct_ty, alloca, 1, labels::LL_RANGE_END)?;
-    cg.mcg.builder.build_store(f1, hi_v)?;
+        .ir()
+        .struct_gep(struct_ty, alloca, 1, labels::LL_RANGE_END)?;
+    cg.ir().store(f1, hi_v)?;
     let f2 = cg
-        .mcg
-        .builder
-        .build_struct_gep(struct_ty, alloca, 2, labels::LL_RANGE_INCL)?;
-    cg.mcg.builder.build_store(f2, inc_v)?;
+        .ir()
+        .struct_gep(struct_ty, alloca, 2, labels::LL_RANGE_INCL)?;
+    cg.ir().store(f2, inc_v)?;
 
-    cg.mcg
-        .builder
-        .build_load(
+    cg.ir()
+        .load(
             struct_ty.as_basic_type_enum(),
             alloca,
             labels::LL_RANGE_LOAD,

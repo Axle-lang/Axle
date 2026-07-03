@@ -26,6 +26,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tools/lib/test_boundary.sh
 source "${SCRIPT_DIR}/lib/test_boundary.sh"
+# shellcheck source=tools/lib/scan.sh
+source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
@@ -39,39 +41,19 @@ PATTERN_CI='in this commit|a future PR|future PRs|\bfor now\b'
 # so `!xxx` LLVM metadata and `E0700-E0706` code ranges don't match).
 PATTERN_CS='\bTODO\b|\bFIXME\b|\bXXX\b|\bWIP\b|\baudit [A-Z]?[0-9]|\bsprint-?[0-9]|\bvague[ -][0-9]|\b[A-Z][0-9]\.[0-9]\b|\b[A-Z][0-9]-[0-9]+\b|\b[A-Z]-[0-9][0-9]\b'
 
-HITS=$(mktemp)
-trap 'rm -f "$HITS"' EXIT
+# Two whole-tree greps (case-insensitive + case-sensitive) merged and
+# deduped, then production-filtered lazily. This scanner deliberately does
+# NOT drop comment lines — the markers live in comments.
+hits=$(
+    {
+        grep -rniE --include='*.rs' -- "$PATTERN_CI" "${TARGETS[@]}" 2>/dev/null
+        grep -rnE --include='*.rs' -- "$PATTERN_CS" "${TARGETS[@]}" 2>/dev/null
+    } | sort -u | filter_production_hits || true
+)
 
-found_any=0
-for dir in "${TARGETS[@]}"; do
-    if [[ ! -d "$dir" ]]; then continue; fi
-    while IFS= read -r file; do
-        base=$(basename "$file")
-        if [[ "$base" == "tests.rs" || "$base" == *"_tests.rs" ]]; then
-            continue
-        fi
-        if [[ "$file" == *"/src/tests/"* ]]; then
-            continue
-        fi
-
-        line_hits=$( { grep -niE "$PATTERN_CI" "$file" || true; grep -nE "$PATTERN_CS" "$file" || true; } | sort -t: -k1,1n -u)
-        if [[ -z "$line_hits" ]]; then continue; fi
-
-        test_start=$(test_boundary_line "$file")
-
-        while IFS= read -r hit; do
-            line_no=$(echo "$hit" | cut -d: -f1)
-            if (( line_no < test_start )); then
-                echo "[FORBIDDEN] ${file}:${line_no}: ${hit#*:}" >> "$HITS"
-                found_any=1
-            fi
-        done <<< "$line_hits"
-    done < <(find "$dir" -name '*.rs' -type f)
-done
-
-if (( found_any == 1 )); then
+if [[ -n "$hits" ]]; then
     echo "Temporal / process markers found in sema / codegen comments:"
-    cat "$HITS"
+    printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Describe the current state as definitive. Move any live note"
     echo "(deadline, planned follow-up, audit item) to"

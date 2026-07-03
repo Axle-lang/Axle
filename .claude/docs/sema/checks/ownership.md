@@ -31,7 +31,9 @@ If the write counter (`x.field = ...`, `x.method_that_mutates()`) is 0, warn.
 
 The walker handles short-circuiting branch shapes (`If`, `Ternary`, `Match`, `??` / `NullCoalesce`) with a clone-and-meet pattern: the per-arm state is forked from the post-condition state, walked independently, then joined through the lattice `meet`. A consume that only happens on the rhs of `a ?? b` widens to `MaybeConsumed` past the merge instead of polluting the lhs-succeeded path.
 
-The walker also descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`, plus the `ArrayFill` / `ArrayCopy` statements emitted by the `array_idioms` transform — every HIR statement variant that can move or borrow a binding is covered.
+The walker also descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`, plus the `ArrayFill` / `ArrayCopy` statements emitted by the `array_idioms` transform — every HIR statement variant that can move or borrow a binding is covered. Scoped-block-bearing statements share the `walk_scoped_block` helper (walk the block, then forget its scope-locals), so a new scoped `HirStmtKind` cannot walk without also forgetting.
+
+A callee parameter consumes its argument in two cases: it is declared `own<T>`, **or** it carries the `ContainerMove::Consumes` stamp — placed by the stdlib-collection reclaim rewrite (`instantiate::element_ownership::insert_reclaim_and_mark_moves`) on a move-in owned container slot (a `string` element today). Either way a later use of the argument fires E0501 (`use_after_consume`), and passing a borrowed binding fires `own_from_borrow`.
 
 See [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) for code and algorithm detail.
 

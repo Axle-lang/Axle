@@ -19,17 +19,19 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirLocal,
-    HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
 use super::synth;
-use crate::hir_passes::next_local_id;
+use axle_hir::NodeBuilder;
 
 /// Mutating context for one function's TRE rewrite.
 pub(super) struct Tre<'a> {
     pub ids: &'a mut NodeIdAllocator,
-    pub locals: &'a mut Vec<HirLocal>,
+    /// Detached `tre.tmp` minter — seeded past the shadows `prepare_shadows`
+    /// already appended, and drained onto `f.locals` after the walk.
+    pub minter: crate::hir_passes::LocalMinter,
     /// Shadow local per parameter position (`shadows[k]` shadows the
     /// `k`-th parameter). Indexed by the tail-call argument position.
     pub shadows: Vec<LocalId>,
@@ -37,23 +39,18 @@ pub(super) struct Tre<'a> {
     pub map: HashMap<ParamId, LocalId>,
 }
 
-impl Tre<'_> {
-    fn fresh(&mut self) -> HirNodeId {
-        self.ids.fresh()
+impl NodeBuilder for Tre<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
     }
+}
 
+impl Tre<'_> {
     /// Register a fresh `Alloca`-backed temporary of type `ty` and return
-    /// its id (see [`crate::hir_passes::next_local_id`]).
+    /// its id (see [`crate::hir_passes::LocalMinter`]).
     fn fresh_local(&mut self, ty: &HirType, span: Span) -> LocalId {
-        let id = LocalId::new(next_local_id(self.locals));
-        self.locals.push(HirLocal {
-            id,
-            name: "tre.tmp".to_string(),
-            ty: ty.clone(),
-            span,
-            ..HirLocal::default()
-        });
-        id
+        self.minter
+            .fresh(|_| "tre.tmp".to_string(), ty.clone(), span)
     }
 
     /// Replace every `Param` read / write whose id is in [`Self::map`]
@@ -121,6 +118,7 @@ impl Tre<'_> {
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }
@@ -141,15 +139,18 @@ impl Tre<'_> {
     /// inside without changing its target.
     fn expand_if(&mut self, ifs: HirIfStmt, self_id: FunctionId, arity: usize) -> HirIfStmt {
         let then_block = self.expand_inner(ifs.then_block, self_id, arity);
-        let else_block = ifs.else_block.map(|b| self.expand_inner(b, self_id, arity));
-        let else_if = ifs
-            .else_if
-            .map(|s| Box::new(self.expand_else_if(*s, self_id, arity)));
+        let else_arm = ifs.else_arm.map(|arm| match arm {
+            axle_hir::HirElse::Block(b) => {
+                axle_hir::HirElse::Block(self.expand_inner(b, self_id, arity))
+            }
+            axle_hir::HirElse::ElseIf(s) => {
+                axle_hir::HirElse::ElseIf(Box::new(self.expand_else_if(*s, self_id, arity)))
+            }
+        });
         HirIfStmt {
             condition: ifs.condition,
             then_block,
-            else_block,
-            else_if,
+            else_arm,
         }
     }
 
@@ -179,6 +180,7 @@ impl Tre<'_> {
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }
@@ -225,8 +227,7 @@ impl Tre<'_> {
     }
 
     fn assign(&mut self, target: LocalId, value: HirExpr, span: Span) -> HirStmt {
-        let assign = HirExpr::new(
-            self.fresh(),
+        let assign = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
@@ -238,7 +239,7 @@ impl Tre<'_> {
     }
 
     fn local_ref(&mut self, id: LocalId, ty: &HirType, span: Span) -> HirExpr {
-        HirExpr::new(self.fresh(), span, ty.clone(), HirExprKind::Local(id))
+        self.build_expr(span, ty.clone(), HirExprKind::Local(id))
     }
 }
 

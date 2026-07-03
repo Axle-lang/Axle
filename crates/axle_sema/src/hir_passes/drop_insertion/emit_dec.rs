@@ -8,7 +8,8 @@
 use super::{is_heap_array, Walker};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
+use axle_hir::NodeBuilder;
+use axle_hir::{ArraySize, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 impl Walker<'_> {
     pub(super) fn mk_dec_stmt(&mut self, local: LocalId, span: Span) -> HirStmt {
@@ -44,12 +45,7 @@ impl Walker<'_> {
                 );
             }
         }
-        let inner = HirExpr::new(
-            self.fresh_id(),
-            span,
-            local_ty.clone(),
-            HirExprKind::Local(local),
-        );
+        let inner = self.build_expr(span, local_ty.clone(), HirExprKind::Local(local));
         // A heap array buffer local (`T[N](v)` / `malloc<T>(n)`) freed
         // tier-correctly — the plan (header + libc/huge size) was
         // resolved at registration from the init's alloc strategy.
@@ -141,7 +137,7 @@ impl Walker<'_> {
         if nullable || matches!(&local_ty, HirType::HeapOwned(_)) {
             let class_id = local_ty
                 .peel_class_id()
-                .filter(|c| self.destructors.contains_key(c));
+                .filter(|c| self.destructors.contains(c));
             return HirStmt::new(
                 HirStmtKind::DropOwnedObject {
                     class_id,
@@ -155,17 +151,11 @@ impl Walker<'_> {
         // — NOT a strong refcount dec. Distinct from the `HeapShared` /
         // `Nullable<HeapShared>` fallthrough below.
         if matches!(&local_ty, HirType::HeapWeak(_)) {
-            let dec = HirExpr::new(
-                self.fresh_id(),
-                span,
-                HirType::Unit,
-                HirExprKind::WeakDec(Box::new(inner)),
-            );
+            let dec = self.build_expr(span, HirType::Unit, HirExprKind::WeakDec(Box::new(inner)));
             return HirStmt::new(HirStmtKind::Expression(dec), span);
         }
         let class_id = inner.ty.peel_class_id();
-        let dec = HirExpr::new(
-            self.fresh_id(),
+        let dec = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {

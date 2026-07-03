@@ -56,10 +56,10 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         HirStmtKind::Block(b) => block_terminates(b, tail_is_exit),
         HirStmtKind::If(i) => {
             let then_ok = block_terminates(&i.then_block, tail_is_exit);
-            let else_ok = match (&i.else_block, &i.else_if) {
-                (Some(b), _) => block_terminates(b, tail_is_exit),
-                (None, Some(ei)) => stmt_terminates(ei, tail_is_exit),
-                (None, None) => false,
+            let else_ok = match i.else_branch() {
+                Some(crate::stmt::HirElseRef::Block(b)) => block_terminates(b, tail_is_exit),
+                Some(crate::stmt::HirElseRef::ElseIf(ei)) => stmt_terminates(ei, tail_is_exit),
+                None => false,
             };
             then_ok && else_ok
         }
@@ -102,6 +102,7 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }
@@ -120,7 +121,12 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
 /// (a nested loop swallows its own `break`). Drives the infinite-loop
 /// divergence arms of [`stmt_terminates`].
 fn body_can_break(block: &HirBlock) -> bool {
-    block.stmts.iter().any(stmt_can_break)
+    // Descend the tail `result` expression too, not only the statements — a
+    // `break` can sit in the block's trailing value position (`{ …; { break }
+    // }`). Its sibling `block_terminates` already threads `block.result`;
+    // dropping it here mis-classified a loop whose only `break` is in tail
+    // position as divergent.
+    block.stmts.iter().any(stmt_can_break) || block.result.as_deref().is_some_and(expr_can_break)
 }
 
 fn stmt_can_break(stmt: &HirStmt) -> bool {
@@ -129,8 +135,8 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         HirStmtKind::Block(b) => body_can_break(b),
         HirStmtKind::If(i) => {
             body_can_break(&i.then_block)
-                || i.else_block.as_ref().is_some_and(body_can_break)
-                || i.else_if.as_deref().is_some_and(stmt_can_break)
+                || i.else_block().is_some_and(body_can_break)
+                || i.else_if().is_some_and(stmt_can_break)
         }
         HirStmtKind::TryCatch(tc) => {
             body_can_break(&tc.try_block)
@@ -158,6 +164,7 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         | HirStmtKind::Throw(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }
@@ -183,8 +190,8 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
 /// a statement-level `break`, so it is `false`. This shares the classifier
 /// with [`ControlFlowRef::for_each_branch`] (the escape/arena value-out
 /// walk): adding a new control-flow variant breaks *both* matches at
-/// compile time, so neither can silently regrow a blind spot (the gap
-/// that previously dropped `NullCoalesce` from this walk).
+/// compile time, so neither can silently regrow a blind spot (e.g. a
+/// walk that skips `NullCoalesce`).
 ///
 /// The break-reachable positions are wider than the escape value-out set:
 /// a `Block` descends into its statements (its tail is *not* a value-out
@@ -358,6 +365,44 @@ mod tests {
             Span::dummy(),
         );
         assert!(!stmt_terminates(&w, false));
+    }
+
+    /// REGRESSION (block.result blind spot): a `break` reachable only through
+    /// the loop body's TAIL result expression (`while (true) { { break; } }`
+    /// where the inner block is the body's `result`, not a statement) must be
+    /// seen by `body_can_break` — its sibling `block_terminates` already
+    /// threads `block.result`. Missing it mis-classifies the loop as divergent
+    /// (E0009 suppressed, post-loop drop decs mis-placed → fall off returning
+    /// undef).
+    #[test]
+    fn test_body_can_break_through_tail_result_expression() {
+        let break_in_result = wrap(HirExprKind::Block(Box::new(block_of(vec![break_stmt()]))));
+        let body = HirBlock::with_result(vec![], break_in_result, Span::dummy());
+        assert!(
+            body_can_break(&body),
+            "a break in the block's tail result expression must be seen"
+        );
+    }
+
+    /// End-to-end: `while (true)` whose body reaches `break` only via its tail
+    /// result is NOT divergent — it can fall through, so it does not terminate.
+    #[test]
+    fn test_stmt_terminates_infinite_while_with_tail_result_break_is_false() {
+        let break_in_result = wrap(HirExprKind::Block(Box::new(block_of(vec![break_stmt()]))));
+        let w = HirStmt::new(
+            HirStmtKind::While(crate::stmt::HirWhileStmt {
+                condition: wrap(HirExprKind::BoolLiteral(true)),
+                body: HirBlock::with_result(vec![], break_in_result, Span::dummy()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: crate::stmt::LoopUnrollDirective::Inherit,
+            }),
+            Span::dummy(),
+        );
+        assert!(
+            !stmt_terminates(&w, false),
+            "a while(true) that can break via its tail result is not divergent"
+        );
     }
 
     /// `block_terminates` with `tail_is_exit = true` counts a tail

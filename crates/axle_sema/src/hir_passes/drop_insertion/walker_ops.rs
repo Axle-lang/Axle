@@ -15,16 +15,20 @@ use super::{
 };
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId, TypeId,
 };
 
-impl Walker<'_> {
-    pub(super) fn fresh_id(&mut self) -> HirNodeId {
-        self.ids.fresh()
-    }
+/// The id-derived name a hoisted return-value temp carries. Single-sourced
+/// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
+/// of reading the just-minted local back out of the minter.
+fn ret_temp_name(id: LocalId) -> String {
+    format!("__ret{}", id.0)
+}
 
+impl Walker<'_> {
     /// The owning bindings to release, in LIFO drop order (innermost
     /// scope first, reverse registration within each scope), across scopes
     /// `[from..]` and keeping only those `keep` accepts. Shared core of the
@@ -192,7 +196,7 @@ impl Walker<'_> {
         let skip = if super::is_returnable_pod(&ty) {
             HashSet::new()
         } else {
-            collect_exit_escaping_locals(&result, self.callee_ownership, self.method_fids)
+            collect_exit_escaping_locals(&result, self.facts)
         };
         let (tmp, decl) = self.hoist_into_temp(*result, block.span);
         rewritten.push(decl);
@@ -202,8 +206,7 @@ impl Walker<'_> {
             }
             rewritten.push(self.mk_dec_stmt(local, block.span));
         }
-        block.result = Some(Box::new(HirExpr::new(
-            self.fresh_id(),
+        block.result = Some(Box::new(self.build_expr(
             block.span,
             ty,
             HirExprKind::Local(tmp),
@@ -250,7 +253,7 @@ impl Walker<'_> {
         let HirExprKind::StackAlloc(alloc) = &init.kind else {
             return None;
         };
-        if self.destructors.contains_key(&alloc.ty) {
+        if self.destructors.contains(&alloc.ty) {
             Some(alloc.ty)
         } else {
             None
@@ -260,23 +263,24 @@ impl Walker<'_> {
     /// Per-slot cleanup for a local `T[]`'s element type, resolved
     /// against this walker's destructor registry via the shared
     /// [`axle_hir::ArrayElementCleanup::classify`].
+    ///
+    /// A local `string[]` is [`StringElemOwnership::Borrowed`]: its
+    /// elements may be literals, borrows, or aliased into a collection, so
+    /// a per-slot free would risk a double-free. Only a collection's
+    /// stamped backing field owns its string elements (see `synth_dtor`).
     pub(super) fn classify_array_element(&self, elem: &HirType) -> axle_hir::ArrayElementCleanup {
-        axle_hir::ArrayElementCleanup::classify(elem, |class| self.destructors.contains_key(&class))
+        axle_hir::ArrayElementCleanup::classify(
+            elem,
+            |class| self.destructors.contains(&class),
+            axle_hir::StringElemOwnership::Borrowed,
+        )
     }
 
     /// Mint a fresh local of type `ty`, registering it for append to the
     /// function's `locals`. Used to hoist a return value before the
     /// scope-exit frees (F3).
     pub(super) fn fresh_local(&mut self, ty: HirType, span: Span) -> LocalId {
-        let id = LocalId::new(self.next_local_id);
-        self.next_local_id += 1;
-        self.new_locals.push(axle_hir::HirLocal {
-            id,
-            name: format!("__ret{}", id.0),
-            ty: ty.clone(),
-            span,
-            ..Default::default()
-        });
+        let id = self.minter.fresh(ret_temp_name, ty.clone(), span);
         // Keep the type table in sync so a later emit that looks the
         // temp up resolves its type.
         self.local_tys.push((id, ty));
@@ -292,11 +296,8 @@ impl Walker<'_> {
     pub(super) fn hoist_into_temp(&mut self, init: HirExpr, span: Span) -> (LocalId, HirStmt) {
         let ty = init.ty.clone();
         let tmp = self.fresh_local(ty.clone(), span);
-        let name = self
-            .new_locals
-            .last()
-            .map(|l| l.name.clone())
-            .unwrap_or_default();
+        // The same convention `fresh_local` minted the temp under.
+        let name = ret_temp_name(tmp);
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: tmp,
@@ -351,7 +352,7 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init.kind else {
             return false;
         };
-        let fid = crate::hir_passes::escape::resolve_call_fid(&call.target, self.method_fids);
+        let fid = self.facts.resolve(&call.target);
         fid.is_some_and(|f| {
             self.returns_owned_fresh
                 .get(f as usize)
@@ -376,7 +377,11 @@ impl HirVisit for CallIdCollector {
         // Allocation expressions invoke a constructor — a throwing
         // ctor unwinds exactly like a throwing call, so their node
         // ids carry the same cleanup stamp (codegen's `invoke_ctor`
-        // reads it on the post-ctor unwind edge).
+        // reads it on the post-ctor unwind edge). `Await` /
+        // `AwaitTimeout` likewise poll for a coroutine/thread throw
+        // after the runtime consume (see codegen `await_op`), so their
+        // node ids must carry the cleanup stamp too — otherwise the
+        // owned locals live across the await leak on that unwind edge.
         if matches!(
             expr.kind,
             HirExprKind::Call(_)
@@ -384,6 +389,8 @@ impl HirVisit for CallIdCollector {
                 | HirExprKind::StackAlloc(_)
                 | HirExprKind::ArenaAlloc(_)
                 | HirExprKind::SharedAlloc(_)
+                | HirExprKind::Await(_)
+                | HirExprKind::AwaitTimeout(_)
         ) {
             self.ids.push(expr.id);
         }

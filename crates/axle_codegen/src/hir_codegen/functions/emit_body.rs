@@ -35,8 +35,8 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         .functions
         .get(index)
         .ok_or_else(|| internal_err(msg::EMIT_BODY_FN_INDEX_OUT_OF_RANGE))?;
-    let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
-    cg.mcg.builder.position_at_end(entry);
+    let entry = cg.ir().append_in(llvm_fn, LL_ENTRY_BB);
+    cg.ir().position(entry);
 
     // The per-function lifetime is a `EmitFnCtx<'cg, 'ctx, 'hir>`
     // guard. `EmitFnCtx::new` resets the per-function state at

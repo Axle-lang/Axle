@@ -130,8 +130,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond(HirType::String),
                 then_block: HirBlock::new(vec![], sp()),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             sp(),
         );

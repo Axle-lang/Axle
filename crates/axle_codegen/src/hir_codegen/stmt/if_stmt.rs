@@ -17,37 +17,36 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
     else_block: Option<&HirBlock>,
     else_if: Option<&HirStmt>,
 ) -> Result<(), CodegenError> {
-    let function = cg.current_function()?;
-    let cond = cg.lower_expr(condition)?.into_int_value();
+    let cond = cg.lower_int(condition)?;
 
     // If the source has no `else` and no `else if` arm, the cond's
     // false-edge can branch directly to the merge BB — there's no
     // body to lower. Saves an empty `if.else` BB whose only
     // instruction would be an unconditional branch to merge.
     let has_else_arm = else_block.is_some() || else_if.is_some();
-    let then_bb = cg.context.append_basic_block(function, labels::LL_IF_THEN);
-    let else_bb = if has_else_arm {
-        Some(cg.context.append_basic_block(function, labels::LL_IF_ELSE))
-    } else {
-        None
+    // Append the blocks and the conditional branch in one plumbing
+    // burst, then release the builder so the branch bodies can lower
+    // through `&mut cg`. `merge_bb` is freshly allocated and never
+    // shared with a sibling `if` site; the `unreachable` insertion
+    // below relies on that ownership.
+    let (else_bb, merge_bb) = {
+        let fb = cg.ir();
+        let then_bb = fb.append(labels::LL_IF_THEN)?;
+        let else_bb = if has_else_arm {
+            Some(fb.append(labels::LL_IF_ELSE)?)
+        } else {
+            None
+        };
+        let merge_bb = fb.append(labels::LL_IF_MERGE)?;
+        fb.cond_br(cond, then_bb, else_bb.unwrap_or(merge_bb))?;
+        fb.position(then_bb);
+        (else_bb, merge_bb)
     };
-    // `merge_bb` is freshly allocated and never shared with a sibling
-    // `if` site — every call appends a new block. The `unreachable`
-    // insertion below relies on that ownership: a shared merge_bb
-    // would let one `if`'s termination decision invalidate a
-    // sibling's branch target.
-    let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
-
-    cg.mcg
-        .builder
-        .build_conditional_branch(cond, then_bb, else_bb.unwrap_or(merge_bb))?;
-
-    cg.mcg.builder.position_at_end(then_bb);
     dispatcher::lower_block(cg, then_block)?;
     cg.branch_if_live(merge_bb)?;
 
     if let Some(else_bb) = else_bb {
-        cg.mcg.builder.position_at_end(else_bb);
+        cg.ir().position(else_bb);
         if let Some(eb) = else_block {
             dispatcher::lower_block(cg, eb)?;
         } else if let Some(ei) = else_if {
@@ -60,9 +59,10 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
     // branches returned; a later stmt will put instructions in the
     // merge, and if it stays empty LLVM verify will catch an
     // unterminated block. We insert an unreachable if needed.
-    cg.mcg.builder.position_at_end(merge_bb);
+    let fb = cg.ir();
+    fb.position(merge_bb);
     if merge_bb.get_first_use().is_none() {
-        cg.mcg.builder.build_unreachable()?;
+        fb.unreachable()?;
     }
     Ok(())
 }

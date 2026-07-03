@@ -20,9 +20,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirTraitMethod, HirType, HirTypeDef, TypeId,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, TypeId};
 
 /// Lower `receiver.method(args)` against the trait contract of
 /// `iface_id`. Resolves `method` by name through `iface_id`'s contract and
@@ -79,18 +77,15 @@ pub(super) fn trait_method_call(
     // `trait_vtables`; the user args follow in declared order.
     let call_args: Vec<HirExpr> = std::iter::once(receiver).chain(user_args).collect();
     let ret_ty = contract.return_type.clone();
-    ctx.make_expr(
+    ctx.make_call(
         span,
         ret_ty,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::TraitMethod {
-                trait_id: declaring_iface,
-                method_index,
-            },
-            args: call_args,
-            callee_span: method_span,
-            effect: Default::default(),
-        }),
+        HirCallTarget::TraitMethod {
+            trait_id: declaring_iface,
+            method_index,
+        },
+        call_args,
+        method_span,
     )
 }
 

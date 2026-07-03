@@ -32,14 +32,14 @@ fn lower_contract_method(
 ) -> HirTraitMethod {
     let params = params
         .iter()
-        .map(|p| HirParameter {
-            id: ctx.alloc_param_id(),
-            name: p.name.clone(),
-            ty: resolve_type(ctx, &p.param_type, p.span),
-            ownership: p.ownership,
-            span: p.span,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        .map(|p| {
+            HirParameter::new(
+                ctx.alloc_param_id(),
+                p.name.clone(),
+                resolve_type(ctx, &p.param_type, p.span),
+                p.ownership,
+                p.span,
+            )
         })
         .collect();
     let return_type = resolve_type(ctx, return_type, span);

@@ -7,17 +7,26 @@ stdlib_class/
 ├── mod.rs                   — entry / dispatch (also: `synthesize_module_namespace`
 │                              for `use std::module` reachability)
 ├── free_function.rs         — synthesise prelude free functions
+├── generic_template.rs      — rebuild a generic class template from carried bodies
+├── body_remap.rs            — remap carried-body ids onto the user program
+│                              (`remap_stdlib_body` + `MethodSlotRemapper`)
 ├── native_fn.rs             — wrap `#[axle_native]` declarations
 ├── register.rs              — register synthesised types into the IdTable
 ├── register_methods.rs      — register each synthesised class's methods as functions
 ├── synthesize.rs            — build the HirTypeDef::Class from metadata
-├── synthesize_trait.rs  — build the HirTypeDef::Trait from metadata
+├── synthesize_trait.rs      — build the HirTypeDef::Trait from metadata
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
 └── instantiate/
     ├── mod.rs               — `try_instantiate` orchestrator + `mono_dimension_in`
     ├── queries.rs           — `method_substitution`, `wrap_class_or_handle`
-    ├── method_clone.rs      — clone a method body per mono dim
-    ├── body_subst.rs        — substitute type params inside a method body
+    ├── method_clone.rs      — clone a method body per instantiation
+    ├── body_subst.rs        — `BodySubstituter`: substitute type params inside a body
+    ├── match_type_fold.rs   — collapse now-concrete `match type` nodes
+    ├── element_ownership.rs — per-instance element co-ownership / reclaim rewrites
+    ├── free_fn.rs           — generic free-function monomorphisation
+    ├── bounds.rs            — bound enforcement (E0601) + the E0604 gate
+    ├── table_rebuild.rs     — rebuild the instance's method table
+    ├── when_materialise.rs  — instantiation-trigger decision
     └── subst.rs             — substitute type params in signatures
 ```
 

@@ -13,6 +13,7 @@ use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchPro
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::{LoopContext, ProgramCodegen};
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{HirBlock, HirExpr};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -120,16 +121,13 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     let lo_val = cg.lower_expr(&range.lo)?;
     let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
     let preheader_bb = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::FOR_OF_RANGE_NO_INSERT_BLOCK))?;
 
     let function = cg.current_function()?;
-    let header_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_FOR_HEADER);
-    let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
+    let header_bb = cg.ir().append_in(function, labels::LL_FOR_HEADER);
+    let body_bb = cg.ir().append_in(function, labels::LL_FOR_BODY);
     // The dedicated update block is **only** appended when the body
     // can `continue` to it. Without an outer `continue`, the
     // increment folds into the tail of `body_bb` and the extra
@@ -138,25 +136,22 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // from sema (`analysis::loop_shape::run`), so codegen never has
     // to re-walk the body to make this decision.
     let update_bb = if body_has_outer_continue {
-        Some(
-            cg.context
-                .append_basic_block(function, labels::LL_FOR_UPDATE),
-        )
+        Some(cg.ir().append_in(function, labels::LL_FOR_UPDATE))
     } else {
         None
     };
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
+    let exit_bb = cg.ir().append_in(function, labels::LL_FOR_EXIT);
 
-    cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    cg.ir().br(header_bb)?;
 
     // Header: build the empty phi first so the body sees `i` as a
     // direct SSA value, then emit the bounds compare + branch.
-    cg.mcg.builder.position_at_end(header_bb);
-    let phi = cg
-        .mcg
-        .builder
-        .build_phi(ll_elem, labels::LL_LOOP_IND_LOAD)?;
-    let i_value: BasicValueEnum<'ctx> = phi.as_basic_value();
+    cg.ir().position(header_bb);
+    let mut phi = cg.ir().phi_seal(ll_elem, labels::LL_LOOP_IND_LOAD)?;
+    // The induction value is read by the body before the back-edge incoming
+    // exists — `PhiSeal::value` serves that; the edges are added at the latch
+    // below and `seal` then verifies the φ is non-empty.
+    let i_value: BasicValueEnum<'ctx> = phi.value();
     cg.state
         .bindings
         .locals
@@ -166,13 +161,15 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // no ephemeral state and re-derives nothing.
     emit_range_compare(
         cg,
-        i_value,
-        elem_ty,
-        &range.hi,
-        range.inclusive,
-        body_bb,
-        exit_bb,
-        both_bounds_nonneg,
+        RangeCompare {
+            i_value,
+            elem_ty,
+            hi_expr: &range.hi,
+            inclusive: range.inclusive,
+            body_bb,
+            exit_bb,
+            both_bounds_nonneg,
+        },
     )?;
 
     // `continue` lands on whichever block runs the increment — the
@@ -197,7 +194,11 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // preheader already terminates with the unconditional branch
     // above; the increment block just terminated with its own
     // branch back to header.
-    phi.add_incoming(&[(&lo_val, preheader_bb), (&next_value, increment_bb)]);
+    phi.add_incoming(&lo_val, preheader_bb)
+        .add_incoming(&next_value, increment_bb);
+    // Enforce the non-empty-φ invariant; the joined value was already taken
+    // as `i_value` above (the loop body reads it before this back-edge wiring).
+    phi.seal()?;
 
     // The induction variable is out of scope past the loop exit.
     // Surface a missing binding as an internal_err rather than panicking
@@ -206,7 +207,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     if cg.state.bindings.locals.remove(&local_id.0).is_none() {
         return Err(internal_err(msg::FOR_OF_RANGE_INDUCTION_UNBOUND));
     }
-    cg.mcg.builder.position_at_end(exit_bb);
+    cg.ir().position(exit_bb);
     Ok(())
 }
 
@@ -236,35 +237,39 @@ fn unpack_range_pattern<'a>(
 /// Header step — emit `i < hi` (or `i <= hi`) in the current
 /// block and branch to `body_bb` / `exit_bb`. The phi for `i` was
 /// already created by the caller; we just consume its SSA value.
-#[allow(clippy::too_many_arguments)]
-fn emit_range_compare<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
+/// The shape of a range-loop bounds test: the induction value, the
+/// element type, the upper bound, the two target blocks, and the two
+/// flags (inclusivity + signedness) that pick the LLVM predicate.
+/// Grouped so the seven shape parameters travel as one named unit.
+struct RangeCompare<'ctx, 'a> {
     i_value: BasicValueEnum<'ctx>,
-    elem_ty: &axle_hir::HirType,
-    hi_expr: &HirExpr,
+    elem_ty: &'a axle_hir::HirType,
+    hi_expr: &'a HirExpr,
     inclusive: bool,
     body_bb: inkwell::basic_block::BasicBlock<'ctx>,
     exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
     both_bounds_nonneg: bool,
+}
+
+fn emit_range_compare<'ctx, 'hir, 'a>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    cmp: RangeCompare<'ctx, 'a>,
 ) -> Result<(), CodegenError> {
-    let hi_val = cg.lower_expr(hi_expr)?;
-    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, elem_ty)?;
-    let pred = match (inclusive, both_bounds_nonneg) {
+    let hi_val = cg.lower_expr(cmp.hi_expr)?;
+    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
+    let pred = match (cmp.inclusive, cmp.both_bounds_nonneg) {
         (true, true) => inkwell::IntPredicate::ULE,
         (true, false) => inkwell::IntPredicate::SLE,
         (false, true) => inkwell::IntPredicate::ULT,
         (false, false) => inkwell::IntPredicate::SLT,
     };
-    let cond = cg.mcg.builder.build_int_compare(
+    let cond = cg.ir().int_compare(
         pred,
-        i_value.into_int_value(),
-        hi_val.into_int_value(),
+        expect_int(cmp.i_value, "range induction value is an integer")?,
+        expect_int(hi_val, "range upper bound is an integer")?,
         labels::LL_LOOP_IND_CMP,
     )?;
-    let br = cg
-        .mcg
-        .builder
-        .build_conditional_branch(cond, body_bb, exit_bb)?;
+    let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;
     branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
     Ok(())
 }
@@ -284,7 +289,7 @@ fn emit_range_body<'ctx, 'hir>(
     continue_target: inkwell::basic_block::BasicBlock<'ctx>,
     exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
 ) -> Result<(), CodegenError> {
-    cg.mcg.builder.position_at_end(body_bb);
+    cg.ir().position(body_bb);
     let cleanup_depth = cg.current_cleanup_depth();
     let defer_depth = cg.current_defer_depth();
     let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
@@ -307,6 +312,14 @@ fn emit_range_body<'ctx, 'hir>(
         arena_mark: None,
     });
     lower_block(cg, body)?;
+    // Free this iteration's owned FFI strings before the back-edge, as
+    // break / continue do — else the slot is overwritten next iteration
+    // without a free. Only non-escaping strings register here
+    // (`ffi_string_ownership` drops the flag for one handed to a retaining
+    // method); the freed slot is nulled, so the exit sweep never re-frees.
+    if !cg.current_block_is_terminated() {
+        cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
+    }
     cg.state.scopes.loop_stack.pop();
     Ok(())
 }
@@ -336,7 +349,7 @@ fn emit_range_update<'ctx, 'hir>(
     // Close the body's fall-through if it's still open — the body
     // lowering does not emit its own trailing branch.
     cg.branch_if_live(update_bb)?;
-    cg.mcg.builder.position_at_end(update_bb);
+    cg.ir().position(update_bb);
     emit_latch(cg, i_value, header_bb, vectorize_hint)
 }
 
@@ -350,10 +363,10 @@ fn emit_latch<'ctx, 'hir>(
     header_bb: inkwell::basic_block::BasicBlock<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i_int = i_value.into_int_value();
+    let i_int = expect_int(i_value, "range induction value is an integer")?;
     let one = i_int.get_type().const_int(1, false);
     let next = build_induction_inc(cg, i_int, one)?;
-    let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    let latch_br = cg.ir().br(header_bb)?;
     if let Some(hint) = vectorize_hint {
         metadata::attach_loop_metadata(cg, latch_br, hint)?;
     }
@@ -396,7 +409,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     // (e.g. through an `if` merge). The increment must land on the
     // CURRENT insert block — that's the one whose terminator
     // becomes the loop back-edge.
-    let increment_bb = cg.mcg.builder.get_insert_block().unwrap_or(body_bb);
+    let increment_bb = cg.ir().insert_block().unwrap_or(body_bb);
 
     // Self-terminated body (every path returns / throws / breaks)
     // — no fall-through, no increment to emit. Wire the phi's
@@ -406,10 +419,8 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     // DCE clears the dead block at any opt level above -O0.
     if cg.current_block_is_terminated() {
         let function = cg.current_function()?;
-        let dead_bb = cg
-            .context
-            .append_basic_block(function, labels::LL_FOR_UPDATE_DEAD);
-        cg.mcg.builder.position_at_end(dead_bb);
+        let dead_bb = cg.ir().append_in(function, labels::LL_FOR_UPDATE_DEAD);
+        cg.ir().position(dead_bb);
         let next = emit_latch(cg, i_value, header_bb, vectorize_hint)?;
         return Ok((next, dead_bb));
     }

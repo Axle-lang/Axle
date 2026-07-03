@@ -7,6 +7,7 @@
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
@@ -27,17 +28,14 @@ pub(super) fn lower_select<'ctx, 'hir>(
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let mask_vec = cg.lower_expr(&args[0])?.into_vector_value();
-    let a_vec = cg.lower_expr(&args[1])?.into_vector_value();
-    let b_vec = cg.lower_expr(&args[2])?.into_vector_value();
+    let mask_vec = expect_vector(cg.lower_expr(&args[0])?, "select mask lowers to a vector")?;
+    let a_vec = expect_vector(cg.lower_expr(&args[1])?, "select 'a' operand is a vector")?;
+    let b_vec = expect_vector(cg.lower_expr(&args[2])?, "select 'b' operand is a vector")?;
     let mask_ll_ty = mask_vec.get_type();
     let zero = mask_ll_ty.const_zero();
-    let cmp = cg.mcg.builder.build_int_compare(
-        IntPredicate::NE,
-        mask_vec,
-        zero,
-        labels::LL_VEC_SELECT,
-    )?;
+    let cmp =
+        cg.ir()
+            .vector_int_compare(IntPredicate::NE, mask_vec, zero, labels::LL_VEC_SELECT)?;
     let blended = cg
         .mcg
         .builder
@@ -65,7 +63,10 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v_in = cg.lower_expr(&args[0])?.into_vector_value();
+    let v_in = expect_vector(
+        cg.lower_expr(&args[0])?,
+        "shuffle source operand is a vector",
+    )?;
     let mask = match cg.lower_expr(&args[1])? {
         BasicValueEnum::VectorValue(m) => m,
         _ => return Err(internal_err(msg::VECTOR_SHUFFLE_MASK_NOT_VECTOR)),

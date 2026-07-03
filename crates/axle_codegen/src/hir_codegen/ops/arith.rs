@@ -9,8 +9,8 @@ use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder};
 use axle_hir::{ArithOp, HirExpr, HirType};
-use inkwell::builder::Builder;
 use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
 /// Lower an arithmetic binary op. Dispatches on whether both
@@ -47,12 +47,12 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     let l = coerce_numeric(cg, l, result_ty)?;
     let r = coerce_numeric(cg, r, result_ty)?;
     if result_ty.is_float() {
-        let lf = l.into_float_value();
-        let rf = r.into_float_value();
+        let lf = expect_float(l, "float result type coerces the LHS to a float")?;
+        let rf = expect_float(r, "float result type coerces the RHS to a float")?;
         Ok(arith_float(cg, op, lf, rf)?.into())
     } else {
-        let li = l.into_int_value();
-        let ri = r.into_int_value();
+        let li = expect_int(l, "non-float arithmetic coerces the LHS to an int")?;
+        let ri = expect_int(r, "non-float arithmetic coerces the RHS to an int")?;
         if let Some(hit) = lookup_int_arith_cache(cg, op, li, ri) {
             return Ok(hit);
         }
@@ -70,17 +70,17 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
 /// divisor-zero guard and the `FpMode` fast-math stamp stay the
 /// caller's job.
 fn build_float_op<'ctx, T: FloatMathValue<'ctx>>(
-    b: &Builder<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
     op: ArithOp,
     l: T,
     r: T,
 ) -> Result<T, CodegenError> {
     Ok(match op {
-        ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
-        ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
-        ArithOp::Mul => b.build_float_mul(l, r, labels::LL_FMUL)?,
-        ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
-        ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
+        ArithOp::Add => fb.float_add(l, r, labels::LL_FADD)?,
+        ArithOp::Sub => fb.float_sub(l, r, labels::LL_FSUB)?,
+        ArithOp::Mul => fb.float_mul(l, r, labels::LL_FMUL)?,
+        ArithOp::Div => fb.float_div(l, r, labels::LL_FDIV)?,
+        ArithOp::Mod => fb.float_rem(l, r, labels::LL_FREM)?,
     })
 }
 
@@ -92,20 +92,20 @@ fn build_float_op<'ctx, T: FloatMathValue<'ctx>>(
 /// unsigned vector lanes pass `false`); the divisor guard is the
 /// caller's job.
 fn build_int_op<'ctx, T: IntMathValue<'ctx>>(
-    b: &Builder<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
     op: ArithOp,
     l: T,
     r: T,
     signed: bool,
 ) -> Result<T, CodegenError> {
     Ok(match op {
-        ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
-        ArithOp::Sub => b.build_int_sub(l, r, labels::LL_SUB)?,
-        ArithOp::Mul => b.build_int_mul(l, r, labels::LL_MUL)?,
-        ArithOp::Div if signed => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
-        ArithOp::Div => b.build_int_unsigned_div(l, r, labels::LL_UDIV)?,
-        ArithOp::Mod if signed => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
-        ArithOp::Mod => b.build_int_unsigned_rem(l, r, labels::LL_UREM)?,
+        ArithOp::Add => fb.int_add(l, r, labels::LL_ADD)?,
+        ArithOp::Sub => fb.int_sub(l, r, labels::LL_SUB)?,
+        ArithOp::Mul => fb.int_mul(l, r, labels::LL_MUL)?,
+        ArithOp::Div if signed => fb.int_signed_div(l, r, labels::LL_SDIV)?,
+        ArithOp::Div => fb.int_unsigned_div(l, r, labels::LL_UDIV)?,
+        ArithOp::Mod if signed => fb.int_signed_rem(l, r, labels::LL_SREM)?,
+        ArithOp::Mod => fb.int_unsigned_rem(l, r, labels::LL_UREM)?,
     })
 }
 
@@ -125,8 +125,8 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     r: BasicValueEnum<'ctx>,
     signed: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let lv = l.into_vector_value();
-    let rv = r.into_vector_value();
+    let lv = expect_vector(l, "Vec result type lowers the LHS to a SIMD vector")?;
+    let rv = expect_vector(r, "Vec result type lowers the RHS to a SIMD vector")?;
     // Same UB shapes as the scalar guards, lifted lane-wise: a zero
     // divisor lane (poison for `sdiv`/`udiv`, `±Inf` for `fdiv`), plus —
     // for signed integer lanes only — the `INT_MIN / -1` overflow lane,
@@ -136,13 +136,13 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
         emit_vector_div_guard(cg, lv, rv, signed)?;
     }
     if lv.get_type().get_element_type().is_float_type() {
-        let out = build_float_op(&cg.mcg.builder, op, lv, rv)?;
+        let out = build_float_op(cg.ir(), op, lv, rv)?;
         if let Some(inst) = out.as_instruction() {
             fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
         }
         Ok(out.into())
     } else {
-        Ok(build_int_op(&cg.mcg.builder, op, lv, rv, signed)?.into())
+        Ok(build_int_op(cg.ir(), op, lv, rv, signed)?.into())
     }
 }
 
@@ -203,7 +203,7 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     }
     // Axle scalars are always signed; only the unsigned vector lanes
     // take the `udiv` / `urem` path (via `arith_vector`).
-    build_int_op(&cg.mcg.builder, op, l, r, true)
+    build_int_op(cg.ir(), op, l, r, true)
 }
 
 /// `true` when the constant-folded values of `l` and `r` rule out
@@ -259,7 +259,6 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     use crate::hir_codegen::runtime_call::emit_runtime_guard;
     use inkwell::IntPredicate;
 
-    let builder = &cg.mcg.builder;
     let int_ty = l.get_type();
     let zero = int_ty.const_zero();
     let neg_one = int_ty.const_all_ones();
@@ -275,14 +274,19 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     };
     let int_min = int_ty.const_int(int_min_u64, false);
 
-    let r_is_zero =
-        builder.build_int_compare(IntPredicate::EQ, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
+    let r_is_zero = cg
+        .ir()
+        .int_compare(IntPredicate::EQ, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
     let r_is_neg_one =
-        builder.build_int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
-    let l_is_min =
-        builder.build_int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
-    let overflow = builder.build_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
-    let bad = builder.build_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
+        cg.ir()
+            .int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
+    let l_is_min = cg
+        .ir()
+        .int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
+    let overflow = cg
+        .ir()
+        .and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
+    let bad = cg.ir().or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
 
     // Shared `emit_runtime_guard` owns panic_bb / ok_bb /
     // cond_branch / position_at_end. This site only builds the
@@ -314,7 +318,7 @@ pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_nonzero_float(r) {
         emit_float_div_guard(cg, r)?;
     }
-    let result = build_float_op(&cg.mcg.builder, op, l, r)?;
+    let result = build_float_op(cg.ir(), op, l, r)?;
     // Stamp the function's FpMode flag bundle on the freshly-built
     // float instruction.
     fast_math::apply_to_float(result, cg.state.bindings.current_fp_mode);
@@ -347,12 +351,9 @@ fn emit_float_div_guard<'ctx, 'hir>(
     use inkwell::FloatPredicate;
 
     let zero = r.get_type().const_zero();
-    let bad = cg.mcg.builder.build_float_compare(
-        FloatPredicate::OEQ,
-        r,
-        zero,
-        labels::LL_FDIV_GUARD_RZERO,
-    )?;
+    let bad = cg
+        .ir()
+        .float_compare(FloatPredicate::OEQ, r, zero, labels::LL_FDIV_GUARD_RZERO)?;
     emit_runtime_guard(
         cg,
         bad,

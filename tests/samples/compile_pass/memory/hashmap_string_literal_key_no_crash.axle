@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// Freeing a *literal* string key must be a no-op, never a crash.
+//
+// Locks the first premise the teardown rests on: `axle_string_free` no-ops
+// on a string literal via the static length-tag (the literal lives in
+// rodata, not a libc allocation). A map keyed by literals is dropped 100k
+// times; the `FreeString` walk calls `axle_string_free` on each live key
+// slot — every one a literal, so every call is a tag-guarded no-op. If the
+// runtime ever tried to `free` rodata this would SIGSEGV → exit None; the
+// survivor is exit 0. No `toString` here on purpose — the keys stay literal.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 100000) {
+        let m : HashMap<string, i32> = new HashMap<string, i32>();
+        m.put("fixed_alpha", 1);
+        m.put("fixed_beta", 2);
+        m.put("fixed_gamma", 3);
+        i = i + 1;
+    }
+    return 0;
+}

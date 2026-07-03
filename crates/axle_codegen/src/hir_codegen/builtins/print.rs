@@ -10,6 +10,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
@@ -45,9 +46,8 @@ pub(super) fn lower_print<'ctx, 'hir>(
         let ptr_ty = cg.context.ptr_type(AddressSpace::default());
         let nl = intern_cstring(cg, "\n", labels::LL_CSTR)?;
         let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()])?;
-        cg.mcg
-            .builder
-            .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
+        cg.ir()
+            .call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
     }
     // print/println return void at the source level; HIR models the
     // call as having `Unit` type — represented by `cg.unit_placeholder()`
@@ -90,7 +90,7 @@ fn emit_print_arg<'ctx, 'hir>(
         spec.symbol,
         &[ptr_ty.into(), call_val.get_type().into()],
     )?;
-    cg.mcg.builder.build_call(
+    cg.ir().call(
         fn_val,
         &[fmt_ptr.into(), call_val.into()],
         labels::LL_PRINT_CALL,
@@ -169,9 +169,8 @@ fn sext_to_i32<'ctx, 'hir>(
     let i32_ty = cg.context.i32_type();
     Ok(match value {
         BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
-            .mcg
-            .builder
-            .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
+            .ir()
+            .int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
             .into(),
         other => other,
     })
@@ -186,9 +185,8 @@ fn zext_to_i32<'ctx, 'hir>(
     let i32_ty = cg.context.i32_type();
     Ok(match value {
         BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
-            .mcg
-            .builder
-            .build_int_z_extend(iv, i32_ty, labels::LL_PRINT_ZEXT)?
+            .ir()
+            .int_z_extend(iv, i32_ty, labels::LL_PRINT_ZEXT)?
             .into(),
         other => other,
     })
@@ -203,9 +201,8 @@ fn fpext_to_f64<'ctx, 'hir>(
     let f64_ty = cg.context.f64_type();
     Ok(match value {
         BasicValueEnum::FloatValue(fv) => cg
-            .mcg
-            .builder
-            .build_float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
+            .ir()
+            .float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
             .into(),
         other => other,
     })
@@ -219,10 +216,11 @@ fn ptr_to_i64<'ctx, 'hir>(
     value: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let as_int =
-        cg.mcg
-            .builder
-            .build_ptr_to_int(value.into_pointer_value(), i64_ty, labels::LL_PTR_INT)?;
+    let as_int = cg.ir().ptr_to_int(
+        expect_ptr(value, "print: ptr_to_i64 operand is a pointer")?,
+        i64_ty,
+        labels::LL_PTR_INT,
+    )?;
     Ok(as_int.into())
 }
 

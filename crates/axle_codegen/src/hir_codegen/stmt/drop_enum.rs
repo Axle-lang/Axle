@@ -15,6 +15,7 @@ use crate::hir_codegen::alloc::array_free::emit_dtor_then_free;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_hir::{HirType, HirTypeDef, LocalId, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
@@ -65,52 +66,40 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
     // Tag + storage pointer, materialised in the current block (which the
     // switch will terminate). The storage pointer dominates every case.
     let tag_ptr = cg
-        .mcg
-        .builder
-        .build_struct_gep(enum_st, slot_ptr, 0, labels::LL_ENUM_TAG_GEP)?;
-    let tag = cg
-        .mcg
-        .builder
-        .build_load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?
-        .into_int_value();
-    let storage_ptr =
-        cg.mcg
-            .builder
-            .build_struct_gep(enum_st, slot_ptr, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
+        .ir()
+        .struct_gep(enum_st, slot_ptr, 0, labels::LL_ENUM_TAG_GEP)?;
+    let tag = expect_int(
+        cg.ir().load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?,
+        "enum discriminant tag loads as an integer",
+    )?;
+    let storage_ptr = cg
+        .ir()
+        .struct_gep(enum_st, slot_ptr, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
 
     let entry_bb = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::DROP_ENUM_NO_BLOCK))?;
     let cur_fn = cg.current_function()?;
-    let cont_bb = cg
-        .context
-        .append_basic_block(cur_fn, labels::LL_DROP_ENUM_CONT);
+    let cont_bb = cg.ir().append_in(cur_fn, labels::LL_DROP_ENUM_CONT);
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
 
     let mut cases = Vec::with_capacity(owning.len());
     for (disc, field_tys, owning_fields) in &owning {
-        let case_bb = cg
-            .context
-            .append_basic_block(cur_fn, labels::LL_DROP_ENUM_CASE);
-        cg.mcg.builder.position_at_end(case_bb);
+        let case_bb = cg.ir().append_in(cur_fn, labels::LL_DROP_ENUM_CASE);
+        cg.ir().position(case_bb);
         let variant_st = cg.context.struct_type(field_tys, false);
         for (fi, drop) in owning_fields {
             // Each owning field is a single pointer-shaped value in the
             // union slot (a `string`'s buffer pointer, or the object
             // pointer); load it then route to its teardown.
-            let f_ptr = cg.mcg.builder.build_struct_gep(
-                variant_st,
-                storage_ptr,
-                *fi,
-                labels::LL_ENUM_FIELD_GEP,
+            let f_ptr =
+                cg.ir()
+                    .struct_gep(variant_st, storage_ptr, *fi, labels::LL_ENUM_FIELD_GEP)?;
+            let sv = expect_ptr(
+                cg.ir().load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?,
+                "enum owning payload field loads as a pointer",
             )?;
-            let sv = cg
-                .mcg
-                .builder
-                .build_load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?
-                .into_pointer_value();
             match drop {
                 FieldDrop::StringFree => {
                     RuntimeCall::new(
@@ -126,7 +115,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 }
             }
         }
-        cg.mcg.builder.build_unconditional_branch(cont_bb)?;
+        cg.ir().br(cont_bb)?;
         // Invariant: the discriminant is non-negative and fits the tag
         // width (sema assigns enum discriminants in `[0, 2^width)` — the
         // same convention the construction side, `aggregates::enum_ctor`,
@@ -141,9 +130,9 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
         cases.push((tag_ty.const_int(*disc as u64, false), case_bb));
     }
 
-    cg.mcg.builder.position_at_end(entry_bb);
-    cg.mcg.builder.build_switch(tag, cont_bb, &cases)?;
-    cg.mcg.builder.position_at_end(cont_bb);
+    cg.ir().position(entry_bb);
+    cg.ir().switch(tag, cont_bb, &cases)?;
+    cg.ir().position(cont_bb);
     Ok(())
 }
 

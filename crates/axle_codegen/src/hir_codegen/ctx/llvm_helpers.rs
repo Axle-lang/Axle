@@ -8,6 +8,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::align_md;
 use crate::hir_codegen::optimization::metadata::noundef_md;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
 
@@ -34,6 +35,44 @@ impl<'ctx> BasicValueExt<'ctx> for BasicValueEnum<'ctx> {
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// An [`axle_codegen_kernel::FnBuilder`] over this codegen's context
+    /// and builder — the L0 IR-assembly carrier. Lowerers acquire one
+    /// for a burst of block / branch / φ plumbing (`cg.ir().append(…)`)
+    /// and re-acquire it after any `&mut self` step (e.g. lowering a
+    /// sub-expression). The kernel never reads the HIR — deciding *what*
+    /// to emit stays here.
+    pub(in crate::hir_codegen) fn ir(&self) -> axle_codegen_kernel::FnBuilder<'ctx, '_> {
+        axle_codegen_kernel::FnBuilder::new(self.context, &self.mcg.builder)
+    }
+
+    /// Lower `expr` and read it as an `IntValue`. Names the intent of
+    /// the many arithmetic / comparison / index sites whose operand is
+    /// statically an integer (sema has already type-checked it), and is
+    /// the single place to turn a would-be `into_int_value` panic into a
+    /// typed error should that ever be required.
+    pub(in crate::hir_codegen) fn lower_int(
+        &mut self,
+        expr: &axle_hir::HirExpr,
+    ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+        Ok(expect_int(
+            self.lower_expr(expr)?,
+            "lower_int: operand is statically an integer",
+        )?)
+    }
+
+    /// Lower `expr` and read it as a `PointerValue`. Companion to
+    /// [`Self::lower_int`] for the sites whose operand is statically a
+    /// pointer.
+    pub(in crate::hir_codegen) fn lower_ptr(
+        &mut self,
+        expr: &axle_hir::HirExpr,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+        Ok(expect_ptr(
+            self.lower_expr(expr)?,
+            "lower_ptr: operand is statically a pointer",
+        )?)
+    }
+
     /// The default opaque LLVM pointer type (`ptr` in textual IR).
     /// Centralises the `self.context.ptr_type(AddressSpace::default())`
     /// chain so every site that just wants "a pointer" reads the same.
@@ -73,9 +112,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.context.i8_type().const_zero().into()
     }
 
-    /// LLVM `i1` constant for a bool literal.
+    /// LLVM `i1` constant for a bool literal. Delegates to the kernel.
     pub(in crate::hir_codegen) fn const_bool(&self, b: bool) -> inkwell::values::IntValue<'ctx> {
-        self.context.bool_type().const_int(b as u64, false)
+        self.ir().const_bool(b)
     }
 
     /// LLVM `i32 0` — the first GEP index on array / struct address
@@ -116,7 +155,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         hir_ty: &axle_hir::HirType,
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let loaded = self.mcg.builder.build_load(ty, ptr, label)?;
+        let loaded = self.ir().load(ty, ptr, label)?;
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
         if let Some(inst) = loaded.as_instruction_value() {
             // `!noundef` asserts no bit of the loaded value is `undef`.
@@ -148,7 +187,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: BasicValueEnum<'ctx>,
         hir_ty: &axle_hir::HirType,
     ) -> Result<inkwell::values::InstructionValue<'ctx>, CodegenError> {
-        let inst = self.mcg.builder.build_store(ptr, value)?;
+        let inst = self.ir().store(ptr, value)?;
         self.mcg.tbaa.attach_store(self.context, inst, hir_ty);
         Ok(inst)
     }

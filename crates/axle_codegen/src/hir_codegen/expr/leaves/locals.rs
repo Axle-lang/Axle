@@ -28,10 +28,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                 return Ok(cached);
             }
             let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-            let value = cg
-                .mcg
-                .builder
-                .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
+            let value = cg.ir().load(llvm_ty, ptr, &labels::ll_load_local(id))?;
             // `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` locals
             // load a statically non-null pointer. Read the fact off the
             // binding's sema stamp (`hir_analyses::load_abi_attrs`) rather
@@ -55,5 +52,5 @@ pub(in crate::hir_codegen) fn load_param<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let slot = cg.resolve_param(ParamId(id), ctx_hint::LOAD)?;
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-    slot.read(&cg.mcg.builder, llvm_ty, &labels::ll_load_param(id))
+    slot.read(cg.ir(), llvm_ty, &labels::ll_load_param(id))
 }

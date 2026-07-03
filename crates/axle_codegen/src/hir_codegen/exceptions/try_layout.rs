@@ -58,25 +58,15 @@ impl<'ctx> TryCatchLayout<'ctx> {
             cg.build_entry_alloca(ptr_ty.as_basic_type_enum(), labels::LL_TRY_VALUE)?;
         let class_slot =
             cg.build_entry_alloca(i32_ty.as_basic_type_enum(), labels::LL_TRY_CLASS)?;
-        let dispatch_bb = cg
-            .context
-            .append_basic_block(function, labels::LL_TRY_DISPATCH);
-        let exit_bb = cg.context.append_basic_block(function, labels::LL_TRY_EXIT);
+        let dispatch_bb = cg.ir().append_in(function, labels::LL_TRY_DISPATCH);
+        let exit_bb = cg.ir().append_in(function, labels::LL_TRY_EXIT);
         let mut handler_bbs = Vec::with_capacity(n_catches);
         for i in 0..n_catches {
-            handler_bbs.push(
-                cg.context
-                    .append_basic_block(function, &labels::ll_try_handler(i)),
-            );
+            handler_bbs.push(cg.ir().append_in(function, &labels::ll_try_handler(i)));
         }
-        let rethrow_bb = cg
-            .context
-            .append_basic_block(function, labels::LL_TRY_RETHROW);
+        let rethrow_bb = cg.ir().append_in(function, labels::LL_TRY_RETHROW);
         let finally_bb = if has_finally {
-            Some(
-                cg.context
-                    .append_basic_block(function, labels::LL_TRY_FINALLY),
-            )
+            Some(cg.ir().append_in(function, labels::LL_TRY_FINALLY))
         } else {
             None
         };

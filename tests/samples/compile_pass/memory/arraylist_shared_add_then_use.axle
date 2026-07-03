@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// Counter-proof that a `Shared<U>` element is NOT consumed by the container
+// move. `list.add(g)` co-owns `g` (the store-inc keeps the caller's reference
+// alive); the reclaim rewrite stamps `ContainerMove::Consumes` only on move-in
+// dispositions (owned `string` / owned class), NEVER on a co-owned `Shared`.
+// So reading `g` after the add is valid — this sample MUST compile. If a
+// `Shared` element were wrongly consumed, the second `add(g)` would be a
+// use-after-move E0501 and this would flip to compile_fail.
+//
+// Drop accounting: `g` is added twice (two live co-owner slots over the same
+// shared block), then dropped at scope exit; the list's destructor decs both
+// slots, so the single Guard drops exactly once at the last dec.
+use std::collections::ArrayList;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    constructor(c : i64) { this.cell = c; }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    {
+        let list : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+        let g : Shared<Guard> = new shared Guard(cell);
+        list.add(g);
+        // `g` is still a live co-owner after the add — reading it again is
+        // valid (a consumed `Shared` would fire E0501 here).
+        list.add(g);
+        let z : i32 = 0;
+    }
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+    return seen - 1;
+}

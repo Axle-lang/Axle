@@ -6,6 +6,7 @@ use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int, expect_ptr};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
@@ -102,10 +103,10 @@ fn scalar_cmp<'ctx, 'hir>(
             CmpOp::Greater => FloatPredicate::OGT,
             CmpOp::GreaterEq => FloatPredicate::OGE,
         };
-        let cmp_result = cg.mcg.builder.build_float_compare(
+        let cmp_result = cg.ir().float_compare(
             pred,
-            l.into_float_value(),
-            r.into_float_value(),
+            expect_float(l, "cmp lhs coerces to float")?,
+            expect_float(r, "cmp rhs coerces to float")?,
             labels::LL_FCMP,
         )?;
         // Float compares accept fast-math flags too; stamp via the
@@ -124,12 +125,11 @@ fn scalar_cmp<'ctx, 'hir>(
             CmpOp::GreaterEq => IntPredicate::SGE,
         };
         Ok(cg
-            .mcg
-            .builder
-            .build_int_compare(
+            .ir()
+            .int_compare(
                 pred,
-                l.into_int_value(),
-                r.into_int_value(),
+                expect_int(l, "cmp lhs coerces to int")?,
+                expect_int(r, "cmp rhs coerces to int")?,
                 labels::LL_ICMP,
             )?
             .into())
@@ -190,11 +190,7 @@ fn cmp_nullable<'ctx, 'hir>(
     if matches!(other_raw, BasicValueEnum::PointerValue(_)) {
         let res = match op {
             CmpOp::NotEq => present.into(),
-            CmpOp::Eq => cg
-                .mcg
-                .builder
-                .build_not(present, labels::LL_NULLABLE_IS_NULL)?
-                .into(),
+            CmpOp::Eq => cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?.into(),
             _ => absent.into(),
         };
         return Ok(Some(res));
@@ -208,19 +204,26 @@ fn cmp_nullable<'ctx, 'hir>(
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
         let lv = nullable::extract_value(cg, nv)?;
         let rv = nullable::extract_value(cg, other_raw)?;
-        let payload_cmp = scalar_cmp(cg, op, lv, rv, inner)?.into_int_value();
-        let b = &cg.mcg.builder;
-        let both_present = b.build_and(present, other_present, labels::LL_NULLABLE_IS_NULL)?;
-        let neither = b.build_not(
-            b.build_or(present, other_present, labels::LL_NULLABLE_IS_NULL)?,
+        let payload_cmp = expect_int(
+            scalar_cmp(cg, op, lv, rv, inner)?,
+            "nullable payload compare yields i1",
+        )?;
+        let both_present = cg
+            .ir()
+            .and(present, other_present, labels::LL_NULLABLE_IS_NULL)?;
+        let neither = cg.ir().not(
+            cg.ir()
+                .or(present, other_present, labels::LL_NULLABLE_IS_NULL)?,
             labels::LL_NULLABLE_IS_NULL,
         )?;
         // both absent → `op == Eq`; exactly one present → `op == NotEq`.
         let both_absent = bool_ty.const_int(u64::from(matches!(op, CmpOp::Eq)), false);
-        let one_sided = b
-            .build_select(neither, both_absent, absent, labels::LL_NULLABLE_IS_NULL)?
-            .into_int_value();
-        let res = b.build_select(
+        let one_sided = expect_int(
+            cg.ir()
+                .select(neither, both_absent, absent, labels::LL_NULLABLE_IS_NULL)?,
+            "nullable one-sided select is i1",
+        )?;
+        let res = cg.ir().select(
             both_present,
             payload_cmp,
             one_sided,
@@ -232,7 +235,10 @@ fn cmp_nullable<'ctx, 'hir>(
     // Concrete value: compare the payload at the inner type, fold in the
     // present flag. An absent nullable yields the `absent` constant.
     let value = nullable::extract_value(cg, nv)?;
-    let value_cmp = scalar_cmp(cg, op, value, other_raw, inner)?.into_int_value();
+    let value_cmp = expect_int(
+        scalar_cmp(cg, op, value, other_raw, inner)?,
+        "nullable payload cmp yields i1",
+    )?;
     let res =
         cg.mcg
             .builder
@@ -265,25 +271,25 @@ fn cmp_pointers<'ctx, 'hir>(
             return Err(internal_err(msg::CMP_POINTERS_ORDERED_UNSUPPORTED));
         }
     };
-    let b = &cg.mcg.builder;
+    let fb = cg.ir();
     // Fast path: when both operands are pointers, LLVM accepts `icmp eq ptr`
     // directly — no need to detour through ptrtoint + int icmp. Saves two
     // instructions per pointer comparison.
     if let (BasicValueEnum::PointerValue(lp), BasicValueEnum::PointerValue(rp)) = (l_raw, r_raw) {
-        return Ok(b.build_int_compare(pred, lp, rp, labels::LL_ICMP)?.into());
+        return Ok(fb.ptr_compare(pred, lp, rp, labels::LL_ICMP)?.into());
     }
     let i64_ty = cg.context.i64_type();
     let li = match l_raw {
-        BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
+        BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
-        other => other.into_int_value(),
+        other => expect_int(other, "cmp_pointers lhs must be int-like")?,
     };
     let ri = match r_raw {
-        BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
+        BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
-        other => other.into_int_value(),
+        other => expect_int(other, "cmp_pointers rhs must be int-like")?,
     };
-    Ok(b.build_int_compare(pred, li, ri, labels::LL_ICMP)?.into())
+    Ok(fb.int_compare(pred, li, ri, labels::LL_ICMP)?.into())
 }
 
 /// Content equality for `string == string` / `string != string`.
@@ -310,7 +316,7 @@ fn cmp_strings<'ctx, 'hir>(
     let eq = string_equals(cg, l_raw, r_raw)?;
     match op {
         CmpOp::Eq => Ok(eq.into()),
-        CmpOp::NotEq => Ok(cg.mcg.builder.build_not(eq, labels::LL_LNOT)?.into()),
+        CmpOp::NotEq => Ok(cg.ir().not(eq, labels::LL_LNOT)?.into()),
         // Ordering on strings is rejected by sema (`is_ordered`).
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
             Err(internal_err(msg::CMP_STRINGS_ORDERED_UNSUPPORTED))
@@ -340,13 +346,11 @@ fn string_equals<'ctx, 'hir>(
         false,
     );
     let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
-    let site = cg
-        .mcg
-        .builder
-        .build_call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
-    Ok(cg
-        .call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?
-        .into_int_value())
+    let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
+    Ok(expect_int(
+        cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?,
+        "__stringEquals returns bool",
+    )?)
 }
 
 /// `string | null == string` / `!=` — content comparison where the
@@ -379,11 +383,10 @@ fn cmp_string_nullable<'ctx, 'hir>(
     if !matches!(op, CmpOp::Eq | CmpOp::NotEq) {
         return Ok(None);
     }
-    let nptr = nptr.into_pointer_value();
+    let nptr = expect_ptr(nptr, "nullable string operand is a pointer")?;
     let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let present = cg
@@ -391,40 +394,30 @@ fn cmp_string_nullable<'ctx, 'hir>(
         .builder
         .build_is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
     let entry = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let cmp_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_NULLABLE_STREQ);
-    let merge_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_NULLABLE_STREQ_MERGE);
-    cg.mcg
-        .builder
-        .build_conditional_branch(present, cmp_bb, merge_bb)?;
+    let cmp_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ);
+    let merge_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ_MERGE);
+    cg.ir().cond_br(present, cmp_bb, merge_bb)?;
     // Present path: the receiver is non-null, so the content compare is
     // safe. Absent path skips straight to the merge as "not equal".
-    cg.mcg.builder.position_at_end(cmp_bb);
+    cg.ir().position(cmp_bb);
     let eq = string_equals(cg, nptr.into(), other)?;
     let cmp_exit = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().br(merge_bb)?;
+    cg.ir().position(merge_bb);
     let bool_ty = cg.context.bool_type();
-    let phi = cg
-        .mcg
-        .builder
-        .build_phi(bool_ty, labels::LL_NULLABLE_STREQ)?;
-    phi.add_incoming(&[(&bool_ty.const_zero(), entry), (&eq, cmp_exit)]);
-    let equal = phi.as_basic_value().into_int_value();
+    let mut phi = cg.ir().phi_seal(bool_ty, labels::LL_NULLABLE_STREQ)?;
+    phi.add_incoming(&bool_ty.const_zero(), entry)
+        .add_incoming(&eq, cmp_exit);
+    let equal = expect_int(phi.seal()?, "nullable string-eq phi joins two i1 values")?;
     let res = match op {
         CmpOp::Eq => equal,
-        _ => cg.mcg.builder.build_not(equal, labels::LL_LNOT)?,
+        _ => cg.ir().not(equal, labels::LL_LNOT)?,
     };
     Ok(Some(res.into()))
 }

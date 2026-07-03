@@ -3,11 +3,13 @@
 Binary arithmetic between two `Vec<elem, lanes>` operands lowers as
 elementwise `<lanes x elem>` arithmetic. Implemented as one branch in
 the scalar arith path — no separate HIR opcode, no separate codegen
-file. Float lanes go through `build_float_{add,sub,mul,div,rem}`,
-integer lanes through `build_int_{add,sub,mul,signed_div,signed_rem}`
-(inkwell's `*MathValue` trait is implemented for both `IntValue` and
-`VectorValue`, so the same scalar builders emit `fadd <NxT>` / `add <NxT>`
-IR when called with vector operands).
+file. Both lane families route through the shared op→builder tables in
+`ops/arith.rs` — `build_float_op` / `build_int_op`, generic over
+inkwell's `FloatMathValue` / `IntMathValue` (implemented for both the
+scalar values and `VectorValue`) and emitting through the kernel
+`FnBuilder` (`cg.ir()`), so the same table emits `fadd <NxT>` /
+`add <NxT>` IR when handed vector operands. The lane signedness picks
+`sdiv`/`srem` vs `udiv`/`urem` on integer div / rem.
 
 ## Shape rule
 
@@ -38,13 +40,15 @@ required.
 
 ## Codegen path
 
-No new codegen file. The HIR carries `HirExprKind::Binary(Add, lhs, rhs)`
-with both sides typed `Vec<elem, lanes>`; codegen's `ops/arith.rs`
-dispatches on the operand type and calls the matching inkwell
-builder method (`build_float_add` / `build_int_add` / `build_float_sub`
-/ …). Inkwell's vector-typed operands flow through transparently:
-`build_float_add(<8xfloat>, <8xfloat>)` emits `fadd <8 x float>`
-without further intervention.
+No new codegen file. The HIR carries the arith node with both sides
+typed `Vec<elem, lanes>`; codegen's `ops/arith.rs::arith` routes a
+`HirType::Vec` result to `arith_vector`, which feeds the vector
+operands into the same `build_float_op` / `build_int_op` tables the
+scalar paths use (via the kernel `FnBuilder`, `fb.float_add` /
+`fb.int_add` / …). Inkwell's vector-typed operands flow through
+transparently: the float-add row emits `fadd <8 x float>` without
+further intervention, and float-lane results take the same `FpMode`
+fast-math stamp as the scalar path.
 
 The shape match in sema means codegen never has to handle a
 "mismatched lanes" path — the operand types are guaranteed identical
@@ -73,9 +77,10 @@ let quot : f64x4 = a / b;          // fdiv
 let rem  : f64x4 = a % b;          // frem (IEEE remainder per lane)
 ```
 
-Integer-lane vectors lower the same shape: `+ - * / %` map to
-`build_int_add` / `_sub` / `_mul` / `_signed_div` / `_signed_rem`,
-so `i32x4 % i32x4` produces `srem <4 x i32>`.
+Integer-lane vectors lower the same shape through `build_int_op`:
+`i32x4 % i32x4` produces `srem <4 x i32>`, and an unsigned-lane shape
+(`u32x4`) produces `udiv` / `urem` via the `signed` flag read off
+`HirType::Vec`.
 
 ## Divisor guard
 

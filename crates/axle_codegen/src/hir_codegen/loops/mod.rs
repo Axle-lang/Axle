@@ -100,38 +100,32 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
 
         let function = cg.current_function()?;
         let (header_label, body_label, exit_label) = labels_for(shape);
-        let header_bb = cg.context.append_basic_block(function, header_label);
-        let body_bb = cg.context.append_basic_block(function, body_label);
+        let header_bb = cg.ir().append_in(function, header_label);
+        let body_bb = cg.ir().append_in(function, body_label);
         let update_bb = if matches!(shape, LoopShape::For) && update.is_some() {
-            Some(
-                cg.context
-                    .append_basic_block(function, labels::LL_FOR_UPDATE),
-            )
+            Some(cg.ir().append_in(function, labels::LL_FOR_UPDATE))
         } else {
             None
         };
-        let exit_bb = cg.context.append_basic_block(function, exit_label);
+        let exit_bb = cg.ir().append_in(function, exit_label);
 
         // Pre-header: jump into whichever block evaluates first.
         let first = match shape {
             LoopShape::While | LoopShape::For => header_bb,
             LoopShape::DoWhile => body_bb,
         };
-        cg.mcg.builder.build_unconditional_branch(first)?;
+        cg.ir().br(first)?;
 
         // Header / condition block.
-        cg.mcg.builder.position_at_end(header_bb);
+        cg.ir().position(header_bb);
         match shape {
             LoopShape::While | LoopShape::For => {
                 let cond = match condition {
-                    Some(c) => cg.lower_expr(c)?.into_int_value(),
+                    Some(c) => cg.lower_int(c)?,
                     // Infinite loop — fall through to the body.
                     None => cg.const_bool(true),
                 };
-                let br = cg
-                    .mcg
-                    .builder
-                    .build_conditional_branch(cond, body_bb, exit_bb)?;
+                let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
                 branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
             }
             LoopShape::DoWhile => {
@@ -140,17 +134,14 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                 // `continue` to it.
                 let cond_expr =
                     condition.ok_or_else(|| internal_err(msg::DO_WHILE_NO_CONDITION))?;
-                let cond = cg.lower_expr(cond_expr)?.into_int_value();
-                let br = cg
-                    .mcg
-                    .builder
-                    .build_conditional_branch(cond, body_bb, exit_bb)?;
+                let cond = cg.lower_int(cond_expr)?;
+                let br = cg.ir().cond_br(cond, body_bb, exit_bb)?;
                 branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
             }
         }
 
         // Body — push the loop context so break / continue resolve.
-        cg.mcg.builder.position_at_end(body_bb);
+        cg.ir().position(body_bb);
         let continue_target = match shape {
             LoopShape::While => header_bb,
             LoopShape::DoWhile => header_bb, // header is the cond block here
@@ -175,11 +166,15 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             arena_mark,
         });
         lower_block(cg, body)?;
-        // Fall-through path : emit `axle_arena_reset_to_mark(mark)`
-        // before the back-edge branch so the natural end-of-iteration
-        // rewinds the bump allocator, matching the break / continue
-        // paths handled in `stmt::break_continue`.
+        // End-of-iteration cleanups before the back-edge, as break /
+        // continue do in `stmt::break_continue`.
         if !cg.current_block_is_terminated() {
+            // Free this iteration's owned FFI strings — else the slot is
+            // overwritten next iteration without a free. Only non-escaping
+            // strings register here; the freed slot is nulled so the exit
+            // sweep never re-frees.
+            cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
+            // Rewind the bump allocator to reuse the arena region.
             if let Some(mark) = arena_mark {
                 alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
             }
@@ -192,7 +187,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         // it once the loop has finished closing.
         let mut latch_br: Option<inkwell::values::InstructionValue<'ctx>> = None;
         if !cg.current_block_is_terminated() {
-            let br = cg.mcg.builder.build_unconditional_branch(continue_target)?;
+            let br = cg.ir().br(continue_target)?;
             if update_bb.is_none() {
                 // No dedicated update block — the back-edge we just
                 // emitted IS the latch.
@@ -202,11 +197,11 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
 
         // Update block (for-loop only).
         if let Some(ub) = update_bb {
-            cg.mcg.builder.position_at_end(ub);
+            cg.ir().position(ub);
             if let Some(u) = update {
                 let _ = cg.lower_expr(u)?;
             }
-            let br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+            let br = cg.ir().br(header_bb)?;
             latch_br = Some(br);
         }
 
@@ -214,7 +209,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             metadata::attach_loop_metadata(cg, br, hint)?;
         }
 
-        cg.mcg.builder.position_at_end(exit_bb);
+        cg.ir().position(exit_bb);
         Ok(())
     }
 }

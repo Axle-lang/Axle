@@ -28,7 +28,7 @@ LLVM resources mutated during emission. Reached as `cg.mcg.<field>`.
 | Field | Role |
 |---|---|
 | `module` | the LLVM `Module<'ctx>` |
-| `builder` | the LLVM IR builder |
+| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / alloca plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::FnBuilder` over this builder (open-block-checked terminators, `PhiSeal` type-state for φ incomings, `alloca_in_entry` as the sole alloca path). Gated by `tools/check_no_burst_builder.sh`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
 | `functions: Vec<FunctionValue<'ctx>>` | LLVM user-function table indexed by `FunctionId.0`. Write-once: pushed in pass 2 via `declare_function`, locked by `freeze()` at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
 | `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
@@ -69,7 +69,15 @@ Per-function bindings + class/method context.
   beats hashing.
 - `params: DenseMap<ParamSlot<'ctx>>` — `ParamId.0` → storage slot.
   Same dense-monotone rationale as `locals`.
+- `local_index: Vec<u32>` — dense positional index `LocalId.0 →
+  position in f.locals`, rebuilt at `emit_body` entry. Not a CONV-004
+  fact mirror: it stores no stamped `HirLocal` field, only the offset
+  into the HIR's own locals table, so `current_local(id)` is an O(1)
+  index instead of a per-expression linear scan.
 - `current_fn_uses_arena: bool` — mirror of `HirFunction.uses_arena`.
+- `current_fn_is_program_entry: bool` — set from the HIR
+  (`name == fn_name::MAIN`) so the unwind terminator doesn't depend on
+  LLVM-side mangling.
 - `entry_block: Option<BasicBlock<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
 
@@ -98,9 +106,20 @@ re-introduction of these names.
 ### `scopes: ScopeStacks<'ctx>`
 
 Per-function scope stacks. Empty on entry and exit of every function;
-`assert_clean` catches leaks at the function boundary.
+`assert_clean` catches leaks at the function boundary (it deliberately
+skips `owned_ffi_strings` — multi-`return` bodies emit each exit from a
+non-draining walk — and `lifetime_slots`, whose `@llvm.lifetime.end` is
+best-effort on throw paths; both are cleared by the between-functions
+reset).
 
-- `loop_stack: Vec<LoopContext<'ctx>>` — break/continue targets.
+- `loop_stack: Vec<LoopContext<'ctx>>` — break/continue targets. Each
+  frame snapshots the `cleanup_stack` / `defer_stack` /
+  `owned_ffi_strings` / `finally_stack` depths at loop entry
+  (`cleanup_depth`, `defer_depth`, `ffi_string_depth`, `finally_depth`),
+  so `break` / `continue` emit the cleanups, deferred statements,
+  owned-`AxleString` frees and `finally` bodies registered *inside* the
+  body before branching out; `arena_mark` carries the per-iteration
+  arena rewind point when sema stamped `arena_per_iteration`.
 - `defer_stack: Vec<Vec<HirStmt>>` — LIFO of `defer stmt;` blocks
   per scope.
 - `try_catch_stack: Vec<TryScope<'ctx>>` — active try-scopes
@@ -112,6 +131,11 @@ Per-function scope stacks. Empty on entry and exit of every function;
   break/continue past the try). `LoopContext` and `TryScope` snapshot
   its depth so each exit runs exactly the finallies above its own
   frame.
+- `owned_ffi_strings: Vec<PointerValue<'ctx>>` — allocas of locals sema
+  flagged `owns_ffi_string`; every function-exit path emits
+  `axle_string_free` against each. Kept outside `cleanup_stack` so the
+  try-scope depth math (`emit_cleanups_above_depth`) isn't perturbed —
+  these are function-scoped, not block-scoped.
 - `lifetime_slots: Vec<LifetimeSlot<'ctx>>` — stack allocas
   registered for `@llvm.lifetime.{start,end}` emission.
 

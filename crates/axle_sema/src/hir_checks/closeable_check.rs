@@ -64,9 +64,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // there's nothing to check — exit quietly.
         return;
     };
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         check_function(program, closeable_id, f, errors);
-    }
+    });
 }
 
 fn lookup_closeable_trait(program: &HirProgram) -> Option<TypeId> {
@@ -151,18 +151,10 @@ impl<'a> CloseableVisitor<'a> {
         if !self.tracked.contains_key(&local_id) {
             return;
         }
-        // Resolve the method's FunctionId so we can match by name.
-        // A close method on the receiver's concrete class is named
-        // `ClassName.close` (LLVM_SEP); use the program-level helper
-        // to avoid an inline index dance.
-        let class_methods = match self.program.type_def(*class) {
-            axle_hir::HirTypeDef::Class { methods, .. } => methods,
-            _ => return,
-        };
-        let Some(&fid) = class_methods.get(method.0 as usize) else {
-            return;
-        };
-        let Some(fn_def) = self.program.functions.get(fid.0 as usize) else {
+        // Resolve the method to its `HirFunction` via the canonical
+        // positional resolver so we can match its name (`ClassName.close`,
+        // LLVM_SEP) — no inline index dance.
+        let Some(fn_def) = self.program.resolve_method(*class, *method) else {
             return;
         };
         if method_name_is(&fn_def.name, "close") {

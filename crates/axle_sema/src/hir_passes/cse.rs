@@ -39,13 +39,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_ast::Mutability;
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, HirVisit, HirVisitMut};
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::NodeBuilder;
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, MutationRef, NodeIdAllocator, ParamId, UnaryOp,
+    ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirVariableDecl, LocalId, MutationRef, NodeIdAllocator, ParamId, UnaryOp,
 };
-
-use super::{next_local_id, record_binding_write};
 
 /// Structural fingerprint of a CSE-eligible subexpression. Excludes node
 /// id and span (two source occurrences differ there but must compare
@@ -80,16 +79,25 @@ pub(super) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         let mut cse = Cse {
             ids: &mut ids,
-            locals: &mut f.locals,
+            minter: super::LocalMinter::seeded(&f.locals),
         };
         cse.visit_block(&mut f.body);
+        cse.minter.append_to(&mut f.locals);
     }
     program.restore_node_id_allocator(ids);
 }
 
 struct Cse<'a> {
     ids: &'a mut NodeIdAllocator,
-    locals: &'a mut Vec<HirLocal>,
+    /// Detached minter for `_cse` temporaries — appended onto the function's
+    /// `locals` after the walk (`fresh_local` never re-reads the live table).
+    minter: super::LocalMinter,
+}
+
+impl axle_hir::NodeBuilder for Cse<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl HirVisitMut for Cse<'_> {
@@ -188,7 +196,7 @@ impl Cse<'_> {
             if let Some(key) = build_key(e, writes) {
                 if let Some(&tmp) = emitted.get(&key) {
                     let (span, ty) = (e.span, e.ty.clone());
-                    *e = HirExpr::new(self.ids.fresh(), span, ty, HirExprKind::Local(tmp));
+                    *e = self.build_expr(span, ty, HirExprKind::Local(tmp));
                     return;
                 }
             }
@@ -201,17 +209,9 @@ impl Cse<'_> {
     }
 
     /// Register a fresh `Alloca`-backed temporary (see
-    /// [`crate::hir_passes::next_local_id`]).
+    /// [`crate::hir_passes::LocalMinter`]).
     fn fresh_local(&mut self, ty: &HirType, span: axle_diagnostics::Span) -> LocalId {
-        let id = LocalId::new(next_local_id(self.locals));
-        self.locals.push(HirLocal {
-            id,
-            name: "_cse".to_string(),
-            ty: ty.clone(),
-            span,
-            ..HirLocal::default()
-        });
-        id
+        self.minter.fresh(|_| "_cse".to_string(), ty.clone(), span)
     }
 }
 
@@ -330,31 +330,17 @@ fn key_box(e: &HirExpr, writes: &BlockWrites) -> Option<Box<Key>> {
 }
 
 /// Collect every local / param the block reassigns or address-takes
-/// (transitively, including nested blocks).
+/// (transitively, including nested blocks) — the shared binding-write set.
 fn collect_writes(block: &HirBlock) -> BlockWrites {
-    let mut c = WriteCollector {
-        writes: BlockWrites::default(),
-    };
-    c.visit_block(block);
-    c.writes
-}
-
-struct WriteCollector {
-    writes: BlockWrites,
-}
-
-impl HirVisit for WriteCollector {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        record_binding_write(expr, &mut self.writes.locals, &mut self.writes.params);
-        walk_hir_expr(self, expr);
-    }
+    let (locals, params) = axle_hir::collect_binding_writes(block);
+    BlockWrites { locals, params }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirProgram};
+    use axle_hir::{HirArithBinary, HirLocal, HirNodeId, HirProgram};
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -411,9 +397,10 @@ mod tests {
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         let mut cse = Cse {
             ids: &mut ids,
-            locals: &mut locals,
+            minter: crate::hir_passes::LocalMinter::seeded(&locals),
         };
         cse.visit_block(&mut block);
+        cse.minter.append_to(&mut locals);
         block.stmts
     }
 

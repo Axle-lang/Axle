@@ -11,8 +11,7 @@
 //! here means every codegen-side exit path is a one-line
 //! `if f.uses_arena` check instead of a re-entrant HIR walker.
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{HirBlock, HirProgram};
 
 /// Run the arena-usage analysis over every function in `program`,
 /// writing the result to each [`axle_hir::HirFunction::uses_arena`].
@@ -35,25 +34,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 /// no-op). Short-circuits as soon as one is observed — for arena-heavy
 /// code the walk bails out at the first hit.
 fn body_uses_arena(body: &HirBlock) -> bool {
-    #[derive(Default)]
-    struct Detector {
-        found: bool,
-    }
-    impl HirVisit for Detector {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if self.found {
-                return;
-            }
-            if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
-                self.found = true;
-                return;
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut d = Detector::default();
-    walk_hir_block(&mut d, body);
-    d.found
+    axle_hir::block_contains_arena_alloc(body)
 }
 
 #[cfg(test)]

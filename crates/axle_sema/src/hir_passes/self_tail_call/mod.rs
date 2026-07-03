@@ -51,12 +51,12 @@ use std::collections::HashMap;
 use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, LoopUnrollDirective,
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, LoopUnrollDirective,
     NodeIdAllocator, ParamId,
 };
 
-use super::next_local_id;
+use crate::hir_passes::LocalMinter;
 use rewrite::{is_tail_self, Tre};
 
 /// Rewrite every eligible self-tail-recursive function into a loop.
@@ -100,13 +100,15 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
     let body_stmts = {
         let mut tre = Tre {
             ids,
-            locals: &mut f.locals,
+            minter: LocalMinter::seeded(&f.locals),
             shadows,
             map,
         };
         tre.swap_params(&mut f.body);
         let original = std::mem::take(&mut f.body.stmts);
-        tre.expand_block(original, self_id, arity)
+        let stmts = tre.expand_block(original, self_id, arity);
+        tre.minter.append_to(&mut f.locals);
+        stmts
     };
 
     let body_span = f.body.span;
@@ -140,27 +142,18 @@ fn prepare_shadows(
     ids: &mut NodeIdAllocator,
     span: Span,
 ) -> (Vec<LocalId>, HashMap<ParamId, LocalId>, Vec<HirStmt>) {
-    let mut next = next_local_id(&f.locals);
+    let mut minter = LocalMinter::seeded(&f.locals);
     let mut shadows = Vec::with_capacity(f.params.len());
     let mut map = HashMap::new();
     let mut seeds = Vec::with_capacity(f.params.len());
     for p in &f.params {
-        let local = LocalId::new(next);
-        next = next.saturating_add(1);
+        let local = minter.fresh(|_| format!("tre.{}", p.name), p.ty.clone(), f.span);
         shadows.push(local);
         map.insert(p.id, local);
         let param = HirExpr::new(ids.fresh(), span, p.ty.clone(), HirExprKind::Param(p.id));
         seeds.push(seed_decl(local, &p.name, &p.ty, param, span));
     }
-    for (i, p) in f.params.iter().enumerate() {
-        f.locals.push(HirLocal {
-            id: shadows[i],
-            name: format!("tre.{}", p.name),
-            ty: p.ty.clone(),
-            span: f.span,
-            ..HirLocal::default()
-        });
-    }
+    minter.append_to(&mut f.locals);
     (shadows, map, seeds)
 }
 
@@ -203,12 +196,10 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
         HirStmtKind::If(ifs) => {
             let then = count_rewritable(&ifs.then_block, self_id, arity);
             let els = ifs
-                .else_block
-                .as_ref()
+                .else_block()
                 .map_or(0, |b| count_rewritable(b, self_id, arity));
             let chain = ifs
-                .else_if
-                .as_ref()
+                .else_if()
                 .map_or(0, |s| count_in_stmt(s, self_id, arity));
             then + els + chain
         }
@@ -231,6 +222,7 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }
@@ -314,8 +306,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![base], Span::new(0, 1)),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             Span::new(0, 1),
         );
@@ -496,8 +487,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![base], Span::new(0, 1)),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             Span::new(0, 1),
         );

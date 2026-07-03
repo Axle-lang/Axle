@@ -1,0 +1,453 @@
+//! `HirTypeIdRewrite` — the shared exhaustive walker that rewrites every
+//! embedded `TypeId` / `HirType` / `FunctionId` / `StringId` annotation a
+//! body carries, and mints a fresh `HirNodeId` per node.
+//!
+//! Two stdlib-instantiation walkers were byte-for-byte structural twins
+//! over this same exhaustive skeleton, differing only in the per-field
+//! mapping op: generic-body **substitution** (`TypeParam(i)→args[i]` +
+//! `User(template)→User(instance)`) and stdlib-body **remap** (id → user
+//! id via prepared maps). Both are expressed here through the mapping
+//! closures — a `template→instance` check *is* `map_tid`, a remap-only
+//! field (a `StringLiteral`, a `FunctionId`) is a no-op under an identity
+//! closure. The exhaustive match (a new HIR variant carrying a type/id
+//! must break the build so its rewrite is considered — CONV-003/028) lives
+//! once instead of drifting across two copies.
+//!
+//! What stays with the caller: substitution's `match type` fold (a
+//! prepass) and the `HirLocal.ty` / signature annotations the visitor walk
+//! doesn't reach (the caller applies `map_ty` to those directly).
+
+use crate::expr::HirLValue;
+use crate::stmt::{ArrayElementCleanup, HirCatchClause, HirResourceDecl, HirStmtKind};
+use crate::visitor::HirVisitMut;
+use crate::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirMatchArm, HirMatchTypePattern, HirPattern,
+    HirStmt, HirType, NodeIdAllocator, StringId, TypeId,
+};
+
+/// Configurable rewriter over a body's embedded type/id annotations.
+///
+/// The four `map_*` closures decide how each annotation is retargeted;
+/// `ids` mints fresh node ids per node; `rewrite_match_arms` chooses
+/// whether a surviving `match type`'s `Exact` arm patterns are rewritten
+/// (the stdlib remap does; substitution leaves them for a later per-arm
+/// resolution).
+pub struct HirTypeIdRewrite<'a> {
+    /// Fresh-node-id source — every visited expression is re-stamped so the
+    /// cloned subtree owns a unique id range.
+    pub ids: &'a mut NodeIdAllocator,
+    /// Retarget a raw `TypeId` (a ground class/enum id field).
+    pub map_tid: &'a dyn Fn(TypeId) -> TypeId,
+    /// Retarget a full `HirType` (may carry `TypeParam` / nested user ids).
+    pub map_ty: &'a dyn Fn(&HirType) -> HirType,
+    /// Retarget a `FunctionId` (identity when the caller has no fn map).
+    pub map_fid: &'a dyn Fn(FunctionId) -> FunctionId,
+    /// Retarget an interned `StringId` (identity when there is no string map).
+    pub map_sid: &'a dyn Fn(StringId) -> StringId,
+    /// Rewrite a surviving `match type`'s `Exact` arm patterns too.
+    pub rewrite_match_arms: bool,
+}
+
+impl HirTypeIdRewrite<'_> {
+    fn tid(&self, id: TypeId) -> TypeId {
+        (self.map_tid)(id)
+    }
+
+    fn ty(&self, t: &HirType) -> HirType {
+        (self.map_ty)(t)
+    }
+
+    fn tid_opt(&self, id: &mut Option<TypeId>) {
+        if let Some(c) = id {
+            *c = self.tid(*c);
+        }
+    }
+
+    /// Retarget the element-dtor class id an `ArrayElementCleanup` carries.
+    /// Shared by the `FreeArray` and `ReclaimSlot` statement arms — both
+    /// embed the same cleanup, so both must remap it in lock-step.
+    fn remap_array_cleanup(&self, cleanup: &mut ArrayElementCleanup) {
+        match cleanup {
+            ArrayElementCleanup::RefcountDec(Some(t)) | ArrayElementCleanup::DtorThenFree(t) => {
+                *t = self.tid(*t)
+            }
+            // `FreeString` carries no class id (a bare `string`).
+            ArrayElementCleanup::RefcountDec(None)
+            | ArrayElementCleanup::None
+            | ArrayElementCleanup::FreeString => {}
+        }
+    }
+
+    /// Retarget the class / enum ids a destructuring pattern carries,
+    /// recursing through `Or` / `Struct` sub-patterns.
+    fn remap_pattern(&self, pattern: &mut HirPattern) {
+        match pattern {
+            HirPattern::Struct { class_id, fields } => {
+                *class_id = self.tid(*class_id);
+                for (_, sub) in fields {
+                    self.remap_pattern(sub);
+                }
+            }
+            HirPattern::EnumVariant { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
+            HirPattern::Or(subs) => subs.iter_mut().for_each(|s| self.remap_pattern(s)),
+            HirPattern::Wildcard
+            | HirPattern::Binding(_)
+            | HirPattern::IntLiteral(_)
+            | HirPattern::BoolLiteral(_)
+            | HirPattern::CharLiteral(_)
+            | HirPattern::NullLiteral
+            | HirPattern::IntRange { .. }
+            | HirPattern::ConstEq { .. }
+            | HirPattern::Unsupported(_) => {}
+        }
+    }
+}
+
+impl HirVisitMut for HirTypeIdRewrite<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        expr.id = self.ids.fresh();
+        expr.ty = self.ty(&expr.ty);
+        // Exhaustive (no `_`): the embedded annotations here are the ones the
+        // descent walk can't reach (`expr.ty` above covers the node's own
+        // type; sub-expressions ride `walk_hir_expr_mut`).
+        match &mut expr.kind {
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.origin = self.tid(f.origin),
+            HirExprKind::HeapAlloc(a)
+            | HirExprKind::StackAlloc(a)
+            | HirExprKind::SharedAlloc(a) => a.ty = self.tid(a.ty),
+            HirExprKind::ArenaAlloc(a) => a.ty = self.tid(a.ty),
+            HirExprKind::StructInit(s) => s.ty = self.tid(s.ty),
+            HirExprKind::MallocArray(m) => m.elem = self.ty(&m.elem),
+            // `unified_ty` can carry a `User` / `TypeParam` type; a stale
+            // template id surviving monomorphisation into an instance body
+            // is a silent miscompile, so both binary payloads retarget it.
+            HirExprKind::CmpBinary(c) => c.unified_ty = self.ty(&c.unified_ty),
+            HirExprKind::ArithBinary(b) => b.unified_ty = self.ty(&b.unified_ty),
+            HirExprKind::EnumCtor { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
+            HirExprKind::ScopedPath { namespace, .. } => *namespace = self.tid(*namespace),
+            HirExprKind::Cast(c) => c.to = self.ty(&c.to),
+            HirExprKind::TypeCheck(t) => t.against = self.tid(t.against),
+            HirExprKind::StringLiteral(sid) => *sid = (self.map_sid)(*sid),
+            HirExprKind::MatchType(mt) => {
+                mt.scrutinee_ty = self.ty(&mt.scrutinee_ty);
+                if self.rewrite_match_arms {
+                    for arm in &mut mt.arms {
+                        if let HirMatchTypePattern::Exact(p) = &mut arm.pattern {
+                            *p = self.ty(p);
+                        }
+                    }
+                }
+            }
+            HirExprKind::RefcountInc { class_id, .. }
+            | HirExprKind::RefcountDec { class_id, .. } => self.tid_opt(class_id),
+            HirExprKind::CoroCreate(cc) => {
+                cc.frame_type = self.tid(cc.frame_type);
+                cc.resume = (self.map_fid)(cc.resume);
+            }
+            // Everything else embeds no type/id beyond `expr.ty` and its
+            // sub-expressions.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::This
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
+        }
+        crate::visitor::walk_hir_expr_mut(self, expr);
+    }
+
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        match &mut stmt.kind {
+            HirStmtKind::VariableDecl(d) => d.ty = self.ty(&d.ty),
+            HirStmtKind::StackDtor { class, .. } => *class = self.tid(*class),
+            HirStmtKind::DropOwnedObject { class_id, .. } => self.tid_opt(class_id),
+            HirStmtKind::DropEnumPayload { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
+            HirStmtKind::FreeArray {
+                element_cleanup, ..
+            } => self.remap_array_cleanup(element_cleanup),
+            HirStmtKind::ReclaimSlot { cleanup, .. } => self.remap_array_cleanup(cleanup),
+            HirStmtKind::ArrayFill(af) => af.elem_ty = self.ty(&af.elem_ty),
+            HirStmtKind::ArrayCopy(ac) => ac.elem_ty = self.ty(&ac.elem_ty),
+            HirStmtKind::Throw(t) => self.tid_opt(&mut t.thrown_class),
+            HirStmtKind::SuperCall(sc) => {
+                if let Some(fid) = &mut sc.base_ctor {
+                    *fid = (self.map_fid)(*fid);
+                }
+            }
+            HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Block(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {}
+        }
+        crate::visitor::walk_hir_stmt_mut(self, stmt);
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
+        if let HirLValue::Field { origin, .. } = lvalue {
+            *origin = self.tid(*origin);
+        }
+        crate::visitor::walk_hir_lvalue_mut(self, lvalue);
+    }
+
+    fn visit_call_target(&mut self, target: &mut HirCallTarget) {
+        // Exhaustive: a new `HirCallTarget` carrying an id must break here.
+        match target {
+            HirCallTarget::Method { class, .. } => *class = self.tid(*class),
+            HirCallTarget::Constructor(class) => *class = self.tid(*class),
+            HirCallTarget::TraitMethod { trait_id, .. } => *trait_id = self.tid(*trait_id),
+            HirCallTarget::Function(fid) => *fid = (self.map_fid)(*fid),
+            HirCallTarget::Builtin(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Import(_) => {}
+        }
+    }
+
+    fn visit_catch_clause(&mut self, clause: &mut HirCatchClause) {
+        for t in &mut clause.exception_types {
+            *t = self.ty(t);
+        }
+        crate::visitor::walk_hir_catch_clause_mut(self, clause);
+    }
+
+    fn visit_match_arm(&mut self, arm: &mut HirMatchArm) {
+        self.remap_pattern(&mut arm.pattern);
+        crate::visitor::walk_hir_match_arm_mut(self, arm);
+    }
+
+    fn visit_resource_decl(&mut self, resource: &mut HirResourceDecl) {
+        resource.ty = self.ty(&resource.ty);
+        crate::visitor::walk_hir_resource_decl_mut(self, resource);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{HirBlock, HirExprKind, HirNodeId, MethodId};
+    use axle_diagnostics::Span;
+    use std::collections::HashMap;
+
+    fn tid(n: u32) -> TypeId {
+        TypeId::new(n)
+    }
+
+    /// Build a rewriter that maps type id 3→11 (identity elsewhere) and run
+    /// `body` — mirrors the stdlib-remap configuration.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    fn with_map3to11(body: &mut HirBlock, ids: &mut NodeIdAllocator) {
+        let mut map = HashMap::new();
+        map.insert(tid(3), tid(11));
+        let map_tid = |id: TypeId| map.get(&id).copied().unwrap_or(id);
+        let map_ty = |t: &HirType| match t {
+            HirType::User(i) => HirType::User(map_tid(*i)),
+            other => other.clone(),
+        };
+        let id_fid = |f: FunctionId| f;
+        let id_sid = |s: StringId| s;
+        let mut rw = HirTypeIdRewrite {
+            ids,
+            map_tid: &map_tid,
+            map_ty: &map_ty,
+            map_fid: &id_fid,
+            map_sid: &id_sid,
+            rewrite_match_arms: true,
+        };
+        rw.visit_block(body);
+    }
+
+    #[test]
+    #[allow(clippy::wildcard_enum_match_arm)]
+    fn test_rewrite_retargets_field_origin_and_reallocs_ids() {
+        let mut block = HirBlock::empty(Span::dummy());
+        let recv = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(tid(3)),
+            HirExprKind::This,
+        );
+        block.result = Some(Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(tid(3)),
+            HirExprKind::Field(crate::HirFieldExpr {
+                receiver: Box::new(recv),
+                index: 0,
+                origin: tid(3),
+                load_attrs: Default::default(),
+            }),
+        )));
+        let mut ids = NodeIdAllocator::new(100);
+        with_map3to11(&mut block, &mut ids);
+        let field = block.result.as_ref().unwrap();
+        assert_eq!(field.ty, HirType::User(tid(11)));
+        match &field.kind {
+            HirExprKind::Field(f) => assert_eq!(f.origin, tid(11)),
+            _ => panic!("expected Field"),
+        }
+        assert!(ids.high_water() >= 101, "a fresh node id was minted");
+    }
+
+    #[test]
+    fn test_rewrite_retargets_call_target_class() {
+        let mut t = HirCallTarget::Method {
+            class: tid(3),
+            method: MethodId::new(1),
+        };
+        let map = {
+            let mut m = HashMap::new();
+            m.insert(tid(3), tid(11));
+            m
+        };
+        let map_tid = |id: TypeId| map.get(&id).copied().unwrap_or(id);
+        let map_ty = |t: &HirType| t.clone();
+        let id_fid = |f: FunctionId| f;
+        let id_sid = |s: StringId| s;
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = HirTypeIdRewrite {
+            ids: &mut ids,
+            map_tid: &map_tid,
+            map_ty: &map_ty,
+            map_fid: &id_fid,
+            map_sid: &id_sid,
+            rewrite_match_arms: true,
+        };
+        rw.visit_call_target(&mut t);
+        assert_eq!(
+            t,
+            HirCallTarget::Method {
+                class: tid(11),
+                method: MethodId::new(1),
+            }
+        );
+    }
+
+    #[test]
+    fn test_rewrite_retargets_arith_and_cmp_unified_ty() {
+        // A template-typed `unified_ty` surviving un-remapped in an instance
+        // body would make codegen coerce operands against the stale template
+        // id — a silent miscompile. Both binary payloads carrying the field
+        // must retarget it.
+        fn user3(kind: HirExprKind) -> Box<HirExpr> {
+            Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::User(tid(3)),
+                kind,
+            ))
+        }
+        let arith = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(tid(3)),
+            HirExprKind::ArithBinary(crate::HirArithBinary {
+                op: crate::ArithOp::Add,
+                lhs: user3(HirExprKind::This),
+                rhs: user3(HirExprKind::This),
+                unified_ty: HirType::User(tid(3)),
+            }),
+        );
+        let mut block = HirBlock::empty(Span::dummy());
+        block.result = Some(Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(crate::HirCmpBinary {
+                op: crate::CmpOp::Eq,
+                lhs: Box::new(arith),
+                rhs: user3(HirExprKind::This),
+                unified_ty: HirType::User(tid(3)),
+            }),
+        )));
+        let mut ids = NodeIdAllocator::new(0);
+        with_map3to11(&mut block, &mut ids);
+        let HirExprKind::CmpBinary(cmp) = &block.result.as_ref().unwrap().kind else {
+            unreachable!("test fixture set a CmpBinary result above");
+        };
+        assert_eq!(cmp.unified_ty, HirType::User(tid(11)));
+        let HirExprKind::ArithBinary(arith) = &cmp.lhs.kind else {
+            unreachable!("test fixture nested an ArithBinary lhs above");
+        };
+        assert_eq!(arith.unified_ty, HirType::User(tid(11)));
+    }
+
+    #[test]
+    fn test_rewrite_retargets_reclaim_slot_cleanup_class() {
+        // A `ReclaimSlot` whose cleanup embeds a template class id must have
+        // that id remapped in lock-step with `FreeArray` — otherwise a
+        // reclaim of a generic element would run its destructor against a
+        // stale template class id.
+        let place = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(tid(3)),
+            HirExprKind::This,
+        );
+        let stmt = crate::HirStmt::new(
+            crate::HirStmtKind::ReclaimSlot {
+                place,
+                cleanup: crate::ArrayElementCleanup::DtorThenFree(tid(3)),
+            },
+            Span::dummy(),
+        );
+        let mut block = HirBlock::new(vec![stmt], Span::dummy());
+        let mut ids = NodeIdAllocator::new(0);
+        with_map3to11(&mut block, &mut ids);
+        let crate::HirStmtKind::ReclaimSlot { cleanup, .. } = &block.stmts[0].kind else {
+            unreachable!("test fixture pushed a ReclaimSlot above");
+        };
+        assert_eq!(*cleanup, crate::ArrayElementCleanup::DtorThenFree(tid(11)));
+    }
+}

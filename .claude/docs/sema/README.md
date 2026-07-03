@@ -33,7 +33,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
   - [`effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
   - [`shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `template_body`
   - [`tail-call-inline.md`](analyses/tail-call-inline.md) — `tail_call`, `inline_decision`
-  - [`lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`. (`trait_vtables` is the per-`(trait, class)` dispatch-row cache, also driven by `run_all`.)
+  - [`lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`, `intrinsic_lowering`. (`trait_vtables` is the per-`(trait, class)` dispatch-row cache, also driven by `run_all`, followed by `trait_box_synth`.)
 
 ## Crate layout (`crates/axle_sema/src/`)
 
@@ -41,12 +41,25 @@ Sema is organised as four sibling top-level modules — the heavy AST→HIR
 builder, plus three thematic post-build groupings, so each surface
 (analyses / checks / passes) has its own pub directory.
 
+The pass *mechanics* live one layer down, in the L0 crate
+`axle_sema_kernel` (language-agnostic per R-09): `pass.rs` provides the
+generic `Schedule` / `PassEntry` scheduler — `Schedule::try_new` is the
+sole constructor and rejects a table whose `requires` labels are unmet
+or duplicated, in every build profile — and `dataflow.rs` provides the
+two monotone-fixpoint engines `grow_fixpoint` (whole-set predicate) and
+`propagate` (worklist over an edge relation). Sema's checks, transforms
+and analyses are each authored as a schedule *table* run by that kernel;
+a malformed table surfaces as the internal diagnostic
+`SemanticError::pass_schedule_invalid` (via
+`hir_shared::schedule_report`) instead of running out of order.
+
 | Sub-dir | Role |
 |---|---|
-| `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx`, a one-line delegator to `SemaPipeline::new(ast, ctx).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver, `checks_run.rs` = the `CheckRegistry` blocking-check sequence), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
-| `hir_checks/` | Blocking diagnostics, sequenced by `CheckRegistry`: `ownership/` (with `flow/`), `exception_check`, `flow/` (reachability + non-bool condition), `return_type`, `range_check`, `double_await`, `async_check` (E0721-E0726 — async state-machine structural gates), `closeable_check` (E0511 — `Closeable` local without `close()`), `trait_conformance` (E0026/E0029/E0030), `unsupported_features`, `main_present`. |
-| `hir_passes/` | HIR rewrites. The pre-check / post-check ones are driven by `hir_passes::pipeline::{run_pre_check, run_post_check}`: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`. The check-interleaved transforms (`refcount_balance`, `drop_insertion/`, `return_widening`) are invoked from the `CheckRegistry`. |
-| `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`, in order: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `loop_unroll/`, `index_signedness/`, `main_signature`, `tail_expr`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_vtables`, `template_body`. Two more — `returns_owned_string` and `ffi_string_ownership` — run earlier (in `pipeline/orchestrate.rs`) because they need a pre-rewrite HIR shape. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
+| `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx`, a one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver for the late phases, `front.rs` = the per-crate lowering half — synthesis, name registration, exports, body lowering, crate-symbol mangling, `checks_schedule.rs` = the blocking-check schedule table), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
+| `hir_checks/` | Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the kernel `Schedule`): `ownership/` (with `flow/`), `exception_check`, `flow/` (reachability + non-bool condition), `return_type`, `range_check`, `double_await`, `async_check` (E0721-E0726 — async state-machine structural gates), `closeable_check` (E0511 — `Closeable` local without `close()`), `trait_conformance` (E0026/E0029/E0030), `unsupported_features`, `main_present`. `value_trait_use` (E0605) runs later, after the analyses (it needs `trait_vtables`). `harness.rs::for_each_user_function` owns the shared iterate-user-functions skeleton (skips `is_native` only — stdlib carried bodies are NOT skipped there; a check that must ignore them adds that guard itself). |
+| `hir_passes/` | HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_passes/transforms_schedule.rs` (entry points `run_pre_check` / `run_post_check`; the toggle table + presets stay in `hir_passes/pipeline.rs`): `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`. The check-interleaved transforms (`refcount_balance`, `drop_insertion/`, `return_widening`) are rows of the `checks_schedule.rs` table. `hir_passes::LocalMinter` is the single pass-temporary local minter (seeded one past the current max `LocalId`; used by `cse`, `self_tail_call`, `drop_insertion`, async normalize). |
+| `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table, in order: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `loop_unroll/`, `index_signedness/`, `main_signature`, `tail_expr`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_vtables`, `trait_box_synth`, `template_body`, `intrinsic_lowering`. Two more — `returns_owned_string` and `ffi_string_ownership` — run earlier (in `pipeline/orchestrate.rs`) because they need a pre-rewrite HIR shape. Each row flips its bit on `HirProgram::analyses_run` via the schedule's `on_ran` hook so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program (`trait_box_synth` carries no bit — it is verified through the dispatch it emits). |
+| `hir_shared/` | Shared foundation for the post-lowering passes: `ownership_facts.rs` (`OwnershipFacts` — the one call-target → `FunctionId` resolver + per-parameter / per-ctor `own` ownership table, built once and read by escape, `drop_insertion` and `ffi_string_ownership`), `string_facts.rs` (the shared owned-`String` producer predicate read by `returns_owned_string` and `ffi_string_ownership`), `schedule_report.rs` (the one sink turning a kernel `OrderError` into `SemanticError::pass_schedule_invalid`). |
 | `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories. |
 
 Entry-point flavours of `AnalyzeOptions`:
@@ -58,10 +71,11 @@ Entry-point flavours of `AnalyzeOptions`:
 
 ## Read-only analyses
 
-These run after the blocking checks via `hir_analyses::run_all` (a single
-driver that owns the invocation order and flips one `analyses_run` bit
-per pass for the `assert_analyses_ran` debug invariant). Their results
-are stamped on the HIR and consumed by codegen and later passes :
+These run after the blocking checks via `hir_analyses::run_all` (the
+schedule table in `hir_analyses/schedule.rs`, run in declared order by
+the kernel `Schedule`; each row flips one `analyses_run` bit for the
+`assert_analyses_ran` debug invariant). Their results are stamped on
+the HIR and consumed by codegen and later passes :
 
 - **`may_throw`** — transitive throw set per function. Drives the
   `axle_has_exception` post-call poll skip + `nounwind`.

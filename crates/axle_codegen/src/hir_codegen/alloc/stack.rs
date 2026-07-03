@@ -40,29 +40,32 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ty: BasicTypeEnum<'ctx>,
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
+        // The kernel owns the entry-block positioning — a wrong-block alloca
+        // is unreachable through this path — and returns with the builder
+        // restored to the caller's insertion point.
+        let alloca = self.ir().alloca_in_entry(ty, name)?;
+        // Emit `llvm.lifetime.start` right next to the alloca (in the entry
+        // block) and remember the slot so the matching `.end` fires on every
+        // clean function-exit. The builder is back at the caller's block, so
+        // re-find the alloca's block and position after it — the same shape
+        // `zero_init_alloca_in_entry` uses. Cheap no-op for an unsized type.
         let saved = self
-            .mcg
-            .builder
-            .get_insert_block()
+            .ir()
+            .insert_block()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let function = saved
-            .get_parent()
+        let alloca_inst = alloca
+            .as_instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let entry = function
-            .get_first_basic_block()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        match entry.get_first_instruction() {
-            Some(first) => self.mcg.builder.position_before(&first),
-            None => self.mcg.builder.position_at_end(entry),
+        match alloca_inst.get_next_instruction() {
+            Some(next) => self.ir().position_before(&next),
+            None => self
+                .ir()
+                .position(alloca_inst.get_parent().unwrap_or(saved)),
         }
-        let alloca = self.mcg.builder.build_alloca(ty, name)?;
-        // Emit `llvm.lifetime.start` right next to the alloca and
-        // remember the slot so the matching `.end` fires on every
-        // clean function-exit. Cheap no-op when the type is unsized.
         let slot = LifetimeSlot { ptr: alloca, ty };
-        lifetime::emit_start(self.context, &self.mcg.module, &self.mcg.builder, slot);
+        lifetime::emit_start(self.context, &self.mcg.module, self.ir(), slot);
         self.state.scopes.lifetime_slots.push(slot);
-        self.mcg.builder.position_at_end(saved);
+        self.ir().position(saved);
         Ok(alloca)
     }
 
@@ -76,9 +79,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         alloca: PointerValue<'ctx>,
     ) -> Result<(), CodegenError> {
         let saved = self
-            .mcg
-            .builder
-            .get_insert_block()
+            .ir()
+            .insert_block()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         let alloca_inst = alloca
             .as_instruction()
@@ -95,12 +97,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         //   (b) at the end of the parent block (fallback when the
         //       alloca is currently the last instruction in the BB).
         match alloca_inst.get_next_instruction() {
-            Some(next) => self.mcg.builder.position_before(&next),
-            None => self.mcg.builder.position_at_end(parent_bb),
+            Some(next) => self.ir().position_before(&next),
+            None => self.ir().position(parent_bb),
         }
         let null = self.opaque_ptr_type().const_null();
-        self.mcg.builder.build_store(alloca, null)?;
-        self.mcg.builder.position_at_end(saved);
+        self.ir().store(alloca, null)?;
+        self.ir().position(saved);
         Ok(())
     }
 
@@ -119,23 +121,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if st.count_fields() == 0 {
             return Ok(());
         }
-        self.mcg.builder.build_store(ptr, st.const_zero())?;
+        self.ir().store(ptr, st.const_zero())?;
         Ok(())
     }
 
     /// Return the zero / null constant for `ty`. Covers every
     /// `BasicTypeEnum` arm; useful for default-initialisation paths
-    /// that need a type-correct sentinel.
+    /// that need a type-correct sentinel. Delegates to the kernel's
+    /// single exhaustive implementation.
     pub(in crate::hir_codegen) fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
-        match ty {
-            BasicTypeEnum::IntType(it) => it.const_zero().into(),
-            BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
-            BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
-            BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
-            BasicTypeEnum::StructType(st) => st.const_zero().into(),
-            BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
-            BasicTypeEnum::ScalableVectorType(vt) => vt.const_zero().into(),
-        }
+        self.ir().zero_of(ty)
     }
 
     /// Combined "alloca a slot in entry + store `value` into it" —
@@ -149,7 +144,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         let alloca = self.build_entry_alloca(ty, name)?;
-        self.mcg.builder.build_store(alloca, value)?;
+        self.ir().store(alloca, value)?;
         Ok(alloca)
     }
 }

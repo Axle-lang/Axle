@@ -49,7 +49,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
 };
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once
@@ -91,28 +91,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // instead of an unconditional `unresolvable` taint — otherwise
     // *every* function calling *any* method (e.g. `m.put(...)`)
     // would be marked `may_throw`.
-    let method_lookup: HashMap<(axle_hir::TypeId, axle_hir::MethodId), FunctionId> = program
-        .types
-        .iter()
-        .filter_map(|(class_id, def)| match def {
-            HirTypeDef::Class { methods, .. } => Some((*class_id, methods)),
-            _ => None,
-        })
-        .flat_map(|(class_id, methods)| {
-            methods
-                .iter()
-                .enumerate()
-                .map(move |(midx, fid)| ((class_id, axle_hir::MethodId::new(midx as u32)), *fid))
-        })
-        .collect();
-
-    let mut set: HashSet<FunctionId> = HashSet::new();
-    let mut worklist: VecDeque<FunctionId> = VecDeque::new();
-    // `callers[g]` = functions that statically call `g`. Built in the
-    // same single body walk that produces the seed predicate, then
-    // consumed by the propagation loop. A `FunctionId` whose callers
-    // we never need (no path tainted) costs O(1) to leave behind.
-    let mut callers: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
+    // Seed functions (an unconditional taint) and `callers[g]` = the
+    // functions that statically call `g` — the inverse edges the taint
+    // flows along. Both keyed by `FunctionId.0` so the kernel's
+    // `dataflow::propagate` (bare-`u32` worklist) drives the fixpoint.
+    // Built in one body walk per function, then propagated.
+    let mut seeds: Vec<u32> = Vec::new();
+    let mut callers: HashMap<u32, Vec<u32>> = HashMap::new();
 
     // Single body walk per function: collect seed predicate and the
     // set of statically-known callees in one pass.
@@ -120,7 +105,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     for f in &program.functions {
         let mut scanner = BodyScanner {
             ctor_lookup: &ctor_lookup,
-            method_lookup: &method_lookup,
+            program: &*program,
             stdlib_handle_classes,
             direct_throw: false,
             unresolvable: false,
@@ -134,28 +119,22 @@ pub(crate) fn compute(program: &mut HirProgram) {
         // classifies them just like Axle fns.
         let seeded = !f.throws.is_empty() || scanner.direct_throw || scanner.unresolvable;
         if seeded {
-            set.insert(f.id);
-            worklist.push_back(f.id);
+            seeds.push(f.id.0);
         }
 
         // Wire the inverse edges (caller `f` → callee `g`).
         for callee in scanner.callees {
-            callers.entry(callee).or_default().push(f.id);
+            callers.entry(callee.0).or_default().push(f.id.0);
         }
     }
 
-    // Worklist propagation: each FunctionId is enqueued at most
-    // once (guarded by `set.insert` returning `true`). Total work is
-    // bounded by the inverse-edge count.
-    while let Some(g) = worklist.pop_front() {
-        if let Some(cs) = callers.get(&g) {
-            for &c in cs {
-                if set.insert(c) {
-                    worklist.push_back(c);
-                }
-            }
-        }
-    }
+    // Worklist propagation along the inverse (caller) edges: a taint at
+    // `g` flows to everything that reaches `g`. The kernel owns the
+    // worklist; the seeds + edge relation are the policy.
+    let tainted = axle_sema_kernel::dataflow::propagate(seeds, |g| {
+        callers.get(&g).cloned().unwrap_or_default()
+    });
+    let set: HashSet<FunctionId> = tainted.into_iter().map(FunctionId::new).collect();
 
     // Mirror the result onto each `HirFunction.may_throw` flag and
     // write the canonical `HashSet` in the same loop so the two stay in
@@ -176,9 +155,10 @@ pub(crate) fn compute(program: &mut HirProgram) {
 /// implications, never the bodies.
 struct BodyScanner<'a> {
     ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
-    /// `(class, method)` → `FunctionId`, so a `HirCallTarget::Method`
-    /// becomes a precise call edge instead of an `unresolvable` taint.
-    method_lookup: &'a HashMap<(axle_hir::TypeId, axle_hir::MethodId), FunctionId>,
+    /// The program, so a `HirCallTarget::Method` resolves through
+    /// `resolve_call_fid` to a precise call edge instead of an
+    /// `unresolvable` taint.
+    program: &'a HirProgram,
     /// Stdlib handle classes (`HashMap`, `File`, …). Their ctor is the
     /// synthesised FFI `_new()` — registered in `program.functions`
     /// under the mangled symbol, NOT `ctor_of(name)`, so it never
@@ -246,26 +226,26 @@ impl<'a> HirVisit for BodyScanner<'a> {
         // `HirCallTarget::Constructor`. Treat the allocation as a call
         // edge to `Foo`'s ctor so a throwing constructor taints the
         // allocating function (then the caller's post-call poll fires).
-        match &expr.kind {
-            HirExprKind::HeapAlloc(a)
-            | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a) => self.record_ctor_edge(a.ty),
-            HirExprKind::ArenaAlloc(a) => self.record_ctor_edge(a.ty),
-            _ => {}
+        // The alloc-variant set lives once in `HirExpr::allocation_ctor_type`
+        // (lock-step with `alloc_tier`), so a new allocation kind can't
+        // silently drop the ctor edge here.
+        if let Some(ty) = expr.allocation_ctor_type() {
+            self.record_ctor_edge(ty);
         }
         if let HirExprKind::Call(call) = &expr.kind {
             match &call.target {
                 HirCallTarget::Function(id) => {
                     self.callees.insert(*id);
                 }
-                HirCallTarget::Method { class, method } => {
-                    // Resolve the method to its `FunctionId` and treat
-                    // it as a normal call edge — the worklist then
-                    // propagates `may_throw` precisely. A genuine miss
-                    // (should not happen post-sema) stays conservative.
-                    match self.method_lookup.get(&(*class, *method)) {
+                HirCallTarget::Method { .. } => {
+                    // Resolve the method to its `FunctionId` (shared
+                    // positional resolver) and treat it as a normal call
+                    // edge — the worklist then propagates `may_throw`
+                    // precisely. A genuine miss (should not happen
+                    // post-sema) stays conservative.
+                    match self.program.resolve_call_fid(&call.target) {
                         Some(fid) => {
-                            self.callees.insert(*fid);
+                            self.callees.insert(fid);
                         }
                         None => {
                             self.unresolvable = true;

@@ -58,9 +58,10 @@ use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
     HirStmtRewrite,
 };
+use axle_hir::NodeBuilder;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
 };
 
 /// The single classifier of "a binding whose strong refcount this pass
@@ -75,27 +76,6 @@ use axle_hir::{
 fn is_inc_balanced_shared(ty: &HirType) -> bool {
     matches!(ty, HirType::HeapShared(_))
         || matches!(ty, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapShared(_)))
-}
-
-/// Re-stamp a fresh `HirNodeId` on every node of a cloned aliased
-/// expression so the synthesised `RefcountInc` operand does not reuse
-/// the original read's ids (a duplicate id would confuse later analyses
-/// keyed on node identity). Recurses through the same pure projection
-/// chain `resolve_shared_source` accepts.
-fn refresh_ids(expr: &mut HirExpr, ids: &mut NodeIdAllocator) {
-    expr.id = ids.fresh();
-    match &mut expr.kind {
-        HirExprKind::Local(_) => {}
-        HirExprKind::Cast(c) => refresh_ids(&mut c.expr, ids),
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => refresh_ids(&mut f.receiver, ids),
-        HirExprKind::Index(i) => {
-            refresh_ids(&mut i.receiver, ids);
-            refresh_ids(&mut i.idx, ids);
-        }
-        HirExprKind::Deref(inner) => refresh_ids(inner, ids),
-        // `resolve_shared_source` never returns any other shape.
-        _ => {}
-    }
 }
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
@@ -131,11 +111,13 @@ struct Walker<'a> {
     local_tys: &'a [(LocalId, HirType)],
 }
 
-impl<'a> Walker<'a> {
-    fn fresh_id(&mut self) -> HirNodeId {
-        self.ids.fresh()
+impl axle_hir::NodeBuilder for Walker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
     }
+}
 
+impl<'a> Walker<'a> {
     fn lookup_type(&self, local: LocalId) -> Option<&HirType> {
         self.local_tys
             .iter()
@@ -151,9 +133,8 @@ impl<'a> Walker<'a> {
     fn mk_inc_stmt(&mut self, source: &HirExpr, span: Span) -> HirStmt {
         let class_id = source.ty.peel_class_id();
         let mut inner = source.clone();
-        refresh_ids(&mut inner, self.ids);
-        let inc = HirExpr::new(
-            self.fresh_id(),
+        axle_hir::refresh_subtree_ids(&mut inner, self.ids);
+        let inc = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::RefcountInc {
@@ -166,9 +147,8 @@ impl<'a> Walker<'a> {
 
     fn mk_dec_stmt(&mut self, local: LocalId, local_ty: HirType, span: Span) -> HirStmt {
         let class_id = local_ty.peel_class_id();
-        let inner = HirExpr::new(self.fresh_id(), span, local_ty, HirExprKind::Local(local));
-        let dec = HirExpr::new(
-            self.fresh_id(),
+        let inner = self.build_expr(span, local_ty, HirExprKind::Local(local));
+        let dec = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {
@@ -213,11 +193,75 @@ impl<'a> Walker<'a> {
             _ => is_inc_balanced_shared(&src.ty).then_some(src),
         }
     }
+
+    /// The refcount-balancing statements to run **before** the assignment
+    /// `a` executes, so a `Shared` (or `Nullable<Shared>`) reference the
+    /// assignment aliases is matched by a `RefcountInc` against the dec the
+    /// scope-exit teardown will emit:
+    ///
+    /// - `q = p` — a strong-refcount **local** rebind: inc the NEW referent
+    ///   and dec the OLD one. Inc first so a self-assign (`q = q`, where
+    ///   `src == dst`) never drops the count to zero transiently — which
+    ///   would free + dtor the object mid-statement.
+    /// - `obj.field = p` / `arr[i] = p` — co-ownership into a **class field**
+    ///   or an **array slot**: inc the stored reference. The field's
+    ///   `synth_dtor` `RefcountDec` (class field) or the container's
+    ///   per-element `FreeArray { RefcountDec }` (array element) releases it
+    ///   at scope exit. The source keeps its own dec (co-own, not a move), so
+    ///   N stores of one `Shared` raise the count by N and the N field / slot
+    ///   decs plus the source dec bring it to zero exactly once. The OLD
+    ///   referent is not dec'd: a constructor's field starts null and an
+    ///   owning-element buffer is zero-initialised (`zero_data`), so a fresh
+    ///   slot is null; overwriting an already-initialised field / slot
+    ///   conservatively leaks the prior referent (memory-safe).
+    ///
+    /// Called for both a statement assignment and a block's tail **result**
+    /// assignment: a single-expression constructor / method body lowers
+    /// `this.field = p` to the block result, not a statement, so the result
+    /// path must balance it too or the co-own inc is silently dropped
+    /// (double-free at teardown).
+    fn balance_assign(&mut self, a: &HirAssignExpr, span: Span) -> Vec<HirStmt> {
+        let mut pre = Vec::new();
+        match &a.target {
+            HirLValue::Local(dst) => {
+                let dst = *dst;
+                if let Some(dst_ty) = self.lookup_type(dst).cloned() {
+                    if is_inc_balanced_shared(&dst_ty) {
+                        if let Some(src) = self.aliased_shared_source(&a.value) {
+                            pre.push(self.mk_inc_stmt(src, span));
+                            pre.push(self.mk_dec_stmt(dst, dst_ty, span));
+                        }
+                    }
+                }
+            }
+            HirLValue::Index { .. } | HirLValue::Field { .. } => {
+                if is_inc_balanced_shared(&a.value.ty) {
+                    if let Some(src) = self.aliased_shared_source(&a.value) {
+                        pre.push(self.mk_inc_stmt(src, span));
+                    }
+                }
+            }
+            // A `Param` rebind, a `*p` store, and an `Error` lvalue carry no
+            // strong-refcount binding this pass balances.
+            HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
+        }
+        pre
+    }
 }
 
 impl HirStmtRewrite for Walker<'_> {
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         walk_block_rewrite(self, block);
+        // A tail **result** assignment — `this.field = p` from a
+        // single-expression constructor / method body lowers to the block
+        // result, not a statement, so `walk_block_rewrite` (statements only)
+        // never balances it. Append its inc to `block.stmts`: statements run
+        // before the result, so the inc lands before the co-own store.
+        let tail_pre = match block.result.as_ref().map(|r| (&r.kind, r.span)) {
+            Some((HirExprKind::Assign(a), span)) => self.balance_assign(a, span),
+            _ => Vec::new(),
+        };
+        block.stmts.extend(tail_pre);
         // `walk_block_rewrite` leaves `block.result` untouched; a tail `match`
         // / block expression there still needs its arm-body aliases balanced.
         if let Some(result) = block.result.as_mut() {
@@ -228,9 +272,11 @@ impl HirStmtRewrite for Walker<'_> {
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
         // Prepend a `RefcountInc` before any `let q = p` that aliases an
         // existing strong-refcount binding (`HeapShared` or
-        // `Nullable<HeapShared>`, per `is_inc_balanced_shared`). Everything
-        // else — nested control-flow descent, verbatim re-emit — is the
-        // exhaustive default walk.
+        // `Nullable<HeapShared>`, per `is_inc_balanced_shared`). An
+        // assignment (`q = p`, `obj.field = p`, `arr[i] = p`) is balanced by
+        // `balance_assign` (shared with the tail-result path in
+        // `rewrite_block`). Everything else — nested control-flow descent,
+        // verbatim re-emit — is the exhaustive default walk.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if is_inc_balanced_shared(&decl.ty) {
                 if let Some(init) = &decl.init {
@@ -241,45 +287,9 @@ impl HirStmtRewrite for Walker<'_> {
                 }
             }
         } else if let HirStmtKind::Expression(e) = &stmt.kind {
-            // `q = p` rebinds a strong-refcount local (`HeapShared` or
-            // `Nullable<HeapShared>`): the old referent of `q` loses a
-            // reference and the new one gains one. The
-            // `let`-alias branch above only covers the binding site, so
-            // the reassignment is balanced here. Emit the inc of the
-            // NEW referent before the dec of the OLD so a self-assign
-            // (`q = q`, where `src == dst`) never drops the count to
-            // zero transiently — which would free and dtor the object
-            // mid-statement.
             if let HirExprKind::Assign(a) = &e.kind {
-                if let HirLValue::Local(dst) = a.target {
-                    if let Some(dst_ty) = self.lookup_type(dst).cloned() {
-                        if is_inc_balanced_shared(&dst_ty) {
-                            if let Some(src) = self.aliased_shared_source(&a.value) {
-                                let inc = self.mk_inc_stmt(src, stmt.span);
-                                out.push(inc);
-                                out.push(self.mk_dec_stmt(dst, dst_ty, stmt.span));
-                            }
-                        }
-                    }
-                }
-                // `arr[i] = shared_val` — storing a `Shared<U>` into a backing
-                // slot is co-ownership: the slot becomes a new strong
-                // reference, released by the container's per-element
-                // `FreeArray { RefcountDec }` at scope exit. Balance that dec
-                // with an inc here. The source keeps its own dec (co-own, not
-                // a move), so N stores of one `Shared` raise the count by N
-                // and the N slot decs plus the source dec bring it to zero
-                // exactly once. The OLD slot referent is not dec'd: the
-                // owning-element buffer is zero-initialised (`zero_data`), so
-                // a fresh slot is null; overwriting an initialised slot
-                // conservatively leaks the prior referent (memory-safe).
-                if matches!(a.target, HirLValue::Index { .. })
-                    && is_inc_balanced_shared(&a.value.ty)
-                {
-                    if let Some(src) = self.aliased_shared_source(&a.value) {
-                        out.push(self.mk_inc_stmt(src, stmt.span));
-                    }
-                }
+                let pre = self.balance_assign(a, stmt.span);
+                out.extend(pre);
             }
         }
         // Balance shared aliases inside value-position blocks (a `match` arm
@@ -322,7 +332,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr, HirLocal,
-        HirVariableDecl, TypeId,
+        HirNodeId, HirVariableDecl, TypeId,
     };
 
     fn sp() -> Span {
@@ -621,5 +631,100 @@ mod tests {
         );
         assert_eq!(count_incs(&prog.functions[0].body), 0);
         assert_eq!(count_decs(&prog.functions[0].body), 0);
+    }
+
+    /// `obj.field#0 = value` — a co-ownership store into a class field.
+    /// `local#0` is the owning object; `value` is the stored `Shared`.
+    fn field_store_assign(value: HirExpr) -> HirExpr {
+        let obj = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::Unit)),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(obj),
+                    index: 0,
+                    origin: TypeId::new(2),
+                },
+                value: Box::new(value),
+            }),
+        )
+    }
+
+    /// Run the pass on a function whose body is a bare tail-**result**
+    /// expression (no statements) — the shape a single-expression
+    /// constructor / method body lowers to.
+    fn run_on_result(locals: Vec<HirLocal>, result: HirExpr) -> HirProgram {
+        let mut prog = HirProgram::new();
+        let mut body = HirBlock::new(vec![], sp());
+        body.result = Some(Box::new(result));
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body,
+            locals,
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut prog);
+        prog
+    }
+
+    /// `obj.field = p;` as a **statement** — a `Shared` stored into a class
+    /// field is co-ownership; the field's `synth_dtor` scope-exit
+    /// `RefcountDec` must be balanced by a `RefcountInc` at the store.
+    #[test]
+    fn test_balance_shared_field_store_stmt_emits_inc() {
+        let store = field_store_assign(local_expr(1, shared_ty()));
+        let prog = run_on(
+            vec![
+                local(0, HirType::HeapOwned(Box::new(HirType::Unit))),
+                local(1, shared_ty()),
+            ],
+            vec![HirStmt::new(HirStmtKind::Expression(store), sp())],
+        );
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            1,
+            "a Shared field store must be ref-incremented to balance the \
+             owner's scope-exit RefcountDec"
+        );
+    }
+
+    /// The 0xC0000409 regression: the SAME `obj.field = p` co-ownership
+    /// store in tail-**result** position — a single-expression constructor
+    /// body (`constructor(p){ this.item = p; }`) lowers the field store to
+    /// the block result, not a statement. `refcount_balance` must balance
+    /// the result too, or the co-own inc is dropped while `synth_dtor`
+    /// still emits the field dec → premature free → the owner's later
+    /// `axle_refcount_decrement` hits an already-zero count and aborts.
+    #[test]
+    fn test_balance_shared_field_store_as_block_result_emits_inc() {
+        let store = field_store_assign(local_expr(1, shared_ty()));
+        let prog = run_on_result(
+            vec![
+                local(0, HirType::HeapOwned(Box::new(HirType::Unit))),
+                local(1, shared_ty()),
+            ],
+            store,
+        );
+        // The inc is appended to `stmts` so it runs before the tail store.
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            1,
+            "a Shared field store in tail-result position must still be \
+             ref-incremented — else a double-free at teardown"
+        );
+        // The store itself remains the block's result.
+        assert!(matches!(
+            prog.functions[0].body.result.as_ref().map(|r| &r.kind),
+            Some(HirExprKind::Assign(_))
+        ));
     }
 }

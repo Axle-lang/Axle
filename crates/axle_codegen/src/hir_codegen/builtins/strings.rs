@@ -14,6 +14,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
@@ -36,8 +37,11 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
         )));
     }
     let s_val = cg.lower_expr(&args[0])?;
-    let i_val = cg.lower_expr(&args[1])?.into_int_value();
-    let s_ptr = s_val.into_pointer_value();
+    let i_val = cg.lower_int(&args[1])?;
+    let s_ptr = expect_ptr(
+        s_val,
+        "__string_byte_at source AxleString lowers to a pointer",
+    )?;
     let i8_ty = cg.context.i8_type();
     let i32_ty = cg.context.i32_type();
     // SAFETY: `AxleString` is a single ptr to a heap buffer the
@@ -52,11 +56,10 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
             .builder
             .build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
     };
-    let byte = cg
-        .mcg
-        .builder
-        .build_load(i8_ty, elem_ptr, labels::LL_NOOP)?
-        .into_int_value();
+    let byte = expect_int(
+        cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
+        "__string_byte_at loaded byte is an i8",
+    )?;
     // Zero-extend to i32 so callers can `& 0xff` / arithmetic-mix
     // without sign-extending high bytes. Matches the FFI shim's
     // i32 return that pure-Axle callers already consume.
@@ -86,7 +89,10 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
         )));
     }
     let s_val = cg.lower_expr(&args[0])?;
-    let s_ptr = s_val.into_pointer_value();
+    let s_ptr = expect_ptr(
+        s_val,
+        "__string_byte_len source AxleString lowers to a pointer",
+    )?;
 
     let i8_ty = cg.context.i8_type();
     let i64_ty = cg.context.i64_type();
@@ -94,41 +100,51 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     let zero64 = i64_ty.const_zero();
     let one64 = i64_ty.const_int(1, false);
 
-    let builder = &cg.mcg.builder;
-    // Resolve the entry block once and reuse it as the PHI's
-    // incoming edge: the index PHI's `zero64` value must be tied to
-    // the block that branched into the loop, so the same block
-    // handle has to feed both the GEP setup and `add_incoming`.
-    let entry_bb = builder
-        .get_insert_block()
+    // Resolve the entry block once and reuse it as the PHI's incoming edge:
+    // the index PHI's `zero64` value must be tied to the block that branched
+    // into the loop, so the same block handle feeds both the GEP setup and
+    // `add_incoming`.
+    let entry_bb = cg
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::STRLEN_NO_INSERT_BLOCK.to_string()))?;
     let func = entry_bb
         .get_parent()
         .ok_or_else(|| internal_err(msg::STRLEN_NO_PARENT_FN.to_string()))?;
-    let loop_bb = cg.context.append_basic_block(func, labels::LL_STRLEN_LOOP);
-    let exit_bb = cg.context.append_basic_block(func, labels::LL_STRLEN_EXIT);
+    let loop_bb = cg.ir().append_in(func, labels::LL_STRLEN_LOOP);
+    let exit_bb = cg.ir().append_in(func, labels::LL_STRLEN_EXIT);
 
-    builder.build_unconditional_branch(loop_bb)?;
-    builder.position_at_end(loop_bb);
+    cg.ir().br(loop_bb)?;
+    cg.ir().position(loop_bb);
 
-    let phi = builder.build_phi(i64_ty, labels::LL_STRLEN_INDEX)?;
-    phi.add_incoming(&[(&zero64, entry_bb)]);
-    let i_val = phi.as_basic_value().into_int_value();
+    let mut phi = cg.ir().phi_seal(i64_ty, labels::LL_STRLEN_INDEX)?;
+    phi.add_incoming(&zero64, entry_bb);
+    let i_val = expect_int(phi.value(), "strlen loop counter phi is i64")?;
     // SAFETY: `AxleString` is a NUL-terminated heap buffer
-    // (`axle_runtime::marshal::AxleString` contract). The scan
-    // either terminates at the NUL byte (always within the
-    // allocation) or earlier; `gep i8 + load i8` walks bytes
-    // strictly inside the buffer plus the trailing NUL byte the
-    // allocator includes. Hence `build_in_bounds_gep` is sound.
-    let elem_ptr = unsafe { builder.build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)? };
-    let byte = builder
-        .build_load(i8_ty, elem_ptr, labels::LL_NOOP)?
-        .into_int_value();
-    let is_nul = builder.build_int_compare(IntPredicate::EQ, byte, zero8, labels::LL_NOOP)?;
-    let next_i = builder.build_int_add(i_val, one64, labels::LL_NOOP)?;
-    phi.add_incoming(&[(&next_i, loop_bb)]);
-    builder.build_conditional_branch(is_nul, exit_bb, loop_bb)?;
+    // (`axle_runtime::marshal::AxleString` contract). The scan either
+    // terminates at the NUL byte (always within the allocation) or earlier;
+    // `gep i8 + load i8` walks bytes strictly inside the buffer plus the
+    // trailing NUL. Hence `build_in_bounds_gep` is sound. It stays raw —
+    // inkwell marks GEP `unsafe`, which the kernel `#![forbid(unsafe_code)]`s.
+    let elem_ptr = unsafe {
+        cg.mcg
+            .builder
+            .build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
+    };
+    let byte = expect_int(
+        cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
+        "__string_byte_len loaded byte is an i8",
+    )?;
+    let is_nul = cg
+        .ir()
+        .int_compare(IntPredicate::EQ, byte, zero8, labels::LL_NOOP)?;
+    let next_i = cg.ir().int_add(i_val, one64, labels::LL_NOOP)?;
+    phi.add_incoming(&next_i, loop_bb);
+    cg.ir().cond_br(is_nul, exit_bb, loop_bb)?;
+    // The joined value was taken as `i_val`; seal enforces the φ is non-empty
+    // now that both incoming edges are wired.
+    phi.seal()?;
 
-    builder.position_at_end(exit_bb);
+    cg.ir().position(exit_bb);
     Ok(i_val.into())
 }

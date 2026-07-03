@@ -25,6 +25,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tools/lib/test_boundary.sh
 source "${SCRIPT_DIR}/lib/test_boundary.sh"
+# shellcheck source=tools/lib/scan.sh
+source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
@@ -32,39 +34,11 @@ TARGETS=(
     "${ROOT}/crates/axle_sema/src"
 )
 
-HITS=$(mktemp)
-trap 'rm -f "$HITS"' EXIT
+hits=$(scan_production_hits 'TypeId::(new\(0\)|default\(\))' "${TARGETS[@]}" | grep -vE ':[0-9]+:[[:space:]]*//' || true)
 
-found_any=0
-for dir in "${TARGETS[@]}"; do
-    if [[ ! -d "$dir" ]]; then continue; fi
-    while IFS= read -r file; do
-        base=$(basename "$file")
-        if [[ "$base" == "tests.rs" || "$base" == *"_tests.rs" ]]; then
-            continue
-        fi
-        # Skip lines that are comments — doc-comments naming the
-        # sentinel as an anti-pattern are tolerated.
-        line_hits=$(grep -nE 'TypeId::(new\(0\)|default\(\))' "$file" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
-        if [[ -z "$line_hits" ]]; then continue; fi
-
-        # Find the start of the inline test module, if any. Lines
-        # below that boundary are test code; treat them as tolerated.
-        test_start=$(test_boundary_line "$file")
-
-        while IFS= read -r hit; do
-            line_no=$(echo "$hit" | cut -d: -f1)
-            if (( line_no < test_start )); then
-                echo "[FORBIDDEN] ${file}:${line_no}: ${hit#*:}" >> "$HITS"
-                found_any=1
-            fi
-        done <<< "$line_hits"
-    done < <(find "$dir" -name '*.rs' -type f)
-done
-
-if (( found_any == 1 )); then
+if [[ -n "$hits" ]]; then
     echo "TypeId::new(0) / TypeId::default() found outside #[cfg(test)] in production code:"
-    cat "$HITS"
+    printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Resolve the type via the LowerCtx naming table or the stdlib"
     echo "metadata before constructing the TypeId. The sentinel value 0"

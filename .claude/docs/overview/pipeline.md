@@ -67,7 +67,7 @@ Notes:
 
 The pipeline upholds the following invariants. They are enforced either by tooling or by compile-time exhaustiveness:
 
-- **Layering (R-01 … R-08).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4. `tools/check_layers.sh` rejects violations.
+- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has zero `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` dependency.
 - **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
@@ -79,7 +79,7 @@ The `tools/check_*.sh` family validates each invariant in CI:
 
 | Script | Rule |
 |---|---|
-| `check_layers.sh` | Cross-crate dependency layering (R-01 … R-08) |
+| `check_layers.sh` | Cross-crate dependency layering (R-01 … R-09) |
 | `check_no_hir_visit_in_codegen.sh` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
 | `check_no_inline_ll_label.sh` | LLVM labels come from `axle_codegen::labels::*` |
 | `check_no_inline_abi_symbol.sh` | FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
@@ -106,6 +106,10 @@ The `tools/check_*.sh` family validates each invariant in CI:
 | `check_no_vestigial_handle.sh` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
 | `check_hash_seed_before_use.sh` | `emit_hash_seed_init` stays in `main`'s prologue and no pre-main static initialiser is emitted, so no `hash_key` ever hashes against the zero key (the HashDoS guard at the codegen boundary) |
 | `check_windows_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for `x86_64-pc-windows-gnu`; every OS-specific lives behind a single seam, so a unix-only import outside it fails the gate instead of breaking the other platform |
+| `check_l0_purity.sh` | The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) reference no Axle domain type and depend only on `axle_common` / `inkwell` (R-09) |
+| `check_no_burst_builder.sh` | Every codegen IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
+| `check_no_into_value_panic.sh` | No panicking inkwell `into_*_value()` downcast in codegen — the kernel's fallible `expect_*` family surfaces a typed `IrError::Shape` instead |
+| `check_alloca_in_entry.sh` | Every stack allocation is emitted in the function entry block (`build_entry_alloca` → `FnBuilder::alloca_in_entry`); a body-positioned alloca re-allocates per loop iteration |
 
 The authoritative script → rule mapping is the §11 table of
 `.claude/rules/CONVENTIONS.md`; this table mirrors it.

@@ -453,6 +453,15 @@ pub fn vec_non_scalar_elem(elem: impl std::fmt::Debug) -> String {
     )
 }
 
+/// An IR-assembly structural violation surfaced by `axle_codegen_kernel`
+/// (`IrError::Shape`) — the kernel refused to assemble IR because a
+/// contract the lowerer relies on was broken (e.g. a diamond branch
+/// produced a value with no live exit block). `what` names the specific
+/// violation; the fixed suffix marks it a sema↔codegen contract breach.
+pub fn ir_shape_violation(what: &str) -> String {
+    format!("IR-assembly invariant violated: {what} — sema↔codegen contract breach")
+}
+
 // SIMD intrinsic emission diagnostics live in `error::msg::builtin`
 // alongside the rest of the `VECTOR_BUILTIN_*` family — see
 // `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc.

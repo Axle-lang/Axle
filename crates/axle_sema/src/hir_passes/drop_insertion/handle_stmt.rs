@@ -14,6 +14,7 @@ use super::{
 };
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
+use axle_hir::NodeBuilder;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 use std::collections::HashSet;
 
@@ -334,15 +335,14 @@ impl Walker<'_> {
                 let (tmp, decl) = self.hoist_into_temp(e, span);
                 out.push(decl);
                 self.emit_exit_decs(out, &HashSet::new(), span);
-                let ret = HirExpr::new(self.fresh_id(), span, ty, HirExprKind::Local(tmp));
+                let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
                 out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
             }
             Some(e) => {
                 // Locals that may alias the value (everything except a
                 // scratch passed borrowed into the returned call, which
                 // E0513 forbids the callee from handing back).
-                let escaping =
-                    collect_exit_escaping_locals(&e, self.callee_ownership, self.method_fids);
+                let escaping = collect_exit_escaping_locals(&e, self.facts);
                 if self.reads_freeable_owning_binding(&e, &escaping) {
                     // A freeable scratch hides in the value: hoist the value,
                     // free every owning binding except the ones it aliases,
@@ -351,7 +351,7 @@ impl Walker<'_> {
                     let (tmp, decl) = self.hoist_into_temp(e, span);
                     out.push(decl);
                     self.emit_exit_decs(out, &escaping, span);
-                    let ret = HirExpr::new(self.fresh_id(), span, ty, HirExprKind::Local(tmp));
+                    let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
                     out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
                 } else {
                     // Every read may alias the result: skip it and return the
@@ -461,10 +461,10 @@ mod tests {
     fn test_register_cleanup_empty_scope_pushes_imbalance_error() {
         let mut ids = NodeIdAllocator::new(0);
         let mut errors = Vec::new();
-        let destructors = HashMap::new();
+        let destructors = HashSet::new();
         let owning_enums = HashSet::new();
-        let callee_ownership = crate::hir_passes::escape::CalleeOwnershipMap::default();
-        let method_fids = crate::hir_passes::escape::MethodFidMap::default();
+        let facts =
+            crate::hir_shared::ownership_facts::OwnershipFacts::from_tables(Vec::new(), Vec::new());
         let returns_owned_fresh: Vec<bool> = Vec::new();
         let mut unwind_stamps = HashMap::new();
         let mut walker = Walker {
@@ -478,16 +478,14 @@ mod tests {
             owned_weak_locals: HashSet::new(),
             destructors: &destructors,
             stack_dtor_classes: HashMap::new(),
-            next_local_id: 0,
-            new_locals: Vec::new(),
+            minter: crate::hir_passes::LocalMinter::seeded(&[]),
             transition_consumed: HashSet::new(),
             moved_out: HashSet::new(),
             explicit_freed: HashSet::new(),
             array_drops: HashMap::new(),
             owning_enums: &owning_enums,
             owned_enum_locals: HashSet::new(),
-            callee_ownership: &callee_ownership,
-            method_fids: &method_fids,
+            facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,
             unwind_stamps: &mut unwind_stamps,
         };

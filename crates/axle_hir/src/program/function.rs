@@ -227,6 +227,7 @@ pub struct HirFunction {
     /// any reader that depends on the analysis having run must
     /// gate on it via the `may_throw::compute` invocation in the
     /// HIR-builder pipeline.
+    #[serde(default)]
     pub may_throw: bool,
     /// `true` when this `String`-returning function transfers ownership
     /// of a freshly-allocated buffer to its caller — every `return` /
@@ -246,6 +247,7 @@ pub struct HirFunction {
     /// fresh `HirFunction` before the analysis ran is conservatively
     /// non-owning, so no caller frees a value the analysis hasn't proven
     /// owned.
+    #[serde(default)]
     pub returns_owned_string: bool,
     /// `true` when this function's body contains a reachable
     /// `HirExprKind::ArenaAlloc`. Computed by
@@ -409,6 +411,20 @@ pub enum InlineHint {
 }
 
 impl HirFunction {
+    /// A placeholder function reserving a `FunctionId` slot before its real
+    /// signature and body are known: `Free` kind, empty body, every analysis
+    /// field defaulted. `push_function` assigns the real id at push time, so a
+    /// pre-filled `id` would mislead — it is left at its `Default`.
+    pub fn placeholder(name: String, span: Span) -> Self {
+        Self {
+            kind: HirFunctionKind::Free,
+            name,
+            body: HirBlock::empty(span),
+            span,
+            ..Default::default()
+        }
+    }
+
     /// Iterator over parameters declared `mut<T>`. Used by the
     /// E0281-emitting walker that flags `mut<T>` params declared
     /// but never assigned in the body.

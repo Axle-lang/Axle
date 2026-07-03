@@ -24,6 +24,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, TypeId};
 use inkwell::types::BasicType;
@@ -74,51 +75,42 @@ fn emit_dec_with_drop<'ctx, 'hir>(
     let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
 
-    let dec_ret = RuntimeCall::new(cg, &dec_sym, RuntimeReturn::Basic(i32_ty))
-        .arg_ptr(ptr)
-        .build(labels::LL_REFCOUNT_DEC)?
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
-        .into_int_value();
+    let dec_ret = expect_int(
+        RuntimeCall::new(cg, &dec_sym, RuntimeReturn::Basic(i32_ty))
+            .arg_ptr(ptr)
+            .build(labels::LL_REFCOUNT_DEC)?
+            .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?,
+        "refcount_dec: runtime returns the new i32 count",
+    )?;
 
     let parent_fn = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
 
-    let drop_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_REFCOUNT_DROP_BB);
-    let end_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_REFCOUNT_END_BB);
+    let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
+    let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
 
     let one = i32_int_ty.const_int(1, false);
-    let is_zero = cg.mcg.builder.build_int_compare(
-        IntPredicate::EQ,
-        dec_ret,
-        one,
-        labels::LL_REFCOUNT_IS_ZERO,
-    )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(is_zero, drop_bb, end_bb)?;
+    let is_zero =
+        cg.ir()
+            .int_compare(IntPredicate::EQ, dec_ret, one, labels::LL_REFCOUNT_IS_ZERO)?;
+    cg.ir().cond_br(is_zero, drop_bb, end_bb)?;
 
-    cg.mcg.builder.position_at_end(drop_bb);
+    cg.ir().position(drop_bb);
     if let Some(class_id) = class_id {
         if let Some(&dtor_fid) = cg.indices.destructors.get(&class_id) {
             let dtor_fn = cg.resolve_function(dtor_fid)?;
-            cg.mcg
-                .builder
-                .build_call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
+            cg.ir()
+                .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
         }
     }
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
-    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+    cg.ir().br(end_bb)?;
 
-    cg.mcg.builder.position_at_end(end_bb);
+    cg.ir().position(end_bb);
     Ok(())
 }

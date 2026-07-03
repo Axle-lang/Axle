@@ -27,7 +27,7 @@
 //!
 //! `unreachable` (used for sema-bug fall-through paths where no
 //! clean exit is possible) is also not in [`ExitReason`] — those
-//! call sites emit `cg.mcg.builder.build_unreachable()` directly. None
+//! call sites emit `cg.ir().unreachable()` directly. None
 //! of the clean-exit chain runs in that case (defers / cleanups /
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
@@ -96,7 +96,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // leaked across functions" panic in the next `EmitFnCtx::new`.
         let slots = std::mem::take(&mut self.state.scopes.lifetime_slots);
         for slot in slots {
-            lifetime::emit_end(self.context, &self.mcg.module, &self.mcg.builder, slot);
+            lifetime::emit_end(self.context, &self.mcg.module, self.ir(), slot);
         }
 
         // The cleanup chain above can itself lower statements
@@ -139,7 +139,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         match valued {
             Some(v) => self.emit_valued_terminator(v)?,
             None => {
-                self.mcg.builder.build_return(None)?;
+                self.ir().ret(None)?;
             }
         }
         Ok(())
@@ -163,10 +163,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             let i32_ty = self.context.i32_type();
             let exit_fn_ty = self.context.void_type().fn_type(&[i32_ty.into()], false);
             let exit_fn = self.declare_runtime_fn(symbol::EXIT, exit_fn_ty)?;
-            self.mcg.builder.build_call(exit_fn, &[code.into()], "")?;
-            self.mcg.builder.build_unreachable()?;
+            self.ir().call(exit_fn, &[code.into()], "")?;
+            self.ir().unreachable()?;
         } else {
-            self.mcg.builder.build_return(Some(&v))?;
+            self.ir().ret(Some(&v))?;
         }
         Ok(())
     }

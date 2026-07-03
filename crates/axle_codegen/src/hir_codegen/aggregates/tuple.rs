@@ -4,6 +4,7 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_struct;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -17,17 +18,13 @@ pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
     let struct_ty = llvm_ty.into_struct_type();
     for (i, e) in elements.iter().enumerate() {
         let v = cg.lower_expr(e)?;
-        let gep = cg.mcg.builder.build_struct_gep(
-            struct_ty,
-            alloca,
-            i as u32,
-            &labels::ll_tuple_field(i),
-        )?;
-        cg.mcg.builder.build_store(gep, v)?;
+        let gep = cg
+            .ir()
+            .struct_gep(struct_ty, alloca, i as u32, &labels::ll_tuple_field(i))?;
+        cg.ir().store(gep, v)?;
     }
-    cg.mcg
-        .builder
-        .build_load(llvm_ty, alloca, labels::LL_TUPLE_LOAD)
+    cg.ir()
+        .load(llvm_ty, alloca, labels::LL_TUPLE_LOAD)
         .map_err(Into::into)
 }
 
@@ -41,7 +38,10 @@ pub(in crate::hir_codegen) fn tuple_access<'ctx, 'hir>(
     base: &HirExpr,
     index: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let agg = cg.lower_expr(base)?.into_struct_value();
+    let agg = expect_struct(
+        cg.lower_expr(base)?,
+        "tuple element access base lowers to a struct value",
+    )?;
     cg.mcg
         .builder
         .build_extract_value(agg, index, labels::LL_TUPLE_EXTRACT)

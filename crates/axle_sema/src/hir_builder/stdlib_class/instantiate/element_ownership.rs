@@ -35,17 +35,64 @@
 //! caller, so the new inc and the returned-out reference balance. `removeAt`
 //! compacts into a fresh buffer (its copies are `Index = Index` moves, not
 //! param stores, so they are not inc'd) and the removed element leaves via the
-//! return value — no param store, nothing to inc. Reclaim paths that overwrite
-//! a still-live slot without moving it out (`HashMap.put` over an existing key,
-//! `clear` then re-`add`) leak the displaced element — memory-safe, deferred.
+//! return value — no param store, nothing to inc.
+//!
+//! Reclaim paths that overwrite a still-live slot without moving it out
+//! (`HashMap.put` over an existing key, an insert into a `remove` tombstone)
+//! are closed by [`insert_reclaim_and_mark_moves`]: a sibling rewrite that
+//! drops the displaced element (via a [`HirStmtKind::ReclaimSlot`]) before the
+//! store, and — for a move-in owned `string` element — stamps the source
+//! parameter `ContainerMove::Consumes` so a use-after-move fires E0501. A
+//! null (fresh / cleared) slot is a no-op drop, so a plain insert is
+//! unaffected; the internal-helper gate keeps the reclaim out of the rehash
+//! moves exactly as the store-inc gate does.
 
 use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    HirType, MethodId, NodeIdAllocator, TypeId,
+    ArrayElementCleanup, ArraySize, ContainerMove, FunctionId, HirBlock, HirCallTarget, HirExpr,
+    HirExprKind, HirField, HirFunction, HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType,
+    MethodId, NodeBuilder, NodeIdAllocator, TypeId,
 };
 use std::collections::HashSet;
+
+/// Field indices of a collection instance whose backing array holds
+/// **owned** `string` elements: the template field is a dynamic array of a
+/// type parameter (`T[]`) whose concrete argument at this instantiation is
+/// `string`. The caller stamps `(instance_id, index)` into
+/// `HirProgram::owned_string_array_fields`, which `synth_dtor` reads to
+/// classify the field as `ArrayElementCleanup::FreeString` — so the
+/// instance's synthesised destructor frees each live `string` slot.
+///
+/// Keyed on the *template* field being `TypeParam(i)[]` (a monomorphised
+/// generic element), never a plain `string[]` field: a user class with a
+/// literal `string[]` field is not from a type parameter, so it is never
+/// stamped and its elements stay unfreed. This bounds the string-teardown
+/// blast radius to instantiated generic collections — the aliasing
+/// double-free a global `string[]` flip would risk is deferred to the
+/// ownership-move hardening step.
+pub(super) fn owned_string_array_fields(
+    template_fields: &[HirField],
+    resolved_args: &[HirType],
+) -> Vec<u32> {
+    template_fields
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| {
+            let HirType::Array {
+                size: ArraySize::Dynamic,
+                elem,
+            } = &f.ty
+            else {
+                return None;
+            };
+            let HirType::TypeParam(idx) = elem.as_ref() else {
+                return None;
+            };
+            matches!(resolved_args.get(*idx as usize), Some(HirType::String)).then_some(i as u32)
+        })
+        .collect()
+}
 
 /// The `FunctionId`s of collection methods that are invoked *by a sibling
 /// method of the same collection* — its internal helpers, as opposed to the
@@ -156,14 +203,8 @@ impl IncWalker<'_> {
 
     fn mk_inc_stmt(&mut self, source: &HirExpr, span: axle_diagnostics::Span) -> HirStmt {
         let class_id = source.ty.peel_class_id();
-        let inner = HirExpr::new(
-            self.ids.fresh(),
-            span,
-            source.ty.clone(),
-            source.kind.clone(),
-        );
-        let inc = HirExpr::new(
-            self.ids.fresh(),
+        let inner = self.build_expr(span, source.ty.clone(), source.kind.clone());
+        let inc = self.build_expr(
             span,
             HirType::Unit,
             HirExprKind::RefcountInc {
@@ -172,6 +213,12 @@ impl IncWalker<'_> {
             },
         );
         HirStmt::new(HirStmtKind::Expression(inc), span)
+    }
+}
+
+impl NodeBuilder for IncWalker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
     }
 }
 
@@ -187,6 +234,165 @@ impl HirStmtRewrite for IncWalker<'_> {
                     if let Some(src) = Self::co_owning_param(&a.value) {
                         let inc = self.mk_inc_stmt(src, stmt.span);
                         out.push(inc);
+                    }
+                }
+            }
+        }
+        walk_stmt_rewrite(self, stmt, out);
+    }
+}
+
+/// Insert a [`HirStmtKind::ReclaimSlot`] before every move-in / co-own element
+/// store in a carried public mutator, and stamp `container_move = Consumes` on
+/// the source parameter of each **move-in** store (an owned `string`; owned
+/// classes once they land — **never** a co-owned `Shared<U>`, per the audit's
+/// §11.0 correction). The caller applies this under the same gate as
+/// [`insert_element_incs`] (public mutator only), so the reclaim never fires in
+/// a rehash/grow helper where the displaced element is a *move*, not a drop.
+///
+/// `owned_string_fields` holds the layout indices of this instance's backing
+/// `string[]` fields (a template `T[]` monomorphised to `string[]`); a string
+/// store only reclaims + consumes when its receiver is one of these, bounding
+/// the string-teardown blast radius to genuine generic element backings.
+pub(super) fn insert_reclaim_and_mark_moves(
+    new_fn: &mut HirFunction,
+    ids: &mut NodeIdAllocator,
+    owned_string_fields: &HashSet<u32>,
+) {
+    let mut marks: Vec<u32> = Vec::new();
+    {
+        let mut walker = ReclaimWalker {
+            ids,
+            owned_string_fields,
+            marks: &mut marks,
+        };
+        walker.rewrite_block(&mut new_fn.body);
+    }
+    // Applied after the body walk released its borrow: a consumed source is a
+    // move-in store's parameter, marked so the E0501 consume site rejects a
+    // later read of it in *user* code (the carried body itself is never
+    // ownership-checked — `ownership::check` skips `carried_body`).
+    for pid in marks {
+        if let Some(p) = new_fn.params.get_mut(pid as usize) {
+            p.container_move = ContainerMove::Consumes;
+        }
+    }
+}
+
+struct ReclaimWalker<'a> {
+    ids: &'a mut NodeIdAllocator,
+    owned_string_fields: &'a HashSet<u32>,
+    marks: &'a mut Vec<u32>,
+}
+
+impl ReclaimWalker<'_> {
+    /// The reclaim disposition for a `this.<arr>[slot] = <param>` store, plus
+    /// whether the store *consumes* its source parameter. `None` when the
+    /// store is not a move-in / co-own of an owned element (a POD copy, a
+    /// buffer-to-buffer move, a non-parameter value).
+    ///
+    /// - `Shared<U>` element → `RefcountDec` (dec the displaced co-owner on
+    ///   overwrite), **not** consumed: `insert_element_incs` inc'd the source,
+    ///   which keeps its reference.
+    /// - owned `string` element (in a stamped generic backing) → `FreeString`,
+    ///   consumed: the source moved its sole ownership into the slot.
+    fn store_disposition(
+        &self,
+        target: &HirLValue,
+        value: &HirExpr,
+    ) -> Option<(ArrayElementCleanup, bool)> {
+        let HirLValue::Index { receiver, .. } = target else {
+            return None;
+        };
+        if !matches!(value.kind, HirExprKind::Param(_)) {
+            return None;
+        }
+        match &value.ty {
+            HirType::HeapShared(_) => Some((
+                ArrayElementCleanup::RefcountDec(value.ty.peel_class_id()),
+                false,
+            )),
+            HirType::String if self.receiver_is_owned_string_field(receiver) => {
+                Some((ArrayElementCleanup::FreeString, true))
+            }
+            _ => None,
+        }
+    }
+
+    /// `true` when `receiver` reads a backing `string[]` field this instance
+    /// owns move-in (stamped at instantiation from a monomorphised `T[]`).
+    fn receiver_is_owned_string_field(&self, receiver: &HirExpr) -> bool {
+        matches!(
+            &receiver.kind,
+            HirExprKind::Field(f) if self.owned_string_fields.contains(&f.index)
+        )
+    }
+
+    /// Build the `ReclaimSlot` reading the same `receiver[idx]` the store
+    /// writes. `receiver` / `idx` are deep-cloned with a fresh node-id range
+    /// (program-wide id uniqueness) and carry the store's stamped signedness /
+    /// bounds policy so the reclaim addresses the identical slot.
+    fn mk_reclaim_stmt(
+        &mut self,
+        target: &HirLValue,
+        value_ty: &HirType,
+        cleanup: ArrayElementCleanup,
+        span: axle_diagnostics::Span,
+    ) -> Option<HirStmt> {
+        let HirLValue::Index {
+            receiver,
+            idx,
+            idx_signedness,
+            check,
+        } = target
+        else {
+            return None;
+        };
+        let mut recv_clone = (**receiver).clone();
+        let mut idx_clone = (**idx).clone();
+        axle_hir::refresh_subtree_ids(&mut recv_clone, self.ids);
+        axle_hir::refresh_subtree_ids(&mut idx_clone, self.ids);
+        let place = self.build_expr(
+            span,
+            value_ty.clone(),
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(recv_clone),
+                idx: Box::new(idx_clone),
+                idx_signedness: *idx_signedness,
+                check: *check,
+            }),
+        );
+        Some(HirStmt::new(
+            HirStmtKind::ReclaimSlot { place, cleanup },
+            span,
+        ))
+    }
+}
+
+impl NodeBuilder for ReclaimWalker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl HirStmtRewrite for ReclaimWalker<'_> {
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        walk_block_rewrite(self, block);
+    }
+
+    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let HirStmtKind::Expression(e) = &stmt.kind {
+            if let HirExprKind::Assign(a) = &e.kind {
+                if let Some((cleanup, consumes)) = self.store_disposition(&a.target, &a.value) {
+                    if let Some(reclaim) =
+                        self.mk_reclaim_stmt(&a.target, &a.value.ty, cleanup, stmt.span)
+                    {
+                        out.push(reclaim);
+                        if consumes {
+                            if let HirExprKind::Param(pid) = a.value.kind {
+                                self.marks.push(pid.0);
+                            }
+                        }
                     }
                 }
             }

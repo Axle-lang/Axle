@@ -38,6 +38,244 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
 
+### 0.0. Sprint-09 refonte kernel L0 — état (audit `.claude/audit/sprint-09/`)
+
+Refonte « kernel constructeur de langage » (extraction de la mécanique
+générique en couche L0). **Livré et vert** :
+
+- **ÉTAPE 0** — nettoyages locaux (`HashSet`, `HirIfStmt::has_else`/`else_branch`,
+  structs de forme, `ProgramCodegen::lower_int`/`lower_ptr`).
+- **ÉTAPE 1** — crate **`axle_sema_kernel`** (`pass::Schedule` + `validate_order`
+  + `on_ran`) ; `run_all` (24 analyses) migré → table `analyses_schedule` ;
+  watchdog `check_l0_purity.sh` + règle R-09.
+- **ÉTAPE 2** — `checks_run.rs` → `checks_schedule.rs`, transforms pipeline →
+  `transforms_schedule.rs` (Schedule ; ordre épinglé par tests ; gate
+  `main_present` + preset `for_lsp` préservés).
+- **ÉTAPE 3 (fondation)** — crate **`axle_codegen_kernel`** (`FnBuilder` +
+  `Diamond::seal` + `IrError`/`From` + `ProgramCodegen::ir()`) ; helper
+  `expr/diamond.rs` découplé comme 1er migrant.
+- **ÉTAPE 4** — `HirIfStmt` `(else_block, else_if)` → `else_arm: Option<HirElse>`
+  (état illégal `(Some, Some)` non-représentable).
+- **ÉTAPE 6 §1** — 🔴→✅ le double-free d'héritage latent (`synth_dtor.rs:237`)
+  est verrouillé par le sample `tests/samples/compile_pass/memory/
+  inherited_owned_field_freed_once.axle` (exit 0 = champ hérité libéré une
+  seule fois). Le code reste sûr *par construction actuelle* (codegen ne
+  chaîne pas les dtors de base) ; le sample rougit si un futur chaînage
+  introduit le double-free sans passer `synth_dtor` en own-fields-only.
+
+**Reste ouvert (dédié, hors session)** :
+
+- **ÉTAPE 3 (volume)** ✅ — migration `cg.mcg.builder.build_*` → `cg.ir().*`
+  **TERMINÉE** (≈155 → 5 appels directs, lots vérifiés contre les pipelines
+  codegen runtime+stdlib + integration à chaque lot). Les ops vectorielles
+  (`int_compare`/`float_compare`/`insert_element`) sont descendues dans le
+  kernel (wrappers génériques `IntMathValue`/`FloatMathValue`) ; les 5 restants
+  **restent obligatoirement** sur le builder brut : les GEP *unsafe*
+  (`in_bounds_gep`/`gep`, arithmétique de pointeur — L0 est
+  `#![forbid(unsafe_code)]`). Le gate `tools/check_no_burst_builder.sh`
+  verrouille l'état (tout usage brut hors GEP = CI rouge).
+- **ÉTAPE 5** 🟠 — moteur `axle_sema_kernel::dataflow` (`Lattice`/`Transfer`/
+  `solve`) + migration des **3 vrais** point-fixes (`may_throw`,
+  `returns_owned_string`, `ownership_flow` — meet verbatim, en dernier).
+  L'exploration a montré que les 4 autres « fixpoints » du rapport 06 sont
+  single-pass/closure : NE PAS les forcer dans `solve` (changerait la
+  sémantique). Extraire à la place le helper `run_branch`/`intersect`
+  dupliqué. Corpus `compile_fail` rouge au même E0xxx à chaque migration.
+- **ÉTAPE 6 §3** ✅ — locals possédés non libérés sur l'unwind d'un `await`.
+  **CORRIGÉ** (commit `fix(memory): free owned locals on an await-unwind edge`)
+  : `CallIdCollector` collecte les nœuds `Await`/`AwaitTimeout`, `await_expr`/
+  `await_timeout` passent leur node id au poll post-appel. Sample de
+  non-régression `owned_locals_freed_on_await_unwind.axle`.
+
+- **ÉTAPE 6 §2** ✅ — fuite owned-FFI-string par itération de boucle. **CORRIGÉ**
+  (commit `fix(memory): free owned FFI strings per loop iteration`) : 313 Mo → 1,5 Mo
+  sur 5M itérations. Le back-edge normal libère les strings possédées de
+  l'itération (comme break/continue) ; l'analyse d'échappement `ffi_string_ownership`
+  est durcie pour rester sound — un arg de méthode est conservativement retenu
+  (les collections parkent la clé/valeur), et un move nu vers un autre local
+  (`out = seg`) disqualifie la source. Sample `owned_string_freed_per_loop_iteration`.
+
+- **ÉTAPE 7 — plancher partagé `hir_shared` + kernel L0 grossi** 🟠 (audit archi
+  4 agents ; plan `~/.claude/plans/concurrent-plotting-puppy.md`). La moitié
+  _passes_ de sema n'avait aucun carrier partagé → le resolver ownership était
+  cloné/couplé de côté (drift double-free silencieux). **Bloc 1a EN COURS** :
+  - ✅ `hir_shared/ownership_facts.rs` `OwnershipFacts` (resolve + retains_arg
+    (+async/ctor)) créé ; `ffi_string_ownership` **ne clone plus** (le blanket
+    `Method→true` reste en policy locale visible) — commit `refactor(sema): shared
+    OwnershipFacts…`.
+  - ✅ `escape` + `drop_insertion` lisent `OwnershipFacts` (4 maps threadées → 1
+    ref ; free-fns `build_lookup_tables`/`resolve_call_fid`/`callee_retains_arg*`
+    + alias supprimés) — commit `refactor(sema): escape + drop_insertion read…`.
+  - ✅ **Bloc 1b** `hir_shared::string_facts::call_returns_owned_string` : le
+    prédicat owned-string-producer unifié (Method-aware) entre `returns_owned_string`
+    et `ffi_string_ownership` — ferme la divergence T6 (fuite 95 Mo mesurée sur
+    `fn conv(n){ return I64::toString(n); }` en boucle) — commit `fix(memory): unify
+    the owned-string producer predicate`.
+  - ✅ **Bloc 2** kernel L0 `dataflow` : `grow_fixpoint` (re-scan monotone, adopté
+    par `returns_owned_string`) + `propagate` (worklist BFS, adopté par `may_throw`) —
+    les point-fixes hand-rollés supprimés, sema appelle le kernel.
+  - ✅ **Bloc 3 (partiel)** `hir_shared::local_collect::collect_local_reads` : retire
+    les collecteurs `HirVisit` bespoke de read-set (`ffi`/`drop_insertion` adoptés,
+    `LocalCollector`/`Reads` supprimés).
+  - ✅ **Bloc 4 (partiel)** `hir_checks::harness::for_each_user_function` : le driver
+    per-fonction que les checks appellent (`double_await`/`flow`/`ownership` adoptés).
+  - ✅ **Bloc 3 `NodeBuilder`** (`hir_shared::node_builder`) : le trait d'extension
+    `build_expr` que tout porteur d'`ids` implémente (1 accessor `node_ids`). Rollé
+    dans **8 passes** (self_tail_call, auto_vectorize, refcount_balance, cse,
+    async_lowering/segments+normalize, materialize_temps, drop_insertion) — les
+    helpers privés `fresh`/`fresh_id` supprimés, sema mint via le maker partagé.
+    **Limite architecturale trouvée** : un site dont le `kind` imbrique des
+    `self.…()` ne peut PAS passer par la méthode `self.build_expr(…)` (double
+    emprunt `&mut self`) — le libre `HirExpr::new(self.ids.fresh(), …)` marche car
+    `fresh()` rend une valeur (emprunt relâché). Ces sites (ex. `async_lowering/
+    rewrite`) restent tels quels ou demandent un `let id = …` par site.
+  - ✅ **Bloc 4 (complet)** `harness::for_each_user_function` : les **8** checks
+    per-fonction l'appellent (double_await, flow, ownership, async_check,
+    closeable_check, exception_check, unsupported_features, return_type) + le dernier
+    `value_trait_use`.
+
+- **ÉTAPE 8 — passe de consolidation (re-survey 5 agents)** 🟢 (plan idem ;
+  survey = hir_builder/analyses/passes/checks + re-review adversariale iso-sémantique
+  confirmée byte-à-byte). Nettoyage post-fondation, tout vérifié au **code de sortie**
+  du build de tests (leçon `c2685136` : `grep FAIL` masquait un build de tests cassé).
+  - ✅ **Correction `strength_reduce`** : mintait ses enfants shl/mul avec
+    `HirNodeId::new(0)` (id 0 partagé → viole fresh-id) ; thread un `NodeIdAllocator`,
+    `impl NodeBuilder`, mint via `build_expr`. Behavior-neutral.
+  - ✅ **Resolver call-target canonique** : nouvelle query L1
+    `HirProgram::resolve_call_fid` (`program/call_resolve.rs`). **4 consommateurs**
+    délèguent (E0501 `callee_fid`, `exception_check`, `closeable_check` via
+    `resolve_method`, `may_throw` — `method_lookup` supprimé). `OwnershipFacts` garde
+    son snapshot standalone (survit à un emprunt mutable du programme) ; `element_ownership`
+    est name-based (exclu). **Le fold E0501 via OwnershipFacts est REJETÉ** (prédicat
+    `container_move` non-partageable) — la query L1 neutre est la bonne forme.
+  - ✅ **`string_facts::native_string_fns`** : un seul build partagé par `ffi_string_ownership`
+    + `returns_owned_string` (drift channel fermé).
+  - ✅ **`probes::block_contains_arena_alloc`** (détecteur arena byte-identique 2→1) ;
+    **`push_local`** (dance mint-a-local ; cse + self_tail_call adoptent ; counter-based
+    materialize_temps/drop_insertion gardés O(1)) ; **`monotonic_break`** adopte NodeBuilder.
+  - ✅ **doc drift corrigé** : `OwnershipFacts`/`hir_shared/mod` ne décrivent plus une
+    table `container_move` inexistante.
+  - ⏳ **DÉFÉRÉ** (rendement décroissant / risque) : Phase D `LowerCtx impl NodeBuilder`
+    (unifie make_expr/make_error sur les 2 moitiés — gros, gain concret faible) ;
+    Phase G L0 (`IdTable freeze → FrozenMap` kernel ; `orchestrate` → `pass::Schedule`) ;
+    `async_lowering::RefRewriter` NodeBuilder (5 sites, 2 à hoister, async-sensible) ;
+    `collect_binding_writes` (near-dup, move cross-couche) ; `stamp_each_function`
+    (hétérogène, ~1 ligne/analyse) ; collecteur owned-string-decl near-dup (leak-critical).
+    Tous iso-sémantiques quand faits.
+
+- **ÉTAPE 9 — kernels infaillibles + bonne répartition L1 (re-survey 6 agents)** 🟠
+  EN COURS (plan `~/.claude/plans/concurrent-plotting-puppy.md`). Nord : le kernel fournit
+  des builders **génériques infaillibles** (assert runtime → type-state compile-time) ;
+  sema (puis codegen) **appelle juste**. Répartition (décision user) : générique →
+  `axle_common`, typé-HIR → `axle_hir`, moteurs → kernel L0, analyse → `axle_sema`.
+  Verdict survey : **aucun gros fichier répétitif** (40-65 % = tests) ; le poids est dans
+  le **mécanisme cross-cutting** hand-rollé 2× (freeze/id-alloc/schedule/fixpoint).
+  - ✅ **Phase 0 correction** (`f6097b74`) : `may_throw` `_=>{}` → `HirExpr::allocation_ctor_type`
+    (axle_hir, lock-step `alloc_tier`) — **exception de ctor qui throw n'est plus avalée** ;
+    `refcount_balance::refresh_ids` → walk exhaustif (plus d'ids dupliqués) ; set `written`
+    mort supprimé (`loop_unroll/random_access`).
+  - ✅ **Phase 1a** (`49cdbe85`) : `axle_common::id_alloc::IdAllocator<Id>` générique ;
+    `NodeIdAllocator = IdAllocator<HirNodeId>` (alias, API préservée) ; `fresh()` seul bump,
+    overflow-checké.
+  - ✅ **Phase 1b** (`6b15e926`) : `axle_common::frozen::{OpenMap/FrozenMap, OpenVec/FrozenVec}` —
+    write-once type-state (`freeze(self)` consomme → vue sans mutateur → insert post-freeze
+    **ne compile pas**). Remplacera les 2 gardes `assert!(!frozen)` (IdTable sema + ModuleCg codegen).
+  - ✅ **Phase 2 rapatriement** (`2120cbe8`/`7c188ef5`/`e4d9f9b0`) : `node_builder`, `local_collect`,
+    `probes` déplacés `hir_shared` → **axle_hir** (typé-HIR, L1) ; `build_error` ajouté au trait ;
+    `hir_shared` ne garde que OwnershipFacts + string_facts. Adopteurs re-pointés sur `axle_hir::*`.
+  - ✅ **Re-architecture axle_hir** (`9bf68988`/`8c84bb5f`, demande user) : root **15 → 6** fichiers.
+    Bases logiques : `build/` (construction), `query/` (dérivations : local_collect, probes,
+    control_flow, array_fill, indices, span_index), `tables/` (builtins, primitive_methods) ;
+    facade `pub use` root inchangée (0 churn externe, module re-exports).
+  - ✅ **Phase 3 (début)** (`4b4d8243`) : **LowerCtx utilise `NodeIdAllocator` + impl NodeBuilder** —
+    le compteur `u32` parallèle éliminé, les 2 moitiés de sema partagent un seul mécanisme d'id +
+    le maker `build_expr`/`build_error`. `make_expr`/`make_error` + les 4 sites seed inchangés
+    (backés par l'allocator). Iso-sémantique.
+  - ✅ **Phase 3 adoptions propres** : `collect_binding_writes` (`794c6b93`, cse adopte, dans `query/`) ;
+    `async_lowering::RefRewriter` → NodeBuilder (`684bd0ea`, dernier gap NodeBuilder de hir_passes) ;
+    `normalize::fresh_local` O(n²)→O(n) (`da1760e9`, compteur courant).
+  - 🟥 **NOT-CLEAN-FIT (gardés corrects tels quels, PAS skippés — raison archi)** :
+    - **IdTable → FrozenMap** : `naming.ids` est un **champ stocké** threadé par ref (41 sites insert +
+      lecteurs `&IdTable`). Le type-state consume-on-freeze exige un transfert de propriété — impossible
+      sur un champ de type fixe sans (a) enum runtime (0 gain compile-time) ou (b) threader 2 types dans
+      tout le pipeline (churn massif = la couille). Les lecteurs `&IdTable` ne peuvent déjà pas muter
+      (borrow-checker) ; l'assert runtime couvre le cas-bord. **ModuleCg (codegen) = même problème.**
+    - **dataflow `<Id>` + point-fixes** : `subclass_closure` a un **contrat d'ordre de déclaration**
+      strict (dont dépend l'IR de dispatch d'exception) que le `HashSet` de `propagate` casserait =
+      miscompile ; les 2 point-fixes escape sont **leak-critical**. Hand-rollés corrects gardés.
+    - **Phase 4 orchestrate → Schedule** : `run_recovering` **n'est pas** une liste de passes uniforme
+      (bookkeeping interleavé : take_errors, flags `analyses_run`/`strict_error_model`, 2 gates). Le
+      forcer en Schedule ajouterait de la complexité (closures) — moins lisible. Les listes INTERNES
+      uniformes (`checks_schedule`/`transforms_schedule`) sont déjà sur Schedule ; l'orchestrateur externe
+      est impératif à dessein.
+  - ✅ **FLAGSHIP `body_subst`≡`body_remap` → `HirTypeIdRewrite`** (`58b411b5`+`0522636e`) : les 2 walkers
+    jumeaux (~200 lignes chacun de match exhaustif type/id-rewrite) collapsés en **un** skeleton partagé
+    `axle_hir::build::HirTypeIdRewrite` paramétré par 4 closures (`map_tid`/`map_ty`/`map_fid`/`map_sid`)
+    + flag `rewrite_match_arms`. remap = closures hashmap ; subst = fold-prepass `match type` (découplé,
+    n'a besoin que du type-map + sink) + closures template→instance + identity fn/string. **~350 lignes
+    → une**. Vérifié : integration 11/11 + 6 samples génériques/collections (arraylist/hashmap/hashset/
+    generic_arraylist_string) exit 0.
+  - ⏳ **RESTE mineur (mécanique, faible valeur)** : `LocalMinter` (drop_insertion/materialize_temps
+    détachés) ; `snapshot_then_stamp` (6 analyses, garantie d'emprunt) ; LowerCtx seed/write-back
+    (borrow + double-compteur). Phase 5 codegen : `thunk_counter`→IdAllocator seul candidat net (1
+    compteur, faible valeur). **Rejeté** : ErrorSink, stamp_each_function, 2ᵉ macro factory.
+  - **Leçon plan** : la Phase 3-5 surestimait l'adoptabilité — beaucoup de freeze/schedule hand-rollés
+    sont **stored-field / interleavés**, pas value-transition/uniformes → ne collent pas aux primitifs
+    type-state/Schedule. Les primitifs (FrozenVec/FrozenMap/IdAllocator/Schedule) restent **corrects et
+    valables pour les futurs sites value-transition/uniformes** ; on ne force pas les mauvais fits.
+
+- **Fuite ownership des collections (NOUVEAU, hors sprint-09)** 🟠 — séparée du
+  §2. `HashMap<string,…>`/`HashSet<string>`/`ArrayList<string>` **ne libère
+  jamais ses clés/valeurs string** (mesuré ~64 o/itér : `for { let m=new HashMap;
+  m.put("k"+toString(i),i) }` = 32 Mo/500K ; l'objet aussi : `ArrayList<Node>`
+  en boucle = 68 o/itér). **PAS bloqué architecturalement** — scopé dans
+  `.claude/audit/sprint-09/07_SCOPE_SHARED_STRING_COLLECTIONS.md` (@architect,
+  sourcé fichier:ligne). Les deux prémisses « bloquantes » étaient **périmées** :
+  1. Libérer un littéral ne crashe PAS : `axle_string_free` no-op sur un littéral
+     via le bit `STRING_STATIC_LEN_TAG` du header de longueur
+     (`runtime/src/marshal.rs:384-399`). Le tag runtime owned-vs-borrowed est
+     déjà là — pas besoin de `Shared` pour ça.
+  2. Le double-free au rehash est **déjà résolu** par la classification move-vs-own
+     qui rend `Shared<U>[]`/`HeapOwned<U>[]` rehash-safe ; un leaf `FreeString`,
+     pair de `RefcountDec` dans `ArrayElementCleanup`, en **hérite verbatim**
+     (même `classify` + même site `FreeArray`).
+  Verdict : **PAS `Shared<string>`** (faisable mais lourd — friction layout,
+  +16 o/élém, memcpy/insert, conversions aux frontières `hash`/`==`/`get`) mais
+  l'option « élément possédé move-in + drop générique move-aware », réalisée
+  **sans tag runtime par élément** : nouveau leaf `ArrayElementCleanup::FreeString`
+  (teardown) + nœud de reclaim-drop move-aware (put-overwrite/remove/clear, qui
+  **unifie** la fermeture de la fuite `Shared<U>`/owned-class déférée
+  `element_ownership.rs:38-40`). Plan en 3 étapes incrémentales :
+  - **Étape 1** ✅ **LIVRÉE** (`feat(memory): free owned collection string
+    elements`) — leaf `ArrayElementCleanup::FreeString` + gate par instance
+    (`HirProgram::owned_string_array_fields` stampé à l'instanciation, lu par
+    `synth_dtor` ; `drop_insertion` et les `string[]` utilisateur restent
+    `Borrowed` → jamais libérés ; buffer moved-from du rehash reste free bare).
+    `zero_data_for` zéro-init les buffers `string` (null-skip valide sur la
+    capacité creuse d'un hashmap). Codegen `array_free.rs` arm `FreeString`.
+    Aucune édition `.axle`, aucun changement runtime. 6 samples RSS-plat /
+    no-SIGSEGV. Le gros de la fuite est fermé.
+  - **Étape 2+3 (périmètre string + Shared)** ✅ **LIVRÉES** (`feat(memory):
+    reclaim displaced owned collection elements + E0501 move-into-slot`) —
+    nœud `HirStmtKind::ReclaimSlot { place, cleanup }` inséré avant le store
+    d'écrasement (put-overwrite / réutilisation de tombstone `remove`) par
+    `instantiate::element_ownership::insert_reclaim_and_mark_moves` (aucune
+    édition `.axle` : réécriture sema sous le même gate public-mutator que les
+    store-incs) ; codegen `hir_codegen::mem::reclaim_slot` dispatch la **même**
+    disposition `ArrayElementCleanup` (`FreeString` libère la string déplacée,
+    `RefcountDec` déc un `Shared<U>` co-possédé — la fuite `Shared<U>` déférée
+    `element_ownership.rs` est fermée par le même mécanisme). Le paramètre
+    string move-in est stampé `ContainerMove::Consumes` → use-after-move rejeté
+    **E0501** (samples `compile_fail/ownership/use_after_{put_into_hashmap,
+    add_into_arraylist,add_into_hashset}.axle` ; RSS-plat
+    `compile_pass/memory/hashmap_string_{put_overwrite,remove_reuse}_freed` +
+    `hashmap_shared_put_overwrite_balanced`).
+  - **Reste ouvert** 🟡 — généralisation owned-class (`HeapOwned<U>[]` :
+    `classify`/`DtorThenFree` déjà génériques, champs pas encore stampés ni
+    consommés) ; retrait du gate d'instance → double-free d'alias
+    non-représentable, `FreeString` généralisable à tout `string[]` possédé.
+  Contrat CONV-001 tenu (disposition stampée par sema, transcrite par codegen).
+
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
 The sprint-08 `hir_passes` audits (refcount_balance / drop_insertion /

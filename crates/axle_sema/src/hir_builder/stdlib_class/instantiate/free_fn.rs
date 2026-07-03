@@ -9,13 +9,11 @@
 //! instantiation path; codegen sees a normal function, no `TypeParam` (CONV-001).
 
 use super::body_subst::BodySubstituter;
-use super::match_type_fold::MatchTypeInstFailure;
 use super::subst::substitute;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
-use axle_hir::visitor::HirVisitMut;
-use axle_hir::{FunctionId, HirExpr, HirFunction, HirType, NodeIdAllocator};
+use axle_hir::{FunctionId, HirExpr, HirFunction, HirType};
 
 /// Monomorphise a call to the generic free function `template_fid`: infer the
 /// concrete type arguments from `hir_args`, then return the specialised
@@ -97,22 +95,20 @@ fn instantiate(ctx: &mut LowerCtx, template_fid: FunctionId, concrete: &[HirType
         .first()
         .map(|(id, _)| *id)
         .unwrap_or_else(|| axle_hir::TypeId::new(1));
-    let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
-    let mut subst = BodySubstituter {
-        args: concrete,
-        template_id: identity,
-        instance_id: identity,
-        ids: &mut ids,
-        failures: Vec::new(),
-    };
-    subst.visit_block(&mut f.body);
-    for l in &mut f.locals {
-        l.ty = subst.rewrite_ty(&l.ty);
-    }
-    let failures = std::mem::take(&mut subst.failures);
-    let next_id = ids.high_water();
-    ctx.program.next_node_id = next_id;
-    ctx.set_next_hir_node_id(next_id);
+    let failures = ctx.with_node_ids(|ids| {
+        let mut subst = BodySubstituter {
+            args: concrete,
+            template_id: identity,
+            instance_id: identity,
+            ids: &mut *ids,
+            failures: Vec::new(),
+        };
+        subst.run(&mut f.body);
+        for l in &mut f.locals {
+            l.ty = subst.rewrite_ty(&l.ty);
+        }
+        std::mem::take(&mut subst.failures)
+    });
 
     // The specialised copy is a concrete instance: no type params (so codegen
     // emits it), a fresh unique symbol, no `@link_name`.
@@ -124,16 +120,6 @@ fn instantiate(ctx: &mut LowerCtx, template_fid: FunctionId, concrete: &[HirType
 
     // A `match type` in the body that selected an `unsupported` arm or fell
     // through at this instantiation is a sema error, not a codegen leak.
-    for failure in failures {
-        match failure {
-            MatchTypeInstFailure::Unsupported { msg, span } => {
-                ctx.err(SemanticError::match_type_unsupported(&msg, span));
-            }
-            MatchTypeInstFailure::NonExhaustive { scrutinee, span } => {
-                let pretty = ctx.pretty_type(&scrutinee);
-                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
-            }
-        }
-    }
+    super::match_type_fold::emit_match_type_failures(ctx, failures);
     fid
 }

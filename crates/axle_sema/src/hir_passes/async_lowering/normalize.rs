@@ -16,13 +16,13 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::async_await_temp_name;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
+use axle_hir::NodeBuilder;
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
+    HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
     NodeIdAllocator,
 };
 
 use crate::hir_passes::async_lowering::synth;
-use crate::hir_passes::next_local_id;
 
 /// Hoist every await in `f`'s body into its own declaration
 /// statement, registering the `__awN` temporaries in `f.locals`.
@@ -36,16 +36,28 @@ pub(super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
             .stmts
             .push(HirStmt::new(HirStmtKind::Return(Some(*result)), span));
     }
+    // The minter seeds its checked id counter once (O(1) per fresh temp) and
+    // buffers the `__awN` temporaries; they append onto `f.locals` after the
+    // walk, so no live-table rescan happens per mint.
     let mut h = Hoister {
         ids,
-        locals: &mut f.locals,
+        minter: crate::hir_passes::LocalMinter::seeded(&f.locals),
     };
     h.rewrite_block(&mut f.body);
+    h.minter.append_to(&mut f.locals);
 }
 
 struct Hoister<'a> {
     ids: &'a mut NodeIdAllocator,
-    locals: &'a mut Vec<HirLocal>,
+    /// Detached `__awN` minter (checked `LocalId` bump + buffer) — drained
+    /// onto `f.locals` after the walk, so a hoist run stays O(n) in temps.
+    minter: crate::hir_passes::LocalMinter,
+}
+
+impl NodeBuilder for Hoister<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl HirStmtRewrite for Hoister<'_> {
@@ -127,12 +139,7 @@ impl Hoister<'_> {
             let local = self.fresh_local(&e.ty, span);
             let await_expr = std::mem::replace(
                 e,
-                HirExpr::new(
-                    self.ids.fresh(),
-                    span,
-                    e.ty.clone(),
-                    HirExprKind::Local(local),
-                ),
+                self.build_expr(span, e.ty.clone(), HirExprKind::Local(local)),
             );
             out.push(HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {
@@ -152,15 +159,8 @@ impl Hoister<'_> {
     }
 
     fn fresh_local(&mut self, ty: &axle_hir::HirType, span: Span) -> LocalId {
-        let id = LocalId::new(next_local_id(self.locals));
-        self.locals.push(HirLocal {
-            id,
-            name: async_await_temp_name(id.0),
-            ty: ty.clone(),
-            span,
-            ..HirLocal::default()
-        });
-        id
+        self.minter
+            .fresh(|id| async_await_temp_name(id.0), ty.clone(), span)
     }
 }
 

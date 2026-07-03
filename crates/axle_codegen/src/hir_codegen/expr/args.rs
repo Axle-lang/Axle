@@ -103,10 +103,7 @@ fn array_arg_pointer<'ctx>(
                 slot::ParamSlot::Direct(v) => Ok(v),
                 slot::ParamSlot::Alloca(p) => {
                     let ptr_ty = cg.opaque_ptr_type();
-                    Ok(cg
-                        .mcg
-                        .builder
-                        .build_load(ptr_ty, p, labels::LL_HEAP_PTR_LOAD)?)
+                    Ok(cg.ir().load(ptr_ty, p, labels::LL_HEAP_PTR_LOAD)?)
                 }
             }
         }

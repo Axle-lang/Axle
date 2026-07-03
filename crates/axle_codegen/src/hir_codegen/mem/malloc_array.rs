@@ -28,6 +28,7 @@ use crate::hir_codegen::aggregates::array::static_size_bytes;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr, expect_struct};
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
 use inkwell::types::BasicType;
@@ -61,7 +62,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     runtime_check: MallocRuntimeCheck,
     zero_data: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let count_raw = cg.lower_expr(count)?.into_int_value();
+    let count_raw = cg.lower_int(count)?;
     // Guard at the source width: after widening a negative count would
     // read as a huge positive value and slip past the `SLE 0` test.
     if matches!(runtime_check, MallocRuntimeCheck::RequireNonZero) {
@@ -82,7 +83,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     // header bytes are zeroed too, then overwritten by `write_array_header`.
     if zero_data {
         let zero = cg.context.i8_type().const_zero();
-        cg.mcg.builder.build_memset(base, 8, zero, total)?;
+        cg.ir().memset(base, 8, zero, total)?;
     }
     write_array_header(cg, base, count).map(Into::into)
 }
@@ -122,13 +123,12 @@ fn emit_buffer_alloc<'ctx, 'hir>(
         let i64_ty = cg.context.i64_type();
         let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
         let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty)?;
-        let site = cg
-            .mcg
-            .builder
-            .build_call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
-        return Ok(llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-            .into_pointer_value());
+        let site = cg.ir().call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
+        return Ok(expect_ptr(
+            llvm_helpers::call_site_basic(site)
+                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+            "huge-alloc runtime fn returns the buffer pointer",
+        )?);
     }
     cg.emit_libc_malloc(total, elem_ty)
 }
@@ -218,24 +218,28 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
 
     // product = count * sizeof(T), with the overflow bit.
     let umul = cg.declare_runtime_fn(labels::LL_UMUL_OVF_I64, fn_ty)?;
-    let mul_site = cg.mcg.builder.build_call(
+    let mul_site = cg.ir().call(
         umul,
         &[count.into(), size_v.into()],
         labels::LL_ARR_SIZE_MUL,
     )?;
-    let mul_res = llvm_helpers::call_site_basic(mul_site)
-        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-        .into_struct_value();
-    let product = cg
-        .mcg
-        .builder
-        .build_extract_value(mul_res, 0, labels::LL_ARR_SIZE_MUL_VAL)?
-        .into_int_value();
-    let mul_ovf = cg
-        .mcg
-        .builder
-        .build_extract_value(mul_res, 1, labels::LL_ARR_SIZE_MUL_OVF)?
-        .into_int_value();
+    let mul_res = expect_struct(
+        llvm_helpers::call_site_basic(mul_site)
+            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+        "umul.with.overflow.i64 returns a { i64, i1 } struct",
+    )?;
+    let product = expect_int(
+        cg.mcg
+            .builder
+            .build_extract_value(mul_res, 0, labels::LL_ARR_SIZE_MUL_VAL)?,
+        "product field 0 of the umul overflow struct is i64",
+    )?;
+    let mul_ovf = expect_int(
+        cg.mcg
+            .builder
+            .build_extract_value(mul_res, 1, labels::LL_ARR_SIZE_MUL_OVF)?,
+        "overflow field 1 of the umul struct is i1",
+    )?;
 
     // total = product + header, with the overflow bit (header-less
     // buffers skip the add and trap on the multiply alone).
@@ -244,30 +248,31 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
         Some(hdr) => {
             let header_v = i64_ty.const_int(hdr, false);
             let uadd = cg.declare_runtime_fn(labels::LL_UADD_OVF_I64, fn_ty)?;
-            let add_site = cg.mcg.builder.build_call(
+            let add_site = cg.ir().call(
                 uadd,
                 &[product.into(), header_v.into()],
                 labels::LL_ARR_SIZE_ADD,
             )?;
-            let add_res = llvm_helpers::call_site_basic(add_site)
-                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-                .into_struct_value();
-            let total = cg
-                .mcg
-                .builder
-                .build_extract_value(add_res, 0, labels::LL_ARR_SIZE_ADD_VAL)?
-                .into_int_value();
-            let add_ovf = cg
-                .mcg
-                .builder
-                .build_extract_value(add_res, 1, labels::LL_ARR_SIZE_ADD_OVF)?
-                .into_int_value();
+            let add_res = expect_struct(
+                llvm_helpers::call_site_basic(add_site)
+                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+                "uadd.with.overflow.i64 returns a { i64, i1 } struct",
+            )?;
+            let total = expect_int(
+                cg.mcg
+                    .builder
+                    .build_extract_value(add_res, 0, labels::LL_ARR_SIZE_ADD_VAL)?,
+                "sum field 0 of the uadd overflow struct is i64",
+            )?;
+            let add_ovf = expect_int(
+                cg.mcg
+                    .builder
+                    .build_extract_value(add_res, 1, labels::LL_ARR_SIZE_ADD_OVF)?,
+                "overflow field 1 of the uadd struct is i1",
+            )?;
             // Abort if either step overflowed: an under-sized buffer is a
             // heap-corruption primitive, so it must trap, not wrap.
-            let bad = cg
-                .mcg
-                .builder
-                .build_or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
+            let bad = cg.ir().or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
             (total, bad)
         }
     };
@@ -309,9 +314,9 @@ fn write_array_header<'ctx, 'hir>(
         )?
     };
     let cap_slot = header_slot(cg, user, ARRAY_CAP_OFFSET, labels::LL_ARR_HDR_CAP_GEP)?;
-    cg.mcg.builder.build_store(cap_slot, count)?;
+    cg.ir().store(cap_slot, count)?;
     let len_slot = header_slot(cg, user, ARRAY_LEN_OFFSET, labels::LL_ARR_HDR_LEN_GEP)?;
-    cg.mcg.builder.build_store(len_slot, count)?;
+    cg.ir().store(len_slot, count)?;
     Ok(user)
 }
 
@@ -363,12 +368,9 @@ fn emit_array_size_guard<'ctx, 'hir>(
     use crate::hir_codegen::runtime_call::emit_runtime_guard;
 
     let zero = count_v.get_type().const_zero();
-    let bad = cg.mcg.builder.build_int_compare(
-        IntPredicate::SLE,
-        count_v,
-        zero,
-        labels::LL_ARR_SIZE_CMP,
-    )?;
+    let bad = cg
+        .ir()
+        .int_compare(IntPredicate::SLE, count_v, zero, labels::LL_ARR_SIZE_CMP)?;
     emit_runtime_guard(
         cg,
         bad,

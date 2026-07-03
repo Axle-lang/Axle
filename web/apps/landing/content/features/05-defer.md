@@ -3,4 +3,4 @@ icon: timer
 title: The compiler hand-tunes
 ---
 
-Copy loops lower to memcpy, element-wise loops auto-vectorise, tail recursion turns into a plain loop — the optimisations a careful C programmer makes, made for you.
+Copy loops become **memcpy**, math loops **auto-vectorise**, tail calls become plain loops — Axle does this ==before LLVM even runs==, handing the backend code that already arrives optimised.

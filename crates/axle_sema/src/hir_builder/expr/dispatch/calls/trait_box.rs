@@ -27,6 +27,7 @@
 //! machinery — when it does. No new `HirExprKind` is introduced.
 
 use crate::hir_builder::ctx::LowerCtx;
+use axle_common::id_alloc::IdAllocator;
 use axle_hir::{
     naming, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirCallExpr,
     HirCallTarget, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
@@ -166,14 +167,14 @@ fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, prim: &HirType) -> TypeId {
         span,
     });
 
-    let saved_local = ctx.fn_ctx.next_local_id;
-    let saved_param = ctx.fn_ctx.next_param_id;
+    let saved_local = ctx.fn_ctx.next_local_id.high_water();
+    let saved_param = ctx.fn_ctx.next_param_id.high_water();
 
     synth_ctor(ctx, box_id, prim, span);
     let shims = synth_shims(ctx, trait_id, box_id, prim, span);
 
-    ctx.fn_ctx.next_local_id = saved_local;
-    ctx.fn_ctx.next_param_id = saved_param;
+    ctx.fn_ctx.next_local_id = IdAllocator::new(saved_local);
+    ctx.fn_ctx.next_param_id = IdAllocator::new(saved_param);
 
     ctx.program.trait_box_rows.push(TraitBoxRow {
         trait_id,
@@ -188,7 +189,7 @@ fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, prim: &HirType) -> TypeId {
 /// `this.<field> = value`, registered as `Constructor { class: box_id }` so
 /// `TypeIndices` finds it and codegen's `invoke_ctor` stores the field.
 fn synth_ctor(ctx: &mut LowerCtx, box_id: TypeId, prim: &HirType, span: axle_diagnostics::Span) {
-    ctx.fn_ctx.next_param_id = 0;
+    ctx.fn_ctx.next_param_id = IdAllocator::new(0);
     let self_id = ctx.alloc_param_id();
     let value_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(box_id)));
@@ -198,15 +199,13 @@ fn synth_ctor(ctx: &mut LowerCtx, box_id: TypeId, prim: &HirType, span: axle_dia
             ty: self_ty.clone(),
             ..HirParameter::self_param(box_id, span)
         },
-        HirParameter {
-            id: value_id,
-            name: naming::TRAIT_BOX_FIELD.to_string(),
-            ty: prim.clone(),
-            ownership: axle_ast::OwnershipKind::default(),
+        HirParameter::new(
+            value_id,
+            naming::TRAIT_BOX_FIELD.to_string(),
+            prim.clone(),
+            axle_ast::OwnershipKind::default(),
             span,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
-        },
+        ),
     ];
     // `this.<field> = value` — receiver is `This` so the ctor-init analysis
     // and codegen field-write path treat it like a hand-written ctor body.
@@ -288,7 +287,7 @@ fn synth_one_shim(
         .map(|im| im.function)?;
     let ret = method.return_type.clone();
 
-    ctx.fn_ctx.next_param_id = 0;
+    ctx.fn_ctx.next_param_id = IdAllocator::new(0);
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(box_id)));
     let mut params = vec![HirParameter {
@@ -319,12 +318,7 @@ fn synth_one_shim(
         ctx.alloc_hir_node_id(),
         span,
         prim.clone(),
-        HirExprKind::Field(HirFieldExpr {
-            receiver: Box::new(receiver),
-            index: 0,
-            origin: box_id,
-            load_attrs: Default::default(),
-        }),
+        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, box_id)),
     );
     let mut call_args = Vec::with_capacity(1 + fwd_ids.len());
     call_args.push(field);

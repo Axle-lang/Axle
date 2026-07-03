@@ -6,8 +6,9 @@
 //! are minted via the parent `Rewriter`'s id counter.
 
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir::NodeBuilder;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+    HirBlock, HirExprKind, HirIfStmt, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
 };
 
 use super::Rewriter;
@@ -45,23 +46,19 @@ fn build_break_check(flag: LocalId, src_span: Span, rw: &mut Rewriter<'_>) -> Hi
         from: src_span.primary(),
         reason: SyntheticReason::StrengthReduce,
     };
-    let cond = HirExpr::new(rw.mint(), span, HirType::Bool, HirExprKind::Local(flag));
+    let cond = rw.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
     let break_stmt = HirStmt::new(HirStmtKind::Break, span);
     let then_block = HirBlock::new(vec![break_stmt], span);
     let if_payload = HirIfStmt {
         condition: cond,
         then_block,
-        else_block: None,
-        else_if: None,
+        else_arm: None,
     };
     HirStmt::new(HirStmtKind::If(if_payload), span)
 }
 
-/// Convenience for the `Rewriter::mint` site — kept private to this
-/// module so the rewriter trait impl in `mod.rs` doesn't need to
-/// expose its private helper.
-impl<'a> Rewriter<'a> {
-    pub(super) fn mint(&mut self) -> HirNodeId {
-        self.ids.fresh()
+impl NodeBuilder for Rewriter<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
     }
 }

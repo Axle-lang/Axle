@@ -368,8 +368,7 @@ mod tests {
                     vec![HirStmt::new(HirStmtKind::Break, Span::new(0, 1))],
                     Span::new(0, 1),
                 ),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             Span::new(0, 1),
         );

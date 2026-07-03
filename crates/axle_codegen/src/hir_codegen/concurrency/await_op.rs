@@ -11,6 +11,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -33,6 +34,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     fut: &HirExpr,
     runtime: AwaitRuntime,
     result_ty: &HirType,
+    node_id: axle_hir::HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = require_int_handle(handle)?;
@@ -48,19 +50,20 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
     let await_fn = cg.declare_runtime_fn(sym, await_fn_ty)?;
 
-    let site = cg
-        .mcg
-        .builder
-        .build_call(await_fn, &[handle_i64.into()], label)?;
-    let raw_i64 = cg
-        .call_basic_value(site, "the await runtime entry must return an i64")?
-        .into_int_value();
+    let site = cg.ir().call(await_fn, &[handle_i64.into()], label)?;
+    let raw_i64 = expect_int(
+        cg.call_basic_value(site, "the await runtime entry must return an i64")?,
+        "await runtime entry returns an i64",
+    )?;
     // The consume can surface an exception: a coroutine / offload
     // that finished exceptionally is re-stashed into this thread's
     // slot by the runtime, and the verb itself raises on a
     // consumed / wrong-kind handle. Same post-call poll a may-throw
-    // Call gets — without it the throw is silently swallowed.
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
+    // Call gets — without it the throw is silently swallowed. The await
+    // node id carries the owned-local cleanup stamp (sema stamps it via
+    // `CallIdCollector`) so the unwind edge frees the locals live across
+    // the await instead of leaking them.
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
 }
@@ -77,9 +80,8 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
     let alive_fn = cg.declare_runtime_fn(symbol::TASK_IS_ALIVE, fn_ty)?;
     let site = cg
-        .mcg
-        .builder
-        .build_call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
+        .ir()
+        .call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
     cg.call_basic_value(site, "axle_task_is_alive must return an i1")
 }
 
@@ -94,10 +96,9 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let fn_ty = bool_ty.fn_type(&[i64_ty.into()], false);
     let is_done_fn = cg.declare_runtime_fn(symbol::FUTURE_IS_DONE, fn_ty)?;
-    let site =
-        cg.mcg
-            .builder
-            .build_call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
+    let site = cg
+        .ir()
+        .call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
     cg.call_basic_value(site, "axle_future_is_done must return an i1")
 }
 
@@ -114,6 +115,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     fut: &HirExpr,
     millis: &HirExpr,
     result_ty: &HirType,
+    node_id: axle_hir::HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let ms_raw = require_int_handle(cg.lower_expr(millis)?)?;
@@ -128,87 +130,79 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     };
     let wait_ty = bool_ty.fn_type(&[i64_ty.into(), i64_ty.into()], false);
     let wait_fn = cg.declare_runtime_fn(symbol::FUTURE_WAIT_FOR, wait_ty)?;
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         wait_fn,
         &[handle.into(), ms.into()],
         labels::LL_FUTURE_WAIT_FOR,
     )?;
-    let done = cg
-        .call_basic_value(site, "axle_future_wait_for must return an i1")?
-        .into_int_value();
+    let done = expect_int(
+        cg.call_basic_value(site, "axle_future_wait_for must return an i1")?,
+        "axle_future_wait_for returns an i1",
+    )?;
 
     let function = cg.current_function()?;
     let consume_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_CONSUME);
+        .ir()
+        .append_in(function, labels::LL_AWAIT_TIMEOUT_CONSUME);
     let timeout_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_EXPIRED);
-    let merge_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_AWAIT_TIMEOUT_MERGE);
-    cg.mcg
-        .builder
-        .build_conditional_branch(done, consume_bb, timeout_bb)?;
+        .ir()
+        .append_in(function, labels::LL_AWAIT_TIMEOUT_EXPIRED);
+    let merge_bb = cg.ir().append_in(function, labels::LL_AWAIT_TIMEOUT_MERGE);
+    cg.ir().cond_br(done, consume_bb, timeout_bb)?;
 
-    cg.mcg.builder.position_at_end(consume_bb);
+    cg.ir().position(consume_bb);
     let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
     let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
-    let v_site =
-        cg.mcg
-            .builder
-            .build_call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
-    let raw = cg
-        .call_basic_value(v_site, "the await runtime entry must return an i64")?
-        .into_int_value();
+    let v_site = cg
+        .ir()
+        .call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
+    let raw = expect_int(
+        cg.call_basic_value(v_site, "the await runtime entry must return an i64")?,
+        "await runtime entry returns an i64",
+    )?;
     // Poll BEFORE narrowing: a coroutine that finished exceptionally
     // re-stashes its exception and the thunk hands back `i64 0`, so a
     // composite `narrow` would `inttoptr(0)` and load from null. The poll
     // diverts the throwing consume path to the unwind landing pad before
     // any box is dereferenced (mirror of `await_expr`).
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let consume_end = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    cg.ir().br(merge_bb)?;
 
-    cg.mcg.builder.position_at_end(timeout_bb);
+    cg.ir().position(timeout_bb);
     let cancel_ty = cg.context.void_type().fn_type(&[i64_ty.into()], false);
     let cancel_fn = cg.declare_runtime_fn(symbol::FUTURE_CANCEL, cancel_ty)?;
-    cg.mcg
-        .builder
-        .build_call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
+    cg.ir()
+        .call(cancel_fn, &[handle.into()], labels::LL_FUTURE_CANCEL)?;
     // The expiry edge raises `TimeoutException` into the thread slot;
     // the single post-merge poll below routes it to an enclosing catch
     // or propagates it. The phi value on this edge is `undef` — never
     // read, since the poll always diverts (the slot is non-empty).
     let raise_ty = cg.context.void_type().fn_type(&[], false);
     let raise_fn = cg.declare_runtime_fn(symbol::RAISE_TIMEOUT, raise_ty)?;
-    cg.mcg
-        .builder
-        .build_call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
+    cg.ir().call(raise_fn, &[], labels::LL_RAISE_TIMEOUT)?;
     let fb = cg.undef_of(resolved.get_type())?;
     let timeout_end = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::AWAIT_TIMEOUT_NO_INSERT_BLOCK))?;
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    cg.ir().br(merge_bb)?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
-    let phi = cg
-        .mcg
-        .builder
-        .build_phi(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
-    phi.add_incoming(&[(&resolved, consume_end), (&fb, timeout_end)]);
+    cg.ir().position(merge_bb);
+    let mut phi = cg
+        .ir()
+        .phi_seal(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
+    phi.add_incoming(&resolved, consume_end)
+        .add_incoming(&fb, timeout_end);
     // Routes the expiry edge's raised `TimeoutException` to an enclosing
     // catch or propagates it. The consume edge was already polled before
     // its narrow, so it only reaches here exception-free.
-    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, None)?;
-    Ok(phi.as_basic_value())
+    crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
+    Ok(phi.seal()?)
 }
 
 /// Convert the `i64` returned by the await runtime entry into a value of
@@ -249,23 +243,21 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             .into()),
         HirType::I64 => Ok(raw.into()),
         HirType::F32 => {
-            let f64v = cg
-                .mcg
-                .builder
-                .build_bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?
-                .into_float_value();
-            let f32v = cg.mcg.builder.build_float_trunc(
-                f64v,
-                cg.context.f32_type(),
-                labels::LL_AWAIT_F64_TO_F32,
+            let f64v = expect_float(
+                cg.ir()
+                    .bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?,
+                "await F32 narrow f64-bit pattern is f64",
             )?;
+            let f32v =
+                cg.ir()
+                    .float_trunc(f64v, cg.context.f32_type(), labels::LL_AWAIT_F64_TO_F32)?;
             Ok(f32v.into())
         }
-        HirType::F64 => Ok(cg.mcg.builder.build_bit_cast(
-            raw,
-            cg.context.f64_type(),
-            labels::LL_AWAIT_F64_BITS,
-        )?),
+        HirType::F64 => {
+            Ok(cg
+                .ir()
+                .bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?)
+        }
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)
@@ -284,7 +276,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         // registry handle) — `Future<Socket>` resolves to it raw.
         HirType::User(id) if cg.hir.stdlib_handle_classes.contains(id) => Ok(raw.into()),
         // Composite results were boxed by the thunk via
-        // `axle_raw_alloc`. Mirror that: inttoptr to a struct
+        // `axle_spawn_args_alloc`. Mirror that: inttoptr to a struct
         // pointer, load the value, free the box. The user-visible
         // semantic is "the box exists exactly long enough for the
         // await to copy out" — same lifetime contract as the spawn
@@ -293,7 +285,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             unbox_composite_result(cg, raw, target_ty)
         }
         // Symmetric with `thunk::widen_value_to_i64`'s catch-all: sema's
-        // async return-type gate (E0727) rejects any handle type the i64
+        // async return-type gate (E0729) rejects any handle type the i64
         // round-trip can't carry, so reaching here is a sema↔codegen
         // drift, not a user-facing feature gap — surface it as an
         // internal error, the same class the widen side uses.
@@ -303,7 +295,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
 
 /// Inverse of `super::thunk::box_composite_result`. Cast the i64
 /// handle to a struct pointer, load the value, free the heap box
-/// (paired by size with the matching `axle_raw_alloc`), and return
+/// (paired by size with the matching `axle_spawn_args_alloc`), and return
 /// the SSA value.
 fn unbox_composite_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -320,16 +312,13 @@ fn unbox_composite_result<'ctx, 'hir>(
         .mcg
         .builder
         .build_int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_TO_PTR)?;
-    let value = cg
-        .mcg
-        .builder
-        .build_load(llvm_ty, box_ptr, labels::LL_AWAIT_BOX_LOAD)?;
+    let value = cg.ir().load(llvm_ty, box_ptr, labels::LL_AWAIT_BOX_LOAD)?;
     let free_fn_ty = cg
         .context
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
-    cg.mcg.builder.build_call(
+    cg.ir().call(
         free_fn,
         &[box_ptr.into(), size_const.into()],
         labels::LL_AWAIT_BOX_FREE,

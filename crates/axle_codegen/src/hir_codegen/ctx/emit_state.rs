@@ -143,11 +143,9 @@ impl<'ctx> TryScope<'ctx> {
         value: PointerValue<'ctx>,
         class_id: inkwell::values::IntValue<'ctx>,
     ) -> Result<(), crate::error::CodegenError> {
-        cg.mcg.builder.build_store(self.value_slot, value)?;
-        cg.mcg.builder.build_store(self.class_slot, class_id)?;
-        cg.mcg
-            .builder
-            .build_unconditional_branch(self.dispatch_bb)?;
+        cg.ir().store(self.value_slot, value)?;
+        cg.ir().store(self.class_slot, class_id)?;
+        cg.ir().br(self.dispatch_bb)?;
         Ok(())
     }
 }

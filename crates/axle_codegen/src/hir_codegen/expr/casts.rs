@@ -8,6 +8,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int};
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -31,8 +32,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // discriminant, then reconcile the tag width with the target int.
         CastKind::EnumToInt => {
             let tag = crate::hir_codegen::aggregates::unwrap_enum_tag(cg, v)?;
-            cg.match_int_width(tag.into_int_value(), target_ty.into_int_type())
-                .map(Into::into)
+            cg.match_int_width(
+                expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
+                target_ty.into_int_type(),
+            )
+            .map(Into::into)
         }
         // Upcast (child → parent) is a no-op since the child's LLVM
         // struct layout is a prefix of the parent's by construction.
@@ -68,8 +72,14 @@ fn width_match<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    cg.match_int_width(v.into_int_value(), target_ty.into_int_type())
-        .map(Into::into)
+    cg.match_int_width(
+        expect_int(
+            v,
+            "width_match reconciles an integer value against the target int width",
+        )?,
+        target_ty.into_int_type(),
+    )
+    .map(Into::into)
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -93,15 +103,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if got == want {
             return Ok(iv);
         }
-        let b = &self.mcg.builder;
         if got < want {
             if got == 1 {
-                Ok(b.build_int_z_extend(iv, target, labels::LL_ZEXT)?)
+                Ok(self.ir().int_z_extend(iv, target, labels::LL_ZEXT)?)
             } else {
-                Ok(b.build_int_s_extend(iv, target, labels::LL_SEXT)?)
+                Ok(self.ir().int_s_extend(iv, target, labels::LL_SEXT)?)
             }
         } else {
-            Ok(b.build_int_truncate(iv, target, labels::LL_TRUNC)?)
+            Ok(self.ir().int_truncate(iv, target, labels::LL_TRUNC)?)
         }
     }
 }
@@ -116,7 +125,7 @@ fn sitofp<'ctx, 'hir>(
         .mcg
         .builder
         .build_signed_int_to_float(
-            v.into_int_value(),
+            expect_int(v, "IntToFloat cast source lowers to an integer")?,
             target_ty.into_float_type(),
             labels::LL_SITOFP,
         )?
@@ -135,7 +144,7 @@ fn fptosi<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let fv = v.into_float_value();
+    let fv = expect_float(v, "FloatToInt cast source lowers to a float")?;
     let int_ty = target_ty.into_int_type();
     let float_bits = if fv.get_type() == cg.context.f32_type() {
         32
@@ -154,10 +163,7 @@ fn fptosi<'ctx, 'hir>(
             module.add_function(&name, fty, None)
         })
     };
-    let call = cg
-        .mcg
-        .builder
-        .build_call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
+    let call = cg.ir().call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
     llvm_helpers::call_site_basic(call).ok_or_else(|| internal_err(msg::FPTOSI_SAT_NO_VALUE))
 }
 
@@ -168,10 +174,9 @@ fn fpext<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
-        .mcg
-        .builder
-        .build_float_ext(
-            v.into_float_value(),
+        .ir()
+        .float_ext(
+            expect_float(v, "FloatWidening cast source lowers to a float")?,
             target_ty.into_float_type(),
             labels::LL_FPEXT,
         )?
@@ -185,10 +190,9 @@ fn fptrunc<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
-        .mcg
-        .builder
-        .build_float_trunc(
-            v.into_float_value(),
+        .ir()
+        .float_trunc(
+            expect_float(v, "FloatTruncation cast source lowers to a float")?,
             target_ty.into_float_type(),
             labels::LL_FPTRUNC,
         )?
@@ -215,23 +219,17 @@ fn reinterpret<'ctx, 'hir>(
                 it.get_bit_width(),
                 "Reinterpret int cast requires equal bit widths"
             );
-            Ok(cg
-                .mcg
-                .builder
-                .build_bit_cast(v, target_ty, labels::LL_BITCAST)?)
+            Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?)
         }
-        (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => Ok(cg
-            .mcg
-            .builder
-            .build_bit_cast(v, target_ty, labels::LL_BITCAST)?),
+        (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => {
+            Ok(cg.ir().bit_cast(v, target_ty, labels::LL_BITCAST)?)
+        }
         (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => Ok(v),
         // `ptr → i64` — LLVM `ptrtoint`. Used by user-side `unsafe`
         // code doing explicit pointer arith (`(p as i64 + i*4) as ptr<T>`).
-        (BasicValueEnum::PointerValue(p), inkwell::types::BasicTypeEnum::IntType(it)) => Ok(cg
-            .mcg
-            .builder
-            .build_ptr_to_int(p, it, labels::LL_PTR_TO_INT)?
-            .into()),
+        (BasicValueEnum::PointerValue(p), inkwell::types::BasicTypeEnum::IntType(it)) => {
+            Ok(cg.ir().ptr_to_int(p, it, labels::LL_PTR_TO_INT)?.into())
+        }
         // `i64 → ptr` — LLVM `inttoptr`. Other half of the same
         // pointer-arith roundtrip.
         (BasicValueEnum::IntValue(iv), inkwell::types::BasicTypeEnum::PointerType(pt)) => Ok(cg

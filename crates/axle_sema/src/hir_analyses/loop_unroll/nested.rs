@@ -17,8 +17,8 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             | HirStmtKind::DoWhile(_) => true,
             HirStmtKind::If(i) => {
                 block(&i.then_block)
-                    || i.else_block.as_ref().map(block).unwrap_or(false)
-                    || i.else_if.as_deref().map(stmt).unwrap_or(false)
+                    || i.else_block().map(block).unwrap_or(false)
+                    || i.else_if().map(stmt).unwrap_or(false)
             }
             HirStmtKind::Block(b) => block(b),
             // Variants this detector does not descend into: a loop
@@ -38,6 +38,7 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }
@@ -103,8 +104,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: block_with(vec![while_stmt()]),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             Span::dummy(),
         );
@@ -118,8 +118,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: block_with(vec![while_stmt()]),
-                else_block: None,
-                else_if: None,
+                else_arm: None,
             }),
             Span::dummy(),
         );
@@ -127,8 +126,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: bool_lit(),
                 then_block: empty_block(),
-                else_block: None,
-                else_if: Some(Box::new(nested_if)),
+                else_arm: Some(axle_hir::HirElse::ElseIf(Box::new(nested_if))),
             }),
             Span::dummy(),
         );

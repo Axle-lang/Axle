@@ -23,14 +23,14 @@
 
 use std::collections::HashMap;
 
-use super::body_remap::{MethodSlotRemapper, StdlibBodyRemapper};
+use super::body_remap::{remap_stdlib_body, MethodSlotRemapper};
 use super::instantiate::map_user_ids;
 use super::synthesize;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{GenericBodyRefs, HirFunctionExport};
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{FunctionId, HirFunctionKind, HirType, MethodId, NodeIdAllocator, StringId, TypeId};
+use axle_hir::{FunctionId, HirFunctionKind, HirType, MethodId, StringId, TypeId};
 
 /// Reconstruct one template method (or constructor) from its
 /// `generic_body`, returning the new [`FunctionId`] — or `None` when the
@@ -78,19 +78,9 @@ pub(super) fn synthesise_generic_template_fn(
     // Walk the body: remap embedded ids + re-allocate node ids from the
     // live lowering counter, then publish the high-water mark back so
     // later allocations stay unique (mirror of `substitute_body_types`).
-    let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
-    {
-        let mut remap = StdlibBodyRemapper {
-            type_map: &type_map,
-            fn_map: &fn_map,
-            string_map: &string_map,
-            ids: &mut ids,
-        };
-        remap.visit_block(&mut f.body);
-    }
-    let next = ids.high_water();
-    ctx.program.next_node_id = next;
-    ctx.set_next_hir_node_id(next);
+    ctx.with_node_ids(|ids| {
+        remap_stdlib_body(&mut f.body, &type_map, &fn_map, &string_map, ids);
+    });
 
     // Rebind the method onto the user class. The body arrives non-native
     // and still holding `TypeParam`, so `template_body::run` stamps it as a

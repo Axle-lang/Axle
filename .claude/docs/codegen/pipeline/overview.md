@@ -60,6 +60,61 @@ and unsubstituted generic-class template methods):
 6. Emits `axle_arena_reset()` if the fn touches an ArenaAlloc
 7. Emits the default terminator (`ret void` / `ret value` / `unreachable`)
 
+## The L0 IR kernel — `cg.ir()`
+
+The raw LLVM plumbing every lowerer needs is not driven off the inkwell
+`Builder` directly: it goes through `axle_codegen_kernel::FnBuilder`, the
+L0 (HIR-agnostic, `#![forbid(unsafe_code)]`) IR-assembly carrier acquired
+via `ProgramCodegen::ir()` (`hir_codegen/ctx/llvm_helpers.rs`). The
+kernel never reads the HIR — deciding *what* to emit stays in
+`axle_codegen`; the kernel refuses the invalid-IR shapes that only
+`module.verify()` would reject downstream, as typed
+`IrError::Shape(&'static str)` errors in every build profile:
+
+- **Terminators** (`br` / `cond_br` / `ret` / `switch` / `unreachable`)
+  pass `require_open_block` — a second terminator on an already-sealed
+  block is a `Shape` error, not verifier-stage corruption.
+- **φ-nodes**: `phi(ty, incomings, label)` rejects an empty incoming set
+  and any incoming whose type differs from `ty`. The two-phase
+  loop-header case (incomings added after the back-edge exists) goes
+  through the `PhiSeal` type-state — `phi_seal(ty, label)` →
+  `add_incoming(…)` (chainable) → `seal()`, which enforces non-empty +
+  type-consistent at the seal point.
+- **Diamonds**: `Diamond::seal(fb, ty, then, els, label)` joins a 2-way
+  merge over all four live/dead-branch shapes (both live → 2-incoming φ,
+  or the bare value when the arms are the identical SSA value; one live
+  → 1-incoming φ; both dead → `unreachable` + a zero of `ty`).
+- **Allocas**: `alloca_in_entry` is the kernel's only alloca op, and
+  codegen reaches it through the one canonical wrapper
+  `ProgramCodegen::build_entry_alloca` (`alloc/stack.rs`) — every stack
+  slot lands in the entry block, where `mem2reg` can promote it.
+- **Aggregates**: `insert_value` is guarded; the aggregate operand is
+  checked through `expect_aggregate_struct`.
+- **Ops**: the arithmetic / bitwise / shift / cast wrappers are generic
+  over inkwell's `IntMathValue` / `FloatMathValue`, so one wrapper serves
+  scalar and SIMD operands (`int_signed_div` / `int_unsigned_div`,
+  `right_shift` with an explicit sign-extend flag, `int_nsw_add` for
+  induction increments, …); the SIMD compares / element ops live in the
+  kernel's `builder/vector.rs`.
+
+Value downcasts are typed too: the free `expect_int` / `expect_float` /
+`expect_ptr` / `expect_struct` / `expect_vector` /
+`expect_aggregate_struct` family (`axle_codegen_kernel::builder::downcast`)
+replaces inkwell's panicking `into_*_value()` — the caller states its
+operand-kind invariant and a mismatch surfaces as the named `Shape`
+error. `ProgramCodegen::lower_int` / `lower_ptr` fold the common
+"lower this expr, read it as int/ptr" pairing.
+
+`IrError` maps back to `CodegenError` through one `From` impl
+(structural violations render via `error::msg::ir_shape_violation`).
+Three watchdogs pin the boundary: `tools/check_no_burst_builder.sh`
+(no raw `cg.mcg.builder` use — the single exception is the `unsafe`
+general GEP `build_in_bounds_gep`, which the kernel's
+`#![forbid(unsafe_code)]` cannot host, written inline behind a
+`// SAFETY:` note), `tools/check_alloca_in_entry.sh` (no `.alloca(`
+outside `alloc/stack.rs`), and `tools/check_no_into_value_panic.sh`
+(no panicking `into_*_value()` in production).
+
 ## Exhaustiveness — invariant
 
 Expr/stmt dispatchers have **no** wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`. Adding a HIR variant breaks codegen compilation until handled.
@@ -80,3 +135,4 @@ is explicit, never silent.
 - [`state-carriers.md`](state-carriers.md) — `ProgramCodegen` / `ModuleCg` / `EmitState`
 - [`dispatch.md`](dispatch.md) — how dispatchers are organised
 - [`../types/type-mapping.md`](../types/type-mapping.md) — Pass 1 detail
+- `crates/axle_codegen_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/check_l0_purity.sh`)

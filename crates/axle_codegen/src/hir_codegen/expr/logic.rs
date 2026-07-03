@@ -9,7 +9,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, LogicOp};
-use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
+use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -17,21 +17,16 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = cg.lower_expr(lhs)?.into_int_value();
+    let l = cg.lower_int(lhs)?;
 
     let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
 
-    let rhs_block = cg
-        .context
-        .append_basic_block(function, labels::LL_LOGIC_RHS);
-    let merge_block = cg
-        .context
-        .append_basic_block(function, labels::LL_LOGIC_MERGE);
+    let rhs_block = cg.ir().append_in(function, labels::LL_LOGIC_RHS);
+    let merge_block = cg.ir().append_in(function, labels::LL_LOGIC_MERGE);
 
     // Short-circuit rules:
     //   `&&` — if lhs is true, need to evaluate rhs; else skip to
@@ -44,44 +39,49 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     };
 
     let lhs_block = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     match op {
         LogicOp::And => {
-            cg.mcg
-                .builder
-                .build_conditional_branch(l, rhs_block, merge_block)?;
+            cg.ir().cond_br(l, rhs_block, merge_block)?;
         }
         LogicOp::Or => {
-            cg.mcg
-                .builder
-                .build_conditional_branch(l, merge_block, rhs_block)?;
+            cg.ir().cond_br(l, merge_block, rhs_block)?;
         }
     }
 
     // Emit rhs evaluation.
-    cg.mcg.builder.position_at_end(rhs_block);
-    let r = cg.lower_expr(rhs)?.into_int_value();
-    let rhs_exit = cg
-        .mcg
-        .builder
-        .get_insert_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.mcg.builder.build_unconditional_branch(merge_block)?;
+    cg.ir().position(rhs_block);
+    let r = cg.lower_int(rhs)?;
+    // The rhs operand may itself diverge (`flag && { return }` / `x || throw`):
+    // a block-expr ending in `return` / `throw` / `break` terminates
+    // `rhs_block` and never reaches the merge. Capture its exit block, then
+    // bridge to the merge only when still live — and add the φ incoming only
+    // for a live edge, or the φ's predecessor set disagrees with the CFG and
+    // `module.verify()` rejects the function. Mirror of the guard
+    // `expr/control.rs::null_coalesce` carries for the same shape.
+    let rhs_exit = cg.ir().insert_block();
+    let rhs_live = cg.branch_if_live(merge_block)?;
 
     // Merge with phi.
-    cg.mcg.builder.position_at_end(merge_block);
-    let phi: PhiValue<'ctx> = cg
-        .mcg
-        .builder
-        .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
-    phi.add_incoming(&[
-        (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
-        (&r as &dyn BasicValue<'ctx>, rhs_exit),
-    ]);
-    Ok(phi.as_basic_value())
+    cg.ir().position(merge_block);
+    let mut phi = cg
+        .ir()
+        .phi_seal(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
+    // The lhs short-circuit edge always reaches the merge (the `cond_br`
+    // false/true target); the rhs edge is added only when it actually flowed
+    // into the merge.
+    match (rhs_live, rhs_exit) {
+        (true, Some(exit)) => {
+            phi.add_incoming(&lhs_shortcircuit_value, lhs_block)
+                .add_incoming(&r, exit);
+        }
+        _ => {
+            phi.add_incoming(&lhs_shortcircuit_value, lhs_block);
+        }
+    }
+    Ok(phi.seal()?)
 }
 
 #[cfg(test)]
@@ -114,6 +114,52 @@ mod tests {
                 op: LogicOp::And,
                 lhs: Box::new(bool_lit(true)),
                 rhs: Box::new(bool_lit(false)),
+            }),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Bool,
+            body: HirBlock::new(vec![ret], Span::dummy()),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+    }
+
+    /// `&&` whose RHS operand DIVERGES (`flag && { return false; true }` —
+    /// a block-expr terminated by `return` before its tail). The RHS block
+    /// terminates, so lowering it leaves the builder on a terminated block:
+    /// without an early-terminator guard, `logic` would append a second `br`
+    /// and add a φ incoming from a predecessor that never reaches the merge →
+    /// `module.verify()` rejects the function. Mirror of the guard
+    /// `expr/control.rs::null_coalesce` already has.
+    #[test]
+    fn logic_and_rhs_diverges_verifies() {
+        let ctx = Context::create();
+        let diverging = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Block(Box::new(HirBlock::with_result(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(bool_lit(false))),
+                    Span::dummy(),
+                )],
+                bool_lit(true),
+                Span::dummy(),
+            ))),
+        );
+        let and = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+                op: LogicOp::And,
+                lhs: Box::new(bool_lit(true)),
+                rhs: Box::new(diverging),
             }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());

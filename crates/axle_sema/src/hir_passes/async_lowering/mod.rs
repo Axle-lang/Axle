@@ -418,8 +418,10 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![assign_await], sp()),
-                else_block: Some(HirBlock::new(vec![assign_99], sp())),
-                else_if: None,
+                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
+                    vec![assign_99],
+                    sp(),
+                ))),
             }),
             sp(),
         );

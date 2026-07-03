@@ -97,7 +97,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
         .builder
         .build_fence(inkwell::AtomicOrdering::Release, false, "")?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         spawn_fn,
         &[thunk_ptr.into(), args_ptr.into()],
         labels::LL_SPAWN_CALL,
@@ -253,24 +253,21 @@ fn pack_args<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
 
     // Thread the LLVM size_of expression through to the thunk's
-    // `axle_raw_free` by passing the IntValue directly. This preserves
+    // `axle_spawn_args_free` by passing the IntValue directly. This preserves
     // the `ptrtoint (gep null, 1)` constant expression all the way
     // through codegen so LLVM resolves it during finalisation.
     // Extracting the constant eagerly (e.g. via
     // `get_zero_extended_constant()` + a rebuilt `i64.const_int`)
     // would yield `0` for any struct whose size_of had not yet folded,
-    // and the thunk would `axle_raw_free(ptr, 1)` and corrupt the
+    // and the thunk would `axle_spawn_args_free(ptr, 1)` and corrupt the
     // freelist.
     let ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_ARGS_ALLOC)?;
 
     for (i, value) in evaluated.iter().enumerate() {
-        let field_ptr = cg.mcg.builder.build_struct_gep(
-            struct_ty,
-            ptr,
-            i as u32,
-            &labels::ll_spawn_arg_ptr(i),
-        )?;
-        cg.mcg.builder.build_store(field_ptr, *value)?;
+        let field_ptr =
+            cg.ir()
+                .struct_gep(struct_ty, ptr, i as u32, &labels::ll_spawn_arg_ptr(i))?;
+        cg.ir().store(field_ptr, *value)?;
     }
 
     Ok((ptr, size_const))

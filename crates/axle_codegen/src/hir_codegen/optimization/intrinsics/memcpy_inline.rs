@@ -55,7 +55,7 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     let memcpy_fn = intr_memcpy_inline(cg.context, &cg.mcg.module);
     let len_v = cg.context.i64_type().const_int(len, false);
     let is_volatile = cg.context.bool_type().const_int(0, false);
-    let site = cg.mcg.builder.build_call(
+    let site = cg.ir().call(
         memcpy_fn,
         &[dst.into(), src.into(), len_v.into(), is_volatile.into()],
         labels::LL_NOOP,
@@ -110,18 +110,10 @@ mod tests {
             .module
             .add_function("probe", void_ty.fn_type(&[], false), None);
         let entry = context.append_basic_block(f, "entry");
-        cg.mcg.builder.position_at_end(entry);
+        cg.ir().position(entry);
         let i64_ty = context.i64_type();
-        let dst = cg
-            .mcg
-            .builder
-            .build_alloca(i64_ty, "dst")
-            .expect("alloca dst");
-        let src = cg
-            .mcg
-            .builder
-            .build_alloca(i64_ty, "src")
-            .expect("alloca src");
+        let dst = cg.ir().alloca_in_entry(i64_ty, "dst").expect("alloca dst");
+        let src = cg.ir().alloca_in_entry(i64_ty, "src").expect("alloca src");
         (cg, dst, src)
     }
 
@@ -133,7 +125,7 @@ mod tests {
         let hir = HirProgram::default();
         let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
         emit_memcpy_inline(&mut cg, dst, src, 8, 8).expect("emit must succeed");
-        cg.mcg.builder.build_return(None).expect("terminate probe");
+        cg.ir().ret(None).expect("terminate probe");
         let ir = cg.mcg.module.print_to_string().to_string();
         let align_hits = ir.matches("align 8").count();
         assert!(
@@ -151,7 +143,7 @@ mod tests {
         let hir = HirProgram::default();
         let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
         emit_memcpy_inline(&mut cg, dst, src, 4, 1).expect("emit must succeed");
-        cg.mcg.builder.build_return(None).expect("terminate probe");
+        cg.ir().ret(None).expect("terminate probe");
         let ir = cg.mcg.module.print_to_string().to_string();
         // The memcpy.inline call must be present but carry no `align`
         // param attribute.

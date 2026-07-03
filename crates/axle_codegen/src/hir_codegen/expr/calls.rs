@@ -110,7 +110,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = args::lower_args(cg, args)?;
-    let site = cg.mcg.builder.build_call(fn_val, &lowered, LL_CALL)?;
+    let site = cg.ir().call(fn_val, &lowered, LL_CALL)?;
     // Stamp the LLVM `tail` qualifier on call sites sema proved
     // are eligible (tail-position Return + by-value-scalar args).
     // The qualifier permits (but doesn't force) tail-call

@@ -1,11 +1,13 @@
 //! Runtime function descriptors — `ParamTy`, `ReturnTy`,
 //! `RuntimeFnDef` and the `RUNTIME_FUNCTIONS` catalogue.
 //!
-//! Single source of truth for every runtime-side function the
-//! codegen pipeline declares as an LLVM extern. Adding or
-//! modifying a runtime function requires only updating this
-//! table; the codegen extern emission, the call-site lowering,
-//! and `resolve_symbol` all walk the same array.
+//! Single source of truth for the runtime functions codegen resolves
+//! **by Axle name** (builtins like `print`, the exception primitives,
+//! string conversions, …): the extern emission, the call-site
+//! lowering, and `resolve_symbol` all walk this one array. Runtime
+//! symbols codegen reaches directly by `symbol::*` constant (mutex,
+//! coroutine, SIMD kernels, …) are declared at their call sites and
+//! are deliberately not rows here.
 
 use super::{fn_name, symbol};
 
@@ -37,8 +39,8 @@ pub enum ReturnTy {
 
 /// Static descriptor of one runtime function.
 ///
-/// This is the source of truth for all 23 runtime function signatures.
-/// Adding or modifying a runtime function requires only updating this table.
+/// The source of truth for the catalogued signatures: adding or
+/// modifying one requires only updating the table.
 #[derive(Debug)]
 pub struct RuntimeFnDef {
     /// Axle-visible name (used as HashMap key in codegen).
@@ -59,7 +61,7 @@ pub struct RuntimeFnDef {
 /// site; this table is the authoritative reference for the signatures
 /// those sites must agree on.
 pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
-    // --- Memory Management (4) ---
+    // --- Memory Management ---
     RuntimeFnDef {
         axle_name: fn_name::MALLOC,
         llvm_symbol: symbol::MALLOC,
@@ -84,7 +86,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::I32, ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
-    // --- I/O / Printf (4) ---
+    // --- I/O / Printf ---
     RuntimeFnDef {
         axle_name: fn_name::PRINTF_0,
         llvm_symbol: symbol::PRINTF_0,
@@ -115,7 +117,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::F64],
         ret: ReturnTy::I32,
     },
-    // --- System Functions (3) ---
+    // --- System Functions ---
     RuntimeFnDef {
         axle_name: fn_name::EXIT,
         llvm_symbol: symbol::EXIT,
@@ -134,14 +136,14 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[],
         ret: ReturnTy::I64,
     },
-    // --- Concurrency (1) ---
+    // --- Concurrency ---
     RuntimeFnDef {
         axle_name: fn_name::SPAWN,
         llvm_symbol: symbol::SPAWN,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Ptr,
     },
-    // --- Exception Handling (5) ---
+    // --- Exception Handling ---
     // `__axle_throw(ptr, class_id) -> void` — non-terminal: stashes
     // (ptr, class_id) into thread-locals; the codegen epilogue
     // routes propagation via the polling primitives below.
@@ -222,7 +224,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
-    // --- String Conversions (5) ---
+    // --- String Conversions ---
     // These all take an out-pointer to a `StringStruct` (16 bytes) as
     // their first argument rather than returning the struct by value.
     // Rust's `extern "C"` on Windows x64 uses a hidden `sret` pointer
@@ -266,7 +268,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::Void,
     },
-    // --- Memory/Ownership (4) ---
+    // --- Memory/Ownership ---
     RuntimeFnDef {
         axle_name: fn_name::ARENA_ALLOCATE,
         llvm_symbol: symbol::ARENA_ALLOCATE,
@@ -294,7 +296,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
-    // --- Shared (refcounted) allocation (2) ---
+    // --- Shared (refcounted) allocation ---
     RuntimeFnDef {
         axle_name: fn_name::SHARED_ALLOC,
         llvm_symbol: symbol::SHARED_ALLOC,
@@ -309,7 +311,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
-    // --- FFI string ownership (1) ---
+    // --- FFI string ownership ---
     RuntimeFnDef {
         axle_name: fn_name::STRING_FREE,
         llvm_symbol: symbol::STRING_FREE,
@@ -329,4 +331,56 @@ pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
         .iter()
         .find(|def| def.axle_name == axle_name)
         .map(|def| def.llvm_symbol)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn test_resolve_symbol_finds_a_catalogued_name() {
+        assert_eq!(
+            resolve_symbol(fn_name::MALLOC),
+            Some(symbol::MALLOC),
+            "the memory-management rows resolve by Axle name"
+        );
+        assert_eq!(resolve_symbol(fn_name::THROW), Some(symbol::THROW));
+    }
+
+    #[test]
+    fn test_resolve_symbol_unknown_name_is_none() {
+        assert_eq!(resolve_symbol("no_such_runtime_fn"), None);
+        assert_eq!(resolve_symbol(""), None);
+    }
+
+    /// `resolve_symbol` returns the FIRST match, so a duplicated
+    /// `axle_name` would silently shadow every later row — the table's
+    /// key uniqueness is load-bearing.
+    #[test]
+    fn test_axle_names_are_unique_across_the_table() {
+        let mut seen = HashSet::new();
+        for def in RUNTIME_FUNCTIONS {
+            assert!(
+                seen.insert(def.axle_name),
+                "duplicate axle_name in RUNTIME_FUNCTIONS: {}",
+                def.axle_name
+            );
+        }
+    }
+
+    /// Two rows resolving to one LLVM symbol would declare the same
+    /// extern under two signatures — the linker picks one and the other
+    /// call site miscompiles.
+    #[test]
+    fn test_llvm_symbols_are_unique_across_the_table() {
+        let mut seen = HashSet::new();
+        for def in RUNTIME_FUNCTIONS {
+            assert!(
+                seen.insert(def.llvm_symbol),
+                "duplicate llvm_symbol in RUNTIME_FUNCTIONS: {}",
+                def.llvm_symbol
+            );
+        }
+    }
 }

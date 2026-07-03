@@ -172,8 +172,15 @@ fn __axle_stdlib_random_Random_nextRangeI64(_self: i64, min: i64, max: i64) -> i
 mod tests {
     use super::*;
 
+    /// The generator state is process-global and the test harness runs
+    /// tests on parallel threads, so two tests drawing from it interleave
+    /// their draws. Every test in this module serialises on this lock so
+    /// a seeded sequence is observed without foreign draws in between.
+    static TEST_SERIAL: Mutex<()> = Mutex::new(());
+
     #[test]
     fn next_f64_in_unit_interval() {
+        let _serial = TEST_SERIAL.lock();
         for _ in 0..100 {
             let x = __axle_stdlib_random_nextF64();
             assert!((0.0..1.0).contains(&x), "out of [0,1): {}", x);
@@ -182,6 +189,7 @@ mod tests {
 
     #[test]
     fn range_respects_bounds() {
+        let _serial = TEST_SERIAL.lock();
         for _ in 0..200 {
             let x = __axle_stdlib_random_nextRangeI32(10, 20);
             assert!((10..20).contains(&x));
@@ -190,6 +198,7 @@ mod tests {
 
     #[test]
     fn seed_makes_sequence_reproducible() {
+        let _serial = TEST_SERIAL.lock();
         __axle_stdlib_random_seed(42);
         let a1 = __axle_stdlib_random_nextI64();
         let a2 = __axle_stdlib_random_nextI64();

@@ -13,6 +13,7 @@ use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::types::VectorType;
@@ -45,9 +46,18 @@ pub(super) fn lower_fma<'ctx, 'hir>(
         ));
     }
     let vec_ty = vec_llvm_ty(cg, shape)?;
-    let a = cg.lower_expr(&args[0])?.into_vector_value();
-    let b = cg.lower_expr(&args[1])?.into_vector_value();
-    let c = cg.lower_expr(&args[2])?.into_vector_value();
+    let a = expect_vector(
+        cg.lower_expr(&args[0])?,
+        "fma multiplicand operand lowers to a float vector",
+    )?;
+    let b = expect_vector(
+        cg.lower_expr(&args[1])?,
+        "fma multiplier operand lowers to a float vector",
+    )?;
+    let c = expect_vector(
+        cg.lower_expr(&args[2])?,
+        "fma addend operand lowers to a float vector",
+    )?;
     let inputs = FmaInputs {
         shape,
         vec_ty,
@@ -80,10 +90,7 @@ fn emit_llvm_fma<'ctx, 'hir>(
     });
     let metadata: [BasicMetadataValueEnum<'ctx>; 3] =
         [inputs.a.into(), inputs.b.into(), inputs.c.into()];
-    let call = cg
-        .mcg
-        .builder
-        .build_call(func, &metadata, labels::LL_VEC_FMA)?;
+    let call = cg.ir().call(func, &metadata, labels::LL_VEC_FMA)?;
     llvm_helpers::call_site_basic(call)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
 }
@@ -108,10 +115,9 @@ fn emit_runtime_fma<'ctx, 'hir>(
     let b_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_B)?;
     let c_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_C)?;
     let out_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_OUT)?;
-    let builder = &cg.mcg.builder;
-    builder.build_store(a_ptr, inputs.a)?;
-    builder.build_store(b_ptr, inputs.b)?;
-    builder.build_store(c_ptr, inputs.c)?;
+    cg.ir().store(a_ptr, inputs.a)?;
+    cg.ir().store(b_ptr, inputs.b)?;
+    cg.ir().store(c_ptr, inputs.c)?;
 
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
@@ -121,14 +127,11 @@ fn emit_runtime_fma<'ctx, 'hir>(
     );
     let sym = symbol::simd_fma_symbol(inputs.shape.elem.bit_tag(), inputs.shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty)?;
-    let _ = cg.mcg.builder.build_call(
+    let _ = cg.ir().call(
         f,
         &[a_ptr.into(), b_ptr.into(), c_ptr.into(), out_ptr.into()],
         labels::LL_VEC_FMA,
     )?;
-    let loaded = cg
-        .mcg
-        .builder
-        .build_load(vec_ty, out_ptr, labels::LL_VEC_FMA_OUT)?;
+    let loaded = cg.ir().load(vec_ty, out_ptr, labels::LL_VEC_FMA_OUT)?;
     Ok(loaded)
 }

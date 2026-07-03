@@ -130,6 +130,12 @@ struct Vectorizer<'a> {
     locals: &'a mut Vec<HirLocal>,
 }
 
+impl axle_hir::NodeBuilder for Vectorizer<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
 impl HirVisitMut for Vectorizer<'_> {
     fn visit_block(&mut self, block: &mut HirBlock) {
         // Bottom-up: vectorise inner loops before the enclosing block

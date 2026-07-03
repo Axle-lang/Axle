@@ -1,0 +1,18 @@
+//! HIR query helpers — read-only derivations over the HIR: walks that "ask
+//! a question" (which locals does this read/write? does this block contain
+//! shape X?), control-flow predicates, and derived indices.
+//!
+//! Built on [`crate::visitor`] (the traversal machinery) but distinct from
+//! it: the visitor defines *how to walk*, these define *what to derive*.
+//! Distinct from [`crate::build`] (which constructs HIR).
+
+pub mod array_fill;
+pub mod control_flow;
+pub mod indices;
+pub mod local_collect;
+pub mod probes;
+pub mod span_index;
+
+pub use local_collect::{
+    collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
+};

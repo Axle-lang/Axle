@@ -3,4 +3,4 @@ icon: stack
 title: Memory in four tiers
 ---
 
-Every value goes to the stack, an arena, the heap, or a refcounted Shared<T> — the tier chosen by escape analysis, with no lifetime annotations to write.
+Every value lands on the **stack**, in an **arena**, on the **heap**, or behind a **refcount** — the compiler picks the tier for you, with ==no lifetimes to annotate==.

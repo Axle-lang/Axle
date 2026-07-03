@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// Regression guard for owned-local cleanup on an `await` unwind edge
+// (sprint-09 audit §6.3).
+//
+// `r` is an owned object live across the `await risky(0)` that throws.
+// The runtime re-stashes the coroutine's exception; codegen's post-await
+// poll diverts to the unwind edge, which must free `r` exactly once —
+// the same owned-local cleanup a throwing plain call gets. Before the
+// fix, `await` passed `call_id: None` so its node was never stamped by
+// sema's `CallIdCollector` and `r` leaked on every throwing iteration.
+// Running the throw/catch 200× and exiting 0 pins "freed once" (a
+// double-free from a mis-stamped edge would SIGSEGV → exit None).
+
+class Res {
+    tag : i32;
+    constructor(t : i32) { this.tag = t; }
+}
+
+async fn risky(n : i32) : i32 ! ArithmeticException {
+    await Async::sleep(1);
+    if (n == 0) { throw ArithmeticException("zero"); }
+    return 100 / n;
+}
+
+fn main() : i32 {
+    let iters : i32 = 0;
+    while (iters < 200) {
+        try {
+            let r = new Res(iters);          // owned local, live across the await
+            if (r.tag < 0) { return 98; }
+            let boom : i32 = await risky(0);  // throws; unwind must free `r` once
+            return 99;                        // unreachable
+        } catch e : ArithmeticException {
+            // r was released on the await-unwind edge
+        }
+        iters = iters + 1;
+    }
+    return 0;
+}

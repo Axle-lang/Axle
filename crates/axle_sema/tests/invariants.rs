@@ -1158,3 +1158,67 @@ fn nullable_shared_alias_emits_balancing_inc() {
         c.inc
     );
 }
+
+/// **Invariant**: the reclaim rewrite stamps `ContainerMove::Consumes` on a
+/// move-in owned `string` element parameter (an `ArrayList<string>.add` /
+/// `HashMap<string, _>.put` key), so the E0501 consume site rejects a
+/// use-after-move — but NEVER on a co-owned `Shared<U>` element parameter,
+/// whose caller keeps its reference (the audit's §11.0 correction).
+///
+/// A regression that consumed a `Shared` element would break co-ownership
+/// (a spurious E0501 on `list.add(g); … use g`) and risk a double-dec; this
+/// pins the disposition-selective stamp so that class of change fails here.
+#[test]
+fn container_move_consumes_string_element_not_shared() {
+    use axle_hir::{ContainerMove, HirType};
+    let src = r#"
+        use std::collections::HashMap;
+        use std::collections::ArrayList;
+
+        class Guard {
+            v : i32;
+            constructor(x : i32) { this.v = x; }
+        }
+
+        fn main() : void {
+            let m : HashMap<string, i32> = new HashMap<string, i32>();
+            m.put("k", 1);
+            let l : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+            let g : Shared<Guard> = new shared Guard(1);
+            l.add(g);
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+
+    let params = || hir.functions.iter().flat_map(|f| f.params.iter());
+
+    // A move-in owned `string` element parameter is stamped consumed.
+    let string_consumed = params().any(|p| {
+        matches!(p.ty, HirType::String) && matches!(p.container_move, ContainerMove::Consumes)
+    });
+    assert!(
+        string_consumed,
+        "the instantiated string-key mutator parameter must be stamped \
+         ContainerMove::Consumes so a use-after-move-into-collection fires E0501"
+    );
+
+    // A `Shared<U>` element parameter is co-owned — NEVER consumed. It must
+    // exist (the ArrayList<Shared<Guard>> instantiation) and stay `None`.
+    let shared_params: Vec<_> = params()
+        .filter(|p| matches!(p.ty, HirType::HeapShared(_)))
+        .collect();
+    assert!(
+        !shared_params.is_empty(),
+        "the `ArrayList<Shared<Guard>>.add` element parameter must be present"
+    );
+    assert!(
+        shared_params
+            .iter()
+            .all(|p| matches!(p.container_move, ContainerMove::None)),
+        "a co-owned Shared<U> element parameter must NOT be consumed — \
+         stamping it would break co-ownership and risk a double-dec"
+    );
+}

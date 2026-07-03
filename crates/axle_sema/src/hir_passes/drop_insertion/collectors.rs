@@ -14,9 +14,7 @@
 //!
 //! Each is a small `HirVisit` pass over the function body.
 
-use crate::hir_passes::escape::{
-    callee_retains_arg, resolve_call_fid, CalleeOwnershipMap, MethodFidMap,
-};
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
@@ -48,9 +46,7 @@ pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
 
 /// Collect every `LocalId` referenced (read) anywhere inside `expr`.
 pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
-    let mut v = LocalCollector::default();
-    v.visit_expr(expr);
-    v.locals
+    axle_hir::collect_local_reads(expr)
 }
 
 /// Collect the locals that may *alias the value* `expr` produces — the
@@ -67,13 +63,11 @@ pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
 /// argument (a receiver returns `this`; a ctor stores args into fields).
 pub(super) fn collect_exit_escaping_locals(
     expr: &HirExpr,
-    callee_ownership: &CalleeOwnershipMap,
-    method_fids: &MethodFidMap,
+    facts: &OwnershipFacts,
 ) -> HashSet<LocalId> {
     let mut v = ExitEscapeCollector {
         locals: HashSet::new(),
-        callee_ownership,
-        method_fids,
+        facts,
     };
     v.visit_expr(expr);
     v.locals
@@ -103,15 +97,10 @@ pub(super) fn collect_transition_consumed(body: &HirBlock) -> HashSet<LocalId> {
 /// `let m = make(); m.use();` binding stays freeable here. An unknown
 /// callee (constructor / builtin / lambda / import — no param list) is
 /// conservatively treated as a move, which at worst leaks (memory-safe).
-pub(super) fn collect_moved_out(
-    body: &HirBlock,
-    callee_ownership: &CalleeOwnershipMap,
-    method_fids: &MethodFidMap,
-) -> HashSet<LocalId> {
+pub(super) fn collect_moved_out(body: &HirBlock, facts: &OwnershipFacts) -> HashSet<LocalId> {
     let mut v = MovedOutCollector {
         moved: HashSet::new(),
-        callee_ownership,
-        method_fids,
+        facts,
     };
     v.visit_block(body);
     v.moved
@@ -127,23 +116,9 @@ pub(super) fn collect_explicit_freed(body: &HirBlock) -> HashSet<LocalId> {
     v.freed
 }
 
-#[derive(Default)]
-struct LocalCollector {
-    locals: HashSet<LocalId>,
-}
-
-impl HirVisit for LocalCollector {
-    fn visit_expr_post(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
-            self.locals.insert(id);
-        }
-    }
-}
-
 struct ExitEscapeCollector<'a> {
     locals: HashSet<LocalId>,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
+    facts: &'a OwnershipFacts,
 }
 
 impl HirVisit for ExitEscapeCollector<'_> {
@@ -157,9 +132,8 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // hand back. A borrowed positional arg cannot be the return
             // (E0513), so pruning its subtree keeps that local freeable.
             HirExprKind::Call(c) if matches!(c.target, HirCallTarget::Function(_)) => {
-                let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, a) in c.args.iter().enumerate() {
-                    if callee_retains_arg(fid, i, self.callee_ownership) {
+                    if self.facts.retains_arg(&c.target, i) {
                         self.visit_expr(a);
                     }
                 }
@@ -202,8 +176,7 @@ impl HirVisit for ExplicitFreeCollector {
 
 struct MovedOutCollector<'a> {
     moved: HashSet<LocalId>,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
+    facts: &'a OwnershipFacts,
 }
 
 impl HirVisit for MovedOutCollector<'_> {
@@ -213,10 +186,9 @@ impl HirVisit for MovedOutCollector<'_> {
                 // An argument is moved only when the callee keeps it (an
                 // `own` param); a borrowed param / method receiver does not
                 // move it. The resolution is shared with the escape passes.
-                let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, a) in c.args.iter().enumerate() {
                     if let HirExprKind::Local(id) = a.kind {
-                        if callee_retains_arg(fid, i, self.callee_ownership) {
+                        if self.facts.retains_arg(&c.target, i) {
                             self.moved.insert(id);
                         }
                     }
@@ -258,7 +230,77 @@ impl HirVisit for MovedOutCollector<'_> {
                     self.moved.insert(id);
                 }
             }
-            _ => {}
+            // Not an ownership-transferring position for a source local: a
+            // scope-exit free of the local is still correct here (nothing
+            // else took over its storage). Covers leaves/reads, operators,
+            // casts, allocations and aggregate *literals* (which copy their
+            // operands rather than adopt a source local's slot), the
+            // conditional-value forms, and the shared/weak transitions
+            // (their operand is `Consumed` and excluded from drop-insertion
+            // upstream, not here). `Assign(_)` is the non-place assignment
+            // (target is a plain local) that the guarded arm above does not
+            // match. Enumerated (not `_`) so a NEW `HirExprKind` that moves a
+            // local into an outliving location breaks this match and forces a
+            // move/no-move decision — the compile-time guard against a
+            // double-free (scope-exit free racing the destination's free).
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
         }
     }
 }
@@ -333,23 +375,24 @@ mod exit_escape_tests {
     fn test_collect_exit_escaping_prunes_borrowed_fn_arg() {
         // `return f(buf)` where `buf` is a borrowed param: the fresh
         // `string` can't alias `buf`, so it is pruned (stays freeable).
-        let ownership = vec![vec![OwnershipKind::Borrowed]];
-        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &ownership, &Vec::new());
+        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new());
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &facts);
         assert!(!escaping.contains(&LocalId::new(7)));
     }
 
     #[test]
     fn test_collect_exit_escaping_keeps_own_fn_arg() {
         // An `own` param may be handed back by the callee — kept.
-        let ownership = vec![vec![OwnershipKind::Owned]];
-        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &ownership, &Vec::new());
+        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Owned]], Vec::new());
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &facts);
         assert!(escaping.contains(&LocalId::new(7)));
     }
 
     #[test]
     fn test_collect_exit_escaping_keeps_directly_returned_local() {
         // `return buf` — the local IS the value, never freeable.
-        let escaping = collect_exit_escaping_locals(&local(7), &Vec::new(), &Vec::new());
+        let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
+        let escaping = collect_exit_escaping_locals(&local(7), &facts);
         assert!(escaping.contains(&LocalId::new(7)));
     }
 }

@@ -67,6 +67,6 @@ pub(super) fn emit_default_return<'ctx, 'hir>(
         return cg.emit_function_exit(ExitReason::Return { value: None });
     }
     // `unreachable` terminator — abort path, no clean exit chain.
-    cg.mcg.builder.build_unreachable()?;
+    cg.ir().unreachable()?;
     Ok(())
 }

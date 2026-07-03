@@ -33,7 +33,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// happened — useful as a one-shot gate for "miss ⇒ return
     /// `None`" lookup helpers below.
     fn rotate_caches_for_current_block(&mut self) -> bool {
-        let current = self.mcg.builder.get_insert_block();
+        let current = self.ir().insert_block();
         if self.state.caches.load_cache_block != current {
             // Route the per-block cache flush through the typed
             // `BlockCacheRegistry` so adding a new cache

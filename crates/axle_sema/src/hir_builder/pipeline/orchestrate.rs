@@ -5,42 +5,45 @@
 //! `errors.is_empty()` gates, and always returns the lowered HIR (even on
 //! error) for tooling; [`SemaPipeline::run`] wraps it into the strict
 //! `Result` the codegen path consumes. The blocking-check sequence is
-//! delegated to [`super::checks_run`], which holds its order as
-//! declarative data verified by a debug topological assert.
+//! delegated to [`super::checks_schedule`], which holds its order as
+//! declarative data validated at schedule construction in every build
+//! profile.
 
 use std::collections::HashMap;
 
-use crate::hir_builder::exports::CrateExports;
-use crate::hir_builder::{passes, synth_dtor, synthesis, LowerCtx};
+use crate::hir_builder::{synth_dtor, LowerCtx};
 use crate::hir_passes::pipeline::PipelineConfig;
 use crate::{hir_analyses as analysis, hir_passes as transforms, SemanticError};
-use axle_ast::{DeclarationKind, Program, Visibility};
+use axle_ast::Program;
 use axle_common::{timed, Profiler};
 use axle_hir::{CrateId, HirProgram};
 
-use super::checks_run::{run_blocking_checks, CheckFlags};
-use super::support::{sort_errors, type_decl_name, CrateFront};
+use super::checks_schedule::{run_blocking_checks, CheckFlags};
+use super::support::{sort_errors, CrateFront};
 
 /// Owns the lowering context + derived config and threads them
 /// through the named phases via `&mut self`, so individual stages
 /// don't re-pass `&mut ctx.program, &mut errors` at every call.
 pub(crate) struct SemaPipeline<'a> {
-    ctx: LowerCtx,
+    /// Field visibility is `pub(super)`: the front half of the pipeline
+    /// (per-crate lowering, [`super::front`]) is an `impl` block in a
+    /// sibling module and reads/writes the same carrier.
+    pub(super) ctx: LowerCtx,
     cfg: PipelineConfig,
     /// Crates to lower, dependency-first. One entry on the single-crate
     /// path; N on the workspace path.
-    crates: Vec<CrateFront<'a>>,
+    pub(super) crates: Vec<CrateFront<'a>>,
     /// `true` for a workspace build (≥1 declared crate boundary): enables
     /// the base/local view split, per-crate export recording, and
     /// crate-symbol mangling. `false` keeps the legacy single-crate
     /// behaviour byte-for-byte.
-    multi: bool,
+    pub(super) multi: bool,
     /// `CrateId` → package name, for crate-symbol mangling. Empty on the
     /// single-crate path.
-    crate_names: HashMap<CrateId, String>,
+    pub(super) crate_names: HashMap<CrateId, String>,
     /// The build's entry crate (the root `bin`). Its symbols stay
     /// unmangled; only dependency crates are crate-symbol-mangled.
-    root_bin: CrateId,
+    pub(super) root_bin: CrateId,
     /// Drained from `ctx` once lowering finishes, then carried through
     /// the late phases. Kept separate from `ctx` so those phases can
     /// hold `&mut ctx.program` and `&mut errors` simultaneously.
@@ -211,131 +214,6 @@ impl<'a> SemaPipeline<'a> {
         (self.ctx.program, errors)
     }
 
-    /// Synthesis + name registration + body lowering for every crate,
-    /// dependency-first. The stdlib prelude is synthesised once into the
-    /// shared `base` view; each crate's user names live in a fresh
-    /// `local` view that is discarded before the next crate, so two
-    /// crates' identically-named items never collide. A single-crate
-    /// build runs the loop once with everything in `local` — byte-for-byte
-    /// the legacy path.
-    fn lower_all_crates(&mut self) {
-        // Stdlib synthesis is shared across crates: route it into `base`.
-        self.set_base(true);
-        synthesis::synthesize_prelude(&mut self.ctx);
-        self.set_base(false);
-
-        let crates = std::mem::take(&mut self.crates);
-        for cf in &crates {
-            self.ctx.enter_crate(cf.id, &cf.deps);
-            // `use` / `extends`-base synthesis pulls in stdlib symbols →
-            // shared `base`; the crate's own names come next in `local`.
-            self.set_base(true);
-            synthesis::synthesize_imports(&mut self.ctx, cf.ast);
-            synthesis::synthesize_user_class_bases(&mut self.ctx, cf.ast);
-            self.set_base(false);
-
-            self.register_names(cf.ast);
-            if self.multi {
-                self.record_exports(cf.ast, cf.id);
-            }
-            self.lower_bodies(cf.ast);
-
-            if self.multi {
-                self.ctx.naming.ids.clear_crate_view();
-            }
-        }
-    }
-
-    /// Toggle the IdTable's base/local routing — a no-op on the
-    /// single-crate path (everything stays in `local`).
-    fn set_base(&mut self, base: bool) {
-        if self.multi {
-            self.ctx.naming.ids.set_registering_base(base);
-        }
-    }
-
-    /// Pre-pass name registration: assign every `TypeId` / `FunctionId`
-    /// without walking bodies.
-    fn register_names(&mut self, ast: &Program) {
-        passes::preregister_ids(&mut self.ctx, ast);
-        passes::preregister_signatures(&mut self.ctx, ast);
-        // Record every user class's flattened field layout in base-first
-        // order so a subclass declared before its base still resolves
-        // inherited field access during body lowering (pass 3).
-        passes::preregister_field_layouts(&mut self.ctx, ast);
-        // Validate the inheritance graph once every class id is
-        // registered, so the extends-Exception guard (E0001) and the
-        // inheritance-cycle check (E0032) see the complete base chain
-        // regardless of source declaration order.
-        passes::check_inheritance(&mut self.ctx, ast);
-    }
-
-    /// Conversion pass: lower each declaration body to HIR (may
-    /// register nested-function names discovered in bodies).
-    fn lower_bodies(&mut self, ast: &Program) {
-        passes::lower_declarations(&mut self.ctx, ast);
-    }
-
-    /// Snapshot one crate's `pub` (and private) top-level items into the
-    /// workspace export table, so a dependent crate's `use <alias>::Item`
-    /// can resolve against it. Reads the just-registered `local` IdTable;
-    /// `Declaration.visibility` decides public vs private. Runs after
-    /// `register_names`, before `lower_bodies` and the view is cleared.
-    fn record_exports(&mut self, ast: &Program, id: CrateId) {
-        let mut exports = CrateExports::default();
-        for decl in crate::hir_builder::declaration_visitor::non_synthetic_declarations(ast) {
-            let public = decl.visibility == Visibility::Public;
-            match &decl.kind {
-                DeclarationKind::Function(f) => {
-                    if let Some(fid) = self.ctx.naming.ids.lookup_function(&f.name) {
-                        if public {
-                            exports.functions.insert(f.name.clone(), fid);
-                        } else {
-                            exports.private_functions.insert(f.name.clone());
-                        }
-                    }
-                }
-                DeclarationKind::Struct(_)
-                | DeclarationKind::Class(_)
-                | DeclarationKind::Trait(_)
-                | DeclarationKind::Enum(_)
-                | DeclarationKind::TypeAlias(_) => {
-                    if let Some(name) = type_decl_name(&decl.kind) {
-                        if let Some(tid) = self.ctx.naming.ids.lookup_type(name) {
-                            if public {
-                                exports.types.insert(name.to_string(), tid);
-                            } else {
-                                exports.private_types.insert(name.to_string());
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.ctx.exports.set(id, exports);
-    }
-
-    /// Stamp a crate-mangled `link_name` on every dependency-crate
-    /// function so two crates' identically-named items get distinct LLVM
-    /// symbols. Only dependency crates are mangled: the entry bin
-    /// ([`Self::root_bin`], including `main`) keeps its symbols, and a
-    /// function that is native or already carries an `@link_name` (every
-    /// stdlib binding) is left untouched. Runs after `synthesize_destructors`
-    /// (so a synthesised dtor of a dependency-crate class — which carries
-    /// that crate's `crate_id` — gets mangled like every other dependency
-    /// symbol), writing only `program.functions`.
-    fn stamp_crate_symbols(&mut self) {
-        for f in &mut self.ctx.program.functions {
-            if f.crate_id == self.root_bin || f.is_native || f.link_name.is_some() {
-                continue;
-            }
-            if let Some(name) = self.crate_names.get(&f.crate_id) {
-                f.link_name = Some(axle_common::abi::crate_symbol::mangle(name, &f.name));
-            }
-        }
-    }
-
     /// Freeze the name → id tables (Phase 2 must not mutate them) and
     /// publish the node-id high-water mark onto the program so
     /// id-minting passes continue from the same counter.
@@ -363,12 +241,17 @@ impl<'a> SemaPipeline<'a> {
     fn run_pre_check(&mut self) {
         let prof = self.prof;
         timed(prof, "pre-check", 1, || {
-            transforms::pipeline::run_pre_check(&mut self.ctx.program, &self.cfg, prof);
+            transforms::transforms_schedule::run_pre_check(
+                &mut self.ctx.program,
+                &self.cfg,
+                prof,
+                &mut self.errors,
+            );
         });
     }
 
     /// The ordered blocking checks + interleaved mutating transforms.
-    /// Order + preconditions live in [`super::checks_run`].
+    /// Order + preconditions live in [`super::checks_schedule`].
     fn run_blocking_checks(&mut self) {
         let flags = CheckFlags {
             require_main: self.ctx.require_main,
@@ -416,7 +299,12 @@ impl<'a> SemaPipeline<'a> {
     fn run_post_check(&mut self) {
         let prof = self.prof;
         timed(prof, "post-check", 1, || {
-            transforms::pipeline::run_post_check(&mut self.ctx.program, &self.cfg, prof);
+            transforms::transforms_schedule::run_post_check(
+                &mut self.ctx.program,
+                &self.cfg,
+                prof,
+                &mut self.errors,
+            );
         });
     }
 
@@ -425,7 +313,7 @@ impl<'a> SemaPipeline<'a> {
     fn run_analyses(&mut self) {
         let prof = self.prof;
         timed(prof, "analyses", 1, || {
-            analysis::run_all(&mut self.ctx.program, prof);
+            analysis::run_all(&mut self.ctx.program, prof, &mut self.errors);
         });
     }
 

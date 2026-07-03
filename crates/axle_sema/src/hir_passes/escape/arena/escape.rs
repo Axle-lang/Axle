@@ -5,10 +5,8 @@
 //! be safely promoted to arena by the rewriter in `promote.rs`.
 
 use super::frame_util::{alias_source_local, is_heap_owned_object};
-use crate::hir_passes::escape::{
-    callee_retains_arg_async, ctor_retains_arg, resolve_call_fid, CalleeAsyncMap,
-    CalleeOwnershipMap, CtorOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
-};
+use crate::hir_passes::escape::{OriginMap, OriginVariants};
+use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 use std::collections::{HashMap, HashSet};
@@ -34,10 +32,7 @@ pub(super) struct FrameWalker<'a> {
     reassigned_into: HashMap<u32, Vec<HirNodeId>>,
     reassign_aliases: Vec<(u32, u32)>,
     local_origins: &'a OriginMap,
-    callee_ownership: &'a CalleeOwnershipMap,
-    method_fids: &'a MethodFidMap,
-    callee_async: &'a CalleeAsyncMap,
-    ctor_ownership: &'a CtorOwnershipMap,
+    facts: &'a OwnershipFacts,
     /// Stack of currently visited alloc nodes — top is the parent
     /// container for any struct/array/tuple init child.
     alloc_stack: Vec<HirNodeId>,
@@ -170,7 +165,7 @@ impl<'a> FrameWalker<'a> {
     /// the destructor also frees (double free). A `borrow` / inline
     /// argument is tied to the container. Mirror of the plain-call path.
     fn place_ctor_arg(&mut self, container: HirNodeId, class: u32, i: usize, arg: &HirExpr) {
-        if ctor_retains_arg(class, i, self.ctor_ownership) {
+        if self.facts.ctor_retains_arg(class, i) {
             self.mark_frame(arg);
         } else {
             self.add_alloc_dep(container, arg);
@@ -300,9 +295,8 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 // heap coroutine frame outliving the call, so an arena
                 // pointer reaching one dangles after the frame resets).
                 // Resolution shared with the stack-escape pass.
-                let fid = resolve_call_fid(&c.target, self.method_fids);
                 for (i, arg) in c.args.iter().enumerate() {
-                    if callee_retains_arg_async(fid, i, self.callee_ownership, self.callee_async) {
+                    if self.facts.retains_arg_async(&c.target, i) {
                         self.mark_frame(arg);
                     }
                 }
@@ -383,7 +377,63 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 // operand must stay a real heap allocation.
                 self.mark_frame(inner);
             }
-            _ => {}
+            // No per-node frame-escape decision at this node: leaves and
+            // reads carry no allocation; operators and casts flow their
+            // operands through `walk_hir_expr` below; the conditional-value
+            // forms (`Block`/`Ternary`/`Match`/`MatchType`/`NullCoalesce`)
+            // already had every branch `mark_frame`d by the
+            // `as_control_flow` classifier above; the remaining shared/weak
+            // transitions and concurrency reads operate on already-heap
+            // (refcounted / handle) values that are never arena-promoted.
+            // Enumerated (not `_`) so a NEW `HirExprKind` that could smuggle
+            // an arena pointer into an escaping position breaks this match
+            // and forces a conscious safe/unsafe decision — the compile-time
+            // guard against recurrence of the arena-promotion UAF class.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -393,13 +443,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
 /// **function**. Allocs whose only escape positions are scope-local
 /// (held by a non-frame-escaping container) end up outside the set,
 /// making them eligible for arena promotion.
-pub(super) fn collect_frame_escape(
-    block: &HirBlock,
-    callee_ownership: &CalleeOwnershipMap,
-    method_fids: &MethodFidMap,
-    callee_async: &CalleeAsyncMap,
-    ctor_ownership: &CtorOwnershipMap,
-) -> HashSet<HirNodeId> {
+pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::AllFour);
     let mut w = FrameWalker {
         direct: HashSet::new(),
@@ -409,10 +453,7 @@ pub(super) fn collect_frame_escape(
         reassigned_into: HashMap::new(),
         reassign_aliases: Vec::new(),
         local_origins: &local_origins,
-        callee_ownership,
-        method_fids,
-        callee_async,
-        ctor_ownership,
+        facts,
         alloc_stack: Vec::new(),
     };
     w.visit_block(block);
@@ -420,31 +461,30 @@ pub(super) fn collect_frame_escape(
     // container-edge fixpoint propagates from them.
     w.seal_reassigns();
 
-    // Fixpoint: propagate frame-escape through container edges.
-    let mut frame = w.direct;
-    loop {
-        let before = frame.len();
-        // Snapshot to avoid mutable-borrow-while-iterating.
-        let snapshot: Vec<HirNodeId> = frame.iter().copied().collect();
-        for parent in snapshot {
-            if let Some(children) = w.held_by_alloc.get(&parent) {
-                for &c in children {
-                    frame.insert(c);
-                }
-            }
-        }
-        for (local, origin) in local_origins.iter_locals() {
-            if frame.contains(&origin) {
-                if let Some(children) = w.held_by_local.get(&local) {
-                    for &c in children {
-                        frame.insert(c);
-                    }
-                }
-            }
-        }
-        if frame.len() == before {
-            break;
-        }
+    // Fixpoint: frame-escape reaches through container edges. A frame node's
+    // successors are the container children it holds directly (`held_by_alloc`)
+    // plus — when it is the origin of a local — the children that local holds
+    // (`held_by_local`). The least set reachable from the `direct` seeds is the
+    // kernel worklist `propagate`; a reverse `origin → locals` index lets a node
+    // resolve the second edge kind without re-scanning every local per round.
+    let mut origin_to_locals: HashMap<HirNodeId, Vec<u32>> = HashMap::new();
+    for (local, origin) in local_origins.iter_locals() {
+        origin_to_locals.entry(origin).or_default().push(local);
     }
-    frame
+    axle_sema_kernel::dataflow::propagate(w.direct.iter().map(|n| n.0), |n| {
+        let node = HirNodeId::from(n);
+        let mut succ: Vec<u32> = Vec::new();
+        if let Some(children) = w.held_by_alloc.get(&node) {
+            succ.extend(children.iter().map(|c| c.0));
+        }
+        for local in origin_to_locals.get(&node).into_iter().flatten() {
+            if let Some(children) = w.held_by_local.get(local) {
+                succ.extend(children.iter().map(|c| c.0));
+            }
+        }
+        succ
+    })
+    .into_iter()
+    .map(HirNodeId::from)
+    .collect()
 }

@@ -21,9 +21,10 @@
 //! chains (eagerly evaluated) are descended; short-circuit / conditional
 //! operands are left untouched so evaluation order is preserved.
 
-use super::next_local_id;
+use crate::hir_passes::LocalMinter;
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::NodeBuilder;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
     NodeIdAllocator,
@@ -39,25 +40,30 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.is_native {
             continue;
         }
-        let mut rw = Rewriter::new(&mut ids, next_local_id(&f.locals));
+        let mut rw = Rewriter::new(&mut ids, &f.locals);
         rw.visit_block(&mut f.body);
-        f.locals.append(&mut rw.new_locals);
+        rw.minter.append_to(&mut f.locals);
     }
     program.restore_node_id_allocator(ids);
 }
 
 struct Rewriter<'a> {
     ids: &'a mut NodeIdAllocator,
-    next_local: u32,
-    new_locals: Vec<HirLocal>,
+    /// Per-function string-temp minter (checked bump + detached buffer).
+    minter: LocalMinter,
+}
+
+impl NodeBuilder for Rewriter<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
 }
 
 impl<'a> Rewriter<'a> {
-    fn new(ids: &'a mut NodeIdAllocator, next_local: u32) -> Self {
+    fn new(ids: &'a mut NodeIdAllocator, locals: &[HirLocal]) -> Self {
         Self {
             ids,
-            next_local,
-            new_locals: Vec::new(),
+            minter: LocalMinter::seeded(locals),
         }
     }
 
@@ -142,12 +148,7 @@ impl<'a> Rewriter<'a> {
         }
         let span = expr.span;
         let local = self.fresh_local(span);
-        let placeholder = HirExpr::new(
-            self.ids.fresh(),
-            span,
-            HirType::String,
-            HirExprKind::Local(local),
-        );
+        let placeholder = self.build_expr(span, HirType::String, HirExprKind::Local(local));
         let init = std::mem::replace(expr, placeholder);
         hoisted.push(HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
@@ -162,16 +163,11 @@ impl<'a> Rewriter<'a> {
     }
 
     fn fresh_local(&mut self, span: axle_diagnostics::Span) -> LocalId {
-        let id = LocalId::new(self.next_local);
-        self.next_local += 1;
-        self.new_locals.push(HirLocal {
-            id,
-            name: axle_hir::naming::string_temp_name(id.0),
-            ty: HirType::String,
+        self.minter.fresh(
+            |id| axle_hir::naming::string_temp_name(id.0),
+            HirType::String,
             span,
-            ..Default::default()
-        });
-        id
+        )
     }
 }
 

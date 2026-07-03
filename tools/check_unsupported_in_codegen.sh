@@ -24,6 +24,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tools/lib/test_boundary.sh
 source "${SCRIPT_DIR}/lib/test_boundary.sh"
+# shellcheck source=tools/lib/scan.sh
+source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGET_DIR="${ROOT}/crates/axle_codegen/src"
@@ -31,37 +33,41 @@ TARGET_DIR="${ROOT}/crates/axle_codegen/src"
 # Bump only with deliberate review — every new entry is technical debt.
 BASELINE_COUNT=13
 
-HITS=$(mktemp)
-trap 'rm -f "$HITS"' EXIT
-
 PATTERN='Err\(unsupported\(|CodegenError::Unsupported[[:space:]]*\{'
 
-count=0
-if [[ -d "$TARGET_DIR" ]]; then
-    while IFS= read -r file; do
-        # Skip the error-module definitions themselves.
-        case "$file" in
-            */error/*) continue ;;
-        esac
-        line_hits=$(grep -nE "$PATTERN" "$file" || true)
-        if [[ -z "$line_hits" ]]; then continue; fi
-
-        test_start=$(test_boundary_line "$file")
-
-        while IFS= read -r hit; do
-            line_no=$(echo "$hit" | cut -d: -f1)
-            if (( line_no < test_start )); then
-                echo "[unsupported] ${file}:${line_no}: ${hit#*:}" >> "$HITS"
-                count=$((count + 1))
-            fi
-        done <<< "$line_hits"
-    done < <(find "$TARGET_DIR" -name '*.rs' -type f)
+# Hits minus the error-module definitions, filtered to production by the
+# inline test-module boundary only. Unlike `scan_production_hits`, this
+# deliberately does NOT drop `tests.rs` / `src/tests/` FILES — the original
+# scanner counted their sites too (only inline `#[cfg(test)]` blocks were
+# excluded via the boundary), so preserving the count means matching that.
+hits=$(
+    grep -rnE --include='*.rs' -- "$PATTERN" "$TARGET_DIR" 2>/dev/null \
+        | grep -vE '/error/' \
+        | {
+            last_file="" last_boundary=0
+            while IFS= read -r hit; do
+                file=${hit%%:*}
+                after=${hit#*:}
+                line=${after%%:*}
+                content=${after#*:}
+                if [[ "$file" != "$last_file" ]]; then
+                    last_boundary=$(test_boundary_line "$file")
+                    last_file=$file
+                fi
+                ((line < last_boundary)) && printf '%s:%s:%s\n' "$file" "$line" "$content"
+            done
+        } || true
+)
+if [[ -z "$hits" ]]; then
+    count=0
+else
+    count=$(printf '%s\n' "$hits" | grep -c '^')
 fi
 
 echo "Current unsupported() sites: ${count} (baseline ${BASELINE_COUNT})"
-if (( count > BASELINE_COUNT )); then
+if ((count > BASELINE_COUNT)); then
     echo
-    cat "$HITS"
+    printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[unsupported] \1: /'
     echo
     echo "New unsupported-feature sites detected. Sema should reject"
     echo "the feature with a typed E0xxx diagnostic (see"

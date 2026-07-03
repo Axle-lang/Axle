@@ -23,11 +23,15 @@ Survives the whole sema run.
 | `is_stdlib_module: bool` | relaxations for stdlib `.axle` source |
 | `inline_trivial: bool` | gate for the post-check `inline_trivial` transform |
 | `require_main: bool` | gate for `E0001` (main-present check) — CLI on, LSP off |
+| `strict_error_model: bool` | force the strict `!`/`?` error model on; OR-ed with `!is_stdlib_module` in the orchestrator, so user code is strict regardless |
 | `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
-| `next_hir_node_id: u32` | monotonic `HirNodeId` allocator |
+| `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
 | `type_param_scope: Vec<String>` | currently-visible generic type params; push/pop balanced via `with_type_param_scope` |
-| `generic_instances: HashMap<(TypeId, Vec<&'static str>), TypeId>` | memoization of generic instantiations |
+| `generic_instances: HashMap<(TypeId, String), TypeId>` | memoization of generic class instantiations, keyed `(template, concrete-arg identity)` |
+| `free_fn_instances: HashMap<(FunctionId, String), FunctionId>` | generic free-function monomorphisation cache |
+| `class_param_bounds` / `trait_impl_self` | resolved bounds per generic-class param (E0601) / exact types a trait's `impl Self` table covers |
 | `instantiate_depth: u32` | recursion guard for `try_instantiate` |
+| `current_crate` / `dep_aliases` / `exports` | workspace state — the crate being lowered, its `use <alias>` → `CrateId` map, and the whole-workspace `pub`-export index; inert on the single-crate path |
 
 ## Per-function state (`fn_ctx: FunctionCtx`)
 
@@ -41,10 +45,13 @@ Survives the whole sema run.
 | `current_class: Option<TypeId>` | `Some(_)` while lowering a method/ctor/dtor body |
 | `current_self_param: Option<ParamId>` | `ParamId` of the implicit `self` |
 | `current_ctor_class: Option<TypeId>` | `Some(_)` only while lowering a **constructor** body; lets `lvalue::convert` permit `readonly`-field writes on `this` in the ctor and reject them everywhere else |
+| `current_value_self: Option<(ParamId, HirType)>` | by-value `Self` receiver while lowering a trait `impl Self` body for a primitive |
 | `bounds_scope: BoundsScope` | compile-time integer-range table |
 | `null_scope: NullScope` | null-narrowing table |
-| `next_local_id: u32` | per-function `LocalId` counter |
-| `next_param_id: u32` | per-function `ParamId` counter |
+| `type_scope: TypeScope` | flow type-narrowing table (`is` checks) |
+| `next_local_id: IdAllocator<LocalId>` | per-function `LocalId` minter (checked monotone bump) |
+| `next_param_id: IdAllocator<ParamId>` | per-function `ParamId` minter |
+| `current_return_type: Option<HirType>` | declared return type of the body being lowered |
 | `unsafe_depth: u32` | lexical nesting depth of `unsafe { … }` blocks; `> 0` permits raw-pointer ops (deref of `ptr<T>`, `i64 ↔ ptr` casts), else they are rejected with **E0707**. Per-function so a nested `fn` does not inherit the marker |
 
 ## Nested-function lowering: snapshot / restore
@@ -66,6 +73,22 @@ impl FunctionCtx {
 Any new per-fn field added to `FunctionCtx` is captured by the swap
 without touching the snapshot site — the bug class is closed
 structurally.
+
+## Minting helpers
+
+The boilerplate every lowering site repeats is absorbed by inherent
+constructors on `LowerCtx`:
+
+- `make_expr(span, ty, kind)` / `make_error(span, ty)` — mint a node id
+  and build the expression (the error form is the placeholder for a
+  lowering that failed — never a `TypeId::new(0)` sentinel).
+- `make_call(span, ty, target, args, callee_span)` — the shortcut over
+  `NodeBuilder::build_call`; the per-site `CallEffect` is stamped later
+  by `hir_analyses::call_effects`.
+- `push_local(id, name, ty, span)` — push `HirLocal::new(id, name, ty,
+  span)` onto `fn_ctx.current_locals`; the analysis-phase fields keep
+  their defaults until their passes stamp them. Sites needing a
+  non-default field still build `HirLocal { field, ..HirLocal::new(…) }`.
 
 ## Scope helpers
 

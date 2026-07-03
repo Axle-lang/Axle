@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// HashMap<string, i32> frees its owned string keys at collection drop.
+//
+// A fresh map is built, given one heap-allocated string key (a
+// concatenation, never a literal, so `axle_string_free` sees a real libc
+// buffer), then dropped at loop-scope exit. Over 100k iterations the key's
+// ~32 bytes are reclaimed each time: RSS stays flat instead of leaking
+// (the pre-teardown behaviour leaked one key buffer per insert). The
+// synthesised HashMap destructor classifies the stamped `keys : string[]`
+// backing field as `FreeString` and releases each live slot. A double-free
+// (freeing a key twice, or a garbage capacity slot) would SIGSEGV → exit
+// None; a survivor here is exit 0.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let i : i64 = 0;
+    while (i < 100000) {
+        let m : HashMap<string, i32> = new HashMap<string, i32>();
+        m.put("key_" + I64::toString(i), i as i32);
+        i = i + 1;
+    }
+    return 0;
+}

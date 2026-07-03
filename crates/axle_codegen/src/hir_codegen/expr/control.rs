@@ -24,9 +24,8 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     // Evaluate the (possibly nullable) lhs once, then reduce it to a
@@ -39,10 +38,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     let (is_null, live_lhs) = if crate::hir_codegen::nullable::is_tagged_nullable(&lhs.ty) {
         let present = crate::hir_codegen::nullable::present_flag(cg, lhs_val)?
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
-        let is_null = cg
-            .mcg
-            .builder
-            .build_not(present, labels::LL_NULLABLE_IS_NULL)?;
+        let is_null = cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?;
         let value = crate::hir_codegen::nullable::extract_value(cg, lhs_val)?;
         (is_null, value)
     } else {
@@ -59,18 +55,12 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
         (is_null, lhs_val)
     };
     let lhs_block = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let coalesce_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
-    let merge_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_IFX_MERGE);
-    let br = cg
-        .mcg
-        .builder
-        .build_conditional_branch(is_null, coalesce_bb, merge_bb)?;
+    let coalesce_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
+    let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
+    let br = cg.ir().cond_br(is_null, coalesce_bb, merge_bb)?;
     branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
 
     // Coalesce branch — evaluate the fallback. The `rhs` may itself
@@ -80,31 +70,32 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     // disagrees with the CFG and `verify()` rejects the function.
     // `branch_if_live` returns `false` exactly when the branch
     // terminated, which is also when we drop the rhs incoming.
-    cg.mcg.builder.position_at_end(coalesce_bb);
+    cg.ir().position(coalesce_bb);
     let rhs_val = cg.lower_expr(rhs)?;
     // Sema accepts a narrower fallback (`i64_null ?? -1`, the `-1` an
     // i32) by widening it to the result type; LLVM's phi needs both
     // incomings at the exact result width, so coerce the fallback here.
     // A no-op for pointer-shaped results (string `?? "default"`).
     let rhs_val = super::numeric::coerce_numeric(cg, rhs_val, result_ty)?;
-    let rhs_exit = cg.mcg.builder.get_insert_block();
+    let rhs_exit = cg.ir().insert_block();
     let rhs_live = cg.branch_if_live(merge_bb)?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().position(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+    let mut phi = cg.ir().phi_seal(ty, labels::LL_IFX_PHI)?;
     // The non-null `lhs` edge always reaches `merge_bb` (the conditional
     // branch's false target), so its incoming is unconditional. The
     // `rhs` edge is added only when it actually flowed into the merge.
     match (rhs_live, rhs_exit) {
         (true, Some(exit)) => {
-            phi.add_incoming(&[(&live_lhs, lhs_block), (&rhs_val, exit)]);
+            phi.add_incoming(&live_lhs, lhs_block)
+                .add_incoming(&rhs_val, exit);
         }
         _ => {
-            phi.add_incoming(&[(&live_lhs, lhs_block)]);
+            phi.add_incoming(&live_lhs, lhs_block);
         }
     }
-    Ok(phi.as_basic_value())
+    Ok(phi.seal()?)
 }
 
 pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
@@ -115,21 +106,16 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let function = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let c = cg.lower_expr(cond)?.into_int_value();
-    let then_bb = cg.context.append_basic_block(function, labels::LL_IFX_THEN);
-    let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
-    let merge_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_IFX_MERGE);
+    let c = cg.lower_int(cond)?;
+    let then_bb = cg.ir().append_in(function, labels::LL_IFX_THEN);
+    let else_bb = cg.ir().append_in(function, labels::LL_IFX_ELSE);
+    let merge_bb = cg.ir().append_in(function, labels::LL_IFX_MERGE);
 
-    cg.mcg
-        .builder
-        .build_conditional_branch(c, then_bb, else_bb)?;
+    cg.ir().cond_br(c, then_bb, else_bb)?;
 
     // Guard the fall-through branch into merge against a body that
     // already terminated (inner `return`, `throw`, `break`). LLVM
@@ -137,7 +123,7 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     let (t_val, t_exit) = lower_branch_expr(cg, then_bb, then_expr, merge_bb, result_ty)?;
     let (e_val, e_exit) = lower_branch_expr(cg, else_bb, else_expr, merge_bb, result_ty)?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().position(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;
 
     seal_branches_with_phi(cg, ty, t_val, t_exit, e_val, e_exit)

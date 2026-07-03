@@ -39,7 +39,17 @@ impl SignatureVisitor {
         span: Span,
         is_async: bool,
     ) {
-        Self::record_with_self(ctx, fn_name, return_ty, ast_params, span, None, is_async)
+        Self::record_with_self(
+            ctx,
+            SignatureDesc {
+                fn_name,
+                return_ty,
+                ast_params,
+                span,
+                self_class: None,
+                is_async,
+            },
+        )
     }
 
     /// Variant that prepends a synthetic `self : User(class_id)`
@@ -50,43 +60,31 @@ impl SignatureVisitor {
     /// `params` vec; `check_call_signature` then compares
     /// `expected (0) != found (1)` and surfaces a spurious
     /// `E0006 wrong argument count`.
-    #[allow(clippy::too_many_arguments)]
-    fn record_with_self(
-        ctx: &mut LowerCtx,
-        fn_name: &str,
-        return_ty: axle_hir::HirType,
-        ast_params: &[axle_ast::declaration::Parameter],
-        span: Span,
-        self_class: Option<axle_hir::TypeId>,
-        is_async: bool,
-    ) {
-        let Some(fid) = ctx.naming.ids.lookup_function(fn_name) else {
+    fn record_with_self(ctx: &mut LowerCtx, desc: SignatureDesc<'_>) {
+        let Some(fid) = ctx.naming.ids.lookup_function(desc.fn_name) else {
             return;
         };
 
         // Lower the AST params to HIR so the placeholder carries the
         // right arity for `check_call_signature`.
         let mut hir_params: Vec<axle_hir::HirParameter> =
-            Vec::with_capacity(ast_params.len() + usize::from(self_class.is_some()));
-        if let Some(class_id) = self_class {
-            hir_params.push(axle_hir::HirParameter::self_param(class_id, span));
+            Vec::with_capacity(desc.ast_params.len() + usize::from(desc.self_class.is_some()));
+        if let Some(class_id) = desc.self_class {
+            hir_params.push(axle_hir::HirParameter::self_param(class_id, desc.span));
         }
-        for p in ast_params {
+        for p in desc.ast_params {
             let ty = types::resolve_type_silent(ctx, &p.param_type, p.span);
-            hir_params.push(axle_hir::HirParameter {
-                id: axle_hir::ParamId::new(hir_params.len() as u32),
-                name: p.name.clone(),
-                ty,
-                ownership: p.ownership,
-                span: p.span,
-                // Source `@noalias` annotation; preserved by
-                // `param_abi_attrs::run`.
-                abi_attrs: axle_hir::ParamAbiAttrs {
-                    noalias: p.noalias,
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
+            // Source `@noalias` annotation; preserved by `param_abi_attrs::run`.
+            hir_params.push(
+                axle_hir::HirParameter::new(
+                    axle_hir::ParamId::new(hir_params.len() as u32),
+                    p.name.clone(),
+                    ty,
+                    p.ownership,
+                    p.span,
+                )
+                .with_noalias(p.noalias),
+            );
         }
         // `fid` was just resolved from `lookup_function`, and pass 1
         // (`preregister_ids`) pushed a placeholder `HirFunction` for
@@ -96,17 +94,30 @@ impl SignatureVisitor {
         // as a diagnostic rather than silently dropping the signature
         // (which would resurface downstream as a spurious E0006).
         let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) else {
-            ctx.err(SemanticError::pre_pass_missing(fn_name, span));
+            ctx.err(SemanticError::pre_pass_missing(desc.fn_name, desc.span));
             return;
         };
-        slot.return_type = return_ty;
+        slot.return_type = desc.return_ty;
         slot.params = hir_params;
-        slot.span = span;
+        slot.span = desc.span;
         // Recorded here so a recursive / forward call to an
         // `async fn` already types as `Future<T>` — the
         // call-site wrap reads `is_async` off this placeholder.
-        slot.is_async = is_async;
+        slot.is_async = desc.is_async;
     }
+}
+
+/// The provisional signature to stamp onto a placeholder `HirFunction`
+/// during pre-registration: the function name, return type, AST params,
+/// span, optional implicit-`self` class, and async flag. Grouped so the
+/// descriptor travels as one named unit across the record helpers.
+struct SignatureDesc<'a> {
+    fn_name: &'a str,
+    return_ty: axle_hir::HirType,
+    ast_params: &'a [axle_ast::declaration::Parameter],
+    span: Span,
+    self_class: Option<axle_hir::TypeId>,
+    is_async: bool,
 }
 
 impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
@@ -155,34 +166,40 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                     let member_self = if meth.is_static { None } else { self_class };
                     Self::record_with_self(
                         ctx,
-                        &key,
-                        ty,
-                        &meth.params,
-                        span,
-                        member_self,
-                        meth.is_async,
+                        SignatureDesc {
+                            fn_name: &key,
+                            return_ty: ty,
+                            ast_params: &meth.params,
+                            span,
+                            self_class: member_self,
+                            is_async: meth.is_async,
+                        },
                     );
                 }
                 ClassMember::Constructor(ctor) => {
                     Self::record_with_self(
                         ctx,
-                        &naming::ctor_of(&c.name),
-                        axle_hir::HirType::Unit,
-                        &ctor.params,
-                        span,
-                        self_class,
-                        false,
+                        SignatureDesc {
+                            fn_name: &naming::ctor_of(&c.name),
+                            return_ty: axle_hir::HirType::Unit,
+                            ast_params: &ctor.params,
+                            span,
+                            self_class,
+                            is_async: false,
+                        },
                     );
                 }
                 ClassMember::Destructor(_) => {
                     Self::record_with_self(
                         ctx,
-                        &naming::dtor_of(&c.name),
-                        axle_hir::HirType::Unit,
-                        &[],
-                        span,
-                        self_class,
-                        false,
+                        SignatureDesc {
+                            fn_name: &naming::dtor_of(&c.name),
+                            return_ty: axle_hir::HirType::Unit,
+                            ast_params: &[],
+                            span,
+                            self_class,
+                            is_async: false,
+                        },
                     );
                 }
                 ClassMember::Field(_) => {}

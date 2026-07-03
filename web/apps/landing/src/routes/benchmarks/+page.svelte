@@ -11,6 +11,12 @@
   // against; until CI produces real data it falls back to the live site
   // version so the badge still reads "for vX.Y.Z".
   const benchVersion = data.benchmarks.version ? `v${data.benchmarks.version}` : siteVersion;
+
+  // A lateral category nav replaces the long scroll: pick a category and
+  // only its table renders, fed to BenchExplorer as a single-category slice
+  // (the same shape the landing teaser uses).
+  const categories = data.benchmarks.categories ?? [];
+  let selected = $state(0);
 </script>
 
 <Seo title={$t(K.page.benchmarks.seoTitle)} description={$t(K.page.benchmarks.seoDesc)} />
@@ -39,7 +45,38 @@
         <p class="mb-4 text-[13px] font-medium text-faint">
           {$t(K.page.benchmarks.runFor, { values: { version: benchVersion } })}
         </p>
-        <BenchExplorer data={data.benchmarks} />
+        <div class="flex flex-col gap-6 md:flex-row md:gap-8">
+          <nav
+            class="md:sticky md:top-24 md:w-52 md:shrink-0 md:self-start"
+            aria-label={$t(K.page.benchmarks.eyebrow)}
+          >
+            <ul class="flex flex-wrap gap-1.5 md:flex-col">
+              {#each categories as cat, i}
+                <li>
+                  <button
+                    type="button"
+                    aria-current={selected === i ? 'page' : undefined}
+                    onclick={() => (selected = i)}
+                    class={selected === i
+                      ? 'w-full rounded-md border border-accent/40 bg-accent/10 px-3 py-2 text-left text-[13px] font-medium text-accent transition-colors'
+                      : 'w-full rounded-md border border-line bg-surface px-3 py-2 text-left text-[13px] text-muted transition-colors hover:text-fg'}
+                  >
+                    {cat.name}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </nav>
+          <div class="min-w-0 flex-1">
+            {#if categories[selected]}
+              {#key selected}
+                <BenchExplorer
+                  data={{ metrics: data.benchmarks.metrics, categories: [categories[selected]] }}
+                />
+              {/key}
+            {/if}
+          </div>
+        </div>
       {/if}
     </div>
   </section>

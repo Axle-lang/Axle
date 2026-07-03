@@ -46,11 +46,11 @@ pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
     // Normal completion (try fall-through + each catch fall-through)
     // routes here: run the `finally` body once, then merge at `exit_bb`.
     if let (Some(fb), Some(finally_bb)) = (finally, layout.finally_bb) {
-        cg.mcg.builder.position_at_end(finally_bb);
+        cg.ir().position(finally_bb);
         crate::hir_codegen::dispatch_stmt::lower_block(cg, fb)?;
         cg.branch_if_live(layout.exit_bb)?;
     }
 
-    cg.mcg.builder.position_at_end(layout.exit_bb);
+    cg.ir().position(layout.exit_bb);
     Ok(())
 }

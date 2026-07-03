@@ -93,11 +93,10 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         }
         HirStmtKind::If(i) => {
             annotate_block(&mut i.then_block, visible);
-            if let Some(b) = i.else_block.as_mut() {
-                annotate_block(b, visible);
-            }
-            if let Some(else_if) = i.else_if.as_mut() {
-                annotate_stmt(else_if, visible);
+            match &mut i.else_arm {
+                Some(axle_hir::HirElse::Block(b)) => annotate_block(b, visible),
+                Some(axle_hir::HirElse::ElseIf(else_if)) => annotate_stmt(else_if, visible),
+                None => {}
             }
         }
         HirStmtKind::Block(b) => annotate_block(b, visible),
@@ -123,6 +122,7 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }
@@ -171,10 +171,10 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
         HirStmtKind::Block(b) => collect_body_locals(b, out),
         HirStmtKind::If(i) => {
             collect_body_locals(&i.then_block, out);
-            if let Some(b) = &i.else_block {
+            if let Some(b) = i.else_block() {
                 collect_body_locals(b, out);
             }
-            if let Some(else_if) = &i.else_if {
+            if let Some(else_if) = i.else_if() {
                 collect_block_decls(else_if, out);
             }
         }
@@ -200,25 +200,7 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
 }
 
 fn block_has_arena_alloc(block: &HirBlock) -> bool {
-    #[derive(Default)]
-    struct Detector {
-        found: bool,
-    }
-    impl HirVisit for Detector {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if self.found {
-                return;
-            }
-            if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
-                self.found = true;
-                return;
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut d = Detector::default();
-    walk_hir_block(&mut d, block);
-    d.found
+    axle_hir::block_contains_arena_alloc(block)
 }
 
 struct Checker<'a> {
@@ -309,9 +291,10 @@ impl<'a> HirVisit for Checker<'a> {
                 }
             }
             // An arena ref embedded in an aggregate (`{ f: ref }`,
-            // `[ref]`, `(ref, …)`) or behind `&ref` can be smuggled
-            // past the per-iteration reset: the *containing*
-            // value's type is the struct / array / tuple / pointer,
+            // `[ref]`, `(ref, …)`, `Variant(ref)`, `[ref; n]`), behind
+            // `&ref`, or laundered through a `Cast` can be smuggled past
+            // the per-iteration reset: the *containing* value's type is
+            // the struct / array / tuple / enum / pointer / cast target,
             // not `ArenaRef`, so the `Assign`-value gate above never
             // sees it. The aggregate may then be returned, stored in
             // an outer-scope binding, or handed to a callee, leaving
@@ -330,11 +313,99 @@ impl<'a> HirVisit for Checker<'a> {
                 self.escapes = true;
                 return;
             }
+            HirExprKind::EnumCtor { payload, .. }
+                if payload.iter().any(|e| self.is_arena_typed(&e.ty)) =>
+            {
+                self.escapes = true;
+                return;
+            }
+            HirExprKind::ArrayRepeat { value, .. } if self.is_arena_typed(&value.ty) => {
+                self.escapes = true;
+                return;
+            }
             HirExprKind::AddrOf(inner) if self.is_arena_typed(&inner.ty) => {
                 self.escapes = true;
                 return;
             }
-            _ => {}
+            HirExprKind::Cast(c) if self.is_arena_typed(&c.expr.ty) => {
+                self.escapes = true;
+                return;
+            }
+            // No arena-ref smuggling at this node. Leaves/reads/operators
+            // carry no arena ref out; the guarded container/escape arms above
+            // fall through here when their child is NOT arena-typed. The
+            // opaque-capture kinds (`Spawn`/`AsyncBlock`/`Lambda`/`CoroCreate`)
+            // need no dedicated gate: a lambda is `E0700`-unimplemented, a
+            // spawn/async-block capturing an arena ref needs closure capture
+            // (also unimplemented), and a spawn/async *call* is a nested
+            // `Call` reached by `walk_hir_expr` below — so its arena-typed
+            // args hit the `Call` arm. Independently, the upstream
+            // arena-promotion pass frame-escapes every spawn/async operand, so
+            // an escaping alloc never becomes an `ArenaAlloc` this pass could
+            // reset. Enumerated (not `_`) so a NEW `HirExprKind` that can carry
+            // an arena ref into an escaping position breaks this match — the
+            // compile-time guard against the arena-promotion UAF class (an
+            // arena ref smuggled through `EnumCtor` / `ArrayRepeat` / `Cast`).
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -566,6 +637,67 @@ mod tests {
         assert!(
             !w.arena_per_iteration,
             "loop must not qualify when an arena ref is smuggled out via a struct literal"
+        );
+    }
+
+    #[test]
+    fn arena_ref_embedded_in_enum_payload_assigned_to_outer_disqualifies() {
+        // `let outer; while (cond) { outer = Some(arena T()); }` — the arena
+        // ref is smuggled into `outer` inside an enum payload whose own type
+        // is the enum, not `ArenaRef`. Without the `EnumCtor` container guard
+        // the `Assign` gate sees the enum type, the loop is arena-promoted,
+        // and `outer`'s payload dangles after `axle_arena_reset_to_mark` — a
+        // use-after-free. The container guard must reject the loop.
+        use axle_hir::{HirAssignExpr, HirLValue};
+        let enum_ctor = mk_expr(
+            HirExprKind::EnumCtor {
+                enum_ty: TypeId::new(1),
+                variant_index: 0,
+                discriminant: 0,
+                payload: vec![mk_arena_alloc()],
+            },
+            HirType::User(TypeId::new(1)),
+        );
+        let assign = HirStmt::new(
+            HirStmtKind::Expression(mk_expr(
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(enum_ctor),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        );
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: HirBlock::new(vec![assign], sp()),
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let outer_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "outer".into(),
+                ty: HirType::User(TypeId::new(1)),
+                init: None,
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![outer_decl, while_stmt], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::While(w) = &prog.functions[0].body.stmts[1].kind else {
+            panic!("expected While")
+        };
+        assert!(
+            !w.arena_per_iteration,
+            "loop must not qualify when an arena ref is smuggled out via an enum payload"
         );
     }
 

@@ -10,7 +10,7 @@ use super::tracker::Tracker;
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirLValue, HirTypeDef, PlaceRef};
+use axle_hir::{ContainerMove, FunctionId, HirCallExpr, HirCallTarget, HirLValue, PlaceRef};
 
 /// Check whether `key` is in a state that admits a read at `span`.
 /// Emits the matching diagnostic on consumed / dropped /
@@ -60,7 +60,15 @@ pub(super) fn apply_call_consume(
         return;
     };
     for (arg, callee_param) in c.args.iter().zip(callee.params.iter()) {
-        if !matches!(callee_param.ownership, OwnershipKind::Owned) {
+        // A param consumes its argument when it is declared `own<T>`, or when
+        // sema's reclaim rewrite stamped it as a move into a move-in owned
+        // container slot (`container_move == Consumes`). The latter is stamped
+        // only for mono-owner dispositions (`FreeString` today, owned-class
+        // later) — never a co-owned `Shared<U>` element, which the caller
+        // keeps a reference to.
+        let consumes_arg = matches!(callee_param.ownership, OwnershipKind::Owned)
+            || matches!(callee_param.container_move, ContainerMove::Consumes);
+        if !consumes_arg {
             continue;
         }
         let Some(key) = arg.as_place().and_then(key_of) else {
@@ -131,32 +139,11 @@ pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
 /// threading `TypeIndices` into the tracker.
 fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
     match target {
-        HirCallTarget::Function(fid) => Some(*fid),
-        HirCallTarget::Method { class, method } => {
-            if let HirTypeDef::Class { methods, .. } = t.program.type_def(*class) {
-                methods.get(method.0 as usize).copied()
-            } else {
-                None
-            }
-        }
-        HirCallTarget::Constructor(class) => {
-            let HirTypeDef::Class { name, .. } = t.program.type_def(*class) else {
-                return None;
-            };
-            let qualified = axle_hir::naming::ctor_of(name);
-            t.program
-                .functions
-                .iter()
-                .find(|f| f.name == qualified)
-                .map(|f| f.id)
-        }
-        // A trait call resolves to a class body only at the
-        // RTTI dispatch site; there is no single static signature to
-        // read ownership annotations from here.
-        HirCallTarget::TraitMethod { .. } => None,
-        HirCallTarget::Builtin(_)
-        | HirCallTarget::VectorBuiltin { .. }
-        | HirCallTarget::Lambda(_)
-        | HirCallTarget::Import(_) => None,
+        // A `new Class(..)` allocation has no positional method slot the
+        // shared resolver indexes; resolve its ctor by name.
+        HirCallTarget::Constructor(class) => t.program.resolve_ctor_fid(*class),
+        // `Function` / `Method` (+ everything else → `None`) route through
+        // the one canonical positional resolver.
+        _ => t.program.resolve_call_fid(target),
     }
 }

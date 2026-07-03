@@ -23,7 +23,7 @@ use axle_hir::HirProgram;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         // A carried generic-collection body is stdlib-authored Axle that was
         // already ownership-checked at the stdlib build (on the template); its
         // per-instance clone carries compiler-managed refcount (the
@@ -32,12 +32,12 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // in-function E0508 balance check cannot see). Re-checking it here is
         // redundant and would flag that escaping co-ownership as an imbalance.
         if f.carried_body {
-            continue;
+            return;
         }
         mutate::check_function(f, errors);
         flow::check_function(program, f, errors);
         borrow_escape::check_function(f, errors);
-    }
+    });
 }
 
 #[cfg(test)]

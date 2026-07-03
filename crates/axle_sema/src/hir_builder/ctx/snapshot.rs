@@ -15,7 +15,7 @@
 
 use super::function_ctx::FunctionCtx;
 use super::lower_ctx::LowerCtx;
-use axle_hir::{HirNodeId, LocalId, ParamId};
+use axle_hir::{HirNodeId, LocalId, NodeIdAllocator, ParamId};
 
 /// Opaque snapshot of the per-function state of [`LowerCtx`]. Captured
 /// by [`LowerCtx::save_function_state`] before lowering a nested
@@ -37,16 +37,14 @@ impl LowerCtx {
     /// `SemaPipeline::freeze` so Phase 2 passes (`inline_trivial`) can
     /// mint additional ids on top of the same high-water mark.
     pub(crate) fn alloc_hir_node_id(&mut self) -> HirNodeId {
-        let id = HirNodeId::new(self.next_hir_node_id);
-        self.next_hir_node_id += 1;
-        id
+        self.node_ids.fresh()
     }
 
     /// Read-only view on the next-id counter, used by
     /// `SemaPipeline::freeze` to seed `HirProgram::next_node_id` once
     /// lowering is done.
     pub(crate) fn next_hir_node_id(&self) -> u32 {
-        self.next_hir_node_id
+        self.node_ids.high_water()
     }
 
     /// Write-back the next-id counter after an out-of-band id minting
@@ -55,23 +53,34 @@ impl LowerCtx {
     /// post-loop high-water mark so subsequent `alloc_hir_node_id`
     /// calls keep handing out fresh ids.
     pub(crate) fn set_next_hir_node_id(&mut self, v: u32) {
-        self.next_hir_node_id = v;
+        self.node_ids = NodeIdAllocator::new(v);
+    }
+
+    /// Run an out-of-band id-minting session (generic-instantiation body
+    /// substitution / trait-default clone) with a fresh allocator seeded
+    /// from the current counter, then republish the post-session high-water
+    /// mark to **both** the live `LowerCtx` counter and its `HirProgram`
+    /// snapshot. Writing only one leaves the other stale and collides ids on
+    /// the next clone — this guard makes forgetting one impossible.
+    pub(crate) fn with_node_ids<R>(&mut self, f: impl FnOnce(&mut NodeIdAllocator) -> R) -> R {
+        let mut ids = NodeIdAllocator::new(self.next_hir_node_id());
+        let out = f(&mut ids);
+        let next = ids.high_water();
+        self.program.next_node_id = next;
+        self.set_next_hir_node_id(next);
+        out
     }
 
     /// Mint a fresh [`LocalId`]. Per-function numbering is the
     /// caller's responsibility; this helper just hands out the
     /// next unused value.
     pub(crate) fn alloc_local_id(&mut self) -> LocalId {
-        let id = LocalId::new(self.fn_ctx.next_local_id);
-        self.fn_ctx.next_local_id += 1;
-        id
+        self.fn_ctx.next_local_id.fresh()
     }
 
     /// Mint a fresh [`ParamId`].
     pub(crate) fn alloc_param_id(&mut self) -> ParamId {
-        let id = ParamId::new(self.fn_ctx.next_param_id);
-        self.fn_ctx.next_param_id += 1;
-        id
+        self.fn_ctx.next_param_id.fresh()
     }
 
     /// Begin lowering a fresh function body. Installs a blank

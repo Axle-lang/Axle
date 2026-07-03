@@ -31,6 +31,7 @@ pub(super) use tuple::{tuple_access, tuple_init};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_aggregate_struct;
 use axle_hir::{HirType, HirTypeDef, TypeId};
 use inkwell::values::BasicValueEnum;
 
@@ -79,11 +80,12 @@ pub(in crate::hir_codegen) fn wrap_enum_tag<'ctx>(
         .type_mapper
         .user_type(enum_ty.0)
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))?;
-    let agg = cg
-        .mcg
-        .builder
-        .build_insert_value(enum_st.get_undef(), v, 0, labels::LL_ENUM_TAG)?;
-    Ok(agg.into_struct_value().into())
+    let agg = expect_aggregate_struct(
+        cg.ir()
+            .insert_value(enum_st.get_undef(), v, 0, labels::LL_ENUM_TAG)?,
+        "enum-tag wrap insert yields the single-field struct",
+    )?;
+    Ok(agg.into())
 }
 
 /// `true` when `ty` is a user `enum`. Single predicate for the

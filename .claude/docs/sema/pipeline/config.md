@@ -14,8 +14,10 @@ selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
 
 ## `TransformsToggle`
 
-One `bool` per pipeline transform. `hir_passes::pipeline::run_pre_check`
-/ `run_post_check` skip the disabled passes.
+One `bool` per pipeline transform. Each field is the `gate` of one row
+in the `hir_passes/transforms_schedule.rs` tables —
+`transforms_schedule::run_pre_check` / `run_post_check` skip the
+disabled passes.
 
 ```rust
 // crates/axle_sema/src/hir_passes/pipeline.rs
@@ -54,7 +56,7 @@ pub(crate) struct TransformsToggle {
 `abs_idiom` and `array_idioms` are **not** separate toggles — they
 are sibling canonicalisation passes that ride on `peephole`. There is
 one `bool` per shipped pass; a new transform lights up by adding its
-field here and a slot in `run_pre_check` / `run_post_check`.
+field here and one row in `hir_passes/transforms_schedule.rs`.
 
 ## `DiagnosticToggle`
 

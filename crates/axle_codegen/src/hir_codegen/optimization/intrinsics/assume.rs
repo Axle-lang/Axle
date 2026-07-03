@@ -60,9 +60,7 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
         return Ok(());
     }
     let assume_fn = intr_assume(cg.context, &cg.mcg.module);
-    cg.mcg
-        .builder
-        .build_call(assume_fn, &[cond.into()], labels::LL_NOOP)?;
+    cg.ir().call(assume_fn, &[cond.into()], labels::LL_NOOP)?;
     Ok(())
 }
 
@@ -94,7 +92,7 @@ mod tests {
             .module
             .add_function("probe", void_ty.fn_type(&[], false), None);
         let entry = context.append_basic_block(f, "entry");
-        cg.mcg.builder.position_at_end(entry);
+        cg.ir().position(entry);
         cg
     }
 
@@ -123,17 +121,15 @@ mod tests {
         // A runtime fact: `icmp ne i64 %x, 0` built from an alloca load
         // so it isn't constant-folded.
         let i64_ty = context.i64_type();
-        let slot = cg.mcg.builder.build_alloca(i64_ty, "x").expect("alloca");
+        let slot = cg.ir().alloca_in_entry(i64_ty, "x").expect("alloca");
         let loaded = cg
-            .mcg
-            .builder
-            .build_load(i64_ty, slot, "v")
+            .ir()
+            .load(i64_ty, slot, "v")
             .expect("load")
             .into_int_value();
         let cond = cg
-            .mcg
-            .builder
-            .build_int_compare(inkwell::IntPredicate::NE, loaded, i64_ty.const_zero(), "ne")
+            .ir()
+            .int_compare(inkwell::IntPredicate::NE, loaded, i64_ty.const_zero(), "ne")
             .expect("icmp");
         emit_assume(&mut cg, cond).expect("emit_assume must succeed");
         let ir = cg.mcg.module.print_to_string().to_string();

@@ -34,6 +34,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tools/lib/test_boundary.sh
 source "${SCRIPT_DIR}/lib/test_boundary.sh"
+# shellcheck source=tools/lib/scan.sh
+source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
@@ -41,46 +43,24 @@ TARGETS=(
     "${ROOT}/crates/axle_codegen/src"
 )
 
-# Grep pattern — any of the sentinel fields written explicitly.
-PATTERN='fp_mode:[[:space:]]*.*FpMode::default\(\)\|may_throw:[[:space:]]*false\|uses_arena:[[:space:]]*false\|ctor_inits_all:[[:space:]]*false\|effective_return_type:[[:space:]]*.*HirType::Unit\|inline_hint:[[:space:]]*.*InlineHint::\|link_name:[[:space:]]*None'
+# Grep pattern — any of the analysis-phase sentinel fields written explicitly.
+# Alternation is `|` (this runs under `grep -E`; a `\|` there is a *literal*
+# pipe, which is why the earlier BRE-style pattern silently never matched).
+#
+# `link_name: None` is deliberately NOT matched: it is a field of the
+# `HirFunctionBuilder` struct too (its `new` seeds `link_name: None`), and this
+# line-based grep cannot tell a `HirFunction { … }` literal from the builder's
+# own field init — so matching it is a false positive. The six fields below are
+# unique to `HirFunction`, so they scope the check without that ambiguity.
+PATTERN='fp_mode:[[:space:]]*.*FpMode::default\(\)|may_throw:[[:space:]]*false|uses_arena:[[:space:]]*false|ctor_inits_all:[[:space:]]*false|effective_return_type:[[:space:]]*.*HirType::Unit|inline_hint:[[:space:]]*.*InlineHint::'
 
-HITS=$(mktemp)
-trap 'rm -f "$HITS"' EXIT
+# The helper drops tests.rs/*_tests.rs/src/tests; the extra `grep -vE
+# '/tests/'` preserves the original's broader `*/tests/*` whole-file skip.
+hits=$(scan_production_hits "$PATTERN" "${TARGETS[@]}" | grep -vE '/tests/' || true)
 
-found_any=0
-
-for dir in "${TARGETS[@]}"; do
-    if [[ ! -d "$dir" ]]; then continue; fi
-    while IFS= read -r file; do
-        base=$(basename "$file")
-        # Whole-file skips: dedicated test files.
-        case "$base" in
-            tests.rs|*_tests.rs) continue ;;
-        esac
-        case "$file" in
-            */tests/*) continue ;;
-        esac
-
-        line_hits=$(grep -nE "$PATTERN" "$file" || true)
-        if [[ -z "$line_hits" ]]; then continue; fi
-
-        # Determine where inline test module begins.
-        test_start=$(test_boundary_line "$file")
-
-        while IFS= read -r hit; do
-            line_no=$(echo "$hit" | cut -d: -f1)
-            if (( line_no < test_start )); then
-                rel="${file#"$ROOT/"}"
-                echo "[FORBIDDEN] ${rel}:${hit}" >> "$HITS"
-                found_any=1
-            fi
-        done <<< "$line_hits"
-    done < <(find "$dir" -name '*.rs' -type f)
-done
-
-if (( found_any == 1 )); then
+if [[ -n "$hits" ]]; then
     echo "HirFunction analysis-phase default fields written explicitly in production code:"
-    cat "$HITS"
+    printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Replace the redundant fields with ..Default::default()."
     echo "Only specify fields with non-default values at the construction site."

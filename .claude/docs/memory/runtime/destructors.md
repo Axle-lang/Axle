@@ -38,22 +38,49 @@ Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 - **`HeapShared` binding** → `RefcountDec` ; on `count == 0` the dec branch calls the destructor then `axle_shared_free`.
 - **`HeapAlloc` / `MallocArray`** → `libc::free(ptr)` ; if the type carries a `drop()`, the destructor fires from the dec branch of an enclosing `Shared<T>` wrapper.
 - **`StackAlloc` of a user class with `drop()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
-- **`T[]` with refcounted or destructor-bearing element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd or destructed individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Element cleanup walk".
+- **`T[]` with refcounted, destructor-bearing, or owned-`string` element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd, destructed, or `axle_string_free`d individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Element cleanup walk".
 
-**Generic stdlib collections — owned/`Shared` elements (not yet supported).**
-A `HashMap`/`HashSet`/`ArrayList` whose element needs per-element teardown
-does **not** compile today: the element-store `add(value)` puts a borrow into
-a backing-array slot that outlives the call, so it escapes its owner — for both
-a `Shared<U>` and an `own` class element (E0513). (The type flattens fine —
-`mono_dimension_in` peels to the inner `User(id)` → `i64` — and the nested type
-parses, so the store-escape is the blocker, not the ABI or syntax.) Because the
-collection bodies are carried from the stdlib build (see
-[`../../sema/lowering/stdlib-generic-monomorphisation.md`](../../sema/lowering/stdlib-generic-monomorphisation.md)),
-their `FreeArray.element_cleanup` is frozen as `None` (the element was a
-`TypeParam`), so the element walk above never runs for them — the leak this
-would cause is therefore **unreachable**. The full design that lifts the
-blocker and re-derives the per-element `RefcountDec` / `DtorThenFree` per
-instance is in [`.claude/plans/owned-collections.md`](../../../plans/owned-collections.md).
+**Generic stdlib collections — owned element teardown.**
+A `HashMap` / `HashSet` / `ArrayList` synthesises a field-freeing destructor
+per monomorphised instance (`hir_builder::synth_dtor`). The backing arrays are
+carried from the stdlib build with an abstract `TypeParam` element, so the
+per-instance classification is re-derived once the element type is concrete:
+
+- A `Shared<U>[]` backing field frees each live slot via `RefcountDec` (the
+  matching per-store `RefcountInc` is inserted by
+  `instantiate::element_ownership::insert_element_incs` on every public mutator,
+  balancing co-ownership across grows / rehashes).
+- A `string[]` backing field frees each live slot via `FreeString`. The field
+  is stamped element-owning at instantiation
+  (`HirProgram::owned_string_array_fields`, monomorphised `T[] → string[]`),
+  which gates `synth_dtor::owned_field_cleanup` to pass
+  `StringElemOwnership::Owned` to the shared classifier. A plain user `string[]`
+  is never stamped, so its (possibly aliased) elements stay unfreed.
+
+Rehash / grow copies each slot old → new as a **move** (an `Index`-valued
+store, not a co-owning param store) and frees the old buffer bare, so a moved
+element is never freed by the old buffer's teardown — the `FreeString` leaf
+inherits this move-safety verbatim as a peer of `RefcountDec`.
+
+The **reclaim** of an element displaced without a move-out — `HashMap.put` over
+an existing key, an insert into a `remove` tombstone — is closed by a
+`HirStmtKind::ReclaimSlot { place, cleanup }` node inserted before the
+overwriting store. `instantiate::element_ownership::insert_reclaim_and_mark_moves`
+(sibling of the store-inc, under the same public-mutator gate) drops the
+displaced slot; codegen (`hir_codegen::mem::reclaim_slot`) loads the slot,
+null-skips, and dispatches on the **same** `ArrayElementCleanup` disposition as
+the teardown walk (`FreeString` frees the displaced string, `RefcountDec` decs a
+co-owned `Shared<U>`), so one mechanism unifies the `string` and `Shared<U>`
+reclaims. A null (fresh / tombstoned) slot is a no-op, so a plain insert is
+unaffected; the rewrite never runs in a rehash/grow helper (the displaced
+element there is a move, not a drop).
+
+For a move-in owned `string` element the rewrite also stamps the source
+parameter `ContainerMove::Consumes`, so the ownership flow check rejects a
+use-after-move-into-collection with E0501 — a co-owned `Shared<U>` element is
+**never** consumed (the caller keeps its reference). Owned-class (`HeapOwned`)
+elements are the pending follow-on: the `classify` / disposition path is already
+general (`DtorThenFree`), but their fields are not yet stamped or consumed.
 
 ### Arena objects
 
@@ -110,9 +137,11 @@ leak / leave the refcount imbalanced.
 "Sema decides, codegen reads" closes the gap:
 
 1. **Sema** (`drop_insertion::stamp_throwing_calls`) snapshots, for every
-   site that can throw — each throwing `Call` **and** each ctor-invoking
+   site that can throw — each throwing `Call`, each ctor-invoking
    allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
-   `SharedAlloc`, recorded by the `CallIdCollector`) — the scope-exit
+   `SharedAlloc`), **and** each `Await` / `AwaitTimeout` (an await polls
+   for a coroutine / thread throw exactly like a throwing call), all
+   recorded by the `CallIdCollector` — the scope-exit
    cleanups active *at that point* in LIFO order, into
    `HirProgram::call_site_unwind_cleanups: HashMap<HirNodeId, Vec<HirStmt>>`.
 2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try
@@ -122,7 +151,10 @@ leak / leave the refcount imbalanced.
    passes the alloc expr's node id into the same post-call unwind check,
    so the locals live at `new C(…)` are released when the ctor throws
    (invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp`; sample
-   `memory/owned_locals_freed_on_ctor_throw.axle`).
+   `memory/owned_locals_freed_on_ctor_throw.axle`). The await lowerings
+   (`concurrency/await_op.rs`) thread the `Await` / `AwaitTimeout` node id
+   into the same check, so an owned local live across a throwing await is
+   released too (sample `memory/owned_locals_freed_on_await_unwind.axle`).
 
 Sound against double-free: this edge propagates **out of** the frame, so
 the normal-path decs for those same locals are never also reached, and

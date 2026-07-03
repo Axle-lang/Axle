@@ -7,6 +7,7 @@ use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
 use axle_hir::{HirThrowStmt, HirType, HirTypeDef};
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -143,11 +144,10 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let name_ptr = intern_cstring(cg, class_name, labels::LL_CSTR)?;
     let ptr_ty = cg.opaque_ptr_type();
-    let message = cg
-        .mcg
-        .builder
-        .build_load(ptr_ty, value, labels::LL_THROW_MSG)?
-        .into_pointer_value();
+    let message = expect_ptr(
+        cg.ir().load(ptr_ty, value, labels::LL_THROW_MSG)?,
+        "exception message field loads as a pointer",
+    )?;
     RuntimeCall::new(cg, symbol::NATIVE_THROW, RuntimeReturn::Void)
         .arg_ptr(name_ptr)
         .arg_ptr(message)

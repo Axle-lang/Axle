@@ -42,12 +42,17 @@ pub(crate) fn check(
     } else {
         (None, None)
     };
+    // A terminal `else` block and an `else if` chain are mutually
+    // exclusive in the source grammar; fold them into the single
+    // `else_arm` sum (block wins if both were somehow present).
+    let else_arm = else_hir
+        .map(axle_hir::HirElse::Block)
+        .or_else(|| else_if_hir.map(axle_hir::HirElse::ElseIf));
     HirStmt::new(
         HirStmtKind::If(HirIfStmt {
             condition: cond,
             then_block: then_hir,
-            else_block: else_hir,
-            else_if: else_if_hir,
+            else_arm,
         }),
         span,
     )
@@ -72,8 +77,8 @@ mod tests {
         let HirStmtKind::If(i) = stmt.kind else {
             panic!();
         };
-        assert!(i.else_block.is_none());
-        assert!(i.else_if.is_none());
+        assert!(i.else_block().is_none());
+        assert!(i.else_if().is_none());
     }
 
     #[test]
@@ -86,6 +91,6 @@ mod tests {
         let HirStmtKind::If(i) = stmt.kind else {
             panic!();
         };
-        assert!(i.else_block.is_some());
+        assert!(i.else_block().is_some());
     }
 }

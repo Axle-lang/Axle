@@ -15,6 +15,12 @@
 //! * `DtorThenFree(class)` — user class with a `drop()` destructor. Codegen
 //!   emits `<class>::__dtor(slot) + libc::free(slot)` on every
 //!   non-null slot before the buffer is freed.
+//! * `FreeString` — owned `string` element (a collection's stamped backing
+//!   field). Codegen emits `axle_string_free(slot)` on every non-null slot
+//!   before the buffer is freed — no dtor branch (a `string` carries no
+//!   destructor). The call is safe on a literal (the runtime no-ops on the
+//!   static length-tag) and on an unwritten capacity slot (zeroed → null →
+//!   skipped by the walk).
 //!
 //! The walk reads the dynamic-array length from the `i64`
 //! immediately above the user-visible pointer — the array layout
@@ -25,6 +31,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{ArrayElementCleanup, HirExpr};
@@ -57,6 +64,9 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
                 emit_dtor_then_free(cg, Some(class), slot_ptr)
             })?;
         }
+        ArrayElementCleanup::FreeString => {
+            emit_element_walk(cg, arr_ptr, emit_free_string_slot)?;
+        }
     }
 
     // The user-visible pointer sits past the `[ capacity | length ]`
@@ -77,7 +87,7 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 /// releases storage and never runs a user destructor, so the dtor call
 /// must come from here or U's RAII resources leak on the array's last
 /// owning drop.
-fn emit_refcount_dec_slot<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn emit_refcount_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class: Option<axle_hir::TypeId>,
     slot_ptr: PointerValue<'ctx>,
@@ -86,41 +96,33 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
 
-    let dec_ret = RuntimeCall::new(
-        cg,
-        &dec_sym,
-        RuntimeReturn::Basic(i32_ty.as_basic_type_enum()),
-    )
-    .arg_ptr(slot_ptr)
-    .build(labels::LL_REFCOUNT_DEC)?
-    .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
-    .into_int_value();
+    let dec_ret = expect_int(
+        RuntimeCall::new(
+            cg,
+            &dec_sym,
+            RuntimeReturn::Basic(i32_ty.as_basic_type_enum()),
+        )
+        .arg_ptr(slot_ptr)
+        .build(labels::LL_REFCOUNT_DEC)?
+        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?,
+        "axle_refcount_decrement returns the i32 strong count",
+    )?;
 
     let parent_fn = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let drop_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_REFCOUNT_DROP_BB);
-    let end_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_REFCOUNT_END_BB);
+    let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
+    let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
 
     let one = i32_ty.const_int(1, false);
-    let is_zero = cg.mcg.builder.build_int_compare(
-        IntPredicate::EQ,
-        dec_ret,
-        one,
-        labels::LL_REFCOUNT_IS_ZERO,
-    )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(is_zero, drop_bb, end_bb)?;
+    let is_zero =
+        cg.ir()
+            .int_compare(IntPredicate::EQ, dec_ret, one, labels::LL_REFCOUNT_IS_ZERO)?;
+    cg.ir().cond_br(is_zero, drop_bb, end_bb)?;
 
-    cg.mcg.builder.position_at_end(drop_bb);
+    cg.ir().position(drop_bb);
     // Run U's destructor before releasing the storage — `axle_shared_free`
     // frees the block but never invokes the user dtor, so without this the
     // element's RAII resources leak on the array's last owning drop. Mirrors
@@ -128,19 +130,33 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     if let Some(class) = class {
         if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
             let dtor_fn = cg.resolve_function(dtor_fid)?;
-            cg.mcg.builder.build_call(
-                dtor_fn,
-                &[slot_ptr.into()],
-                labels::LL_REFCOUNT_DTOR_CALL,
-            )?;
+            cg.ir()
+                .call(dtor_fn, &[slot_ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
         }
     }
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(slot_ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
-    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+    cg.ir().br(end_bb)?;
 
-    cg.mcg.builder.position_at_end(end_bb);
+    cg.ir().position(end_bb);
+    Ok(())
+}
+
+/// Per-slot `axle_string_free` for an owned `string` element. The mirror
+/// of [`emit_refcount_dec_slot`] without the last-strong / dtor branch: a
+/// `string` carries no refcount header and no user destructor, so the slot
+/// is released in one call. The walk only reaches this for a non-null slot
+/// (its null-skip), and the runtime's `axle_string_free` no-ops on a
+/// literal (the static length-tag), so no guard is needed here.
+pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    slot_ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let free_sym = cg.abi().resolve_runtime(fn_name::STRING_FREE)?;
+    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+        .arg_ptr(slot_ptr)
+        .build(labels::LL_ARR_FREE_STRING_CALL)?;
     Ok(())
 }
 
@@ -162,9 +178,8 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     if let Some(class) = class {
         if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
             let dtor_fn = cg.resolve_function(dtor_fid)?;
-            cg.mcg
-                .builder
-                .build_call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
+            cg.ir()
+                .call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
         }
     }
     let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
@@ -198,58 +213,41 @@ where
         ARRAY_LEN_OFFSET,
         labels::LL_ARR_FREE_LEN_GEP,
     )?;
-    let len_val = cg
-        .mcg
-        .builder
-        .build_load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?
-        .into_int_value();
+    let len_val = expect_int(
+        cg.ir().load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?,
+        "dynamic-array length header is i64",
+    )?;
 
     let parent_fn = cg
-        .mcg
-        .builder
-        .get_insert_block()
+        .ir()
+        .insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let header_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_HEADER_BB);
-    let body_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_BODY_BB);
-    let cleanup_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_CLEANUP_BB);
-    let cont_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_CONT_BB);
-    let exit_bb = cg
-        .context
-        .append_basic_block(parent_fn, labels::LL_ARR_FREE_EXIT_BB);
+    let header_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_HEADER_BB);
+    let body_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_BODY_BB);
+    let cleanup_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_CLEANUP_BB);
+    let cont_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_CONT_BB);
+    let exit_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_EXIT_BB);
 
-    let i_slot = cg
-        .mcg
-        .builder
-        .build_alloca(i64_ty, labels::LL_ARR_FREE_I_SLOT)?;
-    cg.mcg.builder.build_store(i_slot, i64_ty.const_zero())?;
-    cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    // Entry-block alloca: `emit_element_walk` can run inside a user loop (a
+    // dynamic array declared-and-freed each iteration), so a body-positioned
+    // counter slot would re-allocate every iteration and overflow the stack.
+    // The per-invocation `store` below re-initialises it to 0.
+    let i_slot = cg.build_entry_alloca(i64_ty.into(), labels::LL_ARR_FREE_I_SLOT)?;
+    cg.ir().store(i_slot, i64_ty.const_zero())?;
+    cg.ir().br(header_bb)?;
 
-    cg.mcg.builder.position_at_end(header_bb);
-    let iv = cg
-        .mcg
-        .builder
-        .build_load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?
-        .into_int_value();
-    let in_range = cg.mcg.builder.build_int_compare(
-        IntPredicate::SLT,
-        iv,
-        len_val,
-        labels::LL_ARR_FREE_IN_RANGE,
+    cg.ir().position(header_bb);
+    let iv = expect_int(
+        cg.ir().load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?,
+        "array cleanup loop counter is i64",
     )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(in_range, body_bb, exit_bb)?;
+    let in_range =
+        cg.ir()
+            .int_compare(IntPredicate::SLT, iv, len_val, labels::LL_ARR_FREE_IN_RANGE)?;
+    cg.ir().cond_br(in_range, body_bb, exit_bb)?;
 
-    cg.mcg.builder.position_at_end(body_bb);
+    cg.ir().position(body_bb);
     // SAFETY: `iv` is bounded by the `SLT iv, len_val` header check above
     // (this block only runs when `iv < len`), and `len_val` was read from
     // the buffer's own length header, so `arr_ptr[iv]` is within the
@@ -260,33 +258,31 @@ where
             .builder
             .build_gep(opaque_ptr_ty, arr_ptr, &[iv], labels::LL_ARR_FREE_SLOT_GEP)?
     };
-    let elem = cg
-        .mcg
-        .builder
-        .build_load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?
-        .into_pointer_value();
+    let elem = expect_ptr(
+        cg.ir()
+            .load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?,
+        "array element slot loads a pointer",
+    )?;
     let is_null = cg
         .mcg
         .builder
         .build_is_null(elem, labels::LL_ARR_FREE_IS_NULL)?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(is_null, cont_bb, cleanup_bb)?;
+    cg.ir().cond_br(is_null, cont_bb, cleanup_bb)?;
 
-    cg.mcg.builder.position_at_end(cleanup_bb);
+    cg.ir().position(cleanup_bb);
     body(cg, elem)?;
     if !cg.current_block_is_terminated() {
-        cg.mcg.builder.build_unconditional_branch(cont_bb)?;
+        cg.ir().br(cont_bb)?;
     }
 
-    cg.mcg.builder.position_at_end(cont_bb);
+    cg.ir().position(cont_bb);
     let next =
         cg.mcg
             .builder
             .build_int_add(iv, i64_ty.const_int(1, false), labels::LL_ARR_FREE_NEXT)?;
-    cg.mcg.builder.build_store(i_slot, next)?;
-    cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    cg.ir().store(i_slot, next)?;
+    cg.ir().br(header_bb)?;
 
-    cg.mcg.builder.position_at_end(exit_bb);
+    cg.ir().position(exit_bb);
     Ok(())
 }

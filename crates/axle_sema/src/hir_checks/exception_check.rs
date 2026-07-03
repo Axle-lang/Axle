@@ -53,7 +53,7 @@ use std::collections::HashSet;
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
-    for f in program.iter_user_functions() {
+    super::harness::for_each_user_function(program, errors, |f, errors| {
         // The function's own `!` set, as the `TypeId` of each declared
         // exception class — coverage is decided by id, not simple name,
         // so a same-named class from another crate cannot alias it.
@@ -68,7 +68,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             errors,
         };
         visitor.visit_block(&f.body);
-    }
+    });
 }
 
 struct ExceptionVisitor<'a> {
@@ -308,24 +308,13 @@ impl<'a> ExceptionVisitor<'a> {
     /// is out of range — those targets behave as throws-free.
     fn callee_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
         match target {
-            HirCallTarget::Function(fid) => Some(*fid),
-            HirCallTarget::Method { class, method } => {
-                if let HirTypeDef::Class { methods, .. } = self.program.type_def(*class) {
-                    methods.get(method.0 as usize).copied()
-                } else {
-                    None
-                }
-            }
+            // O(1) ctor index (a `Constructor` has no positional method
+            // slot the shared resolver indexes).
             HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
-            // A trait call has no single static callee — its
-            // checked-throws clause is the union over implementors,
-            // resolved when the dispatch table lands. No static
-            // signature to inspect here.
-            HirCallTarget::TraitMethod { .. } => None,
-            HirCallTarget::Builtin(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Lambda(_)
-            | HirCallTarget::Import(_) => None,
+            // `Function` / `Method` (+ everything else → `None`, incl. a
+            // trait call whose throws-clause is a union resolved at the
+            // dispatch table) route through the canonical resolver.
+            _ => self.program.resolve_call_fid(target),
         }
     }
 }

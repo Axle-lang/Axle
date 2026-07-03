@@ -89,6 +89,15 @@ impl LocalId {
     }
 }
 
+impl From<u32> for LocalId {
+    /// The `From<u32>` the generic `IdAllocator<LocalId>` mints through, so a
+    /// per-function local minter is the shared checked allocator, not an
+    /// open-coded `next_local += 1`.
+    fn from(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 /// Identifier of a function parameter within a [`crate::HirFunction`].
 #[derive(
     Debug,
@@ -107,6 +116,15 @@ pub struct ParamId(pub u32);
 
 impl ParamId {
     pub const fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
+
+impl From<u32> for ParamId {
+    /// The `From<u32>` the generic `IdAllocator<ParamId>` mints through, so a
+    /// per-function param minter is the shared checked allocator, not an
+    /// open-coded `next_param += 1`.
+    fn from(id: u32) -> Self {
         Self(id)
     }
 }
@@ -178,6 +196,13 @@ pub struct HirNodeId(pub u32);
 
 impl HirNodeId {
     pub const fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
+
+impl From<u32> for HirNodeId {
+    /// The `From<u32>` the generic `IdAllocator<HirNodeId>` mints through.
+    fn from(id: u32) -> Self {
         Self(id)
     }
 }

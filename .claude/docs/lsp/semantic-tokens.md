@@ -1,7 +1,8 @@
 # LSP — semantic tokens
 
-`semantic_tokens.rs` walks the cached HIR and emits one token per
-classifiable node. The wire format is the LSP `Vec<u32>` of
+The `semantic_tokens/` module (`mod.rs`, `collector.rs`, `decls.rs`,
+`exprs.rs`, `encode.rs`, `legend.rs`) walks the cached HIR and emits
+one token per classifiable node. The wire format is the LSP `Vec<u32>` of
 5-tuples `(deltaLine, deltaChar, length, tokenType, tokenModifiers)`
 delta-compressed against the previous token.
 
@@ -138,4 +139,4 @@ Pending:
   contract that powers the identifier-only painting
 - [`vscode-extension.md`](vscode-extension.md) — theme
   configuration on the client side
-- `crates/axle_lsp/src/semantic_tokens.rs` — implementation
+- `crates/axle_lsp/src/semantic_tokens/` — implementation

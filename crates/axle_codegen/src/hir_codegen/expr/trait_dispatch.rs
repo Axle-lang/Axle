@@ -26,6 +26,7 @@ use crate::hir_codegen::exceptions;
 use crate::hir_codegen::expr::args;
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{FunctionId, HirExpr, HirNodeId, HirType, TypeId};
 use inkwell::values::BasicValueEnum;
 
@@ -69,19 +70,18 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // would prepend its exception header and shift the tag). Read it
     // directly off the object pointer.
     let i32_ty = cg.context.i32_type();
-    let tag = cg
-        .mcg
-        .builder
-        .build_load(i32_ty, recv_ptr, labels::LL_TRAIT_TAG_LOAD)?
-        .into_int_value();
+    let tag = expect_int(
+        cg.ir().load(i32_ty, recv_ptr, labels::LL_TRAIT_TAG_LOAD)?,
+        "trait dispatch receiver __type_id loads as an i32",
+    )?;
 
     let current_fn = cg.current_function()?;
     let merge_bb = cg
-        .context
-        .append_basic_block(current_fn, labels::LL_TRAIT_DISPATCH_MERGE);
+        .ir()
+        .append_in(current_fn, labels::LL_TRAIT_DISPATCH_MERGE);
     let default_bb = cg
-        .context
-        .append_basic_block(current_fn, labels::LL_TRAIT_DISPATCH_DEFAULT);
+        .ir()
+        .append_in(current_fn, labels::LL_TRAIT_DISPATCH_DEFAULT);
 
     // A non-Unit result is funnelled through a slot the cases store into
     // and the merge reads back, sidestepping a phi over the case blocks.
@@ -97,8 +97,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .enumerate()
         .map(|(i, (_, fid))| {
             (
-                cg.context
-                    .append_basic_block(current_fn, &labels::ll_trait_case(i)),
+                cg.ir().append_in(current_fn, &labels::ll_trait_case(i)),
                 *fid,
             )
         })
@@ -111,19 +110,16 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .zip(case_blocks.iter())
         .map(|((class_id, _), (bb, _))| (i32_ty.const_int(class_id.0 as u64, false), *bb))
         .collect();
-    cg.mcg.builder.build_switch(tag, default_bb, &cases)?;
+    cg.ir().switch(tag, default_bb, &cases)?;
 
     for (bb, fid) in &case_blocks {
-        cg.mcg.builder.position_at_end(*bb);
+        cg.ir().position(*bb);
         let fn_val = cg.resolve_function(*fid)?;
-        let site = cg
-            .mcg
-            .builder
-            .build_call(fn_val, &lowered, labels::LL_CALL)?;
+        let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;
         if let (Some(slot), Some(v)) = (slot, llvm_helpers::call_site_basic(site)) {
-            cg.mcg.builder.build_store(slot, v)?;
+            cg.ir().store(slot, v)?;
         }
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        cg.ir().br(merge_bb)?;
     }
 
     // Conformance makes the implementor set exhaustive, so no tag outside
@@ -132,14 +128,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // which prints the diagnostic and aborts — rather than a bare
     // `unreachable` (silent UB: `ud2` at -O0, `undef`-poisoned control
     // flow at -O1+).
-    cg.mcg.builder.position_at_end(default_bb);
+    cg.ir().position(default_bb);
     call_builder::emit_panic_msg(
         cg,
         msg::TRAIT_DISPATCH_NO_MATCH_PANIC,
         labels::LL_TRAIT_DISPATCH_ABORT,
     )?;
 
-    cg.mcg.builder.position_at_end(merge_bb);
+    cg.ir().position(merge_bb);
     // Any case body may have stashed an exception — poll once on the
     // merged path so an enclosing `try` dispatches and an outer frame
     // eventually catches it.

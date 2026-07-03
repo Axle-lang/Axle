@@ -17,10 +17,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::program::collect_trait_closure;
-use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, HirTypeDef,
-    ImplSelfMethod, TypeId,
-};
+use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirType, HirTypeDef, ImplSelfMethod, TypeId};
 
 /// The `impl Self` value-self function id for a `(trait, receiver)` pair, or
 /// `None` when no `impl Self` row declares a body for that exact receiver
@@ -69,16 +66,7 @@ pub(super) fn try_impl_self_method(
     let mut call_args = Vec::with_capacity(extra.len() + 1);
     call_args.push(recv.clone());
     call_args.extend(extra.iter().cloned());
-    Some(ctx.make_expr(
-        span,
-        ret,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::Function(fid),
-            args: call_args,
-            callee_span: span,
-            effect: Default::default(),
-        }),
-    ))
+    Some(ctx.make_call(span, ret, HirCallTarget::Function(fid), call_args, span))
 }
 
 /// Resolve `recv.method(args)` where `recv` has a generic type-parameter
@@ -134,14 +122,5 @@ pub(super) fn try_trait_default_method(
     // trait-typed dispatch of the same defaulted method land on one body.
     let fid = ctx.program.trait_default_impl_for(class_id, method)?;
     let ret = ctx.program.function(fid).return_type.clone();
-    Some(ctx.make_expr(
-        span,
-        ret,
-        HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::Function(fid),
-            args: call_args,
-            callee_span: span,
-            effect: Default::default(),
-        }),
-    ))
+    Some(ctx.make_call(span, ret, HirCallTarget::Function(fid), call_args, span))
 }

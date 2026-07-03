@@ -23,23 +23,27 @@ This is a specification-first repository. All implementation decisions are docum
 ```
 .claude/docs/          Internal compiler specs (per-area folders)
 ├── README.md          Top-level index (reading order + per-crate links)
-├── overview/          Philosophy + pipeline + crate-layout (R-01 … R-08)
+├── overview/          Philosophy + pipeline + crate-layout (R-01 … R-09)
 ├── sema/              AST → HIR + analyses (pipeline, lowering, transforms,
 │                      checks, analyses, typing)
 ├── codegen/           HIR → LLVM IR + binary (pipeline, types, lowering,
 │                      optimization, runtime-interface, binary)
 ├── memory/            Ownership keywords, escape analysis, 4-tier model
+├── concurrency/       Two worlds (threads + coroutines), event loop, IO reactor
 ├── errors/            Catalogue + style guide (ariadne rendering)
 ├── runtime/           libaxle_runtime contract (console, lang, …)
 ├── stdlib/            Per-module stdlib specs (collections, io, net, …)
 ├── lsp/               LSP architecture (capabilities, completion, hover, project model)
+├── fmt/               Source formatter (axle_fmt, Prettier-style pretty-printer)
 ├── simd/              SIMD types + auto-vectorize (shipped)
 ├── gpu/               GPU compute (spec only, forward-looking)
+├── north-star.md      Target surface vs shipped (trait / dyn / @derive / …)
 └── language.md        User-facing language spec
 
 .claude/roadmap/       Open-work ledger
 ├── README.md
 ├── remaining.md       Open items (priorities, BUG-* references)
+├── optimisations.md   Optimisation backlog
 └── lsp-roadmap.md     LSP-specific follow-ups
 
 .claude/rules/
@@ -52,7 +56,7 @@ This is a specification-first repository. All implementation decisions are docum
 ├── dev.md             Feature implementer in Rust (strict CONV-001…036, code-first)
 ├── tests.md           Samples & invariants owner (compile_pass/fail = ground truth)
 ├── reviewer.md        Harsh code review agent (S1-S4 severity levels)
-├── coherence.md       Architecture coherence and layer validation (R-01…R-08)
+├── coherence.md       Architecture coherence and layer validation (R-01…R-09)
 ├── bug-hunter.md      Proactive crash/safety/miscompile sweep (panics, drift, unsafe)
 ├── diagnostics.md     Error-message quality + E0xxx catalogue (ariadne, hints)
 ├── debugger.md        Single-bug diagnosis (isolate the faulty stage via --emit)
@@ -80,8 +84,8 @@ docs/                  User-facing mdbook (install / language / stdlib)
 ### 1. Implementation Order (Strict Dependency Sequencing)
 
 Specs live under `.claude/docs/` organised by area (`overview/`,
-`sema/`, `codegen/`, `memory/`, `runtime/`, `stdlib/`, `errors/`,
-`simd/`, `gpu/`). The HIR-first pipeline:
+`sema/`, `codegen/`, `memory/`, `concurrency/`, `runtime/`, `stdlib/`,
+`errors/`, `lsp/`, `fmt/`, `simd/`, `gpu/`). The HIR-first pipeline:
 
 ```
 PROJECT        axle_project resolves multi-file (axle.toml + import graph → one merged unit)
@@ -116,10 +120,13 @@ crates/
 ├── axle_diagnostics/    L1 — Span / SourceMap / Diagnostic / Severity / ErrorCode
 ├── axle_ast/            L1 — AST nodes + Visitor trait (pure, zero external deps)
 ├── axle_hir/            L1 — HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata
+├── axle_sema_kernel/    L0 — Language-agnostic sema kernel (pass scheduler + fixpoint engine)
+├── axle_codegen_kernel/ L0 — HIR-agnostic IR kernel (FnBuilder, PhiSeal, Diamond, expect_* downcasts)
 ├── axle_lexer/          L2 — Tokenizer (logos)
 ├── axle_parser/         L2 — Recursive descent + Pratt → AST
 ├── axle_sema/           L2 — AST → HIR + ownership / exception / type / escape walkers
 ├── axle_project/        L3 — Package model shared by CLI + LSP (axle.toml, import graph, merge)
+├── axle_fmt/            L3 — Source formatter (tokenize + parse → Doc → text; stops at the parser)
 ├── axle_codegen/        L3 — HIR → LLVM IR (inkwell) + binary emission (lld subprocess)
 ├── axle_runtime/        L3 — libaxle_runtime.a : arena, refcount, mutex, exception, FFI
 ├── axle_stdlib/         L3 — Stdlib (bitcode embedded + FFI native, .axle modules under axle/)
@@ -130,7 +137,7 @@ crates/
 └── axle_doc/            L4 — Stdlib doc-comment extractor → mdBook reference pages
 ```
 
-A 17th crate, `axle_fuzz`, lives outside the workspace (nightly-only
+A 20th crate, `axle_fuzz`, lives outside the workspace (nightly-only
 `cargo-fuzz` targets + the HIR structural oracle).
 
 **This isolation is critical**:
@@ -161,29 +168,37 @@ All compiler errors include:
 
 Error *message strings* are centralised: codegen diagnostics live in `axle_codegen::error::msg::`, sema diagnostics in named `SemanticError::*` factories. Multi-line inline `format!(` in error sites is banned (grep returns zero matches).
 
-### 4. Layered Architecture (L1 data → L2 front-end → L3 back-end → L4 drivers)
+### 4. Layered Architecture (L0 kernel → L1 data → L2 front-end → L3 back-end → L4 drivers)
 
-The 16 crates form a strict descending hierarchy (rules R-01…R-08, see
+The 19 crates form a strict descending hierarchy (rules R-01…R-09, see
 `.claude/docs/overview/crate-layout.md`):
 
 ```
 L4 DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc
   │ use          (pipeline orchestration, CLI, LSP, bench, doc gen)
   ▼
-L3 BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros · axle_project
-  │ use          (HIR → LLVM IR → binary; runtime C-ABI; stdlib; package model)
+L3 BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros · axle_project · axle_fmt
+  │ use          (HIR → LLVM IR → binary; runtime C-ABI; stdlib; package model; formatter)
   ▼
 L2 FRONT-END     axle_lexer · axle_parser · axle_sema
   │ use          (tokenize → AST → HIR + walkers; side-effect free)
   ▼
 L1 DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir
                  (pure: types, IDs, ABI consts, Span/Diagnostic, AST, HIR)
+  ▼
+L0 KERNEL        axle_sema_kernel · axle_codegen_kernel
+                 (language-agnostic mechanism: pass scheduler, fixpoint
+                  engine, guarded LLVM IR builder — no Axle domain type, R-09)
 ```
 
-Dependencies always descend (L4 → L3 → L2 → L1). Key rules:
-- `axle_codegen` depends on `axle_common` + `axle_hir` only — never on
-  AST, lexer, parser, or sema (R-06; codegen reads HIR, sema decides).
+Dependencies always descend (L4 → L3 → L2 → L1 → L0). Key rules:
+- `axle_codegen` depends on `axle_common` + `axle_hir` (+ its L0 kernel
+  `axle_codegen_kernel`) only — never on AST, lexer, parser, or sema
+  (R-06; codegen reads HIR, sema decides).
 - L1 is pure; L2 is side-effect free (no I/O, no `process::exit`).
+- L0 is Axle-agnostic: `axle_sema_kernel` depends only on `axle_common`,
+  `axle_codegen_kernel` only on `inkwell`; neither references an Axle
+  domain type (R-09, `tools/check_l0_purity.sh`).
 - No `match &kind` outside the codegen dispatchers (CONV-002); no HIR
   walker in codegen (CONV-001/028).
 
@@ -213,7 +228,7 @@ Checks all code for:
 #### 2. **@coherence** — Architecture (`agents/coherence.md`)
 
 Checks all modules for:
-- Correct layer placement (L1–L4)
+- Correct layer placement (L0–L4)
 - Valid dependency direction (always descending)
 - No circular imports
 - No upward imports (L1 → L3, L2 → L3 impl, etc.)
@@ -242,7 +257,7 @@ Before submitting work:
 - [ ] `clone()` justified (not borrow checker escape)
 - [ ] Useful comments only (intent / why) — no audit / temporary / process markers (CONV-029/031)
 - [ ] Doc comments on all `pub` functions (CONV-030)
-- [ ] Imports follow layer hierarchy (R-01…R-08); codegen reads HIR only
+- [ ] Imports follow layer hierarchy (R-01…R-09); codegen reads HIR only
 - [ ] **Errors & constants live in their canonical home — no local duplication**
   - Error *messages* → `axle_codegen::error::msg::*` (codegen) or `SemanticError::*` named factories (sema). No inline multi-line `format!(` at the diagnostic site.
   - ABI / runtime symbol names → `axle_common::abi::*` only (`ABI_MALLOC`, `ABI_PRINT`, …). Never hand-typed string literals in codegen / runtime calls.
@@ -262,7 +277,7 @@ first, then the targeted sub-page (e.g. `pipeline/dispatch.md` for
 adding a new HIR variant, `optimization/attrs-fn.md` for LLVM attribute
 work, …).
 
-### 2. Create the Crate (rare — the 16 crates cover the pipeline)
+### 2. Create the Crate (rare — the 19 crates cover the pipeline)
 
 `cargo init --lib crates/axle_<name>`, add it to the root `Cargo.toml`
 `[workspace] members`, pull shared deps from `[workspace.dependencies]`
@@ -365,7 +380,7 @@ Example: Parser uses Lexer output.
    - Sema consumes `&axle_ast::Program` and returns `axle_hir::HirProgram`
    - Codegen consumes `&axle_hir::HirProgram` (never AST)
 
-3. **Respect the 8 architectural rules** (see `.claude/docs/overview/crate-layout.md`):
+3. **Respect the 9 architectural rules** (see `.claude/docs/overview/crate-layout.md`):
    - `axle_codegen` depends on `axle_common` + `axle_hir` only — never on AST or sema.
    - All ABI symbol names live in `axle_common::abi` (`ABI_MALLOC`, `ABI_PRINT`, …).
    - L2 crates must stay side-effect free (no I/O, no globals, no `process::exit`).
@@ -389,7 +404,7 @@ Example: Parser uses Lexer output.
 When starting:
 
 1. **`.claude/docs/overview/pipeline.md`** + **`overview/crate-layout.md`** — 20 min read
-   - The compilation pipeline, the 16 crates, the L1-L4 layering, the 8 architectural rules (R-01 … R-08)
+   - The compilation pipeline, the 19 crates, the L0-L4 layering, the 9 architectural rules (R-01 … R-09)
 
 2. **`.claude/docs/sema/README.md` + `codegen/README.md` + `memory/README.md`** — core of the current pipeline
    - How AST → HIR is built, what walkers run, and which HIR variants codegen dispatches on
@@ -462,8 +477,10 @@ there. The two that shape the architecture: `inkwell 0.9`
 ## CI/CD
 
 GitHub Actions (`.github/workflows/ci.yml`) runs build + test +
-clippy `-D warnings` + `fmt --check` on every push/PR. The full
-definition of done is in the FAQ below.
+clippy `-D warnings` + `fmt --check` + a `guards` job executing the
+full `tools/check_*.sh` suite (`check_windows_cross.sh` excepted — that
+invariant is covered by the windows leg of the test matrix) on every
+push/PR. The full definition of done is in the FAQ below.
 
 ---
 
@@ -509,7 +526,7 @@ _Guardians (review / QA)_
 | Agent | Use when the task is… |
 |---|---|
 | `@reviewer` | a brutal quality/security review of written code (S1-S4) |
-| `@coherence` | checking layer placement, dependency direction, circular deps (R-01…R-08) |
+| `@coherence` | checking layer placement, dependency direction, circular deps (R-01…R-09) |
 | `@bug-hunter` | a proactive sweep for what crashes/corrupts/miscompiles (surviving `.unwrap()`/panic, sema↔codegen drift, bare `unsafe`, missing memory guarantees) |
 | `@diagnostics` | crafting or fixing an error message / allocating an E0xxx (the five non-negotiable rules + ariadne style) |
 

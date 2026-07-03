@@ -178,18 +178,17 @@ fn match_mod_divisor(op: OperatorRef) -> Option<HirExpr> {
 }
 
 fn match_abs_if(stmt: &HirStmt, target: LocalId) -> bool {
-    let HirStmtKind::If(HirIfStmt {
-        condition,
-        then_block,
-        else_block,
-        else_if,
-    }) = &stmt.kind
-    else {
+    let HirStmtKind::If(if_stmt) = &stmt.kind else {
         return false;
     };
-    if else_block.is_some() || else_if.is_some() {
+    if if_stmt.has_else() {
         return false;
     }
+    let HirIfStmt {
+        condition,
+        then_block,
+        ..
+    } = if_stmt;
     if !condition
         .as_operator()
         .is_some_and(|op| is_local_lt_zero(op, target))
