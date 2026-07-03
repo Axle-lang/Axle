@@ -340,7 +340,7 @@ fn collect_writes(block: &HirBlock) -> BlockWrites {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirProgram};
+    use axle_hir::{HirArithBinary, HirLocal, HirNodeId, HirProgram};
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -397,7 +397,7 @@ mod tests {
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         let mut cse = Cse {
             ids: &mut ids,
-            minter: super::LocalMinter::seeded(&locals),
+            minter: crate::hir_passes::LocalMinter::seeded(&locals),
         };
         cse.visit_block(&mut block);
         cse.minter.append_to(&mut locals);

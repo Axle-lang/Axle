@@ -286,6 +286,7 @@ mod tests {
 
     /// Build a rewriter that maps type id 3→11 (identity elsewhere) and run
     /// `body` — mirrors the stdlib-remap configuration.
+    #[allow(clippy::wildcard_enum_match_arm)]
     fn with_map3to11(body: &mut HirBlock, ids: &mut NodeIdAllocator) {
         let mut map = HashMap::new();
         map.insert(tid(3), tid(11));
@@ -308,6 +309,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::wildcard_enum_match_arm)]
     fn test_rewrite_retargets_field_origin_and_reallocs_ids() {
         let mut block = HirBlock::empty(Span::dummy());
         let recv = HirExpr::new(
