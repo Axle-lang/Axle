@@ -346,12 +346,9 @@ fn emit_merge_phi<'ctx, 'hir>(
     (slow_end, slow_ptr): (BasicBlock<'ctx>, PointerValue<'ctx>),
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
-    let builder = &cg.mcg.builder;
-    builder.position_at_end(sites.done);
-    let phi = builder.build_phi(ptr_ty, labels::LL_ARENA_PHI)?;
-    phi.add_incoming(&[
-        (&fast_ptr as &dyn inkwell::values::BasicValue, fast_end),
-        (&slow_ptr as &dyn inkwell::values::BasicValue, slow_end),
-    ]);
-    Ok(phi.as_basic_value().into_pointer_value())
+    cg.ir().position(sites.done);
+    let mut phi = cg.ir().phi_seal(ptr_ty, labels::LL_ARENA_PHI)?;
+    phi.add_incoming(&fast_ptr, fast_end)
+        .add_incoming(&slow_ptr, slow_end);
+    Ok(phi.seal()?.into_pointer_value())
 }
