@@ -11,6 +11,10 @@ Périmètre lu intégralement :
 Contexte runtime lu pour étayer la sûreté mémoire :
 `axle_runtime/src/{thread,frame_pool,coro/consume,coro_scheduler,task_table}.rs`.
 
+> **Re-vérification 2026-07-04 (HEAD).** Les 7 findings sont clos : F1/F2/F3/F4/F5/F7
+> résolus dans le code, F6 résolu côté codegen (un résidu doc hors périmètre signalé).
+> Statut détaillé daté sous chaque finding ; texte d'origine conservé.
+
 ---
 
 ## Ce qui est SAIN (pour éviter une « correction » destructrice)
@@ -38,6 +42,15 @@ Les findings ci-dessous portent sur les **chemins d'erreur** et les **trous de c
 ---
 
 ## Finding 1 — Leak de la box composite quand le target spawné/coro `throw` (S2)
+
+> **RÉSOLU (constaté 2026-07-04).** L'Option B recommandée est implémentée dans
+> `build_thunk` : pour un retour composite, le thunk polle `axle_has_exception()`
+> AVANT de boxer (`thunk.rs:112-134`), route vers un `throw_bb` qui retourne
+> `i64 0` sans allouer (`thunk.rs:149-155`), et merge via phi (`thunk.rs:157-162`) ;
+> le `axle_spawn_args_free` de l'args-struct reste sur le chemin de merge commun
+> (`thunk.rs:167-179`). Côté consommation, `await_timeout` documente et applique le
+> poll avant narrow (`await_op.rs:163-168`) pour ne jamais déréférencer la box
+> null-on-throw. Plus d'alloc orpheline sur le chemin exceptionnel.
 
 ### Le fait
 
@@ -103,6 +116,14 @@ Si l'Option B est jugée trop lourde pour la fenêtre de consolidation, **a mini
 
 ## Finding 2 — Asymétrie de classe d'erreur entre `widen` (internal_err) et `narrow` (unsupported) sur types non couverts (S3)
 
+> **RÉSOLU (constaté 2026-07-04).** Tranché conjointement avec le Finding 4, par la
+> voie « gater en amont » (la réserve du finding) : sema gate désormais le type
+> (E0729), donc les deux bras fourre-tout sont alignés sur `internal_err` —
+> `thunk.rs:320-328` (widen, commentaire citant E0729) et `await_op.rs:289-294`
+> (narrow, passé de `unsupported` à `internal_err` avec le même argumentaire).
+> Le test `test_widen_narrow_unportable_types_are_rejected_by_both_sides`
+> (`concurrency/tests.rs:179-210`) verrouille le rejet symétrique.
+
 ### Le fait
 
 Pour un type de retour non couvert par les bras explicites, les deux côtés du round-trip i64 réagissent différemment :
@@ -135,6 +156,13 @@ Aligner les deux sur la même classe. La bonne classe est **celle qui reflète l
 
 ## Finding 3 — `HirType::Char` n'est pas couvert et déclenche un `internal_err` au lieu d'un retour valide (S2)
 
+> **RÉSOLU (constaté 2026-07-04).** Exactement la correction proposée :
+> widen — `Char` rejoint le bras zext de `Bool` (`thunk.rs:272-278`, commentaire
+> « i32 Unicode codepoint, always ≥ 0 ») ; narrow — bras `Char` en
+> `build_int_truncate` vers `i32_type()` (`await_op.rs:239-245`). Le round-trip
+> `Char` est verrouillé par le test de symétrie
+> (`concurrency/tests.rs:81` — `HirType::Char` dans la table `portable`).
+
 ### Le fait
 
 `HirType::Char` est un scalaire 32 bits ordinaire (`ty/mod.rs:71-72`), produit par n'importe quelle fonction `fn f(): char`. Sema ne gate pas le type de retour d'un spawn (Finding 4). Dans `widen_value_to_i64`, les bras `IntValue` couvrent `Bool`, `I8|I16|I32`, `I64`, et le User-handle stdlib — **mais pas `Char`** :
@@ -165,6 +193,15 @@ C'est un ajout de capacité, donc strictement parlant un changement de comportem
 
 ## Finding 4 — Le type de retour de `spawn`/`await` n'est gardé nulle part en sema (S3)
 
+> **RÉSOLU (constaté 2026-07-04).** Le gate sema existe : **E0729**
+> `handle_type_not_portable` (`crates/axle_sema/src/error/msg/concurrency.rs:58`),
+> appliqué par `crates/axle_sema/src/hir_checks/async_check.rs` (doc `:45`, gate
+> spawn `:196`) et référencé au point de dispatch
+> (`hir_builder/expr/dispatch/concurrency.rs:57`). Tests sema dédiés
+> (`async_check.rs:556-586` : portable n'émet pas E0729, non-portable l'émet).
+> Conséquence : les bras fourre-tout codegen sont légitimement `internal_err`
+> (Findings 2/3 tranchés par construction, comme prévu).
+
 ### Le fait
 
 `hir_builder/expr/dispatch/concurrency.rs` gate la *forme* de l'opérande de spawn (call/method/new, `concurrency.rs:48-54`) et la capture de borrow (E0509), mais ne valide **jamais** que le type de retour `T` est portable par le round-trip i64. Les types `Ptr`, `Nullable`, `Vec`, `Function`, `Range`, `Char` peuvent tous atteindre `widen_value_to_i64` et y déclencher l'erreur fourre-tout.
@@ -182,6 +219,11 @@ Ajouter dans la passe de check async/concurrency un gate sur le type peelé de `
 ---
 
 ## Finding 5 — `widen_value_to_i64` : le bras `Bool` 64-bit est mort mais inoffensif (S4)
+
+> **RÉSOLU (constaté 2026-07-04).** La voie « simplifier en zext inconditionnel »
+> a été prise à l'occasion du Finding 3 : le bras `Bool` est fusionné avec `Char`
+> en un unique `build_int_z_extend` sans garde `bit_width` (`thunk.rs:275-278`).
+> La branche morte `bit_width == 64` a disparu.
 
 ### Le fait
 
@@ -209,6 +251,16 @@ Laisser tel quel (défensif, coût nul) OU simplifier en un zext inconditionnel 
 
 ## Finding 6 — Doc de module `mod.rs` cite `axle_spawn_i64`, le code appelle `axle_thread_spawn` (S4)
 
+> **RÉSOLU côté codegen / résidu hors périmètre signalé (2026-07-04).**
+> Le `//!` de `concurrency/mod.rs` cite désormais les vrais symboles :
+> `axle_thread_spawn` (`mod.rs:18-19`), `axle_coro_await` / `axle_thread_await`
+> (`mod.rs:25-27`), avec les consts `symbol::*` canoniques. Le message de garde
+> est corrigé : `spawn.rs:105` dit « axle_thread_spawn must return an i64 ».
+> `grep axle_spawn_i64|axle_await_i64` sur `crates/` ne retourne plus qu'UN
+> résidu : `crates/axle_runtime/README.md:27` cite encore
+> `axle_spawn_i64` / `axle_await_i64`. Hors périmètre de correction de cette
+> passe (codegen uniquement) — **signalé, non touché**.
+
 ### Le fait
 
 Le `//!` de `mod.rs` décrit à trois reprises l'ABI comme `axle_spawn_i64(thunk_ptr, args_ptr) -> i64` / `axle_await_i64` (`mod.rs:18-24`), alors que le symbole réellement émis est `symbol::THREAD_SPAWN = "axle_thread_spawn"` (`spawn.rs:80`, `symbol.rs:173`) et `symbol::THREAD_AWAIT = "axle_thread_await"`. `spawn.rs:104` répète aussi `"axle_spawn_i64 must return an i64"` dans un message de garde.
@@ -226,6 +278,17 @@ Remplacer dans `mod.rs` les occurrences `axle_spawn_i64` → `axle_thread_spawn`
 ---
 
 ## Finding 7 — Lacunes de tests unitaires sur le chemin codegen concurrency (S3)
+
+> **RÉSOLU (constaté 2026-07-04).** Les deux ajouts demandés existent :
+> 1. `spawn_args_layout.rs:48-93` — `test_spawn_args_layout_empty_is_empty`,
+>    `test_spawn_args_layout_field_types_preserved`,
+>    `test_spawn_args_layout_idempotent_struct_type` (unitaires purs).
+> 2. `concurrency/tests.rs` — module de symétrie widen↔narrow complet, piloté sur
+>    un `ProgramCodegen` probe avec `module.verify()` : round-trip de toute la
+>    table portable (`:74-112`), Unit/void (`:118-143`), handle-class stdlib
+>    pass-through (`:148-172`), et rejet symétrique des non-portables (`:179-210`).
+>    `narrow_i64_to_hir_type` est passé `pub(super)` précisément pour ces tests
+>    (`await_op.rs:209-212`).
 
 ### Le fait
 
@@ -276,3 +339,17 @@ Ajouter au moins :
 | 5 | Bras `Bool` 64-bit mort (état non représentable) | `thunk.rs:210-220` | S4 | nulle |
 
 **Action prioritaire** : Finding 1 (leak déterministe sur le chemin throw d'un retour composite — l'unique défaut mémoire réel du périmètre), à trancher conjointement avec Findings 2/3/4 (couverture & gate des types de retour). Le reste est de la dette de doc/test sans conséquence d'exécution.
+
+---
+
+## Statut au 2026-07-04
+
+| # | Verdict | Preuve |
+|---|---------|--------|
+| 1 | **RÉSOLU** | `thunk.rs:112-165` (poll `axle_has_exception` avant box, `throw_bb` → `i64 0`, phi merge, args-free commun) |
+| 2 | **RÉSOLU** | `thunk.rs:320-328` ↔ `await_op.rs:289-294` — les deux bras alignés `internal_err`, légitimés par E0729 |
+| 3 | **RÉSOLU** | `thunk.rs:275-278` (zext Bool\|Char) ; `await_op.rs:239-245` (trunc i32) ; test `tests.rs:81` |
+| 4 | **RÉSOLU** | E0729 : `axle_sema/src/error/msg/concurrency.rs:58` + `hir_checks/async_check.rs:45,196,556-586` |
+| 5 | **RÉSOLU** | `thunk.rs:275-278` — zext inconditionnel, branche `bit_width == 64` supprimée |
+| 6 | **RÉSOLU (codegen)** / résidu signalé | `mod.rs:18-27`, `spawn.rs:105` corrigés ; reste `crates/axle_runtime/README.md:27` (hors périmètre, non touché) |
+| 7 | **RÉSOLU** | `spawn_args_layout.rs:48-93` + `concurrency/tests.rs` (4 tests de symétrie) |

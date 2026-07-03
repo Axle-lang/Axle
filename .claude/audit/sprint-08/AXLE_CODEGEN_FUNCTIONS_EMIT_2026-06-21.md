@@ -30,6 +30,11 @@ durcissements proposés sont des refactors de type / remplacements d'indexation
 brute par un `.get().ok_or_else(internal_err)` symétrique aux sites voisins, ou
 des ajouts de tests ; aucun ne change l'IR émise d'un programme valide.
 
+> **Re-vérification 2026-07-04 (HEAD).** Les 5 findings sont clos : F2/F4/F5
+> résolus dans le code, F1 résolu par l'option 1 (snapshot documenté), F3 était
+> « aucune action requise » et l'état est inchangé. Statut détaillé daté sous
+> chaque finding ; texte d'origine conservé.
+
 ---
 
 ## Ce qui est SAIN (calibrage — ne pas « réparer »)
@@ -126,6 +131,16 @@ des ajouts de tests ; aucun ne change l'IR émise d'un programme valide.
 `check_no_state_mirror_in_emit_state.sh` ne le couvre pas — il vise les *maps*
 nommées, pas les scalaires).
 
+> **RÉSOLU — option 1 (constaté 2026-07-04).** Le snapshot est conservé et
+> documenté comme anchor de perf écrit-une-fois : `emit_body.rs:75-81` explicite
+> que le flag est « precomputed by sema's `analysis::arena_usage` … mirror the
+> flag onto the per-fn EmitState slot so `emit_arena_reset_if_used` reads a
+> single bool », et les docs de champ (`ctx/emit_state.rs:246-253`) nomment la
+> source HIR (`HirFunction::uses_arena`, `name == fn_name::MAIN`) et le point
+> d'écriture unique (`emit_body` entry). `arena_reset.rs:1-8` renvoie au champ
+> stampé. `emit_body` reste l'unique écrivain — l'arbitrage « anchor scalaire
+> toléré » est acté et tracé.
+
 **Le fait.**
 `emit_body.rs:71` copie le champ HIR `f.uses_arena` sur l'état per-fonction :
 
@@ -185,6 +200,11 @@ seuls de la famille qui sont *aussi* re-dérivables sans coût notable.
 **Sévérité : S4** (robustesse défensive ; aujourd'hui l'index est prouvé aligné,
 donc pas de panic réel — mais l'asymétrie avec les sites voisins est une dette).
 
+> **RÉSOLU (constaté 2026-07-04).** Exactement le fix proposé :
+> `let llvm_fn = *cg.mcg.functions.get(index).ok_or_else(|| internal_err(msg::EMIT_BODY_FN_INDEX_OUT_OF_RANGE))?`
+> (`emit_body.rs:33-37`), avec le commentaire justificatif (`:27-32`) citant la
+> symétrie avec `bind_params` / `local_index`.
+
 **Le fait.**
 `emit_body.rs:27` indexe la table de fonctions sans garde :
 
@@ -237,6 +257,12 @@ pris à l'identique ; seul le mode d'échec change (erreur typée au lieu de pan
 **Sévérité : S4** (info ; coût négligeable sur le chemin chaud — c'est surtout un
 `match` + comparaison, le `clone()` n'étant payé que par les fixtures de test).
 
+> **SANS ACTION — conforme (constaté 2026-07-04).** Le rapport concluait
+> « laisser tel quel » ; l'état est inchangé et toujours correct : double lecture
+> via le helper centralisé (`declare.rs:21` en pass 2, `emit_body.rs:140` en
+> pass 3), branche fixture-only du fallback (`return_policy.rs:23-34`,
+> `Cow::Borrowed` sur le chemin de production). Clos.
+
 **Le fait.**
 `effective_return_type` est appelé deux fois par fonction non-Unit qui retombe à
 travers (fall-off-the-end) :
@@ -274,6 +300,15 @@ le helper centralisé est le bon design ; le double appel est inoffensif.
 ### Finding 4 — `mod.rs::tests` : fixtures `bare_fn` / `fn_with_body` utilisent `Span::dummy()` (toléré en test) mais aucune couverture des chemins d'erreur du périmètre (CONV-033)
 
 **Sévérité : S3** (lacune de tests sur des garde-fous du périmètre).
+
+> **RÉSOLU (constaté 2026-07-04).** Les 4 tests recommandés existent, plus un
+> bonus :
+> 1. `test_freeze_then_declare_function_panics` — `ctx/program_codegen.rs:463`
+>    (verrouille CONV-027 : `freeze()` puis `declare_function` panique).
+> 2. `test_non_unit_fall_off_emits_unreachable` — `functions/mod.rs:241`.
+> 3. `test_tail_returns_without_result_is_internal_err` — `functions/mod.rs:260`.
+> 4. `test_handle_ctor_strips_synthetic_self_param` — `functions/mod.rs:300`,
+>    doublé de `test_non_handle_ctor_keeps_all_params` (`:337`, le contre-cas).
 
 **Le fait.**
 Le module de tests (`mod.rs:40-268`) couvre de bons cas nominaux : `main` vide
@@ -326,6 +361,11 @@ Ajouter dans `mod.rs::tests` :
 
 **Sévérité : S4** (info ; divergence mineure de description, CONV-029/030).
 
+> **RÉSOLU (constaté 2026-07-04).** Le commentaire précise désormais les types
+> respectifs : « `@axle_arena_cursor : i64` / `@axle_arena_chunk_base : ptr` /
+> `@axle_arena_chunk_end : i64`, matching `ArenaGlobals` »
+> (`arena_reset.rs:28-31`).
+
 **Le fait.**
 `arena_reset.rs:30-36` décrit l'atomicité FFI en disant que codegen passe « the
 addresses of the three thread-local globals (`@axle_arena_cursor` /
@@ -357,6 +397,16 @@ cosmétique.
 | 3 | S4 | `declare.rs:20` + `emit_body.rs:130` | `effective_return_type(f)` appelé deux fois (relecture, pas vraie re-dérivation ; `clone` seulement en fixture-test) | Aucune action — helper centralisé correct ; double appel inoffensif |
 | 4 | S3 | `mod.rs:40-268` | pas de test des garde-fous du périmètre : freeze write-once, `unreachable` de fallback, `TAIL_RETURNS_NO_RESULT`, strip self handle-ctor (CONV-033) | Ajouter 4 tests (`#[should_panic]` freeze, fall-off→unreachable, tail-sans-result→Internal, ctor-handle strip self) |
 | 5 | S4 | `arena_reset.rs:30-36` | doc « three thread-local globals » imprécise sur les types (2× i64 + 1× ptr) | Préciser les types respectifs en cohérence avec `ArenaGlobals` |
+
+## Statut au 2026-07-04
+
+| # | Verdict | Preuve |
+|---|---------|--------|
+| 1 | **RÉSOLU (option 1)** | snapshot documenté écrit-une-fois (`emit_body.rs:75-82`, `emit_state.rs:246-253`) |
+| 2 | **RÉSOLU** | `.get(index).ok_or_else(internal_err(msg::EMIT_BODY_FN_INDEX_OUT_OF_RANGE))` (`emit_body.rs:33-37`) |
+| 3 | **SANS ACTION (conforme)** | design conservé (`declare.rs:21` + `emit_body.rs:140`, `return_policy.rs:23-34`) |
+| 4 | **RÉSOLU** | 4 tests + 1 bonus (`ctx/program_codegen.rs:463` ; `functions/mod.rs:241,260,300,337`) |
+| 5 | **RÉSOLU** | doc typée des trois globals (`arena_reset.rs:28-31`) |
 
 **Conclusion.** Le périmètre est **sain sur ses deux axes critiques** : aucun
 mirror `EmitState` d'un fait HIR sur le chemin chaud (`current_local` lit

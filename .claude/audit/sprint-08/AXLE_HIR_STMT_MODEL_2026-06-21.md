@@ -1,5 +1,21 @@
 # Audit consolidation — `axle_hir::stmt` (modèle `HirStmt` / `HirStmtKind`)
 
+> **RE-VÉRIFICATION 2026-07-04 (HEAD ad2658d1)** — statut par finding après ~140 commits (`HirLoopMeta` livré, schéma v9, `HirElse`, `ReclaimSlot`) :
+>
+> | # | Finding | Statut 2026-07-04 | Preuve |
+> |---|---------|-------------------|--------|
+> | 1 | `HirSuperCall.base_class` champ mort + état illégal représentable | **RÉSOLU** (suppression, l'option recommandée) | `payloads.rs:215-222` : `HirSuperCall { args, base_ctor }` — `base_class` n'existe plus ; grep `base_class` sur `crates/axle_hir/src` : zéro hit. La doc du payload explique le `Option` restant (chemin diagnostic-only E0001) |
+> | 2 | Chevauchement `FreeArray` / `DropArray` | **RÉSOLU** (option 1, doc de frontière) | `mod.rs:263-269` sur `FreeArray` : « Boundary vs [`Self::DropArray`]: the distinction is the presence of a per-element cleanup … Routing a POD array here (or a class array there) is the latent miscompile to avoid » ; `DropArray` (`mod.rs:339-358`) renvoie la responsabilité inverse (« class-element arrays go through FreeArray ») |
+> | 3 | Duplication 4× du groupe loop-meta (CONV-014) | **RÉSOLU** (le refactor structurel complet, en commit dédié comme recommandé) | `payloads.rs:102-129` : `HirLoopMeta { vectorize_hint, arena_per_iteration, unroll_directive }` + constructeur `from_source_hint` ; embarqué comme `meta: HirLoopMeta` dans les 4 payloads (`payloads.rs:137,146,157,180`) ; `has_outer_continue` resté spécifique à `ForOf` comme prévu. Champ HIR sérialisable → le bump de schéma a bien accompagné le changement (`CURRENT_SCHEMA_VERSION = 9`, `types.rs:11-15`, dont la doc cite explicitement `HirLoopMeta`) |
+> | 4 | `ArrayElementCleanup` sans `PartialEq`/`Eq` | **RÉSOLU** | `mod.rs:41` : `#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]` |
+> | 5 | `ArrayElementCleanup::classify` non testé | **RÉSOLU** (au-delà des 4 cas demandés) | `mod.rs:429-493` : 7 tests `test_classify_*` — Shared+dtor→`RefcountDec(Some)`, Shared POD→`RefcountDec(None)`, classe+dtor→`DtorThenFree`, POD→`None`, classe sans dtor→`None`, string owned→`FreeString`, string borrowed→`None` (les deux derniers couvrent le paramètre `StringElemOwnership` ajouté depuis, avec l'enum deux-variants CONV-015 au lieu d'un `bool`) |
+> | 6 | `//!` de `mod.rs` sans mention des variants compiler-inserted | **RÉSOLU** | `mod.rs:1-10` : « Beyond those source-mirror variants, `HirStmtKind` carries a family of *compiler-inserted* scope-exit releases — `Free`, `FreeArray`, `DropArray`, `StringFree`, `MutexDestroy`, `StackDtor`, `DropOwnedObject`, `DropEnumPayload` — synthesised by the drop-insertion passes; these have no source equivalent » |
+> | 7 | `HirBlock::empty`/`new`, `HirStmt::new` sans rustdoc | **RÉSOLU** | `mod.rs:156-157` (`empty`), `mod.rs:166-167` (`new`), `mod.rs:194` (`HirStmt::new`) — rustdoc présente sur les trois |
+>
+> Tous les findings sont fermés sur HEAD ; aucun fix requis dans ce périmètre ce jour. Le texte d'origine ci-dessous est conservé tel quel.
+
+---
+
 **Thématique** : modèle de données des statements HIR, exhaustivité des consommateurs, variants ambigus / champs redondants, états illégaux représentables.
 **Périmètre** : `crates/axle_hir/src/stmt/{mod.rs, payloads.rs, loop_unroll.rs}` + vérification croisée des consommateurs (`visitor/{visit,visit_mut,rewrite}.rs`, `axle_codegen::hir_codegen::stmt::dispatcher`, walkers sema).
 **Sévérité dominante** : S3 (dette de modèle / convention). Aucun S1 trouvé dans ce périmètre.

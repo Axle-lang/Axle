@@ -7,6 +7,8 @@
 - **Sévérité dominante** : S3 (dette / drift doc-code) — aucun crash ni faute de sûreté mémoire trouvé dans ce périmètre.
 - **Risque de régression des corrections proposées** : TRÈS FAIBLE. Les corrections sont soit documentaires (CONV-035), soit l'ajout d'un override `ty` déjà présent sur 4 des 5 sites appelants, soit des tests purs. Aucune ne touche la forme du HIR émis sur le chemin nominal.
 
+> **Re-vérification 2026-07-04 (HEAD ad2658d1)** : les 4 findings sont **RÉSOLUS** sur HEAD — Finding 1 par le SSOT `HirParameter::self_ptr` (commit `afe0ed52`), Finding 2 par le garde `is_static` de `preregister_signatures`, Findings 3/4 par la vague de tests + le rejet diagnostiqué du `@link_name` malformé. Un seul résiduel bénin, **ouvert par décision documentée** (type du `self` provisoire de la passe 2) — détail au Finding 2. Preuves fichier:ligne dans le bloc *Statut* de chaque finding.
+
 Le contrat CONV-026 (« pas de champ d'analyse écrit à la main dans un littéral `HirFunction` ») est **respecté** : le seul littéral de `builder.rs` (l. 297-314) n'écrit que des champs de source/résolution (`id, name, kind, crate_id, params, return_type, body, throws, is_async, is_native, is_inline, is_abstract, locals, span, link_name`) et absorbe tous les champs d'analyse (`fp_mode, may_throw, returns_owned_string, uses_arena, ctor_inits_all, effective_return_type, tail_expr_returns, inline_hint, async_frame, async_owned_string_fields`) via `..Default::default()`. Vérifié contre le gardien `tools/check_no_handwritten_hir_function_literal.sh` : aucun champ sentinelle écrit explicitement. **C'est sain — ne pas « corriger ».**
 
 ---
@@ -62,6 +64,8 @@ Avant d'appliquer l'option 1, vérifier qu'aucun consommateur ne lit le `ty` du 
 
 **Sévérité : S3** (drift doc-code CONV-035 + footgun latent S1 désamorcé seulement par discipline manuelle ; le risque mémoire réel ne se matérialise qu'au prochain site négligent).
 
+> **Statut 2026-07-04 — RÉSOLU** (commit `afe0ed52`, combinaison des deux options). Le SSOT de la forme pointeur existe : `HirParameter::self_ptr(class, span)` (`axle_hir/src/program/binding.rs:116-121`) émet `HeapOwned<User(class)>` et sa doc le déclare « The single source of the form every emitted instance-method / constructor / destructor body carries ». Les sites d'émission le consomment au lieu de ré-écraser `ty` : `function/builder.rs:270-273` (`..HirParameter::self_ptr(binding.class_type_id, span)`), `synth_dtor/mod.rs:238`, `stdlib_class/register.rs`. Et la doc de `self_param` dit désormais la vérité (option 2) : « The `ty` is the by-value `User(class)`; the emission sites that pass `self` as a pointer … use `Self::self_ptr` instead » (binding.rs:93-96). Le footgun « nouveau site qui oublie l'override » est désamorcé : le constructeur pointeur est celui qu'on atteint par son nom.
+
 ---
 
 ### Finding 2 — `preregister_signatures` enregistre le `self` au mauvais type ET sans tenir compte de `static fn`
@@ -90,6 +94,10 @@ Aujourd'hui **bénin** : `lower_decls.rs:48-49` réécrit intégralement le slot
 
 **Sévérité : S3** (incohérence d'invariant entre passes, désamorcée par la réécriture de slot ; aucune sortie observable affectée aujourd'hui).
 
+> **Statut 2026-07-04 — RÉSOLU** (arité) **/ OUVERT PAR DÉCISION, bénin** (type du self provisoire).
+> - **Arité des `static fn` : corrigée.** `preregister_signatures.rs:158-177` consulte `meth.is_static` : `let member_self = if meth.is_static { None } else { self_class };` (l.166), avec le commentaire miroir de `convert_method` expliquant le faux `E0006` évité (l.161-165). La signature provisoire d'une `static fn` porte exactement `n` paramètres.
+> - **Type du `self` provisoire : toujours `self_param` par valeur** (`preregister_signatures.rs:73`). C'est désormais un choix **documenté** côté SSOT : la doc de `self_ptr` (binding.rs:113-115) réserve explicitement la forme par valeur « only for the pre-registration placeholder (rewritten in pass 3) and for stdlib handle-class ctors ». Le slot est intégralement réécrit par la passe 3 (`lower_decls`) avant toute vérification de signature sur le HIR final ; seul compte l'arité pour le check forward-ref, qui est correcte. Résiduel bénin — basculer la passe 2 sur `self_ptr` reste possible mais contredirait la doc de `binding.rs` (décision `afe0ed52`) ; non touché ici, signalé.
+
 ---
 
 ### Finding 3 — Aucun test unitaire pour `convert_method`, `convert_constructor`, `convert_destructor`, `extract_link_name`
@@ -116,6 +124,13 @@ Ajouter au module de tests inline (ne change aucun code de production) :
 
 **Sévérité : S3** (lacune de couverture CONV-032/033).
 
+> **Statut 2026-07-04 — RÉSOLU.** Le module de tests inline de `function/mod.rs` (l.458-582) couvre exactement la liste recommandée :
+> - `extract_link_name` : 6 tests — `test_extract_link_name_absent_returns_absent`, `_valid_returns_symbol`, `_no_arg_is_malformed`, `_named_arg_is_malformed`, `_non_string_is_malformed`, `_empty_string_is_malformed` (les 5 branches + la nominale).
+> - `test_convert_method_instance_injects_self_param` (assert `Method` + `params[0].ty == HeapOwned<User(cid)>` — verrouille la forme pointeur, mod.rs:518-534) ; `test_convert_method_static_has_no_self_param` (assert `StaticMethod` + aucun `SELF_PARAM_NAME`, mod.rs:537-550).
+> - `test_convert_constructor_unresolved_class_emits_error_and_free_stub` (assert `Free` + E0014, mod.rs:565-582).
+> - `test_convert_destructor_self_is_heap_owned` (mod.rs:553-562) — l'invariant testé qui transforme les Findings 1/2 en tripwire, comme recommandé.
+> - Bonus : `test_convert_malformed_link_name_emits_e0001` (mod.rs:504-515), le test du durcissement du Finding 4.
+
 ---
 
 ### Finding 4 — `extract_link_name` avale silencieusement un `@link_name` malformé
@@ -130,6 +145,8 @@ C'est un cas-limite où l'intention de l'utilisateur (lier un symbole externe pr
 Option conservatrice (ne change pas le chemin nominal) : faire renvoyer à `extract_link_name` un `Result`/`Option` distinguant « absent » de « présent-mais-invalide », et au point d'appel (`convert`, l. 83) pousser un diagnostic `SemanticError` dédié (un E0xxx « malformed @link_name annotation ») quand l'annotation existe mais ne donne pas de symbole. Comme aucun sample valide ne porte un `@link_name` malformé, ce durcissement n'affecte aucun `compile_pass`. À cadrer : strictement parlant cela *ajoute* un diagnostic, donc à faire seulement si la contrainte « aucun changement observable » tolère l'émission d'une erreur sur une entrée aujourd'hui acceptée-mais-cassée. **Si la contrainte est stricte, se limiter au Finding 3 (tester le comportement actuel) et laisser ce durcissement en note roadmap.**
 
 **Sévérité : S4** (qualité de diagnostic / cas-limite ; surface interne).
+
+> **Statut 2026-07-04 — RÉSOLU** (l'option conservatrice recommandée a été appliquée). `extract_link_name` retourne l'enum à trois états `LinkName { Absent, Resolved(String), Malformed }` (`function/mod.rs:41-51`), distinguant *absent* de *présent-mais-malformé* ; au point d'appel, `convert` pousse `SemanticError::malformed_link_name(span)` sur `Malformed` au lieu de retomber silencieusement sur la mangling (mod.rs:100-111, avec le commentaire d'intention). Verrouillé par `test_convert_malformed_link_name_emits_e0001` (mod.rs:504-515). Le chemin nominal (`Resolved` / `Absent`) est inchangé — aucun `compile_pass` affecté.
 
 ---
 
@@ -148,11 +165,11 @@ Option conservatrice (ne change pas le chemin nominal) : faire renvoyer à `extr
 
 ## Tableau de synthèse priorisé
 
-| # | Finding | Fichier:ligne | Sévérité | Effort | Risque régression |
-|---|---------|---------------|----------|--------|-------------------|
-| 1 | `HirParameter::self_param` ment sur `ty` (`User` par valeur vs `HeapOwned` réel) — doc-code drift + footgun mémoire latent | `axle_hir/.../binding.rs:65-74` ; override `builder.rs:226-242` | S3 | Faible | Très faible |
-| 2 | `preregister_signatures` : self au mauvais type + arité fausse des `static fn` (pas de check `is_static`) | `passes/preregister_signatures.rs:71-73, 138-177` | S3 | Faible | Très faible (slot réécrit en passe 3) |
-| 3 | Zéro test unitaire pour `convert_method` / `convert_constructor` / `convert_destructor` / `extract_link_name` (incl. chemins d'erreur) | `function/mod.rs:106-211, 47-63` | S3 | Moyen | Nul (tests purs) |
-| 4 | `@link_name` malformé avalé silencieusement (retombe sur mangling standard, aucun diagnostic) | `function/mod.rs:47-63, 83` | S4 | Faible | Faible (ajoute un diagnostic) |
+| # | Finding | Fichier:ligne | Sévérité | Effort | Risque régression | Statut 2026-07-04 |
+|---|---------|---------------|----------|--------|-------------------|-------------------|
+| 1 | `HirParameter::self_param` ment sur `ty` (`User` par valeur vs `HeapOwned` réel) — doc-code drift + footgun mémoire latent | `axle_hir/.../binding.rs:65-74` ; override `builder.rs:226-242` | S3 | Faible | Très faible | **RÉSOLU** — SSOT `self_ptr` (binding.rs:116-121, `afe0ed52`) + doc corrigée |
+| 2 | `preregister_signatures` : self au mauvais type + arité fausse des `static fn` (pas de check `is_static`) | `passes/preregister_signatures.rs:71-73, 138-177` | S3 | Faible | Très faible (slot réécrit en passe 3) | **RÉSOLU** (arité, l.166) ; type provisoire = ouvert par décision documentée, bénin |
+| 3 | Zéro test unitaire pour `convert_method` / `convert_constructor` / `convert_destructor` / `extract_link_name` (incl. chemins d'erreur) | `function/mod.rs:106-211, 47-63` | S3 | Moyen | Nul (tests purs) | **RÉSOLU** — 11 tests (mod.rs:458-582) |
+| 4 | `@link_name` malformé avalé silencieusement (retombe sur mangling standard, aucun diagnostic) | `function/mod.rs:47-63, 83` | S4 | Faible | Faible (ajoute un diagnostic) | **RÉSOLU** — `LinkName::Malformed` → `malformed_link_name` (mod.rs:41-51, 104-111) |
 
 **Priorité recommandée** : Finding 1 (corrige la racine, désamorce le risque mémoire et fait disparaître la moitié du Finding 2) → Finding 3 (verrouille la forme pointeur du self par un test, ce qui transforme 1 et 2 en invariants gardés) → Finding 2 (alignement arité static) → Finding 4 (durcissement diagnostic, optionnel sous contrainte iso-sémantique stricte).

@@ -17,6 +17,14 @@ observable. Les suites vertes et le contrat samples restent intacts.
 
 ---
 
+> **Re-vérification 2026-07-04 (HEAD ad2658d1)** : FINDING-01/02/04/06 **RÉSOLUS**,
+> FINDING-03/05/08 **RÉSOLUS pour leur cœur** (résiduels mineurs listés par finding),
+> FINDING-07 **OUVERT** (hors périmètre d'édition de cette passe — `src/tests/`,
+> signalé). Le pivot structurel — le harnais sema `samples.rs` matche désormais les
+> codes `EXPECT_ERROR` — est en place, ce qui ramène E0504/E0505/E0513 sous
+> `cargo test -p axle_sema` comme le rapport le visait. Preuves fichier:ligne dans
+> le bloc *Statut* de chaque finding.
+
 ## Cartographie du périmètre (état des lieux factuel)
 
 Inventaire mesuré sur l'arbre :
@@ -107,6 +115,18 @@ Pur ajout d'assertion : aucun sample ne change, aucun comportement de production
 **S2** (lacune de verrouillage sur des gardes mémoire ; le filet existe mais au
 mauvais niveau et hors du test sema rapide).
 
+> **Statut 2026-07-04 — RÉSOLU.** `crates/axle_sema/tests/samples.rs` implémente
+> exactement le durcissement proposé : `parse_expect_error` (l.104+) lit les
+> en-têtes `// EXPECT_ERROR:` du bloc de commentaires de tête (multi-codes,
+> virgule/espace, `LEX`/`PARSE`/`E0NNN`), `FailStage::Sema(Vec<String>)` porte les
+> codes produits, et un `compile_fail` à en-tête n'est vert que si
+> `fail_stage_matches(&stage, &expected_codes)` (l.248-250) — le fallback
+> `is_err()` est conservé pour les samples sans en-tête (doc de tête l.4-40, en
+> lock-step déclaré avec le harnais CLI). Le harnais est lui-même testé :
+> module `header_tests` (l.285+, 6 tests dont l'arrêt du scan au premier
+> statement). La dérive « bon mur, mauvaise porte » rougit désormais au niveau
+> sema rapide.
+
 ---
 
 ## FINDING-02 — `borrow_escape.rs` (E0513) et `mutate.rs` : zéro test co-localisé, zéro test sema par code
@@ -151,6 +171,19 @@ d'erreur de la garde qu'il porte. Pur ajout de tests.
 
 ### Sévérité
 **S2**.
+
+> **Statut 2026-07-04 — RÉSOLU.** `borrow_escape.rs` porte 7 tests co-localisés
+> couvrant les chemins demandés : `test_return_borrow_tail_expr_emits_e0513`
+> (l.349), `test_return_borrow_statement_emits_e0513` (l.362),
+> `test_return_borrow_via_ternary_tail_emits_e0513` (l.376),
+> `test_return_borrowed_primitive_is_clean` (l.401),
+> `test_store_borrow_in_array_element_emits_e0513` (l.461),
+> `test_store_borrow_through_pointer_emits_e0513` (l.485),
+> `test_store_borrow_into_bare_local_is_clean` (l.500) — assertion **par code
+> E0513**, happy + erreur. `mutate.rs` porte 3 tests. S'y ajoutent les 4 samples
+> E0513 désormais pinnés par code au niveau sema via FINDING-01 (dont
+> `borrow_escape_compound.axle` et les nouveaux `s08_return_borrow_ternary.axle`
+> / `s08_return_borrow_escape.axle`).
 
 ---
 
@@ -202,6 +235,16 @@ Pur ajout.
 ### Sévérité
 **S2**.
 
+> **Statut 2026-07-04 — RÉSOLU pour le cœur (les deux prédicats critiques),
+> résiduel mineur ouvert.** Les prédicats leak/double-free prioritaires sont
+> pinnés en unité : `terminates.rs` **4** `#[test]`, `returns_fresh.rs` **5**,
+> `handle_stmt.rs` **1**, `collectors.rs` **3** (le fichier a remplacé une partie
+> de l'ancienne répartition), `mod.rs` **8** (contre 2 à l'audit). Résiduel
+> ouvert : `emit_dec.rs` et `walker_ops.rs` restent à 0 test co-localisé, et les
+> deux tripwires d'intégration proposés (« `return new shared T()` → zéro dec » ;
+> « dec avant `throw` + fall-through ») ne sont pas dans `src/tests/invariants.rs`.
+> Hors périmètre d'édition de cette passe — signalé pour une passe @tests.
+
 ---
 
 ## FINDING-04 — Codes de sûreté mémoire produits mais jamais asseretés par aucun test : E0504, E0505
@@ -241,6 +284,16 @@ positif/négatif est ce qui pin réellement la frontière du treillis.
 ### Sévérité
 **S2**.
 
+> **Statut 2026-07-04 — RÉSOLU** (via le mécanisme de FINDING-01, la voie que ce
+> finding désignait comme racine). E0504 et E0505 sont désormais assertés **par
+> code au niveau sema** : `conditional_consume.axle` porte `// EXPECT_ERROR:
+> E0505`, `own_from_borrow.axle` et `edge_own_arg_from_borrowed.axle` portent
+> `// EXPECT_ERROR: E0504`, et `crates/axle_sema/tests/samples.rs` matche le code
+> exact dans `cargo test -p axle_sema` (sans LLVM ni link). Résiduel mineur : pas
+> encore de couple positif/négatif en unité dans `hir_checks/ownership/flow`
+> (les tests co-localisés de `flow/mod.rs` couvrent E0506/E0508) — le cas
+> « consume dans les deux branches → pas de E0505 » reste à pinner ; signalé.
+
 ---
 
 ## FINDING-05 — `index_signedness/` et `alloc_routing/strategy.rs` : facteurs « sema stampe, codegen lit » sans test d'unité sur le stamp
@@ -276,6 +329,15 @@ cette passe. Idem un test léger de `loop_shape` sur une forme canonique. Pur aj
 ### Sévérité
 **S3** (dette de verrouillage sur un fait stampé ; le risque mémoire est réel mais
 la couverture intégration le mitige en partie).
+
+> **Statut 2026-07-04 — RÉSOLU pour la moitié critique (le stamp CONV-001),
+> résiduel ouvert.** `index_signedness/stamp.rs` porte **7** `#[test]` et
+> `nonneg.rs` **7** — le verdict exact que codegen lit est pinné en unité, comme
+> demandé. `alloc_routing/tests.rs` est passé de 11 à **18** tests. Résiduel
+> ouvert : `loop_shape.rs` (0), `call_effects.rs` (0 co-localisé — seul
+> l'invariant externe miroir le couvre) et `alloc_routing/strategy.rs` (0 direct)
+> restent sans test d'unité propre. Hors périmètre d'édition de cette passe —
+> signalé.
 
 ---
 
@@ -313,6 +375,15 @@ le code de `main_signature`. Et un `#[cfg(test)] mod tests` dans
 ### Sévérité
 **S3**.
 
+> **Statut 2026-07-04 — RÉSOLU.** Le défaut `with_require_main(false)` du harnais
+> est intact (sain). `main_signature.rs` porte désormais son module de tests :
+> `test_main_signature_run_stamps_every_function` (l.47) et
+> `test_main_signature_run_non_void_main_untouched` (l.59). Le contrat no-main
+> sous `require_main(true)` explicite est exercé par
+> `hir_builder/mod.rs::build_hir_rejects_empty_program_when_require_main`
+> (mod.rs:334-344, assert sur le message NoMainFunction), et `main_present.rs`
+> garde ses tests co-localisés.
+
 ---
 
 ## FINDING-07 — Les walkers-helpers de `src/tests/invariants.rs` ont des bras `_ => None` qui peuvent rendre un invariant vacant
@@ -349,6 +420,12 @@ test. Pur refactor de test, mêmes assertions.
 ### Sévérité
 **S4** (qualité/robustesse du harnais ; pas de faux-pass aujourd'hui).
 
+> **Statut 2026-07-04 — OUVERT.** Les deux `_ => None` sont toujours présents
+> (`src/tests/invariants.rs:108` et `:165`) et aucun visiteur `HirVisit` ne les a
+> remplacés. Toujours sans faux-pass (l'`.expect` échoue bruyamment) ; la limite
+> structurelle « invariants bornés aux formes plates » demeure. Hors périmètre
+> d'édition de cette passe (`src/tests/`) — signalé pour une passe @tests.
+
 ---
 
 ## FINDING-08 — Quelques passes d'optimisation sans test co-localisé (latentes pour la justesse de l'IR, pas la sûreté)
@@ -383,20 +460,29 @@ documenter ce choix plutôt que sur-tester. Pur ajout.
 ### Sévérité
 **S4**.
 
+> **Statut 2026-07-04 — RÉSOLU** (pour la priorisation que ce finding fixait).
+> Les deux passes proches du transcript codegen sont testées :
+> `materialize_temps.rs` **2** `#[test]`, `return_widening.rs` **3**.
+> `async_lowering/mod.rs` porte **13** tests co-localisés, et le corpus contient
+> `compile_pass/concurrency/async_fn_multi_await.axle` (≥2 suspensions) plus la
+> famille `async_*` (if-await, match-await, void, event-loop). Le reste
+> (loop_unroll, auto_vectorize/emit) demeure couvert par les samples perf,
+> conformément au choix documenté ici même.
+
 ---
 
 ## Tableau de synthèse priorisé
 
-| # | Finding | Zone | Sévérité | Effort | Risque régression |
-|---|---|---|---|---|---|
-| 01 | Harnais sema `samples.rs` ignore `// EXPECT_ERROR:` → seul `is_err()` ; codes mémoire vérifiés au seul niveau CLI | `tests/samples.rs` | **S2** | Faible | Nul |
-| 02 | `borrow_escape.rs` (E0513) + `mutate.rs` : 0 test co-localisé, 0 test sema par code | `hir_checks/ownership/` | **S2** | Moyen | Nul |
-| 03 | `drop_insertion/{terminates,returns_fresh,emit_dec,handle_stmt,walker_ops}.rs` : 0 test ; prédicats leak/double-free fins non pinnés | `hir_passes/drop_insertion/` | **S2** | Moyen | Nul |
-| 04 | E0504 / E0505 (own-from-borrow, consume conditionnel) produits mais jamais asseretés par un test sema | `hir_checks/ownership/flow` | **S2** | Faible | Nul |
-| 05 | `index_signedness/` (stamp CONV-001) + `loop_shape`/`call_effects`/`strategy` : stamp non testé en unité | `hir_analyses/` | **S3** | Faible | Nul |
-| 06 | Harnais inline désactive `require_main` ; `main_signature.rs` non testé | `tests/mod.rs`, `hir_analyses/main_signature.rs` | **S3** | Faible | Nul |
-| 07 | Helpers de test `find_in_hir_*` avec `_ => None` → invariants bornés aux formes plates | `src/tests/invariants.rs` | **S4** | Faible | Nul |
-| 08 | Passes d'optim (materialize_temps, return_widening, async_lowering, …) sans test co-localisé | `hir_passes/` | **S4** | Variable | Nul |
+| # | Finding | Zone | Sévérité | Effort | Risque régression | Statut 2026-07-04 |
+|---|---|---|---|---|---|---|
+| 01 | Harnais sema `samples.rs` ignore `// EXPECT_ERROR:` → seul `is_err()` ; codes mémoire vérifiés au seul niveau CLI | `tests/samples.rs` | **S2** | Faible | Nul | **RÉSOLU** — `parse_expect_error` + match par code + 6 `header_tests` |
+| 02 | `borrow_escape.rs` (E0513) + `mutate.rs` : 0 test co-localisé, 0 test sema par code | `hir_checks/ownership/` | **S2** | Moyen | Nul | **RÉSOLU** — 7 tests E0513 (happy+erreur) + 3 tests `mutate.rs` |
+| 03 | `drop_insertion/{terminates,returns_fresh,emit_dec,handle_stmt,walker_ops}.rs` : 0 test ; prédicats leak/double-free fins non pinnés | `hir_passes/drop_insertion/` | **S2** | Moyen | Nul | **RÉSOLU (cœur)** — terminates 4, returns_fresh 5, handle_stmt 1, collectors 3 ; résiduel : emit_dec/walker_ops 0, tripwires intégration absents |
+| 04 | E0504 / E0505 (own-from-borrow, consume conditionnel) produits mais jamais asseretés par un test sema | `hir_checks/ownership/flow` | **S2** | Faible | Nul | **RÉSOLU** — pinnés par code au niveau sema via F-01 ; résiduel : pas de négatif-voisin en unité |
+| 05 | `index_signedness/` (stamp CONV-001) + `loop_shape`/`call_effects`/`strategy` : stamp non testé en unité | `hir_analyses/` | **S3** | Faible | Nul | **RÉSOLU (stamp)** — stamp.rs 7 + nonneg.rs 7 ; résiduel : loop_shape/call_effects/strategy 0 |
+| 06 | Harnais inline désactive `require_main` ; `main_signature.rs` non testé | `tests/mod.rs`, `hir_analyses/main_signature.rs` | **S3** | Faible | Nul | **RÉSOLU** — 2 tests dans main_signature.rs + test no-main sous require_main(true) |
+| 07 | Helpers de test `find_in_hir_*` avec `_ => None` → invariants bornés aux formes plates | `src/tests/invariants.rs` | **S4** | Faible | Nul | **OUVERT** — `_ => None` toujours aux l.108/165 ; signalé |
+| 08 | Passes d'optim (materialize_temps, return_widening, async_lowering, …) sans test co-localisé | `hir_passes/` | **S4** | Variable | Nul | **RÉSOLU** — materialize_temps 2, return_widening 3, async_lowering 13 + sample multi-await |
 
 ### Lecture d'ensemble
 La couverture d'`axle_sema` est globalement **forte** (≈700 tests, des invariants
@@ -409,3 +495,14 @@ le filet rapide du crate sema ne les attrape pas par code. Corriger FINDING-01 +
 ajouter les couples positif/négatif des findings 02-04 ramène la sûreté mémoire
 sous le test sema rapide, là où elle doit vivre — sans toucher une ligne de
 production.
+
+**Post-scriptum 2026-07-04** : c'est exactement ce qui a été fait. Le point dur
+structurel (FINDING-01) est levé, les gardes E0513/E0504/E0505 sont sous
+`cargo test -p axle_sema` par code exact, et les prédicats fins de
+`drop_insertion` / le stamp `index_signedness` sont pinnés en unité. Restent
+trois résiduels mineurs, tous côté harnais/tests (hors périmètre de cette
+passe de vérification) : (a) FINDING-07 — les helpers `find_in_hir_*` à
+`_ => None` ; (b) FINDING-03 — `emit_dec.rs`/`walker_ops.rs` sans test
+co-localisé + les deux tripwires d'intégration (`return new shared` → 0 dec ;
+dec-avant-`throw`) ; (c) FINDING-05 — `loop_shape`/`call_effects`/`strategy`
+sans unité propre. À router vers @tests.

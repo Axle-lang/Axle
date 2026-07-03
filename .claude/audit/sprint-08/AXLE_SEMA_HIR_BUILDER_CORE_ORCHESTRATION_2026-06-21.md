@@ -6,6 +6,8 @@
 
 Périmètre lu intégralement : `mod.rs`, `tables.rs`, `declaration_visitor.rs`, `exports.rs`, `synthesis.rs`, `synth_dtor.rs`, `null_propagate.rs`, `null_scope.rs`, `type_propagate.rs`, `type_scope.rs`, `scope.rs`. Lectures de contexte (hors périmètre, pour tracer les invariants) : `pipeline/orchestrate.rs`, `ctx/lower_ctx.rs`, `passes/preregister_ids.rs`, `passes/field_layouts.rs`, `type_def/class.rs`, `axle_hir::program`, `axle_common::node_id`.
 
+> **Re-vérification 2026-07-04 (HEAD ad2658d1)** : les 5 findings sont **RÉSOLUS** sur HEAD. F4 l'a été par le chaînage OO des destructeurs (commit `f10060dd`), F1–F3/F5 par les correctifs d'orchestration du sprint. Preuves fichier:ligne dans le bloc *Statut* de chaque finding. `synth_dtor.rs` est devenu le dossier `synth_dtor/{mod.rs, field_cleanup.rs}`.
+
 ---
 
 ## Finding 1 — `build_workspace_with_opts` ne propage pas `strict_error_model` au `ctx` (le chemin single‑crate, lui, le fait)
@@ -50,6 +52,8 @@ Mieux : extraire un seul constructeur `LowerCtx::from_opts(&opts)` que les **deu
 
 **Sévérité** : S2 (bug de configuration latent, masqué sur le chemin nominal mais réel pour la combinaison workspace+stdlib+opt‑in).
 
+> **Statut 2026-07-04 — RÉSOLU** (le remède durable recommandé a été appliqué). `ctx_from_opts(&opts)` (`hir_builder/mod.rs:237-248`) est l'unique constructeur du `LowerCtx` : il recopie les six champs, dont `ctx.strict_error_model = opts.strict_error_model;` (mod.rs:246), et son doc-comment nomme explicitement l'ancien mode de défaillance. Les trois entrées l'appellent : `build_hir_with_opts` (mod.rs:255), `build_hir_recovering_with_opts` (mod.rs:277), `build_workspace_with_opts` (mod.rs:297). L'oubli par call-site n'est plus possible.
+
 ---
 
 ## Finding 2 — `collect_referenced_types` (synthèse pré‑réservation) a un bras `_ => {}` non exhaustif sur `DeclarationKind`
@@ -76,6 +80,8 @@ Rendre le `match` exhaustif en énumérant chaque `DeclarationKind` (les variant
 
 **Sévérité** : S2 (latent : corruption d'indices possible dès qu'un type stdlib est référencé hors `Class`/`Function` ; aujourd'hui non exercé par les samples).
 
+> **Statut 2026-07-04 — RÉSOLU.** `collect_referenced_types` (`synthesis.rs:188-258`) est exhaustif sur les 8 `DeclarationKind` : `Class`, `Function`, **`Struct`** (champs + méthodes), **`Trait`** (supertraits + méthodes), **`Enum`** (champs de variantes), **`TypeAlias`** (cible), **`Variable`** (type déclaré) routent tous vers `push_type` ; `Use` est un bras vide **explicite** documenté (synthesis.rs:254-257). Le commentaire en tête du match (synthesis.rs:180-187) verrouille l'intention : ajouter une variante casse la compilation au lieu de rouvrir le trou anti-décalage. Les helpers partagés `collect_fn_signature_types` / `collect_member_types` factorisent la marche des signatures.
+
 ---
 
 ## Finding 3 — Divergence de filtrage `is_synthetic()` : `walk_declarations` saute les décl. synthétiques, les chemins de synthèse / d'export ne le font pas
@@ -101,6 +107,8 @@ Centraliser l'itération filtrée : faire en sorte que `synthesize_user_class_ba
 
 **Sévérité** : S3 (cohérence/maintenance ; latent, sans effet sur le corpus actuel).
 
+> **Statut 2026-07-04 — RÉSOLU** (l'unification recommandée a été appliquée). L'itérateur filtré partagé existe : `non_synthetic_declarations(ast)` (`declaration_visitor.rs:66-70`, doc 59-65 qui cite exactement les passes concernées). Consommé par `walk_declarations` (declaration_visitor.rs:81), `synthesize_imports` (synthesis.rs:22), `synthesize_user_class_bases` (synthesis.rs:76), `collect_referenced_types` (synthesis.rs:188) **et** `record_exports` (`pipeline/front.rs:90`). Un seul critère de sélection des déclarations, mécaniquement partagé.
+
 ---
 
 ## Finding 4 — `synth_dtor` libère les champs hérités (couche aplatie) ; héritage multi‑niveaux explicitement « hors scope » mais sans garde
@@ -117,6 +125,12 @@ Vérifié côté codegen : aucun chaînage automatique des destructeurs de base 
 Faire libérer à `synth_dtor` uniquement les **champs propres** de la classe (exclure le préfixe hérité, dont la longueur est connue via `field_layouts[base]`), et confier la libération des champs hérités au destructeur de la base via un chaînage explicite. Cela rend la passe correcte pour l'héritage multi‑niveaux et neutralise le double‑free latent. Tant que ce chaînage n'existe pas, l'alternative iso‑sémantique est purement défensive : ajouter un `debug_assert!`/commentaire de garde rappelant que la libération aplatie n'est sûre **que** parce que codegen n'invoque pas le dtor de base — pour que la corrélation des deux invariants soit visible au point de lecture (CONV‑029).
 
 **Sévérité** : S2 (latent : amputation silencieuse de logique de dtor de base aujourd'hui ; bascule en S1 double‑free si codegen chaîne un jour les dtors).
+
+> **Statut 2026-07-04 — RÉSOLU** (commit `f10060dd` : la recommandation non-iso-sémantique a été tranchée côté architecture et livrée intégralement). Le module est devenu `synth_dtor/{mod.rs, field_cleanup.rs}` :
+> - **Champs propres seulement** : `plan_for_class` saute le préfixe hérité via `.skip(own_from)` (longueur aplatie de la base, `synth_dtor/mod.rs:283-299`), l'index de layout aplati étant conservé pour le GEP.
+> - **Chaînage derived-before-base** : `base_dtor_chain_stmt` (mod.rs:351-371) émet un `StackDtor { class: base, ptr: this }` (dtor-only, pas de free) vers le plus proche ancêtre à dtor (`nearest_dtor_base`, borné par `MAX_INHERITANCE_DEPTH`, mod.rs:145-155).
+> - **Le risque n°1 du finding (logique du dtor explicite de base jamais exécutée) est fermé** : les dtors explicites gagnent le chaînage en fin de corps, de façon idempotente (mod.rs:191-219) ; une sous-classe POD d'une base à dtor reçoit un dtor chain-only (fermeture transitive `all_dtors`, mod.rs:126-139).
+> - **Verrouillé par tests** : `test_run_subclass_frees_own_fields_only_then_chains`, `test_run_pod_subclass_of_dtor_base_gets_chain_only_dtor`, `test_run_explicit_dtor_gains_base_chain_and_is_idempotent` (mod.rs:640-737) + samples `memory/base_dtor_runs_for_subclass.axle` et `memory/inherited_owned_field_freed_once.axle` (anti-double-free).
 
 ---
 
@@ -139,6 +153,8 @@ Pour un global déjà erroné, utiliser `declared.unwrap_or(HirType::Error)` plu
 
 **Sévérité** : S4 (qualité de diagnostic ; aucun impact sûreté).
 
+> **Statut 2026-07-04 — RÉSOLU.** Les deux sites de placeholder utilisent `HirType::Error` : `declared.unwrap_or(axle_hir::HirType::Error)` (`preregister_ids.rs:354`, initialiseur absent) et `declared.cloned().unwrap_or(T::Error)` (`preregister_ids.rs:417`, initialiseur non-constant), chacun avec le commentaire anti-cascade (« later uses … short-circuit on `HirType::Error` rather than emit a second, misleading "expected i32" cascade », preregister_ids.rs:350-352 et 414-415). Aucun sample `compile_fail` ne dépendait de la cascade `I32`.
+
 ---
 
 ## Axes audités jugés SAINS (pour éviter une « correction » destructrice)
@@ -159,12 +175,12 @@ Pour un global déjà erroné, utiliser `declared.unwrap_or(HirType::Error)` plu
 
 ## Tableau de synthèse priorisé
 
-| # | Finding | Fichier:ligne | Sévérité | Iso‑sémantique | Action |
-|---|---------|---------------|----------|----------------|--------|
-| 1 | `strict_error_model` non propagé au `ctx` (chemin workspace) | `mod.rs:277‑280` vs `mod.rs:245` | S2 | Oui | Ajouter la ligne ; factoriser `LowerCtx::from_opts` pour les 2 entrées |
-| 2 | `collect_referenced_types` non exhaustif (`_ => {}`) — trou anti‑décalage d'indices | `synthesis.rs:178‑202` | S2 | Oui | Énumérer chaque `DeclarationKind` ; bras vides explicites |
-| 4 | `synth_dtor` libère les champs hérités ; héritage multi‑niveaux sans garde | `synth_dtor.rs:138‑145,212‑222,28` | S2 (→S1 si chaînage futur) | **Non** (recommandation) | Libérer les champs propres seulement + chaîner la base ; sinon `debug_assert!` de garde |
-| 3 | Divergence filtre `is_synthetic()` entre walker et chemins synthèse/export | `declaration_visitor.rs:77` vs `synthesis.rs:76,178` / `orchestrate.rs:260` | S3 | Oui | Itérateur filtré partagé `non_synthetic_declarations(ast)` |
-| 5 | Global mal formé inféré `I32` → diagnostics en cascade | `preregister_ids.rs:345,406` | S4 | Oui | Placeholder `HirType::Error` (valider samples `compile_fail`) |
+| # | Finding | Fichier:ligne | Sévérité | Iso‑sémantique | Action | Statut 2026-07-04 |
+|---|---------|---------------|----------|----------------|--------|-------------------|
+| 1 | `strict_error_model` non propagé au `ctx` (chemin workspace) | `mod.rs:277‑280` vs `mod.rs:245` | S2 | Oui | Ajouter la ligne ; factoriser `LowerCtx::from_opts` pour les 2 entrées | **RÉSOLU** — `ctx_from_opts` (mod.rs:237-248), 3 entrées câblées |
+| 2 | `collect_referenced_types` non exhaustif (`_ => {}`) — trou anti‑décalage d'indices | `synthesis.rs:178‑202` | S2 | Oui | Énumérer chaque `DeclarationKind` ; bras vides explicites | **RÉSOLU** — match exhaustif 8 variantes (synthesis.rs:188-258) |
+| 4 | `synth_dtor` libère les champs hérités ; héritage multi‑niveaux sans garde | `synth_dtor.rs:138‑145,212‑222,28` | S2 (→S1 si chaînage futur) | **Non** (recommandation) | Libérer les champs propres seulement + chaîner la base ; sinon `debug_assert!` de garde | **RÉSOLU** — `f10060dd` : champs propres + chaîne `StackDtor` (synth_dtor/mod.rs) |
+| 3 | Divergence filtre `is_synthetic()` entre walker et chemins synthèse/export | `declaration_visitor.rs:77` vs `synthesis.rs:76,178` / `orchestrate.rs:260` | S3 | Oui | Itérateur filtré partagé `non_synthetic_declarations(ast)` | **RÉSOLU** — `non_synthetic_declarations` (declaration_visitor.rs:66) partagé partout |
+| 5 | Global mal formé inféré `I32` → diagnostics en cascade | `preregister_ids.rs:345,406` | S4 | Oui | Placeholder `HirType::Error` (valider samples `compile_fail`) | **RÉSOLU** — `HirType::Error` (preregister_ids.rs:354,417) |
 
 **Note de calibration** : aucun S1 actif détecté sur ce périmètre. Le freeze/écriture‑une‑fois, l'absence de `TypeId(0)` hors seeding, l'ordonnancement node‑id et la discipline de pile des scopes sont solides et testés — ne pas les « durcir » au risque de casser des invariants déjà corrects.

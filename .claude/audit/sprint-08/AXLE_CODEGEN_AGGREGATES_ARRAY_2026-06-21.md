@@ -121,6 +121,25 @@ re-prendre. À noter : `uninit_ok` (`repeat.rs:35`) appelle aussi
 **S2** (dérive architecturale CONV-001 à conséquence mémoire ; latente
 aujourd'hui, S1 si la dérive se concrétise).
 
+### Statut au 2026-07-04 — RÉSOLU
+
+La correction proposée est landée telle quelle :
+- `try_calloc_buffer` prend `tier: HugeChoice` (`alloc.rs:107-112`) et
+  `malloc_array_buffer` prend `tier: HugeChoice` (`alloc.rs:219-224`) ;
+  le branchement huge/libc lit ce paramètre (`alloc.rs:137-145`,
+  `alloc.rs:241`), plus aucun recalcul local du tier.
+- `repeat.rs` traduit la variante stampée via `malloc_tier` /
+  `calloc_tier` (`repeat.rs:97-126`, matchs exhaustifs sans wildcard
+  de comportement par défaut silencieux) et la passe aux helpers
+  (`repeat.rs:40`, `repeat.rs:66-67`, `repeat.rs:75`).
+- `should_use_huge_allocator` n'existe plus (grep zéro occurrence dans
+  `crates/`).
+- Le doc-comment de `HugeChoice` (`alloc.rs:29-43`) et le `//!` de
+  `alloc.rs:13-16` documentent l'invariant CONV-001.
+- Verrouillé par tests : `test_array_repeat_huge_calloc_uses_huge_allocator`
+  (`aggregates/mod.rs:485`) et `test_array_repeat_huge_alloc_uses_huge_allocator`
+  (`aggregates/mod.rs:508`).
+
 ---
 
 ## Finding 2 — `array_repeat` lower toujours la valeur de remplissage, même en `uninit_ok`
@@ -171,6 +190,17 @@ retirer seulement le `widen_to_storage` du chemin `uninit_ok`.
 
 **S4** (bruit IR / micro-inefficacité, sans effet observable).
 
+### Statut au 2026-07-04 — RÉSOLU
+
+Le court-circuit `uninit_ok` précède désormais le lowering de la valeur
+de fill : `repeat.rs:39-42` retourne avant tout `lower_expr(value)` /
+`widen_to_storage`, déplacés en `repeat.rs:44-47` (uniquement sur les
+bras qui consomment la valeur). Le commentaire `repeat.rs:31-38`
+documente pourquoi c'est iso-sémantique (la passe sema `uninit_alloc`
+ne flippe `uninit_ok` que sur un littéral zéro-byte sans effet de
+bord). Test : `test_array_repeat_uninit_huge_skips_fill`
+(`aggregates/mod.rs:561`).
+
 ---
 
 ## Finding 3 — `try_calloc_buffer` n'attache pas `dereferenceable_or_null` (asymétrie avec le malloc)
@@ -200,6 +230,14 @@ sémantique runtime.
 ### Sévérité
 
 **S4** (optimisation manquée, parité d'attributs).
+
+### Statut au 2026-07-04 — RÉSOLU
+
+`try_calloc_buffer` attache désormais `dereferenceable_or_null` :
+`attach_dereferenceable(cg, site, total_bytes)` (`alloc.rs:156`), juste
+après `attach_alloc_align` (`alloc.rs:151`), avec le commentaire de
+parité malloc (`alloc.rs:152-155`). Le chemin huge-malloc l'attache
+aussi (`alloc.rs:250`).
 
 ---
 
@@ -268,6 +306,26 @@ l'IR) :
 ### Sévérité
 
 **S3** (dette de tests ; CONV-032/033).
+
+### Statut au 2026-07-04 — RÉSOLU (en totalité)
+
+Chaque lacune listée est couverte sur HEAD (`aggregates/mod.rs` sauf
+mention) :
+- `array_init` : `test_array_init_i32_stores_each_slot` (mod.rs:663) et
+  `test_array_init_bool_widens_to_i8_storage` (mod.rs:693).
+- `tuple_init` : `test_tuple_init_allocas_and_stores_fields` (mod.rs:736).
+- Boucle de fill (`emit_loop_fill`) :
+  `test_array_repeat_malloc_nonreplicable_uses_fill_loop` (mod.rs:533).
+- Tiers huge : `test_array_repeat_huge_calloc_uses_huge_allocator`
+  (mod.rs:485), `test_array_repeat_huge_alloc_uses_huge_allocator`
+  (mod.rs:508), `test_array_repeat_uninit_huge_skips_fill` (mod.rs:561).
+- Garde d'overflow dynamique :
+  `malloc_array_dynamic_count_emits_overflow_guard`
+  (`hir_codegen/mem/tests.rs:312`) — déjà acté dans l'encart du
+  2026-07-03 ci-dessus.
+- Cas d'erreur (CONV-033) :
+  `test_array_repeat_arena_strategy_is_internal_error` (mod.rs:585)
+  exerce `ARRAY_REPEAT_UNEXPECTED_STRATEGY`.
 
 ---
 
@@ -352,3 +410,11 @@ de dérive sema↔codegen, alignement sur le pattern déjà éprouvé de
 `mem/malloc_array.rs::emit_buffer_alloc`), puis le Finding 4 (dont un test
 verrouille justement le Finding 1). Les Findings 2 et 3 sont des nettoyages
 opportunistes.
+
+---
+
+## Re-vérification du 2026-07-04 (HEAD `ad2658d1`)
+
+Les 4 findings sont **RÉSOLUS** sur HEAD — détail et preuves fichier:ligne
+dans les encarts « Statut au 2026-07-04 » de chaque finding. Rien ne reste
+ouvert sur ce périmètre.

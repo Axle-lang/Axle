@@ -1,5 +1,9 @@
 # Audit transversal — `may_throw` & le modèle d'unwind (sema décide, codegen lit)
 
+> **Re-vérification 2026-07-04 (HEAD ad2658d1).** Les 5 findings — dont le S1
+> (exception avalée via `new Foo()`) — sont **RÉSOLUS**. Statut détaillé +
+> preuves fichier:ligne sous chaque finding.
+
 **Thématique** : le contrat `may_throw` entre sema et codegen — quelle fonction peut
 propager une exception, qui décide du teardown sur l'arête d'unwind, et l'identité
 d'exception cross-module. Périmètre : `axle_sema/src/hir_analyses/{may_throw,call_effects,cold_fn}.rs`,
@@ -52,7 +56,22 @@ Avant les bugs, ce qui est correct et qu'il ne faut pas casser :
 
 ## Findings
 
-### Finding 1 — `new Foo()` dont le ctor `throws` ne taint PAS la fonction englobante dans `may_throw` → exception avalée chez l'appelant  **[S1]**
+### Finding 1 — `new Foo()` dont le ctor `throws` ne taint PAS la fonction englobante dans `may_throw` → exception avalée chez l'appelant  **[S1]** — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** La correction proposée est appliquée, en mieux : le
+> `BodyScanner` de `may_throw` porte `record_ctor_edge(ty)`
+> (`crates/axle_sema/src/hir_analyses/may_throw.rs:191-201` — ctor trouvé →
+> `callees.insert` ; handle-class sans `ctor_of` → no-op, le `_new` synthétisé
+> est `throws`-free ; miss réel → `unresolvable`), invoqué dans `visit_expr`
+> via le classifieur central `expr.allocation_ctor_type()`
+> (`may_throw.rs:225-234`) — l'ensemble des variantes d'alloc vit une seule
+> fois dans `HirExpr::allocation_ctor_type` (lock-step avec `alloc_tier`),
+> donc une nouvelle forme d'allocation ne peut pas silencieusement perdre
+> l'arête ctor. Garde-fous de régression :
+> `function_allocating_throwing_ctor_is_in_set` (`may_throw.rs:477-491`) et
+> `function_allocating_nonthrowing_ctor_is_not_in_set` (`:496-506`), plus le
+> sample `tests/samples/compile_pass/exceptions/s08_ctor_throw_caught_by_caller.axle`
+> (le `catch` chez l'appelant tire bien). Texte d'origine conservé ci-dessous.
 
 **Le fait.**
 
@@ -155,7 +174,20 @@ est que l'exception cesse d'être avalée.
 
 ---
 
-### Finding 2 — `exception_check` (E0005) est aveugle au throw d'un ctor invoqué par `new Foo()` → trou dans le contrat d'exceptions checked  **[S2]**
+### Finding 2 — `exception_check` (E0005) est aveugle au throw d'un ctor invoqué par `new Foo()` → trou dans le contrat d'exceptions checked  **[S2]** — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** `ExceptionVisitor::visit_expr` traite les quatre variantes
+> d'allocation (`crates/axle_sema/src/hir_checks/exception_check.rs:112-120` :
+> `HeapAlloc | StackAlloc | SharedAlloc` + `ArenaAlloc` →
+> `check_ctor_throws(a.ty, expr.span)`), et la boucle de couverture est
+> factorisée comme proposé : `check_ctor_throws` (`:237-244`) résout le ctor
+> via `self.indices.constructors` puis délègue à `check_callee_throws`, le même
+> helper que le bras `Call`. Garde-fous e2e :
+> `tests/samples/compile_fail/exceptions/s08_ctor_checked_throw_via_new_unhandled.axle`
+> (E0005 attendu) et
+> `tests/samples/compile_pass/exceptions/s08_ctor_checked_throw_via_new_declared.axle`
+> (le `!`-set déclaré couvre). F1+F2 ont bien été traités ensemble (racine
+> commune). Texte d'origine conservé ci-dessous.
 
 **Le fait.**
 
@@ -206,7 +238,17 @@ les deux endroits. Idéalement, **traiter F1 et F2 ensemble** car ils partagent 
 
 ---
 
-### Finding 3 — Double représentation de `may_throw` (`HashSet` programme + `bool` par fonction) sans lecteur réel du `bool` → canal de drift  **[S3]**
+### Finding 3 — Double représentation de `may_throw` (`HashSet` programme + `bool` par fonction) sans lecteur réel du `bool` → canal de drift  **[S3]** — **RÉSOLU (2026-07-04, option 1)**
+
+> **Résolution (option 1 — minimale).** Le champ `HirFunction.may_throw` est
+> conservé, mais le commentaire décrit désormais l'état réel
+> (`may_throw.rs:139-148`) : « The `HashSet` is the table every operational
+> consumer reads (codegen's `callee_may_throw` / `call_effects`); the
+> per-function `bool` feeds **only the HIR debug dump**. Both are populated
+> here and nowhere else. » — l'affirmation « downstream HIR-mut passes can ask
+> the function directly » (le lecteur inexistant) a disparu, et le
+> single-writer est explicite. L'option 2 (suppression du champ) reste un
+> nettoyage possible mais non nécessaire. Texte d'origine conservé ci-dessous.
 
 **Le fait.**
 
@@ -254,8 +296,15 @@ L'option 2 est la plus alignée avec la constitution ; l'option 1 est zéro-risq
 
 ---
 
-### Finding 4 — Fuite d'owned-locals sur l'arête d'unwind d'un `await` (poll appelé avec `call_id: None`)  **[S2]** — **RÉSOLU (2026-07-03)**
+### Finding 4 — Fuite d'owned-locals sur l'arête d'unwind d'un `await` (poll appelé avec `call_id: None`)  **[S2]** — **RÉSOLU (2026-07-03, reconfirmé 2026-07-04)**
 
+> **Reconfirmation 2026-07-04.** Toujours vrai sur HEAD : le `CallIdCollector`
+> stampe `Await` / `AwaitTimeout` (`drop_insertion/walker_ops.rs:385-396`),
+> les trois polls d'`await_op` passent `Some(node_id)`
+> (`concurrency/await_op.rs:66`, `:168`, `:204`), et le sample
+> `tests/samples/compile_pass/memory/owned_locals_freed_on_await_unwind.axle`
+> existe.
+>
 > **Résolution.** La correction proposée ci-dessous a été appliquée telle quelle :
 > le `CallIdCollector` de `drop_insertion` stampe désormais les nœuds `Await` /
 > `AwaitTimeout` au même titre que `Call` et les allocs-ctor
@@ -314,7 +363,24 @@ la fuite est réelle et mérite au minimum un test ciblé en attendant.
 
 ---
 
-### Finding 5 — Lacunes de tests sur le cœur du modèle d'unwind  **[S3]**
+### Finding 5 — Lacunes de tests sur le cœur du modèle d'unwind  **[S3]** — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** Les trois garde-fous proposés sont livrés :
+> 1. `may_throw` : `function_allocating_throwing_ctor_is_in_set`
+>    (`may_throw.rs:477-491`, avec fixtures `push_class_with_ctor` /
+>    `alloc_fn`) + le pendant négatif
+>    `function_allocating_nonthrowing_ctor_is_not_in_set` (`:496-506`).
+> 2. `exception_check` : samples
+>    `compile_fail/exceptions/s08_ctor_checked_throw_via_new_unhandled.axle`
+>    et `compile_pass/exceptions/s08_ctor_checked_throw_via_new_declared.axle`.
+> 3. Intégration : `compile_pass/exceptions/s08_ctor_throw_caught_by_caller.axle`
+>    (le `try { make() } catch` attrape l'exception du ctor allouée via `new`).
+> Le poll post-`await` est couvert par
+> `compile_pass/memory/owned_locals_freed_on_await_unwind.axle` (Finding 4).
+> Les tests unitaires de `exception_check.rs` (`:460-556`) restent centrés sur
+> les helpers purs `is_checked` / `is_covered_chain` — la couverture du site
+> `new` vit dans les samples e2e, la forme que le point 2 demandait.
+> Texte d'origine conservé ci-dessous.
 
 **Le fait.**
 
@@ -365,3 +431,8 @@ En complément (et comme garde-fou de régression) des corrections F1/F2 :
 **Recommandation d'ordonnancement** : traiter **F1 + F2 ensemble** (racine commune : « un
 `new` est une arête d'appel ctor pour l'analyse de flot d'exceptions »), avec F5.1/F5.2/F5.3
 comme garde-fous de non-régression. F4 ensuite (chemin async). F3 en nettoyage final.
+
+**Statut 2026-07-04** : audit intégralement clos — F1 (`record_ctor_edge` +
+`allocation_ctor_type`), F2 (`check_ctor_throws`), F3 (commentaire véridique,
+option 1), F4 (stamps `Await`/`AwaitTimeout` + `Some(node_id)`), F5 (tests +
+samples `s08_*`). Preuves sous chaque finding.

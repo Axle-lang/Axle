@@ -8,9 +8,28 @@
 
 **Périmètre lu intégralement.** `mod.rs`, `try_layout.rs`, `try_catch.rs`, `dispatch.rs`, `unwind.rs`, `throw.rs`, `post_call_check.rs` + dépendances croisées : `ctx/emit_state.rs` (`TryScope::store_and_branch`), `ctx/cleanup_chain.rs` (`emit_finallies_above_depth`, `emit_cleanups_above_depth`), `ctx/cleanup/unwind_chain.rs`, `exit.rs`, `stmt/dispatcher.rs` (`lower_block`, frame `defer`), `axle_hir::program::queries::catch_closure`, et les samples `tests/samples/.../control_flow/try_*` + `compile_fail/exceptions/*`.
 
+> **Re-vérification 2026-07-04 (HEAD).** Les 4 findings sont clos. F1 (le S2
+> central) est corrigé exactement selon la proposition (helper
+> `take_exception_into_ssa` partagé + re-stash avant propagation). Le seul trou
+> résiduel — le 4e test recommandé par F4 (cas d'erreur `CATCH_NON_CLASS_TYPE`) —
+> a été **ajouté ce jour** dans `exceptions/tests.rs`. Statut détaillé daté sous
+> chaque finding ; texte d'origine conservé.
+
 ---
 
 ## Finding 1 — Le chemin d'unwind « sans try-scope » exécute les `finally` AVEC l'exception encore présente dans le thread-local runtime
+
+> **RÉSOLU (constaté 2026-07-04).** Correctif conforme à la proposition, helper
+> partagé compris : `take_exception_into_ssa(cg) -> (ptr, class)`
+> (`post_call_check.rs:136-166`) est appelé sur le chemin d'unwind AVANT le
+> branchement try-scope / sans-try-scope (`:74-81`, « on BOTH branches »), donc le
+> thread-local est vide pendant tous les `finally`. La branche sans try-scope
+> exécute `emit_finallies_above_depth(0)` sur slot vidé (`:98-102`), puis
+> re-stashe l'exception via `emit_unwind_propagation(cg, ptr_val, class_val)`
+> juste avant le terminator (`:115-121` — la signature a été étendue pour porter
+> les valeurs SSA). L'ordre clear→finally→re-arm est verrouillé par le test IR
+> `test_post_call_unwind_no_try_scope_clears_exception_before_finally`
+> (`exceptions/tests.rs:180-237`).
 
 ### Le fait
 
@@ -65,6 +84,11 @@ Aligner la branche sans try-scope sur la branche try-scope : prendre l'exception
 
 ## Finding 2 — `match_any_id` masque un cas vide derrière `.expect(...)` au lieu d'un `internal_err`
 
+> **RÉSOLU (constaté 2026-07-04).** Exactement le fix proposé :
+> `acc.ok_or_else(|| internal_err(msg::CATCH_CLOSURE_EMPTY.to_string()))`
+> (`dispatch.rs:130`), avec la const `CATCH_CLOSURE_EMPTY` ajoutée dans
+> `error/msg/exception.rs:33-34`, à côté de `CATCH_NON_CLASS_TYPE`.
+
 ### Le fait
 
 ```rust
@@ -92,6 +116,12 @@ acc.ok_or_else(|| internal_err(msg::CATCH_CLOSURE_EMPTY.to_string()))
 ---
 
 ## Finding 3 — Chargement mort de `class_slot` quand `catches.is_empty()`
+
+> **RÉSOLU (constaté 2026-07-04).** Le `build_load` de `class_val` est déplacé
+> APRÈS le retour anticipé `catches.is_empty()` (`dispatch.rs:55-68`), avec un
+> commentaire explicitant que « an empty chain emits no dead load ». Vérifié par
+> `test_dispatch_chain_empty_catches_routes_to_rethrow`
+> (`exceptions/tests.rs:119-134`).
 
 ### Le fait
 
@@ -125,6 +155,17 @@ Déplacer le `build_load` de `class_val` *après* le `if catches.is_empty()` (le
 ---
 
 ## Finding 4 — Aucun test unitaire dans le module `exceptions/`
+
+> **RÉSOLU (constaté + complété 2026-07-04).** `exceptions/tests.rs` existe
+> (déclaré `#[cfg(test)]` dans `mod.rs:55-56`) et couvrait 3 des 4 tests
+> recommandés : `test_dispatch_chain_empty_catches_routes_to_rethrow` (`:120`),
+> `test_post_call_unwind_no_try_scope_clears_exception_before_finally` (`:181`),
+> `test_match_any_id_unions_subclass_ids` (`:244`), plus deux tests finally
+> (normal-completion / bodies vides). Le cas d'erreur manquant — `catch` sur type
+> non-classe → `CATCH_NON_CLASS_TYPE` propagé — a été **ajouté ce jour** :
+> `test_dispatch_chain_non_class_catch_type_is_internal_err`
+> (catch `e : i32` → `compile_hir_to_module` doit échouer avec
+> `CodegenError::Internal { message == msg::CATCH_NON_CLASS_TYPE }`).
 
 ### Le fait
 
@@ -173,3 +214,14 @@ Calibrage honnête pour éviter une régression destructrice :
 | 3 | `load` mort de `class_slot` quand `catches.is_empty()` | `dispatch.rs:53-57` | **S4** | Nul (déplacement) |
 
 **Action recommandée en premier :** finding 1 — c'est le seul défaut de correction du périmètre, et le correctif est un alignement strict sur un pattern déjà présent et déjà commenté dans le même fichier.
+
+---
+
+## Statut au 2026-07-04
+
+| # | Verdict | Preuve |
+|---|---------|--------|
+| 1 | **RÉSOLU** | `take_exception_into_ssa` partagé (`post_call_check.rs:74-81,136-166`), re-stash via `emit_unwind_propagation(cg, ptr, class)` (`:115-121`) ; test IR `tests.rs:181` |
+| 2 | **RÉSOLU** | `acc.ok_or_else(internal_err(msg::CATCH_CLOSURE_EMPTY))` (`dispatch.rs:130` ; const `error/msg/exception.rs:33`) |
+| 3 | **RÉSOLU** | load de `class_val` après l'early-return catches-vides (`dispatch.rs:55-68`) |
+| 4 | **RÉSOLU (complété ce jour)** | `exceptions/tests.rs` (5 tests préexistants) + ajout `test_dispatch_chain_non_class_catch_type_is_internal_err` (cas d'erreur `CATCH_NON_CLASS_TYPE`) |

@@ -1,5 +1,20 @@
 # Audit — `axle_hir::stdlib_metadata` (sérialisation des métadonnées stdlib)
 
+> **RE-VÉRIFICATION 2026-07-04 (HEAD ad2658d1)** — statut par finding après ~140 commits (schéma bumpé à v9 entre-temps) :
+>
+> | # | Finding | Statut 2026-07-04 | Preuve |
+> |---|---------|-------------------|--------|
+> | 1 | `schema_version` jamais vérifié au décodage (S2) | **RÉSOLU** | `stdlib_metadata/mod.rs:155-164` : `decode_checked` + enum typé `MetaDecodeError { Bincode, SchemaMismatch { found, expected } }` (`mod.rs:50-58`), exactement la forme proposée. Consommateurs routés : `axle_cli/src/pipeline/mod.rs:84,95` et `axle_lsp/src/stdlib.rs:23` passent par `decode_checked`. La doc du module (`mod.rs:21-28`) décrit l'état réel (dont la tolérance délibérée du `decode` nu pour l'outillage). Tests : `decode_checked_accepts_current_schema`, `decode_checked_rejects_stale_schema` |
+> | 2 | `decode()` accepte les trailing bytes | **RÉSOLU** | `mod.rs:134-143` : `decode` compare `consumed != bytes.len()` et renvoie `DecodeError::Other("stdlib metadata blob has trailing bytes after a complete record")` ; doc corrigée (« Rejects any input not fully consumed ») ; test `decode_rejects_trailing_bytes` (`mod.rs:363-371`) |
+> | 3 | Pas de test compat-arrière ; pas d'avertissement « réordre d'enum = schéma cassant » | **RÉSOLU** | Test `decode_legacy_blob_reconstructs_serde_defaults` (`mod.rs:379-412`, la forme fallback proposée : blob construit sans les champs `default`, défauts prouvés au décodage). Avertissement d'invariant durable présent sur les trois enums : `HirTypeExportKind` (`types.rs:83-87`), `HirTypeRef` (`types.rs:363-366`), `InternalRole` (`types.rs:460-463`) — « Variant order is part of the bincode wire format … bump CURRENT_SCHEMA_VERSION » |
+> | 4 | Commentaires « legacy / was » (CONV-031) + `unwrap()` de test | **RÉSOLU** | `types.rs:32-34` réécrit au présent (« A plain per-`use` linear scan is O(M × C); this index collapses it to one hash probe ») ; `mod.rs:241-243` (« Walk in module order so the *first* class with a given name wins ») ; le `.unwrap()` de test flaggé est devenu `.expect("println survives roundtrip")` (`mod.rs:332`). Résidu toléré CONV-033 : un `.unwrap()` dans `internal_roles_are_hashable_as_map_keys` (`mod.rs:531`), non flaggé à l'origine, en test |
+> | 5 | Lookups qualifiés O(M) — candidat perf à mesurer | **OUVERT par design (S4, no-action)** | `lookup_function`/`lookup_type`/`lookup_class`/`lookup_trait` (`mod.rs:168-192`) toujours linéaires ; conforme à la recommandation du rapport (« Ne pas faire à l'aveugle » — un index dérivé n'est justifié qu'après mesure `@perf`). Aucun changement requis |
+> | 6 | `InternalRole` sans binding par défaut représentable | **RÉSOLU** (verrou compile-time, la variante « mieux encore ») | `defaults.rs:45-71` : `default_qualified_name(role)` avec `match` exhaustif sans `_` (ajout d'un variant casse la compilation) ; `ALL_INTERNAL_ROLES` (`defaults.rs:13-28`) + `with_defaults` itère dessus ; test runtime `test_with_defaults_covers_every_internal_role` (`defaults.rs:102-115`) avec assert de cardinalité |
+>
+> Aucun fix requis dans ce périmètre ce jour — tous les findings actionnables sont fermés sur HEAD ; le seul point restant (5) est un candidat perf explicitement gated par une mesure. Le texte d'origine ci-dessous est conservé tel quel.
+
+---
+
 **Périmètre.** `crates/axle_hir/src/stdlib_metadata/{mod.rs,types.rs,defaults.rs}`
 — le payload sérialisé `stdlib_meta.bin` / `runtime_meta.bin`, son codec
 bincode, et la table de lookup montée par-dessus.

@@ -36,6 +36,21 @@ Centraliser la vérification dans `prepare_user_module` (pipeline.rs:54), après
 
 **Sévérité.** S2 (un miscompile / échec opaque sur le chemin de prod ; pas de corruption mémoire dans le compilateur lui-même).
 
+**Statut au 2026-07-04 — RÉSOLU.** La correction proposée est landée à
+l'identique :
+- Helper partagé `verify_module` (`compiler/pipeline.rs:225-229`),
+  message renommé `module_verify_failed` (pipeline.rs:227) — le factory
+  ne « ment » plus sur le format.
+- Appelé en fin de `prepare_user_module` (pipeline.rs:84-88) : les
+  quatre sorties user (binary / ir / object / asm) héritent de la
+  vérification.
+- Le chemin bitcode passe par le même helper (`compiler/emit.rs:94-98`)
+  au lieu de son verify local d'origine.
+- Verrouillé par tests ajoutés le 2026-07-04 (`pipeline.rs`, module
+  `tests`) : `test_verify_module_valid_module_returns_ok` et
+  `test_verify_module_block_without_terminator_returns_error`
+  (IR invalide-mais-linkable ⇒ `CodegenError` typé).
+
 ---
 
 ## 2. `cached_layout_string` : empoisonnement du Mutex et échec de résolution avalés silencieusement
@@ -76,6 +91,23 @@ Deux trous distincts :
 
 **Sévérité.** S3 (dette de robustesse + downgrade ABI silencieux non diagnostiqué ; pas déclenché sur le chemin nominal host).
 
+**Statut au 2026-07-04 — RÉSOLU pour (1), OUVERT pour (2).**
+- (1) Lock empoisonné : RÉSOLU. Les deux prises de lock font
+  `cache.lock().unwrap_or_else(|e| e.into_inner())` (`lib.rs:168`,
+  `lib.rs:195`), avec le commentaire justifiant la récupération
+  (aucun invariant inter-clés). Testé : `test_cached_layout_string_unknown_triple_returns_none`
+  (`tests.rs:490`) et `test_pin_module_layout_sets_data_layout_for_host`
+  (`tests.rs:473`).
+- (2) Échec de résolution avalé : OUVERT. `pin_module_layout`
+  (`lib.rs:146-149`) ne pose toujours aucun layout quand
+  `cached_layout_string` renvoie `None`, sans journalisation ni erreur —
+  le downgrade ABI reste silencieux. Non corrigé lors de cette passe :
+  `lib.rs` est hors du périmètre de modification autorisé de ce sweep,
+  et la variante faillible est un changement d'API (`pub fn`) à arbitrer.
+  Reste la recommandation d'origine : a minima un `eprintln!` sur `None`
+  pour un triple non vide, idéalement une variante `Result` propagée par
+  `prepare_user_module` / `compile_module`.
+
 ---
 
 ## 3. `ensure_llvm_targets_initialized` ignore le `Result` de l'init backend — divergence avec le commentaire
@@ -103,6 +135,15 @@ Garder le swallow (le rendre faillible casserait `pub fn ensure_llvm_targets_ini
 
 **Sévérité.** S4 (info / dette doc ; justification existante plausible).
 
+**Statut au 2026-07-04 — RÉSOLU.** Le durcissement doc proposé est
+landé : le commentaire (`lib.rs:80-87`) documente désormais l'invariant
+précis — le `Result` est délibérément jeté car la première utilisation
+réelle (`Target::from_triple` dans `pipeline::pass_target_machine` /
+`strip_dead_globals`, ou `create_target_machine`) renvoie un
+`pass_manager_target_resolution_failed` /
+`pass_manager_target_machine_failed` typé. Le swallow lui-même est
+conservé, conformément à la recommandation (API `pub fn -> ()`).
+
 ---
 
 ## 4. `prune_dead_externals` : `unsafe { f.delete() }` — sûreté correcte mais invariant « pas d'autre fonction frozen » non vérifié
@@ -126,6 +167,13 @@ Aucun changement de code requis — le `unsafe` est sain. Ajouter un test de non
 
 **Sévérité.** S4 (info / verrouillage d'invariant ; code actuel sain).
 
+**Statut au 2026-07-04 — RÉSOLU.** Le test de non-régression demandé
+existe : `test_prune_dead_externals_drops_only_unused_declares`
+(`post_link.rs:85-120`) construit exactement le trio (a) declare utilisé
+/ (b) declare non utilisé / (c) define, vérifie que seul (b) disparaît
+et que `module.verify()` reste `Ok` après le prune — l'invariant supposé
+par la `SAFETY` est verrouillé.
+
 ---
 
 ## 5. `link_with_stdlib` / `merge_bitcodes` divergent de `prepare_user_module` (pas de prune, pas de pin, pas de verify) — duplication d'orchestration
@@ -142,6 +190,18 @@ Le chemin `link_with_stdlib` (bitcode_link.rs:34-61) fait : `compile_module` →
 Si `link_with_stdlib`/`merge_bitcodes` sont des chemins test-only / build-stdlib (le `//!` bitcode_link.rs:8-17 suggère le second), l'écart est *intentionnel* (le build stdlib doit garder les corps `External` et ne pas pinner — cf. compiler/mod.rs:36-38 sur `internal_linkage_default`). Dans ce cas, documenter explicitement *pourquoi* ces chemins sautent prune/pin/internalize, par symétrie avec le commentaire de `prepare_user_module` (pipeline.rs:50-53 dit déjà que `compile_hir_to_bitcode` bypasse délibérément). Sinon, factoriser la séquence de nettoyage commune dans un helper `fn post_lower_cleanup(&self, &module, stdlib_merged: bool)` appelé par les deux familles avec le bon drapeau. Le choix dépend de l'intention — à confirmer avant tout code. Iso-sémantique soit par doc (option 1), soit par factorisation pure (option 2).
 
 **Sévérité.** S3 (incohérence d'orchestration / duplication ; pas de bug observable si ces chemins sont bien build-only — à confirmer).
+
+**Statut au 2026-07-04 — RÉSOLU (option doc).** L'intention est
+confirmée et documentée : le `//!` de `bitcode_link.rs:23-32` déclare
+explicitement que la divergence avec `prepare_user_module` est
+**intentionnelle** — helpers stdlib-build, corps gardés `External` (les
+compiles user résolvent ces symboles plus tard), pas de layout pinné sur
+un intermédiaire relocatable, et chaque blob est vérifié par
+`compile_hir_to_bitcode` avant folding. C'est l'option 1 de la
+correction proposée. Les cas d'erreur sont en outre testés
+(`test_link_with_stdlib_corrupt_bitcode_returns_parse_error`,
+`tests.rs:456` ; `test_merge_bitcodes_corrupt_blob_returns_parse_error`,
+`tests.rs:442`).
 
 ---
 
@@ -170,6 +230,32 @@ Ajouter des tests `#[cfg(test)]` (purement additifs, zéro impact runtime) nomm�
 - `test_ensure_parent_dir_noop_for_bare_filename` / `_for_dot_parent`.
 
 **Sévérité.** S3 (dette de test sur les chemins d'erreur de l'orchestration).
+
+**Statut au 2026-07-04 — RÉSOLU en majorité ; deux items restent ouverts.**
+Couvert sur HEAD :
+- `test_merge_bitcodes_corrupt_blob_returns_parse_error` (`tests.rs:442`).
+- `test_link_with_stdlib_corrupt_bitcode_returns_parse_error` (`tests.rs:456`).
+- `test_pin_module_layout_sets_data_layout_for_host` (`tests.rs:473`).
+- `test_cached_layout_string_unknown_triple_returns_none` (`tests.rs:490`).
+- `test_prune_dead_externals_drops_only_unused_declares` (`post_link.rs:85`).
+- Verify-fail : `test_verify_module_block_without_terminator_returns_error`
+  + happy path (`compiler/pipeline.rs`, module `tests`, ajoutés le
+  2026-07-04) — le gate est désormais partagé par tous les chemins
+  (finding #1), donc tester le helper couvre chaque entrée.
+- `ensure_parent_dir` : trois tests ajoutés le 2026-07-04
+  (`compiler/emit.rs`, module `tests`) — no-op nom nu, no-op parent `.`,
+  création d'une chaîne parente manquante.
+
+Restent OUVERTS (signalés, non fixés) :
+- `RuntimeLibNotFound` exercé via l'entrée `compile_hir_to_binary` : le
+  court-circuit existe (`emit.rs:49-51`) mais son cas d'erreur dépend de
+  l'état du disque / des staticlibs installées — un test unitaire serait
+  flaky ; `verify_runtime_libs_available` reste testé en isolation dans
+  `lib_lookup.rs` uniquement pour le suffixe de lib, pas pour le cas
+  « introuvable ».
+- Tests fichier e2e de `compile_hir_to_object` / `compile_hir_to_asm` /
+  `compile_hir_to_bitcode_file` : toujours absents des tests unitaires
+  du crate (le corpus CLI `--emit` les exerce end-to-end).
 
 ---
 
@@ -202,3 +288,22 @@ Honnêtement, sur ce périmètre, la majorité du code est solide. À ne pas tou
 | 4 | `unsafe f.delete()` sain mais invariant « prune ne touche aucun symbole vivant » non verrouillé par test | post_link.rs:54-72 | **S4** | Nul (test additif) |
 
 **Conclusion.** Aucune merde mémoire, aucun double-free/UAF/leak sur ce périmètre (l'orchestration ne manipule pas de pointeurs Axle, et le seul `unsafe` est sain). Le finding qui compte est le #1 : la garantie de validité IR que le projet revendique (`module.verify()` comme garde anti-miscompile) n'est réellement appliquée que sur `--emit=bitcode`, pas sur le binaire de production. Le rendre uniforme via `prepare_user_module` est la correction la plus rentable et strictement iso-sémantique pour un programme valide.
+
+---
+
+## Re-vérification du 2026-07-04 (HEAD `ad2658d1`)
+
+- **#1 RÉSOLU** (verify uniforme via `prepare_user_module`, message
+  `module_verify_failed`, tests du helper ajoutés ce jour).
+- **#2 RÉSOLU pour le lock empoisonné, OUVERT pour l'échec de
+  résolution avalé** dans `pin_module_layout` (`lib.rs:146-149`) —
+  hors périmètre de modification de ce sweep, recommandation d'origine
+  maintenue.
+- **#3 RÉSOLU** (doc de l'invariant landée, swallow conservé comme
+  recommandé).
+- **#4 RÉSOLU** (test `post_link.rs:85` verrouille l'invariant SAFETY).
+- **#5 RÉSOLU** (divergence documentée comme intentionnelle,
+  `bitcode_link.rs:23-32`).
+- **#6 RÉSOLU en majorité** ; restent ouverts : cas `RuntimeLibNotFound`
+  via l'entrée binaire (flaky en unitaire), tests fichier unitaires
+  object/asm/bitcode_file (couverts e2e par le corpus CLI).

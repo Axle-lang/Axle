@@ -77,6 +77,12 @@ Le texte reste identique ⇒ aucun test de message ne casse.
 
 **Sévérité : S3** (convention/SSOT, CONV-008).
 
+**Statut au 2026-07-04 — RÉSOLU.** La factory proposée existe :
+`target_machine_create_failed()` (`error/msg/linker.rs:20-22`, texte
+inchangé « Failed to create target machine ») et le site l'utilise :
+`object.rs:220` `.ok_or_else(|| emit_err(crate::error::msg::target_machine_create_failed()))`.
+Plus aucun littéral inline dans `binary/`.
+
 ---
 
 ### F-2 — Le code de sortie numérique du linker est perdu dans le message d'échec
@@ -121,6 +127,12 @@ gagne en information. À synchroniser avec un éventuel test qui matche le préf
 
 **Sévérité : S3** (qualité de diagnostic / dette).
 
+**Statut au 2026-07-04 — RÉSOLU.** La factory a exactement la forme
+proposée : `linker_exit_failed(stderr, code: Option<i32>)`
+(`error/msg/linker.rs:91-96` — « Linker failed (exit N): … » /
+« Linker failed (terminated by signal): … »), et le site passe
+`result.status.code()` (`linker.rs:143-146`).
+
 ---
 
 ### F-3 — L'exécutable de sortie partiel n'est pas nettoyé sur échec de link
@@ -154,6 +166,11 @@ d'erreur n'a pas d'erreur exploitable à propager.)
 
 **Sévérité : S3** (robustesse ; renforcement d'invariant).
 
+**Statut au 2026-07-04 — RÉSOLU.** `linker.rs:134-147` : la branche
+d'échec fait `let _ = fs::remove_file(output);` avant de retourner
+l'erreur, avec le commentaire d'invariant (« a failed build produces no
+executable ») et la justification du best-effort.
+
 ---
 
 ### F-4 — `compile_hir_to_binary` ne crée pas le répertoire parent de `output` (incohérence de chemin)
@@ -178,6 +195,16 @@ existant ne change.)
 
 **Sévérité : S3** (cohérence + qualité de diagnostic ; finding hors fichier strict mais dans le
 flux direct du périmètre « émission binaire »).
+
+**Statut au 2026-07-04 — RÉSOLU.** `compile_hir_to_binary` appelle
+`ensure_parent_dir(output)?` (`compiler/emit.rs:57`), après
+`verify_runtime_libs_available` et avant tout codegen, avec un
+commentaire citant précisément l'incohérence corrigée. Les quatre modes
+d'émission fichier partagent désormais le même diagnostic typé
+(`emit.rs:57`, `emit.rs:110`, `emit.rs:144`). Le helper est en outre
+couvert par des tests unitaires depuis le 2026-07-04
+(`emit.rs`, module `tests` : no-op nom nu, no-op parent `.`, création
+d'une chaîne `a/b/` manquante).
 
 ---
 
@@ -219,6 +246,12 @@ on supprime juste la double résolution et on aligne les deux plateformes.
 
 **Sévérité : S4** (info/dette mineure — micro-optimisation + symétrie).
 
+**Statut au 2026-07-04 — RÉSOLU.** `locate_windows_linker` a exactement
+la forme proposée : `-> Result<PathBuf, CodegenError>` retournant le
+chemin résolu par `find_on_path` (`linker.rs:171-174`), consommé par
+`Command::new(bin)` (`linker.rs:112-113`). Symétrie rétablie avec
+`locate_ld_lld` (`linker.rs:286-288`).
+
 ---
 
 ### F-6 — Lacunes de tests unitaires sur le pilotage du linker
@@ -254,6 +287,24 @@ arbitrer : utile mais c'est un refactor structurel, pas une simple addition.
 
 **Sévérité : S3** (dette de tests, CONV-033).
 
+**Statut au 2026-07-04 — RÉSOLU (résiduel non actionnable).** Trois des
+quatre tests demandés sont landés dans `linker.rs` :
+- `find_on_path_returns_none_for_absent_candidate` (linker.rs:405) —
+  la branche d'erreur `linker_not_found` / `ld_lld_not_found`.
+- `append_windows_user_libs_suffixes_bare_name_only` (linker.rs:420) —
+  suffixe `.lib` sur nom nu, verbatim sur `.lib`, `/LIBPATH:`.
+- `append_unix_user_libs_emits_dash_l_and_dash_capital_l`
+  (linker.rs:444) — `-l` / `-L`.
+
+Le découplage structurel envisagé (`Vec<String>` + `cmd.args`) s'est
+avéré inutile : les tests introspectent le rendu `Debug` du `Command`,
+ce qui verrouille la logique sans refactor. Résiduel : le test direct du
+no-op `ensure_unversioned_lld_alias` (branche « déjà `ld.lld` ») n'est
+pas portable — la fonction appelle `locate_ld_lld()` avant la branche,
+donc exige un `ld.lld` réel sur PATH (flaky sur Windows/CI). La logique
+de décision (comparaison de `file_name`) est verrouillée par
+`unversioned_ld_lld_is_recognised_by_filename` (linker.rs:384).
+
 ---
 
 ### F-7 — `linker.rs` flirte avec le plafond de taille de fichier (CONV-017)
@@ -277,6 +328,13 @@ append_unix_user_libs + pick_cc_driver + alias `ld.lld`), `linker/mod.rs`
 
 **Sévérité : S4** (info — vigilance, rien à faire dans l'immédiat).
 
+**Statut au 2026-07-04 — TOUJOURS CONFORME (vigilance maintenue).**
+`linker.rs` fait ~461 lignes totales, dont ~83 de module `#[cfg(test)]`
+(linker.rs:379-461) → ~378 lignes de production, sous le cap 450
+(CONV-017). Les additions F-2/F-3/F-5/F-6 ont été absorbées sans
+franchir le plafond. Le plan de split par taxonomie ci-dessus reste le
+bon si une future addition le franchit.
+
 ---
 
 ## Tableau de synthèse priorisé
@@ -297,3 +355,14 @@ le contraire ne se vérifie pas), **aucune fuite de temp dir** (RAII correct), m
 centralisés. Les sept findings sont de la dette/robustesse/diagnostic, tous corrigeables de façon
 strictement iso-sémantique. Aucune correction proposée ne modifie le comportement d'un build qui
 réussit.
+
+---
+
+## Re-vérification du 2026-07-04 (HEAD `ad2658d1`)
+
+F-1 à F-6 sont **RÉSOLUS** sur HEAD (preuves fichier:ligne dans les
+encarts « Statut au 2026-07-04 » de chaque finding) ; F-7 reste un point
+de vigilance conforme (~378 lignes prod, sous le cap). Seul résiduel non
+actionnable : le test direct du no-op `ensure_unversioned_lld_alias`
+(F-6), non portable car dépendant d'un `ld.lld` réel sur PATH — la
+logique de décision est verrouillée par le test de filename existant.

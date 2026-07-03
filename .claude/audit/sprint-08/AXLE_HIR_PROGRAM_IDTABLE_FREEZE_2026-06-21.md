@@ -1,5 +1,21 @@
 # Audit — `axle_hir::program` : sûreté des indices, write-once des tables id, seeding TypeId
 
+> **RE-VÉRIFICATION 2026-07-04 (HEAD ad2658d1)** — statut par finding après ~140 commits :
+>
+> | # | Finding | Statut 2026-07-04 | Preuve |
+> |---|---------|-------------------|--------|
+> | 1 | `globals` sans helper `push_global` | **RÉSOLU** | `program/mod.rs` (`pub fn push_global`, id minté depuis `globals.len()`, doc-comment explicite) ; `axle_sema/src/hir_builder/passes/preregister_ids.rs:293-295` route désormais par `ctx.program.push_global(…)` |
+> | 2 | Aucun garde write-once sur les tables `HirProgram` | **PARTIELLEMENT RÉSOLU** (option a faite ce jour ; option b toujours ouverte) | Option (a) : `assert_well_formed` est appelé en fin de sema (`hir_builder/pipeline/orchestrate.rs:333`, sous `#[cfg(debug_assertions)]`), et la doc du struct `HirProgram` documente désormais le contrat write-once (paragraphe ajouté 2026-07-04, `program/mod.rs`). Option (b) — appel de `assert_well_formed` en tête de `compile_to_ir` côté codegen — **toujours absent** (grep `assert_well_formed` : aucun hit dans `axle_codegen`) ; hors périmètre `crates/axle_hir`, signalé |
+> | 3 | Panique par indexation brute sans message d'invariant | **RÉSOLU** | `mod.rs` : `set_function` → `.get_mut(…).expect("set_function id must address a slot pre-reserved by push_function")`, `set_type` idem (`"pre-reserved by push_type"`) ; lecteurs `queries.rs` : `function`/`type_def`/`lambda`/`string` → `.get(…).expect("…always minted from this program's push_*")` |
+> | 4 | `set_*` / `class_is_throwable` / `class_extends` / `class_implements` non testés | **RÉSOLU** (+ complément 2026-07-04) | `queries.rs` tests : `test_set_function_preserves_id_on_prereserved_slot`, `test_set_function_out_of_range_panics_with_invariant` (`#[should_panic(expected = "pre-reserved by push_function")]`), `test_set_type_overwrites_and_preserves_id`, `test_set_type_out_of_range_panics_with_invariant`, `test_class_is_throwable_walks_base_chain`, `test_class_extends_is_strict`, `test_class_implements_transitive_through_base_chain`. Le cas « transitif via `trait … extends …` » manquait encore → ajouté ce jour (`test_class_implements_transitive_through_trait_extends`) |
+> | 5 | Doc `string_index` évoquant une désérialisation inexistante | **RÉSOLU** | `mod.rs` (champ `string_index`) : « Not part of any persisted form: `HirProgram` is never serialised; this index is purely an in-process dedup accelerator over `strings`. » — la reformulation proposée, mot pour mot dans l'esprit |
+> | 6 | CONV-025 référence `axle_hir::program::initial_types` inexistant | **RÉSOLU** | CONV-025 (`CONVENTIONS.md:398-400`) décrit désormais le vrai mécanisme : ids mintés en ordre d'enregistrement par `HirProgram::push_type`, slot 0 = premier type pré-enregistré (`RegisterVisitor::take_type`) ; le header de `tools/check_no_typeid_zero.sh` est aligné. `initial_types` ne matche plus rien hors des rapports d'audit |
+> | 7 | `format!` multi-ligne dans le harnais d'invariants debug | **NO-ACTION confirmé** | `invariants.rs` toujours `#![cfg(debug_assertions)]` (ligne 9), légitime — inchangé, à laisser tel quel |
+>
+> Fixes appliqués ce jour (périmètre `crates/axle_hir/`) : paragraphe « Write-once contract » sur la rustdoc du struct `HirProgram` (finding 2, option a) ; test `test_class_implements_transitive_through_trait_extends` (finding 4, résidu). Le texte d'origine ci-dessous est conservé tel quel.
+
+---
+
 **Thématique** : sûreté des indices (tables `functions` / `types` / `lambdas` / `globals` / `strings`), contrat write-once (CONV-027), newtypes d'identifiants (CONV-016), accesseurs panic-on-OOB.
 **Sévérité dominante** : S3 (dette de convention / robustesse défensive). Aucun S1 mémoire dans le périmètre.
 **Risque de régression d'une correction** : FAIBLE. Les corrections proposées sont additives (nouveau helper `push_global`, messages d'`.expect`, durcissement de doc) ; aucune ne change la disposition mémoire ni l'ordre des passes. Une seule touche un site de production (`preregister_ids.rs`) et reste iso-sémantique.

@@ -23,6 +23,10 @@ d'état perfectible) et plusieurs S3/S4.
 **Risque de régression** des corrections proposées : très faible. Tout est
 iso-sémantique (ajout de tests, durcissement d'assert, renommage, doc).
 
+> **Re-vérification 2026-07-04 (HEAD).** Les 9 findings sont clos (F2 l'était déjà
+> au 2026-07-03). Statut détaillé daté sous chaque finding ; texte d'origine
+> conservé.
+
 ---
 
 ## Ce qui est SAIN (calibrage — ne pas « corriger »)
@@ -84,6 +88,18 @@ destructeur de la « simplifier » :
 ## Findings
 
 ### Finding 1 — Asymétrie de nullage entre le chemin `*_above_depth` et le chemin de sortie : drift latent si un `Cleanup`/free devient ré-entrant
+
+> **RÉSOLU (constaté 2026-07-04).** La factorisation demandée est en place — et va
+> plus loin que la proposition : le helper unique `free_owned_ffi_slot`
+> (`ctx/cleanup_chain.rs:82-101`) fait `load + expect_pointer + STRING_FREE +
+> null-store` et est appelé par les DEUX chemins (`emit_owned_ffi_string_frees`
+> `:110-114` délègue à `_above_depth(0)` ; `_above_depth` `:208-221`). L'asymétrie
+> a été éliminée plutôt que paramétrée (`NullSlot` inutile : les deux chemins
+> nullent), donc le double-free ne repose plus sur l'idempotence-null du runtime.
+> Verrouillé par le test de régression
+> `test_emit_owned_ffi_string_frees_exit_path_nulls_slot_after_free`
+> (`cleanup_chain.rs:328-346`, compte les `store ptr null`) +
+> `test_emit_owned_ffi_string_frees_empty_emits_nothing` (`:353`).
 
 **Le fait.**
 `emit_owned_ffi_string_frees_above_depth` (break/continue, intra-boucle)
@@ -187,6 +203,12 @@ correction — décision sema requise).
 
 ### Finding 3 — `lifetime_slots` et `owned_ffi_strings` exemptés d'`assert_clean` sans test prouvant la non-fuite cross-fonction
 
+> **RÉSOLU (constaté 2026-07-04).** Le test demandé existe, au nom près proposé :
+> `test_reset_clears_function_scoped_stacks`
+> (`ctx/program_codegen.rs:682`), dont la doc (`:677-681`) cite explicitement les
+> deux exemptions d'`assert_clean` (`owned_ffi_strings`, `lifetime_slots`) et
+> vérifie qu'elles sont vidées par le swap `reset_per_function_state`.
+
 **Le fait.**
 `ScopeStacks::assert_clean` (`emit_state.rs:299-337`) asserte 5 piles vides
 mais exempte explicitement `owned_ffi_strings` ET `lifetime_slots` (commentaires
@@ -222,6 +244,17 @@ test (pin de l'invariant côté test plutôt que côté commentaire).
 ---
 
 ### Finding 4 — Le squelette de drainage LIFO (`cleanup_chain.rs`) n'a aucun test unitaire
+
+> **RÉSOLU (constaté 2026-07-04).** Les trois sous-cas ciblés sont couverts :
+> - `DenseMap` : `emit_state.rs:434-481` — round-trip insert/get/remove, insert
+>   retourne l'ancien occupant, remove hors borne, pin du sentinelle
+>   `LOCAL_INDEX_NONE`.
+> - `current_*_depth` : test des trois compteurs de profondeur sur piles
+>   construites à la main (`ctx/program_codegen.rs:633-673`).
+> - `cleanup_chain.rs` : module `#[cfg(test)]` propre (`:270-373`, sweeps
+>   owned-FFI-string exit/empty).
+> - `build_local_index` / `current_local` : couvert par
+>   `stmt/tests.rs:123-150` (résolution d'un binding via l'index positionnel).
 
 **Le fait.**
 `cleanup_chain.rs` (256 lignes : `emit_pending_cleanups`,
@@ -264,6 +297,12 @@ périmètre).
 
 ### Finding 5 — `DenseMap::insert` : `idx + 1` peut déborder `usize` sur cible 32-bit avec un id sentinelle
 
+> **RÉSOLU (constaté 2026-07-04).** Exactement le fix proposé :
+> `self.entries.resize(idx.saturating_add(1), None)` avec commentaire justificatif
+> (`ctx/emit_state.rs:184-191`), plus le test
+> `test_local_index_none_is_unreachable_position` (`:473-480`) qui référence la
+> garde.
+
 **Le fait.**
 
 ```rust
@@ -301,6 +340,11 @@ chemin de panique arithmétique non documenté. Coût nul.
 
 ### Finding 6 — `CastCacheKey::ZEXT` / `cast_cache` : surface morte non câblée (généralité spéculative)
 
+> **RÉSOLU (constaté 2026-07-04).** Par la branche « câbler le site zext » : le
+> widening d'index GEP produit désormais `CastCacheKey::ZEXT` quand l'index est
+> prouvé non-négatif (`mem/index/gep.rs:77`). Le `#[allow(dead_code)] // reserved`
+> a disparu de `cache_keys.rs` (`:20-26`, doc intemporelle citant le site réel).
+
 **Le fait.**
 `CastCacheKey::ZEXT` porte `#[allow(dead_code)] // reserved for zext site
 cache wiring` (`cache_keys.rs:21-22`). Le seul producteur de `CastCacheKey`
@@ -325,6 +369,12 @@ changement d'IR (la valeur 1 n'est jamais produite).
 ---
 
 ### Finding 7 — `attr/api.rs` : trois entrées publiques mortes maintenues par un `#![allow(dead_code)]` de fichier
+
+> **RÉSOLU (constaté 2026-07-04).** Le `#![allow(dead_code)]` de fichier a été
+> remplacé par des `#[allow(dead_code)]` ciblés item par item
+> (`attr/api.rs:149,188,207`), le `//!` documente le choix (`:4-8` : « each
+> carries its *own* allow … so any other item that falls out of use still
+> surfaces ») et `add_fn_string` a été retiré de la liste des inutilisées.
 
 **Le fait.**
 `attr/api.rs:4-8` documente que `add_call_enum`, `add_param_dereferenceable`,
@@ -352,6 +402,12 @@ doivent rester. Aucun impact runtime.
 ---
 
 ### Finding 8 — `Cleanup` à variante unique : un `enum` là où l'extensibilité annoncée n'existe pas encore (modèle de données)
+
+> **RÉSOLU (constaté 2026-07-04).** Exactement la correction proposée : l'enum et
+> le dispatcher exhaustif sont conservés ; les deux commentaires prédictifs ont été
+> réécrits en intemporel — `emit_state.rs:68-79` décrit ce que `Cleanup` *est*
+> (« a release operation that must run on every exit path », exhaustivité
+> CONV-003) sans annoncer de variantes futures ; idem `cleanup/dispatch.rs:1-8`.
 
 **Le fait.**
 `Cleanup` (`emit_state.rs:73-76`) est un enum à une seule variante
@@ -385,6 +441,12 @@ telle quelle).
 ---
 
 ### Finding 9 — `program_codegen.rs` à 430 lignes : sous le plafond mais le driver `compile` mélange orchestration et politique de skip
+
+> **RÉSOLU (constaté 2026-07-04).** Le prédicat nommé existe :
+> `fn should_skip_body_emission(f) -> bool` (`ctx/program_codegen.rs:430-431`,
+> `f.is_native || f.is_template_body`), consommé par pass 3 (`:399`). Le fichier
+> reste sous le cap CONV-017 (`check_file_lengths.sh` vert sur HEAD ; les ~720
+> lignes brutes incluent le module de tests inline, exclu du décompte).
 
 **Le fait.**
 `program_codegen.rs` = 430 lignes (sous le cap de 450, CONV-017 OK). La
@@ -423,6 +485,20 @@ Non urgent tant que la marge tient.
 | 7 | `attr/api.rs` `#![allow(dead_code)]` fichier + liste de commentaire périmée | `ctx/attr/api.rs:4-8` | S4 | `#[allow]` ciblés ; retirer `add_fn_string` de la liste |
 | 8 | Commentaire prédictif sur `Cleanup`/dispatch (CONV-031) | `ctx/emit_state.rs:69-72` ; `ctx/cleanup/dispatch.rs:5-8` | S4 | Réécrire en intemporel ; garder enum + dispatcher exhaustif |
 | 9 | `program_codegen::compile` mélange orchestration + politique de skip, fichier à 430/450 | `ctx/program_codegen.rs:340-430` | S4 | Extraire `should_skip_body_emission` (préventif) |
+
+## Statut au 2026-07-04
+
+| # | Verdict | Preuve |
+|---|---------|--------|
+| 1 | **RÉSOLU** | `free_owned_ffi_slot` unique (`cleanup_chain.rs:82-101`), les 2 chemins nullent ; test `:328` |
+| 2 | **RÉSOLU** (2026-07-03) | `loops/{mod,range}.rs` frees fin d'itération + `ffi_string_depth` |
+| 3 | **RÉSOLU** | `test_reset_clears_function_scoped_stacks` (`program_codegen.rs:682`) |
+| 4 | **RÉSOLU** | tests `DenseMap` (`emit_state.rs:434-481`), depths (`program_codegen.rs:633-673`), sweeps (`cleanup_chain.rs:270-373`), index (`stmt/tests.rs:123-150`) |
+| 5 | **RÉSOLU** | `saturating_add` (`emit_state.rs:191`) |
+| 6 | **RÉSOLU** | `CastCacheKey::ZEXT` câblé (`mem/index/gep.rs:77`), `#[allow]` retiré |
+| 7 | **RÉSOLU** | `#[allow]` ciblés (`attr/api.rs:149,188,207`), liste de doc corrigée |
+| 8 | **RÉSOLU** | commentaires intemporels (`emit_state.rs:68-79`, `cleanup/dispatch.rs:1-8`) |
+| 9 | **RÉSOLU** | `should_skip_body_emission` (`program_codegen.rs:399,430-431`) |
 
 **Bilan sûreté mémoire** : aucune S1. Les invariants de double-unlock
 (synchronized), de routage par profondeur (try/loop), de re-entrance des

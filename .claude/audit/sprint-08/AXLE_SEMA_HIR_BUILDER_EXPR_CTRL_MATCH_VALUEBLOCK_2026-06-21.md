@@ -1,5 +1,10 @@
 # Audit sprint-08 — `axle_sema::hir_builder::expr::ctrl` (+ `ctrl/match_expr`)
 
+> **Re-vérification 2026-07-04 (HEAD ad2658d1).** Les 5 findings sont **RÉSOLUS**.
+> Statut détaillé + preuves fichier:ligne sous chaque finding. Seul complément
+> apporté ce jour : les deux tests d'erreur `convert_struct_pattern` encore
+> manquants (reliquat du Finding 4), ajoutés dans `pattern_lower.rs`.
+
 **Thématique** : lowering AST→HIR des expressions de contrôle de flot —
 block-expr / ternary / async-block (`ctrl/mod.rs`), inline-catch
 (`ctrl/catch_expr.rs`), lambda (`ctrl/lambda.rs`), match-expr et
@@ -62,7 +67,15 @@ introduit ici — juste une dépendance à signaler (voir Finding 5).
 
 ## Findings
 
-### 1. `HirExprKind::If` est un variant d'expression vestigial — jamais produit en production (S3)
+### 1. `HirExprKind::If` est un variant d'expression vestigial — jamais produit en production (S3) — **RÉSOLU (2026-07-04)**
+
+> **Résolution (option préférée : suppression du variant).** `HirExprKind::If`
+> n'existe plus : `grep HirExprKind::If` sur tout `crates/` = 0 occurrence
+> (retiré par le refactor « flat `HirExprKind` + per-family projection views »,
+> commit `b396dabb`). Le `//!` de `ctrl/mod.rs:7-10` documente le contrat
+> (« there is no expression-level `If` variant ; every conditional value is a
+> `Ternary` ») et le test `test_ternary_lowers_to_ternary_variant_not_if`
+> (`ctrl/mod.rs:187-191`) le verrouille. Texte d'origine conservé ci-dessous.
 
 **Le fait.** Le ternary lowering produit toujours `HirExprKind::Ternary`
 (`ctrl/mod.rs:75-83`) :
@@ -119,7 +132,17 @@ souhaité) la note de doc ; la suppression du variant est un ticket
 
 ---
 
-### 2. Or-pattern avec branche wildcard non reconnu comme irréfutable → exhaustivité sur-stricte (S4)
+### 2. Or-pattern avec branche wildcard non reconnu comme irréfutable → exhaustivité sur-stricte (S4) — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** Le helper proposé a été implémenté tel quel :
+> `pattern_is_irrefutable` (`match_expr/mod.rs:146-149`) descend dans les `Or`,
+> et il est employé dans **les deux** consommateurs — `check_arm_reachability`
+> (`match_expr/mod.rs:135`) et `is_match_exhaustive` (`match_expr/mod.rs:166-167`).
+> Verrouillé par le test `or_pattern_with_wildcard_branch_is_irrefutable`
+> (`match_expr/mod.rs:372-395` : `1 | _` irréfutable + exhaustif, or-pattern de
+> littéraux resté réfutable). Le sample `compile_pass/match_or_wildcard_total.axle`
+> suggéré n'a pas été créé — le comportement est verrouillé au niveau unitaire ;
+> reliquat optionnel pour `@tests`. Texte d'origine conservé ci-dessous.
 
 **Le fait.** `convert_or_pattern` (`pattern_lower.rs:273-288`) rejette une
 branche `Binding` mais accepte une branche `Wildcard`. Un motif
@@ -169,7 +192,14 @@ existant des samples (aucun sample n'utilise `lit | _`). À valider par
 
 ---
 
-### 3. Littéraux de noms synthétiques en dur dans `catch_expr` (S3, CONV-005/008)
+### 3. Littéraux de noms synthétiques en dur dans `catch_expr` (S3, CONV-005/008) — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** Les deux `const` locaux proposés existent —
+> `CATCH_TMP_NAME` / `CATCH_EXC_NAME` (`catch_expr.rs:45,47`) — et sont
+> réutilisés à tous les sites (`:68,:72,:96`). `"Exception"` passe désormais
+> par la constante partagée `axle_common::lang::exception_name::BASE`
+> (`catch_expr.rs:87`), la même que les lowerings `try`/`throw`.
+> Texte d'origine conservé ci-dessous.
 
 **Le fait.** `catch_expr.rs` matérialise plusieurs identifiants
 synthétiques en littéraux inline :
@@ -207,7 +237,27 @@ centralise.
 
 ---
 
-### 4. Lacunes de tests unitaires ciblées (S3, CONV-032/033)
+### 4. Lacunes de tests unitaires ciblées (S3, CONV-032/033) — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** Toute la liste proposée est livrée :
+> - `ctrl/mod.rs` : `test_ternary_non_bool_condition_errors` (`:196`),
+>   `test_ternary_branch_type_mismatch_errors` (`:206`),
+>   `test_block_expr_inherits_trailing_result_type` (`:121`).
+> - `catch_expr.rs` : module `#[cfg(test)]` complet (`:199-297`) —
+>   `catch_expr_desugars_to_block_of_decl_and_trycatch`,
+>   `catch_expr_handler_type_mismatch_errors`, `catch_expr_handler_no_value_errors`,
+>   `catch_expr_terminating_handler_needs_no_assign`.
+> - `match_expr/mod.rs` : `test_match_unreachable_arm_after_wildcard_errors`
+>   (`:401`), `test_match_arm_type_mismatch_errors` (`:431`),
+>   `test_match_enum_missing_variant_named` (`:463`, enum enregistré via
+>   `program.push_type`).
+> - `pattern_lower.rs` : `variant_pattern_arity_mismatch_errors` (`:415`),
+>   `variant_pattern_unknown_variant_errors` (`:429`),
+>   `null_pattern_on_non_nullable_errors` (`:442`),
+>   `range_pattern_non_numeric_bound_unsupported` (`:456`).
+> - Reliquat (cité dans le fait, absent de HEAD) comblé ce jour :
+>   `struct_pattern_unknown_type_errors` + `struct_pattern_scrutinee_type_mismatch_errors`
+>   ajoutés à `pattern_lower.rs` (2026-07-04). Texte d'origine conservé ci-dessous.
 
 **Le fait.** La couverture est correcte sur les chemins nominaux mais des
 branches d'erreur précises du périmètre ne sont testées par **aucun test
@@ -266,7 +316,14 @@ Confier à `@tests`. Aucun risque de régression (ajout pur).
 
 ---
 
-### 5. Dépendance non documentée de `catch_expr` à la sûreté mémoire du motif try/catch + temp `init:None` (S4)
+### 5. Dépendance non documentée de `catch_expr` à la sûreté mémoire du motif try/catch + temp `init:None` (S4) — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** Le `//!` de `catch_expr.rs:19-26` porte l'invariant proposé,
+> mot pour mot dans l'esprit : « Memory-safety invariant : `__catch_tmp` is
+> declared `init: None` … the safety of an owned / refcounted `T` … rests
+> entirely on the reused var-decl + try/catch machinery — this desugaring adds
+> no memory management of its own. Any change that drops the separate `let` …
+> must preserve that guarantee. » Texte d'origine conservé ci-dessous.
 
 **Le fait.** `catch_expr` (`catch_expr.rs:52-63`) crée
 `__catch_tmp : T` avec `init: None` puis compte sur les assignations des
@@ -341,13 +398,13 @@ ticket `@bug-hunter` séparé, hors périmètre.)
 
 ## Tableau de synthèse priorisé
 
-| # | Finding | Fichier:ligne | Sévérité | Type | Action |
+| # | Finding | Fichier:ligne | Sévérité | Type | Statut 2026-07-04 |
 |---|---------|---------------|----------|------|--------|
-| 1 | `HirExprKind::If` variant d'expression vestigial, jamais produit en prod | `ctrl/mod.rs:75` (producteur Ternary) ; usages globaux | S3 | dette / état illégal représentable | `@architect`+`@dev` : supprimer le variant ou documenter le `//!` |
-| 2 | Or-pattern `lit \| _` non reconnu irréfutable → exhaustivité sur-stricte | `match_expr/mod.rs:135,156` + `pattern_lower.rs:273` | S4 | bug logique conservateur | helper `pattern_is_irrefutable` descendant dans `Or` |
-| 3 | Noms synthétiques (`__catch_tmp`, `Exception`) en dur, dupliqués | `catch_expr.rs:53,57,71,78` | S3 | SSOT (CONV-005/008) | `const` locaux ; réutiliser la const `Exception` partagée |
-| 4 | Lacunes de tests : cas d'erreur de ternary / catch / match / patterns | `ctrl/mod.rs`, `catch_expr.rs`, `match_expr/*` | S3 | dette de test (CONV-032/033) | `@tests` : ajouter les cas d'erreur listés |
-| 5 | Dépendance non documentée au zero-init/drop-guard du temp `init:None` | `catch_expr.rs:52-63` (`//!`) | S4 | doc d'invariant | étoffer le `//!` |
+| 1 | `HirExprKind::If` variant d'expression vestigial, jamais produit en prod | `ctrl/mod.rs:75` (producteur Ternary) ; usages globaux | S3 | dette / état illégal représentable | **RÉSOLU** — variant supprimé (0 occurrence) ; `//!` `ctrl/mod.rs:7-10` |
+| 2 | Or-pattern `lit \| _` non reconnu irréfutable → exhaustivité sur-stricte | `match_expr/mod.rs:135,156` + `pattern_lower.rs:273` | S4 | bug logique conservateur | **RÉSOLU** — `pattern_is_irrefutable` (`match_expr/mod.rs:146-149`) + test `:372` |
+| 3 | Noms synthétiques (`__catch_tmp`, `Exception`) en dur, dupliqués | `catch_expr.rs:53,57,71,78` | S3 | SSOT (CONV-005/008) | **RÉSOLU** — `CATCH_TMP_NAME`/`CATCH_EXC_NAME` (`:45,:47`) + `exception_name::BASE` (`:87`) |
+| 4 | Lacunes de tests : cas d'erreur de ternary / catch / match / patterns | `ctrl/mod.rs`, `catch_expr.rs`, `match_expr/*` | S3 | dette de test (CONV-032/033) | **RÉSOLU** — toute la liste livrée ; tests struct-pattern complétés 2026-07-04 |
+| 5 | Dépendance non documentée au zero-init/drop-guard du temp `init:None` | `catch_expr.rs:52-63` (`//!`) | S4 | doc d'invariant | **RÉSOLU** — invariant documenté (`catch_expr.rs:19-26`) |
 
 **Sûreté mémoire / pointeurs** : aucun finding S1/S2. Le périmètre ne
 contient aucune opération mémoire ; la sûreté des bras dépend de passes

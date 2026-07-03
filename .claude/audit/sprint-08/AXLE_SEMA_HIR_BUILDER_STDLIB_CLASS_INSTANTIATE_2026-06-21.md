@@ -1,5 +1,12 @@
 # Audit sprint-08 — `axle_sema::hir_builder::stdlib_class` + `instantiate`
 
+> **Re-vérification 2026-07-04 (HEAD ad2658d1).** Les 7 findings sont
+> **RÉSOLUS**, à un résidu près : un commentaire de test obsolète dans
+> `crates/axle_hir/src/ty/mod.rs:221-224` répète encore l'affirmation fausse
+> « stdlib handle class → "i32" » (voir Finding 1) — hors du périmètre
+> d'écriture de cet audit (`axle_hir`), signalé pour `@dev`. Statut détaillé
+> + preuves sous chaque finding.
+
 **Thématique** : instanciation des classes stdlib, synthèse des métadonnées en HIR, mapping FFI, monomorphisation des génériques.
 **Sévérité dominante** : S2 (une faille de soundness de typage liée à l'effacement par dimension ABI ; le reste = dette/doc).
 **Risque de régression des corrections proposées** : faible. Toutes les corrections sont iso-sémantiques (doc, helper partagé, code mort, tests, garde explicite) ; aucune ne touche le chemin de mangling ni la forme HIR émise.
@@ -26,7 +33,22 @@ Avant les findings, ce qui est solide et NE doit PAS être « corrigé » :
 
 ## Findings
 
-### Finding 1 — Doc SSOT `MONO_DIMS` contredit le comportement réel : « classe → i32 » vs « classe → i64 »
+### Finding 1 — Doc SSOT `MONO_DIMS` contredit le comportement réel : « classe → i32 » vs « classe → i64 » — **RÉSOLU (2026-07-04, un résidu signalé)**
+
+> **Résolution.** La doc de `MONO_DIMS`
+> (`crates/axle_common/src/abi/stdlib_symbol.rs:62-73`) dit désormais la
+> vérité : « `i32` absorbs `i8`/`i16`/`i32`/`bool`/`char` **only** ; `i64`
+> absorbs `i64` **and every Axle class type** … Routing a class through the
+> `i32` slot would truncate every store at the FFI boundary », et pointe
+> `mono_dimension_in` comme décideur unique. Côté `axle_hir`, la doc de
+> `mono_dimension` (déplacée dans `ty/dimension.rs:94-113`) est correcte :
+> classe / wrapper de classe → `None`, collapse `i64` délégué au helper sema.
+> **Résidu signalé (hors périmètre d'écriture)** : le commentaire du test
+> `mono_dimension_class_wrappers_return_none`
+> (`crates/axle_hir/src/ty/mod.rs:221-224`) répète encore « stdlib handle
+> class → "i32", user heap class → "i64" » — faux (toute classe → `i64`,
+> sans contexte programme) ; une ligne à corriger par `@dev`.
+> Texte d'origine conservé ci-dessous.
 
 **Le fait.** Deux documents qui sont la SSOT de la dimension de monomorphisation se contredisent frontalement.
 
@@ -54,8 +76,15 @@ avec un commentaire (l.64-67) affirmant l'inverse de la doc `MONO_DIMS` : « Han
 
 ---
 
-### Finding 2 — Effacement de type par dimension ABI : `ArrayList<File>` et `ArrayList<Socket>` partagent l'instance, donc `.get()` renvoie le mauvais type statique — **RÉSOLU (2026-07-03)**
+### Finding 2 — Effacement de type par dimension ABI : `ArrayList<File>` et `ArrayList<Socket>` partagent l'instance, donc `.get()` renvoie le mauvais type statique — **RÉSOLU (2026-07-03, reconfirmé 2026-07-04)**
 
+> **Reconfirmation 2026-07-04.** Toujours vrai sur HEAD :
+> `let cache_key = (template_id, instantiation_key(&resolved_args));`
+> (`instantiate/mod.rs:303`), `instantiation_key` (`:68-70`),
+> `method_substitution` rendant les `type_args` exacts de l'instance
+> (`instantiate/queries.rs:15-28`), doc de module « full monomorphisation »
+> (`instantiate/mod.rs:1-28`).
+>
 > **Résolution.** Le cache d'instanciation n'est plus clé sur la dimension ABI
 > mais sur les arguments CONCRETS :
 > `let cache_key = (template_id, instantiation_key(&resolved_args));`
@@ -89,7 +118,20 @@ Conséquence : si `ArrayList<File>` est instancié en premier, puis `ArrayList<S
 
 ---
 
-### Finding 3 — Classe stdlib sans champ mais avec corps : ctor routé vers un `_new` natif inexistant (latent)
+### Finding 3 — Classe stdlib sans champ mais avec corps : ctor routé vers un `_new` natif inexistant (latent) — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** Le découplage proposé est appliqué : `is_regular_heap`
+> (`synthesize.rs:161-167`) ne dépend plus de `!fields.is_empty()` — « the
+> presence of a body method is the sole discriminator — *independent* of
+> whether the class carries fields (a field-less utility class with a body
+> still belongs on the struct-alloc path, not the native `_new` shim) »
+> (`synthesize.rs:152-160`). La condition handle reste
+> `!fields.is_empty() && !is_exception_heap && !is_regular_heap`
+> (`synthesize.rs:168`), et la branche `is_regular_heap` route vers
+> `register_external_ctor` / template générique (`synthesize.rs:215-243`).
+> Bonus au-delà de l'audit : le throwable field-less reçoit un
+> `register_empty_ctor` défini (pas de `_new` fantôme, `synthesize.rs:200-213`).
+> Texte d'origine conservé ci-dessous.
 
 **Le fait.** Dans `synthesize.rs`, la classification handle/heap/regular dépend de `!class_export.fields.is_empty()` :
 ```rust
@@ -112,7 +154,13 @@ Une classe **sans champ** mais portant un corps de méthode Axle compilé (cas h
 
 ---
 
-### Finding 4 — Duplication du save/restore de compteurs : `synthesise_native_fn` n'utilise pas `with_saved_fn_counters`
+### Finding 4 — Duplication du save/restore de compteurs : `synthesise_native_fn` n'utilise pas `with_saved_fn_counters` — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** Le corps de `synthesise_native_fn` est enveloppé dans
+> `super::free_function::with_saved_fn_counters(ctx, |ctx| { … })`
+> (`native_fn.rs:101-143`) ; le save/restore manuel a disparu et le
+> commentaire (`native_fn.rs:94-100`) énonce « one invariant, one helper ».
+> Texte d'origine conservé ci-dessous.
 
 **Le fait.** `free_function.rs:18-31` expose `with_saved_fn_counters`, le helper canonique pour la garde de compteurs d'ids, et tous les autres sites l'utilisent (`register.rs`, `synthesize_interface.rs`, `free_function.rs`). Mais `native_fn.rs:93-134` ré-implémente la même séquence à la main :
 ```rust
@@ -132,7 +180,20 @@ ctx.fn_ctx.next_param_id = saved_param;
 
 ---
 
-### Finding 5 — `instantiate/mod.rs` (cœur de la monomorphisation) n'a aucun test unitaire in-module
+### Finding 5 — `instantiate/mod.rs` (cœur de la monomorphisation) n'a aucun test unitaire in-module — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** `instantiate/mod.rs` porte un `#[cfg(test)] mod tests`
+> (`:409-503`) couvrant exactement la liste proposée :
+> `test_mono_dimension_in_user_class_collapses_to_i64` (`:418`),
+> `test_mono_dimension_in_class_wrappers_collapse_to_i64` (HeapOwned /
+> HeapShared / Borrow / ArenaRef, `:423`),
+> `test_mono_dimension_in_shared_of_class_collapses_to_i64` (`:435`),
+> `test_mono_dimension_in_primitive_defers_to_hir` (`:449`),
+> `test_mono_dimension_in_wrapped_primitive_has_no_flat_abi` (`:458`),
+> `test_mono_dimension_in_composite_returns_none` (`:467`),
+> `test_wrap_class_or_handle_heap_class_wraps_heapowned` (`:486`) et
+> `test_wrap_class_or_handle_handle_class_stays_bare` (`:498`).
+> Texte d'origine conservé ci-dessous.
 
 **Le fait.** `instantiate/mod.rs` (385 lignes) ne contient aucun `#[cfg(test)] mod tests`. Les fonctions clés `mono_dimension_in`, `wrap_class_or_handle`, `rebuild_method_table`, `clone_field_layout`, `method_substitution` ne sont couvertes par AUCUN test direct (`grep` sur les `*test*.rs` du périmètre = 0 match). Les tests d'intégration `axle_sema/tests/generics.rs` couvrent les 4 modes d'échec + le happy path `ArrayList<i32>`, mais pas :
 - la collapse classe→`i64` (`mono_dimension_in` sur `User`, `HeapOwned<User>`, `Borrow<User>`),
@@ -153,7 +214,15 @@ Ces tests n'exercent que des helpers purs/quasi-purs, sans I/O, donc zéro impac
 
 ---
 
-### Finding 6 — Code mort / no-op dans `substitute_body_types`
+### Finding 6 — Code mort / no-op dans `substitute_body_types` — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** La boucle no-op `p.id = ParamId::new(p.id.0)` et son
+> commentaire faux ont disparu : `grep ParamId::new` sur
+> `hir_builder/stdlib_class/` ne renvoie plus que des fixtures de test dans
+> `register.rs`. Le clonage/remap des corps passe depuis par les helpers
+> partagés `HirTypeIdRewrite` / `refresh_subtree_ids`
+> (commits `3cbee672` / `3db973ef` / `d126061d`).
+> Texte d'origine conservé ci-dessous.
 
 **Le fait.** `method_clone.rs:221-223` :
 ```rust
@@ -171,7 +240,18 @@ for p in &mut new_fn.params {
 
 ---
 
-### Finding 7 — `mono_dimension_in` : `HeapShared`/`HeapWeak`/`ArenaRef` enveloppant un non-`User` retournent `None` silencieusement, là où `mono_dimension()` pur n'est jamais consulté pour ces wrappers
+### Finding 7 — `mono_dimension_in` : `HeapShared`/`HeapWeak`/`ArenaRef` enveloppant un non-`User` retournent `None` silencieusement, là où `mono_dimension()` pur n'est jamais consulté pour ces wrappers — **RÉSOLU (2026-07-04)**
+
+> **Résolution.** La doc-tête de `mono_dimension_in`
+> (`instantiate/mod.rs:72-104`) documente exactement la clarification
+> demandée : « Only a wrapper that bottoms out in a **class** is flattened.
+> A wrapper around a primitive — `HeapShared<i32>`, `Borrow<i64>` — has no
+> class id, so it falls through to `mono_dimension`, which returns `None`
+> for every wrapper … so it is correctly rejected as "no flat ABI". »
+> Le helper repose désormais sur le réducteur canonique
+> `HirType::peel_class_id` (`:105-110`), et le comportement est verrouillé
+> par `test_mono_dimension_in_wrapped_primitive_has_no_flat_abi` (`:458`).
+> Texte d'origine conservé ci-dessous.
 
 **Le fait.** `mono_dimension_in` (l.69-84) ne réussit que si le wrapper enveloppe un `User(id)` ; sinon il tombe sur `ty.mono_dimension()` (l.84). Or `HirType::mono_dimension()` (`classify.rs:183-188`) renvoie `None` pour `HeapOwned/HeapShared/HeapWeak/Borrow/ArenaRef` quel que soit l'intérieur. Donc un argument générique `HeapShared<i32>` (un `i32` partagé) ou `Borrow<i64>` retourne `None` → `generic_arg_no_flat_abi` → `HirType::Error`.
 
@@ -196,5 +276,11 @@ for p in &mut new_fn.params {
 | 7 | `mono_dimension_in` n'aplatit que `Wrapper<User>`, match trompeur | `instantiate/mod.rs:69-84` | **S4** | clarté | nulle |
 
 **Priorité d'action** : 1 (doc dangereuse, rapide) → 4 + 6 (nettoyage mécanique sûr) → 5 (filet de tests) → 3 (durcissement classification). Le 2 est clos (2026-07-03) par le cache sur arguments concrets.
+
+**Statut 2026-07-04** : les 7 findings sont clos sur HEAD (preuves sous chaque
+finding). Unique action restante, hors périmètre de cet audit : corriger le
+commentaire du test `mono_dimension_class_wrappers_return_none`
+(`crates/axle_hir/src/ty/mod.rs:221-224`) qui répète « handle class → "i32" » —
+une ligne, pour `@dev`.
 
 Aucune faille de sûreté mémoire (S1) trouvée : le périmètre est sans `unsafe`, sans pointeur brut, et les annotations type-driven que codegen GEP/sizeof sont remappées exhaustivement par `body_subst.rs`.
