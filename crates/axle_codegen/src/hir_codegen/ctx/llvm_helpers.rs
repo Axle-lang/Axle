@@ -105,9 +105,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.context.i8_type().const_zero().into()
     }
 
-    /// LLVM `i1` constant for a bool literal.
+    /// LLVM `i1` constant for a bool literal. Delegates to the kernel.
     pub(in crate::hir_codegen) fn const_bool(&self, b: bool) -> inkwell::values::IntValue<'ctx> {
-        self.context.bool_type().const_int(b as u64, false)
+        self.ir().const_bool(b)
     }
 
     /// LLVM `i32 0` — the first GEP index on array / struct address

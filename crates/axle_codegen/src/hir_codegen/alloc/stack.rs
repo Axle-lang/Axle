@@ -123,17 +123,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Return the zero / null constant for `ty`. Covers every
     /// `BasicTypeEnum` arm; useful for default-initialisation paths
-    /// that need a type-correct sentinel.
+    /// that need a type-correct sentinel. Delegates to the kernel's
+    /// single exhaustive implementation.
     pub(in crate::hir_codegen) fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
-        match ty {
-            BasicTypeEnum::IntType(it) => it.const_zero().into(),
-            BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
-            BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
-            BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
-            BasicTypeEnum::StructType(st) => st.const_zero().into(),
-            BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
-            BasicTypeEnum::ScalableVectorType(vt) => vt.const_zero().into(),
-        }
+        self.ir().zero_of(ty)
     }
 
     /// Combined "alloca a slot in entry + store `value` into it" —
