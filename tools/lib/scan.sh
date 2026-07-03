@@ -37,7 +37,7 @@ filter_production_hits() {
         line=${after%%:*}
         content=${after#*:}
         case "$file" in
-            *tests.rs | *_tests.rs | */src/tests/*) continue ;;
+            */tests.rs | *_tests.rs | */src/tests/*) continue ;;
         esac
         if [[ "$file" != "$last_file" ]]; then
             last_boundary=$(test_boundary_line "$file")
