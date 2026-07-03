@@ -87,16 +87,7 @@ fn lower_params(ctx: &mut LowerCtx, params: &[LambdaParam], span: Span) -> Vec<H
                     mutability: axle_ast::Mutability::Mutable,
                 },
             );
-            HirParameter {
-                id,
-                name: p.name.clone(),
-                ty,
-                ownership: Default::default(),
-                span,
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
-                container_move: axle_hir::ContainerMove::None,
-            }
+            HirParameter::new(id, p.name.clone(), ty, Default::default(), span)
         })
         .collect()
 }
