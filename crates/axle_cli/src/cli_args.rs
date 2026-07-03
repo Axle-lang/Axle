@@ -136,6 +136,13 @@ pub(crate) enum Commands {
         /// Add a library search directory (repeatable).
         #[arg(long = "lib-path", value_name = "DIR")]
         lib_path: Vec<String>,
+
+        /// Arguments forwarded verbatim to the program, after `--`
+        /// (e.g. `axle run app.axle -- input.txt --fast`). Read by
+        /// `std::system::process` (`argc` / `argAt`). The environment
+        /// is inherited by the program as-is.
+        #[arg(last = true, value_name = "ARGS")]
+        args: Vec<String>,
     },
 
     /// Check syntax and semantics without generating code
