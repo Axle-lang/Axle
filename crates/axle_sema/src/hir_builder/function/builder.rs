@@ -265,25 +265,22 @@ impl<'a> HirFunctionBuilder<'a> {
         let (self_param, self_param_id) = match self_class {
             Some(binding) => {
                 let id = ctx.alloc_param_id();
-                let ty = HirType::HeapOwned(Box::new(HirType::User(binding.class_type_id)));
+                // Override the pre-allocated `id` (the call counter is
+                // owned by `ctx.fn_ctx`, not `ParamId::new(0)`); the
+                // pointer shape the body emits comes from `self_ptr`.
+                let p = HirParameter {
+                    id,
+                    ..HirParameter::self_ptr(binding.class_type_id, span)
+                };
                 ctx.fn_ctx.scope.declare(
                     naming::SELF_PARAM_NAME.to_string(),
                     Symbol {
                         kind: SymbolKind::Param(id),
-                        ty: ty.clone(),
+                        ty: p.ty.clone(),
                         mutability: axle_ast::Mutability::Mutable,
                     },
                 );
                 let pinned = binding.pin_self_param.then_some(id);
-                // Override the pre-allocated `id` (the call counter is
-                // owned by `ctx.fn_ctx`, not `ParamId::new(0)`) and the
-                // pointer `ty` the body emits (`HeapOwned<User>`), which
-                // differs from `self_param`'s by-value default.
-                let p = HirParameter {
-                    id,
-                    ty,
-                    ..HirParameter::self_param(binding.class_type_id, span)
-                };
                 (Some(p), pinned)
             }
             None => (None, None),

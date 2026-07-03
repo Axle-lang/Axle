@@ -196,8 +196,7 @@ fn synth_ctor(ctx: &mut LowerCtx, box_id: TypeId, prim: &HirType, span: axle_dia
     let params = vec![
         HirParameter {
             id: self_id,
-            ty: self_ty.clone(),
-            ..HirParameter::self_param(box_id, span)
+            ..HirParameter::self_ptr(box_id, span)
         },
         HirParameter::new(
             value_id,
@@ -289,11 +288,9 @@ fn synth_one_shim(
 
     ctx.fn_ctx.next_param_id = IdAllocator::new(0);
     let self_id = ctx.alloc_param_id();
-    let self_ty = HirType::HeapOwned(Box::new(HirType::User(box_id)));
     let mut params = vec![HirParameter {
         id: self_id,
-        ty: self_ty,
-        ..HirParameter::self_param(box_id, span)
+        ..HirParameter::self_ptr(box_id, span)
     }];
     // Forward the trait method's own parameters verbatim, re-id'd for this
     // standalone function.

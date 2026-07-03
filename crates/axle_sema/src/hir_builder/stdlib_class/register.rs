@@ -28,16 +28,14 @@ use axle_hir::{FunctionId, HirParameter, HirType, MethodId, ParamId, TypeId};
 /// expects. A by-value self on a non-handle class would make codegen
 /// decode the passed struct pointer as an inline value and corrupt it.
 fn ctor_self_param(ctx: &LowerCtx, class_id: TypeId, self_id: ParamId, span: Span) -> HirParameter {
-    let is_handle = ctx.program.stdlib_handle_classes.contains(&class_id);
-    let ty = if is_handle {
-        HirType::User(class_id)
+    let base = if ctx.program.stdlib_handle_classes.contains(&class_id) {
+        HirParameter::self_param(class_id, span)
     } else {
-        HirType::HeapOwned(Box::new(HirType::User(class_id)))
+        HirParameter::self_ptr(class_id, span)
     };
     HirParameter {
         id: self_id,
-        ty,
-        ..HirParameter::self_param(class_id, span)
+        ..base
     }
 }
 
