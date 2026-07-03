@@ -397,3 +397,216 @@ impl HirVisit for CallIdCollector {
         walk_hir_expr(self, expr);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::SemanticError;
+    use crate::hir_passes::LocalMinter;
+    use crate::hir_shared::ownership_facts::OwnershipFacts;
+    use axle_hir::{
+        AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
+        HirCallExpr, HirCallTarget, NodeIdAllocator,
+    };
+    use std::collections::HashMap;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn shared_ty() -> HirType {
+        HirType::HeapShared(Box::new(HirType::I32))
+    }
+
+    fn call_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![],
+                callee_span: sp(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    fn heap_alloc_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        )
+    }
+
+    fn await_expr(id: u32, future: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(future),
+                runtime: AwaitRuntime::Coro,
+            }),
+        )
+    }
+
+    /// A `Call` expression is a may-throw site: its node id keys the
+    /// per-call-site unwind-cleanup snapshot.
+    #[test]
+    fn test_call_id_collector_collects_call_site() {
+        let call = call_expr(7);
+        let mut c = CallIdCollector { ids: Vec::new() };
+        c.visit_expr(&call);
+        assert_eq!(c.ids, vec![HirNodeId::new(7)]);
+    }
+
+    /// A `HeapAlloc` invokes a constructor, so a throwing ctor unwinds
+    /// exactly like a throwing call — the alloc's node id is collected.
+    #[test]
+    fn test_call_id_collector_collects_heap_alloc_site() {
+        let alloc = heap_alloc_expr(3);
+        let mut c = CallIdCollector { ids: Vec::new() };
+        c.visit_expr(&alloc);
+        assert_eq!(c.ids, vec![HirNodeId::new(3)]);
+    }
+
+    /// An `Await` polls for a coroutine throw after the runtime consume,
+    /// so its node id is collected — and the descent reaches a `Call`
+    /// nested in the awaited future, collecting both sites.
+    #[test]
+    fn test_call_id_collector_collects_await_and_descends_into_future() {
+        let awaited = await_expr(4, call_expr(9));
+        let mut c = CallIdCollector { ids: Vec::new() };
+        c.visit_expr(&awaited);
+        assert_eq!(c.ids.len(), 2, "both the await and the nested call sites");
+        assert!(c.ids.contains(&HirNodeId::new(4)));
+        assert!(c.ids.contains(&HirNodeId::new(9)));
+    }
+
+    /// An expression with no may-throw site (a bare local read, a
+    /// literal) collects nothing — no spurious unwind stamp key.
+    #[test]
+    fn test_call_id_collector_ignores_non_throwing_expr() {
+        let read = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let lit = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(1),
+        );
+        let mut c = CallIdCollector { ids: Vec::new() };
+        c.visit_expr(&read);
+        c.visit_expr(&lit);
+        assert!(
+            c.ids.is_empty(),
+            "an expression without a may-throw site must stamp nothing"
+        );
+    }
+
+    /// The program-level tables a bare [`Walker`] borrows, owned by each
+    /// stamp test so the unwind-stamp map can be read back after the
+    /// walker borrow ends.
+    struct Fixture {
+        ids: NodeIdAllocator,
+        errors: Vec<SemanticError>,
+        destructors: HashSet<TypeId>,
+        owning_enums: HashSet<TypeId>,
+        facts: OwnershipFacts,
+        returns_owned_fresh: Vec<bool>,
+        unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            Fixture {
+                ids: NodeIdAllocator::new(0),
+                errors: Vec::new(),
+                destructors: HashSet::new(),
+                owning_enums: HashSet::new(),
+                facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
+                returns_owned_fresh: Vec::new(),
+                unwind_stamps: HashMap::new(),
+            }
+        }
+
+        fn walker(
+            &mut self,
+            scopes: Vec<Vec<LocalId>>,
+            local_tys: Vec<(LocalId, HirType)>,
+        ) -> Walker<'_> {
+            Walker {
+                ids: &mut self.ids,
+                scopes,
+                local_tys,
+                errors: &mut self.errors,
+                fn_span: sp(),
+                loop_scope_depth: Vec::new(),
+                owned_array_locals: HashSet::new(),
+                owned_weak_locals: HashSet::new(),
+                destructors: &self.destructors,
+                stack_dtor_classes: HashMap::new(),
+                minter: LocalMinter::seeded(&[]),
+                transition_consumed: HashSet::new(),
+                moved_out: HashSet::new(),
+                explicit_freed: HashSet::new(),
+                array_drops: HashMap::new(),
+                owning_enums: &self.owning_enums,
+                owned_enum_locals: HashSet::new(),
+                facts: &self.facts,
+                returns_owned_fresh: &self.returns_owned_fresh,
+                unwind_stamps: &mut self.unwind_stamps,
+            }
+        }
+    }
+
+    /// A `Call` executed while an owned (`Shared`) binding is in scope is
+    /// stamped: its node id keys the active cleanup snapshot, and the
+    /// snapshot holds that binding's `RefcountDec`.
+    #[test]
+    fn test_stamp_throwing_calls_stamps_live_owned_cleanup() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker(
+            vec![vec![LocalId::new(0)]],
+            vec![(LocalId::new(0), shared_ty())],
+        );
+        let call = call_expr(7);
+        w.stamp_throwing_calls(&call, sp());
+        let stamped = fx
+            .unwind_stamps
+            .get(&HirNodeId::new(7))
+            .expect("a call with a live owned binding must be stamped");
+        assert_eq!(stamped.len(), 1, "one cleanup per live owned binding");
+        assert!(
+            matches!(&stamped[0].kind, HirStmtKind::Expression(e)
+                if matches!(e.kind, HirExprKind::RefcountDec { .. })),
+            "the stamped cleanup must be the Shared binding's RefcountDec"
+        );
+    }
+
+    /// A call with nothing to release stays unstamped: an empty dec list
+    /// never enters the unwind map, so codegen's post-call unwind edge
+    /// carries no vacuous entry.
+    #[test]
+    fn test_stamp_throwing_calls_without_owned_binding_stamps_nothing() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker(vec![Vec::new()], Vec::new());
+        let call = call_expr(7);
+        w.stamp_throwing_calls(&call, sp());
+        assert!(
+            fx.unwind_stamps.is_empty(),
+            "a call with no live owned binding must not be stamped"
+        );
+    }
+}

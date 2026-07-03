@@ -25,6 +25,12 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
         context: &'ctx Context,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
+        // Entry-side mirror of sema's end-of-build check: a HirProgram
+        // produced outside the sema pipeline (tests, alternate
+        // front-ends) is re-validated here before any id is read as a
+        // table index. Debug-only — zero release cost.
+        #[cfg(debug_assertions)]
+        hir.assert_well_formed();
         let default_meta;
         let meta = match &self.stdlib_meta {
             Some(m) => m,

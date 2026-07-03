@@ -268,3 +268,126 @@ pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, Mall
     };
     (strategy, runtime_check)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirNodeId, HirType, LocalId};
+
+    fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    fn int_lit(n: i64) -> HirExpr {
+        expr(HirType::I64, HirExprKind::IntLiteral(n))
+    }
+
+    fn dynamic_count() -> HirExpr {
+        expr(HirType::I64, HirExprKind::Local(LocalId::new(0)))
+    }
+
+    #[test]
+    fn test_decide_array_repeat_small_zero_fill_is_stack_alloca() {
+        // `i64[8](0)` — 64 bytes, byte-replicable fill → the stack tier.
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(8), false);
+        assert_eq!(strat, HirAllocStrategy::StackAlloca);
+    }
+
+    #[test]
+    fn test_decide_array_repeat_dynamic_count_is_libc_malloc() {
+        // `i64[n](0)` — a dynamic count must never stack-alloca: the
+        // frame size is fixed at compile time.
+        let strat = decide_array_repeat(&int_lit(0), &dynamic_count(), false);
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    }
+
+    #[test]
+    fn test_decide_array_repeat_zero_fill_above_stack_cap_is_libc_calloc() {
+        // One element past the stack cap → the calloc tier (still below
+        // the huge-page floor by the limits ordering invariant).
+        let count = (STACK_ALLOC_BYTES_MAX / 8 + 1) as i64;
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    }
+
+    #[test]
+    fn test_decide_array_repeat_huge_zero_fill_is_huge_calloc() {
+        let count = (HUGE_PAGE_MIN_BYTES / 8) as i64;
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false);
+        assert_eq!(strat, HirAllocStrategy::HugeCalloc);
+    }
+
+    #[test]
+    fn test_decide_array_repeat_negative_zero_float_fill_is_not_stack_alloca() {
+        // `-0.0 == 0.0` but its sign bit makes it non-byte-replicable;
+        // stamping StackAlloca here would desync from codegen's fill
+        // check (which rejects the pattern).
+        let value = expr(HirType::F64, HirExprKind::FloatLiteral(-0.0));
+        let strat = decide_array_repeat(&value, &int_lit(8), false);
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    }
+
+    fn malloc_array(count: HirExpr) -> HirMallocArray {
+        HirMallocArray {
+            elem: HirType::I64,
+            count: Box::new(count),
+            strategy: HirAllocStrategy::LibcMalloc,
+            runtime_check: MallocRuntimeCheck::RequireNonZero,
+            zero_data: false,
+        }
+    }
+
+    #[test]
+    fn test_decide_malloc_array_positive_literal_count_skips_guard() {
+        // `malloc<i64>(4)` — provably positive count → no runtime guard.
+        let (strat, check) = decide_malloc_array(&malloc_array(int_lit(4)));
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(check, MallocRuntimeCheck::None);
+    }
+
+    #[test]
+    fn test_decide_malloc_array_dynamic_count_keeps_nonzero_guard() {
+        // `malloc<i64>(n)` — sema cannot prove `n > 0`, so codegen must
+        // emit the guard; eliding it would let a zero/negative count
+        // reach malloc.
+        let (strat, check) = decide_malloc_array(&malloc_array(dynamic_count()));
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(check, MallocRuntimeCheck::RequireNonZero);
+    }
+
+    fn array_repeat_init(value: HirExpr, count: HirExpr) -> HirExpr {
+        expr(
+            HirType::Ptr(Some(Box::new(HirType::I64))),
+            HirExprKind::ArrayRepeat {
+                value: Box::new(value),
+                count: Box::new(count),
+                uninit_ok: false,
+                strategy: HirAllocStrategy::LibcMalloc,
+            },
+        )
+    }
+
+    #[test]
+    fn test_classify_array_buffer_init_stack_alloca_gets_no_drop() {
+        // A stack-promoted buffer is reclaimed by the frame — a
+        // registered free here would be a wild `free` on an alloca.
+        let init = array_repeat_init(int_lit(0), int_lit(8));
+        assert_eq!(classify_array_buffer_init(&init), None);
+    }
+
+    #[test]
+    fn test_classify_array_buffer_init_libc_malloc_gets_headerless_free() {
+        // A non-replicable fill (7) stays on LibcMalloc → freed at scope
+        // exit via `libc::free(ptr)` with no header offset.
+        let init = array_repeat_init(int_lit(7), int_lit(8));
+        assert_eq!(
+            classify_array_buffer_init(&init),
+            Some(ArrayBufferDrop {
+                has_header: false,
+                huge_size: None,
+            })
+        );
+    }
+}

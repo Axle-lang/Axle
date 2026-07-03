@@ -98,3 +98,104 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
         | HirStmtKind::Error => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirNodeId, HirType,
+        HirWhileStmt, LocalId,
+    };
+
+    fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    fn block(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn stmt(kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, Span::dummy())
+    }
+
+    fn for_of(body: HirBlock) -> HirStmt {
+        stmt(HirStmtKind::ForOf(HirForOfStmt {
+            pattern: HirForPattern::Identifier(LocalId::new(0)),
+            iterable: expr(HirType::I64, HirExprKind::Local(LocalId::new(1))),
+            body,
+            has_outer_continue: false,
+            meta: Default::default(),
+        }))
+    }
+
+    /// Run the annotator on one for-of statement and read back the flag.
+    fn annotated_flag(mut loop_stmt: HirStmt) -> bool {
+        let mut annotator = LoopShapeAnnotator;
+        annotator.visit_stmt(&mut loop_stmt);
+        match &loop_stmt.kind {
+            HirStmtKind::ForOf(fos) => fos.has_outer_continue,
+            _ => panic!("expected ForOf"),
+        }
+    }
+
+    #[test]
+    fn test_loop_shape_bare_continue_sets_has_outer_continue() {
+        // `for i of it { continue; }` — the continue targets THIS loop,
+        // so codegen must get a dedicated update_bb to branch to.
+        let body = block(vec![stmt(HirStmtKind::Continue)]);
+        assert!(annotated_flag(for_of(body)));
+    }
+
+    #[test]
+    fn test_loop_shape_body_without_continue_stays_false() {
+        // No continue anywhere → codegen may fold the increment into
+        // the body tail.
+        assert!(!annotated_flag(for_of(block(vec![]))));
+    }
+
+    #[test]
+    fn test_loop_shape_continue_under_if_sets_has_outer_continue() {
+        // `for i of it { if c { continue; } }` — the continue is buried
+        // one level down but still targets the for-of. Missing it would
+        // leave the continue with no stable branch target.
+        let iff = stmt(HirStmtKind::If(HirIfStmt {
+            condition: expr(HirType::Bool, HirExprKind::BoolLiteral(true)),
+            then_block: block(vec![stmt(HirStmtKind::Continue)]),
+            else_arm: None,
+        }));
+        assert!(annotated_flag(for_of(block(vec![iff]))));
+    }
+
+    #[test]
+    fn test_loop_shape_continue_in_nested_while_stays_false() {
+        // `for i of it { while c { continue; } }` — the continue belongs
+        // to the inner while; counting it for the outer for-of would
+        // force the dedicated update_bb shape for nothing.
+        let inner = stmt(HirStmtKind::While(HirWhileStmt {
+            condition: expr(HirType::Bool, HirExprKind::BoolLiteral(true)),
+            body: block(vec![stmt(HirStmtKind::Continue)]),
+            meta: Default::default(),
+        }));
+        assert!(!annotated_flag(for_of(block(vec![inner]))));
+    }
+
+    #[test]
+    fn test_loop_shape_nested_for_of_annotates_inner_not_outer() {
+        // The post-order walk must stamp the inner loop's flag while the
+        // outer loop stays untouched by the inner's continue.
+        let inner = for_of(block(vec![stmt(HirStmtKind::Continue)]));
+        let mut outer = for_of(block(vec![inner]));
+        let mut annotator = LoopShapeAnnotator;
+        annotator.visit_stmt(&mut outer);
+        let HirStmtKind::ForOf(outer_fos) = &outer.kind else {
+            panic!("expected outer ForOf");
+        };
+        assert!(!outer_fos.has_outer_continue);
+        let HirStmtKind::ForOf(inner_fos) = &outer_fos.body.stmts[0].kind else {
+            panic!("expected inner ForOf");
+        };
+        assert!(inner_fos.has_outer_continue);
+    }
+}
