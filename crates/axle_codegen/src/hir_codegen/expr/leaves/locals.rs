@@ -52,5 +52,5 @@ pub(in crate::hir_codegen) fn load_param<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let slot = cg.resolve_param(ParamId(id), ctx_hint::LOAD)?;
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-    slot.read(&cg.mcg.builder, llvm_ty, &labels::ll_load_param(id))
+    slot.read(cg.ir(), llvm_ty, &labels::ll_load_param(id))
 }

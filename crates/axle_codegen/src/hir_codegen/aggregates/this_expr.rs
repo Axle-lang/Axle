@@ -32,5 +32,5 @@ pub(in crate::hir_codegen) fn this_expr<'ctx, 'hir>(
     // sema/codegen wiring bug, not a user error.
     let slot = cg.resolve_param(ParamId(self_id), ctx_hint::THIS)?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    slot.read(&cg.mcg.builder, ty, labels::LL_THIS_LOAD)
+    slot.read(cg.ir(), ty, labels::LL_THIS_LOAD)
 }

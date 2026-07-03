@@ -25,6 +25,7 @@ pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
+use axle_codegen_kernel::FnBuilder;
 use axle_codegen_kernel::{expect_float, expect_int};
 use axle_hir::{BitOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::BasicValueEnum;
@@ -60,31 +61,30 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = cg.lower_int(lhs)?;
     let r = cg.lower_int(rhs)?;
-    let b = &cg.mcg.builder;
     Ok(match op {
         BitOp::And => {
-            let (l, r) = reconcile_bitop_widths(b, l, r)?;
-            b.build_and(l, r, labels::LL_AND)?.into()
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r)?;
+            cg.ir().and(l, r, labels::LL_AND)?.into()
         }
         BitOp::Or => {
-            let (l, r) = reconcile_bitop_widths(b, l, r)?;
-            b.build_or(l, r, labels::LL_OR)?.into()
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r)?;
+            cg.ir().or(l, r, labels::LL_OR)?.into()
         }
         BitOp::Xor => {
-            let (l, r) = reconcile_bitop_widths(b, l, r)?;
-            b.build_xor(l, r, labels::LL_XOR)?.into()
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r)?;
+            cg.ir().xor(l, r, labels::LL_XOR)?.into()
         }
         BitOp::Shl => {
-            let r = match_shift_width(b, l, r)?;
-            b.build_left_shift(l, r, labels::LL_SHL)?.into()
+            let r = match_shift_width(cg.ir(), l, r)?;
+            cg.ir().left_shift(l, r, labels::LL_SHL)?.into()
         }
         BitOp::Shr => {
-            let r = match_shift_width(b, l, r)?;
-            b.build_right_shift(l, r, true, labels::LL_ASHR)?.into()
+            let r = match_shift_width(cg.ir(), l, r)?;
+            cg.ir().right_shift(l, r, true, labels::LL_ASHR)?.into()
         }
         BitOp::Ushr => {
-            let r = match_shift_width(b, l, r)?;
-            b.build_right_shift(l, r, false, labels::LL_LSHR)?.into()
+            let r = match_shift_width(cg.ir(), l, r)?;
+            cg.ir().right_shift(l, r, false, labels::LL_LSHR)?.into()
         }
     })
 }
@@ -97,7 +97,7 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
 /// like `0xff` — the constant fits in `i32`, and `sext i32 0xff to
 /// i64` yields `0x00000000_000000ff`.
 fn reconcile_bitop_widths<'ctx>(
-    b: &inkwell::builder::Builder<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
     l: inkwell::values::IntValue<'ctx>,
     r: inkwell::values::IntValue<'ctx>,
 ) -> Result<
@@ -113,10 +113,10 @@ fn reconcile_bitop_widths<'ctx>(
         return Ok((l, r));
     }
     if lhs_bits < rhs_bits {
-        let l_ext = b.build_int_s_extend(l, r.get_type(), labels::LL_BITOP_LHS_SEXT)?;
+        let l_ext = fb.int_s_extend(l, r.get_type(), labels::LL_BITOP_LHS_SEXT)?;
         Ok((l_ext, r))
     } else {
-        let r_ext = b.build_int_s_extend(r, l.get_type(), labels::LL_BITOP_RHS_SEXT)?;
+        let r_ext = fb.int_s_extend(r, l.get_type(), labels::LL_BITOP_RHS_SEXT)?;
         Ok((l, r_ext))
     }
 }
@@ -128,7 +128,7 @@ fn reconcile_bitop_widths<'ctx>(
 /// poison behaviour by the LLVM langref anyway, so trimming high
 /// bits matches the language semantics.
 fn match_shift_width<'ctx>(
-    b: &inkwell::builder::Builder<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
     l: inkwell::values::IntValue<'ctx>,
     r: inkwell::values::IntValue<'ctx>,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
@@ -139,9 +139,9 @@ fn match_shift_width<'ctx>(
     }
     let lhs_ty = l.get_type();
     let cast = if rhs_bits < lhs_bits {
-        b.build_int_z_extend(r, lhs_ty, labels::LL_SHIFT_COUNT_ZEXT)?
+        fb.int_z_extend(r, lhs_ty, labels::LL_SHIFT_COUNT_ZEXT)?
     } else {
-        b.build_int_truncate(r, lhs_ty, labels::LL_SHIFT_COUNT_TRUNC)?
+        fb.int_truncate(r, lhs_ty, labels::LL_SHIFT_COUNT_TRUNC)?
     };
     Ok(cast)
 }
@@ -174,7 +174,7 @@ fn lower_neg<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if result_ty.is_float() {
-        let fneg = cg.mcg.builder.build_float_neg(
+        let fneg = cg.ir().float_neg(
             expect_float(v, "float negation operand is a float")?,
             labels::LL_FNEG,
         )?;
@@ -182,9 +182,8 @@ fn lower_neg<'ctx, 'hir>(
         return Ok(fneg.into());
     }
     Ok(cg
-        .mcg
-        .builder
-        .build_int_neg(
+        .ir()
+        .int_neg(
             expect_int(v, "integer negation operand is an integer")?,
             labels::LL_NEG,
         )?

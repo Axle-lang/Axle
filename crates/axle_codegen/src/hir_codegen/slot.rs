@@ -18,7 +18,7 @@
 //! [`CodegenError::Internal`].
 
 use crate::error::{internal_err, msg, CodegenError};
-use inkwell::builder::Builder;
+use axle_codegen_kernel::FnBuilder;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
@@ -49,13 +49,13 @@ impl<'ctx> LocalSlot<'ctx> {
     #[allow(dead_code)]
     pub(in crate::hir_codegen) fn read(
         &self,
-        builder: &Builder<'ctx>,
+        fb: FnBuilder<'ctx, '_>,
         llvm_ty: BasicTypeEnum<'ctx>,
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match self {
             LocalSlot::Direct(v) => Ok(*v),
-            LocalSlot::Alloca(p) => builder.build_load(llvm_ty, *p, label).map_err(Into::into),
+            LocalSlot::Alloca(p) => fb.load(llvm_ty, *p, label).map_err(Into::into),
         }
     }
 
@@ -89,13 +89,13 @@ pub(crate) enum ParamSlot<'ctx> {
 impl<'ctx> ParamSlot<'ctx> {
     pub(in crate::hir_codegen) fn read(
         &self,
-        builder: &Builder<'ctx>,
+        fb: FnBuilder<'ctx, '_>,
         llvm_ty: BasicTypeEnum<'ctx>,
         label: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match self {
             ParamSlot::Direct(v) => Ok(*v),
-            ParamSlot::Alloca(p) => builder.build_load(llvm_ty, *p, label).map_err(Into::into),
+            ParamSlot::Alloca(p) => fb.load(llvm_ty, *p, label).map_err(Into::into),
         }
     }
 
@@ -159,8 +159,12 @@ mod tests {
             "Alloca slot must round-trip its pointer"
         );
         // Reading the slot should emit a single `load` instruction.
-        slot.read(&builder, ctx.i32_type().into(), labels::LL_TEST_LOAD_TMP)
-            .unwrap();
+        slot.read(
+            FnBuilder::new(&ctx, &builder),
+            ctx.i32_type().into(),
+            labels::LL_TEST_LOAD_TMP,
+        )
+        .unwrap();
     }
 
     #[test]

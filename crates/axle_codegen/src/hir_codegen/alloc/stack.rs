@@ -63,7 +63,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 .position(alloca_inst.get_parent().unwrap_or(saved)),
         }
         let slot = LifetimeSlot { ptr: alloca, ty };
-        lifetime::emit_start(self.context, &self.mcg.module, &self.mcg.builder, slot);
+        lifetime::emit_start(self.context, &self.mcg.module, self.ir(), slot);
         self.state.scopes.lifetime_slots.push(slot);
         self.ir().position(saved);
         Ok(alloca)

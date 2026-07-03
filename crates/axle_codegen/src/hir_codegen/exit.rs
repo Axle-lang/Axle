@@ -96,7 +96,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // leaked across functions" panic in the next `EmitFnCtx::new`.
         let slots = std::mem::take(&mut self.state.scopes.lifetime_slots);
         for slot in slots {
-            lifetime::emit_end(self.context, &self.mcg.module, &self.mcg.builder, slot);
+            lifetime::emit_end(self.context, &self.mcg.module, self.ir(), slot);
         }
 
         // The cleanup chain above can itself lower statements

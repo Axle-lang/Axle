@@ -34,6 +34,7 @@
 //! Tightening this requires a HIR-side scope tracker.
 
 use crate::labels;
+use axle_codegen_kernel::FnBuilder;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::BasicTypeEnum;
@@ -87,7 +88,7 @@ fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValu
 pub(in crate::hir_codegen) fn emit_start<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-    builder: &inkwell::builder::Builder<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
     slot: LifetimeSlot<'ctx>,
 ) {
     let f = intr_start(context, module);
@@ -97,7 +98,7 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
     // pure stack-colouring hint to LLVM. A failure to emit one
     // pessimises layout but cannot produce incorrect code, so we
     // never want to abort compilation over it.
-    let _ = builder.build_call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
+    let _ = fb.call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
     // `slot.ty` is part of the public signature; bind it so the
     // unused-arg lint stays quiet when the size-of path is dropped.
     let _: BasicTypeEnum<'_> = slot.ty;
@@ -108,13 +109,13 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
 pub(in crate::hir_codegen) fn emit_end<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-    builder: &inkwell::builder::Builder<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
     slot: LifetimeSlot<'ctx>,
 ) {
     let f = intr_end(context, module);
     let size = context.i64_type().const_int(u64::MAX, true);
     // See `emit_start` for why the builder error is swallowed.
-    let _ = builder.build_call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
+    let _ = fb.call(f, &[size.into(), slot.ptr.into()], labels::LL_NOOP);
     let _: BasicTypeEnum<'_> = slot.ty;
 }
 
@@ -167,8 +168,8 @@ mod tests {
             ptr: slot_ptr,
             ty: i32_ty.into(),
         };
-        emit_start(&context, &module, &builder, slot);
-        emit_end(&context, &module, &builder, slot);
+        emit_start(&context, &module, FnBuilder::new(&context, &builder), slot);
+        emit_end(&context, &module, FnBuilder::new(&context, &builder), slot);
         builder.build_return(None).expect("build_return");
 
         let ir = module.print_to_string().to_string();
