@@ -71,11 +71,20 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
     }
 
-    /// Stack-allocate a `ty` slot named `name`.
+    /// Stack-allocate a `ty` slot named `name` **at the current insertion
+    /// point** — the raw primitive. Crate-private on purpose: an alloca in a
+    /// loop body re-allocates a fresh slot per iteration (stack overflow after
+    /// ~60k iterations), so the only reachable path for consumers is
+    /// [`Self::alloca_in_entry`], which forces entry-block placement. This
+    /// exists solely as its building block.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn alloca<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<PointerValue<'ctx>> {
+    pub(crate) fn alloca<T: BasicType<'ctx>>(
+        &self,
+        ty: T,
+        name: &str,
+    ) -> IrResult<PointerValue<'ctx>> {
         Ok(self.builder.build_alloca(ty, name)?)
     }
 

@@ -121,7 +121,7 @@ mod tests {
         // A runtime fact: `icmp ne i64 %x, 0` built from an alloca load
         // so it isn't constant-folded.
         let i64_ty = context.i64_type();
-        let slot = cg.ir().alloca(i64_ty, "x").expect("alloca");
+        let slot = cg.ir().alloca_in_entry(i64_ty, "x").expect("alloca");
         let loaded = cg
             .ir()
             .load(i64_ty, slot, "v")
