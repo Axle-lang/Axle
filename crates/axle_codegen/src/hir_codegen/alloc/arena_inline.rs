@@ -229,9 +229,8 @@ fn emit_bump_check<'ctx, 'hir>(
     let slow = cg.ir().append_in(parent_fn, labels::LL_ARENA_SLOW_BB);
     let done = cg.ir().append_in(parent_fn, labels::LL_ARENA_DONE_BB);
 
-    let builder = &cg.mcg.builder;
     let cur = expect_int(
-        builder.build_load(
+        cg.ir().load(
             i64_ty,
             globals.cursor.as_pointer_value(),
             labels::LL_ARENA_CUR_LOAD,
@@ -240,19 +239,25 @@ fn emit_bump_check<'ctx, 'hir>(
     )?;
     let align_minus_one = i64_ty.const_int(symbol::ARENA_ALIGN - 1, false);
     let neg_align = i64_ty.const_int(!(symbol::ARENA_ALIGN - 1), false);
-    let cur_plus = builder.build_int_add(cur, align_minus_one, labels::LL_ARENA_CUR_BUMPED)?;
-    let aligned = builder.build_and(cur_plus, neg_align, labels::LL_ARENA_ALIGNED)?;
-    let new_cur = builder.build_int_add(aligned, size_const, labels::LL_ARENA_NEW_CUR)?;
+    let cur_plus = cg
+        .ir()
+        .int_add(cur, align_minus_one, labels::LL_ARENA_CUR_BUMPED)?;
+    let aligned = cg.ir().and(cur_plus, neg_align, labels::LL_ARENA_ALIGNED)?;
+    let new_cur = cg
+        .ir()
+        .int_add(aligned, size_const, labels::LL_ARENA_NEW_CUR)?;
     let end = expect_int(
-        builder.build_load(
+        cg.ir().load(
             i64_ty,
             globals.chunk_end.as_pointer_value(),
             labels::LL_ARENA_END_LOAD,
         )?,
         "arena chunk_end is i64",
     )?;
-    let fits = builder.build_int_compare(IntPredicate::ULE, new_cur, end, labels::LL_ARENA_FITS)?;
-    builder.build_conditional_branch(fits, fast, slow)?;
+    let fits = cg
+        .ir()
+        .int_compare(IntPredicate::ULE, new_cur, end, labels::LL_ARENA_FITS)?;
+    cg.ir().cond_br(fits, fast, slow)?;
 
     Ok(AllocSites {
         aligned,
@@ -273,10 +278,9 @@ fn emit_fast_path<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
     let i8_ty = cg.context.i8_type();
     let assume_fn = intr_assume(cg.context, &cg.mcg.module);
-    let builder = &cg.mcg.builder;
-    builder.position_at_end(sites.fast);
+    cg.ir().position(sites.fast);
     let base = expect_ptr(
-        builder.build_load(
+        cg.ir().load(
             ptr_ty,
             globals.chunk_base.as_pointer_value(),
             labels::LL_ARENA_BASE_LOAD,
@@ -288,21 +292,28 @@ fn emit_fast_path<'ctx, 'hir>(
     // initialised, so `base` is non-null for the duration of the fast
     // path. Telling LLVM via @llvm.assume lets downstream null-check
     // elimination drop any redundant `base != null` guards later.
-    let is_nonnull = builder.build_is_not_null(base, labels::LL_ARENA_BASE_NONNULL)?;
-    builder.build_call(
+    let is_nonnull = cg.ir().is_not_null(base, labels::LL_ARENA_BASE_NONNULL)?;
+    cg.ir().call(
         assume_fn,
         &[is_nonnull.into()],
         labels::LL_ARENA_BASE_ASSUME,
     )?;
-    builder.build_store(globals.cursor.as_pointer_value(), sites.new_cur)?;
+    cg.ir()
+        .store(globals.cursor.as_pointer_value(), sites.new_cur)?;
     // SAFETY: the `arena.fits` ULE check above guarantees
     // `aligned + size_const <= chunk_end == base + CHUNK_SIZE`, so
     // `base + aligned` stays inside the chunk's allocation —
-    // exactly the precondition for `in_bounds_gep`.
+    // exactly the precondition for `in_bounds_gep`. It stays raw —
+    // inkwell marks GEP `unsafe`, which the kernel `#![forbid(unsafe_code)]`s.
     let ptr = unsafe {
-        builder.build_in_bounds_gep(i8_ty, base, &[sites.aligned], labels::LL_ARENA_FAST_PTR)?
+        cg.mcg.builder.build_in_bounds_gep(
+            i8_ty,
+            base,
+            &[sites.aligned],
+            labels::LL_ARENA_FAST_PTR,
+        )?
     };
-    builder.build_unconditional_branch(sites.done)?;
+    cg.ir().br(sites.done)?;
     // `position_at_end(sites.fast)` then a single un-branched
     // emission means the active block is still `sites.fast`. We
     // return it as the phi predecessor — re-reading the builder's
@@ -321,9 +332,8 @@ fn emit_slow_path<'ctx, 'hir>(
     size_const: IntValue<'ctx>,
     sites: &AllocSites<'ctx>,
 ) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
-    let builder = &cg.mcg.builder;
-    builder.position_at_end(sites.slow);
-    let site = builder.build_call(
+    cg.ir().position(sites.slow);
+    let site = cg.ir().call(
         slow_fn,
         &[
             size_const.into(),
@@ -337,7 +347,7 @@ fn emit_slow_path<'ctx, 'hir>(
         call_site_basic(site).ok_or_else(|| internal_err(msg::ARENA_INLINE_SLOW_VOID))?,
         "arena slow path returns a pointer",
     )?;
-    builder.build_unconditional_branch(sites.done)?;
+    cg.ir().br(sites.done)?;
     Ok((sites.slow, ptr))
 }
 
