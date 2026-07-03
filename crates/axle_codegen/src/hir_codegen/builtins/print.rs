@@ -10,6 +10,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
@@ -217,10 +218,11 @@ fn ptr_to_i64<'ctx, 'hir>(
     value: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let as_int =
-        cg.mcg
-            .builder
-            .build_ptr_to_int(value.into_pointer_value(), i64_ty, labels::LL_PTR_INT)?;
+    let as_int = cg.mcg.builder.build_ptr_to_int(
+        expect_ptr(value, "print: ptr_to_i64 operand is a pointer")?,
+        i64_ty,
+        labels::LL_PTR_INT,
+    )?;
     Ok(as_int.into())
 }
 

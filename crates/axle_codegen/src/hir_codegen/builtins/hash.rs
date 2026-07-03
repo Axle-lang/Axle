@@ -46,6 +46,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_hir::{HirExpr, HirType};
 use inkwell::module::Linkage;
@@ -95,7 +96,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         // probing isn't pathological on the monotonic-allocation
         // case.
         HirType::User(_) => {
-            let ptr_v = lowered.into_pointer_value();
+            let ptr_v = expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
             let i64_ty = cg.context.i64_type();
             let int_v = cg
                 .mcg
@@ -171,9 +172,9 @@ fn inline_mix_i64<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let (k0, k1) = load_hash_key(cg)?;
-    let k0 = k0.into_int_value();
-    let k1 = k1.into_int_value();
-    let x = v.into_int_value();
+    let k0 = expect_int(k0, "hash seed lo (k0) is i64")?;
+    let k1 = expect_int(k1, "hash seed hi (k1) is i64")?;
+    let x = expect_int(v, "hash_key integer key is i64")?;
     let builder = &cg.mcg.builder;
     // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
     let h0 = builder.build_xor(x, k0, labels::LL_NOOP)?;
@@ -250,7 +251,7 @@ fn widen_int_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_v = v.into_int_value();
+    let int_v = expect_int(v, "hash_key narrow integer key is an integer")?;
     let i64_ty = cg.context.i64_type();
     if int_v.get_type().get_bit_width() == 64 {
         return Ok(int_v.into());

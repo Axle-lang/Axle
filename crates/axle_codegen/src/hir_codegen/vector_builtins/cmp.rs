@@ -17,6 +17,7 @@
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
 use inkwell::{FloatPredicate, IntPredicate};
@@ -35,8 +36,8 @@ pub(super) fn lower_eq<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let a = cg.lower_expr(&args[0])?.into_vector_value();
-    let b = cg.lower_expr(&args[1])?.into_vector_value();
+    let a = expect_vector(cg.lower_expr(&args[0])?, "vec eq: lhs is a vector operand")?;
+    let b = expect_vector(cg.lower_expr(&args[1])?, "vec eq: rhs is a vector operand")?;
     let result_ty = vec_llvm_ty(cg, shape.integer_mask())?;
     let cmp = if shape.elem.is_float() {
         cg.mcg

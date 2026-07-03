@@ -17,6 +17,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_vector};
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::{BasicValueEnum, IntValue};
 use inkwell::IntPredicate;
@@ -33,7 +34,10 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
     if shape.elem.is_float() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
-    let v = cg.lower_expr(&args[0])?.into_vector_value();
+    let v = expect_vector(
+        cg.lower_expr(&args[0])?,
+        "movemask: operand is an integer-lane vector",
+    )?;
     let zero = v.get_type().const_zero();
     let cmp =
         cg.mcg
@@ -50,10 +54,11 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
                 .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?,
         )
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
-    let packed: IntValue<'ctx> = cg
-        .ir()
-        .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?
-        .into_int_value();
+    let packed: IntValue<'ctx> = expect_int(
+        cg.ir()
+            .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?,
+        "movemask: bitcast packs lane bits into an integer",
+    )?;
     let i32_ty = cg.context.i32_type();
     let widened = cg
         .mcg

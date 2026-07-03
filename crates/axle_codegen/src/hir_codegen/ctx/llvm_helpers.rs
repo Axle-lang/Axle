@@ -8,6 +8,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::align_md;
 use crate::hir_codegen::optimization::metadata::noundef_md;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
 
@@ -53,7 +54,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         expr: &axle_hir::HirExpr,
     ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-        Ok(self.lower_expr(expr)?.into_int_value())
+        Ok(expect_int(
+            self.lower_expr(expr)?,
+            "lower_int: operand is statically an integer",
+        )?)
     }
 
     /// Lower `expr` and read it as a `PointerValue`. Companion to
@@ -63,7 +67,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         expr: &axle_hir::HirExpr,
     ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
-        Ok(self.lower_expr(expr)?.into_pointer_value())
+        Ok(expect_ptr(
+            self.lower_expr(expr)?,
+            "lower_ptr: operand is statically a pointer",
+        )?)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

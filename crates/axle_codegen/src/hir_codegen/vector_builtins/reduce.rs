@@ -12,6 +12,7 @@ use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 use inkwell::types::{BasicType, VectorType};
@@ -28,7 +29,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = cg.lower_expr(&args[0])?.into_vector_value();
+    let v = expect_vector(cg.lower_expr(&args[0])?, "vec sum: operand is a vector")?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     if has_runtime_kernel(shape) && shape.elem.is_float() {
         return emit_runtime_reduce(
@@ -85,7 +86,10 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = cg.lower_expr(&args[0])?.into_vector_value();
+    let v = expect_vector(
+        cg.lower_expr(&args[0])?,
+        "vec reduce min/max: operand is a vector",
+    )?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let op = if is_max { VectorOp::Max } else { VectorOp::Min };
     if has_runtime_kernel(shape) && shape.elem.is_float() {

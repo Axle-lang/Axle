@@ -23,6 +23,7 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 use crate::hir_codegen::ctx::llvm_helpers;
+use axle_codegen_kernel::expect_ptr;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 
 /// Which allocator tier a heap buffer is routed to. The choice is
@@ -153,9 +154,11 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     // libc OOM contract) so loads can be hoisted / vectorised —
     // parity with the malloc path.
     attach_dereferenceable(cg, site, total_bytes);
-    let ptr = llvm_helpers::call_site_basic(site)
-        .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
-        .into_pointer_value();
+    let ptr = expect_ptr(
+        llvm_helpers::call_site_basic(site)
+            .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?,
+        "calloc returns a pointer",
+    )?;
     Ok(Some(ptr))
 }
 
@@ -245,9 +248,11 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                     .call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
-                let ptr = llvm_helpers::call_site_basic(site)
-                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-                    .into_pointer_value();
+                let ptr = expect_ptr(
+                    llvm_helpers::call_site_basic(site)
+                        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+                    "huge_alloc returns a pointer",
+                )?;
                 return Ok(ptr);
             }
             if total <= u32::MAX as u64 {
@@ -264,9 +269,11 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                     .call(malloc, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
-                let ptr = llvm_helpers::call_site_basic(site)
-                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-                    .into_pointer_value();
+                let ptr = expect_ptr(
+                    llvm_helpers::call_site_basic(site)
+                        .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+                    "malloc returns a pointer",
+                )?;
                 return Ok(ptr);
             }
         }
@@ -336,9 +343,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let b = &self.mcg.builder;
         let site = b.build_call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
         attach_alloc_align(self, site, elem_ty);
-        Ok(llvm_helpers::call_site_basic(site)
-            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
-            .into_pointer_value())
+        Ok(expect_ptr(
+            llvm_helpers::call_site_basic(site)
+                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+            "malloc returns a pointer",
+        )?)
     }
 
     /// Allocate heap storage for one `st`-typed value: `sizeof(st)`

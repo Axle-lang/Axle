@@ -27,6 +27,7 @@ use super::{arena_inline, exceptions};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -183,9 +184,10 @@ fn emit_shared_alloc<'ctx, 'hir>(
     let ret = RuntimeCall::new(cg, SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
         .arg_int(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
-    let ptr = ret
-        .ok_or_else(|| internal_err(msg::runtime_alloc_void(SHARED_ALLOC)))?
-        .into_pointer_value();
+    let ptr = expect_ptr(
+        ret.ok_or_else(|| internal_err(msg::runtime_alloc_void(SHARED_ALLOC)))?,
+        "shared_alloc: runtime returns the payload pointer",
+    )?;
     Ok(ptr)
 }
 

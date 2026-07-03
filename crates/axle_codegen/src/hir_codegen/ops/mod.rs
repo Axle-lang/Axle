@@ -25,6 +25,7 @@ pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int};
 use axle_hir::{BitOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
@@ -155,7 +156,13 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
     match op {
         UnaryOp::Neg => lower_neg(cg, v, result_ty),
         UnaryOp::LogicalNot => lower_logical_not(cg, v),
-        UnaryOp::BitNot => Ok(cg.ir().not(v.into_int_value(), labels::LL_BNOT)?.into()),
+        UnaryOp::BitNot => Ok(cg
+            .ir()
+            .not(
+                expect_int(v, "bitwise-not (~) operand is an integer")?,
+                labels::LL_BNOT,
+            )?
+            .into()),
     }
 }
 
@@ -167,17 +174,20 @@ fn lower_neg<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if result_ty.is_float() {
-        let fneg = cg
-            .mcg
-            .builder
-            .build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
+        let fneg = cg.mcg.builder.build_float_neg(
+            expect_float(v, "float negation operand is a float")?,
+            labels::LL_FNEG,
+        )?;
         optimization::fast_math::apply_to_float(fneg, cg.state.bindings.current_fp_mode);
         return Ok(fneg.into());
     }
     Ok(cg
         .mcg
         .builder
-        .build_int_neg(v.into_int_value(), labels::LL_NEG)?
+        .build_int_neg(
+            expect_int(v, "integer negation operand is an integer")?,
+            labels::LL_NEG,
+        )?
         .into())
 }
 
@@ -189,7 +199,7 @@ fn lower_logical_not<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_v = v.into_int_value();
+    let int_v = expect_int(v, "logical-not (!) operand is an integer")?;
     if let Some(src) = bool_trunc_source(int_v) {
         let zero = src.get_type().const_zero();
         let cmp = cg

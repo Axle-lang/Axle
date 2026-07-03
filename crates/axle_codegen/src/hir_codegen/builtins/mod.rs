@@ -31,6 +31,7 @@ pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr};
 use inkwell::values::BasicValueEnum;
@@ -161,7 +162,7 @@ fn lower_abs<'ctx, 'hir>(
         return Err(internal_err(msg::BUILTIN_ABS_ARITY));
     }
     let lowered = cg.lower_expr(&args[0])?;
-    let int_v = lowered.into_int_value();
+    let int_v = expect_int(lowered, "abs: operand is an integer")?;
     let int_ty = int_v.get_type();
     let bits = int_ty.get_bit_width();
     if !matches!(bits, 8 | 16 | 32 | 64) {

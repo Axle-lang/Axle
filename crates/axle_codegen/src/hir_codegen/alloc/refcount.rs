@@ -24,6 +24,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, TypeId};
 use inkwell::types::BasicType;
@@ -74,11 +75,13 @@ fn emit_dec_with_drop<'ctx, 'hir>(
     let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
 
-    let dec_ret = RuntimeCall::new(cg, &dec_sym, RuntimeReturn::Basic(i32_ty))
-        .arg_ptr(ptr)
-        .build(labels::LL_REFCOUNT_DEC)?
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
-        .into_int_value();
+    let dec_ret = expect_int(
+        RuntimeCall::new(cg, &dec_sym, RuntimeReturn::Basic(i32_ty))
+            .arg_ptr(ptr)
+            .build(labels::LL_REFCOUNT_DEC)?
+            .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?,
+        "refcount_dec: runtime returns the new i32 count",
+    )?;
 
     let parent_fn = cg
         .ir()

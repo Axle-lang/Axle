@@ -31,6 +31,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{ArrayElementCleanup, HirExpr};
@@ -95,15 +96,17 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_slot<'ctx, 'hir>(
     let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
 
-    let dec_ret = RuntimeCall::new(
-        cg,
-        &dec_sym,
-        RuntimeReturn::Basic(i32_ty.as_basic_type_enum()),
-    )
-    .arg_ptr(slot_ptr)
-    .build(labels::LL_REFCOUNT_DEC)?
-    .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
-    .into_int_value();
+    let dec_ret = expect_int(
+        RuntimeCall::new(
+            cg,
+            &dec_sym,
+            RuntimeReturn::Basic(i32_ty.as_basic_type_enum()),
+        )
+        .arg_ptr(slot_ptr)
+        .build(labels::LL_REFCOUNT_DEC)?
+        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?,
+        "axle_refcount_decrement returns the i32 strong count",
+    )?;
 
     let parent_fn = cg
         .ir()
@@ -210,10 +213,10 @@ where
         ARRAY_LEN_OFFSET,
         labels::LL_ARR_FREE_LEN_GEP,
     )?;
-    let len_val = cg
-        .ir()
-        .load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?
-        .into_int_value();
+    let len_val = expect_int(
+        cg.ir().load(i64_ty, len_ptr, labels::LL_ARR_FREE_LEN)?,
+        "dynamic-array length header is i64",
+    )?;
 
     let parent_fn = cg
         .ir()
@@ -235,10 +238,10 @@ where
     cg.ir().br(header_bb)?;
 
     cg.ir().position(header_bb);
-    let iv = cg
-        .ir()
-        .load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?
-        .into_int_value();
+    let iv = expect_int(
+        cg.ir().load(i64_ty, i_slot, labels::LL_ARR_FREE_IV)?,
+        "array cleanup loop counter is i64",
+    )?;
     let in_range =
         cg.ir()
             .int_compare(IntPredicate::SLT, iv, len_val, labels::LL_ARR_FREE_IN_RANGE)?;
@@ -255,10 +258,11 @@ where
             .builder
             .build_gep(opaque_ptr_ty, arr_ptr, &[iv], labels::LL_ARR_FREE_SLOT_GEP)?
     };
-    let elem = cg
-        .ir()
-        .load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?
-        .into_pointer_value();
+    let elem = expect_ptr(
+        cg.ir()
+            .load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?,
+        "array element slot loads a pointer",
+    )?;
     let is_null = cg
         .mcg
         .builder
