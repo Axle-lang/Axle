@@ -132,6 +132,24 @@ fn phi_seal_with_zero_incomings_is_a_shape_error() {
 }
 
 #[test]
+fn phi_seal_with_mismatched_incoming_type_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    let entry = f.get_first_basic_block().unwrap();
+    fb.position(entry);
+    // An i64 φ fed an i32 incoming — a type-inconsistent φ that only
+    // `verify()` would otherwise catch. `add_incoming` stays chainable; the
+    // mismatch surfaces at `seal`.
+    let mut phi = fb.phi_seal(ctx.i64_type(), "bad").unwrap();
+    phi.add_incoming(&ctx.i32_type().const_int(1, false), entry);
+    assert!(
+        matches!(phi.seal(), Err(super::super::IrError::Shape(_))),
+        "sealing a φ whose incoming type differs from the φ type must be a Shape error"
+    );
+}
+
+#[test]
 fn switch_and_phi_seal_build_valid_ir() {
     let ctx = Context::create();
     let (module, builder, f) = i64_fn_fixture(&ctx);
