@@ -9,9 +9,8 @@ use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int, expect_vector};
+use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder};
 use axle_hir::{ArithOp, HirExpr, HirType};
-use inkwell::builder::Builder;
 use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
 /// Lower an arithmetic binary op. Dispatches on whether both
@@ -71,17 +70,17 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
 /// divisor-zero guard and the `FpMode` fast-math stamp stay the
 /// caller's job.
 fn build_float_op<'ctx, T: FloatMathValue<'ctx>>(
-    b: &Builder<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
     op: ArithOp,
     l: T,
     r: T,
 ) -> Result<T, CodegenError> {
     Ok(match op {
-        ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
-        ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
-        ArithOp::Mul => b.build_float_mul(l, r, labels::LL_FMUL)?,
-        ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
-        ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
+        ArithOp::Add => fb.float_add(l, r, labels::LL_FADD)?,
+        ArithOp::Sub => fb.float_sub(l, r, labels::LL_FSUB)?,
+        ArithOp::Mul => fb.float_mul(l, r, labels::LL_FMUL)?,
+        ArithOp::Div => fb.float_div(l, r, labels::LL_FDIV)?,
+        ArithOp::Mod => fb.float_rem(l, r, labels::LL_FREM)?,
     })
 }
 
@@ -93,20 +92,20 @@ fn build_float_op<'ctx, T: FloatMathValue<'ctx>>(
 /// unsigned vector lanes pass `false`); the divisor guard is the
 /// caller's job.
 fn build_int_op<'ctx, T: IntMathValue<'ctx>>(
-    b: &Builder<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
     op: ArithOp,
     l: T,
     r: T,
     signed: bool,
 ) -> Result<T, CodegenError> {
     Ok(match op {
-        ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
-        ArithOp::Sub => b.build_int_sub(l, r, labels::LL_SUB)?,
-        ArithOp::Mul => b.build_int_mul(l, r, labels::LL_MUL)?,
-        ArithOp::Div if signed => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
-        ArithOp::Div => b.build_int_unsigned_div(l, r, labels::LL_UDIV)?,
-        ArithOp::Mod if signed => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
-        ArithOp::Mod => b.build_int_unsigned_rem(l, r, labels::LL_UREM)?,
+        ArithOp::Add => fb.int_add(l, r, labels::LL_ADD)?,
+        ArithOp::Sub => fb.int_sub(l, r, labels::LL_SUB)?,
+        ArithOp::Mul => fb.int_mul(l, r, labels::LL_MUL)?,
+        ArithOp::Div if signed => fb.int_signed_div(l, r, labels::LL_SDIV)?,
+        ArithOp::Div => fb.int_unsigned_div(l, r, labels::LL_UDIV)?,
+        ArithOp::Mod if signed => fb.int_signed_rem(l, r, labels::LL_SREM)?,
+        ArithOp::Mod => fb.int_unsigned_rem(l, r, labels::LL_UREM)?,
     })
 }
 
@@ -137,13 +136,13 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
         emit_vector_div_guard(cg, lv, rv, signed)?;
     }
     if lv.get_type().get_element_type().is_float_type() {
-        let out = build_float_op(&cg.mcg.builder, op, lv, rv)?;
+        let out = build_float_op(cg.ir(), op, lv, rv)?;
         if let Some(inst) = out.as_instruction() {
             fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
         }
         Ok(out.into())
     } else {
-        Ok(build_int_op(&cg.mcg.builder, op, lv, rv, signed)?.into())
+        Ok(build_int_op(cg.ir(), op, lv, rv, signed)?.into())
     }
 }
 
@@ -204,7 +203,7 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     }
     // Axle scalars are always signed; only the unsigned vector lanes
     // take the `udiv` / `urem` path (via `arith_vector`).
-    build_int_op(&cg.mcg.builder, op, l, r, true)
+    build_int_op(cg.ir(), op, l, r, true)
 }
 
 /// `true` when the constant-folded values of `l` and `r` rule out
@@ -319,7 +318,7 @@ pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_nonzero_float(r) {
         emit_float_div_guard(cg, r)?;
     }
-    let result = build_float_op(&cg.mcg.builder, op, l, r)?;
+    let result = build_float_op(cg.ir(), op, l, r)?;
     // Stamp the function's FpMode flag bundle on the freshly-built
     // float instruction.
     fast_math::apply_to_float(result, cg.state.bindings.current_fp_mode);
