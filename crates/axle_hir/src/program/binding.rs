@@ -104,6 +104,34 @@ impl HirParameter {
             ..Default::default()
         }
     }
+
+    /// A parameter carrying its identity, type and ownership, with every ABI
+    /// attribute at the type-derived default (`param_abi_attrs::run` stamps
+    /// the rest). Chain [`with_noalias`](Self::with_noalias) for the one
+    /// attribute that comes from a source annotation rather than the type.
+    pub fn new(
+        id: ParamId,
+        name: String,
+        ty: HirType,
+        ownership: OwnershipKind,
+        span: Span,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            ty,
+            ownership,
+            span,
+            ..Default::default()
+        }
+    }
+
+    /// Carry the source `@noalias` annotation — the sole ABI attribute set
+    /// from syntax, not derived from the type by `param_abi_attrs::run`.
+    pub fn with_noalias(mut self, noalias: bool) -> Self {
+        self.abi_attrs.noalias = noalias;
+        self
+    }
 }
 
 /// LLVM-ABI parameter attribute summary. Sema computes the values

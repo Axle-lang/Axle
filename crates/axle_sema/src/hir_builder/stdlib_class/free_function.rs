@@ -98,14 +98,13 @@ fn push_native_fn(
                 .filter(|n| !n.is_empty())
                 .cloned()
                 .unwrap_or_else(|| axle_hir::naming::synthetic_arg_name(i));
-            params.push(HirParameter {
-                id: ctx.alloc_param_id(),
+            params.push(HirParameter::new(
+                ctx.alloc_param_id(),
                 name,
-                ty: lower_type_ref(ctx, p_ty, span),
-                ownership: axle_ast::OwnershipKind::default(),
+                lower_type_ref(ctx, p_ty, span),
+                axle_ast::OwnershipKind::default(),
                 span,
-                ..Default::default()
-            });
+            ));
         }
         let return_type = lower_type_ref(ctx, &export.return_type, span);
         // Preserve the declared `throws` contract — see `resolve_throws_names`.

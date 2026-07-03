@@ -54,19 +54,7 @@ pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirPar
             },
         );
     }
-    HirParameter {
-        id,
-        name: p.name.clone(),
-        ty,
-        ownership: p.ownership,
-        span: p.span,
-        // `noalias` is a source annotation, carried here and
-        // preserved by `param_abi_attrs::run`; the rest of
-        // `abi_attrs` is type-derived by that same pass.
-        abi_attrs: axle_hir::ParamAbiAttrs {
-            noalias: p.noalias,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
+    // `noalias` is a source annotation, carried here and preserved by
+    // `param_abi_attrs::run`; the rest of `abi_attrs` is type-derived there.
+    HirParameter::new(id, p.name.clone(), ty, p.ownership, p.span).with_noalias(p.noalias)
 }

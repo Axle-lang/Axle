@@ -74,20 +74,17 @@ impl SignatureVisitor {
         }
         for p in desc.ast_params {
             let ty = types::resolve_type_silent(ctx, &p.param_type, p.span);
-            hir_params.push(axle_hir::HirParameter {
-                id: axle_hir::ParamId::new(hir_params.len() as u32),
-                name: p.name.clone(),
-                ty,
-                ownership: p.ownership,
-                span: p.span,
-                // Source `@noalias` annotation; preserved by
-                // `param_abi_attrs::run`.
-                abi_attrs: axle_hir::ParamAbiAttrs {
-                    noalias: p.noalias,
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
+            // Source `@noalias` annotation; preserved by `param_abi_attrs::run`.
+            hir_params.push(
+                axle_hir::HirParameter::new(
+                    axle_hir::ParamId::new(hir_params.len() as u32),
+                    p.name.clone(),
+                    ty,
+                    p.ownership,
+                    p.span,
+                )
+                .with_noalias(p.noalias),
+            );
         }
         // `fid` was just resolved from `lookup_function`, and pass 1
         // (`preregister_ids`) pushed a placeholder `HirFunction` for
