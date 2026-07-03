@@ -43,8 +43,16 @@ TARGETS=(
     "${ROOT}/crates/axle_codegen/src"
 )
 
-# Grep pattern — any of the sentinel fields written explicitly.
-PATTERN='fp_mode:[[:space:]]*.*FpMode::default\(\)\|may_throw:[[:space:]]*false\|uses_arena:[[:space:]]*false\|ctor_inits_all:[[:space:]]*false\|effective_return_type:[[:space:]]*.*HirType::Unit\|inline_hint:[[:space:]]*.*InlineHint::\|link_name:[[:space:]]*None'
+# Grep pattern — any of the analysis-phase sentinel fields written explicitly.
+# Alternation is `|` (this runs under `grep -E`; a `\|` there is a *literal*
+# pipe, which is why the earlier BRE-style pattern silently never matched).
+#
+# `link_name: None` is deliberately NOT matched: it is a field of the
+# `HirFunctionBuilder` struct too (its `new` seeds `link_name: None`), and this
+# line-based grep cannot tell a `HirFunction { … }` literal from the builder's
+# own field init — so matching it is a false positive. The six fields below are
+# unique to `HirFunction`, so they scope the check without that ambiguity.
+PATTERN='fp_mode:[[:space:]]*.*FpMode::default\(\)|may_throw:[[:space:]]*false|uses_arena:[[:space:]]*false|ctor_inits_all:[[:space:]]*false|effective_return_type:[[:space:]]*.*HirType::Unit|inline_hint:[[:space:]]*.*InlineHint::'
 
 # The helper drops tests.rs/*_tests.rs/src/tests; the extra `grep -vE
 # '/tests/'` preserves the original's broader `*/tests/*` whole-file skip.
