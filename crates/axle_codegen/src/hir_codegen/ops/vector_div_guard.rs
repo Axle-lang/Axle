@@ -10,6 +10,7 @@
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use inkwell::values::IntValue;
 
 /// Emit the divisor guard for a vector `Div` / `Mod`. The float and
@@ -100,9 +101,11 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     let site = cg
         .ir()
         .call(func, &[bad_vec.into()], labels::LL_VDIV_GUARD_ANY)?;
-    let any_bad = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
-        .ok_or_else(|| crate::error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?
-        .into_int_value();
+    let any_bad = expect_int(
+        crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+            .ok_or_else(|| crate::error::internal_err(msg::VECTOR_DIV_GUARD_NO_REDUCE_VALUE))?,
+        "vector.reduce.or fold produces an i1 integer",
+    )?;
 
     emit_runtime_guard(
         cg,

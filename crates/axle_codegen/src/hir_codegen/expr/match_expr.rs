@@ -11,6 +11,7 @@ use super::{mem, slot};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -297,7 +298,10 @@ fn match_int_eq<'ctx, 'hir>(
     value: u64,
     signed: bool,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let sv = scrutinee.into_int_value();
+    let sv = expect_int(
+        scrutinee,
+        "match literal-arm scrutinee lowers to an integer",
+    )?;
     let lit = sv.get_type().const_int(value, signed);
     cg.ir()
         .int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
@@ -321,7 +325,7 @@ fn match_int_range<'ctx, 'hir>(
     hi: &axle_hir::HirExpr,
     inclusive: bool,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let sv = scrutinee.into_int_value();
+    let sv = expect_int(scrutinee, "match range scrutinee lowers to an integer")?;
     let int_ty = sv.get_type();
     let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
     let hi_val = coerce_to_int_type(cg, hi, int_ty)?;
@@ -353,7 +357,10 @@ fn match_const_eq<'ctx, 'hir>(
     scrutinee: BasicValueEnum<'ctx>,
     value: &axle_hir::HirExpr,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let sv = scrutinee.into_int_value();
+    let sv = expect_int(
+        scrutinee,
+        "match const-pattern scrutinee lowers to an integer",
+    )?;
     let val = coerce_to_int_type(cg, value, sv.get_type())?;
     cg.ir()
         .int_compare(inkwell::IntPredicate::EQ, sv, val, labels::LL_MATCH_EQ)

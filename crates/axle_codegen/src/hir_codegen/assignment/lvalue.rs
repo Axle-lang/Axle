@@ -11,6 +11,7 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::mem;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirLValue};
 use inkwell::values::PointerValue;
 
@@ -37,7 +38,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             if !v.is_pointer_value() {
                 return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
             }
-            Ok(v.into_pointer_value())
+            Ok(expect_ptr(v, "deref lvalue operand is a pointer")?)
         }
         HirLValue::Field {
             receiver,

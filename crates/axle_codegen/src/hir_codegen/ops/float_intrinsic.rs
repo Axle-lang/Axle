@@ -15,6 +15,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::expect_float;
 use axle_hir::{HirExpr, IntrinsicLowering};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
@@ -52,7 +53,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
     let arg = cg.lower_expr(&args[0])?;
     let f64_ty = cg.context.f64_type();
-    let lowered = arg.into_float_value();
+    let lowered = expect_float(arg, "faithful-libm intrinsic argument is a float")?;
     if lowered.get_type() != f64_ty {
         return Err(internal_err(msg::float_intrinsic_operand_not_f64(&symbol)));
     }

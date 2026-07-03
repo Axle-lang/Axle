@@ -7,6 +7,7 @@ use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::symbol;
 use axle_hir::HirNodeId;
 
@@ -48,13 +49,15 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // widening of the runtime return (`-> u8` / `-> i32`) MUST update
     // this declaration in lock-step, or the i1 read would silently pick
     // the wrong bit.
-    let has_exc = RuntimeCall::new(
-        cg,
-        symbol::HAS_EXCEPTION,
-        RuntimeReturn::Basic(bool_ty.into()),
-    )
-    .build_basic(labels::LL_THROW_CALL)?
-    .into_int_value();
+    let has_exc = expect_int(
+        RuntimeCall::new(
+            cg,
+            symbol::HAS_EXCEPTION,
+            RuntimeReturn::Basic(bool_ty.into()),
+        )
+        .build_basic(labels::LL_THROW_CALL)?,
+        "axle_has_exception returns a bool (i1)",
+    )?;
 
     let unwind_bb = cg.ir().append_in(function, labels::LL_POST_CALL_UNWIND);
     let normal_bb = cg.ir().append_in(function, labels::LL_POST_CALL_CONT);
@@ -141,20 +144,24 @@ fn take_exception_into_ssa<'ctx>(
 > {
     let i32_ty = cg.context.i32_type();
     let ptr_ty = cg.opaque_ptr_type();
-    let class_val = RuntimeCall::new(
-        cg,
-        symbol::CURRENT_EXCEPTION_CLASS_ID,
-        RuntimeReturn::Basic(i32_ty.into()),
-    )
-    .build_basic(labels::LL_THROW_CALL)?
-    .into_int_value();
-    let ptr_val = RuntimeCall::new(
-        cg,
-        symbol::TAKE_EXCEPTION,
-        RuntimeReturn::Basic(ptr_ty.into()),
-    )
-    .build_basic(labels::LL_THROW_CALL)?
-    .into_pointer_value();
+    let class_val = expect_int(
+        RuntimeCall::new(
+            cg,
+            symbol::CURRENT_EXCEPTION_CLASS_ID,
+            RuntimeReturn::Basic(i32_ty.into()),
+        )
+        .build_basic(labels::LL_THROW_CALL)?,
+        "current exception class id is an i32",
+    )?;
+    let ptr_val = expect_ptr(
+        RuntimeCall::new(
+            cg,
+            symbol::TAKE_EXCEPTION,
+            RuntimeReturn::Basic(ptr_ty.into()),
+        )
+        .build_basic(labels::LL_THROW_CALL)?,
+        "take_exception returns the exception pointer",
+    )?;
     Ok((ptr_val, class_val))
 }
 

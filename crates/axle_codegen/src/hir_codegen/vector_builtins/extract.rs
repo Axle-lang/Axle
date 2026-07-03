@@ -8,6 +8,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
 
@@ -20,7 +21,10 @@ pub(super) fn lower_extract<'ctx, 'hir>(
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = cg.lower_expr(&args[0])?.into_vector_value();
+    let v = expect_vector(
+        cg.lower_expr(&args[0])?,
+        "lane-extract receiver is a vector",
+    )?;
     let idx = cg.lower_int(&args[1])?;
     let elem = cg
         .mcg

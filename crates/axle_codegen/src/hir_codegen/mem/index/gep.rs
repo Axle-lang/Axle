@@ -15,6 +15,7 @@ use crate::hir_codegen::ctx::CastCacheKey;
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
 use inkwell::values::PointerValue;
@@ -81,7 +82,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
             dst_width: 64,
         };
         if let Some(cached) = cg.cached_cast(cast_key) {
-            cached.into_int_value()
+            expect_int(cached, "cached widened index is an integer")?
         } else {
             let v = if idx_is_nonneg {
                 cg.mcg
@@ -257,7 +258,10 @@ fn load_dynamic_array_len<'ctx, 'hir>(
     )?;
     let len_loaded = cg.ir().load(i64_ty, len_gep, labels::LL_IDX_LEN_LOAD)?;
     invariant_md::attach_to_load_value(cg.context, len_loaded);
-    Ok(len_loaded.into_int_value())
+    Ok(expect_int(
+        len_loaded,
+        "dynamic array length loads as an i64",
+    )?)
 }
 
 /// Emit the array-bounds trap shared by every `arr[i]` guard:

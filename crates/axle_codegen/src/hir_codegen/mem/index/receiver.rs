@@ -11,6 +11,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::labels;
+use axle_codegen_kernel::expect_ptr;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
@@ -240,10 +241,10 @@ fn load_cached_heap_pointer<'ctx, 'hir>(
         return Ok(cached);
     }
     let ptr_ty = cg.opaque_ptr_type();
-    let loaded = cg
-        .ir()
-        .load(ptr_ty, slot_ptr, labels::LL_HEAP_PTR_LOAD)?
-        .into_pointer_value();
+    let loaded = expect_ptr(
+        cg.ir().load(ptr_ty, slot_ptr, labels::LL_HEAP_PTR_LOAD)?,
+        "heap-buffer slot loads as a pointer",
+    )?;
     cg.record_heap_ptr(cache_key, loaded);
     Ok(loaded)
 }

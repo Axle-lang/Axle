@@ -9,6 +9,7 @@
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
 
@@ -53,7 +54,7 @@ pub(super) fn lower_literal_construct<'ctx, 'hir>(
         let val = cg.lower_expr(arg)?;
         let idx = cg.context.i32_type().const_int(i as u64, false);
         let next = cg.mcg.builder.build_insert_element(
-            cur.into_vector_value(),
+            expect_vector(cur, "vector literal accumulator is a vector")?,
             val,
             idx,
             labels::LL_VEC_SPLAT,

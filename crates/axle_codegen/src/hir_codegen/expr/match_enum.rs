@@ -12,6 +12,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{HirTypeDef, LocalId, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, IntValue};
@@ -31,7 +32,10 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
     binds: &[(u32, LocalId)],
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let tag = aggregates::unwrap_enum_tag(cg, scrutinee)?.into_int_value();
+    let tag = expect_int(
+        aggregates::unwrap_enum_tag(cg, scrutinee)?,
+        "enum scrutinee tag is an integer",
+    )?;
     let disc = tag.get_type().const_int(discriminant as u64, false);
     let matched = cg
         .ir()

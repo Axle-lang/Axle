@@ -26,6 +26,7 @@ use crate::hir_codegen::exceptions;
 use crate::hir_codegen::expr::args;
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{FunctionId, HirExpr, HirNodeId, HirType, TypeId};
 use inkwell::values::BasicValueEnum;
 
@@ -69,10 +70,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // would prepend its exception header and shift the tag). Read it
     // directly off the object pointer.
     let i32_ty = cg.context.i32_type();
-    let tag = cg
-        .ir()
-        .load(i32_ty, recv_ptr, labels::LL_TRAIT_TAG_LOAD)?
-        .into_int_value();
+    let tag = expect_int(
+        cg.ir().load(i32_ty, recv_ptr, labels::LL_TRAIT_TAG_LOAD)?,
+        "trait dispatch receiver __type_id loads as an i32",
+    )?;
 
     let current_fn = cg.current_function()?;
     let merge_bb = cg

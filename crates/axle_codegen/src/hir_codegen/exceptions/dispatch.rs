@@ -8,6 +8,7 @@ use crate::hir_codegen::ctx::TryScope;
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
 use inkwell::values::IntValue;
 use inkwell::IntPredicate;
@@ -60,10 +61,11 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         cg.ir().position(layout.rethrow_bb);
         return Ok(());
     }
-    let class_val = cg
-        .ir()
-        .load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
-        .into_int_value();
+    let class_val = expect_int(
+        cg.ir()
+            .load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?,
+        "try dispatch class id loads as an i32",
+    )?;
     for (i, catch) in catches.iter().enumerate() {
         // Union the subclass id-set of every type in this clause: a
         // multi-catch `X | Y` matches a thrown class in ANY member's
@@ -148,14 +150,16 @@ pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
     }
     let ptr_ty = cg.opaque_ptr_type();
     let i32_ty = cg.context.i32_type();
-    let value = cg
-        .ir()
-        .load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?
-        .into_pointer_value();
-    let class_id = cg
-        .ir()
-        .load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
-        .into_int_value();
+    let value = expect_ptr(
+        cg.ir()
+            .load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?,
+        "rethrow exception value loads as a pointer",
+    )?;
+    let class_id = expect_int(
+        cg.ir()
+            .load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?,
+        "rethrow exception class id loads as an i32",
+    )?;
     rethrow_exception(cg, value, class_id)
 }
 

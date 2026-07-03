@@ -13,6 +13,7 @@ use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 use inkwell::types::VectorType;
@@ -45,9 +46,18 @@ pub(super) fn lower_fma<'ctx, 'hir>(
         ));
     }
     let vec_ty = vec_llvm_ty(cg, shape)?;
-    let a = cg.lower_expr(&args[0])?.into_vector_value();
-    let b = cg.lower_expr(&args[1])?.into_vector_value();
-    let c = cg.lower_expr(&args[2])?.into_vector_value();
+    let a = expect_vector(
+        cg.lower_expr(&args[0])?,
+        "fma multiplicand operand lowers to a float vector",
+    )?;
+    let b = expect_vector(
+        cg.lower_expr(&args[1])?,
+        "fma multiplier operand lowers to a float vector",
+    )?;
+    let c = expect_vector(
+        cg.lower_expr(&args[2])?,
+        "fma addend operand lowers to a float vector",
+    )?;
     let inputs = FmaInputs {
         shape,
         vec_ty,

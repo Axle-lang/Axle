@@ -32,6 +32,7 @@
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::expect_vector;
 use axle_hir::{HirExpr, IndexSignedness, VectorShape};
 use inkwell::values::BasicValueEnum;
 
@@ -64,8 +65,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
     // `.as_instruction()` is the backing `load` op. Override its
     // alignment to 1 — the user-level `f32x8.load(buf, i)` has no
     // alignment contract on `&buf[i]`.
-    let inst = loaded
-        .into_vector_value()
+    let inst = expect_vector(loaded, "vector builtin load produces a vector value")?
         .as_instruction()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
     inst.set_alignment(1)

@@ -4,6 +4,7 @@
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_struct;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -37,7 +38,10 @@ pub(in crate::hir_codegen) fn tuple_access<'ctx, 'hir>(
     base: &HirExpr,
     index: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let agg = cg.lower_expr(base)?.into_struct_value();
+    let agg = expect_struct(
+        cg.lower_expr(base)?,
+        "tuple element access base lowers to a struct value",
+    )?;
     cg.mcg
         .builder
         .build_extract_value(agg, index, labels::LL_TUPLE_EXTRACT)

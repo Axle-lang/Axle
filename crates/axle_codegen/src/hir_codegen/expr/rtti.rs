@@ -19,6 +19,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::{invariant_md, range_md};
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
 use inkwell::values::{BasicValueEnum, IntValue};
 use inkwell::IntPredicate;
@@ -52,7 +53,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let tag_loaded = cg.ir().load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
     range_md::attach_tag_range(cg.context, tag_loaded, cg.hir.types.len() as u64);
     invariant_md::attach_to_load_value(cg.context, tag_loaded);
-    let tag = tag_loaded.into_int_value();
+    let tag = expect_int(tag_loaded, "RTTI receiver __type_id loads as an i32")?;
 
     let accept = collect_descendants(cg, against);
     let mut result: Option<IntValue<'ctx>> = None;

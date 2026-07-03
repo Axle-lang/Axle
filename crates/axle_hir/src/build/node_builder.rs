@@ -15,7 +15,7 @@
 //! allocator), so statement construction stays a plain call — there is
 //! nothing to centralise there.
 
-use crate::{HirExpr, HirExprKind, HirType, NodeIdAllocator};
+use crate::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, NodeIdAllocator};
 use axle_diagnostics::Span;
 
 /// Mint fresh HIR expression nodes from a carrier that owns the id
@@ -35,6 +35,32 @@ pub trait NodeBuilder {
     /// when a sub-expression failed to lower but analysis must continue.
     fn build_error(&mut self, span: Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.node_ids().fresh(), span, ty)
+    }
+
+    /// A fresh `Call` expression carrying the shared shape every call lowering
+    /// builds: the resolved `target`, its `args`, and the `callee_span` — the
+    /// span of just the callee reference, often distinct from the whole-call
+    /// `span`, kept for LSP colouring and later escape / diagnostic reasoning.
+    /// The per-call-site `CallEffect` is stamped later by
+    /// `hir_analyses::call_effects`, so it is `Default` at construction.
+    fn build_call(
+        &mut self,
+        span: Span,
+        ty: HirType,
+        target: HirCallTarget,
+        args: Vec<HirExpr>,
+        callee_span: Span,
+    ) -> HirExpr {
+        self.build_expr(
+            span,
+            ty,
+            HirExprKind::Call(HirCallExpr {
+                target,
+                args,
+                callee_span,
+                effect: Default::default(),
+            }),
+        )
     }
 }
 

@@ -18,6 +18,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType,
 };
@@ -257,7 +258,7 @@ fn clamp_count_nonneg<'ctx, 'hir>(
         cg.mcg
             .builder
             .build_select(is_nonneg, count, zero, labels::LL_ARR_FILL_COUNT_I64)?;
-    Ok(clamped.into_int_value())
+    Ok(expect_int(clamped, "count-clamp select yields an integer")?)
 }
 
 fn is_zero_constant(v: IntValue) -> bool {

@@ -31,6 +31,7 @@ pub(in crate::hir_codegen) fn is_array_element_target(lv: &HirLValue) -> bool {
     matches!(lv, HirLValue::Index { .. })
 }
 use crate::hir_codegen::ctx::llvm_helpers;
+use axle_codegen_kernel::expect_int;
 use inkwell::values::BasicValueEnum;
 
 /// Convert a value loaded from an array slot back to its HIR shape.
@@ -43,7 +44,7 @@ pub(in crate::hir_codegen) fn narrow_to_hir<'ctx, 'hir>(
     if !matches!(target, HirType::Bool) {
         return Ok(v);
     }
-    let i = v.into_int_value();
+    let i = expect_int(v, "array bool slot loads as an integer to narrow")?;
     if i.get_type().get_bit_width() == 1 {
         return Ok(v);
     }
@@ -74,7 +75,7 @@ pub(in crate::hir_codegen) fn widen_to_storage<'ctx, 'hir>(
     if !matches!(elem_ty, HirType::Bool) {
         return Ok(v);
     }
-    let i = v.into_int_value();
+    let i = expect_int(v, "array bool value is an integer to widen")?;
     let i8_ty = cg.context.i8_type();
     if i.get_type() == i8_ty {
         return Ok(v);

@@ -19,6 +19,7 @@ use inkwell::IntPredicate;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
 /// `value` into every slot. The fast path emits a single
@@ -185,10 +186,10 @@ fn emit_loop_fill<'ctx, 'hir>(
     cg.ir().br(cond_bb)?;
 
     cg.ir().position(cond_bb);
-    let cur = cg
-        .ir()
-        .load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
-        .into_int_value();
+    let cur = expect_int(
+        cg.ir().load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?,
+        "array-fill loop counter loads as an integer",
+    )?;
     let cmp = cg
         .ir()
         .int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;

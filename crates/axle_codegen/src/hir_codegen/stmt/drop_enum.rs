@@ -15,6 +15,7 @@ use crate::hir_codegen::alloc::array_free::emit_dtor_then_free;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_hir::{HirType, HirTypeDef, LocalId, TypeId};
 use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
@@ -67,10 +68,10 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
     let tag_ptr = cg
         .ir()
         .struct_gep(enum_st, slot_ptr, 0, labels::LL_ENUM_TAG_GEP)?;
-    let tag = cg
-        .ir()
-        .load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?
-        .into_int_value();
+    let tag = expect_int(
+        cg.ir().load(tag_ty, tag_ptr, labels::LL_ENUM_TAG)?,
+        "enum discriminant tag loads as an integer",
+    )?;
     let storage_ptr = cg
         .ir()
         .struct_gep(enum_st, slot_ptr, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
@@ -95,10 +96,10 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
             let f_ptr =
                 cg.ir()
                     .struct_gep(variant_st, storage_ptr, *fi, labels::LL_ENUM_FIELD_GEP)?;
-            let sv = cg
-                .ir()
-                .load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?
-                .into_pointer_value();
+            let sv = expect_ptr(
+                cg.ir().load(ptr_ty, f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?,
+                "enum owning payload field loads as a pointer",
+            )?;
             match drop {
                 FieldDrop::StringFree => {
                     RuntimeCall::new(
