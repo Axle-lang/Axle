@@ -405,31 +405,30 @@ pub(super) fn collect_frame_escape(block: &HirBlock, facts: &OwnershipFacts) -> 
     // container-edge fixpoint propagates from them.
     w.seal_reassigns();
 
-    // Fixpoint: propagate frame-escape through container edges.
-    let mut frame = w.direct;
-    loop {
-        let before = frame.len();
-        // Snapshot to avoid mutable-borrow-while-iterating.
-        let snapshot: Vec<HirNodeId> = frame.iter().copied().collect();
-        for parent in snapshot {
-            if let Some(children) = w.held_by_alloc.get(&parent) {
-                for &c in children {
-                    frame.insert(c);
-                }
-            }
-        }
-        for (local, origin) in local_origins.iter_locals() {
-            if frame.contains(&origin) {
-                if let Some(children) = w.held_by_local.get(&local) {
-                    for &c in children {
-                        frame.insert(c);
-                    }
-                }
-            }
-        }
-        if frame.len() == before {
-            break;
-        }
+    // Fixpoint: frame-escape reaches through container edges. A frame node's
+    // successors are the container children it holds directly (`held_by_alloc`)
+    // plus — when it is the origin of a local — the children that local holds
+    // (`held_by_local`). The least set reachable from the `direct` seeds is the
+    // kernel worklist `propagate`; a reverse `origin → locals` index lets a node
+    // resolve the second edge kind without re-scanning every local per round.
+    let mut origin_to_locals: HashMap<HirNodeId, Vec<u32>> = HashMap::new();
+    for (local, origin) in local_origins.iter_locals() {
+        origin_to_locals.entry(origin).or_default().push(local);
     }
-    frame
+    axle_sema_kernel::dataflow::propagate(w.direct.iter().map(|n| n.0), |n| {
+        let node = HirNodeId::from(n);
+        let mut succ: Vec<u32> = Vec::new();
+        if let Some(children) = w.held_by_alloc.get(&node) {
+            succ.extend(children.iter().map(|c| c.0));
+        }
+        for local in origin_to_locals.get(&node).into_iter().flatten() {
+            if let Some(children) = w.held_by_local.get(local) {
+                succ.extend(children.iter().map(|c| c.0));
+            }
+        }
+        succ
+    })
+    .into_iter()
+    .map(HirNodeId::from)
+    .collect()
 }
