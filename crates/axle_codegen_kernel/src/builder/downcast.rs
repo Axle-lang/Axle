@@ -8,7 +8,8 @@
 //! state, only the value.
 
 use inkwell::values::{
-    BasicValueEnum, FloatValue, IntValue, PointerValue, StructValue, VectorValue,
+    AggregateValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue, StructValue,
+    VectorValue,
 };
 
 use super::{IrError, IrResult};
@@ -93,6 +94,24 @@ pub fn expect_struct<'ctx>(
         | BasicValueEnum::PointerValue(_)
         | BasicValueEnum::VectorValue(_)
         | BasicValueEnum::ScalableVectorValue(_) => Err(IrError::Shape(invariant)),
+    }
+}
+
+/// An [`AggregateValueEnum`] (the result of `build_insert_value` /
+/// `build_extract_value`) as a struct; `invariant` names the violated
+/// expectation on mismatch. The companion of [`expect_struct`] for the
+/// aggregate side, where the value is not a [`BasicValueEnum`].
+///
+/// # Errors
+/// [`IrError::Shape`] carrying `invariant` when `agg` is an array, not a
+/// struct.
+pub fn expect_aggregate_struct<'ctx>(
+    agg: AggregateValueEnum<'ctx>,
+    invariant: &'static str,
+) -> IrResult<StructValue<'ctx>> {
+    match agg {
+        AggregateValueEnum::StructValue(v) => Ok(v),
+        AggregateValueEnum::ArrayValue(_) => Err(IrError::Shape(invariant)),
     }
 }
 

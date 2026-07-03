@@ -10,8 +10,9 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::BuilderError;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType};
 use inkwell::values::{
-    BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue, FloatValue, FunctionValue,
-    GlobalValue, InstructionValue, IntValue, PointerValue,
+    AggregateValue, AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
+    CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionValue, IntValue,
+    PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
@@ -387,6 +388,25 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<super::PhiSeal<'ctx>> {
         Ok(super::PhiSeal::new(self.builder.build_phi(ty, name)?))
+    }
+
+    /// Insert `value` at field `index` of the aggregate `agg`, named `name`
+    /// — the guarded wrapper over `build_insert_value`. Returns an
+    /// [`AggregateValueEnum`] (not a [`BasicValueEnum`]); downcast it with
+    /// [`super::expect_aggregate_struct`] instead of the panicking
+    /// `into_struct_value()`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`] (e.g. `index` out of range for
+    /// the aggregate).
+    pub fn insert_value<A: AggregateValue<'ctx>, V: BasicValue<'ctx>>(
+        &self,
+        agg: A,
+        value: V,
+        index: u32,
+        name: &str,
+    ) -> IrResult<AggregateValueEnum<'ctx>> {
+        Ok(self.builder.build_insert_value(agg, value, index, name)?)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

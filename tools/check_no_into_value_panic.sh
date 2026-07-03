@@ -13,15 +13,12 @@
 # Tolerated locations:
 #   * `tests/` dirs, `tests.rs` / `*_tests.rs`, `src/tests/`, inline test
 #     modules (see tools/lib/test_boundary.sh), and comment lines.
-#   * three files carrying downcasts that `expect_*` structurally cannot serve
-#     — a `build_insert_value` result is an `AggregateValueEnum` (not a
-#     `BasicValueEnum`, so `expect_struct` does not typecheck), and one helper
-#     returns `Option`, not `Result` (so `?` cannot propagate an `IrError`):
-#       - hir_codegen/nullable.rs        (nullable-struct inserts)
+#   * one file carrying a downcast that `expect_*` structurally cannot serve —
+#     an `Option`-returning helper (so `?` cannot propagate an `IrError`):
 #       - hir_codegen/ops/mod.rs         (Option-returning bool_trunc_source)
-#       - hir_codegen/aggregates/mod.rs  (enum-tag wrap insert)
-#     These are the only exemptions; a NEW `into_*_value` in any other codegen
-#     file must use `expect_*`.
+#     This is the only exemption; a NEW `into_*_value` in any other codegen
+#     file must use `expect_*` (or, for a `build_insert_value` aggregate,
+#     `expect_aggregate_struct`).
 
 set -euo pipefail
 
@@ -47,10 +44,8 @@ if [[ -d "$TARGET" ]]; then
         if [[ "$file" == *"/src/tests/"* ]]; then
             continue
         fi
-        # Documented aggregate / Option exemptions.
-        if [[ "$file" == *"/hir_codegen/nullable.rs" \
-            || "$file" == *"/hir_codegen/ops/mod.rs" \
-            || "$file" == *"/hir_codegen/aggregates/mod.rs" ]]; then
+        # Documented Option-returning exemption.
+        if [[ "$file" == *"/hir_codegen/ops/mod.rs" ]]; then
             continue
         fi
 

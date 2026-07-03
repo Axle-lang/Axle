@@ -22,7 +22,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
+use axle_codegen_kernel::{expect_aggregate_struct, expect_int};
 use axle_hir::HirType;
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -57,31 +57,33 @@ pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
         return Ok(v);
     }
     let struct_ty = cg.mcg.type_mapper.map(target_ty)?.into_struct_type();
-    let b = &cg.mcg.builder;
     if matches!(v, BasicValueEnum::PointerValue(_)) {
         // The `null` literal: present = false, payload left undefined.
-        let agg = b
-            .build_insert_value(
+        let agg = expect_aggregate_struct(
+            cg.ir().insert_value(
                 struct_ty.get_undef(),
                 cg.context.bool_type().const_zero(),
                 0,
                 labels::LL_NULLABLE_PRESENT,
-            )?
-            .into_struct_value();
+            )?,
+            "nullable present-flag insert yields the { i1, T } struct",
+        )?;
         return Ok(agg.into());
     }
     // Non-null `T` widening: present = true, payload = v.
-    let agg = b
-        .build_insert_value(
+    let agg = expect_aggregate_struct(
+        cg.ir().insert_value(
             struct_ty.get_undef(),
             cg.context.bool_type().const_int(1, false),
             0,
             labels::LL_NULLABLE_PRESENT,
-        )?
-        .into_struct_value();
-    let agg = b
-        .build_insert_value(agg, v, 1, labels::LL_NULLABLE_VALUE)?
-        .into_struct_value();
+        )?,
+        "nullable present-flag insert yields the { i1, T } struct",
+    )?;
+    let agg = expect_aggregate_struct(
+        cg.ir().insert_value(agg, v, 1, labels::LL_NULLABLE_VALUE)?,
+        "nullable payload insert yields the { i1, T } struct",
+    )?;
     Ok(agg.into())
 }
 
