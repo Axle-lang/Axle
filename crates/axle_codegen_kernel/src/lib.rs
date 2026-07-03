@@ -10,9 +10,10 @@
 //! HIR); this crate only *assembles* the IR it is told to.
 //!
 //! Modules:
-//! - [`builder`] — [`FnBuilder`], the IR-assembly carrier, plus
-//!   [`IrError`] (mapped back to `CodegenError` by one `From` on the
-//!   codegen side).
+//! - [`builder`] — [`FnBuilder`], the IR-assembly carrier, the typed
+//!   `expect_*` downcasts (the `IrResult` alternative to inkwell's
+//!   panicking `into_*_value()`), plus [`IrError`] (mapped back to
+//!   `CodegenError` by one `From` on the codegen side).
 //! - [`diamond`] — [`diamond::Diamond`], the 2-way control-flow diamond
 //!   φ-seal, decoupled from `ProgramCodegen`.
 
@@ -24,5 +25,8 @@ pub mod diamond;
 #[cfg(test)]
 mod tests;
 
-pub use builder::{FnBuilder, IrError, IrResult};
+pub use builder::{
+    expect_float, expect_int, expect_ptr, expect_struct, expect_vector, FnBuilder, IrError,
+    IrResult,
+};
 pub use diamond::Diamond;

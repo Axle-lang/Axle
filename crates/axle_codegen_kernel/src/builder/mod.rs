@@ -48,7 +48,10 @@ pub struct FnBuilder<'ctx, 'a> {
 }
 
 mod arith;
+mod downcast;
 mod ops;
+
+pub use downcast::{expect_float, expect_int, expect_ptr, expect_struct, expect_vector};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Wrap a context + builder for IR assembly.
@@ -74,12 +77,27 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     }
 
     /// `true` when the current block already has a terminator (so a
-    /// fall-through branch would be rejected by LLVM).
+    /// fall-through branch would be rejected by LLVM). Also `false` when
+    /// no block is positioned at all — "nothing to terminate" and "not
+    /// yet terminated" read the same to a caller deciding whether to
+    /// bridge; an emission on an unpositioned builder still fails with
+    /// its own `UnsetPosition` error.
     pub fn is_terminated(&self) -> bool {
         self.builder
             .get_insert_block()
             .and_then(|b| b.get_terminator())
             .is_some()
+    }
+
+    /// Guard for the terminator-emitting ops: emitting a second
+    /// terminator produces invalid IR that only `module.verify()` would
+    /// reject downstream, so it is refused here as a typed error in
+    /// every build profile. `invariant` names the refused op.
+    fn require_open_block(&self, invariant: &'static str) -> IrResult<()> {
+        if self.is_terminated() {
+            return Err(IrError::Shape(invariant));
+        }
+        Ok(())
     }
 
     /// Append a fresh basic block named `label` to the current function
@@ -110,8 +128,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// keep it; others discard with `?;`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// [`IrError::Shape`] when the current block is already terminated
+    /// (a second terminator is invalid IR); otherwise propagates an
+    /// inkwell [`BuilderError`].
     pub fn br(&self, dst: BasicBlock<'ctx>) -> IrResult<InstructionValue<'ctx>> {
+        self.require_open_block("br on an already-terminated block")?;
         Ok(self.builder.build_unconditional_branch(dst)?)
     }
 
@@ -119,13 +140,15 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Returns the branch instruction (see [`Self::br`]).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// [`IrError::Shape`] when the current block is already terminated;
+    /// otherwise propagates an inkwell [`BuilderError`].
     pub fn cond_br(
         &self,
         cond: IntValue<'ctx>,
         then_bb: BasicBlock<'ctx>,
         else_bb: BasicBlock<'ctx>,
     ) -> IrResult<InstructionValue<'ctx>> {
+        self.require_open_block("cond_br on an already-terminated block")?;
         Ok(self
             .builder
             .build_conditional_branch(cond, then_bb, else_bb)?)
@@ -134,8 +157,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Cap the current (unreachable) block with `unreachable`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// [`IrError::Shape`] when the current block is already terminated;
+    /// otherwise propagates an inkwell [`BuilderError`].
     pub fn unreachable(&self) -> IrResult<()> {
+        self.require_open_block("unreachable on an already-terminated block")?;
         self.builder.build_unreachable()?;
         Ok(())
     }
@@ -152,8 +177,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// back-edge exists.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when `incomings` is empty; otherwise propagates an
-    /// inkwell [`BuilderError`].
+    /// [`IrError::Shape`] when `incomings` is empty or an incoming
+    /// value's type differs from `ty` (both are invalid IR that only
+    /// `module.verify()` would reject downstream); otherwise propagates
+    /// an inkwell [`BuilderError`].
     pub fn phi(
         &self,
         ty: BasicTypeEnum<'ctx>,
@@ -163,6 +190,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         if incomings.is_empty() {
             return Err(IrError::Shape(
                 "phi(): a φ-node needs at least one incoming edge (empty φ is invalid IR)",
+            ));
+        }
+        if incomings.iter().any(|(v, _)| v.get_type() != ty) {
+            return Err(IrError::Shape(
+                "phi(): an incoming value's type differs from the φ type",
             ));
         }
         let phi = self.builder.build_phi(ty, label)?;

@@ -7,6 +7,7 @@
 //! it reaches the private `ctx` / `builder` fields directly.
 
 use inkwell::basic_block::BasicBlock;
+use inkwell::builder::BuilderError;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue, FloatValue, FunctionValue,
@@ -32,8 +33,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit a `return value` (or `return void` when `value` is `None`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// [`IrError::Shape`] when the current block is already terminated
+    /// (a second terminator is invalid IR); otherwise propagates an
+    /// inkwell [`BuilderError`].
     pub fn ret(&self, value: Option<&dyn BasicValue<'ctx>>) -> IrResult<InstructionValue<'ctx>> {
+        self.require_open_block("ret on an already-terminated block")?;
         Ok(self.builder.build_return(value)?)
     }
 
@@ -95,7 +99,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// stays behind `unsafe` in codegen).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`] (e.g. index out of range).
+    /// [`IrError::Shape`] naming the structural violation (index out of
+    /// range, pointee not a struct); any other cause keeps its original
+    /// [`BuilderError`] rather than being masked by a wrong label.
     pub fn struct_gep<T: BasicType<'ctx>>(
         &self,
         pointee_ty: T,
@@ -105,7 +111,19 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ) -> IrResult<PointerValue<'ctx>> {
         self.builder
             .build_struct_gep(pointee_ty, ptr, index, name)
-            .map_err(|_| IrError::Shape("struct_gep field index out of range"))
+            .map_err(|e| match e {
+                BuilderError::GEPIndex => IrError::Shape("struct_gep field index out of range"),
+                BuilderError::GEPPointee => IrError::Shape("struct_gep pointee is not a struct"),
+                BuilderError::UnsetPosition
+                | BuilderError::AlignmentError(_)
+                | BuilderError::ExtractOutOfRange
+                | BuilderError::BitwidthError
+                | BuilderError::PointeeTypeMismatch
+                | BuilderError::NotSameType
+                | BuilderError::NotPointerOrInteger
+                | BuilderError::CmpxchgOrdering(_)
+                | BuilderError::AtomicOrdering(_) => IrError::Builder(e),
+            })
     }
 
     /// Float comparison `lhs <op> rhs`.
@@ -216,13 +234,16 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// arms and an `else_block` default.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// [`IrError::Shape`] when the current block is already terminated
+    /// (a second terminator is invalid IR); otherwise propagates an
+    /// inkwell [`BuilderError`].
     pub fn switch(
         &self,
         value: IntValue<'ctx>,
         else_block: BasicBlock<'ctx>,
         cases: &[(IntValue<'ctx>, BasicBlock<'ctx>)],
     ) -> IrResult<InstructionValue<'ctx>> {
+        self.require_open_block("switch on an already-terminated block")?;
         Ok(self.builder.build_switch(value, else_block, cases)?)
     }
 
