@@ -38,6 +38,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirNodeId, HirType};
 use inkwell::types::BasicType;
@@ -78,10 +79,12 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
         .lower_expr(inner)?
         .expect_pointer("Shared::wrap source")?;
     let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
-    let shared = RuntimeCall::new(cg, symbol::SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
-        .arg_int(size)
-        .build_basic(labels::LL_SHARED_ALLOC)?
-        .into_pointer_value();
+    let shared = expect_ptr(
+        RuntimeCall::new(cg, symbol::SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
+            .arg_int(size)
+            .build_basic(labels::LL_SHARED_ALLOC)?,
+        "axle_shared_alloc returns a pointer",
+    )?;
     // `axle_shared_alloc` surfaces OOM as a catchable Axle exception and
     // returns null; poll for it before dereferencing the result so the
     // exception propagates / is caught instead of memcpy-ing into null.
@@ -133,10 +136,12 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // returns 1 when the count just reached zero — i.e. this was the
     // last live strong reference.
     let i32_ty = cg.context.i32_type().as_basic_type_enum();
-    let rc = RuntimeCall::new(cg, symbol::REFCOUNT_DECREMENT, RuntimeReturn::Basic(i32_ty))
-        .arg_ptr(shared)
-        .build_basic(labels::LL_REFCOUNT_DEC)?
-        .into_int_value();
+    let rc = expect_int(
+        RuntimeCall::new(cg, symbol::REFCOUNT_DECREMENT, RuntimeReturn::Basic(i32_ty))
+            .arg_ptr(shared)
+            .build_basic(labels::LL_REFCOUNT_DEC)?,
+        "axle_refcount_decrement returns an i32",
+    )?;
 
     let function = cg.current_function()?;
     let unique_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);

@@ -34,6 +34,7 @@ use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 use inkwell::module::Linkage;
@@ -67,10 +68,12 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     let saved = cg.ir().insert_block();
     cg.ir().position(entry);
 
-    let args_ptr = thunk
-        .get_nth_param(0)
-        .ok_or_else(|| internal_err(msg::ARGV_PARAM_MISSING))?
-        .into_pointer_value();
+    let args_ptr = expect_ptr(
+        thunk
+            .get_nth_param(0)
+            .ok_or_else(|| internal_err(msg::ARGV_PARAM_MISSING))?,
+        "spawn thunk args-struct param is a pointer",
+    )?;
 
     // Unpack each argument from the heap struct.
     let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
@@ -114,9 +117,10 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         let has_exc_fn_ty = bool_ty.fn_type(&[], false);
         let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
         let has_exc_site = cg.ir().call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
-        let has_exc = cg
-            .call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?
-            .into_int_value();
+        let has_exc = expect_int(
+            cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,
+            "axle_has_exception returns an i1",
+        )?;
 
         let box_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
         let throw_bb = cg
@@ -155,7 +159,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         let mut phi = cg.ir().phi_seal(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
         phi.add_incoming(&boxed, box_end)
             .add_incoming(&zero, throw_end);
-        phi.seal()?.into_int_value()
+        expect_int(phi.seal()?, "spawn thunk composite-return phi is i64")?
     } else {
         widen_value_to_i64(cg, result, &result_ty)?
     };
@@ -281,15 +285,16 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
             let as_f64 =
                 cg.ir()
                     .float_ext(v, cg.context.f64_type(), labels::LL_SPAWN_RET_F32_TO_F64)?;
-            Ok(cg
-                .ir()
-                .bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
-                .into_int_value())
+            Ok(expect_int(
+                cg.ir()
+                    .bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?,
+                "spawn F32 return f64-bit pattern is i64",
+            )?)
         }
-        (Some(BasicValueEnum::FloatValue(v)), HirType::F64) => Ok(cg
-            .ir()
-            .bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
-            .into_int_value()),
+        (Some(BasicValueEnum::FloatValue(v)), HirType::F64) => Ok(expect_int(
+            cg.ir().bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?,
+            "spawn F64 return f64-bit pattern is i64",
+        )?),
         (Some(BasicValueEnum::PointerValue(v)), HirType::HeapOwned(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapShared(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapWeak(_))

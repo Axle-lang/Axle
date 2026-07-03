@@ -13,6 +13,7 @@ use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchPro
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::{LoopContext, ProgramCodegen};
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{HirBlock, HirExpr};
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -264,8 +265,8 @@ fn emit_range_compare<'ctx, 'hir, 'a>(
     };
     let cond = cg.ir().int_compare(
         pred,
-        cmp.i_value.into_int_value(),
-        hi_val.into_int_value(),
+        expect_int(cmp.i_value, "range induction value is an integer")?,
+        expect_int(hi_val, "range upper bound is an integer")?,
         labels::LL_LOOP_IND_CMP,
     )?;
     let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;
@@ -362,7 +363,7 @@ fn emit_latch<'ctx, 'hir>(
     header_bb: inkwell::basic_block::BasicBlock<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i_int = i_value.into_int_value();
+    let i_int = expect_int(i_value, "range induction value is an integer")?;
     let one = i_int.get_type().const_int(1, false);
     let next = build_induction_inc(cg, i_int, one)?;
     let latch_br = cg.ir().br(header_bb)?;

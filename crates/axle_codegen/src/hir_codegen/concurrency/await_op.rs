@@ -11,6 +11,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int};
 use axle_common::abi::symbol;
 use axle_hir::{AwaitRuntime, HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -50,9 +51,10 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     let await_fn = cg.declare_runtime_fn(sym, await_fn_ty)?;
 
     let site = cg.ir().call(await_fn, &[handle_i64.into()], label)?;
-    let raw_i64 = cg
-        .call_basic_value(site, "the await runtime entry must return an i64")?
-        .into_int_value();
+    let raw_i64 = expect_int(
+        cg.call_basic_value(site, "the await runtime entry must return an i64")?,
+        "await runtime entry returns an i64",
+    )?;
     // The consume can surface an exception: a coroutine / offload
     // that finished exceptionally is re-stashed into this thread's
     // slot by the runtime, and the verb itself raises on a
@@ -133,9 +135,10 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         &[handle.into(), ms.into()],
         labels::LL_FUTURE_WAIT_FOR,
     )?;
-    let done = cg
-        .call_basic_value(site, "axle_future_wait_for must return an i1")?
-        .into_int_value();
+    let done = expect_int(
+        cg.call_basic_value(site, "axle_future_wait_for must return an i1")?,
+        "axle_future_wait_for returns an i1",
+    )?;
 
     let function = cg.current_function()?;
     let consume_bb = cg
@@ -153,9 +156,10 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let v_site = cg
         .ir()
         .call(await_fn, &[handle.into()], labels::LL_CORO_AWAIT_CALL)?;
-    let raw = cg
-        .call_basic_value(v_site, "the await runtime entry must return an i64")?
-        .into_int_value();
+    let raw = expect_int(
+        cg.call_basic_value(v_site, "the await runtime entry must return an i64")?,
+        "await runtime entry returns an i64",
+    )?;
     // Poll BEFORE narrowing: a coroutine that finished exceptionally
     // re-stashes its exception and the thunk hands back `i64 0`, so a
     // composite `narrow` would `inttoptr(0)` and load from null. The poll
@@ -239,10 +243,11 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             .into()),
         HirType::I64 => Ok(raw.into()),
         HirType::F32 => {
-            let f64v = cg
-                .ir()
-                .bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?
-                .into_float_value();
+            let f64v = expect_float(
+                cg.ir()
+                    .bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?,
+                "await F32 narrow f64-bit pattern is f64",
+            )?;
             let f32v =
                 cg.ir()
                     .float_trunc(f64v, cg.context.f32_type(), labels::LL_AWAIT_F64_TO_F32)?;

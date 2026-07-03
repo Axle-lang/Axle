@@ -6,6 +6,7 @@ use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_codegen_kernel::{expect_float, expect_int, expect_ptr};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
@@ -104,8 +105,8 @@ fn scalar_cmp<'ctx, 'hir>(
         };
         let cmp_result = cg.ir().float_compare(
             pred,
-            l.into_float_value(),
-            r.into_float_value(),
+            expect_float(l, "cmp lhs coerces to float")?,
+            expect_float(r, "cmp rhs coerces to float")?,
             labels::LL_FCMP,
         )?;
         // Float compares accept fast-math flags too; stamp via the
@@ -127,8 +128,8 @@ fn scalar_cmp<'ctx, 'hir>(
             .ir()
             .int_compare(
                 pred,
-                l.into_int_value(),
-                r.into_int_value(),
+                expect_int(l, "cmp lhs coerces to int")?,
+                expect_int(r, "cmp rhs coerces to int")?,
                 labels::LL_ICMP,
             )?
             .into())
@@ -203,7 +204,10 @@ fn cmp_nullable<'ctx, 'hir>(
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
         let lv = nullable::extract_value(cg, nv)?;
         let rv = nullable::extract_value(cg, other_raw)?;
-        let payload_cmp = scalar_cmp(cg, op, lv, rv, inner)?.into_int_value();
+        let payload_cmp = expect_int(
+            scalar_cmp(cg, op, lv, rv, inner)?,
+            "nullable payload compare yields i1",
+        )?;
         let b = &cg.mcg.builder;
         let both_present = b.build_and(present, other_present, labels::LL_NULLABLE_IS_NULL)?;
         let neither = b.build_not(
@@ -212,9 +216,10 @@ fn cmp_nullable<'ctx, 'hir>(
         )?;
         // both absent → `op == Eq`; exactly one present → `op == NotEq`.
         let both_absent = bool_ty.const_int(u64::from(matches!(op, CmpOp::Eq)), false);
-        let one_sided = b
-            .build_select(neither, both_absent, absent, labels::LL_NULLABLE_IS_NULL)?
-            .into_int_value();
+        let one_sided = expect_int(
+            b.build_select(neither, both_absent, absent, labels::LL_NULLABLE_IS_NULL)?,
+            "nullable one-sided select is i1",
+        )?;
         let res = b.build_select(
             both_present,
             payload_cmp,
@@ -227,7 +232,10 @@ fn cmp_nullable<'ctx, 'hir>(
     // Concrete value: compare the payload at the inner type, fold in the
     // present flag. An absent nullable yields the `absent` constant.
     let value = nullable::extract_value(cg, nv)?;
-    let value_cmp = scalar_cmp(cg, op, value, other_raw, inner)?.into_int_value();
+    let value_cmp = expect_int(
+        scalar_cmp(cg, op, value, other_raw, inner)?,
+        "nullable payload cmp yields i1",
+    )?;
     let res =
         cg.mcg
             .builder
@@ -271,12 +279,12 @@ fn cmp_pointers<'ctx, 'hir>(
     let li = match l_raw {
         BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
-        other => other.into_int_value(),
+        other => expect_int(other, "cmp_pointers lhs must be int-like")?,
     };
     let ri = match r_raw {
         BasicValueEnum::PointerValue(p) => fb.ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
-        other => other.into_int_value(),
+        other => expect_int(other, "cmp_pointers rhs must be int-like")?,
     };
     Ok(fb.int_compare(pred, li, ri, labels::LL_ICMP)?.into())
 }
@@ -336,9 +344,10 @@ fn string_equals<'ctx, 'hir>(
     );
     let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
     let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
-    Ok(cg
-        .call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?
-        .into_int_value())
+    Ok(expect_int(
+        cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?,
+        "__stringEquals returns bool",
+    )?)
 }
 
 /// `string | null == string` / `!=` — content comparison where the
@@ -371,7 +380,7 @@ fn cmp_string_nullable<'ctx, 'hir>(
     if !matches!(op, CmpOp::Eq | CmpOp::NotEq) {
         return Ok(None);
     }
-    let nptr = nptr.into_pointer_value();
+    let nptr = expect_ptr(nptr, "nullable string operand is a pointer")?;
     let function = cg
         .ir()
         .insert_block()

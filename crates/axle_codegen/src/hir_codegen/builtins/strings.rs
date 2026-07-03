@@ -14,6 +14,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
@@ -37,7 +38,10 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     }
     let s_val = cg.lower_expr(&args[0])?;
     let i_val = cg.lower_int(&args[1])?;
-    let s_ptr = s_val.into_pointer_value();
+    let s_ptr = expect_ptr(
+        s_val,
+        "__string_byte_at source AxleString lowers to a pointer",
+    )?;
     let i8_ty = cg.context.i8_type();
     let i32_ty = cg.context.i32_type();
     // SAFETY: `AxleString` is a single ptr to a heap buffer the
@@ -52,10 +56,10 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
             .builder
             .build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
     };
-    let byte = cg
-        .ir()
-        .load(i8_ty, elem_ptr, labels::LL_NOOP)?
-        .into_int_value();
+    let byte = expect_int(
+        cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
+        "__string_byte_at loaded byte is an i8",
+    )?;
     // Zero-extend to i32 so callers can `& 0xff` / arithmetic-mix
     // without sign-extending high bytes. Matches the FFI shim's
     // i32 return that pure-Axle callers already consume.
@@ -85,7 +89,10 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
         )));
     }
     let s_val = cg.lower_expr(&args[0])?;
-    let s_ptr = s_val.into_pointer_value();
+    let s_ptr = expect_ptr(
+        s_val,
+        "__string_byte_len source AxleString lowers to a pointer",
+    )?;
 
     let i8_ty = cg.context.i8_type();
     let i64_ty = cg.context.i64_type();
@@ -124,10 +131,10 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
             .builder
             .build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
     };
-    let byte = cg
-        .ir()
-        .load(i8_ty, elem_ptr, labels::LL_NOOP)?
-        .into_int_value();
+    let byte = expect_int(
+        cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
+        "__string_byte_len loaded byte is an i8",
+    )?;
     let is_nul = cg
         .ir()
         .int_compare(IntPredicate::EQ, byte, zero8, labels::LL_NOOP)?;

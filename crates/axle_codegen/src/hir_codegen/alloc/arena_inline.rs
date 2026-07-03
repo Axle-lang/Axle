@@ -59,6 +59,7 @@ use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::runtime::call_builder::RuntimeReturn;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
+use axle_codegen_kernel::{expect_int, expect_ptr};
 
 // ─────────────────────────────────────────────────────────────────
 // Module-level lazy state
@@ -164,7 +165,7 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     )
     .build(labels::LL_ARENA_MARK_CALL)?
     .ok_or_else(|| internal_err(msg::ARENA_MARK_VOID_RETURN))?;
-    Ok(ret.into_int_value())
+    Ok(expect_int(ret, "axle_arena_mark returns i64")?)
 }
 
 /// Emit `call void @axle_arena_reset_to_mark(i64 mark, ptr cursor,
@@ -229,25 +230,27 @@ fn emit_bump_check<'ctx, 'hir>(
     let done = cg.ir().append_in(parent_fn, labels::LL_ARENA_DONE_BB);
 
     let builder = &cg.mcg.builder;
-    let cur = builder
-        .build_load(
+    let cur = expect_int(
+        builder.build_load(
             i64_ty,
             globals.cursor.as_pointer_value(),
             labels::LL_ARENA_CUR_LOAD,
-        )?
-        .into_int_value();
+        )?,
+        "arena cursor is i64",
+    )?;
     let align_minus_one = i64_ty.const_int(symbol::ARENA_ALIGN - 1, false);
     let neg_align = i64_ty.const_int(!(symbol::ARENA_ALIGN - 1), false);
     let cur_plus = builder.build_int_add(cur, align_minus_one, labels::LL_ARENA_CUR_BUMPED)?;
     let aligned = builder.build_and(cur_plus, neg_align, labels::LL_ARENA_ALIGNED)?;
     let new_cur = builder.build_int_add(aligned, size_const, labels::LL_ARENA_NEW_CUR)?;
-    let end = builder
-        .build_load(
+    let end = expect_int(
+        builder.build_load(
             i64_ty,
             globals.chunk_end.as_pointer_value(),
             labels::LL_ARENA_END_LOAD,
-        )?
-        .into_int_value();
+        )?,
+        "arena chunk_end is i64",
+    )?;
     let fits = builder.build_int_compare(IntPredicate::ULE, new_cur, end, labels::LL_ARENA_FITS)?;
     builder.build_conditional_branch(fits, fast, slow)?;
 
@@ -272,13 +275,14 @@ fn emit_fast_path<'ctx, 'hir>(
     let assume_fn = intr_assume(cg.context, &cg.mcg.module);
     let builder = &cg.mcg.builder;
     builder.position_at_end(sites.fast);
-    let base = builder
-        .build_load(
+    let base = expect_ptr(
+        builder.build_load(
             ptr_ty,
             globals.chunk_base.as_pointer_value(),
             labels::LL_ARENA_BASE_LOAD,
-        )?
-        .into_pointer_value();
+        )?,
+        "arena chunk_base is a pointer",
+    )?;
     // `@axle_arena_chunk_base` is mutable so `!invariant.load` would
     // be unsound; but the fits ULE check above implies the chunk was
     // initialised, so `base` is non-null for the duration of the fast
@@ -329,9 +333,10 @@ fn emit_slow_path<'ctx, 'hir>(
         ],
         labels::LL_ARENA_SLOW_PTR,
     )?;
-    let ptr = call_site_basic(site)
-        .ok_or_else(|| internal_err(msg::ARENA_INLINE_SLOW_VOID))?
-        .into_pointer_value();
+    let ptr = expect_ptr(
+        call_site_basic(site).ok_or_else(|| internal_err(msg::ARENA_INLINE_SLOW_VOID))?,
+        "arena slow path returns a pointer",
+    )?;
     builder.build_unconditional_branch(sites.done)?;
     Ok((sites.slow, ptr))
 }
