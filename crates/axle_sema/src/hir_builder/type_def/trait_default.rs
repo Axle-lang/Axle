@@ -275,15 +275,13 @@ fn reconstruct_metadata_default(
         l.ty = remap_type(&l.ty, &type_map);
     }
     // Fresh node ids + node-type re-map, publishing the high-water mark back.
-    let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
-    MetaBodyRemap {
-        type_map: &type_map,
-        ids: &mut ids,
-    }
-    .visit_block(&mut f.body);
-    let next = ids.high_water();
-    ctx.program.next_node_id = next;
-    ctx.set_next_hir_node_id(next);
+    ctx.with_node_ids(|ids| {
+        MetaBodyRemap {
+            type_map: &type_map,
+            ids,
+        }
+        .visit_block(&mut f.body);
+    });
     // Rebind onto the user class; `carried_body` keeps later transforms from
     // re-inserting the already-lowered body's cleanup (double-free).
     let self_param = match &f.kind {

@@ -19,7 +19,7 @@
 //!   throughout.
 
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::{HirFunction, HirType, NodeIdAllocator, TypeId};
+use axle_hir::{HirFunction, HirType, TypeId};
 
 use super::body_subst::BodySubstituter;
 use super::match_type_fold::MatchTypeInstFailure;
@@ -241,52 +241,48 @@ fn substitute_body_types(
     store_inc_allowed: bool,
     owned_string_fields: &std::collections::HashSet<u32>,
 ) {
-    let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
-    let mut subst = BodySubstituter {
-        args: resolved_args,
-        template_id,
-        instance_id,
-        ids: &mut ids,
-        failures: Vec::new(),
-    };
-    subst.run(&mut new_fn.body);
-    // Param types were already substituted via `map_ty`; their ids carry
-    // over from the clone unchanged.
-    for l in &mut new_fn.locals {
-        l.ty = subst.rewrite_ty(&l.ty);
-    }
-    // A `match type` that selected an `unsupported` arm or fell through
-    // every arm at this instantiation is a sema error, not a codegen leak.
-    let failures = std::mem::take(&mut subst.failures);
-    // A carried collection body skipped `refcount_balance` at the stdlib build
-    // (element was an abstract `TypeParam`); now that the element type is
-    // concrete, insert the `RefcountInc` on each `Shared<U>` element store so
-    // the synthesised destructor's per-element `RefcountDec` is balanced. Gated
-    // on `carried_body` (a non-carried user generic method runs the real
-    // `refcount_balance` and must not be inc'd twice) AND on `store_inc_allowed`
-    // (a public mutator, not an internal rehash/grow helper — see
-    // `element_ownership::internal_helper_fids`). Runs after `subst` (it
-    // released its `&mut ids` borrow) and before `high_water` (it mints ids).
-    if new_fn.carried_body && store_inc_allowed {
-        super::element_ownership::insert_element_incs(&mut new_fn.body, &mut ids);
-        // Sibling of the store-inc: drop the displaced element before each
-        // move-in / co-own store (closing the put-overwrite / slot-reuse
-        // leak) and mark a moved-in `string` source parameter consumed so a
-        // later user read fires E0501. Same gate — never a rehash helper.
-        super::element_ownership::insert_reclaim_and_mark_moves(
-            new_fn,
-            &mut ids,
-            owned_string_fields,
-        );
-    }
-    // Sync both the live `LowerCtx` counter and its published snapshot on
-    // `HirProgram` so later `alloc_hir_node_id` calls keep handing out
-    // fresh ids past the ones consumed here. Writing only
-    // `program.next_node_id` would leave the ctx field stale and collide
-    // ids on the next clone.
-    let next_id = ids.high_water();
-    ctx.program.next_node_id = next_id;
-    ctx.set_next_hir_node_id(next_id);
+    let failures = ctx.with_node_ids(|ids| {
+        let mut subst = BodySubstituter {
+            args: resolved_args,
+            template_id,
+            instance_id,
+            ids: &mut *ids,
+            failures: Vec::new(),
+        };
+        subst.run(&mut new_fn.body);
+        // Param types were already substituted via `map_ty`; their ids carry
+        // over from the clone unchanged.
+        for l in &mut new_fn.locals {
+            l.ty = subst.rewrite_ty(&l.ty);
+        }
+        // A `match type` that selected an `unsupported` arm or fell through
+        // every arm at this instantiation is a sema error, not a codegen leak.
+        // Draining here also releases `subst`'s `&mut ids` borrow before the
+        // element-ownership passes below mint their own ids.
+        let failures = std::mem::take(&mut subst.failures);
+        // A carried collection body skipped `refcount_balance` at the stdlib
+        // build (element was an abstract `TypeParam`); now that the element
+        // type is concrete, insert the `RefcountInc` on each `Shared<U>`
+        // element store so the synthesised destructor's per-element
+        // `RefcountDec` is balanced. Gated on `carried_body` (a non-carried
+        // user generic method runs the real `refcount_balance` and must not
+        // be inc'd twice) AND on `store_inc_allowed` (a public mutator, not
+        // an internal rehash/grow helper — see
+        // `element_ownership::internal_helper_fids`).
+        if new_fn.carried_body && store_inc_allowed {
+            super::element_ownership::insert_element_incs(&mut new_fn.body, ids);
+            // Sibling of the store-inc: drop the displaced element before each
+            // move-in / co-own store (closing the put-overwrite / slot-reuse
+            // leak) and mark a moved-in `string` source parameter consumed so
+            // a later user read fires E0501. Same gate — never a rehash helper.
+            super::element_ownership::insert_reclaim_and_mark_moves(
+                new_fn,
+                ids,
+                owned_string_fields,
+            );
+        }
+        failures
+    });
     for failure in failures {
         match failure {
             MatchTypeInstFailure::Unsupported { msg, span } => {

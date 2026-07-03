@@ -56,6 +56,21 @@ impl LowerCtx {
         self.node_ids = NodeIdAllocator::new(v);
     }
 
+    /// Run an out-of-band id-minting session (generic-instantiation body
+    /// substitution / trait-default clone) with a fresh allocator seeded
+    /// from the current counter, then republish the post-session high-water
+    /// mark to **both** the live `LowerCtx` counter and its `HirProgram`
+    /// snapshot. Writing only one leaves the other stale and collides ids on
+    /// the next clone — this guard makes forgetting one impossible.
+    pub(crate) fn with_node_ids<R>(&mut self, f: impl FnOnce(&mut NodeIdAllocator) -> R) -> R {
+        let mut ids = NodeIdAllocator::new(self.next_hir_node_id());
+        let out = f(&mut ids);
+        let next = ids.high_water();
+        self.program.next_node_id = next;
+        self.set_next_hir_node_id(next);
+        out
+    }
+
     /// Mint a fresh [`LocalId`]. Per-function numbering is the
     /// caller's responsibility; this helper just hands out the
     /// next unused value.
