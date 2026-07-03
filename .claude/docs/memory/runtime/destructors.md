@@ -19,9 +19,16 @@ pass runs **after** `freeze()` (fresh `FunctionId`s, no index shift) and
 passes read the destructor registry.
 
 A subclass's layout is flattened (`class B extends A` stores
-`[A's fields…, B's own…]`), so `B::__dtor` alone frees every field in
-the layout — there is **no** base-dtor chaining, which would double-free
-the inherited fields.
+`[A's fields…, B's own…]`), and destruction follows the
+derived-before-base chain: every destructor (synthesised or explicit)
+releases its class's **own** fields only, then invokes the nearest
+ancestor destructor on the same object pointer (a tail
+`StackDtor { class: base }` — dtor-only, no free). A subclass with no
+owned fields of its own still gets a chain-only destructor when an
+ancestor has one, so a base `drop()` body always runs for derived
+instances; each inherited field is released by exactly one dtor of the
+chain. Codegen keeps invoking a single dtor — the most-derived one —
+per teardown site; the chaining lives inside the HIR bodies.
 
 ```axle
 class Buffer {

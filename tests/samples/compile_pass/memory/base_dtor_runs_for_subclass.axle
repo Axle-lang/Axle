@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// A base class's user `drop()` body runs for a SUBCLASS instance.
+//
+// `Loud` increments an i32 cell from its `drop()`. `Quiet extends
+// Loud` declares no destructor of its own, so sema synthesises a
+// chain-only one that invokes `Loud::__dtor`. Dropping one `Quiet`
+// must bump the cell exactly once:
+//   * cell == 0 → the base drop never ran (the chain is broken) → 1
+//   * cell == 2 → the base drop ran twice (double chain)         → 2
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Loud {
+    cell : i64;
+
+    constructor(c : i64) {
+        this.cell = c;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = this.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+class Quiet extends Loud {
+    tag : i32;
+
+    constructor(c : i64) {
+        super(c);
+        this.tag = 7;
+    }
+}
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    {
+        let q : Quiet = new Quiet(cell);
+    }
+
+    let seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+
+    if (seen == 0) { return 1; }
+    if (seen != 1) { return 2; }
+    return 0;
+}
