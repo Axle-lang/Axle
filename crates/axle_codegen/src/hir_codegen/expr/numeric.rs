@@ -52,16 +52,16 @@ fn coerce_to_float<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     f_target: inkwell::types::FloatType<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let b = &cg.mcg.builder;
     match v {
-        BasicValueEnum::IntValue(i) => Ok(b
-            .build_signed_int_to_float(i, f_target, labels::LL_SITOFP)?
+        BasicValueEnum::IntValue(i) => Ok(cg
+            .ir()
+            .signed_int_to_float(i, f_target, labels::LL_SITOFP)?
             .into()),
         BasicValueEnum::FloatValue(f) => {
             if float_bits(f.get_type())? < float_bits(f_target)? {
-                Ok(b.build_float_ext(f, f_target, labels::LL_FPEXT)?.into())
+                Ok(cg.ir().float_ext(f, f_target, labels::LL_FPEXT)?.into())
             } else {
-                Ok(b.build_float_trunc(f, f_target, labels::LL_FPTRUNC)?.into())
+                Ok(cg.ir().float_trunc(f, f_target, labels::LL_FPTRUNC)?.into())
             }
         }
         _ => Ok(v),

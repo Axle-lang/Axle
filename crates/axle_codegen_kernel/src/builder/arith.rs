@@ -7,8 +7,8 @@
 //! module of the struct's, it reaches the private `builder` field
 //! directly.
 
-use inkwell::types::IntType;
-use inkwell::values::{BasicValue, BasicValueEnum, IntValue, PointerValue};
+use inkwell::types::{FloatType, IntType};
+use inkwell::values::{BasicValue, BasicValueEnum, FloatValue, IntValue, PointerValue};
 
 use super::{FnBuilder, IrResult};
 
@@ -134,5 +134,50 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
     ) -> IrResult<IntValue<'ctx>> {
         Ok(self.builder.build_int_s_extend(value, ty, name)?)
+    }
+
+    /// Logical `lhs << rhs`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn left_shift(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self.builder.build_left_shift(lhs, rhs, name)?)
+    }
+
+    /// `lhs >> rhs` — arithmetic (sign-extending) when `sign_extend`, logical
+    /// (zero-filling) otherwise.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn right_shift(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        sign_extend: bool,
+        name: &str,
+    ) -> IrResult<IntValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_right_shift(lhs, rhs, sign_extend, name)?)
+    }
+
+    /// Signed integer → float conversion (`sitofp`).
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn signed_int_to_float(
+        &self,
+        int: IntValue<'ctx>,
+        float_ty: FloatType<'ctx>,
+        name: &str,
+    ) -> IrResult<FloatValue<'ctx>> {
+        Ok(self
+            .builder
+            .build_signed_int_to_float(int, float_ty, name)?)
     }
 }

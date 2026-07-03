@@ -122,14 +122,13 @@ fn apply_bit_op<'ctx, 'hir>(
     // (CONV-021/023) if the gate ever regressed.
     let l = expect_int(lhs)?;
     let r = expect_int(rhs)?;
-    let b = &cg.mcg.builder;
     let out: IntValue<'ctx> = match op {
-        BitOp::And => b.build_and(l, r, labels::LL_AND)?,
-        BitOp::Or => b.build_or(l, r, labels::LL_OR)?,
-        BitOp::Xor => b.build_xor(l, r, labels::LL_XOR)?,
-        BitOp::Shl => b.build_left_shift(l, r, labels::LL_SHL)?,
-        BitOp::Shr => b.build_right_shift(l, r, true, labels::LL_ASHR)?,
-        BitOp::Ushr => b.build_right_shift(l, r, false, labels::LL_LSHR)?,
+        BitOp::And => cg.ir().and(l, r, labels::LL_AND)?,
+        BitOp::Or => cg.ir().or(l, r, labels::LL_OR)?,
+        BitOp::Xor => cg.ir().xor(l, r, labels::LL_XOR)?,
+        BitOp::Shl => cg.ir().left_shift(l, r, labels::LL_SHL)?,
+        BitOp::Shr => cg.ir().right_shift(l, r, true, labels::LL_ASHR)?,
+        BitOp::Ushr => cg.ir().right_shift(l, r, false, labels::LL_LSHR)?,
     };
     Ok(out.into())
 }

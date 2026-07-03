@@ -175,41 +175,40 @@ fn inline_mix_i64<'ctx, 'hir>(
     let k0 = expect_int(k0, "hash seed lo (k0) is i64")?;
     let k1 = expect_int(k1, "hash seed hi (k1) is i64")?;
     let x = expect_int(v, "hash_key integer key is i64")?;
-    let builder = &cg.mcg.builder;
     // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
-    let h0 = builder.build_xor(x, k0, labels::LL_NOOP)?;
+    let h0 = cg.ir().xor(x, k0, labels::LL_NOOP)?;
     let c1 = i64_ty.const_int(SPLITMIX64_MUL1, false);
     let h1 = {
-        let shifted = builder.build_right_shift(
+        let shifted = cg.ir().right_shift(
             h0,
             i64_ty.const_int(SPLITMIX64_SHIFT1, false),
             false,
             labels::LL_NOOP,
         )?;
-        let xored = builder.build_xor(h0, shifted, labels::LL_NOOP)?;
-        builder.build_int_mul(xored, c1, labels::LL_NOOP)?
+        let xored = cg.ir().xor(h0, shifted, labels::LL_NOOP)?;
+        cg.ir().int_mul(xored, c1, labels::LL_NOOP)?
     };
     let c2 = i64_ty.const_int(SPLITMIX64_MUL2, false);
     let h2 = {
-        let shifted = builder.build_right_shift(
+        let shifted = cg.ir().right_shift(
             h1,
             i64_ty.const_int(SPLITMIX64_SHIFT2, false),
             false,
             labels::LL_NOOP,
         )?;
-        let xored = builder.build_xor(h1, shifted, labels::LL_NOOP)?;
-        builder.build_int_mul(xored, c2, labels::LL_NOOP)?
+        let xored = cg.ir().xor(h1, shifted, labels::LL_NOOP)?;
+        cg.ir().int_mul(xored, c2, labels::LL_NOOP)?
     };
-    let shifted = builder.build_right_shift(
+    let shifted = cg.ir().right_shift(
         h2,
         i64_ty.const_int(SPLITMIX64_SHIFT3, false),
         false,
         labels::LL_NOOP,
     )?;
-    let h3 = builder.build_xor(h2, shifted, labels::LL_NOOP)?;
+    let h3 = cg.ir().xor(h2, shifted, labels::LL_NOOP)?;
     // Mask the bijection's output with the independent high key so a
     // single observed hash can't be inverted back to k0.
-    let keyed = builder.build_xor(h3, k1, labels::LL_NOOP)?;
+    let keyed = cg.ir().xor(h3, k1, labels::LL_NOOP)?;
     Ok(keyed.into())
 }
 

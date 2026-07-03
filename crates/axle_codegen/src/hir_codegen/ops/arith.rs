@@ -260,7 +260,6 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     use crate::hir_codegen::runtime_call::emit_runtime_guard;
     use inkwell::IntPredicate;
 
-    let builder = &cg.mcg.builder;
     let int_ty = l.get_type();
     let zero = int_ty.const_zero();
     let neg_one = int_ty.const_all_ones();
@@ -276,14 +275,19 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     };
     let int_min = int_ty.const_int(int_min_u64, false);
 
-    let r_is_zero =
-        builder.build_int_compare(IntPredicate::EQ, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
+    let r_is_zero = cg
+        .ir()
+        .int_compare(IntPredicate::EQ, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
     let r_is_neg_one =
-        builder.build_int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
-    let l_is_min =
-        builder.build_int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
-    let overflow = builder.build_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
-    let bad = builder.build_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
+        cg.ir()
+            .int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
+    let l_is_min = cg
+        .ir()
+        .int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
+    let overflow = cg
+        .ir()
+        .and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
+    let bad = cg.ir().or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
 
     // Shared `emit_runtime_guard` owns panic_bb / ok_bb /
     // cond_branch / position_at_end. This site only builds the

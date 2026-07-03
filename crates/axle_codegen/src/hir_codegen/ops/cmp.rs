@@ -208,19 +208,22 @@ fn cmp_nullable<'ctx, 'hir>(
             scalar_cmp(cg, op, lv, rv, inner)?,
             "nullable payload compare yields i1",
         )?;
-        let b = &cg.mcg.builder;
-        let both_present = b.build_and(present, other_present, labels::LL_NULLABLE_IS_NULL)?;
-        let neither = b.build_not(
-            b.build_or(present, other_present, labels::LL_NULLABLE_IS_NULL)?,
+        let both_present = cg
+            .ir()
+            .and(present, other_present, labels::LL_NULLABLE_IS_NULL)?;
+        let neither = cg.ir().not(
+            cg.ir()
+                .or(present, other_present, labels::LL_NULLABLE_IS_NULL)?,
             labels::LL_NULLABLE_IS_NULL,
         )?;
         // both absent → `op == Eq`; exactly one present → `op == NotEq`.
         let both_absent = bool_ty.const_int(u64::from(matches!(op, CmpOp::Eq)), false);
         let one_sided = expect_int(
-            b.build_select(neither, both_absent, absent, labels::LL_NULLABLE_IS_NULL)?,
+            cg.ir()
+                .select(neither, both_absent, absent, labels::LL_NULLABLE_IS_NULL)?,
             "nullable one-sided select is i1",
         )?;
-        let res = b.build_select(
+        let res = cg.ir().select(
             both_present,
             payload_cmp,
             one_sided,

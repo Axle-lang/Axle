@@ -115,10 +115,9 @@ fn emit_runtime_fma<'ctx, 'hir>(
     let b_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_B)?;
     let c_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_C)?;
     let out_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA_OUT)?;
-    let builder = &cg.mcg.builder;
-    builder.build_store(a_ptr, inputs.a)?;
-    builder.build_store(b_ptr, inputs.b)?;
-    builder.build_store(c_ptr, inputs.c)?;
+    cg.ir().store(a_ptr, inputs.a)?;
+    cg.ir().store(b_ptr, inputs.b)?;
+    cg.ir().store(c_ptr, inputs.c)?;
 
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
