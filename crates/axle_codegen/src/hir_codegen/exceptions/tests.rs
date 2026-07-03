@@ -7,10 +7,12 @@
 
 use crate::hir_codegen::compile_hir_to_module;
 use crate::hir_codegen::test_support::fn_from_stmts;
+use crate::labels;
+use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt,
-    HirType,
+    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, LocalId, TypeId,
 };
 use inkwell::context::Context;
 
@@ -29,6 +31,70 @@ fn int_lit(v: i64) -> HirExpr {
 
 fn block(stmts: Vec<HirStmt>) -> HirBlock {
     HirBlock::new(stmts, sp())
+}
+
+fn expr_stmt(e: HirExpr) -> HirStmt {
+    HirStmt::new(HirStmtKind::Expression(e), sp())
+}
+
+/// Unit-typed call to the function at raw id `fid` — the target is
+/// already resolved (`HirCallTarget::Function`), mirroring what sema
+/// hands codegen.
+fn unit_call(fid: u32) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(fid)),
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        }),
+    )
+}
+
+/// `fn <name>() { return; }` — an explicit terminator so the body
+/// shape is independent of the implicit-return synthesis.
+fn unit_fn(name: &str) -> axle_hir::HirFunction {
+    fn_from_stmts(
+        name,
+        HirType::Unit,
+        vec![HirStmt::new(HirStmtKind::Return(None), sp())],
+    )
+}
+
+/// The pointer-shaped class type a catch clause carries. Maps to an
+/// opaque LLVM pointer, so no type-table registration is needed —
+/// the dispatch chain only reads the id via `peel_class_id`.
+fn owned_class_ty(raw: u32) -> HirType {
+    HirType::HeapOwned(Box::new(HirType::User(TypeId::new(raw))))
+}
+
+fn catch_clause(exception_ty: HirType, body: HirBlock) -> HirCatchClause {
+    HirCatchClause {
+        exception_types: vec![exception_ty],
+        variable: LocalId::new(0),
+        variable_name: "e".into(),
+        body,
+        span: sp(),
+    }
+}
+
+/// Byte offset of `needle` inside `scope`, panicking with the whole
+/// module IR on a miss so the failure is diagnosable from the log.
+fn pos_of(scope: &str, needle: &str, ir: &str) -> usize {
+    scope
+        .find(needle)
+        .unwrap_or_else(|| panic!("expected `{needle}` on the unwind path — IR:\n{ir}"))
+}
+
+/// First IR line containing `needle` (definitions precede uses in a
+/// basic block, so this is the defining instruction).
+fn ir_line_with<'a>(ir: &'a str, needle: &str) -> &'a str {
+    ir.lines()
+        .find(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("expected `{needle}` in the IR:\n{ir}"))
 }
 
 /// Compile `fn f() : i32 { <try_stmt>; return 0; }`, asserting the IR
@@ -102,4 +168,115 @@ fn test_try_finally_empty_bodies_verify() {
     // `compile_try` already asserts `module.verify()`; reaching here
     // without a panic is the assertion.
     let _ir = compile_try(try_stmt);
+}
+
+/// A polled unwind with no enclosing try-scope but an active `finally`
+/// must (1) take the exception into SSA — clearing the runtime
+/// thread-local — BEFORE the finally body runs, so a call inside the
+/// finally cannot re-observe the in-flight exception, and (2) re-arm it
+/// via `__axle_throw` AFTER the finally, so the caller's poll still
+/// sees it. The catch body is exactly that spot: its try-scope is
+/// popped while the finally frame is still active.
+#[test]
+fn test_post_call_unwind_no_try_scope_clears_exception_before_finally() {
+    // fn thrower() { return; }    — marked may-throw so its call site
+    //                               keeps the post-call poll.
+    // fn fin_marker() { return; } — provably non-throwing; its call is
+    //                               the finally-body marker in the IR.
+    // fn f() : i32 {
+    //   try { } catch e : E { thrower(); } finally { fin_marker(); }
+    //   return 0;
+    // }
+    let mut hir = HirProgram::new();
+    let thrower = hir.push_function(unit_fn("thrower"));
+    hir.push_function(unit_fn("fin_marker"));
+    hir.may_throw.insert(thrower);
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![catch_clause(
+            owned_class_ty(1),
+            block(vec![expr_stmt(unit_call(0))]),
+        )],
+        finally_block: Some(block(vec![expr_stmt(unit_call(1))])),
+    };
+    let stmts = vec![
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
+    ];
+    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("catch-body call must compile");
+    module.verify().expect("emitted IR must verify");
+    let ir = module.print_to_string().to_string();
+
+    // Scope the ordering assertions to the unwind path. The label
+    // *definition* (`post_call.unwind:`, with the colon) starts the
+    // block, and the check's two blocks are appended after every other
+    // block of `f`, so everything past this point belongs to it — the
+    // rethrow-tail / normal-path copies of the finally print earlier.
+    let unwind_label = format!("{}:", labels::LL_POST_CALL_UNWIND);
+    let unwind_at = ir.find(&unwind_label).unwrap_or_else(|| {
+        panic!("the may-throw call must emit a `{unwind_label}` block — IR:\n{ir}")
+    });
+    let tail = &ir[unwind_at..];
+    let read_at = pos_of(tail, symbol::CURRENT_EXCEPTION_CLASS_ID, &ir);
+    let clear_at = pos_of(tail, symbol::TAKE_EXCEPTION, &ir);
+    let finally_at = pos_of(tail, "@fin_marker", &ir);
+    let rearm_at = pos_of(tail, symbol::THROW, &ir);
+    assert!(
+        read_at < finally_at && clear_at < finally_at,
+        "the exception must be taken into SSA (thread-local cleared) BEFORE \
+         the finally body runs — IR:\n{ir}"
+    );
+    assert!(
+        finally_at < rearm_at,
+        "the exception must be re-armed via __axle_throw AFTER the finally \
+         body — IR:\n{ir}"
+    );
+}
+
+/// A `catch` on a base class must match the whole sema-stamped
+/// subclass closure, not only the base id: the dispatch chain emits
+/// one `icmp eq` per member of `subclass_closure[Base]`, reduced with
+/// `or` into a single branch condition.
+#[test]
+fn test_match_any_id_unions_subclass_ids() {
+    // Sema stamps subclass_closure[Base(9)] = [Base(9), Derived(11)];
+    // codegen only reads the stamped union (CONV-001).
+    let mut hir = HirProgram::new();
+    hir.subclass_closure
+        .insert(TypeId::new(9), vec![TypeId::new(9), TypeId::new(11)]);
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![catch_clause(owned_class_ty(9), block(vec![]))],
+        finally_block: None,
+    };
+    let stmts = vec![
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
+    ];
+    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+
+    let ctx = Context::create();
+    let module =
+        compile_hir_to_module(&hir, &ctx, "t").expect("catch on a base class must compile");
+    module.verify().expect("emitted IR must verify");
+    let ir = module.print_to_string().to_string();
+
+    let base_cmp = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 0));
+    assert!(
+        base_cmp.contains("icmp eq i32") && base_cmp.trim_end().ends_with(", 9"),
+        "the base id (9) must be compared — line: {base_cmp}\nIR:\n{ir}"
+    );
+    let sub_cmp = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 1));
+    assert!(
+        sub_cmp.contains("icmp eq i32") && sub_cmp.trim_end().ends_with(", 11"),
+        "the subclass id (11) must be compared too, not only the base id — \
+         line: {sub_cmp}\nIR:\n{ir}"
+    );
+    assert!(
+        ir.contains(&labels::ll_try_dispatch_or(0, 1)),
+        "the per-id compares must be or-reduced into one dispatch condition — IR:\n{ir}"
+    );
 }

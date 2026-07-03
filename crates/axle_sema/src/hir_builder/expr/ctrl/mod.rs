@@ -114,6 +114,27 @@ mod tests {
         assert!(matches!(e.kind, HirExprKind::Block(_)));
     }
 
+    /// A bare block expression whose last statement is an expression
+    /// inherits that trailing expression's type — the lifted `result`
+    /// drives the block's type instead of collapsing to `Unit`.
+    #[test]
+    fn test_block_expr_inherits_trailing_result_type() {
+        use axle_ast::statement::{Statement, StatementKind};
+        let mut ctx = LowerCtx::new();
+        let trailing = Statement::new(StatementKind::Expression(int(42)), sp(), NodeId::new(0));
+        let body = AstBlock::new(vec![trailing], sp());
+        let e = block_expr(&mut ctx, &body, sp());
+        assert_eq!(e.ty, HirType::I32);
+        let HirExprKind::Block(hb) = &e.kind else {
+            panic!("expected Block, got {:?}", e.kind);
+        };
+        assert!(
+            hb.result.is_some(),
+            "the trailing expression must be lifted into the block result"
+        );
+        assert!(ctx.take_errors().is_empty());
+    }
+
     #[test]
     fn async_block_wraps_in_async_future() {
         let mut ctx = LowerCtx::new();

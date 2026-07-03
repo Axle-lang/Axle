@@ -394,6 +394,128 @@ mod tests {
         assert!(!pattern_is_irrefutable(&refutable));
     }
 
+    /// `match x { _ => …, 2 => … }` — the literal arm sits behind an
+    /// unguarded wildcard, so `check_arm_reachability` flags it as dead
+    /// code via `unreachable_match_arm`.
+    #[test]
+    fn test_match_unreachable_arm_after_wildcard_errors() {
+        let mut ctx = LowerCtx::new();
+        let arms = [
+            MatchArm {
+                pattern: AstPattern::Wildcard,
+                guard: None,
+                body: int(1),
+                span: sp(),
+            },
+            MatchArm {
+                pattern: AstPattern::Literal(int(2)),
+                guard: None,
+                body: int(3),
+                span: sp(),
+            },
+        ];
+        let _ = check(&mut ctx, &int(0), &arms, sp());
+        let errs = ctx.take_errors();
+        assert_eq!(
+            errs.len(),
+            1,
+            "exactly the reachability diagnostic, got {errs:?}"
+        );
+        assert!(errs[0].message.contains("unreachable"));
+    }
+
+    /// Arms yielding `i32` then `bool` cannot collapse into the match's
+    /// single value slot — the second arm is diagnosed against the first
+    /// arm's type, and the match keeps that first type (no cascade).
+    #[test]
+    fn test_match_arm_type_mismatch_errors() {
+        let mut ctx = LowerCtx::new();
+        let bool_lit = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
+        let arms = [
+            MatchArm {
+                pattern: AstPattern::Literal(int(1)),
+                guard: None,
+                body: int(10),
+                span: sp(),
+            },
+            MatchArm {
+                pattern: AstPattern::Wildcard,
+                guard: None,
+                body: bool_lit,
+                span: sp(),
+            },
+        ];
+        let e = check(&mut ctx, &int(0), &arms, sp());
+        assert_eq!(e.ty, HirType::I32, "the match keeps the first arm's type");
+        let errs = ctx.take_errors();
+        assert_eq!(
+            errs.len(),
+            1,
+            "exactly the arm-type diagnostic, got {errs:?}"
+        );
+        assert!(errs[0].message.contains("Match arms must share a type"));
+    }
+
+    /// A one-arm match on a three-variant enum is non-exhaustive; the
+    /// diagnostic must NAME each uncovered variant (`match_not_exhaustive_enum`),
+    /// not fall back to the generic "not exhaustive" wording.
+    #[test]
+    fn test_match_enum_missing_variant_named() {
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+        use axle_ast::Mutability;
+        use axle_hir::HirEnumVariant;
+        let mut ctx = LowerCtx::new();
+        let variant = |name: &str, d: i64| HirEnumVariant {
+            name: name.into(),
+            fields: vec![],
+            discriminant: d,
+            span: sp(),
+        };
+        let enum_id = ctx.program.push_type(HirTypeDef::Enum {
+            name: "Color".into(),
+            backing: HirType::I32,
+            variants: vec![variant("Red", 0), variant("Green", 1), variant("Blue", 2)],
+            span: sp(),
+        });
+        // Enum-typed scrutinee: a local `c : Color` referenced by name.
+        let local = ctx.alloc_local_id();
+        ctx.fn_ctx.scope.declare(
+            "c".into(),
+            Symbol {
+                kind: SymbolKind::Local(local),
+                ty: HirType::User(enum_id),
+                mutability: Mutability::Mutable,
+            },
+        );
+        let scrut = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
+        let arm = MatchArm {
+            pattern: AstPattern::Variant {
+                name: "Red".into(),
+                bindings: vec![],
+            },
+            guard: None,
+            body: int(1),
+            span: sp(),
+        };
+        let _ = check(&mut ctx, &scrut, &[arm], sp());
+        let errs = ctx.take_errors();
+        assert_eq!(
+            errs.len(),
+            1,
+            "exactly the exhaustiveness diagnostic, got {errs:?}"
+        );
+        assert!(
+            errs[0].message.contains("Green") && errs[0].message.contains("Blue"),
+            "missing variants must be named, got: {}",
+            errs[0].message
+        );
+        assert!(
+            !errs[0].message.contains("Red"),
+            "a covered variant must not be listed as missing, got: {}",
+            errs[0].message
+        );
+    }
+
     #[test]
     fn or_pattern_with_binding_is_unsupported() {
         let mut ctx = LowerCtx::new();

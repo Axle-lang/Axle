@@ -206,8 +206,10 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 }
 
 /// Convert the `i64` returned by the await runtime entry into a value of
-/// `target_ty`. Inverse of `super::thunk::widen_value_to_i64`.
-fn narrow_i64_to_hir_type<'ctx, 'hir>(
+/// `target_ty`. Inverse of `super::thunk::widen_value_to_i64` — the
+/// `pub(super)` visibility exists so the symmetry tests in
+/// `super::tests` can drive the pair directly.
+pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     raw: IntValue<'ctx>,
     target_ty: &HirType,

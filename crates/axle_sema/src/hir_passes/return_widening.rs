@@ -65,3 +65,94 @@ impl<'a> HirVisitMut for ReturnWidener<'a> {
         walk_hir_block_mut(self, block);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{CastKind, HirExpr, HirExprKind, HirFunction, HirNodeId};
+
+    fn int_lit(ty: HirType, v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn program_returning(return_type: HirType, body: HirBlock) -> HirProgram {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".into(),
+            return_type,
+            body,
+            ..Default::default()
+        });
+        p
+    }
+
+    fn return_block(e: HirExpr) -> HirBlock {
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(e)), Span::dummy())],
+            Span::dummy(),
+        )
+    }
+
+    #[test]
+    fn test_run_i32_return_in_i64_fn_wrapped_in_widening_cast() {
+        // fn f() : i64 { return 7_i32; }  →  return (i64) 7_i32;
+        let mut p = program_returning(HirType::I64, return_block(int_lit(HirType::I32, 7)));
+        run(&mut p);
+        let HirStmtKind::Return(Some(e)) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected the return statement");
+        };
+        assert_eq!(
+            e.ty,
+            HirType::I64,
+            "the wrapper carries the declared return type"
+        );
+        let HirExprKind::Cast(c) = &e.kind else {
+            panic!("expected a widening Cast wrapper around the return value");
+        };
+        assert!(matches!(c.kind, CastKind::IntWidening));
+        assert_eq!(c.to, HirType::I64);
+        assert_eq!(c.expr.ty, HirType::I32, "the original operand is preserved");
+        assert!(matches!(c.expr.kind, HirExprKind::IntLiteral(7)));
+    }
+
+    #[test]
+    fn test_run_matching_return_type_left_intact() {
+        // The value already has the declared type — a spurious Cast here
+        // would hand codegen a same-width `trunc`/`sext`, so none is added.
+        let mut p = program_returning(HirType::I64, return_block(int_lit(HirType::I64, 7)));
+        run(&mut p);
+        let HirStmtKind::Return(Some(e)) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected the return statement");
+        };
+        assert!(
+            matches!(e.kind, HirExprKind::IntLiteral(7)),
+            "no cast inserted on an already-conforming return"
+        );
+        assert_eq!(e.ty, HirType::I64);
+    }
+
+    #[test]
+    fn test_run_tail_expression_widened_to_declared_type() {
+        // Tail-returning body: the `HirBlock::result` path must widen too,
+        // or codegen would `ret i32` inside an `i64` function.
+        let body = HirBlock::with_result(Vec::new(), int_lit(HirType::I32, 7), Span::dummy());
+        let mut p = program_returning(HirType::I64, body);
+        run(&mut p);
+        let tail = p.functions[0]
+            .body
+            .result
+            .as_ref()
+            .expect("the tail expression is kept in place");
+        assert_eq!(tail.ty, HirType::I64);
+        assert!(
+            matches!(&tail.kind, HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening)),
+            "the tail value is wrapped in a widening cast"
+        );
+    }
+}
