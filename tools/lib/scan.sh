@@ -21,17 +21,15 @@
 # single `grep -v`) and message formatting. Requires `test_boundary.sh` to be
 # sourced first (callers already source it).
 
-# Echo `file:line:content` for every `*.rs` production line under the given
-# dirs matching the ERE <ere>. Test files (`tests.rs`, `*_tests.rs`, anything
-# under a `src/tests/` dir) and lines at/after the inline test-module boundary
-# are excluded. Missing dirs are skipped silently.
-scan_production_hits() {
-    local pattern="$1"
-    shift
-    local hits
-    hits=$(grep -rnE --include='*.rs' -- "$pattern" "$@" 2>/dev/null || true)
-    [[ -z "$hits" ]] && return 0
-
+# Read `file:line:content` lines on stdin (e.g. raw `grep -rn` output) and
+# echo those that are production: not a test file (`tests.rs`, `*_tests.rs`,
+# anything under a `src/tests/` dir) and before the file's inline test-module
+# boundary. The boundary is probed lazily — once per distinct flagged file,
+# cached across the consecutive hits `grep -r` groups per file — so a clean
+# stream forks the probe zero times. Callers that need a non-standard grep
+# (case-insensitive, two merged patterns, a multi-file `-l` pass) pipe their
+# own `grep` output through this.
+filter_production_hits() {
     local last_file="" last_boundary=0 file after line content
     while IFS= read -r hit; do
         file=${hit%%:*}
@@ -41,8 +39,6 @@ scan_production_hits() {
         case "$file" in
             *tests.rs | *_tests.rs | */src/tests/*) continue ;;
         esac
-        # `grep -r` groups a file's matches consecutively, so caching the
-        # last file's boundary means one probe per distinct flagged file.
         if [[ "$file" != "$last_file" ]]; then
             last_boundary=$(test_boundary_line "$file")
             last_file=$file
@@ -50,5 +46,14 @@ scan_production_hits() {
         if ((line < last_boundary)); then
             printf '%s:%s:%s\n' "$file" "$line" "$content"
         fi
-    done <<<"$hits"
+    done
+}
+
+# Echo `file:line:content` for every `*.rs` production line under the given
+# dirs matching the ERE <ere>. One `grep` tree walk piped through
+# `filter_production_hits`. Missing dirs are skipped silently.
+scan_production_hits() {
+    local pattern="$1"
+    shift
+    grep -rnE --include='*.rs' -- "$pattern" "$@" 2>/dev/null | filter_production_hits
 }
