@@ -152,9 +152,10 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 
         // merge: pick boxed pointer or 0 via phi
         cg.ir().position(merge_bb);
-        let phi = cg.ir().phi_node(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
-        phi.add_incoming(&[(&boxed, box_end), (&zero, throw_end)]);
-        phi.as_basic_value().into_int_value()
+        let mut phi = cg.ir().phi_seal(i64_ty, labels::LL_THUNK_COMPOSITE_PHI)?;
+        phi.add_incoming(&boxed, box_end)
+            .add_incoming(&zero, throw_end);
+        phi.seal()?.into_int_value()
     } else {
         widen_value_to_i64(cg, result, &result_ty)?
     };

@@ -9,7 +9,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, LogicOp};
-use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
+use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -66,24 +66,22 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
 
     // Merge with phi.
     cg.ir().position(merge_block);
-    let phi: PhiValue<'ctx> = cg
+    let mut phi = cg
         .ir()
-        .phi_node(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
+        .phi_seal(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
     // The lhs short-circuit edge always reaches the merge (the `cond_br`
     // false/true target); the rhs edge is added only when it actually flowed
     // into the merge.
     match (rhs_live, rhs_exit) {
         (true, Some(exit)) => {
-            phi.add_incoming(&[
-                (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
-                (&r as &dyn BasicValue<'ctx>, exit),
-            ]);
+            phi.add_incoming(&lhs_shortcircuit_value, lhs_block)
+                .add_incoming(&r, exit);
         }
         _ => {
-            phi.add_incoming(&[(&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block)]);
+            phi.add_incoming(&lhs_shortcircuit_value, lhs_block);
         }
     }
-    Ok(phi.as_basic_value())
+    Ok(phi.seal()?)
 }
 
 #[cfg(test)]

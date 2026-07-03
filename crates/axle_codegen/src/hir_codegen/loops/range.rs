@@ -146,8 +146,11 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // Header: build the empty phi first so the body sees `i` as a
     // direct SSA value, then emit the bounds compare + branch.
     cg.ir().position(header_bb);
-    let phi = cg.ir().phi_node(ll_elem, labels::LL_LOOP_IND_LOAD)?;
-    let i_value: BasicValueEnum<'ctx> = phi.as_basic_value();
+    let mut phi = cg.ir().phi_seal(ll_elem, labels::LL_LOOP_IND_LOAD)?;
+    // The induction value is read by the body before the back-edge incoming
+    // exists — `PhiSeal::value` serves that; the edges are added at the latch
+    // below and `seal` then verifies the φ is non-empty.
+    let i_value: BasicValueEnum<'ctx> = phi.value();
     cg.state
         .bindings
         .locals
@@ -190,7 +193,11 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // preheader already terminates with the unconditional branch
     // above; the increment block just terminated with its own
     // branch back to header.
-    phi.add_incoming(&[(&lo_val, preheader_bb), (&next_value, increment_bb)]);
+    phi.add_incoming(&lo_val, preheader_bb)
+        .add_incoming(&next_value, increment_bb);
+    // Enforce the non-empty-φ invariant; the joined value was already taken
+    // as `i_value` above (the loop body reads it before this back-edge wiring).
+    phi.seal()?;
 
     // The induction variable is out of scope past the loop exit.
     // Surface a missing binding as an internal_err rather than panicking

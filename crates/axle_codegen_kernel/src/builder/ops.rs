@@ -11,7 +11,7 @@ use inkwell::builder::BuilderError;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue, FloatValue, FunctionValue,
-    GlobalValue, InstructionValue, IntValue, PhiValue, PointerValue,
+    GlobalValue, InstructionValue, IntValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
@@ -365,8 +365,19 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].
-    pub fn phi_node<T: BasicType<'ctx>>(&self, ty: T, name: &str) -> IrResult<PhiValue<'ctx>> {
-        Ok(self.builder.build_phi(ty, name)?)
+    /// Begin a two-phase φ as a [`PhiSeal`] type-state: an empty φ whose
+    /// incomings are added later and whose `seal()` refuses a zero-incoming
+    /// (invalid-IR) φ, enforcing the "≥1 incoming before use" precondition
+    /// structurally rather than leaving it to LLVM's `verify()`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`].
+    pub fn phi_seal<T: BasicType<'ctx>>(
+        &self,
+        ty: T,
+        name: &str,
+    ) -> IrResult<super::PhiSeal<'ctx>> {
+        Ok(super::PhiSeal::new(self.builder.build_phi(ty, name)?))
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

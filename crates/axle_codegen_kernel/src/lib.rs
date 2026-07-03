@@ -27,6 +27,6 @@ mod tests;
 
 pub use builder::{
     expect_float, expect_int, expect_ptr, expect_struct, expect_vector, FnBuilder, IrError,
-    IrResult,
+    IrResult, PhiSeal,
 };
 pub use diamond::Diamond;

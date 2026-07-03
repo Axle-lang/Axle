@@ -399,9 +399,10 @@ fn cmp_string_nullable<'ctx, 'hir>(
     cg.ir().br(merge_bb)?;
     cg.ir().position(merge_bb);
     let bool_ty = cg.context.bool_type();
-    let phi = cg.ir().phi_node(bool_ty, labels::LL_NULLABLE_STREQ)?;
-    phi.add_incoming(&[(&bool_ty.const_zero(), entry), (&eq, cmp_exit)]);
-    let equal = phi.as_basic_value().into_int_value();
+    let mut phi = cg.ir().phi_seal(bool_ty, labels::LL_NULLABLE_STREQ)?;
+    phi.add_incoming(&bool_ty.const_zero(), entry)
+        .add_incoming(&eq, cmp_exit);
+    let equal = phi.seal()?.into_int_value();
     let res = match op {
         CmpOp::Eq => equal,
         _ => cg.ir().not(equal, labels::LL_LNOT)?,

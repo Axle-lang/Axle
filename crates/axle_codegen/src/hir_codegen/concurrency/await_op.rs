@@ -189,15 +189,16 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg.ir().br(merge_bb)?;
 
     cg.ir().position(merge_bb);
-    let phi = cg
+    let mut phi = cg
         .ir()
-        .phi_node(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
-    phi.add_incoming(&[(&resolved, consume_end), (&fb, timeout_end)]);
+        .phi_seal(resolved.get_type(), labels::LL_AWAIT_TIMEOUT_PHI)?;
+    phi.add_incoming(&resolved, consume_end)
+        .add_incoming(&fb, timeout_end);
     // Routes the expiry edge's raised `TimeoutException` to an enclosing
     // catch or propagates it. The consume edge was already polled before
     // its narrow, so it only reaches here exception-free.
     crate::hir_codegen::exceptions::emit_post_call_unwind_check(cg, Some(node_id))?;
-    Ok(phi.as_basic_value())
+    Ok(phi.seal()?)
 }
 
 /// Convert the `i64` returned by the await runtime entry into a value of

@@ -50,8 +50,10 @@ pub struct FnBuilder<'ctx, 'a> {
 mod arith;
 mod downcast;
 mod ops;
+mod phi_seal;
 
 pub use downcast::{expect_float, expect_int, expect_ptr, expect_struct, expect_vector};
+pub use phi_seal::PhiSeal;
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Wrap a context + builder for IR assembly.
@@ -172,9 +174,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// only `module.verify()` would reject downstream. The precondition is
     /// caller-supplied at runtime, so it is enforced as a returned
     /// [`IrError::Shape`] in **every** build profile — a `debug_assert!` would
-    /// compile out in release and let an invalid φ ship. Use [`Self::phi_node`]
-    /// for the two-phase loop-header case where incomings are added after the
-    /// back-edge exists.
+    /// compile out in release and let an invalid φ ship. Use
+    /// [`Self::phi_seal`] for the two-phase loop-header case where incomings
+    /// are added after the back-edge exists.
     ///
     /// # Errors
     /// [`IrError::Shape`] when `incomings` is empty or an incoming

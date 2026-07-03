@@ -119,7 +119,20 @@ fn float_ops_build_valid_ir() {
 }
 
 #[test]
-fn switch_and_two_phase_phi_node_build_valid_ir() {
+fn phi_seal_with_zero_incomings_is_a_shape_error() {
+    let ctx = Context::create();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = FnBuilder::new(&ctx, &builder);
+    fb.position(f.get_first_basic_block().unwrap());
+    let phi = fb.phi_seal(ctx.i64_type(), "empty").unwrap();
+    assert!(
+        matches!(phi.seal(), Err(super::super::IrError::Shape(_))),
+        "sealing a φ with no incoming edges must be a Shape error, not invalid IR"
+    );
+}
+
+#[test]
+fn switch_and_phi_seal_build_valid_ir() {
     let ctx = Context::create();
     let (module, builder, f) = i64_fn_fixture(&ctx);
     let i64t = ctx.i64_type();
@@ -147,14 +160,12 @@ fn switch_and_two_phase_phi_node_build_valid_ir() {
 
     fb.position(merge);
     // The two-phase φ: built empty, incomings added once the
-    // predecessors exist.
-    let phi = fb.phi_node(i64t, "sel").unwrap();
-    phi.add_incoming(&[
-        (&i64t.const_int(10, false), case1),
-        (&i64t.const_int(20, false), case2),
-        (&i64t.const_zero(), default),
-    ]);
-    let out = phi.as_basic_value();
+    // predecessors exist, then sealed (non-empty checked).
+    let mut phi = fb.phi_seal(i64t, "sel").unwrap();
+    phi.add_incoming(&i64t.const_int(10, false), case1)
+        .add_incoming(&i64t.const_int(20, false), case2)
+        .add_incoming(&i64t.const_zero(), default);
+    let out = phi.seal().unwrap();
     fb.ret(Some(&out)).unwrap();
 
     assert_valid!(module);
