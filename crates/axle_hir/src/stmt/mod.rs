@@ -286,7 +286,7 @@ pub enum HirStmtKind {
     /// of the element store-inc) only in a **public collection mutator**,
     /// never an internal rehash/grow helper — a helper store is fed a
     /// *moved* element, so reclaiming it would double-free. Closes the
-    /// put-overwrite / remove-then-reuse element leak (§07 audit, Étape 2).
+    /// put-overwrite / remove-then-reuse element leak.
     ReclaimSlot {
         place: HirExpr,
         cleanup: ArrayElementCleanup,

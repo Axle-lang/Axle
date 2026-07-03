@@ -3,11 +3,12 @@
 //!
 //! Two passes ask it: `returns_owned_string` (to classify a user function
 //! as ownership-transferring) and `ffi_string_ownership` (to flag a
-//! `let s = call()` local for its scope-exit free). They had diverged —
-//! one resolved only `Function` targets, the other also `Method` targets
-//! — so a `return I64::toString(n)` (a static-method call) was seen as
-//! owning by one and not the other, leaking every caller's binding.
-//! Resolving through the shared [`OwnershipFacts`] keeps them in lock-step.
+//! `let s = call()` local for its scope-exit free). If they diverge —
+//! e.g. one resolving only `Function` targets while the other also
+//! resolves `Method` targets — a `return I64::toString(n)` (a
+//! static-method call) is seen as owning by one and not the other,
+//! leaking every caller's binding. Resolving through the shared
+//! [`OwnershipFacts`] keeps them in lock-step.
 
 use crate::hir_shared::ownership_facts::OwnershipFacts;
 use axle_hir::{HirCallTarget, HirProgram, HirType};

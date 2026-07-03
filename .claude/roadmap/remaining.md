@@ -65,14 +65,15 @@ générique en couche L0). **Livré et vert** :
 
 **Reste ouvert (dédié, hors session)** :
 
-- **ÉTAPE 3 (volume)** 🔧 — migration `cg.mcg.builder.build_*` → `cg.ir().*`
-  **TERMINÉE** (≈155 → 7 appels directs, 10 lots vérifiés contre les pipelines
-  codegen runtime+stdlib + integration à chaque lot). Les 7 restants **restent
-  obligatoirement** sur le builder brut, exactement comme le prévoit l'audit :
-  4 GEP *unsafe* (`in_bounds_gep`/`gep`, arithmétique de pointeur — L0 est
-  `#![forbid(unsafe_code)]`) + 3 ops vectorielles (`int_compare`/`float_compare`/
-  `insert_element` sur `VectorValue`, qui ne rentrent pas dans les méthodes
-  scalaires du `FnBuilder`). `FnBuilder` expose maintenant ~30 ops d'assemblage.
+- **ÉTAPE 3 (volume)** ✅ — migration `cg.mcg.builder.build_*` → `cg.ir().*`
+  **TERMINÉE** (≈155 → 5 appels directs, lots vérifiés contre les pipelines
+  codegen runtime+stdlib + integration à chaque lot). Les ops vectorielles
+  (`int_compare`/`float_compare`/`insert_element`) sont descendues dans le
+  kernel (wrappers génériques `IntMathValue`/`FloatMathValue`) ; les 5 restants
+  **restent obligatoirement** sur le builder brut : les GEP *unsafe*
+  (`in_bounds_gep`/`gep`, arithmétique de pointeur — L0 est
+  `#![forbid(unsafe_code)]`). Le gate `tools/check_no_burst_builder.sh`
+  verrouille l'état (tout usage brut hors GEP = CI rouge).
 - **ÉTAPE 5** 🟠 — moteur `axle_sema_kernel::dataflow` (`Lattice`/`Transfer`/
   `solve`) + migration des **3 vrais** point-fixes (`may_throw`,
   `returns_owned_string`, `ownership_flow` — meet verbatim, en dernier).
@@ -254,11 +255,24 @@ générique en couche L0). **Livré et vert** :
     capacité creuse d'un hashmap). Codegen `array_free.rs` arm `FreeString`.
     Aucune édition `.axle`, aucun changement runtime. 6 samples RSS-plat /
     no-SIGSEGV. Le gros de la fuite est fermé.
-  - **Étape 2** 🟠 ouverte — nœud de reclaim-drop move-aware
-    (put-overwrite/remove/clear) + éditions `.axle` aux sites de déplacement ;
-    **unifie** la fermeture de la fuite `Shared<U>`/owned-class déférée. ~4-6 j.
-  - **Étape 3** 🟡 ouverte (durcissement) — ownership-flow « string → conteneur »
-    = move tracké (E0501), puis retrait du gate d'instance → double-free d'alias
+  - **Étape 2+3 (périmètre string + Shared)** ✅ **LIVRÉES** (`feat(memory):
+    reclaim displaced owned collection elements + E0501 move-into-slot`) —
+    nœud `HirStmtKind::ReclaimSlot { place, cleanup }` inséré avant le store
+    d'écrasement (put-overwrite / réutilisation de tombstone `remove`) par
+    `instantiate::element_ownership::insert_reclaim_and_mark_moves` (aucune
+    édition `.axle` : réécriture sema sous le même gate public-mutator que les
+    store-incs) ; codegen `hir_codegen::mem::reclaim_slot` dispatch la **même**
+    disposition `ArrayElementCleanup` (`FreeString` libère la string déplacée,
+    `RefcountDec` déc un `Shared<U>` co-possédé — la fuite `Shared<U>` déférée
+    `element_ownership.rs` est fermée par le même mécanisme). Le paramètre
+    string move-in est stampé `ContainerMove::Consumes` → use-after-move rejeté
+    **E0501** (samples `compile_fail/ownership/use_after_{put_into_hashmap,
+    add_into_arraylist,add_into_hashset}.axle` ; RSS-plat
+    `compile_pass/memory/hashmap_string_{put_overwrite,remove_reuse}_freed` +
+    `hashmap_shared_put_overwrite_balanced`).
+  - **Reste ouvert** 🟡 — généralisation owned-class (`HeapOwned<U>[]` :
+    `classify`/`DtorThenFree` déjà génériques, champs pas encore stampés ni
+    consommés) ; retrait du gate d'instance → double-free d'alias
     non-représentable, `FreeString` généralisable à tout `string[]` possédé.
   Contrat CONV-001 tenu (disposition stampée par sema, transcrite par codegen).
 

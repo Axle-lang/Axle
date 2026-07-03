@@ -138,8 +138,6 @@ pub(crate) fn catch_expr(
     )
 }
 
-/// Register a synthetic local on the function so codegen allocates its
-/// slot (mirrors `stmt::exceptions::lower_catch` / `stmt::var_decl`).
 /// `__catch_tmp = <value>;` as a statement.
 fn assign_tmp(ctx: &mut LowerCtx, tmp: LocalId, value: HirExpr, span: Span) -> HirStmt {
     let ty = value.ty.clone();

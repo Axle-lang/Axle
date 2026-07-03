@@ -631,17 +631,36 @@ must fail the gate, not break the other platform silently),
 only on `axle_common` (+ `inkwell` for the codegen kernel) and reference
 no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), so the
 pass scheduler / fixpoint engine / IR builder stay reusable and testable
-apart from Axle's semantics).
+apart from Axle's semantics), `check_no_burst_builder.sh` (every codegen
+IR op goes through the kernel's guarded `FnBuilder` via `cg.ir()`; a raw
+`cg.mcg.builder` use — a burst binding or an inline `build_*` — bypasses
+the terminator / φ / type guards and is rejected, the sole exception
+being the `unsafe` GEP builders the `#![forbid(unsafe_code)]` kernel
+cannot wrap), `check_no_into_value_panic.sh` (no panicking inkwell
+`into_*_value()` downcast in codegen production — the kernel's fallible
+`expect_*` family surfaces a typed `IrError::Shape` that `?` propagates
+via `From<IrError>` instead of aborting the process; one documented
+`Option`-returning exemption in `hir_codegen/ops/mod.rs`),
+`check_alloca_in_entry.sh` (every stack allocation is emitted in the
+function's entry block — `build_entry_alloca` (`alloc/stack.rs`) →
+`FnBuilder::alloca_in_entry`; a raw `.alloca(` elsewhere is a
+wrong-block hazard: a body-positioned alloca re-allocates per loop
+iteration and overflows the stack, and only entry allocas are promoted
+by `mem2reg`).
 
 This §11 table is the **authoritative** list of watchdogs (CONV-045);
 `CLAUDE.md` and `.claude/docs/overview/pipeline.md` reference it rather
 than maintaining a divergent subset.
 
-Shared helper: `tools/lib/test_boundary.sh` computes the inline
+Shared helpers: `tools/lib/test_boundary.sh` computes the inline
 test-module boundary for the line-scanning watchdogs — a `#[cfg(test)]`
 counts as the boundary only when immediately followed by a `mod …`
 declaration, so a mid-file `#[cfg(test)] use …;` does not hide the
-production code below it from the scan.
+production code below it from the scan. `tools/lib/scan.sh`
+(`scan_production_hits` / `filter_production_hits`) is the fast scanner
+those watchdogs ride: one `grep` tree walk per gate, test files
+(`tests.rs`, `*_tests.rs`, `src/tests/`) dropped, and the boundary
+probed lazily only for the files a pattern actually flags.
 
 ---
 

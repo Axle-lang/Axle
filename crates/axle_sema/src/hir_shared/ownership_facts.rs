@@ -2,13 +2,12 @@
 //! its argument", built once from the program and read by every pass that
 //! reasons about argument ownership.
 //!
-//! Passes historically re-derived the same two facts — (1) a call target →
-//! `FunctionId` resolution, (2) a per-parameter `own` ownership lookup —
-//! independently. This type is that resolution, once, read by the escape /
-//! arena promoter (`hir_passes::escape`, shared with `drop_insertion`) and
-//! the FFI-string owner (`hir_analyses::ffi_string_ownership`, formerly a
-//! self-admitted clone). Divergence between those mis-frees or leaks with
-//! no diagnostic.
+//! Every such pass needs the same two facts — (1) a call target →
+//! `FunctionId` resolution, (2) a per-parameter `own` ownership lookup.
+//! This type is that resolution, once, read by the escape / arena promoter
+//! (`hir_passes::escape`, shared with `drop_insertion`) and the FFI-string
+//! owner (`hir_analyses::ffi_string_ownership`). Divergence between those
+//! mis-frees or leaks with no diagnostic.
 //!
 //! It carries the raw tables (`param_ownership`, `method_fids`,
 //! `ctor_ownership`, `is_async`) plus the named predicate *variants* each

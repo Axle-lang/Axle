@@ -190,8 +190,8 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
 /// a statement-level `break`, so it is `false`. This shares the classifier
 /// with [`ControlFlowRef::for_each_branch`] (the escape/arena value-out
 /// walk): adding a new control-flow variant breaks *both* matches at
-/// compile time, so neither can silently regrow a blind spot (the gap
-/// that previously dropped `NullCoalesce` from this walk).
+/// compile time, so neither can silently regrow a blind spot (e.g. a
+/// walk that skips `NullCoalesce`).
 ///
 /// The break-reachable positions are wider than the escape value-out set:
 /// a `Block` descends into its statements (its tail is *not* a value-out

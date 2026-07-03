@@ -54,9 +54,11 @@ Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with
 Common machinery — branch lowering, single-incoming phi for branches
 that terminated early via `return` / `throw` / `break`, and the
 "both arms terminated" fall-through — lives in `expr/diamond.rs`
-(`seal_branches_with_phi`, `single_incoming_phi`, `lower_branch_expr`,
-`require_branch_exit`) so other 2-way value-producing diamond sites
-can reach the same helpers.
+(`seal_branches_with_phi`, `lower_branch_expr`) so other 2-way
+value-producing diamond sites can reach the same helpers. The φ
+assembly itself (all four live/dead-branch shapes) is the pure
+`axle_codegen_kernel::Diamond::seal`; the wrapper keeps only the
+HIR-informed then/else type-agreement diagnostic.
 
 ## `match`
 

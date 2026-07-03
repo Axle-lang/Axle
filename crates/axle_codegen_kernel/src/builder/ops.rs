@@ -382,20 +382,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(self.builder.build_global_string_ptr(text, name)?)
     }
 
-    /// Build an empty φ-node of type `ty`; the caller adds incomings via
-    /// [`inkwell::values::PhiValue::add_incoming`]. Use [`Self::phi`] when
-    /// all incomings are known upfront.
-    ///
-    /// Precondition (caller-owned, not assertable at build time): at least
-    /// one incoming edge must be added before the block is finalized — a
-    /// φ left with zero incomings is invalid IR that only `verify()` flags.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    /// Begin a two-phase φ as a [`PhiSeal`] type-state: an empty φ whose
+    /// Begin a two-phase φ as a [`PhiSeal`](super::PhiSeal) type-state: an empty φ whose
     /// incomings are added later and whose `seal()` refuses a zero-incoming
     /// (invalid-IR) φ, enforcing the "≥1 incoming before use" precondition
-    /// structurally rather than leaving it to LLVM's `verify()`.
+    /// structurally rather than leaving it to LLVM's `verify()`. Use
+    /// [`Self::phi`] when all incomings are known upfront.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`].

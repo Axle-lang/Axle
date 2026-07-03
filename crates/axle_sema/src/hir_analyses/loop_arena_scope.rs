@@ -344,8 +344,8 @@ impl<'a> HirVisit for Checker<'a> {
             // an escaping alloc never becomes an `ArenaAlloc` this pass could
             // reset. Enumerated (not `_`) so a NEW `HirExprKind` that can carry
             // an arena ref into an escaping position breaks this match — the
-            // compile-time guard against recurrence of the ÉTAPE-11 UAF that
-            // this very pass missed (EnumCtor/ArrayRepeat/Cast).
+            // compile-time guard against the arena-promotion UAF class (an
+            // arena ref smuggled through `EnumCtor` / `ArrayRepeat` / `Cast`).
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)

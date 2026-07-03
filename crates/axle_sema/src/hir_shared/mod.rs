@@ -3,12 +3,12 @@
 //! (`hir_checks`) stand on *before* they reach the language-agnostic L0
 //! scheduler (`axle_sema_kernel`).
 //!
-//! The lowering half of sema already has a mature carrier
-//! (`hir_builder::ctx::LowerCtx` / `FunctionCtx` / `tables::IdTable`); the
-//! pass half did not, so safety-critical facts — most dangerously "does
-//! this callee retain / consume its argument" — were re-derived
-//! independently per pass, a silent drift channel. This module holds the
-//! single source each pass reads down into instead of cloning sideways.
+//! The lowering half of sema has a mature carrier
+//! (`hir_builder::ctx::LowerCtx` / `FunctionCtx` / `tables::IdTable`); this
+//! module is the pass half's counterpart. Without it, safety-critical facts
+//! — most dangerously "does this callee retain / consume its argument" —
+//! get re-derived independently per pass, a silent drift channel. It holds
+//! the single source each pass reads down into instead of cloning sideways.
 //!
 //! Modules:
 //! - [`ownership_facts`] — [`ownership_facts::OwnershipFacts`]: the one
