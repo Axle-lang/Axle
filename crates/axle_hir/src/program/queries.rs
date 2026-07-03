@@ -724,6 +724,39 @@ mod tests {
         );
     }
 
+    /// `class_implements` walks `trait … extends …` chains transitively:
+    /// a class declaring only the derived trait still implements every
+    /// trait that derived trait extends.
+    #[test]
+    fn test_class_implements_transitive_through_trait_extends() {
+        let mut p = HirProgram::new();
+        let root = p.push_type(trait_def("Closeable", Vec::new()));
+        let derived = p.push_type(trait_def("Resource", vec![root]));
+        let class = p.push_type(HirTypeDef::Class {
+            name: "FileHandle".into(),
+            base: None,
+            traits: vec![derived],
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        assert!(
+            p.class_implements(class, derived),
+            "the directly declared trait is implemented"
+        );
+        assert!(
+            p.class_implements(class, root),
+            "Resource extends Closeable, so the class implements Closeable transitively"
+        );
+        assert!(
+            !p.class_implements(class, TypeId::new(999)),
+            "an unrelated trait id is not implemented"
+        );
+    }
+
     fn trait_def(name: &str, extends: Vec<TypeId>) -> HirTypeDef {
         HirTypeDef::Trait {
             name: name.into(),

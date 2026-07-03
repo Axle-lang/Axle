@@ -218,10 +218,10 @@ mod tests {
 
     #[test]
     fn mono_dimension_class_wrappers_return_none() {
-        // Class-type collapse is program-context-dependent (stdlib
-        // handle class → "i32", user heap class → "i64"). The pure
-        // HirType method defers — a sema helper does the real
-        // resolution with access to `stdlib_handle_classes`.
+        // Class-type collapse needs program context: every class
+        // instance is a 64-bit value at the ABI boundary, and sema's
+        // `mono_dimension_in` collapses them onto "i64". The pure
+        // HirType method defers rather than guessing.
         let user = HirType::User(TypeId::new(7));
         assert_eq!(user.mono_dimension(), None);
         let heap_owned_class = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7))));

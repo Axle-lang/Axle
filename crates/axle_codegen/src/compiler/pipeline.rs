@@ -248,3 +248,48 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
         })
         .clone()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::verify_module;
+    use inkwell::context::Context;
+
+    /// A structurally valid module (one function, one terminated
+    /// block) must pass `verify_module` — the gate every user-facing
+    /// emit path inherits via `prepare_user_module` must stay
+    /// transparent for valid IR.
+    #[test]
+    fn test_verify_module_valid_module_returns_ok() {
+        let ctx = Context::create();
+        let module = ctx.create_module("verify_ok");
+        let fn_ty = ctx.void_type().fn_type(&[], false);
+        let f = module.add_function("f", fn_ty, None);
+        let builder = ctx.create_builder();
+        let entry = ctx.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+        builder.build_return(None).expect("ret must build");
+
+        assert!(
+            verify_module(&module).is_ok(),
+            "valid IR must pass the shared verification gate"
+        );
+    }
+
+    /// A basic block without a terminator is invalid-but-linkable IR —
+    /// exactly the shape `verify_module` exists to catch. It must
+    /// surface as a typed `CodegenError`, not reach the pass manager /
+    /// lld as an opaque failure or a silent -O0 miscompile.
+    #[test]
+    fn test_verify_module_block_without_terminator_returns_error() {
+        let ctx = Context::create();
+        let module = ctx.create_module("verify_bad");
+        let fn_ty = ctx.void_type().fn_type(&[], false);
+        let f = module.add_function("f", fn_ty, None);
+        let _entry = ctx.append_basic_block(f, "entry");
+
+        assert!(
+            verify_module(&module).is_err(),
+            "a block with no terminator must fail the verification gate"
+        );
+    }
+}

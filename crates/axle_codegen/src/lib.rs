@@ -143,6 +143,11 @@ pub fn pin_module_layout(module: &inkwell::module::Module, triple: &str) {
     if !module.get_data_layout().as_str().to_bytes().is_empty() {
         return;
     }
+    // A `None` layout is not surfaced here: every triple that reaches
+    // this point was validated by `TargetSpec` before codegen ran, so
+    // a miss means the linked LLVM build lacks that target — the
+    // module keeps LLVM's default layout and `module.verify()` /
+    // the backend still gate the output.
     if let Some(layout) = cached_layout_string(triple) {
         let td = TargetData::create(&layout);
         module.set_data_layout(&td.get_data_layout());

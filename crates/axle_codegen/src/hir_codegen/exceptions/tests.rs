@@ -133,6 +133,36 @@ fn test_dispatch_chain_empty_catches_routes_to_rethrow() {
     );
 }
 
+/// A catch clause whose exception type is not a class must surface
+/// the `CATCH_NON_CLASS_TYPE` internal error — sema rejects this
+/// upstream, so reaching codegen is a drift, and silently skipping
+/// the clause would leave its handler block orphaned in the CFG.
+#[test]
+fn test_dispatch_chain_non_class_catch_type_is_internal_err() {
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![catch_clause(HirType::I32, block(vec![]))],
+        finally_block: None,
+    };
+    let stmts = vec![
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
+    ];
+    let mut hir = HirProgram::new();
+    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+    let ctx = Context::create();
+    let errs = compile_hir_to_module(&hir, &ctx, "t")
+        .expect_err("a non-class catch type must fail codegen");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e,
+            crate::error::CodegenError::Internal { message }
+                if message == crate::error::msg::CATCH_NON_CLASS_TYPE
+        )),
+        "expected the CATCH_NON_CLASS_TYPE internal error, got: {errs:?}"
+    );
+}
+
 /// A `try { } finally { F }` where `F` is non-empty must run `F` on
 /// the normal-completion edge: the emitted module verifies and the
 /// finally body's statement is present in the IR.

@@ -470,6 +470,37 @@ mod tests {
     }
 
     #[test]
+    fn struct_pattern_unknown_type_errors() {
+        let mut ctx = LowerCtx::new();
+        // `Ghost { }` — no type of that name is registered.
+        let p = AstPattern::Struct {
+            name: "Ghost".into(),
+            fields: vec![],
+        };
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(matches!(hir, HirPattern::Unsupported(_)));
+        assert!(!ctx.errors.is_empty(), "unknown struct type must diagnose");
+    }
+
+    #[test]
+    fn struct_pattern_scrutinee_type_mismatch_errors() {
+        let mut ctx = LowerCtx::new();
+        // `Point { }` against an `i32` scrutinee — the pattern can never
+        // match, so the static mismatch is a hard error.
+        ctx.naming.ids.insert_type("Point".into(), TypeId::new(3));
+        let p = AstPattern::Struct {
+            name: "Point".into(),
+            fields: vec![],
+        };
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(matches!(hir, HirPattern::Unsupported(_)));
+        assert!(
+            !ctx.errors.is_empty(),
+            "a struct pattern on a non-matching scrutinee must diagnose"
+        );
+    }
+
+    #[test]
     fn null_pattern_on_nullable_is_accepted() {
         // Happy path: `null` against a `Nullable<i32>` scrutinee lowers
         // cleanly with no diagnostic.
