@@ -48,9 +48,7 @@
 //! moves exactly as the store-inc gate does.
 
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::visitor::{
-    walk_block_rewrite, walk_hir_expr_mut, walk_stmt_rewrite, HirStmtRewrite, HirVisit, HirVisitMut,
-};
+use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite, HirVisit};
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ContainerMove, FunctionId, HirBlock, HirCallTarget, HirExpr,
     HirExprKind, HirField, HirFunction, HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType,
@@ -352,11 +350,8 @@ impl ReclaimWalker<'_> {
         };
         let mut recv_clone = (**receiver).clone();
         let mut idx_clone = (**idx).clone();
-        {
-            let mut refresher = IdRefresher { ids: self.ids };
-            refresher.visit_expr(&mut recv_clone);
-            refresher.visit_expr(&mut idx_clone);
-        }
+        axle_hir::refresh_subtree_ids(&mut recv_clone, self.ids);
+        axle_hir::refresh_subtree_ids(&mut idx_clone, self.ids);
         let place = self.build_expr(
             span,
             value_ty.clone(),
@@ -403,19 +398,5 @@ impl HirStmtRewrite for ReclaimWalker<'_> {
             }
         }
         walk_stmt_rewrite(self, stmt, out);
-    }
-}
-
-/// Reassign a fresh [`axle_hir::HirNodeId`] to every expression in a cloned
-/// subtree, so a `ReclaimSlot`'s `place` shares no node id with the store it
-/// mirrors (program-wide id uniqueness underpins codegen's per-node caches).
-struct IdRefresher<'a> {
-    ids: &'a mut NodeIdAllocator,
-}
-
-impl HirVisitMut for IdRefresher<'_> {
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        expr.id = self.ids.fresh();
-        walk_hir_expr_mut(self, expr);
     }
 }

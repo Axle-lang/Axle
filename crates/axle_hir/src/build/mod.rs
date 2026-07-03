@@ -5,8 +5,10 @@
 //! so a fresh id can't be forgotten. Distinct from [`crate::query`] (which
 //! reads the HIR) and [`crate::visitor`] (the traversal machinery).
 
+pub mod id_refresh;
 pub mod node_builder;
 pub mod type_id_rewrite;
 
+pub use id_refresh::refresh_subtree_ids;
 pub use node_builder::NodeBuilder;
 pub use type_id_rewrite::HirTypeIdRewrite;

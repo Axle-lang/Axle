@@ -55,8 +55,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{
-    rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_hir_expr_mut,
-    walk_stmt_rewrite, HirStmtRewrite, HirVisitMut,
+    rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
+    HirStmtRewrite,
 };
 use axle_hir::NodeBuilder;
 use axle_hir::{
@@ -76,25 +76,6 @@ use axle_hir::{
 fn is_inc_balanced_shared(ty: &HirType) -> bool {
     matches!(ty, HirType::HeapShared(_))
         || matches!(ty, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapShared(_)))
-}
-
-/// Re-stamp a fresh `HirNodeId` on **every** node of a cloned aliased
-/// expression so the synthesised `RefcountInc` operand does not reuse the
-/// original read's ids (a duplicate id would confuse later analyses keyed
-/// on node identity). Rides the exhaustive `walk_hir_expr_mut` descent so
-/// no sub-node is ever left with a stale id — a new `HirExprKind` cannot
-/// silently escape the refresh.
-fn refresh_ids(expr: &mut HirExpr, ids: &mut NodeIdAllocator) {
-    struct Refresh<'a> {
-        ids: &'a mut NodeIdAllocator,
-    }
-    impl HirVisitMut for Refresh<'_> {
-        fn visit_expr(&mut self, e: &mut HirExpr) {
-            e.id = self.ids.fresh();
-            walk_hir_expr_mut(self, e);
-        }
-    }
-    Refresh { ids }.visit_expr(expr);
 }
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
@@ -152,7 +133,7 @@ impl<'a> Walker<'a> {
     fn mk_inc_stmt(&mut self, source: &HirExpr, span: Span) -> HirStmt {
         let class_id = source.ty.peel_class_id();
         let mut inner = source.clone();
-        refresh_ids(&mut inner, self.ids);
+        axle_hir::refresh_subtree_ids(&mut inner, self.ids);
         let inc = self.build_expr(
             span,
             HirType::Unit,
