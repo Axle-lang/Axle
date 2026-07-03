@@ -168,11 +168,9 @@ pub(super) fn link_to_executable(
 ///
 /// When neither is available, the error message points the user at
 /// both options.
-fn locate_windows_linker() -> Result<&'static str, CodegenError> {
-    if find_on_path(&[LINKER_WINDOWS_CMD]).is_some() {
-        return Ok(LINKER_WINDOWS_CMD);
-    }
-    Err(emit_err(crate::error::msg::linker_not_found()))
+fn locate_windows_linker() -> Result<PathBuf, CodegenError> {
+    find_on_path(&[LINKER_WINDOWS_CMD])
+        .ok_or_else(|| emit_err(crate::error::msg::linker_not_found()))
 }
 
 /// Append `/DEFAULTLIB:` for each user library and `/LIBPATH:` for each

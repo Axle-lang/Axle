@@ -137,7 +137,19 @@ miscompile mémoire sur extension future).
 
 ---
 
-### Finding 2 — `owned_ffi_strings` n'est jamais tronqué en sortie de boucle : libération unique au lieu de par-itération (fuite latente par-itération)
+### Finding 2 — `owned_ffi_strings` n'est jamais tronqué en sortie de boucle : libération unique au lieu de par-itération (fuite latente par-itération) — **RÉSOLU (2026-07-03)**
+
+> **Résolution.** Les frees de fin d'itération sont émis avant la back-edge sur
+> les deux formes de boucle : `hir_codegen/loops/mod.rs:176` et
+> `hir_codegen/loops/range.rs:321`
+> (`emit_owned_ffi_string_frees_above_depth(ffi_string_depth)`), avec le plancher
+> `ffi_string_depth` snapshoté sur `LoopContext` (`ctx/emit_state.rs:53`). Le slot
+> libéré est nullé, donc le sweep de sortie de fonction ne re-libère jamais. La
+> décision de propriété reste côté sema : la garde
+> `crates/axle_sema/src/hir_analyses/ffi_string_ownership.rs` retire le flag
+> owned d'une string tendue à une méthode retenante, si bien que seules les
+> strings non-échappantes sont enregistrées pour le free par-itération. Le texte
+> d'origine est conservé ci-dessous pour l'historique.
 
 **Le fait.**
 `owned_ffi_strings` est strictement croissant dans une fonction. Les push
@@ -403,7 +415,7 @@ Non urgent tant que la marge tient.
 | # | Finding | Fichier:ligne | Sévérité | Action |
 |---|---------|---------------|----------|--------|
 | 1 | Asymétrie nullage slot (chemin above_depth nulle, sortie non) → drift double-free sur future variante de free | `ctx/cleanup_chain.rs:84-101,183-207` | **S2** | Factoriser `free_owned_ffi_slot(.., NullSlot)` partagé par les 2 chemins |
-| 2 | `owned_ffi_strings` jamais tronqué en sortie de boucle → fuite par-itération | `stmt/var_decl.rs:95` ; `ctx/emit_state.rs:277-283` | **S2** (hors périmètre) | Roadmap : stamp sema d'un point de free fin-d'itération ; PAS de fix codegen |
+| 2 | `owned_ffi_strings` jamais tronqué en sortie de boucle → fuite par-itération — **RÉSOLU 2026-07-03** (frees fin d'itération `loops/mod.rs:176` + `loops/range.rs:321`, plancher `ffi_string_depth` `emit_state.rs:53`, garde sema `ffi_string_ownership.rs`) | `hir_codegen/loops/{mod,range}.rs` ; `ctx/emit_state.rs:53` | **S2** | — |
 | 3 | `lifetime_slots`/`owned_ffi_strings` exemptés d'`assert_clean`, reset non testé | `ctx/emit_state.rs:299-337` ; `exit.rs:97` | S3 | Test `reset_clears_function_scoped_stacks` |
 | 4 | Squelette LIFO `cleanup_chain` + `DenseMap` + `local_index` sans tests | `ctx/cleanup_chain.rs` (tout), `ctx/emit_state.rs:159-194`, `ctx/local_index.rs` | S3 | Tests unitaires `DenseMap` + `current_*_depth` + `build_local_index` |
 | 5 | `DenseMap::insert` : `idx + 1` débordement usize 32-bit | `ctx/emit_state.rs:184` | S4 | `idx.saturating_add(1)` |

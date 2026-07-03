@@ -205,6 +205,15 @@ sémantique runtime.
 
 ## Finding 4 — Lacunes de tests unitaires sur les chemins agrégats
 
+> **Résolution partielle (2026-07-03) — l'item resté ouvert est clos.** Le test
+> de la garde d'overflow sur compte dynamique est landé :
+> `malloc_array_dynamic_count_emits_overflow_guard`
+> (`crates/axle_codegen/src/hir_codegen/mem/tests.rs:312`) vérifie qu'un
+> `malloc<T>(n)` à compte non constant émet les intrinsics checked
+> (`@llvm.umul.with.overflow.i64` / `@llvm.uadd.with.overflow.i64`) et le trap,
+> au lieu d'un `mul`/`add` nu qui wraperait vers une allocation sous-dimensionnée.
+> C'était le finding ouvert de ce rapport dans l'index sprint-08.
+
 ### Le fait
 
 Couverture actuelle :
@@ -251,6 +260,8 @@ l'IR) :
 - `test_array_repeat_huge_uses_huge_allocator` (verrouille le Finding 1 :
   un `HugeCalloc`/`HugeAlloc` stampé doit appeler `__axle_runtime_huge_*`).
 - `test_malloc_array_dynamic_overflow_aborts` : garde le trap du produit.
+  **Fait (2026-07-03)** sous le nom `malloc_array_dynamic_count_emits_overflow_guard`
+  (`hir_codegen/mem/tests.rs:312`).
 - Cas d'erreur : `array_repeat` avec une stratégie `ArenaBump` doit rendre
   `ARRAY_REPEAT_UNEXPECTED_STRATEGY`.
 

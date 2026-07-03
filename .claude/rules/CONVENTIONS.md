@@ -396,11 +396,14 @@ the source.
 ## 7. HIR / codegen invariants
 
 ### CONV-025 — No `TypeId::new(0)` outside seeding
-**Rule**: `TypeId(0)` is the "unresolved" sentinel reserved for type-table
-seeding (`axle_hir::program::initial_types`). No production sema/codegen
-code constructs `TypeId::new(0)`.
-**Why**: `TypeId(0)` aliases the pre-seeded "Object/Unit" slot; feeding it
-to codegen silently corrupts GEP / vtable / alignment.
+**Rule**: `TypeId(0)` is the "unresolved" sentinel: ids are minted in
+registration order by `HirProgram::push_type`
+(`crates/axle_hir/src/program/mod.rs`), so index 0 belongs to the first
+type sema pre-registers (`hir_builder::passes::preregister_ids`
+`RegisterVisitor::take_type`). No production sema/codegen code
+constructs `TypeId::new(0)`.
+**Why**: a fabricated `TypeId(0)` aliases whichever type owns slot 0;
+feeding it to codegen silently corrupts GEP / vtable / alignment.
 **✅**: sema resolves the type via the naming table / stdlib metadata
 before constructing the `TypeId`.
 **❌**: `let placeholder = TypeId::new(0);` in a sema lowering.

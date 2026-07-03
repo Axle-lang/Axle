@@ -254,7 +254,18 @@ L'option 2 est la plus alignée avec la constitution ; l'option 1 est zéro-risq
 
 ---
 
-### Finding 4 — Fuite d'owned-locals sur l'arête d'unwind d'un `await` (poll appelé avec `call_id: None`)  **[S2]**
+### Finding 4 — Fuite d'owned-locals sur l'arête d'unwind d'un `await` (poll appelé avec `call_id: None`)  **[S2]** — **RÉSOLU (2026-07-03)**
+
+> **Résolution.** La correction proposée ci-dessous a été appliquée telle quelle :
+> le `CallIdCollector` de `drop_insertion` stampe désormais les nœuds `Await` /
+> `AwaitTimeout` au même titre que `Call` et les allocs-ctor
+> (`crates/axle_sema/src/hir_passes/drop_insertion/walker_ops.rs:385-393`), et
+> `await_op` passe `Some(node_id)` au poll post-await sur ses trois sites
+> (`crates/axle_codegen/src/hir_codegen/concurrency/await_op.rs:66`, `:168`, `:204`).
+> Garde-fou de régression : le sample
+> `tests/samples/compile_pass/memory/owned_locals_freed_on_await_unwind.axle`.
+> L'arête d'unwind d'un `await` purge les owned-locals vivants exactement comme
+> celle d'un `Call` may-throw. Le texte d'origine est conservé ci-dessous pour l'historique.
 
 **Le fait.**
 
@@ -347,7 +358,7 @@ En complément (et comme garde-fou de régression) des corrections F1/F2 :
 |---|---------|-----------------|----------|--------|-------------------|
 | 1 | `new Foo()` ne taint pas le caller dans `may_throw` → exception avalée chez l'appelant | `hir_analyses/may_throw.rs:217-274` ; `expr/mem/allocation.rs:128-160` ; `alloc/heap.rs:239` | **S1** | faible (1 helper + 4 bras) | faible (élargit le poll, jamais le contraire) |
 | 2 | E0005 aveugle au throw d'un ctor invoqué par `new` → trou exceptions checked | `hir_checks/exception_check.rs:95-96, 225-246` | **S2** | faible (même racine que F1) | modéré (peut rougir des `compile_pass` incorrects — à valider) |
-| 4 | Fuite d'owned-locals sur l'unwind d'un `await` (`call_id: None`) | `concurrency/await_op.rs:63,201` ; `exceptions/post_call_check.rs:122-144` | **S2** | moyen (étendre `drop_insertion` aux nodes Await) | faible (chemin exceptionnel only) |
+| 4 | Fuite d'owned-locals sur l'unwind d'un `await` — **RÉSOLU 2026-07-03** (stamp `Await`/`AwaitTimeout` dans `walker_ops.rs:385-393` + `Some(node_id)` dans `await_op.rs:66/168/204` + sample `owned_locals_freed_on_await_unwind.axle`) | `concurrency/await_op.rs` ; `drop_insertion/walker_ops.rs` | **S2** | — | — |
 | 3 | Double représentation `may_throw` (HashSet + bool) sans lecteur réel du bool | `hir_analyses/may_throw.rs:156-166` ; `program/function.rs:186` | **S3** | faible | nul (doc) à faible (suppr. champ) |
 | 5 | Lacunes de tests sur la propagation via `new` + await-unwind | `may_throw.rs` tests ; `exception_check.rs` tests ; `tests/samples/exceptions/` | **S3** | moyen | nul (ajout de tests) |
 

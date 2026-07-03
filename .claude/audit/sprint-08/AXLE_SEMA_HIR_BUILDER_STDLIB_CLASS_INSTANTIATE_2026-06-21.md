@@ -54,7 +54,19 @@ avec un commentaire (l.64-67) affirmant l'inverse de la doc `MONO_DIMS` : « Han
 
 ---
 
-### Finding 2 — Effacement de type par dimension ABI : `ArrayList<File>` et `ArrayList<Socket>` partagent l'instance, donc `.get()` renvoie le mauvais type statique
+### Finding 2 — Effacement de type par dimension ABI : `ArrayList<File>` et `ArrayList<Socket>` partagent l'instance, donc `.get()` renvoie le mauvais type statique — **RÉSOLU (2026-07-03)**
+
+> **Résolution.** Le cache d'instanciation n'est plus clé sur la dimension ABI
+> mais sur les arguments CONCRETS :
+> `let cache_key = (template_id, instantiation_key(&resolved_args));`
+> (`crates/axle_sema/src/hir_builder/stdlib_class/instantiate/mod.rs:303`).
+> `ArrayList<File>` et `ArrayList<Socket>` sont deux instances distinctes, chacune
+> avec ses `type_args` exacts, et `method_substitution` retourne les arguments de
+> cette instance précise — « `ArrayList<Socket>` returns `[Socket]`, not whatever
+> class of the same FFI dimension was seen first »
+> (`instantiate/queries.rs:19-28`). L'effacement handle-erased qui typait
+> `socketList.get(0)` en `File` a disparu. Le texte d'origine est conservé
+> ci-dessous pour l'historique.
 
 **Le fait.** La clé de cache de `try_instantiate` est `(template_id, mono_dims)` (`instantiate/mod.rs:216`). Deux arguments distincts qui partagent une dimension ABI collapsent vers la même clé. Sur un cache-hit, on renvoie l'instance existante :
 ```rust
@@ -176,13 +188,13 @@ for p in &mut new_fn.params {
 | # | Finding | Fichier:ligne | Sévérité | Type | Régression corrigée |
 |---|---------|---------------|----------|------|----------------------|
 | 1 | Doc SSOT `MONO_DIMS`/`classify` dit « classe → i32 », le code fait « → i64 » | `abi/stdlib_symbol.rs:62-64`, `ty/classify.rs:178-182` vs `instantiate/mod.rs:68-85` | **S3** | doc trompeuse sur la sûreté | nulle (doc only) |
-| 2 | Effacement par dim ABI : `.get()` typé sur la 1ʳᵉ classe vue de même dimension | `instantiate/mod.rs:216-219,375-385` | **S2** | soundness de typage (pas de miscompile) | nulle (doc) ou hors-périmètre |
+| 2 | Effacement par dim ABI : `.get()` typé sur la 1ʳᵉ classe vue de même dimension — **RÉSOLU 2026-07-03** (cache sur args concrets `instantiate/mod.rs:303` ; `method_substitution` sur les vrais `type_args` `queries.rs:19-28`) | `instantiate/mod.rs:303` ; `instantiate/queries.rs:19-28` | **S2** | soundness de typage — clos | — |
 | 3 | Classe field-less à corps → ctor `_new` natif inexistant (latent) | `synthesize.rs:158-170,225-235` | **S3** | undefined-symbol latent | nulle sur stdlib actuelle |
 | 4 | Save/restore compteurs dupliqué au lieu de `with_saved_fn_counters` | `native_fn.rs:93-134` | **S3** | drift d'invariant | nulle (helper équivalent) |
 | 5 | Aucun test unitaire sur le cœur d'instanciation | `instantiate/mod.rs` (385 l., 0 test) | **S3** | régression mémoire non détectée | nulle (ajout pur) |
 | 6 | No-op `ParamId::new(p.id.0)` + commentaire faux | `method_clone.rs:220-223` | **S4** | bruit / intention fausse | nulle |
 | 7 | `mono_dimension_in` n'aplatit que `Wrapper<User>`, match trompeur | `instantiate/mod.rs:69-84` | **S4** | clarté | nulle |
 
-**Priorité d'action** : 1 (doc dangereuse, rapide) → 4 + 6 (nettoyage mécanique sûr) → 5 (filet de tests) → 3 (durcissement classification) → 2 (à documenter ; correction réelle = `@architect`, hors consolidation).
+**Priorité d'action** : 1 (doc dangereuse, rapide) → 4 + 6 (nettoyage mécanique sûr) → 5 (filet de tests) → 3 (durcissement classification). Le 2 est clos (2026-07-03) par le cache sur arguments concrets.
 
 Aucune faille de sûreté mémoire (S1) trouvée : le périmètre est sans `unsafe`, sans pointeur brut, et les annotations type-driven que codegen GEP/sizeof sont remappées exhaustivement par `body_subst.rs`.
