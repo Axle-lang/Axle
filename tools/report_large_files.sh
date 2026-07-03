@@ -88,10 +88,17 @@ strip_cfg_test() {
 printf '%-7s %-7s %-7s %s\n' 'total' 'prod' 'tests' 'path'
 printf '%-7s %-7s %-7s %s\n' '-----' '----' '-----' '----'
 
-# `find` then process; portable across the workspace's mingw bash.
+# One awk pass emits `<total> <path>` per file — replacing a per-file
+# `wc -l` fork over every `.rs` (~900 files). Only files at/over the
+# threshold then pay the `strip_cfg_test` cost (a handful), so the ~900
+# short-file forks vanish.
 find "$ROOT" -type f -name '*.rs' -print0 |
-    while IFS= read -r -d '' f; do
-        total=$(wc -l < "$f")
+    xargs -0 -r awk '
+        FILENAME != cur { if (cur != "") print n, cur; cur = FILENAME }
+        { n = FNR }
+        END { if (cur != "") print n, cur }
+    ' |
+    while read -r total f; do
         if (( total < THRESHOLD )); then
             continue
         fi

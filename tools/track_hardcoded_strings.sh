@@ -199,33 +199,39 @@ trap 'rm -f "$HITS_FILE"' EXIT
 TOTAL=0
 FILE_COUNT=0
 
-while IFS= read -r -d $'\0' file; do
-    if is_allowed "$file"; then continue; fi
+# Collect the non-allowlisted files first (the allow-list check is a bash
+# builtin — no fork per file).
+scan_files=()
+while IFS= read -r -d '' file; do
+    is_allowed "$file" || scan_files+=("$file")
+done < <(find "$ROOT/crates" -name '*.rs' -type f -print0)
 
-    # Detect the first `#[cfg(test)]` / `mod tests` line so we stop
-    # counting at the test-module boundary. Production code above,
-    # test fixtures below. `|| true` because grep exits 1 on no
-    # match and `set -e` would otherwise abort the whole scan.
-    test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$file" 2>/dev/null | head -1 | cut -d: -f1 || true)
-    [[ -z "$test_start" ]] && test_start=999999
-
-    # Count code lines (not pure doc / line comments) carrying a
-    # `"..."` literal. Cheap heuristic: bail on `//` line-start (any
-    # leading whitespace), include everything else with at least one
-    # double-quoted token.
-    count=$(awk -v lim="$test_start" '
-        NR >= lim { exit }
+# One awk pass over every non-allowlisted file replaces the per-file
+# `grep|head|cut` boundary probe plus per-file counting awk (~4 forks ×
+# hundreds of files). Per file: count code lines (not pure `//` comments)
+# bearing a `"..."` literal, stopping at the first `#[cfg(test)]` / `mod
+# tests` line (the looser boundary this tracker has always used — NOT the
+# stricter `test_boundary.sh` mod-guarded one). Emits `<count> <path>` when
+# count > 0; state resets on each new file (`FILENAME` change).
+if (( ${#scan_files[@]} > 0 )); then
+    printf '%s\0' "${scan_files[@]}" | xargs -0 awk '
+        function flush() { if (cur != "" && c > 0) printf "%6d %s\n", c, cur }
+        FILENAME != cur { flush(); cur = FILENAME; c = 0; stop = 0 }
+        stop { next }
+        /^[[:space:]]*#\[cfg\(test\)\]/ { stop = 1; next }
+        /^[[:space:]]*mod tests([^A-Za-z0-9_]|$)/ { stop = 1; next }
         /^[[:space:]]*\/\// { next }
         /"[^"]*"/ { c++ }
-        END { print c+0 }
-    ' "$file")
+        END { flush() }
+    ' > "$HITS_FILE"
+fi
 
-    if (( count > 0 )); then
-        printf "%6d %s\n" "$count" "$file" >> "$HITS_FILE"
+if [[ -s "$HITS_FILE" ]]; then
+    while read -r count _; do
         TOTAL=$((TOTAL + count))
         FILE_COUNT=$((FILE_COUNT + 1))
-    fi
-done < <(find "$ROOT/crates" -name '*.rs' -type f -print0)
+    done < "$HITS_FILE"
+fi
 
 echo "Hardcoded string-literal lines outside the allow-list:"
 echo "  total lines : $TOTAL"
