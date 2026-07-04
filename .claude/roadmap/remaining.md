@@ -285,6 +285,70 @@ générique en couche L0). **Livré et vert** :
     non-représentable, `FreeString` généralisable à tout `string[]` possédé.
   Contrat CONV-001 tenu (disposition stampée par sema, transcrite par codegen).
 
+### 0.05. Sprint-11 bug residuals — fix pass (état)
+
+Second fix pass over the 12 `.claude/audit/sprint-11/bugs/` reports. The
+safe, bounded residuals were closed; a few remain deferred with a reason.
+
+**Livré** :
+- **Runtime** : arène OOM-raise hissé hors de `with_state` (`ArenaChunk::new`
+  redevient leaf ; invariante du module de nouveau exacte) ; packing `mark`
+  saturé en release ; `mutex` `UNLOCKS++` déplacé après les gardes d'erreur ;
+  `arena.rs` end-addr en `usize` ; `from_rust`/`from_bytes` renvoient le
+  sentinel null sur NUL interne (plus de clobber d'exception) ; `axle_string_concat`
+  byte-exact (fin du `from_utf8_lossy`) ; `raise` tronque les NUL internes (classe
+  jamais vidée) ; commentaire `decode_byte_len` honnête.
+- **Project** : garde de slice `blank_uses` (plage inversée) ; snap frontière
+  char UTF-8 avant tout slice ; `canon` repli lexical déterministe (plus de
+  double-merge) ; manifest malformé → `lib.axle` si `main.axle` absent ; clé de
+  dédup d'import canonique (module `use_sig`, plus de `{:?}`).
+- **Stdlib build** : `cargo:warning=` sur un module avalé en prédiscovery ;
+  fallthrough type non-modelé → sentinel `<unmodeled>` (plus de `User("")`) ;
+  `internal_functions` expédié auto-suffisant (14 rôles via `with_defaults`) ;
+  canary `stdlib_metadata_shape_is_pinned_to_schema_version` (garde partielle du
+  drift de shape sous même schéma).
+- **Sema** : `field_access` anti-cascade sur receveur `Error` ; message dédié
+  `qualified_path_unsupported` pour `A::B::C` ; `match_not_exhaustive_nullable`
+  (nomme `null` pour un nullable non-enum) ; choke-point unique d'invalidation de
+  narrowing (compound/inc-dec, behaviour-preserving) ; const-fold ne substitue
+  plus un `Local` sous `AddrOf` ; vecteurs `INDEX_ARG_EXPECTED_TY = "integer"` ;
+  garde build stdlib « enums payload-free » ; détecteur d'ambiguïté enum
+  cross-module (`enum_module_count` + `ambiguous_stdlib_enum`, latent).
+
+**Différé (avec raison)** :
+- **Trait-throws impl-side** (`SEMA_BOUNDS_TRAIT_CONFORMANCE` S2-001 impl / S3-002)
+  — un check `impl.throws ⊆ contract.throws` par nom a été **tenté puis reverté**
+  (2ᵉ fois) : les contrats de traits stdlib **synthétisés** (`Closeable`,
+  `InputStream`, …) portent un `throws` **vide** au point où les impls sont
+  vérifiés (les throws de méthode de trait ne survivent pas au pipeline
+  prédiscovery/metadata), donc tout impl lançant `IOException` serait rejeté et
+  casserait la stdlib. **Prérequis** : capturer les throws de méthode de trait à
+  travers la synthèse (build.rs metadata + `synthesize_trait`) avant de ré-activer
+  le check.
+- **Visitor choke-points** (`SEMA_VISITOR_WILDCARD_AUDIT`, S1×5 + S2×~6) — refactor
+  structurel des walkers sûreté (escape/collector, arena/escape, drop_insertion,
+  async_check, double_await, break_continue, definite_assignment) vers des
+  classifieurs exhaustifs `axle_hir` (`is_loop`/`escape_positions`/
+  `move_into_owner_targets`/`is_suspension_point`/…). **Latent** (aucun trou
+  déclenchable sur l'ensemble actuel de variants) et haut risque (toucher la
+  sûreté mémoire) → à faire classifieur-par-classifieur dans une passe dédiée.
+- **Runtime** : re-throw cross-thread d'une exception heap par ptr brut (UAF si
+  l'objet vit dans l'arène du worker — dépend de la garantie escape sema,
+  `@architect`) ; leak `axle_future_cancel` d'un `Future<string>` résolu (besoin
+  d'un descripteur de propriété codegen).
+- **Stdlib metadata F1** : fix complet = remplacer `generic_body: Option<HirFunction>`
+  par une struct export shallow (retire le canal de drift ; le canary n'est que
+  partiel).
+- **Sema** : shuffle-via-variable (rejeter un masque non-`ArrayInit` exige de
+  const-évaluer la variable — un rejet global sur-rejette un `let idx=[…]` que
+  codegen gère) ; exhaustivité const-bool (`ConstEq`, besoin d'une table de
+  valeurs const dans la walk) ; substitution const en `AddrOf` fermée, mais la
+  généralisation « id non résolu → échec bruyant » de la monomorphisation
+  générique (B1-B5) reste différée (latent-inatteignable) ; visibilité champ
+  multi-module (ACCESS-02), remontée base_chain de `lookup_field` (ACCESS-03).
+- **Project** : récursion non bornée (`parse_file`/`visit`) → stack overflow sur
+  graphe profond adverse (cap de profondeur en backlog).
+
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
 The sprint-08 `hir_passes` audits (refcount_balance / drop_insertion /
