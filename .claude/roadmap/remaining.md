@@ -341,12 +341,26 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
   Iso-comportement (mêmes bras no-op qu'avant). `handle_stmt.rs` splitté (→ `handle_decl.rs`)
   pour rester sous le cap. Rapport clos.
 
+- **PATTERN N2 (const-bool exhaustivité)** — **CORRIGÉ** : `FunctionCtx::const_bool_locals`
+  (peuplée en `var_decl` pour un `const b = <bool>`, sound car un `const` n'est jamais
+  réassigné) est lue par l'exhaustivité bool, qui résout un `ConstEq` vers la valeur du const.
+  `match b { YES=>.., NO=>.. }` n'est plus faux-rejeté ; le cas single-const reste non-exhaustif.
+- **GENERICS B1 (fail-loud clone méthode)** — **CORRIGÉ** : `filter_map` (compaction → décalage
+  `MethodId`) → boucle qui propage `SemanticError::generic_method_clone_failed` (E0001) au lieu
+  de corrompre la table. Validé : build stdlib complet + corpus ne le déclenchent jamais.
+
 **Différé (avec raison, chemin scopé)** :
 - **Stdlib metadata F1** : fix complet = `generic_body: Option<HirFunction>` → struct
-  export shallow (retire le canal de drift ; le canary n'est que partiel).
-- **Sema** : shuffle-via-variable + exhaustivité const-bool (`ConstEq`) — les deux
-  exigent une const-évaluation au site du check (infra absente) ; edge cases.
-  Monomorphisation générique B1-B5 (noisy-fail) : latent-inatteignable + load-bearing.
+  export shallow (retire le canal de drift ; le canary n'est que partiel). Massif (miroir
+  de tout l'arbre HIR).
+- **VECTOR shuffle-via-variable** : le masque de la passe `let idx = [..]` est un binding
+  **Mutable** (`let`, pas `const`) ; le valider exige de suivre la const-valeur d'un local
+  mutable avec invalidation-sur-réassignation — la complexité que `var_decl` évite
+  délibérément (cf. commentaire `bounds_scope`). Échec = erreur de compil sûre (IR-verify),
+  pas un miscompile. Non-const `let idx=compute()` reste laxiste.
+- **GENERICS B2-B5** (noisy-fail `body_remap`) : chemin user-facing, dépend de la complétude
+  de la map d'ids (invariant subtil, non-local) ; durcissement erroné casserait des collections
+  user hors corpus. Après analyse dédiée, pas en balayage. B6 : non-bug (clé `Debug` injective).
 
 **Vérifiés NON-ISSUE (aucun correctif requis)** :
 - **S2-2 runtime (UAF cross-thread)** — l'escape analysis marque tout objet thrown

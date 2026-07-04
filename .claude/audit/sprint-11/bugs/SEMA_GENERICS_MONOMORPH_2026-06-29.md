@@ -2,17 +2,26 @@
 
 Doc drifts B3/B7 corrigés. Living état : `.claude/roadmap/remaining.md` §0.05.
 
-## Ouvert — famille « fallback identité silencieux » (durcissement noisy-fail différé)
+## Ouvert — famille « fallback identité silencieux » (durcissement noisy-fail)
 
-Tous **latents-inatteignables** aujourd'hui (les collections n'appellent que leurs propres
-méthodes + builtins ; le collecteur build-side est exhaustif). Le design encode une
-miscompilation silencieuse au lieu d'un échec bruyant en cas de drift metadata / classe mixte.
-Fix commun : remplacer chaque `unwrap_or(id)` / drop d'entrée non résolue par un
-`SemanticError` interne propagé (miroir du guard `unportable` du collecteur).
+**B1 CORRIGÉ** : `instantiate/mod.rs` — le `filter_map` (compaction silencieuse → décalage
+`MethodId`) est remplacé par une boucle qui **échoue bruyamment**
+(`SemanticError::generic_method_clone_failed`, E0001) au lieu de corrompre la table. Un
+`clone_method_for_instance` `None` est toujours une dérive (fid invalide / mangling raté),
+jamais un skip légitime — indépendant des types user. Validé : le build stdlib complet (toutes
+collections instanciées) + corpus intégration ne le déclenchent jamais.
 
-- **B1** `instantiate/mod.rs` : `filter_map` compacte le `Vec` de méthodes → décalage `MethodId`
-  → mis-dispatch/corruption ABI si un `clone_method_for_instance` échoue (classe mixte natif-mangle-faillible).
-  Contraste : la synthèse corrige par nom (`remap_template_method_slots`), l'instanciation compacte.
+**B2/B3/B4/B5 différés (risque > B1)** : tous dans `body_remap.rs::remap_stdlib_body`, sur le
+chemin **user-facing** (remap de toute collection utilisée dans du code user, pas seulement le
+build stdlib). Leur correction dépend de la **complétude** de la map d'ids (l'invariant
+« collecteur exhaustif » du commentaire du module) — subtil et non-local, contrairement au
+`None` catégorique de B1. Un durcissement erroné casserait l'usage user de collections dans des
+cas que le corpus (11 samples) ne couvre pas forcément. À faire après une analyse dédiée de la
+construction de `type_map`/`fn_map`/`string_map`, pas dans une passe balayage.
+
+Tous **latents-inatteignables** aujourd'hui (collections n'appellent que leurs propres méthodes
++ builtins ; collecteur build-side exhaustif). Les résiduels B2-B5 :
+
 - **B2** `generic_template.rs`/`body_remap.rs` : `FunctionId` non résolu laissé identité (free-fn /
   `SuperCall.base_ctor` / `CoroCreate.resume`) → mauvaise fonction appelée.
 - **B3** `body_remap.rs` : `map_tid` `unwrap_or(id)` → `TypeId` non résolu laissé identité → mauvaise
