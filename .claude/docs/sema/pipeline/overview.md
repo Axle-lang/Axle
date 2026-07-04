@@ -124,7 +124,8 @@ The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedu
 The three interleaved transforms sit inside the check block by design :
 
 - `refcount_balance` `requires: ["ownership"]`: runs **after** `ownership::check` (so the walker observes the user-visible binding shape) and **before** `drop_insertion` (so drop_insertion sees the balanced `RefcountInc` / `RefcountDec` pairs).
-- `drop_insertion` `requires: ["refcount_balance"]`: runs **after** `refcount_balance` and **before** `exception_check`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation. It is the one transform that also pushes errors.
+- `drop_insertion` `requires: ["refcount_balance"]`: runs **after** `refcount_balance`, so it sees the balanced `RefcountInc` / `RefcountDec` pairs. It is the one transform that also pushes errors.
+- `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Schedule::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 
 One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires: ["double_await"]` (groups the concurrency diagnostics).

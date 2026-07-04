@@ -172,7 +172,6 @@ impl<'a> SemaPipeline<'a> {
             timed(self.prof, "returns-owned-string", 1, || {
                 crate::hir_analyses::returns_owned_string::compute(&mut self.ctx.program)
             });
-            self.ctx.program.analyses_run.returns_owned_string = true;
             // Hoist nested owned-string temporaries into named bindings
             // before the cleanup passes run, so the FFI-string ownership
             // analysis frees them instead of leaking the temporary. Pure
@@ -289,7 +288,6 @@ impl<'a> SemaPipeline<'a> {
     /// it on a HIR a blocking check has rejected is safe.
     fn run_ffi_string_ownership(&mut self) {
         crate::hir_analyses::ffi_string_ownership::compute(&mut self.ctx.program);
-        self.ctx.program.analyses_run.ffi_string_ownership = true;
     }
 
     /// Phase B (inlining half) + Phase F. Runs after the safety

@@ -83,6 +83,10 @@ fn collect_candidate_reads(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut 
 }
 
 pub(crate) fn compute(program: &mut HirProgram) {
+    // Attestation is coupled to the work: the bit is flipped here, in the
+    // pass that does it, so the two cannot drift.
+    program.analyses_run.ffi_string_ownership = true;
+
     // The native `String` shims whose result a `let s = call()` local owns
     // — the one shared build (see `string_facts`).
     let native_string_fns = crate::hir_shared::string_facts::native_string_fns(program);

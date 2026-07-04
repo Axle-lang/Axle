@@ -70,7 +70,11 @@ fn blocking_checks() -> Result<Schedule<HirProgram, Vec<SemanticError>, CheckFla
         step("drop_insertion", &["refcount_balance"], |p, e| {
             transforms::drop_insertion::run(p, e)
         }),
-        step("exception_check", &[], |p, e| {
+        // `exception_check` must observe the cleanups drop insertion
+        // synthesised: a generated dtor can throw, and its inserted
+        // drop/cleanup edges must be present before exception
+        // propagation is verified.
+        step("exception_check", &["drop_insertion"], |p, e| {
             checks::exception_check::check(p, e)
         }),
         step("flow", &[], |p, e| checks::flow::check(p, e)),
