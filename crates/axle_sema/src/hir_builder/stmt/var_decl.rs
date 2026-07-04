@@ -121,6 +121,13 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             if r != IntRange::unknown() {
                 ctx.fn_ctx.bounds_scope.bind_local(local, r);
             }
+            // Record a `const b = true` binding's value so a bool `match`
+            // whose arms are these consts (`ConstEq`) can prove it covers
+            // both `true` and `false`. Safe past the declaration for the same
+            // reason as the range: a `const` is never reassigned.
+            if let axle_hir::HirExprKind::BoolLiteral(b) = init_expr.kind {
+                ctx.fn_ctx.const_bool_locals.insert(local, b);
+            }
         }
     }
 

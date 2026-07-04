@@ -18,8 +18,10 @@ use crate::hir_builder::expr::convert_expression;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, HirTypeDef};
-use std::collections::HashSet;
+use axle_hir::{
+    HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, HirTypeDef, LocalId,
+};
+use std::collections::{HashMap, HashSet};
 
 use pattern_lower::{convert_pattern, peel_user_id};
 
@@ -99,7 +101,9 @@ fn check_exhaustiveness(
     scrutinee_ty: &HirType,
     span: Span,
 ) {
-    if matches!(scrutinee_ty, HirType::Error) || is_match_exhaustive(arms, scrutinee_ty) {
+    if matches!(scrutinee_ty, HirType::Error)
+        || is_match_exhaustive(arms, scrutinee_ty, &ctx.fn_ctx.const_bool_locals)
+    {
         return;
     }
     match missing_enum_variants(ctx, arms, scrutinee_ty) {
@@ -173,7 +177,11 @@ fn pattern_is_irrefutable(pat: &HirPattern) -> bool {
 /// `match_not_exhaustive` diagnostic. We deliberately don't try to
 /// prove integer / class exhaustiveness — those would need
 /// range-coverage / closed-set analysis well beyond the MVP.
-fn is_match_exhaustive(arms: &[HirMatchArm], scrutinee_ty: &HirType) -> bool {
+fn is_match_exhaustive(
+    arms: &[HirMatchArm],
+    scrutinee_ty: &HirType,
+    const_bools: &HashMap<LocalId, bool>,
+) -> bool {
     let irrefutable =
         |arm: &HirMatchArm| arm.guard.is_none() && pattern_is_irrefutable(&arm.pattern);
     if arms.iter().any(irrefutable) {
@@ -186,7 +194,7 @@ fn is_match_exhaustive(arms: &[HirMatchArm], scrutinee_ty: &HirType) -> bool {
             if arm.guard.is_some() {
                 continue;
             }
-            collect_bool_literals(&arm.pattern, &mut has_true, &mut has_false);
+            collect_bool_literals(&arm.pattern, const_bools, &mut has_true, &mut has_false);
         }
         return has_true && has_false;
     }
@@ -267,15 +275,32 @@ fn pattern_covers_null(pat: &HirPattern) -> bool {
     }
 }
 
-/// Walk a pattern looking for `BoolLiteral` leaves (including those
-/// inside an or-pattern). Used by [`is_match_exhaustive`].
-fn collect_bool_literals(pat: &HirPattern, has_true: &mut bool, has_false: &mut bool) {
+/// Walk a pattern looking for `bool`-covering leaves (including those
+/// inside an or-pattern). A `BoolLiteral` covers its value directly; a
+/// `ConstEq` whose value is a `const` boolean local (`match b { YES => …
+/// }`) covers the recorded value of that const. Used by
+/// [`is_match_exhaustive`].
+fn collect_bool_literals(
+    pat: &HirPattern,
+    const_bools: &HashMap<LocalId, bool>,
+    has_true: &mut bool,
+    has_false: &mut bool,
+) {
     match pat {
         HirPattern::BoolLiteral(true) => *has_true = true,
         HirPattern::BoolLiteral(false) => *has_false = true,
+        HirPattern::ConstEq { value } => {
+            if let HirExprKind::Local(id) = &value.kind {
+                match const_bools.get(id) {
+                    Some(true) => *has_true = true,
+                    Some(false) => *has_false = true,
+                    None => {}
+                }
+            }
+        }
         HirPattern::Or(branches) => {
             for b in branches {
-                collect_bool_literals(b, has_true, has_false);
+                collect_bool_literals(b, const_bools, has_true, has_false);
             }
         }
         _ => {}
@@ -420,7 +445,7 @@ mod tests {
             ),
             span: sp(),
         };
-        assert!(is_match_exhaustive(&[arm], &HirType::I32));
+        assert!(is_match_exhaustive(&[arm], &HirType::I32, &HashMap::new()));
         // A plain literal-only or-pattern stays refutable.
         let refutable = HirPattern::Or(vec![HirPattern::IntLiteral(1), HirPattern::IntLiteral(2)]);
         assert!(!pattern_is_irrefutable(&refutable));
