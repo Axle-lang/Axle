@@ -290,7 +290,33 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             // Every other statement either holds no branch join or is a
             // straight-line carrier; the default walk descends into its
             // sub-expressions, which is where reads / assigns surface.
-            _ => axle_hir::visitor::walk_hir_stmt(self, stmt),
+            // Enumerated (not `_`) so a NEW branch-joining statement can't be
+            // silently walked straight-line — which would miss the join and
+            // let a partially-assigned local read as definitely-assigned
+            // (the E0010 the codegen ICE this rule guards depends on).
+            HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Error => axle_hir::visitor::walk_hir_stmt(self, stmt),
         }
     }
 
@@ -334,9 +360,65 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 survivors.push(self.assigned.clone());
                 self.join(survivors);
             }
-            // Every other expression kind is straight-line: descend via
-            // the default exhaustive walk so reads inside it are seen.
-            _ => walk_hir_expr(self, expr),
+            // Every other expression kind is straight-line: descend via the
+            // default exhaustive walk. Enumerated (not `_`) so a NEW
+            // branch-joining expression can't be walked straight-line and
+            // over-approximate the assigned set, masking an E0010.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::Spawn(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::Error => walk_hir_expr(self, expr),
         }
     }
 }

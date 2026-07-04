@@ -79,6 +79,7 @@
 
 mod collectors;
 mod emit_dec;
+mod handle_decl;
 mod handle_stmt;
 mod returns_fresh;
 mod terminates;

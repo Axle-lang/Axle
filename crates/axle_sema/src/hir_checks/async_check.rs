@@ -157,7 +157,33 @@ impl HirVisit for AsyncRules<'_> {
             HirStmtKind::TryResources(_) => self.scoped("try-with-resources", stmt),
             HirStmtKind::Synchronized(_) => self.scoped("synchronized", stmt),
             HirStmtKind::Defer(_) => self.scoped("defer", stmt),
-            _ => walk_hir_stmt(self, stmt),
+            // Not a loop and not a suspend-protected scope: plain descent.
+            // Enumerated (not `_`) so a NEW loop-bearing statement (missing a
+            // `loop_depth` bump → an inner `await` wrongly un-gated) or a NEW
+            // cleanup-bearing scope (missing `scoped()` → cleanup not replayed
+            // on the suspend edge) breaks the build and forces a decision.
+            HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Error => walk_hir_stmt(self, stmt),
         }
     }
 
@@ -182,7 +208,69 @@ impl HirVisit for AsyncRules<'_> {
                     self.errors
                         .push(SemanticError::async_arena_alloc(expr.span));
                 }
-                _ => {}
+                // Not a suspension point and not an arena alloc: no async gate
+                // here. Enumerated (not `_`) so a NEW await-like suspension
+                // form, or a NEW per-frame arena allocation, cannot reach an
+                // async body ungated — which would miscompile the flat
+                // state-machine coroutine.
+                HirExprKind::IntLiteral(_)
+                | HirExprKind::FloatLiteral(_)
+                | HirExprKind::BoolLiteral(_)
+                | HirExprKind::CharLiteral(_)
+                | HirExprKind::StringLiteral(_)
+                | HirExprKind::NullLiteral
+                | HirExprKind::Local(_)
+                | HirExprKind::Param(_)
+                | HirExprKind::Global(_)
+                | HirExprKind::Field(_)
+                | HirExprKind::SafeField(_)
+                | HirExprKind::Index(_)
+                | HirExprKind::ScopedPath { .. }
+                | HirExprKind::This
+                | HirExprKind::ArithBinary(_)
+                | HirExprKind::CmpBinary(_)
+                | HirExprKind::LogicBinary(_)
+                | HirExprKind::BitBinary(_)
+                | HirExprKind::RangeBinary(_)
+                | HirExprKind::StringConcat { .. }
+                | HirExprKind::Unary(_)
+                | HirExprKind::MallocArray(_)
+                | HirExprKind::TupleAccess { .. }
+                | HirExprKind::Block(_)
+                | HirExprKind::Ternary(_)
+                | HirExprKind::Match(_)
+                | HirExprKind::MatchType(_)
+                | HirExprKind::NullCoalesce(_)
+                | HirExprKind::IncDec(_)
+                | HirExprKind::Deref(_)
+                | HirExprKind::AddrOf(_)
+                | HirExprKind::TryUnwrapShared(_)
+                | HirExprKind::Downgrade(_)
+                | HirExprKind::UpgradeWeak(_)
+                | HirExprKind::WeakDec(_)
+                | HirExprKind::Cast(_)
+                | HirExprKind::TypeCheck(_)
+                | HirExprKind::AsyncBlock(_)
+                | HirExprKind::TaskIsAlive(_)
+                | HirExprKind::FutureIsDone(_)
+                | HirExprKind::CoroCreate(_)
+                | HirExprKind::Lambda(_)
+                | HirExprKind::Call(_)
+                | HirExprKind::HeapAlloc(_)
+                | HirExprKind::StackAlloc(_)
+                | HirExprKind::SharedAlloc(_)
+                | HirExprKind::StructInit(_)
+                | HirExprKind::EnumCtor { .. }
+                | HirExprKind::ArrayInit(_)
+                | HirExprKind::TupleInit(_)
+                | HirExprKind::ArrayRepeat { .. }
+                | HirExprKind::Assign(_)
+                | HirExprKind::Compound(_)
+                | HirExprKind::Spawn(_)
+                | HirExprKind::RefcountInc { .. }
+                | HirExprKind::RefcountDec { .. }
+                | HirExprKind::ShareOwned(_)
+                | HirExprKind::Error => {}
             }
         }
         if let HirExprKind::Spawn(inner) = &expr.kind {

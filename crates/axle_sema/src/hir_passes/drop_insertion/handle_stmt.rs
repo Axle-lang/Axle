@@ -7,22 +7,20 @@
 //! recurse into their bodies. Split into its own file because the
 //! per-binding ownership reasoning is the densest part of the walker.
 
-use super::collectors::{peel_to_local, AssignPairs};
-use super::{
-    classify_array_buffer_init, collect_exit_escaping_locals, collect_locals, is_drop_owned_object,
-    is_heap_array, is_returnable_pod, Walker,
-};
+use super::collectors::AssignPairs;
+use super::{collect_exit_escaping_locals, collect_locals, is_returnable_pod, Walker};
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_stmt_rewrite, HirVisit};
 use axle_hir::NodeBuilder;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
 use std::collections::HashSet;
 
 impl Walker<'_> {
     /// Push a binding onto the innermost cleanup scope, or record a
     /// scope-imbalance diagnostic when the walker drifted from the
-    /// block structure (should be unreachable).
-    fn register_cleanup(&mut self, local: LocalId) {
+    /// block structure (should be unreachable). `pub(super)` so the
+    /// per-binding handlers in `handle_decl` register through it.
+    pub(super) fn register_cleanup(&mut self, local: LocalId) {
         match self.scopes.last_mut() {
             Some(scope) => scope.push(local),
             None => self
@@ -83,215 +81,6 @@ impl Walker<'_> {
                 self.deregister_cleanup(target);
             }
         }
-    }
-
-    /// Register the scope-exit cleanup a `let` binding owns, then re-emit
-    /// the declaration. Each binding shape (stack class with dtor, `own ↔
-    /// Shared` transition, `try_unwrap` recovery, heap array, owning enum,
-    /// `Shared`/`Weak`) gets its own anti-double-free reasoning, documented
-    /// inline at each gate.
-    fn handle_variable_decl(
-        &mut self,
-        decl: axle_hir::HirVariableDecl,
-        span: axle_diagnostics::Span,
-        out: &mut Vec<HirStmt>,
-    ) {
-        // Snapshot the owned-local cleanups active while `init` runs —
-        // before this binding is registered — so a throwing call in the
-        // initialiser unwinds them on the synthesized post-call edge.
-        if let Some(init) = &decl.init {
-            self.stamp_throwing_calls(init, span);
-        }
-        // Track every binding whose type carries a heap allocation we own.
-        // The emit-site looks the type back up to pick the right cleanup
-        // shape (`RefcountDec` / `FreeArray` / `LibcFree`).
-        if let Some(class) = self.stack_alloc_class_with_dtor(&decl) {
-            self.stack_dtor_classes.insert(decl.local, class);
-            self.register_cleanup(decl.local);
-            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
-            return;
-        }
-        // A binding consumed by an `own ↔ Shared<T>` transition has its
-        // storage reclaimed by the transition lowering itself; registering
-        // a scope-exit release for it would double-free.
-        if self.transition_consumed.contains(&decl.local) {
-            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
-            return;
-        }
-        if is_drop_owned_object(&decl.ty) {
-            self.register_owned_object_cleanup(decl, span, out);
-            return;
-        }
-        // A local of an enum that owns a `string` payload needs a
-        // tag-keyed scope-exit `DropEnumPayload`. The inline value is
-        // a single owner: `let b = a` copies the same storage, so
-        // register only the first owner and reuse every anti-double-
-        // free skip (alias, moved-out, explicit free).
-        if let HirType::User(enum_id) = &decl.ty {
-            if self.owning_enums.contains(enum_id) {
-                let aliases = decl
-                    .init
-                    .as_ref()
-                    .and_then(peel_to_local)
-                    .is_some_and(|src| self.owned_enum_locals.contains(&src));
-                let skip = aliases
-                    || self.moved_out.contains(&decl.local)
-                    || self.explicit_freed.contains(&decl.local);
-                if !skip {
-                    self.owned_enum_locals.insert(decl.local);
-                    self.register_cleanup(decl.local);
-                }
-                out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
-                return;
-            }
-        }
-        // A `HeapShared<T>` and a `Nullable<Shared<T>>` (the value
-        // `Weak.upgrade` recovers) each need a null-safe strong refcount
-        // dec, balanced one-for-one by `refcount_balance`'s `RefcountInc`
-        // at every alias site — so each alias keeps its own dec (no
-        // collapse). A `Weak<T>` (`HeapWeak`) is different: it is released
-        // with a `WeakDec` that has NO `WeakInc` counterpart in the HIR,
-        // so `refcount_balance` cannot raise the weak count at an alias.
-        // Its alias balancing is therefore a *collapse* — like an array
-        // buffer — handled separately just below.
-        let is_strong_shared = matches!(decl.ty, HirType::HeapShared(_))
-            || matches!(&decl.ty, HirType::Nullable(i) if matches!(i.as_ref(), HirType::HeapShared(_)));
-        let is_weak = matches!(decl.ty, HirType::HeapWeak(_));
-        if is_heap_array(&decl.ty) {
-            // A dynamic `T[]` buffer (the `FreeArray` path) is a single-owner
-            // libc backing: freed once no matter how many local names reach
-            // it. `OriginMap` is blind to array buffers (a `T[]` comes from a
-            // `Call` or an alias, never an alloc node it tracks), so the
-            // aliasing notion must be the same one the *reassignment* defuse
-            // uses — `peel_to_local` + `owned_array_locals`. Apply the full
-            // anti-double-free triplet, symmetric with the `DropArray` path
-            // (`register_owned_object_cleanup`): an alias of an already-owned
-            // buffer (`let a = b`), a `moved_out` local (passed `own`), and an
-            // `explicit_freed` local (`free(a)`) all already free the buffer,
-            // so a second `FreeArray` here would double-free.
-            let is_alias = decl
-                .init
-                .as_ref()
-                .and_then(peel_to_local)
-                .is_some_and(|src| self.owned_array_locals.contains(&src));
-            let skip = is_alias
-                || self.moved_out.contains(&decl.local)
-                || self.explicit_freed.contains(&decl.local);
-            if !skip {
-                self.owned_array_locals.insert(decl.local);
-                self.register_cleanup(decl.local);
-            }
-        } else if is_strong_shared {
-            // The strong-refcount bindings are the opposite of a single-owner
-            // buffer — a `HeapShared<T>` and a `Nullable<HeapShared<T>>` each
-            // keep their own scope-exit dec, balanced one-for-one by the
-            // matching `RefcountInc` that `transforms::refcount_balance`
-            // prepends at every alias site (its `is_inc_balanced_shared` is
-            // the exact dual of `is_strong_shared` here). None of `moved_out`
-            // / `explicit_freed` may skip this dec: a `Shared` passed `own`
-            // receives a balancing inc at the boundary, and `free()` is not
-            // legal on a `Shared`.
-            self.register_cleanup(decl.local);
-        } else if is_weak {
-            // A `Weak<T>` is released with a `WeakDec` that has no `WeakInc`
-            // counterpart, so `refcount_balance` cannot raise the weak count
-            // at an alias. A naive per-alias `WeakDec` would therefore
-            // double-decrement: `let w2 = w1` produces two `WeakDec`s over a
-            // weak count that `downgrade` raised only once → the second dec
-            // underflows (release: wrap to u32::MAX leak; debug: the runtime
-            // tripwire aborts). Collapse the weak slot exactly like an array
-            // buffer — `peel_to_local` + `owned_weak_locals` — so an alias of
-            // an already-owned weak reuses the existing `WeakDec` and the
-            // slot is decremented exactly once.
-            let is_alias = decl
-                .init
-                .as_ref()
-                .and_then(peel_to_local)
-                .is_some_and(|src| self.owned_weak_locals.contains(&src));
-            if !is_alias {
-                self.owned_weak_locals.insert(decl.local);
-                self.register_cleanup(decl.local);
-            }
-        }
-        out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
-    }
-
-    /// Register the scope-exit cleanup for an `is_drop_owned_object` binding
-    /// — a `try_unwrap` recovery, a heap array buffer, or a fresh owned
-    /// object from a call. A plain surviving `HeapAlloc` has ESCAPED
-    /// (`escape_promote` would have rewritten a non-escaping `new T()` to
-    /// `StackAlloc`), so it is left for its new owner to free.
-    fn register_owned_object_cleanup(
-        &mut self,
-        decl: axle_hir::HirVariableDecl,
-        span: axle_diagnostics::Span,
-        out: &mut Vec<HirStmt>,
-    ) {
-        // The `Shared.try_unwrap` recovery (`Nullable<HeapOwned<T>>`) is a
-        // fresh libc allocation the escape pass cannot stack-promote and
-        // that this scope still owns — register it for a scope-exit
-        // dtor-then-free. The `moved_out` skip covers a recovery that is
-        // itself consumed (passed as an argument / stored), whose new owner
-        // frees it; the `explicit_freed` skip mirrors the array-buffer path
-        // below — should `free(recovered)` become expressible on this
-        // `Nullable<HeapOwned>` shape, the explicit free already releases
-        // it, so a scope-exit `DropOwnedObject` would double-free.
-        let recovered = decl
-            .init
-            .as_ref()
-            .is_some_and(|init| matches!(init.kind, HirExprKind::TryUnwrapShared(_)));
-        if recovered {
-            let skip =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
-            if !skip {
-                self.register_cleanup(decl.local);
-            }
-            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
-            return;
-        }
-        // A heap array buffer (`T[N](v)` / `malloc<T>(n)`, typed
-        // `HeapOwned<T>` by `promote_array_size`) is a libc/mmap allocation
-        // this scope owns — register it for a tier-aware scope-exit
-        // `DropArray`. `classify_array_buffer_init` returns `None` for a
-        // stack-promoted (alloca) or arena buffer, or an unknown-size huge
-        // buffer — leave those un-freed. Reuse every anti-double-free skip:
-        // alias collapse (`let b = a`), moved-out (arg / field-store /
-        // spawn), and an explicit `free(local)`. Aliasing is decided on
-        // `peel_to_local` + `owned_array_locals` — the single notion the
-        // `FreeArray` path and the reassignment defuse share. `OriginMap`
-        // cannot serve here (it does not track `ArrayRepeat` / `MallocArray`
-        // alloc nodes, so `resolve` is always `None` for this init), and its
-        // `Field`/`Index` peeling would over-collapse a `let a = obj.buf`
-        // onto `obj`'s allocation.
-        if let Some(plan) = decl.init.as_ref().and_then(classify_array_buffer_init) {
-            let is_alias = decl
-                .init
-                .as_ref()
-                .and_then(peel_to_local)
-                .is_some_and(|src| self.owned_array_locals.contains(&src));
-            let skip = is_alias
-                || self.moved_out.contains(&decl.local)
-                || self.explicit_freed.contains(&decl.local);
-            if !skip {
-                self.array_drops.insert(decl.local, plan);
-                self.owned_array_locals.insert(decl.local);
-                self.register_cleanup(decl.local);
-            }
-        } else if self.call_returns_fresh_owned(decl.init.as_ref()) {
-            // `let m = make()` where `make` provably returns a FRESH owned
-            // object (`returns_owned_fresh`): this scope is its sole owner,
-            // so free it at scope exit. Skipped when moved out (passed to an
-            // `own` param / stored / spawned) or explicitly freed; the
-            // return-referenced skip fires at the `Return` site. The
-            // fresh-return gate excludes a returned alias (`return this`),
-            // so this never double-frees.
-            let skip =
-                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
-            if !skip {
-                self.register_cleanup(decl.local);
-            }
-        }
-        out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
     }
 
     /// Flush the cleanup chain at a `return`. The returned value is
@@ -415,19 +204,42 @@ impl Walker<'_> {
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Continue, span));
             }
-            // If / Block / TryCatch / Synchronized recurse
-            // into their sub-blocks (via the scope-managing
-            // `rewrite_block`); TryResources / Defer / leaves re-emit
-            // verbatim. Both are the exhaustive default walk — routing
-            // them through it means a new `HirStmtKind` forces a
-            // decision in `walk_stmt_rewrite` rather than landing in a
-            // silent wildcard here.
+            // If / Block / TryCatch / Synchronized recurse into their
+            // sub-blocks (via the scope-managing `rewrite_block`);
+            // TryResources / Defer / leaves re-emit verbatim through the
+            // exhaustive default walk (`walk_stmt_rewrite`).
             //
             // An expression statement holding an aliasing reassignment
             // (`a = c`, anywhere inside it) drops the target's scope-exit
             // free first, then walks normally (preserving cleanup recursion
             // into any nested block expression).
-            other => {
+            //
+            // Enumerated (not a bare `other =>`) so a NEW loop-bearing
+            // `HirStmtKind` cannot land here and skip `walk_loop_body` — which
+            // would omit the per-iteration / loop-exit refcount decrements and
+            // corrupt the drop schedule. A new variant breaks this match and
+            // forces the loop-vs-straight-line decision.
+            other @ (HirStmtKind::Expression(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Error) => {
                 match &other {
                     HirStmtKind::Expression(e) => {
                         self.stamp_throwing_calls(e, span);
