@@ -352,10 +352,35 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
 - **ACCESS-03** — `preregister_field_layouts` stocke la layout aplatie base-first,
   donc le lookup id-exact trouve déjà les champs hérités (asymétrie méthodes/champs
   bénigne).
-- **Project récursion non bornée** — **CORRIGÉ** : `parse_file` borné à
-  `MAX_IMPORT_DEPTH` (`ResolveError::ImportTooDeep`).
+- **Project récursion non bornée** — **CORRIGÉ (complet)** : `parse_file` borné à
+  `MAX_IMPORT_DEPTH` **et** `workspace::visit` à `MAX_DEP_GRAPH_DEPTH`
+  (`ResolveError::ImportTooDeep` / `WorkspaceError::DepGraphTooDeep`). Rapport clos.
 - **Enum discriminant width (S3-2)** — politique i64-puis-fit **documentée**
-  (sound : le discriminant EST la constante gravée) ; pas de changement de valeur.
+  (sound : le discriminant EST la constante gravée). Rapport clos.
+- **SCOPED-04 (type du `ScopedPath` bare pour une const associée)** — l'accès à une
+  constante associée (`Class::CONST`) **n'est pas supporté** : codegen `internal_err`
+  sur un `ScopedPath` non-enum (`aggregates/scoped_path.rs:30`). Seule une variante
+  d'enum atteint ce site (où `User(ns_id)` est correct) → pas de miscompile. Rapport clos.
+
+**Confirmés blocked / disproportionnés (investigués finement, non fixés)** :
+- **VECTOR shuffle-via-variable** + **PATTERN N2 (const-bool)** : les deux exigent de
+  const-évaluer une valeur (init de variable / valeur du const) **au site du check dans
+  `hir_builder`**, or `const_fold` tourne *après* (hir_passes) → infra absente à ce point.
+  Edge cases (over-reject rare / latent codegen). `ConstEq` porte une *référence* au const,
+  pas sa valeur.
+- **GENERICS B6 (clé cache = `Debug`)** : non-bug (le `Debug` dérivé est injectif
+  aujourd'hui). Fix « clé structurelle » = cascade `Eq`+`Hash` sur `HirType` et tout ce
+  qu'il contient (`FunctionSig`/`ArraySize`/…), OU clé-hash à **risque de collision** (pire).
+  Disproportionné pour un smell. B1-B5 (noisy-fail) : latent-inatteignable + load-bearing.
+- **VISITOR choke-points** : même le walker le plus simple (`break_continue`) a une
+  sémantique **par-variant nuancée** (un `ForLoop` visite init/cond/update à profondeur
+  *externe*, le corps à profondeur *interne*) — un classifieur `is_loop()` uniforme
+  **changerait le comportement**. Refactor par-walker à haut risque (sûreté mémoire),
+  pas un swap mécanique. Latent (aucun trou déclenchable).
+- **CROSS F1** : « struct export shallow » pour `generic_body` = mirroir figé de **tout
+  l'arbre HIR** (body = `HirBlock`/`HirStmt`/`HirExpr`), énorme. Le canary `size_of` reste
+  la garde pragmatique. F8 : intentionnel (miroir du lowering sema).
+- **RUNTIME S3-1** : voir ci-dessus (fix 4 couches + bump schéma pour une fuite bornée).
 
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
