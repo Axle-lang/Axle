@@ -50,8 +50,7 @@ pub(crate) fn assign(
         let lv_p = ctx.pretty_type(&lv_ty);
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
-    invalidate_null_narrowing(ctx, &lv, &rhs);
-    invalidate_type_narrowing(ctx, &lv);
+    invalidate_narrowing(ctx, &lv, Some(&rhs));
     ctx.make_expr(
         span,
         lv_ty,
@@ -60,6 +59,23 @@ pub(crate) fn assign(
             value: Box::new(rhs),
         }),
     )
+}
+
+/// Single invalidation choke-point every reassigning lowering routes
+/// through, so the narrowing-reset policy is value-semantic rather than
+/// split by syntactic form (plain `=` did it, compound / inc-dec did not).
+/// `value` is the assigned RHS when there is one (`x = v`, `x += v`) and
+/// `None` for `x++` / `x--` (no null-producing value). For compound and
+/// inc-dec both calls are no-ops on today's well-typed programs — their
+/// targets are numeric, never an `is`-narrowed class binding nor a
+/// null-producing value — so this is behaviour-preserving now and closes
+/// the future-soundness gap if operator overloading or a nullable-numeric
+/// path ever lets a compound rebind or null a binding.
+fn invalidate_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: Option<&HirExpr>) {
+    if let Some(v) = value {
+        invalidate_null_narrowing(ctx, lv, v);
+    }
+    invalidate_type_narrowing(ctx, lv);
 }
 
 /// Reassigning a `Local` / `Param` to a possibly-null value invalidates
@@ -124,6 +140,7 @@ pub(crate) fn compound(
             let lv_p = ctx.pretty_type(&ty);
             ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
         }
+        invalidate_narrowing(ctx, &lv, Some(&rhs));
         return ctx.make_expr(
             span,
             ty,
@@ -160,6 +177,7 @@ pub(crate) fn compound(
             let lv_p = ctx.pretty_type(&ty);
             ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
         }
+        invalidate_narrowing(ctx, &lv, Some(&rhs));
         return ctx.make_expr(
             span,
             ty,
@@ -307,6 +325,9 @@ pub(crate) fn inc_dec(
             &found, span,
         ));
     }
+    // No null-producing value (`None`); the type-narrowing drop is a no-op
+    // for the numeric target but keeps the reassignment policy uniform.
+    invalidate_narrowing(ctx, &lv, None);
     ctx.make_expr(
         span,
         ty,

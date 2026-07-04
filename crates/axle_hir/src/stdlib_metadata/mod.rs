@@ -222,6 +222,25 @@ impl StdlibMetadata {
         None
     }
 
+    /// Number of modules that declare an `enum` type named `name`. A count
+    /// `> 1` means a bare cross-module reference (`Mode::X`) is **ambiguous**:
+    /// [`find_enum_any_module`](Self::find_enum_any_module) resolves it
+    /// first-wins by module iteration order, which would silently pick one
+    /// enum's discriminants over the other. Callers use this to reject the
+    /// ambiguity rather than miscompile. Latent today (stdlib enum names are
+    /// unique), so this returns `1` for every real reference.
+    pub fn enum_module_count(&self, name: &str) -> usize {
+        self.modules
+            .iter()
+            .filter(|m| {
+                m.hir
+                    .types
+                    .iter()
+                    .any(|t| t.name == name && matches!(t.kind, HirTypeExportKind::Enum { .. }))
+            })
+            .count()
+    }
+
     /// `true` if `name` is auto-visible in every user file without an
     /// explicit `use` (entry in `[types]` or `[builtin_classes]`).
     pub fn is_prelude_auto_visible(&self, name: &str) -> bool {

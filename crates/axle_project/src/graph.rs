@@ -89,10 +89,48 @@ pub(crate) struct FileInfo {
     pub aliases: Vec<String>,
 }
 
-/// Canonicalise for use as a stable cache key; fall back to the raw
-/// path when the file can't be canonicalised yet.
+/// Canonicalise for use as a stable cache key; on failure fall back to a
+/// deterministic *lexical* normalisation (never the raw path), so the same
+/// file reached once via a canonicalising path and once via a transiently
+/// failing one cannot mint two divergent keys and get merged twice.
 pub fn canon(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+    std::fs::canonicalize(p).unwrap_or_else(|_| lexical_normalize(p))
+}
+
+/// Deterministic lexical path normalisation used only on the
+/// `canonicalize`-failed fallback: collapse `.` components and fold `..`
+/// against a preceding normal component, normalising separators. Symlinks
+/// are not resolved here (a successful `canonicalize` would have), but the
+/// mapping is stable — the point is a single cache key per file.
+fn lexical_normalize(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => match out.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                _ => out.push(".."),
+            },
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Snap `i` down to the nearest UTF-8 char boundary at or below it, also
+/// clamping to `s.len()`. A `use`-span byte index restored from a stale or
+/// overrun edit could otherwise fall mid-character and panic a `&s[..i]`
+/// slice; snapping keeps the slice valid. Spans normally land on ASCII
+/// `use`…`;` boundaries, so this is a no-op on well-formed input.
+pub(crate) fn clamp_to_char_boundary(s: &str, i: usize) -> usize {
+    let mut i = i.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
 }
 
 /// Byte ranges of the `use` declarations to suppress when forming a
@@ -310,7 +348,7 @@ pub(crate) fn parse_file(
             let segs: Vec<&str> = u.path.iter().map(|s| s.name.as_str()).collect();
             let start = u.span.start() as usize;
             let end = u.span.end() as usize;
-            let sig = format!("{}|{:?}", segs.join("::"), u.tree);
+            let sig = crate::use_sig::canonical_use_sig(&segs.join("::"), &u.tree);
 
             // Classify the whole `use` tree from the shared `path` prefix.
             // A bare `Leaf` (`use crate::config;` / `use crate::config::X;`)

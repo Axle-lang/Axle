@@ -61,6 +61,16 @@ impl HirVisitMut for ConstFolder {
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
+        // `&local`: never substitute the addressed local with its literal —
+        // `AddrOf(IntLiteral)` is the address of a non-lvalue, which codegen
+        // cannot lower. A `Local` has no rvalue children to fold, so
+        // skipping the walk here is safe; other addressed places (`&arr[i]`)
+        // are not `Local` and still fold their rvalue sub-expressions below.
+        if let HirExprKind::AddrOf(inner) = &expr.kind {
+            if matches!(inner.kind, HirExprKind::Local(_)) {
+                return;
+            }
+        }
         // Walk children first — `try_eval` is recursive itself, but
         // folding bottom-up means inner sub-trees are simplified
         // before outer evaluation, so a partially-foldable tree like

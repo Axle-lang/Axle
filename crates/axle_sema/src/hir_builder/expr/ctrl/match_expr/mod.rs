@@ -114,10 +114,21 @@ fn check_exhaustiveness(
                 span,
             ));
         }
-        // Non-enum, non-bool, no irrefutable arm — generic.
+        // Non-enum, non-bool, no irrefutable arm.
         None => {
             let pretty = ctx.pretty_type(scrutinee_ty);
-            ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+            // A nullable non-enum (`i32?`, …) whose `null` case no unguarded
+            // arm covers: name `null` explicitly, consistent with the
+            // nullable-enum path, instead of the generic message.
+            let null_uncovered = matches!(scrutinee_ty, HirType::Nullable(_))
+                && !arms
+                    .iter()
+                    .any(|a| a.guard.is_none() && pattern_covers_null(&a.pattern));
+            if null_uncovered {
+                ctx.err(SemanticError::match_not_exhaustive_nullable(&pretty, span));
+            } else {
+                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+            }
         }
     }
 }

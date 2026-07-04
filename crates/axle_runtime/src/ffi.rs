@@ -312,31 +312,29 @@ pub struct StringStruct {
     pub len: i64,
 }
 
-/// Allocate a C string from Rust bytes and write a StringStruct into
-/// `out`. Used by every `axle_*_to_string` and `axle_string_concat`
-/// entry point.
-///
-/// ## Why an out-parameter (not a by-value return)
-///
-/// Rust's `extern "C" fn foo() -> StringStruct` on Windows x64 uses a
-/// hidden `sret` pointer because StringStruct is 16 bytes. LLVM, the
-/// way axle_codegen declares these functions, emits a plain
-/// `{ ptr, i64 }` value-return — the two ABIs disagree and the call
-/// segfaults. Passing the output location explicitly avoids the
-/// hidden-pointer mismatch on every platform.
+/// Thin `String` wrapper over [`write_string_bytes`].
 fn write_string_struct(out: *mut StringStruct, s: String) {
+    write_string_bytes(out, &s.into_bytes());
+}
+
+/// Byte-exact writer for the `sret` output location: copies `bytes`
+/// verbatim (no UTF-8 validation / lossy re-encoding) into a fresh
+/// `[ i64 len | bytes | NUL ]` allocation, so `axle_string_concat` and the
+/// `axle_*_to_string` shims preserve non-UTF-8 content and interior NULs.
+/// Out-parameter (not a by-value return) because a by-value
+/// `-> StringStruct` uses a hidden `sret` pointer on Windows x64 while
+/// axle_codegen declares a plain `{ ptr, i64 }` value-return — the ABI
+/// mismatch would segfault the call.
+fn write_string_bytes(out: *mut StringStruct, bytes: &[u8]) {
     if out.is_null() {
         return;
     }
-    let bytes = s.into_bytes();
     let len = bytes.len() as i64;
-    // SAFETY: `out` was checked above. `alloc_string` writes the shared
-    // `[ i64 len | bytes | NUL ]` layout and returns the data pointer
-    // (or null after raising on OOM), so the produced string carries the
-    // same length header as every other Axle string and is released by
-    // the codegen-emitted `axle_string_free` (which subtracts the header).
+    // SAFETY: `out` checked above; `alloc_string` writes the shared
+    // `[ i64 len | bytes | NUL ]` layout and returns the data pointer (or
+    // null on OOM), released by the codegen-emitted `axle_string_free`.
     unsafe {
-        let ptr = crate::marshal::alloc_string(&bytes) as *mut c_char;
+        let ptr = crate::marshal::alloc_string(bytes) as *mut c_char;
         if ptr.is_null() {
             *out = StringStruct {
                 ptr: std::ptr::null_mut(),
@@ -394,7 +392,8 @@ pub extern "C" fn axle_string_concat(
         result.extend_from_slice(std::slice::from_raw_parts(a as *const u8, a_len));
         result.extend_from_slice(std::slice::from_raw_parts(b as *const u8, b_len));
     }
-    write_string_struct(out, String::from_utf8_lossy(&result).into_owned());
+    // Byte-exact (a `from_utf8_lossy` round-trip would mangle non-UTF-8).
+    write_string_bytes(out, &result);
 }
 
 /// i64_to_string(out, v)

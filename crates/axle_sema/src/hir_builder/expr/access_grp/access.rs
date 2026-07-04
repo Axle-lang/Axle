@@ -23,6 +23,12 @@ pub(crate) fn field_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+    // A prior error already produced `HirType::Error` on the receiver —
+    // stay quiet to avoid a second cascade diagnostic (the same
+    // anti-cascade guard `tuple_access` carries). Return the error node.
+    if matches!(receiver.ty, HirType::Error) {
+        return ctx.make_error(span, HirType::Unit);
+    }
     // Strict null discipline: a `Nullable<T>` receiver can only be
     // dereferenced when sema has proven the binding non-null in the
     // current narrowing frame (`if (x != null) { x.field }`). Anywhere

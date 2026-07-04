@@ -55,9 +55,11 @@ pub(super) fn check_array_buf_arg(
 
 /// Diagnostic-side display name of the expected integer type for
 /// the `i` slot of `Tx<L>.load(buf, i)` / `.store(buf, i, v)`. Any
-/// integer width is accepted at sema; codegen widens to `i64` via
-/// `compute_index_gep`.
-const INDEX_ARG_EXPECTED_TY: &str = "i64";
+/// integer width is accepted at sema (codegen widens to `i64` via
+/// `compute_index_gep`), so the display says `integer` — advising a
+/// specific `i64` would wrongly imply a narrow-cast is needed. Matches
+/// `LANE_INDEX_EXPECTED_TY` in `lane.rs`.
+const INDEX_ARG_EXPECTED_TY: &str = "integer";
 
 /// Validate that `arg` is an integer scalar — the index slot of
 /// `Tx<L>.load(buf, i)` / `.store(buf, i, v)`. Returns `true` when
@@ -147,5 +149,10 @@ pub(super) fn check_shuffle_indices_arg(
             }
         }
     }
+    // A non-`ArrayInit` mask (a variable `i32[lanes]`) currently skips the
+    // element-value / const-ness validation above. Closing that soundly
+    // requires const-evaluating the variable's known value (a blanket
+    // rejection over-rejects a const-initialised local that codegen does
+    // handle) — tracked as a residual in `.claude/roadmap/remaining.md`.
     all_ok
 }

@@ -169,7 +169,13 @@ impl AxleString {
                 axle_common::lang::exception_name::ILLEGAL_ARGUMENT,
                 "AxleString: interior NUL byte not permitted",
             );
-            return Self::empty();
+            // Return the null sentinel directly rather than routing through
+            // `empty()` (which allocates): a second OOM there would clobber
+            // the `IllegalArgumentException` the caller is about to catch —
+            // the same precaution `build` takes.
+            return Self {
+                ptr: std::ptr::null(),
+            };
         }
         // SAFETY: `alloc_string` mallocs the header + bytes + NUL and hands
         // ownership to the caller (freed via `axle_string_free`).
@@ -191,7 +197,11 @@ impl AxleString {
                 axle_common::lang::exception_name::ILLEGAL_ARGUMENT,
                 "AxleString: interior NUL byte not permitted",
             );
-            return Self::empty();
+            // Null sentinel directly (see `from_rust`) — never re-allocate
+            // on the error path and risk clobbering the raised exception.
+            return Self {
+                ptr: std::ptr::null(),
+            };
         }
         // SAFETY: `alloc_string` writes the header + bytes + NUL in one
         // allocation; ownership transfers to the caller.
@@ -343,9 +353,13 @@ pub extern "C" fn axle_string_byte_len(ptr: *const c_char) -> i64 {
 ///
 /// The high bit (`STRING_STATIC_LEN_TAG`) marks a static-literal buffer
 /// and is masked off; the low 63 bits are the length for both owned and
-/// literal strings. The result is clamped to `isize::MAX` so a corrupt
-/// header can never widen a downstream `slice::from_raw_parts` into
-/// undefined behaviour — a well-formed string is always far below it.
+/// literal strings. The result is clamped to `isize::MAX`, which bounds
+/// only the *intrinsic* UB of `slice::from_raw_parts` (it requires
+/// `len <= isize::MAX`). It does **not** guarantee the length is
+/// in-bounds for the real allocation: a corrupt header carrying, say,
+/// `1_000_000_000` (< `isize::MAX`) on a 10-byte buffer still yields an
+/// out-of-bounds read downstream. The genuine safety rests on the header
+/// being intact, which holds for every well-formed string.
 #[inline]
 fn decode_byte_len(raw: i64) -> i64 {
     let len = (raw as u64) & !axle_common::limits::STRING_STATIC_LEN_TAG;

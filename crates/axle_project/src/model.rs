@@ -55,8 +55,19 @@ fn discover_manifest(file: &Path) -> Option<ProjectModel> {
             // manifest error for this same directory).
             let Ok(manifest) = Manifest::load(d) else {
                 let src = d.join(crate::layout::SRC_DIR);
+                // No manifest to read the crate kind from — pick the entry
+                // by presence so a lib (only `src/lib.axle`, no `main.axle`)
+                // with a malformed manifest still resolves its import
+                // closure instead of pointing at a non-existent `main.axle`.
+                let entry_file = if !src.join(crate::layout::ENTRY_FILE).is_file()
+                    && src.join(crate::layout::LIB_ENTRY_FILE).is_file()
+                {
+                    crate::layout::LIB_ENTRY_FILE
+                } else {
+                    crate::layout::ENTRY_FILE
+                };
                 return Some(ProjectModel {
-                    entry: canon(&src.join(crate::layout::ENTRY_FILE)),
+                    entry: canon(&src.join(entry_file)),
                     root: canon(&src),
                     deps: Vec::new(),
                     fmt: FmtSection::default(),

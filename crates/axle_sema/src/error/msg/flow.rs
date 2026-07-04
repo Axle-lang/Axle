@@ -201,6 +201,14 @@ impl SemanticError {
     );
 
     def_error!(
+        match_not_exhaustive_nullable(scrutinee_ty: &str) = E0001,
+        "match on `{scrutinee_ty}` is not exhaustive — the `null` case is \
+         unmatched",
+        hint = "Add a `null => …` arm, or a wildcard `_ => …` to catch the \
+                remaining values."
+    );
+
+    def_error!(
         unreachable_match_arm() = E0001,
         "match arm is unreachable — a previous unguarded irrefutable \
          arm (`_` or bare binding) already covers every value",

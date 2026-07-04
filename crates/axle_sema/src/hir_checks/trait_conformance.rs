@@ -128,6 +128,15 @@ fn check_class_against_trait(
                     func.span,
                 ))
             }
+            // Impl-side throws-coverage (`impl.throws ⊆ contract.throws`) is
+            // NOT enforced: the synthesised stdlib trait contracts (Closeable,
+            // InputStream, …) carry an *empty* throws set at the point impls
+            // are checked (trait-method throws are not captured through the
+            // prediscovery / metadata pipeline), so any real impl that throws
+            // a checked `IOException` would be spuriously rejected as
+            // "beyond contract" and break the stdlib. Deferred until
+            // trait-method throws survive synthesis — see
+            // `.claude/roadmap/remaining.md`.
             Some(_) => {}
         }
     }

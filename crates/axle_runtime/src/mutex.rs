@@ -170,7 +170,6 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
-    UNLOCKS.fetch_add(1, Ordering::Relaxed);
 
     let state = {
         let map = keys().lock();
@@ -198,6 +197,11 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
         );
         return;
     }
+    // Count the unlock only past the error guards (unknown key /
+    // non-owner both return above without releasing a real lock), so the
+    // debug balance `LOCKS == UNLOCKS` stays exact after a rejected
+    // double-unlock.
+    UNLOCKS.fetch_add(1, Ordering::Relaxed);
     let prev = state.reentries.fetch_sub(1, Ordering::AcqRel);
     // The non-owner path returned above, so the owner always holds at
     // least one re-entry here; a zero `prev` would mean the counter

@@ -120,18 +120,19 @@ const CHUNK_LAYOUT: Layout = match Layout::from_size_align(CHUNK_SIZE, ALIGN) {
 };
 
 impl ArenaChunk {
-    /// Allocate a fresh 64 KiB chunk. Returns `None` on OOM after
-    /// raising `IllegalStateException` so the call site can fall
-    /// through to a null return rather than aborting the process.
+    /// Allocate a fresh 64 KiB chunk. Returns `None` on OOM.
+    ///
+    /// Leaf by construction: it never raises an exception, so it cannot
+    /// re-enter the FFI surface while a `&mut ArenaState` borrow is held.
+    /// The `IllegalStateException` for OOM is raised by the FFI entry
+    /// point *after* the `with_state` closure returns (see
+    /// [`axle_arena_alloc_slow`] / [`axle_arena_allocate`]), mirroring the
+    /// `big_alloc` structure.
     fn new() -> Option<Self> {
         let layout = CHUNK_LAYOUT;
         // SAFETY: layout is non-zero and well-aligned (const-checked above).
         let ptr = unsafe { alloc(layout) };
         if ptr.is_null() {
-            crate::marshal::raise(
-                axle_common::lang::exception_name::ILLEGAL_STATE,
-                "arena: out of memory allocating chunk",
-            );
             return None;
         }
         Some(Self {
@@ -221,8 +222,11 @@ thread_local! {
 /// and trigger immediate UB. Every closure body in this file is
 /// strictly leaf-only: it only reads / writes the state fields and
 /// calls helpers (`ArenaChunk::new`, `align_up`, `libc::dealloc`,
-/// `Vec::push`/`pop`) that cannot re-enter the FFI surface. Debug
-/// builds enforce the invariant via [`ArenaBorrowGuard`].
+/// `Vec::push`/`pop`) that cannot re-enter the FFI surface. In
+/// particular `ArenaChunk::new` never raises — an OOM is reported as
+/// [`ArenaAlloc::Oom`] and the exception is raised by the entry point
+/// after the borrow is released. Debug builds enforce the invariant via
+/// [`ArenaBorrowGuard`].
 #[inline(always)]
 unsafe fn with_state<R>(f: impl FnOnce(&mut ArenaState) -> R) -> R {
     #[cfg(debug_assertions)]
@@ -271,6 +275,34 @@ fn align_up(offset: usize, align: usize) -> usize {
     // out an overlapping region); a saturated result overshoots capacity
     // and routes to the big-alloc fallback instead.
     offset.saturating_add(align - 1) & !(align - 1)
+}
+
+/// Outcome of a chunk-backed allocation attempt run inside `with_state`.
+/// Distinguishes a real OOM — which the entry point must report by
+/// raising `IllegalStateException` *after* the arena borrow is released
+/// (keeping every `with_state` closure leaf) — from a served pointer
+/// (which may itself be null on an internal empty result, carrying no
+/// raise).
+enum ArenaAlloc {
+    Served(*mut u8),
+    Oom,
+}
+
+impl ArenaAlloc {
+    /// Collapse to the returned pointer, raising the OOM exception once —
+    /// outside any `with_state` borrow — on the `Oom` arm.
+    fn finish(self) -> *mut u8 {
+        match self {
+            ArenaAlloc::Served(p) => p,
+            ArenaAlloc::Oom => {
+                crate::marshal::raise(
+                    axle_common::lang::exception_name::ILLEGAL_STATE,
+                    "arena: out of memory allocating chunk",
+                );
+                ptr::null_mut()
+            }
+        }
+    }
 }
 
 fn big_alloc(size: usize) -> *mut u8 {
@@ -346,16 +378,19 @@ pub unsafe extern "C" fn axle_arena_alloc_slow(
     }
 
     // SAFETY: contract documented on fn signature — caller passes
-    // addresses of the codegen-emitted thread-local globals.
-    unsafe {
+    // addresses of the codegen-emitted thread-local globals. The OOM
+    // raise is hoisted out of the closure (`ArenaAlloc::finish`) so the
+    // borrow is released first.
+    let outcome = unsafe {
         with_state(|state| {
-            // Recycle from freelist or allocate fresh. OOM in
-            // `ArenaChunk::new` already raised; propagate null.
+            // Recycle from freelist or allocate fresh. A `None` from
+            // `ArenaChunk::new` is a leaf OOM — reported as `Oom` and
+            // raised after the borrow drops.
             let mut chunk = match state.freelist.pop() {
                 Some(c) => c,
                 None => match ArenaChunk::new() {
                     Some(c) => c,
-                    None => return ptr::null_mut(),
+                    None => return ArenaAlloc::Oom,
                 },
             };
             // Reset the legacy per-chunk cursor since this chunk is
@@ -379,9 +414,10 @@ pub unsafe extern "C" fn axle_arena_alloc_slow(
             *out_base = base;
             *out_end = CHUNK_SIZE as i64;
 
-            ptr_ret
+            ArenaAlloc::Served(ptr_ret)
         })
-    }
+    };
+    outcome.finish()
 }
 
 /// Legacy single-call allocator — registered as `arena_allocate` in
@@ -409,13 +445,14 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
         return big_alloc(size);
     }
 
-    // SAFETY: top-level entry, no reentrancy.
-    unsafe {
+    // SAFETY: top-level entry, no reentrancy. The OOM raise is hoisted
+    // out of the closure (`ArenaAlloc::finish`) so the borrow drops first.
+    let outcome = unsafe {
         with_state(|state| {
             // Try the active chunk's legacy cursor first.
             if let Some(active) = state.chunks.last_mut() {
                 if let Some(p) = active.legacy_try_alloc(size) {
-                    return p;
+                    return ArenaAlloc::Served(p);
                 }
             }
             // No active chunk or the active one is full: recycle from
@@ -428,21 +465,23 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
                 Some(c) => c,
                 None => match ArenaChunk::new() {
                     Some(c) => c,
-                    None => return ptr::null_mut(),
+                    None => return ArenaAlloc::Oom,
                 },
             };
             fresh.reset_legacy_cursor();
             // A fresh CHUNK_SIZE-byte chunk always serves any
             // ≤CHUNK_SIZE request (`size > CHUNK_SIZE` was routed to
             // `big_alloc` above). A `None` here is an internal
-            // invariant violation, not user-reachable.
+            // invariant violation, not user-reachable — a null served
+            // pointer, carrying no OOM raise.
             let Some(p) = fresh.legacy_try_alloc(size) else {
-                return ptr::null_mut();
+                return ArenaAlloc::Served(ptr::null_mut());
             };
             state.chunks.push(fresh);
-            p
+            ArenaAlloc::Served(p)
         })
-    }
+    };
+    outcome.finish()
 }
 
 /// Reset the arena, returning all chunks to the freelist.
@@ -548,8 +587,15 @@ pub extern "C" fn axle_arena_mark() -> u64 {
                 "axle_arena_mark: big_allocs.len() {} exceeds u16 capacity",
                 state.big_allocs.len()
             );
-            let chunks_len = state.chunks.len() as u64;
-            let bigs_len = state.big_allocs.len() as u64;
+            // Saturate the two counts to the 16-bit field width in every
+            // build, not just via the `debug_assert` above (compiled out
+            // in release): a `chunks.len() > u16::MAX` would otherwise
+            // shift bits past the u64 and corrupt the packed mark. A
+            // saturated count over-counts, which `reset_to_mark` clamps to
+            // the live lengths — so the mark stays a safe no-op rather than
+            // a fabricated out-of-table state.
+            let chunks_len = (state.chunks.len() as u64).min(0xFFFF);
+            let bigs_len = (state.big_allocs.len() as u64).min(0xFFFF);
             let cursor = state
                 .chunks
                 .last()
@@ -664,7 +710,10 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
                 state
                     .chunks
                     .last()
-                    .map(|chunk| chunk.ptr as i64 + chunk.layout.size() as i64)
+                    // Compute the end address in pointer-width arithmetic
+                    // (`usize`) so it cannot wrap for an address above
+                    // `i63::MAX`; cast to `i64` only for the ABI-typed out.
+                    .map(|chunk| (chunk.ptr as usize).wrapping_add(chunk.layout.size()) as i64)
                     .unwrap_or(0)
             });
             *out_end = end;

@@ -111,14 +111,32 @@ pub fn raise(class: &str, message: &str) {
     // or the `test-mirror` feature (downstream crates' tests, e.g. axle_stdlib).
     #[cfg(any(test, feature = "test-mirror"))]
     last_raised::set(Some((class.to_string(), message.to_string())));
-    // `unwrap_or_default()` (not `expect`) — a panic here would
+    // Truncate at the first interior NUL instead of collapsing to an
+    // empty `CString`: an empty class name misses the registry lookup and
+    // the exception escapes every `catch` (becomes unhandled), and an
+    // empty message loses the diagnostic. Never `expect` — a panic would
     // unwind across the `extern "C"` boundary (UB).
-    let class_c = CString::new(class).unwrap_or_default();
-    let msg_c = CString::new(message).unwrap_or_default();
+    let class_c = cstring_truncating(class, false);
+    let msg_c = cstring_truncating(message, true);
     // SAFETY: `class_c` and `msg_c` are freshly-built `CString`s
     // that outlive the call; `axle_native_throw` reads NUL-terminated
     // bytes and does not retain the buffers.
     unsafe {
         crate::exception::axle_native_throw(class_c.as_ptr(), msg_c.as_ptr());
+    }
+}
+
+/// Build a NUL-terminated `CString` from `s`, truncating at the first
+/// interior NUL rather than letting `CString::new` fail into an empty
+/// string. `ellipsis_on_truncate` appends `…` so a clipped message reads
+/// as clipped. Class-name constants carry no NUL, so they pass through
+/// unchanged; only a message derived from raw bytes is ever truncated.
+fn cstring_truncating(s: &str, ellipsis_on_truncate: bool) -> CString {
+    match s.find('\0') {
+        None => CString::new(s).unwrap_or_default(),
+        Some(pos) if ellipsis_on_truncate => {
+            CString::new(format!("{}…", &s[..pos])).unwrap_or_default()
+        }
+        Some(pos) => CString::new(&s[..pos]).unwrap_or_default(),
     }
 }

@@ -103,9 +103,13 @@ pub(super) fn synthesise_generic_template_fn(
 /// table. The body's own class name maps to `class_id` (the class under
 /// synthesis); every other class name resolves through the naming table,
 /// synthesising on demand (`synthesize` is idempotent and short-circuits
-/// on `lookup_type`). An unresolvable name is dropped — its id stays
-/// identity, which a later analysis would surface rather than silently
-/// miscompiling.
+/// on `lookup_type`). An unresolvable name is dropped, leaving its id at
+/// identity — a build-relative stdlib `TypeId` that, if it collides with a
+/// user `TypeId`, is *not* surfaced by any later analysis and silently
+/// reads the wrong class layout. This is only reached on metadata drift
+/// (a sibling stdlib class renamed/removed); `synthesize` covers the
+/// nominal case. Hardening this into a noisy failure on an unresolved
+/// name is tracked in `.claude/roadmap/remaining.md`.
 fn build_type_map(
     ctx: &mut LowerCtx,
     class_name: &str,

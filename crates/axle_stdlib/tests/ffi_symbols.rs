@@ -243,6 +243,80 @@ fn stdlib_meta_deserializes_with_current_schema() {
     }
 }
 
+/// Schema-drift canary (partial guard for the `generic_body:
+/// Option<HirFunction>` hole). `stdlib_meta.bin` is positional bincode, so
+/// **any** change to the serialised shape of a metadata export type — or
+/// to `HirFunction`/`HirType`, embedded wholesale via `generic_body` —
+/// silently changes the on-disk byte layout, and `decode_checked` cannot
+/// catch it unless `CURRENT_SCHEMA_VERSION` is bumped in the same change.
+/// This test pins a `size_of` snapshot of each serialised-shape type,
+/// keyed to the schema version: adding/removing/retyping a field changes a
+/// size and reddens this test, forcing the author to bump both the schema
+/// version and the snapshot below. It is a **partial** guard (a same-size
+/// field reorder/retype slips through); the complete fix is to stop
+/// embedding `HirFunction` wholesale — see `.claude/roadmap/remaining.md`.
+#[test]
+fn stdlib_metadata_shape_is_pinned_to_schema_version() {
+    use axle_hir::stdlib_metadata::{
+        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
+        HirTraitMethodExport, HirTypeExport, HirTypeExportKind, StdlibMetadata,
+        CURRENT_SCHEMA_VERSION,
+    };
+
+    // Bump this in lock-step with `CURRENT_SCHEMA_VERSION` whenever the
+    // sizes below change — a mismatch here means the on-disk layout moved.
+    const PINNED_SCHEMA_VERSION: u32 = 9;
+    assert_eq!(
+        CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
+        "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
+    );
+
+    // (type name, size_of) — a change to any entry means the serialised
+    // shape drifted; update the number AND bump the schema version.
+    let sizes: &[(&str, usize)] = &[
+        ("StdlibMetadata", std::mem::size_of::<StdlibMetadata>()),
+        ("HirModuleExport", std::mem::size_of::<HirModuleExport>()),
+        ("HirTypeExport", std::mem::size_of::<HirTypeExport>()),
+        (
+            "HirTypeExportKind",
+            std::mem::size_of::<HirTypeExportKind>(),
+        ),
+        ("HirClassExport", std::mem::size_of::<HirClassExport>()),
+        ("HirTraitExport", std::mem::size_of::<HirTraitExport>()),
+        (
+            "HirTraitMethodExport",
+            std::mem::size_of::<HirTraitMethodExport>(),
+        ),
+        ("HirFieldExport", std::mem::size_of::<HirFieldExport>()),
+        (
+            "HirFunctionExport",
+            std::mem::size_of::<HirFunctionExport>(),
+        ),
+        // Embedded wholesale via `HirFunctionExport::generic_body` — the
+        // evolving-HIR types this canary most needs to watch.
+        ("HirFunction", std::mem::size_of::<axle_hir::HirFunction>()),
+        ("HirType", std::mem::size_of::<axle_hir::HirType>()),
+    ];
+    const EXPECTED: &[(&str, usize)] = &[
+        ("StdlibMetadata", 280),
+        ("HirModuleExport", 96),
+        ("HirTypeExport", 104),
+        ("HirTypeExportKind", 56),
+        ("HirClassExport", 288),
+        ("HirTraitExport", 72),
+        ("HirTraitMethodExport", 536),
+        ("HirFieldExport", 64),
+        ("HirFunctionExport", 640),
+        ("HirFunction", 360),
+        ("HirType", 40),
+    ];
+    assert_eq!(
+        sizes, EXPECTED,
+        "stdlib metadata serialised shape drifted — bump CURRENT_SCHEMA_VERSION \
+         and re-pin the EXPECTED snapshot",
+    );
+}
+
 #[test]
 fn stdlib_exports_are_unique() {
     let exports = collect_axle_native_exports();

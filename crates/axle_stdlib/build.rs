@@ -609,13 +609,33 @@ fn prediscover_stdlib_classes(
     let mut own_by_module: HashMap<String, ModuleOwnNames> = HashMap::new();
 
     for m in modules {
-        let Ok(text) = fs::read_to_string(&m.axle_file) else {
-            continue;
+        // A read/lex/parse failure here silently drops the module from
+        // sibling-module class discovery; the real error is surfaced later
+        // by `parse_axle_file`, but a `cargo:warning=` names the failing
+        // module immediately so a sibling's confusing "undefined type"
+        // isn't the first thing seen.
+        let text = match fs::read_to_string(&m.axle_file) {
+            Ok(t) => t,
+            Err(e) => {
+                println!(
+                    "cargo:warning=stdlib prediscovery: skipping {} (read failed: {e})",
+                    m.module_path
+                );
+                continue;
+            }
         };
         let Ok(tokens) = axle_lexer::tokenize(&text) else {
+            println!(
+                "cargo:warning=stdlib prediscovery: skipping {} (lex failed)",
+                m.module_path
+            );
             continue;
         };
         let Ok(program) = axle_parser::parse(tokens) else {
+            println!(
+                "cargo:warning=stdlib prediscovery: skipping {} (parse failed)",
+                m.module_path
+            );
             continue;
         };
 
@@ -959,8 +979,12 @@ fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> axle_hir::stdlib_metadata:
         // Fall through for everything we don't model precisely yet.
         // The class skeleton only needs enough fidelity for
         // `find_class_any_module` to resolve names; precise types
-        // are reconstructed by sema in `build_stdlib_metadata`.
-        _ => HirTypeRef::User(String::new()),
+        // are reconstructed by sema in `build_stdlib_metadata`. Use a
+        // reserved sentinel name (not an empty `User("")`): `<unmodeled>`
+        // can never be a real identifier, so it degrades to an unresolved
+        // lookup instead of aliasing an empty-keyed entry in the
+        // prediscovery index.
+        _ => HirTypeRef::User("<unmodeled>".to_string()),
     }
 }
 

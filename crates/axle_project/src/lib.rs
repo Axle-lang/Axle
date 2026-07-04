@@ -43,6 +43,7 @@ pub mod merge;
 pub mod model;
 mod qualifiers;
 pub mod unit;
+mod use_sig;
 pub mod workspace;
 
 pub use graph::{canon, disk_read, module_dir_for, ResolveError};
