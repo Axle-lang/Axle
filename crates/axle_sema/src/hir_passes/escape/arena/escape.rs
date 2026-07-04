@@ -271,7 +271,37 @@ impl<'a> HirVisit for FrameWalker<'a> {
                     self.mark_frame(&r.init);
                 }
             }
-            _ => {}
+            // No frame-escape decision at this statement (see the exhaustive
+            // `visit_expr` arm below for the rationale). Enumerated (not `_`)
+            // so a NEW `HirStmtKind` that could carry an arena pointer into an
+            // escaping position breaks this match and forces a decision.
+            HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(None)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Error => {}
         }
         walk_hir_stmt(self, stmt);
     }
