@@ -96,6 +96,16 @@ impl SemanticError {
          the schedule table and its `requires` fell out of sync. This is a \
          compiler bug — please report it"
     );
+
+    def_error!(
+        generic_method_clone_failed(class: &str) = E0001,
+        "internal: cloning a method of generic class `{class}` for one of \
+         its instantiations failed (an invalid template FunctionId or a \
+         symbol-mangling failure); silently dropping it would compact the \
+         instance's method table and shift every later MethodId slot, \
+         mis-dispatching the instance. This is a compiler bug — please \
+         report it"
+    );
 }
 
 /// Per-kind `pre_pass_missing` label formatters — keep the diagnostic

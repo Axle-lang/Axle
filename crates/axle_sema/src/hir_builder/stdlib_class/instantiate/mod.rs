@@ -363,14 +363,23 @@ fn try_instantiate_inner(
     };
     let mut fid_map: std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId> =
         std::collections::HashMap::new();
-    let instance_methods: Vec<axle_hir::FunctionId> = template_methods
-        .iter()
-        .filter_map(|&fid| {
-            let new_fid = clone_method_for_instance(ctx, fid, &inst)?;
-            fid_map.insert(fid, new_fid);
-            Some(new_fid)
-        })
-        .collect();
+    // Clone each template method into the instance. A `filter_map` would
+    // silently drop a method whose clone fails, compacting the Vec and
+    // shifting every later `MethodId` slot — mis-dispatch/ABI corruption. A
+    // clone `None` is always a genuine drift (an invalid template fid or a
+    // mangling failure), never a legitimate skip, so fail loudly and abort
+    // the instantiation instead.
+    let mut instance_methods: Vec<axle_hir::FunctionId> =
+        Vec::with_capacity(template_methods.len());
+    for &fid in &template_methods {
+        let Some(new_fid) = clone_method_for_instance(ctx, fid, &inst) else {
+            ctx.errors
+                .push(SemanticError::generic_method_clone_failed(name, span));
+            return Some(HirType::Error);
+        };
+        fid_map.insert(fid, new_fid);
+        instance_methods.push(new_fid);
+    }
     if let Some(HirTypeDef::Class { methods: slot, .. }) = ctx.program.types_def_mut(instance_id) {
         *slot = instance_methods;
     }
