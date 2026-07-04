@@ -403,3 +403,29 @@ que les choke-points, mais immédiatement build-breaking sans nouveau tooling.
 > variant. C'est exactement la classe « miscompilation qui attend son heure »
 > du lens. **(à confirmer par un test : ajouter un variant HIR factice et
 > vérifier que le build ne signale rien dans ces walkers.)**
+
+---
+
+## Statut 2026-07-04
+
+Deux variants HIR ont atterri depuis l'audit — `HirExprKind::MatchType` (expr) et `HirStmtKind::ReclaimSlot` (stmt) — ce qui teste in vivo la thèse « latent, s'arme au prochain variant ». Preuves vérifiées par lecture directe.
+
+**S1-004 — blind-spot escape arène, branche `MatchType` — RÉSOLU** (`6c4b997d`, *"route MatchType through ControlFlowRef so for_each_branch sees its arms"*). `MatchType` est désormais routé par le choke-point de branches :
+- `axle_hir/src/expr/project.rs:96` : `HirExprKind::MatchType(m) => Some(ControlFlowRef::MatchType(m))` dans `as_control_flow`.
+- `project.rs:174` : variant `ControlFlowRef::MatchType(&'a HirMatchType)` ajouté à l'enum fermé.
+- `project.rs:208-212` : `for_each_branch` projette un corps par arm de `MatchType`.
+- Le walker escape lit ce choke-point (`escape/collector.rs:190-191` : `if let Some(cf) = expr.as_control_flow() { cf.for_each_branch(|b| self.mark_if_heap(b)); }`), donc les arms d'un `match type` en position d'escape sont marqués. Le commentaire d'invariant (« a new such variant cannot silently reintroduce the unsound stack-promotion blind spot ») redevient exact. Miroir arène `arena/escape.rs` couvert par le même `as_control_flow`.
+
+**S2-010 — may_throw, arête ctor d'une future forme d'allocation — RÉSOLU.** Le `match` alloc privé terminé par `_ => {}` a été remplacé par un classifieur exhaustif partagé dans `axle_hir` (esprit de la « Recommandation principale » de ce rapport) :
+- `may_throw.rs:232` : `if let Some(ty) = expr.allocation_ctor_type() { self.record_ctor_edge(ty); }`.
+- `axle_hir/src/ty/tier.rs:136` `allocation_ctor_type` → `as_allocation` (`tier.rs:61-…`) : `match &self.kind` **exhaustif sans `_`** (les 4 tiers `StackAlloc/ArenaAlloc/HeapAlloc/SharedAlloc` nommés, puis tous les autres variants énumérés à plat). Une 5e forme d'allocation casse le build ici et force la décision — le trou « ctor-throw avalé » ne peut plus s'armer en silence.
+
+**S1-005 — MovedOutCollector, move-into-owner d'une future expr — RÉSOLU.** Le `_ => {}` de `collectors.rs:245` est désormais une **énumération exhaustive** (`collectors.rs:246-259+`) : chaque `HirExprKind` non-transférant est nommé, avec commentaire explicite (`:242-245` : « Enumerated (not `_`) so a NEW `HirExprKind` that moves a local into an outliving location breaks this match and forces a move/no-move decision »). Une nouvelle expr déplaçant un local dans un stockage propriétaire casse le build — le tripwire anti-double-free est armé au compile-time.
+
+**S1-001 / S1-002 / S1-003, S2-001…S2-007 (+ S3 feeders) — RÉSIDUELS non-déclenchables.** Les wildcards latents demeurent (vérifié : `escape/collector.rs:178` et `:299`, `arena/escape.rs` stmt/expr, `async_check.rs:160` et `:185`, `double_await.rs:194` et `:244`, `break_continue.rs:91`, `definite_assignment.rs`, `handle_stmt.rs`). Les deux variants ajoutés ne les ont **pas** armés :
+- `MatchType` (expr) est une branche de contrôle : absorbée sainement par `as_control_flow`/`for_each_branch` là où ces walkers descendent déjà les branches ; ce n'est ni une position d'escape-agrégat, ni un point de suspension, ni une boucle.
+- `ReclaimSlot` (stmt) est traité exhaustivement là où il compte — `axle_hir/src/query/control_flow.rs:105,167` l'énumère à plat — et n'est ni une boucle ni un scope protégé, donc les `_ => walk_*` des walkers async/boucle lui appliquent la descente correcte sans traitement spécifique manquant.
+
+Le refactor systémique (choke-points `escape_positions()` / `move_into_owner_targets()` / `is_loop()` / `is_suspension_point()` / `is_suspend_protected_scope()` + élargissement des watchdogs à `impl HirVisit*`) reste **déféré** : c'est la fermeture structurelle qui empêcherait toute future régression, mais aucun trou n'est déclenchable sur l'ensemble actuel de `HirExprKind` / `HirStmtKind`. Corps conservé.
+
+**Verdict :** 3 findings fermés (S1-004 par `6c4b997d` ; S2-010 et S1-005 par le delta antérieur, via classifieurs exhaustifs conformes à la recommandation du rapport). Les 5 S1 + 11 S2 restants sont des latents non-armés — refactor choke-points déféré. Rapport maintenu.

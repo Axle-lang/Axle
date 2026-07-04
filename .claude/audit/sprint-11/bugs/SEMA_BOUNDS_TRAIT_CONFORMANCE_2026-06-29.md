@@ -349,3 +349,71 @@ résolution de méthode ni leur fermeture de trait, et un champ de contrat
 exactement le principe « funnel both through one function » que `queries.rs`
 applique déjà à `collect_trait_closure` et que ces trois chemins n'ont pas
 encore adopté.
+
+---
+
+## Statut 2026-07-04
+
+Le delta trait/génériques (**commit `25fc8c51`**, 2026-06-30, + refactors
+`ba2c1040`/`f108a7d7`) a refermé quatre des six trouvailles. Un fix de la
+cinquième a été **tenté cette passe puis reverté** — c'est le cœur de ce refresh.
+
+- **S2-002 — cap de fermeture au call-site → RÉSOLU** (`25fc8c51`).
+  `resolve_in_trait_closure` (`crates/axle_sema/src/hir_builder/expr/dispatch/calls/trait_dispatch.rs:102-125`)
+  ne garde plus qu'un visited-set (`seen.insert`) ; le compteur `depth` et la borne
+  `MAX_INHERITANCE_DEPTH` ont disparu. Aligné sur `collect_trait_closure`/`trait_chain_reaches`
+  (doc-comment `:97-101`). Une fermeture *wide* n'est plus tronquée → plus d'E0030 spurieux.
+
+- **S2-003 — trait hérité non re-vérifié + zéro check d'override → RÉSOLU** (`25fc8c51`).
+  `check` itère désormais `program.implemented_trait_closure(*id)` sur **toute la base chain**
+  (`crates/axle_sema/src/hir_checks/trait_conformance.rs:73-75`), la même requête partagée que le
+  build de vtable — donc un override incompatible d'un contrat hérité est re-vérifié par
+  `signature_matches` sur le corps le-plus-dérivé que la vtable sélectionnera. Ligne de vtable et
+  conformance restent ABI-identiques.
+
+- **S2-004 — méthode statique conformante → RÉSOLU** (`25fc8c51`).
+  `signature_matches` retourne `false` d'entrée si `func.kind.is_static_method()`
+  (`trait_conformance.rs:260-262`) au lieu de poser `skip = 0`. Une statique ne peut plus honorer un
+  contrat de méthode d'instance.
+
+- **S3-001 — deux `resolve_class_method` divergents → RÉSOLU** (`ba2c1040`/`f108a7d7`).
+  La conformance passe par le résolveur canonique partagé `HirProgram::resolve_class_method_fid`
+  (`trait_conformance.rs:220-228`, thin wrapper) ; les deux scans de conformance ont été dédupliqués
+  derrière un unique `class_conforms` (`:151-172`). Plus de canal de drift name-form.
+
+- **S2-001 (moitié call-site) — `throws` de trait lu au site d'appel → RÉSOLU** (`25fc8c51`).
+  L'appel `TraitMethod` route maintenant vers `check_trait_method_throws`
+  (`crates/axle_sema/src/hir_checks/exception_check.rs:104-109,175-194`), qui lit
+  `contract.throws` du trait et le passe au `check_throws_set` partagé avec le chemin direct. La
+  non-silence des exceptions checked tient donc côté caller pour un appel trait-typé.
+
+- **S2-001 (moitié impl-side) + S3-002 (throws-coverage structurelle) → DIFFÉRÉ.**
+  C'est la valeur clé de ce refresh. État actuel vérifié : `signature_matches`
+  (`trait_conformance.rs:249-278`) **ne compare toujours pas** `contract.throws` ; `class_conforms`
+  (`:165`) hérite cette cécité pour la conformance structurelle de borne (S3-002). Un impl peut donc
+  déclarer/lancer *plus* d'exceptions checked que le contrat sans E0029.
+
+  **Un fix a été tenté cette passe puis REVERTÉ.** Le helper ajouté imposait
+  `impl.throws ⊆ contract.throws` (couverture : un impl ne peut lancer plus que le contrat). Il
+  produisait un **FAUX POSITIF cassant toute la stdlib** (`Closeable`, `io`, `concurrent`) : tout impl
+  de `close()`/lecteur/etc. était rejeté comme sur-lançant alors qu'il respecte le contrat.
+
+  **Cause racine.** Le trait stdlib est *synthétisé* depuis `stdlib_meta.bin`, et son `throws` est
+  reconstruit par `resolve_throws_names`
+  (`crates/axle_sema/src/hir_builder/stdlib_class/type_ref.rs:137-162`), qui résout chaque nom
+  d'exception par *nom court* (`resolve_user_type(short)` / `synthesize`). Le `TypeId` d'`IOException`
+  ainsi obtenu pour le **contrat** n'est **pas** celui que l'**impl** résout par son propre chemin —
+  deux synthèses indépendantes du même nom produisent deux `TypeId` distincts. La comparaison
+  `impl.throws ⊆ contract.throws` **par `TypeId`** échoue donc alors que les **noms coïncident**. (Le
+  chemin call-site S2-001 ne souffre pas de ça : `check_throws_set` compare via la `base`-id-chain +
+  la classification checked par *nom*, pas par égalité de `TypeId` brut.)
+
+  **Prérequis avant re-tentative :** canonicaliser les `TypeId` d'exceptions synthétisés (une seule
+  entrée de type-table par nom d'exception stdlib, réutilisée par contrat ET impl), **ou** faire la
+  comparaison de couverture par **nom + subclass-par-nom** (mêmes primitives que
+  `thrown_name_chain`/`is_covered_chain` dans `exception_check.rs`) plutôt que par `TypeId`. Tant que
+  l'un des deux n'est pas en place, ré-activer le helper re-casse la stdlib. Corps de S2-001 et S3-002
+  conservés.
+
+**Verdict refresh :** S2-002/S2-003/S2-004/S3-001 RÉSOLUS ; S2-001 résolu côté call-site, **DIFFÉRÉ
+côté impl-side** ; S3-002 DIFFÉRÉ (couplé au fix impl-side de S2-001). Rapport conservé.

@@ -143,3 +143,51 @@ Confirmé : `const_int_overflow` (E0001) n'est invoqué **que** dans `var_decl.r
 5. **S3-2 / S4-1 — largeur ignorée pour discriminants d'enum et garde de shift.** À traiter avec le fix de S2-1 (politique de largeur unique) ; impact propre faible.
 
 **Note transversale :** S2-1, S3-2 et S4-1 partagent une racine unique — l'évaluation constante travaille en i64 et ne valide que la valeur finale, jamais les largeurs intermédiaires. Une décision de politique explicite (« évaluation width-aware mod 2^N par opérande » vs « refus sur tout overshoot intermédiaire ») devrait être prise une fois et appliquée à `try_eval`, `eval_const_int` (enum) et la garde de shift, puis documentée dans `int-eval.md`.
+
+---
+
+## Statut 2026-07-04
+
+Passe de fix : **commit `08f5b1a7`** — « fix(sema): close three silent const-eval miscompiles ». Vérifié fichier par fichier.
+
+- **S2-1 — const-fold ignore la largeur des opérandes → RÉSOLU** (`08f5b1a7`).
+  `try_eval` est désormais width-aware : chaque opérande *imbriqué* passe par le nouveau `eval_operand`
+  (`crates/axle_sema/src/hir_builder/int_eval/mod.rs:80-101`) qui `fits`-vérifie chaque résultat
+  intermédiaire contre sa largeur d'opération (`ab.unified_ty` pour l'arithmétique, `expr.ty` pour
+  shift/bitwise/négation) et abandonne le fold (`None`) au premier débordement. Seul le nœud le plus
+  externe reste non-checké — la décision appartient au caller (`const_fold.rs:105,125`, `var_decl` →
+  E0001). L'exemple `(100000*100000)/100000 : i32` ne folde plus vers `100000`. Test de non-régression :
+  `int_fold_wrap_runtime.axle`.
+
+- **S2-2 — peephole droppe une division trappante → RÉSOLU** (`08f5b1a7`).
+  Nouveau prédicat `is_droppable_arith` (`crates/axle_sema/src/hir_passes/peephole.rs:256-267`) qui
+  refuse tout sous-arbre contenant `ArithOp::Div | Mod` (récursif, attrape un `Div`/`Mod` plus profond),
+  câblé **uniquement** sur les réécritures qui erasent un opérande (`peephole.rs:65` `c?x:x`, `:118`
+  `x%1`, `:123`/`:126` `x*0`, `:148`/`:151` `x&0`). `is_pure_arith_leaf` (partagé avec l'inlining)
+  reste inchangé. Test : `int_fold_div_zero_traps.axle`.
+
+- **S2-3 — globals entiers non range-checkés → RÉSOLU** (`08f5b1a7`).
+  L'éval des globals a été extraite dans `crates/axle_sema/src/hir_builder/passes/global_const_eval.rs`
+  (sous le cap de fichier) ; l'arm `IntLiteral` appelle maintenant `int_eval::limits::fits` et pousse
+  `SemanticError::const_int_overflow` sur débordement (`global_const_eval.rs:167-168`, négation foldée
+  d'abord donc `i8 g = -128;` reste dans la plage). `i8 g = 1000;` déclenche désormais E0001, cohérent
+  avec le chemin local. Test : `int_global_i8_overflow.axle`.
+
+- **S4-1 — garde de shift bornée à 64 → RÉSOLU (subsumé par S2-1)** (`08f5b1a7`).
+  Le fit-check width-aware de `eval_operand` (`int_eval/mod.rs:97`) contrôle le résultat de shift contre
+  la largeur du type du nœud, donc `1_i32 << 40` (dont le résultat ne `fits` pas i32) annule le fold
+  au lieu de le laisser passer sur la borne i64. Le commit note « This also tightens the shift-width guard ».
+
+- **S3-1 — substitution de const en position `AddrOf` → RÉSIDUEL-latent (surface-gated).**
+  `substitute_const_local` (`crates/axle_sema/src/hir_passes/const_fold.rs:95`) n'a **pas** été gardé
+  contre le parent `AddrOf` par cette passe ; le trou reste tel que décrit. Latent tant que la surface
+  Axle rejette la prise d'adresse d'un `const` entier local en amont. Corps conservé.
+
+- **S3-2 — discriminant d'enum const-évalué en i64 → RÉSIDUEL négligeable.**
+  `crates/axle_sema/src/hir_builder/type_def/enum_.rs` n'a pas été touché par `08f5b1a7` (dernier commit
+  sur ce fichier : `484296a9`, sans rapport). `eval_const_int`/`apply_bin` évaluent toujours en i64 puis
+  `fits(backing)`. Impact d'exécution nul (le discriminant *est* la constante gravée) ; reste une question
+  de sémantique de spec. Corps conservé.
+
+**Verdict refresh :** 4 findings RÉSOLUS (S2-1, S2-2, S2-3, S4-1), 2 RÉSIDUELS (S3-1 latent, S3-2 négligeable).
+Rapport conservé pour les résiduels.

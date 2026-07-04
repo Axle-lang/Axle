@@ -5,6 +5,20 @@
 
 ---
 
+## Statut 2026-07-04
+
+Passe de fix atterrie (HEAD `aa6419df`). Relecture finding par finding :
+
+- **[F1] RÉSOLU** — commit `6361add5`. `axle_weak_upgrade` garde désormais l'overflow : `let Some(next) = cur.checked_add(1) else { std::process::abort() };` (`crates/axle_runtime/src/refcount.rs:338`), alignant la politique saturate-or-abort sur ses deux frères (`axle_refcount_increment`, `axle_shared_downgrade`). Verrouillé par le test re-exec `test_weak_upgrade_overflow_aborts_in_every_build` (`refcount.rs:485`). Corps analytique retiré ci-dessous — la seule incohérence réelle du contrat refcount est fermée.
+- **[F2] RÉSIDUEL-latent** — OOM de `ArenaChunk::new` levant `marshal::raise` *depuis l'intérieur* de la closure `with_state`. Non atteignable en pratique (OOM réel uniquement, et sound tant que marshal alloue via `libc::malloc`, pas l'arène) ; conservé comme défense-en-profondeur — l'invariante « leaf-only » du module reste factuellement fausse et se casserait si le marshalling string était un jour routé vers l'arène. Corps conservé.
+- **[F3] RÉSIDUEL-latent** — packing `axle_arena_mark` wrappe en release si `chunks.len() > u16::MAX`, borné en aval par le clamp de `reset_to_mark`. Précondition pathologique (>4 GiB de chunks jamais reset). Conservé.
+- **[F4] RÉSIDUEL-latent** — `UNLOCKS++` avant les gardes d'erreur : biais de compteur debug uniquement, aucun impact mémoire. Conservé.
+- **Note `arena.rs:667`** (`ptr as i64 + size as i64`) — RÉSIDUEL inatteignable (espace user 48 bits), sur-conservateur sans corruption. Conservé.
+
+Aucun finding DIFFÉRÉ. Rapport maintenu ouvert pour les durcissements résiduels F2–F4.
+
+---
+
 ## Résumé
 
 Verdict global de la couche : **solide**. Les trois fichiers implémentent fidèlement les modèles de référence :
@@ -19,30 +33,9 @@ Aucun **S1/S2 atteignable** trouvé : pas de double-free, pas de data-race, pas 
 
 ## Findings
 
-### [F1] (S3 — écart de saturation, atteignabilité pratique nulle) `axle_weak_upgrade` ne garde pas l'overflow du strong count
-**Fichier :** `crates/axle_runtime/src/refcount.rs:334`
+### [F1] RÉSOLU (commit `6361add5`) — voir le bloc « Statut 2026-07-04 » en tête.
 
-```rust
-match strong.compare_exchange_weak(cur, cur + 1, Ordering::Acquire, Ordering::Relaxed) {
-```
-
-Le `cur + 1` est une addition **non gardée**. C'est la seule des trois opérations qui montent un compteur du header sans la politique « saturate-then-abort » documentée (`shared-refcount.md:42`) et appliquée par ses deux frères :
-
-- `axle_refcount_increment` (`refcount.rs:194`) : `if prev == u32::MAX { std::process::abort(); }`
-- `axle_shared_downgrade` (`refcount.rs:288`) : `if prev == u32::MAX { std::process::abort(); }`
-
-`axle_weak_upgrade` est l'**outlier**. Conséquences si `cur == u32::MAX` :
-- **build debug** : `cur + 1` panique (overflow arithmétique). Un panic remonte à travers la frontière `extern "C"` → **UB** (CONV-023, exactement le risque « unwind FFI » de la lens).
-- **build release** : `cur + 1` wrappe à `0`. Le CAS réussit donc → on retourne un `Shared<T>` vivant alors que le strong count vient de passer à `0`. Le prochain `axle_refcount_decrement` croira être le dernier (`prev == 1` après quelques dec) et déclenchera destructeur + `axle_shared_free` **alors que le handle uplifté est encore vif** → **use-after-free / double-free**.
-
-**Atteignabilité (à confirmer) :** nulle en pratique — il faut 2³² ≈ 4,3 milliards de références strong simultanées sur un seul objet, soit bien au-delà de l'OOM (le commentaire de `axle_refcount_increment` le dit lui-même : « Reaching u32::MAX references is unreachable in practice »). Mais les deux frères ont **choisi** de défendre exactement cette précondition irréaliste ; laisser `upgrade` non gardé est une incohérence de contrat, pas une optimisation justifiée. La nature du bug sous-jacent (UAF en release, panic-cross-FFI en debug) serait S1 s'il était atteignable.
-
-**FIX :** aligner sur les frères —
-```rust
-let Some(next) = cur.checked_add(1) else { std::process::abort(); };
-match strong.compare_exchange_weak(cur, next, Ordering::Acquire, Ordering::Relaxed) { … }
-```
-Coût nul sur le chemin chaud (la branche est prédite, jamais prise), et la politique « saturate-or-abort » devient uniforme sur les quatre RMW de compteur du module.
+Le garde `checked_add`-or-`abort` est en place (`refcount.rs:338`) et verrouillé par `test_weak_upgrade_overflow_aborts_in_every_build` (`refcount.rs:485`). Corps analytique retiré.
 
 ---
 
@@ -119,12 +112,12 @@ Addition `i64` d'une adresse + taille. Pour une adresse au-delà de `i63::MAX` (
 
 | # | Sév. | Fichier:ligne | Bug | Atteignabilité | Fix |
 |---|------|---------------|-----|----------------|-----|
-| F1 | S3 (S1 si atteignable) | `refcount.rs:334` | `axle_weak_upgrade` : `cur + 1` sans garde overflow ; release → wrap-to-0 → UAF, debug → panic cross-FFI | nulle (2³² refs vives) mais les 2 frères gardent cette même précondition | `checked_add` + `abort`, uniformiser la politique saturate-or-abort |
+| F1 | ✅ RÉSOLU `6361add5` | `refcount.rs:338` | `axle_weak_upgrade` garde l'overflow (`checked_add` + `abort`), politique saturate-or-abort uniforme ; testé `refcount.rs:485` | — | fait |
 | F2 | S3 (latent) | `arena.rs:131-135` (via `:357`/`:429`) | OOM lève `marshal::raise`→`axle_native_throw` (surface FFI, alloc+TLS) *dans* la closure `with_state` ; invariante « leaf-only » du module fausse | OOM réel uniquement ; sound seulement parce que marshal utilise `malloc` (`marshal.rs:126`), pas l'arène | hisser le `raise` hors closure (pattern `big_alloc`), corriger le texte `arena.rs:222` |
 | F3 | S3-mineur / info | `arena.rs:551-558` | packing `mark` wrappe en release si `chunks.len() > u16::MAX` ; `debug_assert` compilé out | nulle (>4 GiB chunks non-reset) ; **borné en aval** par le clamp de `reset_to_mark` | saturer le packing en release (`min(0xFFFF)`) plutôt que `debug_assert` seul |
 | F4 | info | `mutex.rs:173` | `UNLOCKS++` avant les gardes d'erreur → balance debug `LOCKS==UNLOCKS` faussée sur double-unlock attesté | chemin d'erreur ; aucun impact mémoire | déplacer le `fetch_add` après les gardes |
 | — | info | `arena.rs:667` | `ptr as i64 + size as i64` peut wrapper pour adresse > i63::MAX | inatteignable (user 48 bits) ; sur-conservateur, pas de corruption | calcul en `usize`/`isize` ou cast explicite |
 
-**Ordre d'action recommandé :** F1 d'abord (one-liner, supprime la seule incohérence réelle du contrat refcount), puis F2 (refactor léger : `ArenaChunk::new` redevient leaf, l'invariante du module redevient vraie au lieu d'être garantie par accident côté marshal). F3/F4 et les notes sont des durcissements opportunistes sans urgence.
+**Ordre d'action recommandé :** F1 fait (`6361add5`). Reste F2 (refactor léger : `ArenaChunk::new` redevient leaf, l'invariante du module redevient vraie au lieu d'être garantie par accident côté marshal), puis F3/F4 et les notes — durcissements opportunistes sans urgence.
 
-**Garanties mémoire vérifiées OK (rappel pour le pipeline) :** refcount inc saturate-or-abort ✓ (sauf F1), last-drop `fence(Acquire)` ✓, `axle_shared_alloc` `checked_add(HEADER, size)` ✓, `axle_shared_free(ptr)` relit la taille du header ✓, OOM arène/shared → `IllegalStateException` + null (pas de `panic`/`abort`) ✓, `axle_arena_allocate(0)`/`axle_shared_alloc(0)` → null ✓, double-free/underflow weak+strong → `abort` déterministe en tout build ✓ (testé), mutex tid monotone non-recyclé ✓, ordre verrous map→raw sans inversion ✓.
+**Garanties mémoire vérifiées OK (rappel pour le pipeline) :** refcount inc saturate-or-abort ✓ (F1 inclus depuis `6361add5`), last-drop `fence(Acquire)` ✓, `axle_shared_alloc` `checked_add(HEADER, size)` ✓, `axle_shared_free(ptr)` relit la taille du header ✓, OOM arène/shared → `IllegalStateException` + null (pas de `panic`/`abort`) ✓, `axle_arena_allocate(0)`/`axle_shared_alloc(0)` → null ✓, double-free/underflow weak+strong → `abort` déterministe en tout build ✓ (testé), mutex tid monotone non-recyclé ✓, ordre verrous map→raw sans inversion ✓.

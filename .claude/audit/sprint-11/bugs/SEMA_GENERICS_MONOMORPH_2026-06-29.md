@@ -195,3 +195,45 @@ La doc affirme : *« `instantiate::method_clone` sets `link_name = None` on the 
 **Recommandation transverse (couvre B2/B3/B4) :** remplacer le pattern « fallback identité silencieux » (`unwrap_or(id)` / drop d'entrée non résolue / `if let Some` sans `else`) par un **échec bruyant** — propager un `SemanticError` interne dès qu'un id porté n'a pas de contrepartie user, en miroir du guard `unportable` déjà présent côté collecteur (`generic_body_refs.rs:182-183`). Un id stdlib qui fuit dans le programme user est, par construction des deux espaces d'ids indépendants, une miscompilation silencieuse — jamais une simple identité inoffensive.
 
 **Priorité d'action :** B1 (asymétrie d'invariant, corruption mémoire la plus directe) → B2 (mauvais call target) → B3 (mauvaise layout) → B4/B5 → B6/B7.
+
+---
+
+## Statut 2026-07-04
+
+Aucun de ces findings n'a été fixé cette passe — le durcissement « noisy-fail »
+(remplacer le fallback identité silencieux par un échec bruyant) est **déféré**.
+Sites vérifiés inchangés.
+
+- **B1 — `filter_map` compacte le `Vec` de méthodes → RÉSIDUEL-latent INATTEIGNABLE.**
+  `crates/axle_sema/src/hir_builder/stdlib_class/instantiate/mod.rs:368-369` : le `filter_map` +
+  `clone_method_for_instance(...)?` (drop silencieux sur `None`) est tel quel. Inatteignable en Axle pur :
+  les corps portés (`ArrayList`/`HashMap`) prennent `rebrand_user_class_symbol` qui ne peut pas échouer.
+  Le combo dangereux (classe mixte natif-mangle-faillible + corps portés) n'existe pas. Corps conservé.
+
+- **B2 — `FunctionId` non remappé laissé identité → RÉSIDUEL-latent INATTEIGNABLE.**
+  `map_fid`/`build_fn_map` inchangés ; `fn_map` reste vide pour les collections actuelles (elles n'appellent
+  que leurs propres méthodes + builtins). Latent pour toute future classe générique appelant une free-fn
+  stdlib / avec héritage / async. Corps conservé.
+
+- **B3 — `TypeId` non remappé laissé identité → RÉSIDUEL-latent INATTEIGNABLE.**
+  `crates/axle_sema/src/hir_builder/stdlib_class/body_remap.rs:39` : `map_tid` = `…get(&id).copied().unwrap_or(id)`,
+  fallback identité intact. `synthesize` couvre le cas nominal ; latent sur drift de schéma metadata. Le
+  commentaire trompeur « surfacé plus tard » n'a pas été corrigé. Corps conservé.
+
+- **B4 — `StringId` fallback identité silencieux → RÉSIDUEL-latent INATTEIGNABLE.**
+  `body_remap.rs:42` : `map_sid` = `…get(&sid).copied().unwrap_or(sid)`, même pattern. Sûr uniquement par le
+  lockstep collecteur/remapper (compile-time). Gap de défense-en-profondeur inchangé. Corps conservé.
+
+- **B5 — slot `MethodId` inter-classes jamais remappé → RÉSIDUEL-latent INATTEIGNABLE.**
+  `MethodSlotRemapper` ne touche toujours que `class == self.class`. Latent : les collections n'appellent
+  que leurs propres méthodes. Corps conservé.
+
+- **B6 — clé cache = `Debug` de `HirType` → INFO (robustesse).**
+  `instantiation_key` (`instantiate/mod.rs:68`, utilisé `:303`) toujours `format!("{args:?}")`. Sûr aujourd'hui
+  (injectivité du `Debug` dérivé), smell de robustesse. Non traité.
+
+- **B7 — divergence doc↔code `link_name` → INFO (CONV-035).**
+  Non traité cette passe. Corps conservé.
+
+**Verdict refresh :** B1-B5 RÉSIDUELS-latents inatteignables (durcissement noisy-fail déféré), B6/B7 INFO.
+La famille « fallback identité silencieux » reste encodée telle quelle. Rapport conservé.

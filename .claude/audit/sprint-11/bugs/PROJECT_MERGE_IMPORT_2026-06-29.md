@@ -16,6 +16,22 @@ recoupé avec `crates/axle_ast/src/declaration/use_decl.rs` (forme `UseTree`),
 
 ---
 
+## Statut 2026-07-04
+
+Passe de fix atterrie (HEAD `aa6419df`). Relecture finding par finding :
+
+- **[S2-001] RÉSOLU** — commit `aa6419df`. `parse_file` (`crates/axle_project/src/graph.rs`) déballe désormais récursivement `UseTree::Group` (`:239`) et `UseItem::Nested` (`:246`), reconstruit chaque chemin complet et applique la même logique module-import / symbol-import qu'au cas `Leaf`. `use crate::{a, b};` pousse maintenant chaque module membre dans `deps` (CLI + LSP partagent ce code). Verrouillé par les tests `graph.rs` : `test_parse_file_group_use_pushes_each_module_dep` (`:425`) et `test_parse_file_unresolved_group_use_kept_no_deps` (`:461`). Corps analytique retiré ci-dessous.
+- **[S3-001] RÉSIDUEL** — `blank_uses` : slice `bytes[start.max(pos)..end]` peut paniquer sur plage inversée (chemin LSP) ; le miroir CLI est plus tolérant. Durcissement défensif, conditionné à un span périmé/erroné. Conservé.
+- **[S3-002] RÉSIDUEL** — récursion non bornée (`parse_file`/`visit`/`workspace::visit`) → stack overflow sur graphe profond généré/adverse. Cycles gardés (pas de boucle infinie) ; DoS uniquement. Conservé.
+- **[S3-003] RÉSIDUEL** — slices `&src[..]` non alignés sur les frontières de char UTF-8 ; risque faible (spans ASCII cohérents avec la source). Conservé.
+- **[S3-004] RÉSIDUEL** — `canon()` repli sur le chemin brut → clés de cache divergentes → double-merge (fenêtre TOCTOU étroite). Conservé.
+- **[S3-005] RÉSIDUEL** — dégradation « manifest malformé » force `main.axle`, ignore `lib.axle`. Dégradation LSP, pas un crash. Conservé.
+- **[INFO-001..004] RÉSIDUELS** — sig Debug fragile / filtre `main` par nom / chemin de cycle jusqu'au root / `crate::` avec entry custom. Qualité/robustesse mineure. Conservés.
+
+Un finding résolu (S2-001, le seul S2). Aucun DIFFÉRÉ. Tous les S3/INFO sont des durcissements défensifs conservés. Rapport maintenu ouvert.
+
+---
+
 ## Résumé
 
 La couche est globalement saine pour ce qui concerne les **CONV bloquantes** :
@@ -45,63 +61,12 @@ Comptage : **1 S2**, **5 S3**, **4 INFO**.
 
 ## Findings
 
-### [S2-001] graph.rs:204-258 — Imports groupés de modules locaux jamais résolus (module silencieusement absent du merge)
+### [S2-001] ✅ RÉSOLU (commit `aa6419df`) — voir le bloc « Statut 2026-07-04 » en tête.
 
-`parse_file` ne déballe **que** la forme `UseTree::Leaf` pour tenter un module-import :
-
-```rust
-if let axle_ast::declaration::UseTree::Leaf { name, alias, .. } = &u.tree {
-    let mut full = segs.clone();
-    full.push(name.as_str());
-    if let Some(mf) = local_module_file(&dir, root, &full) { … deps.push … continue; }
-}
-// sinon → symbol-import sur `segs` (le préfixe), une seule résolution local_module_file(segs)
-```
-
-Or `use_decl.rs` documente comme grammaire valide :
-
-```text
-use std::{io, system};                 // Group de modules
-use std::{io::println, system::sleep}; // Group avec nested
-use std::{io::{println, eprintln}};    // Groups imbriqués
-```
-
-Pour un import **local** groupé, p.ex. `use crate::{config, helper};` :
-`segs = ["crate"]`, `tree = Group([Leaf{config}, Leaf{helper}])`. La branche `Leaf`
-ne matche pas (c'est un `Group`) → on tombe dans le symbol-import :
-`local_module_file(dir, root, ["crate"])` → `module_dir_for` retourne `root` puis
-`set_extension("axle")` → `…/src.axle`, qui n'est pas un fichier → `None` → `"crate"`
-n'est pas un `dep_name` → **`UseKind::Kept`**. Conséquences :
-
-- **ni** `config.axle` **ni** `helper.axle` ne sont poussés dans `deps` ;
-- ils ne sont donc **jamais** parsés, **jamais** visités, **jamais** concaténés dans
-  l'unité (`merge`/CLI **et** `unit`/LSP, qui partagent `parse_file`/`visit`) ;
-- la ligne `use crate::{config, helper};` est gardée verbatim → sema échoue ensuite sur
-  des symboles introuvables (diagnostic trompeur), ou — si un homonyme existe ailleurs
-  dans l'unité — résout le **mauvais** symbole (miscompile silencieuse).
-
-Idem pour les groupes imbriqués locaux `use crate::{world::thing::val, other::x};`
-(`segs=["crate"]`, items `Nested`) : aucun des deux modules n'est découvert.
-
-Cas qui **fonctionnent** (à préserver dans tout fix) : `Leaf` module
-(`use crate::config;`), `Leaf` symbole (`use crate::config::WIDTH;`), groupe de
-**symboles d'un seul module** (`use crate::sub::{a, b};` → `segs=["crate","sub"]` →
-`sub.axle` trouvé → `Local`), et stdlib (`use std::io::{a,b}` → `Kept` verbatim, voulu).
-
-**Impact** : divergence entre ce que dit la source et l'unité réellement compilée
-(catégorie S2 du présent agent : miscompilation / divergence). Déterministe, pas un
-crash. La divergence est **identique** côté CLI et LSP (même code), donc au moins
-cohérente — mais fausse des deux côtés.
-
-**FIX** (esquisse, à implémenter par `@dev`/`@architect`) : dans `parse_file`, déballer
-récursivement `UseTree::Group` / `UseItem::Nested` pour reconstruire chaque chemin
-complet `(segs + préfixes nested + leaf)` et appliquer la même logique
-module-import / symbol-import qu'au cas `Leaf`, en accumulant les `deps`/`aliases` de
-chaque branche. Ajouter un sample `compile_pass` `use crate::{a, b};` (cf. CONV-034,
-via `@tests`) qui aujourd'hui rougit faute de merge.
-*(à confirmer : que le parser produit bien `path=["crate"], tree=Group(...)` pour
-`use crate::{a,b};` — la grammaire de `use_decl.rs` l'affirme pour `std`, le préfixe
-`crate` suit la même règle.)*
+`parse_file` déballe désormais récursivement `UseTree::Group` (`graph.rs:239`) et
+`UseItem::Nested` (`:246`), reconstruit chaque chemin complet et applique la même logique
+module-import / symbol-import qu'au cas `Leaf` : `use crate::{a, b};` pousse chaque module
+membre dans `deps` (CLI + LSP). Tests `graph.rs:425` + `:461`. Corps analytique retiré.
 
 ---
 
@@ -306,7 +271,7 @@ pas.)*
 
 | # | Sév. | Site | Essence | Effet |
 |---|------|------|---------|-------|
-| S2-001 | 🟠 S2 | graph.rs:204-258 | `use crate::{a,b}` / groupes locaux jamais résolus (seul `Leaf` traité) | Module absent du merge → erreurs sema fantômes / mauvais symbole (divergence source↔unité, CLI+LSP) |
+| S2-001 | ✅ RÉSOLU `aa6419df` | graph.rs:239,246 | `Group`/`Nested` déballés récursivement → chaque module membre poussé dans `deps` ; tests `:425`/`:461` | fait |
 | S3-001 | 🟡 S3 | unit.rs:85-95 | slice `bytes[start.max(pos)..end]` si plage inversée | Panic process (chemin LSP) ; miroir CLI plus tolérant |
 | S3-002 | 🟡 S3 | graph.rs:271,293 / workspace.rs:217 | récursion non bornée | Stack overflow sur graphe profond généré/adverse |
 | S3-003 | 🟡 S3 | merge.rs:43-56, unit.rs:85-99 | slice non aligné frontière char UTF-8 | Panic possible sur span périmé/overrun |
@@ -315,10 +280,8 @@ pas.)*
 | INFO-001..004 | ⚪ | graph.rs:209, merge.rs:128, workspace.rs:209, merge.rs:142 | sig Debug fragile / filtre main par nom / chemin de cycle / `crate::` & entry custom | Qualité / robustesse mineure |
 
 **Verdict bug-hunt** : aucun S1 (couche propre vis-à-vis des CONV bloquantes :
-zéro unwrap/panic-family/unsafe/dummy-span en prod). **Un S2 à corriger en priorité**
-(S2-001, imports groupés de modules locaux) car c'est une divergence source ↔ unité
-compilée réelle, déclenchée par une syntaxe documentée comme valide. Les S3 sont des
-durcissements défensifs (panics conditionnels, récursion non bornée, dé-duplication par
-canon). Recommandation : router S2-001 vers `@architect`/`@dev` (+ sample `@tests`),
-S3-001/003 vers `@dev` (alignement des deux miroirs strip/blank), S3-002 en backlog
-`remaining.md`.
+zéro unwrap/panic-family/unsafe/dummy-span en prod). **Le S2 (S2-001, imports groupés de
+modules locaux) est corrigé** (`aa6419df` : déballage récursif `Group`/`Nested` dans
+`parse_file`, tests `graph.rs`). Restent les S3 — durcissements défensifs (panics
+conditionnels, récursion non bornée, dé-duplication par canon) : S3-001/003 vers `@dev`
+(alignement des deux miroirs strip/blank), S3-002 en backlog `remaining.md`.

@@ -593,3 +593,36 @@ new factory and swaps the call site; no overlap with the type-check bug cluster.
 5. Fix F-13 (wrong factory). Add `vector_op_requires_type_name_receiver`; swap call site.
 
 6. Fix F-14, F-15 (doc/display strings). One-line changes each.
+
+---
+
+## Statut 2026-07-04
+
+Passe de fix `83c0b3f7` — *"gate the vector-builtin type checks so bad HIR never reaches codegen"*. Preuves vérifiées par lecture directe des fichiers concernés.
+
+**Cluster F-01…F-10 (type-leak vers codegen) — RÉSOLU.** La racine systémique (helpers `()` non gatés) est fermée : tous les validateurs renvoient désormais `bool` et chaque call-site retourne un nœud d'erreur sur `false`.
+
+- **F-01** `build_splat` — RÉSOLU. `splat.rs:37` : `return ctx.make_error(span, shape.vec());` immédiatement après le `ctx.err(...)`.
+- **F-02** `build_literal_construct` — RÉSOLU. `splat.rs:65-80` : drapeau `let mut all_ok = true;` positionné à `false` par lane fautive, puis `if !all_ok { return ctx.make_error(...); }` — tous les mismatchs sont rapportés avant de gater.
+- **F-03** `build_select` (mask/opérandes) — RÉSOLU. `check_vec_operands` renvoie `bool` ; le branchement `Select` est rejeté en amont par le guard `vector_op_needs_type_receiver` (`mod.rs:249-260`, receveur-type requis).
+- **F-04** `build_load` (buf/idx) — RÉSOLU. `shape.rs:31-54` (`check_array_buf_arg`) + `:66-84` (`check_integer_index_arg`) renvoient `bool` ; gatés au call-site.
+- **F-05** Eq — RÉSOLU. `mod.rs:306-308` : `if !check_vec_operands(...) { return rec_err(...); }`.
+- **F-06** Fma — RÉSOLU. `mod.rs:326-328` : idem après les guards float-lane + arity déjà corrects.
+- **F-07** Store — RÉSOLU. `mod.rs:350-354` : `buf_ok` / `idx_ok` collectés, `if !buf_ok || !idx_ok { return ctx.make_error(span, HirType::Unit); }`.
+- **F-08** Shuffle (arg non gaté) — RÉSOLU. `mod.rs:338-340` : `if !shape::check_shuffle_indices_arg(...) { return ctx.make_error(span, shape.vec()); }`.
+- **F-09** `build_lane_extract` (OOB → poison) — RÉSOLU. `validate_lane_index` renvoie `bool` (`lane.rs:29-65`, un `false` sur non-entier / non-const / hors `[0,lanes)`) ; gaté `lane.rs:82-84`.
+- **F-10** `build_lane_insert` (OOB idx + val) — RÉSOLU. `lane.rs:98-111` : `idx_ok` ET `val_ok` évalués puis `if !idx_ok || !val_ok { return ctx.make_error(span, shape.vec()); }`.
+
+**F-11** movemask message inversé — RÉSOLU. Factory dédiée `vector_op_requires_integer` (E0718) créée (`axle_sema/src/error/msg/simd.rs:116`) et appelée dans `check_movemask_shape` (`mask.rs:36`). Le message ne dit plus "requires floating-point".
+
+**F-12** index shuffle non-const silencieusement accepté — RÉSOLU. `shape.rs:140-146` : l'arm `None` de `int_eval::try_eval` émet désormais `vector_shuffle_index_not_const` (nouvelle factory E0716, `simd.rs:58`) et positionne `all_ok = false`.
+
+**F-13** mauvaise factory pour producteurs appelés en receveur-valeur — RÉSOLU. `mod.rs:253` utilise `vector_op_needs_type_receiver` (E0714, `simd.rs:25`) au lieu de `vector_method_unknown` ; le guard couvre `Splat | Load | LiteralConstruct | Select`.
+
+**F-14** doc `is_integer()` — RÉSOLU. `axle_hir/src/expr/vector_op.rs:199-201` : la doc énumère maintenant les 8 lanes entières (signées + `u8/u16/u32/u64`).
+
+**F-15** `INDEX_ARG_EXPECTED_TY = "i64"` — RÉSIDUEL (S4, cosmétique, accepté). Aucun changement dans `83c0b3f7` : `shape.rs:60` conserve `"i64"`. Le commentaire de tête documente le design (toute largeur entière acceptée, codegen élargit à `i64`) ; le display n'est pas jugé un défaut. Divergence bénigne avec `LANE_INDEX_EXPECTED_TY = "integer"` (`lane.rs:70`) laissée en l'état — pas de trou de correction.
+
+**Nouveau — RÉSIDUEL-latent (même classe que F-12, hors cas non-const).** Le contrôle de valeur des indices de `shuffle` ne s'exécute que lorsque l'argument est un littéral `ArrayInit` : `shape.rs:126` gate la boucle par `if let HirExprKind::ArrayInit(elems) = &arg.kind`. Un argument shuffle qui est une **variable** de type `i32[lanes]` (p. ex. `let m : i32[4] = ...; v.shuffle(m)`) passe le contrôle de type de surface (`type_ok`, `shape.rs:106-112`) mais **saute entièrement** la validation d'éléments (bornes `[0, 2*lanes)` + const-ness). Le mask `shufflevector` étant requis constant par LLVM, une variable non-const atteindrait codegen et échouerait à la vérification IR au lieu d'un E0716 sema. Non-fermé par `83c0b3f7`. Fermeture propre : rejeter tout argument shuffle qui n'est pas un `ArrayInit` const-foldable (ou const-évaluer la variable quand sa valeur est connue).
+
+**Verdict :** quasi-clos. 13/13 findings d'origine fixés (F-15 accepté sans changement) ; subsiste un unique RÉSIDUEL-latent (shuffle-via-variable). Rapport conservé pour ce résiduel.

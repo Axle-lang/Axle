@@ -233,3 +233,18 @@ admits an unproven `as`/`is` downcast (incl. the nullable-wrapped form). No `.un
   never *narrows* the scrutinee (only pushes empty frames). Doc is technically accurate about
   frames but implies a narrowing that does not occur — minor CONV-035/036 polish, conservative
   (rejects-valid), not unsound.
+
+---
+
+## Statut 2026-07-04
+
+Passe de fix `7cdd0b32` — *"count null in nullable-enum exhaustiveness; compose nullable + is-narrowing"*. Preuves vérifiées par lecture directe.
+
+**S3-001 — `nullable_smart_cast` masquait la narrowing `is` d'un binding `T | null` de classe — RÉSOLU.** Les deux narrowings sont désormais composés au lieu de court-circuiter :
+- `identifier.rs:118` : `let peeled = narrowed_read_type(ctx, kind, (**inner).clone());` — l'inner épluché du `Nullable` est passé à la logique de narrowing strict-subclass avant l'enveloppe `CastKind::NullableUnwrap` (`:120-128`).
+- Conséquence : un binding à la fois prouvé non-null ET prouvé sous-classe (`if (x != null) { if (x is Square) { … } }`) lit maintenant comme `Square` (le sous-type prouvé), pas comme le `Shape` déclaré. Le mis-dispatch statique et le rejet d'un `x as Square` valide (les deux symptômes S3) sont fermés.
+- La garde downward-only est préservée : `narrowed_read_type` ne renvoie le type narrowé que pour un **strict subclass** (`:131-138+`), donc pas d'élargissement.
+
+**S3-002 — compound (`+=`, `|=`, …) et inc/dec ne réinitialisent pas la narrowing — DIFFÉRÉ.** Non modifié par `7cdd0b32`. Sound aujourd'hui, comme le documente le corps du finding : aucune opération arith/bit/inc-dec ne peut transformer une valeur non-null en `null`, et un opérande compound arith/bit doit passer le gate numérique — or une narrowing `is` ne piste que des bindings de classe (non numériques), donc les deux ne co-occurrent jamais sur un programme bien typé. Le choke-point unique d'invalidation reste une amélioration defense-in-depth (à activer si l'overloading d'opérateurs ou un chemin nullable-numérique arrive). Corps conservé.
+
+**Verdict :** le seul finding de correction (S3-001) est fermé ; S3-002 est un landmine latent sound-aujourd'hui explicitement différé. Rapport maintenu pour S3-002.

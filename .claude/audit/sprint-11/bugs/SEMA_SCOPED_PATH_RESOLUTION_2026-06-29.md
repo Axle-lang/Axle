@@ -330,3 +330,40 @@ l'asymétrie méthodes-walk-chain / champs-id-exact mérite vérification.)** S3
 diagnostic/visibilité/robustesse, 2 observations. Le chemin de résolution
 *local* (enum déclaré dans l'unité courante) est sain et bien testé ; la dette
 est concentrée sur la synthèse cross-module stdlib et les chemins qualifiés.
+
+---
+
+## Statut 2026-07-04
+
+Aucun de ces findings n'a été fixé cette passe. Sites vérifiés inchangés.
+
+- **SCOPED-01 — ambiguïté cross-module d'enum (premier module gagne) → RÉSIDUEL/DIFFÉRÉ (gated).**
+  `find_enum_any_module` (`crates/axle_hir/src/stdlib_metadata/mod.rs:211-223`) renvoie toujours le premier
+  match sans détecter la collision. Latent tant qu'aucun enum stdlib n'est homonyme. Décision d'invariant +
+  diagnostic d'ambiguïté à cadrer avec `@architect`/`@diagnostics`. Corps conservé.
+
+- **SCOPED-03 — `synthesize_enum` perd le payload → RÉSIDUEL/DIFFÉRÉ (gated).**
+  `crates/axle_sema/src/hir_builder/stdlib_class/synthesize_trait.rs:188` : `fields: Vec::new()` intact ; le
+  schéma metadata `Enum { variants: Vec<(String, i64)> }` ne porte toujours pas de champ. Garde-fou
+  « enums stdlib payload-free » vs portage des champs — à trancher avec `@stdlib`. Corps conservé.
+
+- **SCOPED-02 — `Module::Enum::Var` rejeté avec diagnostic trompeur → RÉSIDUEL (diagnostic-quality).**
+  `crates/axle_sema/src/hir_builder/expr/leaves/scoped_path.rs:80-81` : `undefined_namespace("(complex expression)")`
+  inchangé. Message spécifique à router vers `@diagnostics`. Corps conservé.
+
+- **SCOPED-04 — type du `ScopedPath` bare faux pour une constante associée → RÉSIDUEL (à confirmer).**
+  Non traité ; dépend du support réel de `::const` côté surface. Corps conservé.
+
+- **ACCESS-01 — pas de garde anti-cascade sur receiver `Error` → RÉSIDUEL (diagnostic-quality).**
+  Non traité ; asymétrie vs `tuple_access` intacte. Corps conservé.
+
+- **ACCESS-02 — bypass de visibilité champs stdlib en workspace → RÉSIDUEL (multi-module semantics).**
+  `contains_type_id` conflate toujours `local` + `base`. Vrai check cross-module déféré jusqu'à ce que sema
+  suive l'état multi-module (`@coherence`). Corps conservé.
+
+- **ACCESS-03 — `lookup_field` ne remonte pas la base_chain → RÉSIDUEL (à confirmer).**
+  Non traité ; asymétrie méthodes-walk-chain / champs-id-exact à vérifier. Corps conservé.
+
+**Verdict refresh :** tous RÉSIDUELS/DIFFÉRÉS — 2 S2 latents gated (SCOPED-01/03, décisions
+`@stdlib`/`@architect`), 5 S3 de diagnostic-quality ou multi-module semantics. Rien fixé cette passe.
+Rapport conservé.

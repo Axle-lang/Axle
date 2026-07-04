@@ -13,6 +13,24 @@ Scope read:
 
 ---
 
+## Statut 2026-07-04
+
+Passe de fix atterrie (HEAD `aa6419df`). Relecture finding par finding :
+
+- **[F2] RÉSOLU** — commit `aa6419df`. `merge_runtime_modules` décode désormais le blob runtime en `decode_checked` (`crates/axle_lsp/src/stdlib.rs:45`), à parité avec l'arm stdlib de la même fonction (`stdlib.rs:23`) et avec le CLI. Un blob schema-skew échoue au lieu de fusionner du garbage. Corps analytique retiré.
+- **[F3] RÉSOLU** — commit `aa6419df`. `build.rs::runtime_metadata()` passe de `decode(...).ok()` à `decode_checked` (`crates/axle_stdlib/build.rs:978`) et `panic!` en nommant le blob corrompu (`:985`) au lieu de dégrader silencieusement en `None`. Un embed runtime périmé échoue franchement au lieu de faire disparaître les racines d'exception de la prédiscovery. Corps analytique retiré.
+- **[F4] RÉSOLU** — commit `aa6419df`. `StdlibMetadata` a un `impl Clone` manuel (`crates/axle_hir/src/stdlib_metadata/types.rs:52`) qui réinitialise `class_index: OnceLock::new()` (`:59`) : tout clone repart froid et re-dérive paresseusement l'index contre ses propres `modules`. Le `clone`-then-mutate de `build.rs::prediscover_stdlib_classes` ne peut plus porter un index chaud périmé. Corps analytique retiré.
+- **[F1] RÉSIDUEL (non-armé)** — `generic_body: Option<HirFunction>` embarque le HIR évolutif ; la garde reste discipline-only (bump `CURRENT_SCHEMA_VERSION`, aujourd'hui **9** — `types.rs:15`). Toujours aucun tripwire mécanique contre un changement de shape sous même numéro de schéma. Conservé — la seule conséquence est une miscompilation silencieuse d'instanciation générique sur artefact périmé.
+- **[F5] RÉSIDUEL** — blob expédié ≤3 rôles internes vs 14 garantis par `defaults.rs` ; dead data en prod (codegen lit `with_defaults()`). Drift forward-looking. Conservé.
+- **[F6] RÉSIDUEL** — prédiscovery avale les échecs lex/parse (erreur réelle remontée plus tard, mais mal ordonnée). Conservé.
+- **[F7] RÉSIDUEL (à confirmer)** — `ast_type_to_shallow_ref` → `User("")` (clé vide dans l'index de prédiscovery). Conservé.
+- **[F8] RÉSIDUEL** — wrap silencieux `i64` sur auto-incrément de discriminant (miroir cohérent de sema). Conservé.
+- **[F9] RÉSIDUEL (info)** — panics de build-script idiomatiques, hors périmètre CONV-023. Conservé.
+
+Trois findings résolus (F2, F3, F4). Aucun DIFFÉRÉ. Le résiduel dominant reste F1 (tripwire de layout absent). Rapport maintenu ouvert.
+
+---
+
 ## Résumé
 
 The codec itself is solid: `encode`/`decode` are a single SSOT pair (`mod.rs:123-143`), `decode` rejects trailing bytes, `decode_checked` rejects a stale `schema_version` loudly via a typed `MetaDecodeError` (`mod.rs:155-164`), and the new serialisable fields (`traits`, `doc`, `is_static`, `ctor_*`, `generic_params`, `method_slots`) all carry `#[serde(default)]`. The CLI production loader fails loud on a corrupt/stale blob (the canonical "binary corrupt — reinstall"), and the LSP degrades instead of crashing. Those are the right shapes.
@@ -58,61 +76,21 @@ This is masked in a clean build because a change to `axle_hir` is a build-depend
 
 ---
 
-### F2 🟠 (latent) — LSP merges the runtime blob with **unchecked** `decode`, while the CLI uses `decode_checked`; a schema-skewed-but-structurally-valid runtime blob is merged as garbage
+### F2 ✅ RÉSOLU (commit `aa6419df`) — voir le bloc « Statut 2026-07-04 » en tête.
 
-`crates/axle_lsp/src/stdlib.rs:44-47`:
-
-```rust
-fn merge_runtime_modules(meta: &mut StdlibMetadata) {
-    let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) else {
-        return;
-    };
-```
-
-Compare the CLI, which is correct (`crates/axle_cli/src/pipeline/mod.rs:95`):
-
-```rust
-let runtime = StdlibMetadata::decode_checked(axle_runtime::RUNTIME_METADATA).expect(...);
-```
-
-The LSP decodes the runtime blob **unchecked**. The `schema_version` is the first field, so `decode_checked` would catch a skew — but plain `decode` does not look at it. A non-empty `RUNTIME_METADATA` whose schema differs but whose bytes still satisfy bincode's positional reader decodes into a *plausible* `StdlibMetadata`, and `merge_runtime_modules` folds its (mis-decoded) classes into the stdlib view (`stdlib.rs:53-56`). Result: silent wrong class shapes in hover/completion — the "silent metadata drift" the lens targets, even if only on the LSP surface.
-
-This also reads as an inconsistency in intent: the *stdlib* blob in the same LSP function **does** use `decode_checked` (`stdlib.rs:23`) and degrades on mismatch; only the *runtime* arm dropped to unchecked `decode`.
-
-**FIX:** use `StdlibMetadata::decode_checked` in `merge_runtime_modules` and treat a `SchemaMismatch`/`Bincode` error like an empty blob (skip the merge, log via `tracing::error!` + set `LOAD_FAILED`), matching the existing degraded-mode contract (`stdlib.rs:19-31`). Today, an *empty* runtime blob already decodes-Err and is skipped; the change only hardens the *non-empty skewed* case.
+`merge_runtime_modules` utilise désormais `decode_checked` (`crates/axle_lsp/src/stdlib.rs:45`), à parité avec l'arm stdlib et le CLI. Corps analytique retiré.
 
 ---
 
-### F3 🟡 — `build.rs::runtime_metadata()` swallows a corrupt/non-empty runtime blob with `.ok()` → exception roots silently vanish from prediscovery
+### F3 ✅ RÉSOLU (commit `aa6419df`) — voir le bloc « Statut 2026-07-04 » en tête.
 
-`crates/axle_stdlib/build.rs:971-981`:
-
-```rust
-fn runtime_metadata() -> Option<&'static ...StdlibMetadata> {
-    ...
-    if axle_runtime::RUNTIME_METADATA.is_empty() {
-        return None;
-    }
-    axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA).ok()
-    ...
-}
-```
-
-A **non-empty** runtime blob that fails to decode (truncation, or a schema skew that `decode` doesn't check — F2's cousin) becomes `None` via `.ok()`. Prediscovery then runs without the runtime base (`build.rs:134`, `prediscover_stdlib_classes(..., None)` path at `:605-608`). The consequence is not a crash but a **misdirected** one: `class IOException extends Exception` (where `Exception`/`Throwable` live in `axle_runtime/axle/lang.axle`) loses its base, and the stdlib module's sema fails later (`parse_axle_file`, `build.rs:526`) with a generic "undefined type Exception" rather than the true cause "embedded runtime metadata is corrupt". The build still fails (good), but the message points at the wrong layer — costly to triage.
-
-**FIX:** distinguish empty (`None`, documented "no runtime classes") from a non-empty decode failure: on the latter, surface a `BuildError`/`cargo:warning=` naming `runtime_meta.bin` as corrupt instead of silently degrading. Prefer `decode_checked` here too, so a schema skew is named explicitly.
+`build.rs::runtime_metadata()` décode en `decode_checked` et `panic!` en nommant le blob corrompu (`crates/axle_stdlib/build.rs:978,985`). Corps analytique retiré.
 
 ---
 
-### F4 🟠 (latent) — `#[serde(skip)] OnceLock` class index + `derive(Clone)` + post-clone mutation of `modules` is an unsound combination if the index is ever warm at clone time
+### F4 ✅ RÉSOLU (commit `aa6419df`) — voir le bloc « Statut 2026-07-04 » en tête.
 
-`crates/axle_hir/src/stdlib_metadata/types.rs:17` derives `Clone` on `StdlibMetadata`, whose `class_index` (`types.rs:39-40`) is a `#[serde(skip)] OnceLock<HashMap<String,(usize,usize)>>` caching `(module_idx, class_idx)` pairs into `self.modules` (`mod.rs:237-255`).
-
-`build.rs::prediscover_stdlib_classes` (`:605-608`) does `meta = base.clone()` on the `runtime_metadata()` value, then **mutates** `meta.modules` — `sm.hir.classes.extend(...)` (`:794`) and `meta.modules.push(...)` (`:798`). `OnceLock: Clone` copies the *initialised* value if present. So if `find_class_any_module` were ever called on the runtime base before the clone, the clone would carry a **warm index whose `(module_idx, class_idx)` no longer match the mutated `modules`** → `find_class_any_module` returns the wrong class (silent symbol drift), or an out-of-range `(mi, ci)` that `modules.get(mi)?` turns into a spurious `None`.
-
-On the current tree this is **not triggered**: `runtime_metadata()` returns a freshly-decoded value (cold `OnceLock`) and the only consumer before the clone is the clone itself (à confirmer — no `find_class_any_module` call observed between decode at `build.rs:978` and the clone at `:606`). But the pattern is a latent landmine: any future "look up a runtime class, then extend modules" ordering silently corrupts the index. The same shape exists wherever a decoded `StdlibMetadata` is cloned-then-mutated.
-
-**FIX:** make the cache safe-by-construction rather than safe-by-ordering — either skip-clone the index (a manual `Clone` impl that resets `class_index` to `OnceLock::new()` on clone, so a clone always starts cold), or invalidate it on any `modules` mutation. A manual `Clone` resetting the cell is the smallest correct change and documents the "derived state is never cloned" intent.
+`impl Clone` manuel réinitialisant `class_index: OnceLock::new()` sur chaque clone (`crates/axle_hir/src/stdlib_metadata/types.rs:52,59`) — la dérive d'état est safe-by-construction. Corps analytique retiré.
 
 ---
 
@@ -187,9 +165,9 @@ The prediscovery shallow lowering turns any unmodeled `AxleType` into `HirTypeRe
 | # | Sév | Lieu | Essence | Déclenché aujourd'hui ? |
 |---|-----|------|---------|--------------------------|
 | **F1** | 🟠 latent | `types.rs:280-295` + `ffi_symbols.rs:227` | `generic_body: Option<HirFunction>` embeds the evolving HIR; schema bump is discipline-only, **no tripwire**; same-schema shape change → silent positional mis-decode (miscompiled generic) | Masqué par le rebuild cargo ; mord sur artefact périmé |
-| **F2** | 🟠 latent | `axle_lsp/src/stdlib.rs:45` | runtime blob décodé **unchecked** (CLI = `decode_checked`) → blob schema-skew structurellement valide fusionné en garbage | Non (schémas cohérents en build propre), mais divergence réelle de politique |
-| **F4** | 🟠 latent | `types.rs:17,39` + `build.rs:606` | `OnceLock` `#[serde(skip)]` + `derive(Clone)` + mutation post-clone des `modules` → index périmé si jamais chaud au clone | Non (index froid aujourd'hui) — landmine |
-| **F3** | 🟡 | `build.rs:978` | `decode(...).ok()` avale un runtime blob corrompu non-vide → racines d'exception disparaissent, erreur sema trompeuse | Seulement si blob runtime corrompu |
+| **F2** | ✅ RÉSOLU `aa6419df` | `axle_lsp/src/stdlib.rs:45` | runtime blob décodé en `decode_checked` (parité CLI/stdlib) | fait |
+| **F4** | ✅ RÉSOLU `aa6419df` | `types.rs:52,59` | `impl Clone` manuel réinitialise `class_index` à froid | fait |
+| **F3** | ✅ RÉSOLU `aa6419df` | `build.rs:978,985` | `decode_checked` + `panic!` nommant le blob corrompu | fait |
 | **F5** | 🟡 | `metadata.rs:671-679` vs `defaults.rs:13-28` | blob expédié = ≤3 rôles internes vs 14 garantis ; prod lit `with_defaults()` → map expédiée morte/trompeuse | Non observable en prod (codegen ignore la map expédiée) |
 | **F7** | 🟡 (à confirmer) | `build.rs:963` | type non-modelé → `User("")` ; clé vide dans l'index de prédiscovery | À confirmer |
 | **F6** | 🟡 | `build.rs:612-620` | erreurs lex/parse avalées en prédiscovery (erreur réelle remontée plus tard, mais mal ordonnée) | Erreur non perdue |
@@ -198,8 +176,8 @@ The prediscovery shallow lowering turns any unmodeled `AxleType` into `HirTypeRe
 
 **Recommandation d'action**, par ordre :
 1. **F1** — fermer le trou de tripwire : soit un test de stabilité de layout couplé à `CURRENT_SCHEMA_VERSION`, soit (préférable) remplacer `Option<HirFunction>` par une struct *export* shallow comme l'exige déjà la règle de design de `mod.rs:14-20`. C'est le seul item dont la conséquence est une miscompilation silencieuse non couverte par aucun test ni watchdog.
-2. **F2** + **F3** — aligner les deux décodeurs runtime non-checkés sur `decode_checked` (LSP : dégrader ; build.rs : nommer le blob corrompu). Petit diff, ferme la dérive de schéma silencieuse côté runtime.
-3. **F4** — `Clone` manuel qui réinitialise `class_index` à froid (safe-by-construction).
+2. **F2** + **F3** — fait (`aa6419df`) : les deux décodeurs runtime sont alignés sur `decode_checked` (LSP dégrade, build.rs nomme le blob corrompu).
+3. **F4** — fait (`aa6419df`) : `Clone` manuel qui réinitialise `class_index` à froid (safe-by-construction).
 4. **F5/F6/F7/F8** — drift smells à tracer dans `.claude/roadmap/remaining.md`, pas urgents.
 
 Aucun S1 confirmé sur l'arbre courant ; le risque dominant est une **miscompilation silencieuse d'instanciation générique** (F1) déclenchée par un `stdlib_meta.bin` périmé face à un compilateur de shape différente — exactement la dérive build-vs-embed que `decode_checked` est censé attraper mais ne peut pas quand le numéro de schéma ne bouge pas.

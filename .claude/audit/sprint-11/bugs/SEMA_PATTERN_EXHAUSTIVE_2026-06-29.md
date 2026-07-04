@@ -113,3 +113,23 @@ match b { YES => 1, NO => 2 }     // couvre true et false … mais via ConstEq
 5. **Doublons D1/D2** — le trou or-pattern (binding imbriqué → lecture non initialisée) et le variant nu = catch-all sont déjà documentés (F1/F2). D2 a en plus un effet d'exhaustivité faussement positive (le binding catch-all rend tout `match` total). Pas recomptés — corriger via F1/F2.
 
 **Hygiène production : propre.** Aucun `.unwrap()` / `panic!` / `unreachable!` / `todo!` / `Span::dummy()` / `TypeId::new(0)` hors `#[cfg(test)]` sur le périmètre. Diagnostics via `SemanticError::*` / `error::msg::pattern::*` (CONV-008). Discriminant / `variant_index` stampés et lus par codegen (CONV-001). **Aucune régression du contrat de tests** : les fixes N1 (et N2) ajoutent des `compile_fail`/`compile_pass` à valider explicitement (CONV-034) ; ne pas modifier les samples/invariants existants sans justification.
+
+---
+
+## Statut 2026-07-04
+
+Passe de fix `7cdd0b32` — *"count null in nullable-enum exhaustiveness; compose nullable + is-narrowing"*. Preuves vérifiées par lecture directe.
+
+**N1 (S2, escalade S1 runtime) — `Nullable<Enum>` faussement exhaustif — RÉSOLU.** `missing_enum_variants` réintroduit `null` comme obligation de couverture pour un scrutinee nullable :
+- `match_expr/mod.rs:207-213` : `null_covered` accumulé sur chaque arm non gardé via `pattern_covers_null(&arm.pattern)`.
+- `mod.rs:225-227` : `if matches!(scrutinee_ty, HirType::Nullable(_)) && !null_covered { missing.push("null".to_string()); }` — un `match` couvrant toutes les variantes mais pas `null` est désormais rapporté non-exhaustif.
+- Helper `pattern_covers_null` (`mod.rs:251-257`) : reconnaît `NullLiteral`, descend les `Or`, et retombe sur `matches_any()` pour wildcard/binding irréfutables.
+- Samples : `tests/samples/compile_fail/match_nullable_enum_missing_null.axle` (présent) ; companion `tests/samples/pending_features/codegen_incomplete/match_nullable_enum_with_null.axle` (présent — codegen value-enum nullable non implémenté, d'où le classement pending).
+
+**N2 (S3) — const-bool ignorée par l'exhaustivité bool — RÉSIDUEL.** Non fixé par `7cdd0b32`. `collect_bool_literals` (`mod.rs:259+`) ne compte toujours pas un `ConstEq` const-évaluable. Fix bloqué par l'absence d'une table de valeurs de const accessible dans la walk d'exhaustivité (prouver `has_true`/`has_false` exige d'évaluer la valeur constante du pattern). Faux positif conservateur (sur-rejet, pas de trou de soundness). Corps conservé.
+
+**N3 (S3) — diagnostic générique pour nullable non-enum — RÉSIDUEL (qualité).** La branche `None` de `check_exhaustiveness` émet encore le générique `match_not_exhaustive` sans nommer `null` pour un nullable non-enum (`i32?`, …). Non-soundness ; incohérence de qualité avec le chemin enum nullable (qui, post-N1, nomme `null`). Corps conservé.
+
+**N4 / N5 (S4) — limites de complétude latentes/inertes — RÉSIDUEL.** N4 (struct « tous champs implicites » non reconnu irréfutable) et N5 (invariante non locale de `collect_covered_variants` : couverture indifférente à la réfutabilité du payload) restent des dettes documentées, non déclenchables sur l'ensemble actuel de patterns. Corps conservé.
+
+**Verdict :** NEEDS WORK résiduel. 1/5 findings fermés (N1, le seul trou de soundness). N2/N3/N4/N5 conservés. Rapport maintenu.

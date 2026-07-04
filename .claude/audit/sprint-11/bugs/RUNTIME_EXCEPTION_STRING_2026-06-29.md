@@ -6,6 +6,22 @@
 
 ---
 
+## Statut 2026-07-04
+
+Passe de fix atterrie (HEAD `aa6419df`). Relecture finding par finding :
+
+- **[S2-1] RÉSOLU** — commit `6361add5`. Les 7 sites `eprintln!` sur la frontière `extern "C"` non gardée passent par le helper best-effort `diag_eprint` (`crates/axle_runtime/src/exception/native_throw.rs:40`), qui avale l'`io::Result` et n'unwind jamais. Sites migrés : `native_throw.rs:69,94`, `panic.rs:30,34,79,94`, et l'OOM-frame de `thread.rs:309` (write best-effort direct). Plus aucun `eprintln!` sur ces chemins (grep vérifié) → plus de panic-family cross-FFI. Corps analytique retiré ci-dessous.
+- **[S2-2] DIFFÉRÉ** — re-throw cross-thread d'une exception heap par pointeur brut ; UAF si l'objet vit dans l'arène du worker. Dépend entièrement de la garantie escape sema (« un objet thrown est-il toujours promu heap/shared, jamais arène ? ») — non tranchable runtime-side seul, à router vers `@architect`/escape analysis. Corps conservé.
+- **[S3-1] DIFFÉRÉ** — leak du buffer string sur `axle_future_cancel` d'un `Future<string>` résolu (`Done.result` droppé sans `axle_string_free`). Le fix propre exige un descripteur codegen (le runtime ne sait pas si `result` est un pointeur possédé) → fix codegen-side, hors périmètre runtime. Corps conservé.
+- **[S3-2] RÉSIDUEL** — double-raise clobber sur `from_rust`/`from_bytes` quand `empty()` re-OOM. Asymétrie de politique avec `build` ; impact pratique nul (allouer 9 octets n'OOM quasi jamais). Conservé.
+- **[S3-3] RÉSIDUEL** — `axle_string_concat` : `from_utf8_lossy` corrompt les payloads non-UTF-8 + NUL interne non rejeté. Politique NUL unique à trancher sur toute la surface string. Conservé.
+- **[S3-4] RÉSIDUEL** — `raise` efface silencieusement classe/message sur NUL interne (`unwrap_or_default` → `CString` vide). Perte de diagnostic, memory-safe. Conservé.
+- **[S3-5] RÉSIDUEL** — commentaire de `decode_byte_len` sur-vend sa protection (OOB reste possible sur header corrompu < `isize::MAX`). Doc/robustesse. Conservé.
+
+Un finding résolu (S2-1), deux différés (S2-2, S3-1), quatre résiduels (S3-2..5). Rapport maintenu ouvert.
+
+---
+
 ## Résumé
 
 La surface string/FFI est **remarquablement durcie** : header de longueur protégé contre l'overflow (`alloc_string_uninit` `marshal.rs:122-124`), `checked_add` + plafond `isize::MAX` sur le concat (`ffi.rs:379-388`), clamp des longueurs négatives (`ffi.rs:372-375`), rejet de NUL interne sur les trois constructeurs « propres » (`from_rust`/`from_bytes`/`build`), OOM string transformée en exception catchable, et un soin explicite à éviter l'unwind FFI dans `raise` via `unwrap_or_default` (`marshal/exception.rs:114-117`). Le modèle de propriété est simple (pas de `Drop` sur `AxleString`, un seul allocateur `alloc_string`, un seul libérateur `axle_string_free` qui adresse le header). Le slot d'exception thread-local et le bridge native-throw sont cohérents, avec snapshot/restash corrects pour le transfert cross-machine.
@@ -18,26 +34,9 @@ Verdict : **1 finding S2 confirmé** (panic `eprintln!` sur la frontière FFI, m
 
 ## Findings
 
-### S2-1 — `eprintln!` est un panic caché sur la frontière `extern "C"` (unwind UB en dev, abort-sur-throw en release)
+### S2-1 RÉSOLU (commit `6361add5`) — voir le bloc « Statut 2026-07-04 » en tête.
 
-**Sites** (tous `extern "C"` `#[no_mangle]`, aucun `catch_unwind`) :
-- `crates/axle_runtime/src/exception/native_throw.rs:55-59` — diagnostic de classe non enregistrée, sur le **chemin de throw vivant** (le programme continue après).
-- `crates/axle_runtime/src/exception/native_throw.rs:80` — miroir verbeux (`AXLE_VERBOSE`), idem chemin vivant.
-- `crates/axle_runtime/src/exception/panic.rs:29,33` — `axle_unhandled_exception` (terminal).
-- `crates/axle_runtime/src/exception/panic.rs:78` — `axle_panic_msg` (terminal).
-- `crates/axle_runtime/src/exception/panic.rs:93` — `axle_panic_oob` (terminal).
-- `crates/axle_runtime/src/thread.rs:307` — OOM frame coroutine/spawn (suivi d'`abort`).
-
-**Mécanique.** `eprintln!` se développe en `std::io::_eprint(...)` qui fait `stderr().write_fmt(...).unwrap_or_else(|e| panic!("failed printing to stderr: {e}"))`. Si stderr est cassé (`prog 2>&-`, pipe dont le lecteur est mort → `EPIPE`), la macro **panique**. Ces fonctions sont la frontière C-ABI que le binaire Axle compilé appelle.
-
-- **Profil dev/debug** (`Cargo.toml` n'override pas `panic` hors `release`/`release-lsp` → défaut `unwind`) : le panic **remonte à travers `extern "C"`** → comportement indéfini. Le `libaxle_runtime.a` linké dans un programme Axle de test est construit en debug ; le corpus compile-and-run (`cargo test -p axle_cli --test integration`) est exactement ce chemin. `(à confirmer)` que le binaire test linke bien le runtime debug, mais c'est le défaut cargo.
-- **Profil release** (`Cargo.toml:135` `panic = "abort"`) : pas d'UB, mais un `eprintln!` qui panique dans `axle_native_throw` (lignes 55/80, chemin **catchable**) **aborte tout le process** au lieu de laisser le `catch` utilisateur s'exécuter. Un programme qui a redirigé stderr vers un pipe fermé et lève une exception *rattrapable* crash dur. Régression de robustesse.
-
-**Aggravant cohérence.** L'auteur *sait* que le panic-sur-FFI est UB : `marshal/exception.rs:114-115` documente explicitement « *a panic here would unwind across the `extern "C"` boundary (UB)* » et utilise `unwrap_or_default()` au lieu de `.expect`. Le même soin n'a pas été appliqué à `eprintln!`, dont le panic est invisible à la lecture. C'est la faille classique « le danger qu'on a nommé ailleurs revient par une macro ».
-
-**Sévérité.** S2 : UB conditionnel (dev) / crash-sur-throw (release), déclenché par un état d'environnement réaliste (stderr fermé) mais pas par une entrée arbitraire. Les sites *terminaux* (`panic.rs`) sont moins graves (on partait pour `exit(1)`/`abort`) ; les sites `native_throw.rs:55,80` sont les dangereux (chemin vivant).
-
-**Fix proposé (mémoire-only, non appliqué).** Remplacer chaque `eprintln!` de cette surface par un write best-effort qui ignore l'erreur, p. ex. `let _ = writeln!(std::io::stderr(), …);` (l'`Err` est avalé, jamais de panic), ou un helper `runtime_diag(args)` centralisé dans `exception/` qui encapsule le `let _ = stderr().write_all(...)`. Aligne le comportement sur la note `unwrap_or_default` déjà présente dans `raise`.
+Les 7 sites `eprintln!` de cette surface FFI passent désormais par le helper best-effort `diag_eprint` (`exception/native_throw.rs:40`) qui avale l'`io::Result` sans jamais unwind ; l'OOM-frame de `thread.rs:309` fait un write best-effort direct. Plus aucun `eprintln!` sur les chemins `extern "C"` non gardés. Corps analytique retiré.
 
 ---
 
@@ -151,7 +150,7 @@ Aucune des 7 findings ci-dessus n'apparaît dans les audits existants (vérifié
 
 | Prio | ID | Sévérité | Lieu | Essence | Direction de correctif |
 |---|---|---|---|---|---|
-| 1 | S2-1 | 🟠 panic/UB sur FFI | `exception/native_throw.rs:55,80` · `panic.rs:29,33,78,93` · `thread.rs:307` | `eprintln!` panique sur stderr cassé → unwind à travers `extern "C"` (dev, UB) / abort-sur-throw (release) | remplacer par `let _ = writeln!(stderr(), …)` best-effort (helper centralisé), aligner sur la note `unwrap_or_default` de `raise` |
+| 1 | S2-1 | ✅ RÉSOLU `6361add5` | `native_throw.rs:40,69,94` · `panic.rs:30,34,79,94` · `thread.rs:309` | helper best-effort `diag_eprint` remplace les 7 `eprintln!` ; plus d'unwind cross-FFI | fait |
 | 2 | S2-2 | 🟠 UAF potentiel `(à confirmer)` | `thread.rs:257-262` · `coro/consume.rs:47-52` ↔ `coro/types.rs:46-65` | re-throw cross-thread d'une exception heap par `ptr` brut ; dangle si l'objet vit dans l'arène du worker | garantir le tier shared/heap (jamais arène) pour tout type thrown atteignable depuis `spawn`/`async`, ou snapshot/promotion au point de capture |
 | 3 | S3-1 | 🟡 leak | `coro/consume.rs:163-191` | `cancel` d'un `Future<string>` résolu droppe `Done.result` sans `axle_string_free` | libérer/refuser le payload possédé d'un `Done` à l'annulation (probable descripteur codegen) |
 | 4 | S3-2 | 🟡 clobber d'exception | `marshal.rs:166-179,188-201` via `:152-154` | `empty()` peut re-OOM et écraser l'`IllegalArgumentException` du NUL | retourner le sentinel null directement (comme `build` `:221-230`) |
