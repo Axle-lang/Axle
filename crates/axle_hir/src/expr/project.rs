@@ -16,7 +16,7 @@
 use super::{
     HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirCompoundExpr, HirConditional,
     HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirIndexExpr, HirLogicBinary, HirMatch,
-    HirNullCoalesce, HirRangeBinary, HirUnaryExpr,
+    HirMatchType, HirNullCoalesce, HirRangeBinary, HirUnaryExpr,
 };
 use crate::ids::{GlobalId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
@@ -93,6 +93,7 @@ impl HirExpr {
             HirExprKind::Ternary(c) => Some(ControlFlowRef::Ternary(c)),
             HirExprKind::Match(m) => Some(ControlFlowRef::Match(m)),
             HirExprKind::NullCoalesce(n) => Some(ControlFlowRef::NullCoalesce(n)),
+            HirExprKind::MatchType(m) => Some(ControlFlowRef::MatchType(m)),
             _ => None,
         }
     }
@@ -166,12 +167,17 @@ pub enum ControlFlowRef<'a> {
     Match(&'a HirMatch),
     /// `NullCoalesce` — `a ?? b`.
     NullCoalesce(&'a HirNullCoalesce),
+    /// `MatchType` — a compile-time `match type` switch. It folds to the
+    /// chosen arm where the scrutinee is concrete, but survives in a generic
+    /// body until instantiation; its arm bodies are value-out branches like a
+    /// `Match`'s, so a value-flow walk must reach them.
+    MatchType(&'a HirMatchType),
 }
 
 impl ControlFlowRef<'_> {
     /// Invoke `f` on every sub-expression that becomes the value through a
-    /// runtime branch choice — the `Match` arms, the `Ternary`
-    /// branches, the `??` operands. These are the positions a value flows
+    /// runtime branch choice — the `Match` arms, the `MatchType` arms, the
+    /// `Ternary` branches, the `??` operands. These are the positions a value flows
     /// out of, so an escape / arena analysis must treat each as an escape
     /// point. A `Block`'s tail result is *not* reported here; it is handled
     /// at the block level by the walkers. The argument is already a
@@ -195,6 +201,11 @@ impl ControlFlowRef<'_> {
                 f(&c.else_expr);
             }
             ControlFlowRef::Match(m) => {
+                for arm in &m.arms {
+                    f(&arm.body);
+                }
+            }
+            ControlFlowRef::MatchType(m) => {
                 for arm in &m.arms {
                     f(&arm.body);
                 }
@@ -273,7 +284,7 @@ pub enum MutationRef<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::expr::HirMatchArm;
+    use crate::expr::{HirMatchArm, HirMatchTypeArm, HirMatchTypePattern};
     use crate::ids::HirNodeId;
     use crate::pattern::HirPattern;
     use crate::ty::HirType;
@@ -323,6 +334,21 @@ mod tests {
             arms: vec![arm(lit(1)), arm(lit(2)), arm(lit(3))],
         };
         assert_eq!(count_branches(&wrap(HirExprKind::Match(m))), 3);
+    }
+
+    #[test]
+    fn test_for_each_branch_match_type_collects_one_body_per_arm() {
+        let arm = |b| HirMatchTypeArm {
+            pattern: HirMatchTypePattern::Wildcard,
+            body: b,
+            unsupported: None,
+        };
+        let m = HirMatchType {
+            scrutinee_ty: HirType::I32,
+            arms: vec![arm(lit(1)), arm(lit(2))],
+        };
+        // Each `match type` arm body is a value-out branch, like a `Match`.
+        assert_eq!(count_branches(&wrap(HirExprKind::MatchType(m))), 2);
     }
 
     #[test]

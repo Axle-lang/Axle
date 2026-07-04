@@ -211,6 +211,7 @@ fn expr_can_break(expr: &HirExpr) -> bool {
             .iter()
             .any(|a| expr_can_break(&a.body) || a.guard.as_ref().is_some_and(expr_can_break)),
         ControlFlowRef::NullCoalesce(nc) => expr_can_break(&nc.lhs) || expr_can_break(&nc.rhs),
+        ControlFlowRef::MatchType(m) => m.arms.iter().any(|a| expr_can_break(&a.body)),
     }
 }
 
