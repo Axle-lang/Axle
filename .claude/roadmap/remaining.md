@@ -332,12 +332,16 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
   free via `axle_string_free`). Pas de champ HIR sérialisé / bump schéma. Test runtime dédié.
   (Rapport RUNTIME_EXCEPTION clos — S2-2 était déjà non-issue.)
 
+- **Visitor choke-points** (`SEMA_VISITOR_WILDCARD_AUDIT`) — **CORRIGÉ** : chaque walker
+  sûreté (escape stack+arène, break_continue, async_check, double_await,
+  definite_assignment, drop_insertion/handle_stmt) termine désormais son `match
+  &{stmt,expr}.kind` par une **énumération exhaustive** (plus de `_`), donc un nouveau
+  variant HIR casse le build à chaque site et force une décision (boucle / suspension /
+  branche / escape) — l'exhaustivité du compilateur remplace le watchdog grep proposé.
+  Iso-comportement (mêmes bras no-op qu'avant). `handle_stmt.rs` splitté (→ `handle_decl.rs`)
+  pour rester sous le cap. Rapport clos.
+
 **Différé (avec raison, chemin scopé)** :
-- **Visitor choke-points** (`SEMA_VISITOR_WILDCARD_AUDIT`, S1×5 + S2×~6) — refactor
-  structurel des walkers sûreté vers des classifieurs exhaustifs `axle_hir`
-  (`is_loop`/`escape_positions`/`move_into_owner_targets`/`is_suspension_point`).
-  **Latent** (aucun trou déclenchable) + haut risque (sûreté mémoire) → passe dédiée,
-  classifieur-par-classifieur.
 - **Stdlib metadata F1** : fix complet = `generic_body: Option<HirFunction>` → struct
   export shallow (retire le canal de drift ; le canary n'est que partiel).
 - **Sema** : shuffle-via-variable + exhaustivité const-bool (`ConstEq`) — les deux
