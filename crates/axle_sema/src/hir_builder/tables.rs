@@ -280,6 +280,15 @@ impl IdTable {
         self.local.type_ids.contains(&id.0) || self.base.type_ids.contains(&id.0)
     }
 
+    /// `true` if `id` is a type registered in the **local** view only — a
+    /// class declared in this unit, not a stdlib/prelude symbol from `base`.
+    /// Used by the field-visibility check so `private`/`protected` access is
+    /// granted only to the owning unit (single-crate `base` is empty, so it
+    /// matches `contains_type_id` there).
+    pub(crate) fn contains_local_type_id(&self, id: TypeId) -> bool {
+        self.local.type_ids.contains(&id.0)
+    }
+
     /// Look up `name` across **every** top-level identifier map (both
     /// views) and return the kind of pre-existing binding, if any.
     ///

@@ -193,9 +193,9 @@ fn enforce_field_visibility(ctx: &mut LowerCtx, class_id: TypeId, field: &str, s
     }
 }
 
-/// Visibility check. Today "same module" collapses to "declared in
-/// the current compile unit" since sema is single-file; when
-/// `ctx.current_module` lands this turns into a real cross-module check.
+/// Visibility check. "Same module" collapses to "declared in the current
+/// compile unit" since sema is single-file; a real cross-module check lands
+/// with `ctx.current_module`.
 fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Visibility) -> bool {
     match visibility {
         axle_ast::Visibility::Public => true,
@@ -203,10 +203,14 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
             if ctx.is_stdlib_module {
                 return true;
             }
-            // Locally-declared classes keep their type ids
-            // registered in the IdTable. A hit there means the
-            // user's own class — private access allowed.
-            ctx.naming.ids.contains_type_id(owner)
+            // Only a class declared in *this* unit (the `local` view) may
+            // reach its own `private`/`protected` field — a stdlib class
+            // pulled in through `base` (populated on a workspace build) must
+            // not have its private fields readable from user code.
+            // `contains_local_type_id` == `contains_type_id` on a
+            // single-crate build (`base` empty), so behaviour there is
+            // unchanged.
+            ctx.naming.ids.contains_local_type_id(owner)
         }
     }
 }
