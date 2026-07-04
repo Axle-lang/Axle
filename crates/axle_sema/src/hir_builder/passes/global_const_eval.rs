@@ -1,0 +1,324 @@
+//! Global constant-initializer evaluation for the id-preregistration
+//! pass. A top-level `const`/global's initializer must fold to a
+//! [`axle_hir::HirConstValue`] here (pass 1 reserves ids before bodies
+//! lower), range-checking sized-integer targets so a global overflow
+//! (`i8 g = 1000;`) fails at compile time with the same E0001 the local
+//! `let x : i8 = 1000;` path raises, instead of truncating in codegen.
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::types;
+use axle_diagnostics::Span;
+
+/// User-facing name of a primitive type, for global-mismatch diagnostics.
+fn ty_name(ty: &axle_hir::HirType) -> &'static str {
+    match ty {
+        axle_hir::HirType::I8 => "i8",
+        axle_hir::HirType::I16 => "i16",
+        axle_hir::HirType::I32 => "i32",
+        axle_hir::HirType::I64 => "i64",
+        axle_hir::HirType::F32 => "f32",
+        axle_hir::HirType::F64 => "f64",
+        axle_hir::HirType::Bool => "bool",
+        axle_hir::HirType::Char => "char",
+        axle_hir::HirType::String => "string",
+        _ => "value",
+    }
+}
+
+/// Evaluate a top-level global's initializer to a constant. Returns the
+/// resolved type and value; on a missing / non-constant initializer or a
+/// type mismatch it records the diagnostic and returns a safe placeholder
+/// (compilation has already failed, so the placeholder never reaches
+/// codegen).
+pub(super) fn eval_global_const(
+    ctx: &mut LowerCtx,
+    v: &axle_ast::declaration::VariableDecl,
+    span: Span,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    // Pass 1 only reserves ids; resolve the declared type SILENTLY (no
+    // lazy stdlib synthesis, no E0014 push) so this pass stays free of
+    // order-dependent diagnostics — a global typed by a not-yet-reserved
+    // user class would otherwise fail here purely on source order. Globals
+    // are primitive-only (`eval_const_expr` only accepts literal
+    // initialisers), so the silent resolver returns the right type; a
+    // genuine type/initialiser disagreement surfaces as
+    // `global_type_mismatch` in `eval_const_expr`.
+    let declared = match &v.var_type {
+        Some(axle_ast::AxleType::Inferred) | None => None,
+        Some(t) => Some(types::resolve_type_silent(ctx, t, span)),
+    };
+    match &v.initializer {
+        Some(init) => eval_const_expr(ctx, &v.name, declared.as_ref(), init, span),
+        None => {
+            ctx.err(SemanticError::global_requires_const_initializer(
+                &v.name, span,
+            ));
+            // Already errored: fall back to `Error` (not `I32`) so later
+            // uses of this global short-circuit on `HirType::Error` rather
+            // than emit a second, misleading "expected i32" cascade.
+            (
+                declared.unwrap_or(axle_hir::HirType::Error),
+                axle_hir::HirConstValue::Int(0),
+            )
+        }
+    }
+}
+
+/// Const-fold a literal (optionally negated) into a `HirConstValue`,
+/// coercing to the declared type or inferring one from the literal.
+fn eval_const_expr(
+    ctx: &mut LowerCtx,
+    name: &str,
+    declared: Option<&axle_hir::HirType>,
+    expr: &axle_ast::Expression,
+    span: Span,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    use axle_hir::{HirConstValue as CV, HirType as T};
+    match &expr.kind {
+        axle_ast::ExpressionKind::IntLiteral(i) => eval_int_literal(ctx, name, declared, *i, span),
+        axle_ast::ExpressionKind::FloatLiteral(f) => match declared {
+            None | Some(T::F64) => (T::F64, CV::Float(*f)),
+            Some(T::F32) => (T::F32, CV::Float(*f)),
+            Some(t) => mismatch(ctx, name, t, "float", span, CV::Float(*f)),
+        },
+        axle_ast::ExpressionKind::BoolLiteral(b) => match declared {
+            None | Some(T::Bool) => (T::Bool, CV::Bool(*b)),
+            Some(t) => mismatch(ctx, name, t, "bool", span, CV::Bool(*b)),
+        },
+        axle_ast::ExpressionKind::CharLiteral(c) => match declared {
+            None | Some(T::Char) => (T::Char, CV::Char(*c)),
+            Some(t) => mismatch(ctx, name, t, "char", span, CV::Char(*c)),
+        },
+        axle_ast::ExpressionKind::StringLiteral(s) => {
+            let id = ctx.intern_string(s.clone());
+            match declared {
+                None | Some(T::String) => (T::String, CV::Str(id)),
+                Some(t) => mismatch(ctx, name, t, "string", span, CV::Str(id)),
+            }
+        }
+        axle_ast::ExpressionKind::Unary {
+            op: axle_ast::UnaryOp::Negate,
+            operand,
+        } => {
+            // `-<int literal>` folds to the negated value *before* the
+            // width check: the AST shape of `-128` is `Neg(IntLiteral(128))`
+            // (the lexer emits a bare non-negative literal), so checking the
+            // operand `128` would spuriously reject `i8 g = -128;` — 128 does
+            // not fit i8, yet the final -128 does. Range-check the signed
+            // result instead. `i` is non-negative here, so `-i` never
+            // overflows i64.
+            if let axle_ast::ExpressionKind::IntLiteral(i) = &operand.kind {
+                return eval_int_literal(ctx, name, declared, -*i, span);
+            }
+            let (ty, val) = eval_const_expr(ctx, name, declared, operand, span);
+            match val {
+                CV::Int(i) => (ty, CV::Int(-i)),
+                CV::Float(f) => (ty, CV::Float(-f)),
+                other => {
+                    ctx.err(SemanticError::global_requires_const_initializer(name, span));
+                    (ty, other)
+                }
+            }
+        }
+        _ => {
+            ctx.err(SemanticError::global_requires_const_initializer(name, span));
+            // Already errored: `Error` (not `I32`) so downstream uses
+            // short-circuit instead of cascading an "expected i32" diagnostic.
+            (
+                declared.cloned().unwrap_or(T::Error),
+                axle_hir::HirConstValue::Int(0),
+            )
+        }
+    }
+}
+
+/// Resolve a (sign-folded) integer literal against the declared type,
+/// range-checking sized-integer targets. A global whose value overflows
+/// its declared width (`i8 g = 1000;`) now fails at compile time with the
+/// same E0001 the local `let x : i8 = 1000;` path already raises, instead
+/// of truncating silently in codegen.
+fn eval_int_literal(
+    ctx: &mut LowerCtx,
+    name: &str,
+    declared: Option<&axle_hir::HirType>,
+    value: i64,
+    span: Span,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    use axle_hir::{HirConstValue as CV, HirType as T};
+    match declared {
+        None | Some(T::I32) => checked_int(ctx, &T::I32, value, span),
+        Some(t @ (T::I8 | T::I16 | T::I64)) => checked_int(ctx, t, value, span),
+        Some(t @ (T::F32 | T::F64)) => (t.clone(), CV::Float(value as f64)),
+        Some(t) => mismatch(ctx, name, t, "integer", span, CV::Int(value)),
+    }
+}
+
+/// Range-check `value` against a sized integer `ty`, recording an E0001
+/// `const_int_overflow` on a width overflow. The value is returned either
+/// way so the placeholder global keeps a coherent shape (the build has
+/// already failed, so it never reaches codegen).
+fn checked_int(
+    ctx: &mut LowerCtx,
+    ty: &axle_hir::HirType,
+    value: i64,
+    span: Span,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    if !crate::hir_builder::int_eval::limits::fits(value, ty) {
+        ctx.err(SemanticError::const_int_overflow(value, ty_name(ty), span));
+    }
+    (ty.clone(), axle_hir::HirConstValue::Int(value))
+}
+
+/// Record a global type-mismatch diagnostic and pass the value through so
+/// the placeholder global keeps a coherent shape.
+fn mismatch(
+    ctx: &mut LowerCtx,
+    name: &str,
+    declared: &axle_hir::HirType,
+    found: &str,
+    span: Span,
+    val: axle_hir::HirConstValue,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    ctx.err(SemanticError::global_type_mismatch(
+        name,
+        ty_name(declared),
+        found,
+        span,
+    ));
+    (declared.clone(), val)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+    use axle_ast::{Expression, ExpressionKind, NodeId, UnaryOp};
+    use axle_hir::{HirConstValue as CV, HirType as T};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int_lit(v: i64) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    fn float_lit(v: f64) -> Expression {
+        Expression::new(ExpressionKind::FloatLiteral(v), sp(), NodeId::new(0))
+    }
+
+    fn bool_lit(b: bool) -> Expression {
+        Expression::new(ExpressionKind::BoolLiteral(b), sp(), NodeId::new(0))
+    }
+
+    /// A bare integer literal with no declared type infers `i32`.
+    #[test]
+    fn test_eval_const_expr_int_no_decl_infers_i32() {
+        let mut ctx = LowerCtx::new();
+        let (ty, val) = eval_const_expr(&mut ctx, "g", None, &int_lit(7), sp());
+        assert_eq!(ty, T::I32);
+        assert!(matches!(val, CV::Int(7)));
+        assert!(ctx.errors.is_empty(), "well-typed literal must not error");
+    }
+
+    /// An integer literal declared `f64` coerces to a float constant.
+    #[test]
+    fn test_eval_const_expr_int_to_declared_float_coerces() {
+        let mut ctx = LowerCtx::new();
+        let (ty, val) = eval_const_expr(&mut ctx, "g", Some(&T::F64), &int_lit(3), sp());
+        assert_eq!(ty, T::F64);
+        assert!(matches!(val, CV::Float(f) if (f - 3.0).abs() < f64::EPSILON));
+        assert!(ctx.errors.is_empty());
+    }
+
+    /// `-5` negates an integer literal in place.
+    #[test]
+    fn test_eval_const_expr_negation_negates_int() {
+        let mut ctx = LowerCtx::new();
+        let neg = Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(int_lit(5)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let (ty, val) = eval_const_expr(&mut ctx, "g", None, &neg, sp());
+        assert_eq!(ty, T::I32);
+        assert!(matches!(val, CV::Int(-5)));
+    }
+
+    /// An integer global whose value overflows its declared sized-int
+    /// width raises E0001, matching the local `let x : i8 = 1000;` path.
+    #[test]
+    fn test_eval_const_expr_int_overflows_declared_i8_errors() {
+        let mut ctx = LowerCtx::new();
+        let (ty, _val) = eval_const_expr(&mut ctx, "g", Some(&T::I8), &int_lit(1000), sp());
+        assert_eq!(ty, T::I8);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "i8 g = 1000 must surface a const-overflow; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// `i8 g = -128;` (AST `Neg(IntLiteral(128))`) is in range: the check
+    /// runs on the folded -128, not the operand 128, so it must not error.
+    #[test]
+    fn test_eval_const_expr_negative_min_i8_is_in_range() {
+        let mut ctx = LowerCtx::new();
+        let neg = Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(int_lit(128)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let (ty, val) = eval_const_expr(&mut ctx, "g", Some(&T::I8), &neg, sp());
+        assert_eq!(ty, T::I8);
+        assert!(matches!(val, CV::Int(-128)));
+        assert!(
+            ctx.errors.is_empty(),
+            "i8 g = -128 is in range and must not error; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// An in-range integer global emits no diagnostic.
+    #[test]
+    fn test_eval_const_expr_int_in_range_i8_is_silent() {
+        let mut ctx = LowerCtx::new();
+        let _ = eval_const_expr(&mut ctx, "g", Some(&T::I8), &int_lit(100), sp());
+        assert!(ctx.errors.is_empty(), "in-range i8 := 100 must not error");
+    }
+
+    /// A `bool` literal against a declared `i32` is a type mismatch
+    /// (E0001 `global_type_mismatch`): the error case.
+    #[test]
+    fn test_eval_const_expr_bool_vs_declared_int_mismatch() {
+        let mut ctx = LowerCtx::new();
+        let (ty, _val) = eval_const_expr(&mut ctx, "g", Some(&T::I32), &bool_lit(true), sp());
+        // The placeholder keeps the *declared* type so the global slot
+        // stays coherent, but a diagnostic must have fired.
+        assert_eq!(ty, T::I32);
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "bool initialiser for an i32 global must surface a type-mismatch; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// A `float` literal against a declared `i32` is likewise a mismatch.
+    #[test]
+    fn test_eval_const_expr_float_vs_declared_int_mismatch() {
+        let mut ctx = LowerCtx::new();
+        let before = ctx.errors.len();
+        let _ = eval_const_expr(&mut ctx, "g", Some(&T::I32), &float_lit(1.5), sp());
+        assert!(
+            ctx.errors.len() > before,
+            "float initialiser for an i32 global must record a diagnostic"
+        );
+    }
+}

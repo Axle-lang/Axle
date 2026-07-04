@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 42
+// `(a * b) / c` on i32 with a = b = c = 100000. The product 1e10 overflows
+// i32 and wraps to 1410065408 at runtime (Axle integer overflow wraps, no
+// nsw/nuw), so the quotient is 14100 — NOT the 100000 an unsound i64
+// const-fold of the whole tree would yield. The operands are runtime
+// `let` bindings, so the arithmetic is emitted, not folded; the check
+// `r == 14100` returns 42 only if the machine produced the wrapped value.
+fn main() : i32 {
+    let a : i32 = 100000;
+    let b : i32 = 100000;
+    let c : i32 = 100000;
+    let r : i32 = (a * b) / c;
+    if (r == 14100) {
+        return 42;
+    }
+    return 1;
+}

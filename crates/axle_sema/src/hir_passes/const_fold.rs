@@ -203,6 +203,32 @@ mod tests {
         assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }
 
+    fn binop(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    #[test]
+    fn intermediate_overflow_skips_fold() {
+        // `(100000 * 100000) / 100000 : i32`. The final quotient (100000)
+        // fits i32, but the product overflows i32 and wraps at runtime, so
+        // the tree must be left intact — folding to 100000 would diverge
+        // from the running program's 14100.
+        let inner = binop(ArithOp::Mul, lit(100_000), lit(100_000));
+        let mut e = binop(ArithOp::Div, inner, lit(100_000));
+        try_fold_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
+    }
+
     #[test]
     fn already_a_literal_is_left_alone() {
         let mut e = lit(42);

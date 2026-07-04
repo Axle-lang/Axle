@@ -8,7 +8,9 @@
 //!
 //! - [`try_eval`] folds a pure literal expression tree into a
 //!   single `i64` value, short-circuiting on division by zero,
-//!   overflow during the fold itself, or any non-constant subtree.
+//!   overflow during the fold itself, any non-constant subtree, or
+//!   an intermediate result that escapes the width it is computed in
+//!   (which would wrap at runtime — folding past it would miscompile).
 //! - [`limits::signed_range_of`] reports the inclusive bounds of
 //!   each signed integer HIR type, and [`limits::fits`] — the helper
 //!   the overflow sites actually call (`var_decl`, `const_fold`,
@@ -29,20 +31,30 @@ use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, UnaryOp};
 /// function, or would overflow / divide-by-zero during the fold —
 /// the caller should treat `None` as "we can't say" rather than
 /// "the program is fine".
+///
+/// Every *nested* operation is width-checked by [`eval_operand`]: if an
+/// intermediate value escapes the width it is computed in, the fold is
+/// abandoned (`None`). Axle integer overflow wraps at runtime, so
+/// `(100000 * 100000) / 100000 : i32` produces `14100` on the machine,
+/// not the `100000` an unchecked `i64` fold would yield — collapsing to
+/// that constant would be a silent miscompile. Only the **outermost**
+/// result is left unchecked here: the caller owns that decision
+/// (`const_fold` gates the fold on its own `fits`, `var_decl` turns an
+/// out-of-range top-level value into an E0001).
 pub(crate) fn try_eval(expr: &HirExpr) -> Option<i64> {
     match &expr.kind {
         HirExprKind::IntLiteral(v) => Some(*v),
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
-            try_eval(&u.operand).and_then(i64::checked_neg)
+            eval_operand(&u.operand).and_then(i64::checked_neg)
         }
         HirExprKind::ArithBinary(ab) => {
-            let lhs = try_eval(&ab.lhs)?;
-            let rhs = try_eval(&ab.rhs)?;
+            let lhs = eval_operand(&ab.lhs)?;
+            let rhs = eval_operand(&ab.rhs)?;
             apply_arith(ab.op, lhs, rhs)
         }
         HirExprKind::BitBinary(bb) => {
-            let lhs = try_eval(&bb.lhs)?;
-            let rhs = try_eval(&bb.rhs)?;
+            let lhs = eval_operand(&bb.lhs)?;
+            let rhs = eval_operand(&bb.rhs)?;
             apply_bit(bb.op, lhs, rhs)
         }
         // Every variant not listed is non-const-evaluable by
@@ -50,6 +62,40 @@ pub(crate) fn try_eval(expr: &HirExpr) -> Option<i64> {
         // aggregate, …) and must fold to `None`. A new const-foldable
         // variant (e.g. a future `ConstRef` to a known global) is added
         // by giving it an explicit arm here, not by widening this one.
+        _ => None,
+    }
+}
+
+/// Evaluate a **nested** operand, width-checking each operation's result
+/// against the type it is computed in (`unified_ty` for arithmetic, the
+/// node type for a shift / bitwise / negation). Returns `None` the moment
+/// an intermediate value does not fit that width: it would wrap at
+/// runtime, so folding the enclosing tree to any constant would
+/// contradict the running program.
+///
+/// Distinct from [`try_eval`] only in that the top-level entry leaves its
+/// own result unchecked (the caller range-checks it against the *target*
+/// type) whereas every operand here is checked against its *operation*
+/// width.
+fn eval_operand(expr: &HirExpr) -> Option<i64> {
+    match &expr.kind {
+        HirExprKind::IntLiteral(v) => Some(*v),
+        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
+            let v = eval_operand(&u.operand).and_then(i64::checked_neg)?;
+            limits::fits(v, &expr.ty).then_some(v)
+        }
+        HirExprKind::ArithBinary(ab) => {
+            let lhs = eval_operand(&ab.lhs)?;
+            let rhs = eval_operand(&ab.rhs)?;
+            let v = apply_arith(ab.op, lhs, rhs)?;
+            limits::fits(v, &ab.unified_ty).then_some(v)
+        }
+        HirExprKind::BitBinary(bb) => {
+            let lhs = eval_operand(&bb.lhs)?;
+            let rhs = eval_operand(&bb.rhs)?;
+            let v = apply_bit(bb.op, lhs, rhs)?;
+            limits::fits(v, &expr.ty).then_some(v)
+        }
         _ => None,
     }
 }
@@ -125,9 +171,51 @@ mod tests {
         )
     }
 
+    fn arith_ty(op: ArithOp, lhs: HirExpr, rhs: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty.clone(),
+            HirExprKind::ArithBinary(HirArithBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: ty,
+            }),
+        )
+    }
+
     #[test]
     fn literal_evaluates_to_itself() {
         assert_eq!(try_eval(&lit(7)), Some(7));
+    }
+
+    #[test]
+    fn test_try_eval_intermediate_overflow_abandons_fold() {
+        // `(100000 * 100000) / 100000 : i32` — the product overflows i32
+        // and wraps at runtime (→ 14100), so folding to the i64 quotient
+        // 100000 would be a miscompile. The fold must be refused.
+        let inner = arith(ArithOp::Mul, lit(100_000), lit(100_000)); // i32
+        let outer = arith(ArithOp::Div, inner, lit(100_000)); // i32
+        assert_eq!(try_eval(&outer), None);
+    }
+
+    #[test]
+    fn test_try_eval_intermediate_within_width_still_folds() {
+        // Same shape at i64 width — every intermediate fits, so it folds.
+        let inner = arith_ty(ArithOp::Mul, lit(100_000), lit(100_000), HirType::I64);
+        let outer = arith_ty(ArithOp::Div, inner, lit(100_000), HirType::I64);
+        assert_eq!(try_eval(&outer), Some(100_000));
+    }
+
+    #[test]
+    fn test_try_eval_top_level_overflow_is_still_returned() {
+        // The outermost result is deliberately left unchecked here — the
+        // caller (var_decl / const_fold) range-checks it against the
+        // target type. `100 + 100 : i8` must still return 200 so the
+        // let-binding path can raise E0001 against the i8 slot.
+        let e = arith_ty(ArithOp::Add, lit(100), lit(100), HirType::I8);
+        assert_eq!(try_eval(&e), Some(200));
     }
 
     #[test]

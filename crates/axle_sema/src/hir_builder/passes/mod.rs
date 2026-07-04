@@ -24,6 +24,7 @@
 use super::tables;
 
 mod field_layouts;
+mod global_const_eval;
 mod inheritance_check;
 mod lower_decls;
 mod preregister_ids;
