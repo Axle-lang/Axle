@@ -70,6 +70,11 @@ fn report_ws(e: WorkspaceError) {
                 path.join(" → ")
             )
         }
+        WorkspaceError::DepGraphTooDeep { name, depth } => eprintln!(
+            "error: crate dependency chain too deep at `{}` ({} levels) — \
+             possible cycle or a generated workspace exceeding the depth limit",
+            name, depth,
+        ),
     }
 }
 
