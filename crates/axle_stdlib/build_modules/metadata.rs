@@ -233,8 +233,8 @@ pub(crate) fn build_stdlib_metadata(
                                 // enum with a payload variant would be
                                 // synthesised cross-module as all-nullary
                                 // (a silent miscompile), so reject it loudly
-                                // at build time (SCOPED-03). Latent: no stdlib
-                                // enum has a payload today.
+                                // at build time. Latent: no stdlib enum has a
+                                // payload today.
                                 assert!(
                                     v.fields.is_empty(),
                                     "axle_stdlib build: enum `{}` variant `{}` \

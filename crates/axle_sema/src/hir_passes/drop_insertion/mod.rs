@@ -68,6 +68,9 @@
 //! ## Submodules
 //!
 //! - [`handle_stmt`] — the per-`HirStmtKind` dispatcher.
+//! - [`handle_decl`] — the per-binding ownership reasoning a
+//!   `VariableDecl` contributes (which cleanup shape, the anti-double-free
+//!   skips), routed to from `handle_stmt`.
 //! - [`emit_dec`] — picks `StackDtor` / `FreeArray` / `DropArray` /
 //!   `DropOwnedObject` / `WeakDec` / `RefcountDec` for a single owning
 //!   binding at scope exit.

@@ -44,9 +44,9 @@ if [[ -n "$hits" ]]; then
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Resolve the type via the LowerCtx naming table or the stdlib"
-    echo "metadata before constructing the TypeId. The sentinel value 0"
-    echo "is reserved for the pre-seeded 'Object' slot — feeding it to"
-    echo "codegen aliases that slot's GEP/vtable layout."
+    echo "metadata before constructing the TypeId. The value 0 aliases"
+    echo "whichever type owns slot 0 (the first type sema pre-registers)"
+    echo "— feeding it to codegen corrupts that slot's GEP/vtable layout."
     exit 1
 fi
 

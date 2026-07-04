@@ -228,7 +228,7 @@ impl<'a> HirVisit for Checker<'a> {
             }
             // A nested loop with its own arena allocations is opaque
             // for the outer's qualification : if the nested loop
-            // ends up `arena_per_iteration = true` (independently
+            // ends up `meta.arena_per_iteration = true` (independently
             // qualified), it will reset its allocations at each
             // inner iteration. Any outer-body local that stored an
             // inner-arena ref would dangle within the outer
@@ -510,7 +510,7 @@ mod tests {
     fn nested_loop_with_arena_alloc_disqualifies_outer() {
         // Outer body contains a nested while whose own body holds
         // an `ArenaAlloc`. The outer cannot prove the nested loop
-        // won't end up `arena_per_iteration = true` ; if it does,
+        // won't end up `meta.arena_per_iteration = true` ; if it does,
         // any outer-body local that stored an inner-arena ref
         // would dangle inside the outer iteration. The conservative
         // rule rejects the outer.

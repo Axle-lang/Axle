@@ -83,7 +83,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         owned_string_offsets_global(cg, frame_st, cc.resume, &owned_str_fields)?;
 
     // Register the machine:
-    // axle_coro_create(resume, frame, size, owned_str_offsets, n).
+    // axle_coro_create(resume, frame, size, owned_str_offsets, n, res_owns_str).
     let resume_fn = cg
         .mcg
         .functions

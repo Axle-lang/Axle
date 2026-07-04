@@ -332,7 +332,7 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
   free via `axle_string_free`). Pas de champ HIR sérialisé / bump schéma. Test runtime dédié.
   (Rapport RUNTIME_EXCEPTION clos — S2-2 était déjà non-issue.)
 
-- **Visitor choke-points** (`SEMA_VISITOR_WILDCARD_AUDIT`) — **CORRIGÉ** : chaque walker
+- **Visitor choke-points** — **CORRIGÉ** : chaque walker
   sûreté (escape stack+arène, break_continue, async_check, double_await,
   definite_assignment, drop_insertion/handle_stmt) termine désormais son `match
   &{stmt,expr}.kind` par une **énumération exhaustive** (plus de `_`), donc un nouveau
