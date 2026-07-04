@@ -41,6 +41,7 @@ pub mod graph;
 pub mod manifest;
 pub mod merge;
 pub mod model;
+mod pathutil;
 mod qualifiers;
 pub mod unit;
 mod use_sig;
