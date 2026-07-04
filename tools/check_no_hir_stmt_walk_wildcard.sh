@@ -18,9 +18,14 @@
 # mention fewer than 3 loop variants.
 #
 # A `match` lexically inside an `impl HirVisit` / `impl HirVisitMut`
-# block is exempt: there the wildcard is the correct selective-override
-# idiom — descent continues through `walk_hir_stmt`, so nothing is
-# dropped.
+# block is NOT exempt. The selective-override idiom (`_ =>
+# walk_hir_stmt(...)`) looks safe — descent continues — but for an
+# analysis pass it silently gives a NEW statement kind only the
+# *generic* descent, never the pass-specific handling the enumerated
+# arms carry (the exact hole that let `definite_assignment` skip the
+# `catch` path of a `TryCatch`). So a full statement walk inside a
+# visit method must enumerate every arm too; a genuinely-fine
+# delegating override goes on the one-line-justified ALLOWLIST below.
 #
 # Same exhaustiveness principle as CONV-003 (codegen dispatchers carry
 # no premature `_` arm), applied to the sema statement walkers.
@@ -42,8 +47,21 @@ SCAN_DIRS=(
 # whose exhaustive `walk_stmt_rewrite` lists every variant — so they
 # no longer need an exemption. Never add a file here to silence a
 # plain analysis walk; make that walk exhaustive instead (or migrate
-# it onto `axle_hir::visitor`).
-ALLOWLIST=()
+# it onto `axle_hir::visitor`). A path may be listed here ONLY for a
+# genuinely-fine delegating `impl HirVisit*` selective override, with a
+# one-line justification on the entry.
+#
+# The three below are loop-only `visit_stmt` overrides: they act on the
+# loop / control statements they name and hand every other kind to the
+# exhaustive `walk_hir_stmt(_mut)` for descent — a non-loop statement
+# legitimately needs no per-variant handling (contrast
+# `definite_assignment`, where a `_ =>` dropped real analysis on
+# `TryCatch` / `Defer`). Descent is never dropped here.
+ALLOWLIST=(
+    "crates/axle_sema/src/hir_checks/flow/bool_condition.rs"  # E0001 fires only on condition-bearing statements; rest delegates
+    "crates/axle_sema/src/hir_analyses/loop_arena_scope.rs"   # arena-escape marks only loop/return/throw shapes; rest delegates
+    "crates/axle_sema/src/hir_analyses/loop_unroll/mod.rs"    # unroll directive stamps only loop statements; rest delegates
+)
 
 found=0
 for dir in "${SCAN_DIRS[@]}"; do
@@ -69,23 +87,21 @@ for dir in "${SCAN_DIRS[@]}"; do
                 }
                 return n
             }
-            BEGIN { depth = 0; in_impl = 0; impl_depth = 0; in_match = 0 }
+            BEGIN { depth = 0; in_match = 0 }
             NR >= boundary { exit }
             {
                 line = $0
                 sub(/\/\/.*/, "", line)   # drop line comments
 
-                # GNU awk treats \b as a backspace, not a word boundary,
-                # so anchoring relies on the literal `::` prefix, the
-                # `.kind` suffix, and the `HirVisit` substring (which
-                # also covers `HirVisitMut`) instead.
-                if (in_impl == 0 && line ~ /impl([[:space:]<].*)?HirVisit/) {
-                    in_impl = 1; impl_depth = depth
-                }
-
+                # `impl HirVisit* / HirVisitMut` bodies are scanned like
+                # any other: a wildcard-ended full statement walk there
+                # drops a new variant just the same (only the generic
+                # `walk_hir_stmt` descent survives, never the enumerated
+                # pass-specific handling). GNU awk treats \b as a
+                # backspace, so the match anchor relies on the `.kind`
+                # suffix instead of a word boundary.
                 if (in_match == 0 && line ~ /match[[:space:]]+&?[[:space:]]*(mut[[:space:]]+)?[A-Za-z0-9_.]+\.kind([^A-Za-z0-9_]|$)/) {
                     in_match = 1; match_depth = depth; match_line = NR
-                    match_in_impl = in_impl
                     w = 0; sw = 0; sdw = 0; sfl = 0; sfo = 0; sfi = 0
                 }
 
@@ -107,12 +123,11 @@ for dir in "${SCAN_DIRS[@]}"; do
 
                 if (in_match == 1 && newdepth <= match_depth) {
                     loops = sw + sdw + sfl + sfo + sfi
-                    if (loops >= 3 && w == 1 && match_in_impl == 0) {
+                    if (loops >= 3 && w == 1) {
                         print match_line
                     }
                     in_match = 0
                 }
-                if (in_impl == 1 && newdepth <= impl_depth) in_impl = 0
 
                 depth = newdepth
             }
