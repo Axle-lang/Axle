@@ -278,16 +278,20 @@ impl<'a> HirVisit for BodyScanner<'a> {
                     // (the caller emits its post-call poll).
                     self.unresolvable = true;
                 }
-                HirCallTarget::Builtin(_)
-                | HirCallTarget::VectorBuiltin { .. }
-                | HirCallTarget::Lambda(_)
-                | HirCallTarget::Import(_) => {
+                HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {
+                    // A lambda body is opaque to this positional scan and
+                    // an import is an unresolved cross-module callee — the
+                    // concrete throws-behaviour is unknown here, so stay
+                    // conservative (mirrors the `TraitMethod` arm above).
+                    // Assuming non-throwing could drop the caller's
+                    // post-call unwind poll and let an exception silently
+                    // skip its handler; the taint only ever adds a poll.
+                    self.unresolvable = true;
+                }
+                HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => {
                     // Builtins are pure printf wrappers etc. — never
                     // throw. VectorBuiltin lowers to LLVM vector
-                    // intrinsics that cannot throw either. Lambdas /
-                    // imports go through paths that aren't
-                    // polling-instrumented; treat them as
-                    // not-throwing for the may_throw analysis.
+                    // intrinsics that cannot throw either.
                 }
             }
         }
@@ -421,6 +425,74 @@ mod tests {
         p.push_function(f);
         compute(&mut p);
         assert_eq!(p.may_throw.len(), 1);
+    }
+
+    /// An `Import` target is an unresolved cross-module callee whose
+    /// throws-behaviour is unknown to this positional scan, so the
+    /// calling function is tainted conservatively (may_throw = true) —
+    /// otherwise the caller would skip its post-call unwind poll and an
+    /// exception could silently cross the import call unhandled.
+    #[test]
+    fn function_calling_import_target_is_in_set() {
+        let mut p = HirProgram::new();
+        let call_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Import(axle_hir::ImportId::new(0)),
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(call_expr),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        p.push_function(dummy_fn("calls_import", body, vec![]));
+        compute(&mut p);
+        assert_eq!(
+            p.may_throw.len(),
+            1,
+            "an import call taints its caller conservatively"
+        );
+    }
+
+    /// A `Lambda` target has an opaque body this positional scan cannot
+    /// inspect, so — like `Import` — the caller is tainted conservatively
+    /// rather than assumed non-throwing.
+    #[test]
+    fn function_calling_lambda_target_is_in_set() {
+        let mut p = HirProgram::new();
+        let call_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Lambda(axle_hir::LocalId::new(0)),
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(call_expr),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        p.push_function(dummy_fn("calls_lambda", body, vec![]));
+        compute(&mut p);
+        assert_eq!(
+            p.may_throw.len(),
+            1,
+            "a lambda call taints its caller conservatively"
+        );
     }
 
     /// Register class `name` and its constructor; the ctor declares
