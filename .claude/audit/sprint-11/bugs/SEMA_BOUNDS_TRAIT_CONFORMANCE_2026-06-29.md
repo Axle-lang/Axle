@@ -11,14 +11,23 @@ pas qu'un impl ne lance pas *plus* d'exceptions checked que le contrat du trait 
 des exceptions checked est donc défaite pour un membre de trait, et `class_conforms` (voie de
 borne structurelle S3-002) hérite la cécité.
 
-**Tenté 2× puis reverté** (par `TypeId` la 1ʳᵉ fois, par **nom** la 2ᵉ). Cause racine confirmée :
-les contrats de traits stdlib sont **synthétisés** (`Closeable`, `InputStream`, `Channel`, …) et
-leur `throws` de méthode est **vide** au point où les impls sont vérifiés — les throws de méthode
-de trait ne survivent pas au pipeline prédiscovery/metadata (`synthesize_trait` lit
-`m.throws`, vide en prédiscovery build). Résultat : tout impl `close() ! IOException` est rejeté
-comme sur-lançant → **casse la stdlib entière**.
+**Tenté 2× puis reverté** (par `TypeId` la 1ʳᵉ fois, par **nom** la 2ᵉ). **Cause racine
+pinpointée (2026-07-04)** : `Closeable` est défini dans `crates/axle_runtime/axle/lang.axle:53`
+(`trait Closeable { fn close() : void ! IOException; }`), mais **`IOException` est défini dans le
+*stdlib* `lang.axle`** (branche checked), compilé **après** le runtime. Donc pendant le **build
+runtime** (`crates/axle_runtime/build.rs`, qui produit `runtime_meta.bin`), `! IOException` est un
+forward-reference non résolu → `resolve_type` le lowerise en **`HirType::Unit`** (nom perdu, vérifié
+par instrumentation : `close throws raw=[Unit]`). L'export runtime filtre `HirType::User(id)` → le
+throws exporté est **vide**. `synthesize_trait` lit ce vide → le contrat `Closeable.close()`
+synthétisé n'a aucun throws → tout impl `IOException` est rejeté sur-lançant.
 
-**Prérequis avant ré-activation** : capturer les throws de méthode de trait à travers toute la
-chaîne (prédiscovery `build.rs` + export metadata `HirTraitMethodExport.throws` + `synthesize_trait`),
-de sorte que le contrat synthétisé porte son vrai `throws`. Alors un check **par nom**
-(réutiliser `exception_check::{thrown_name_chain,is_checked}`, jamais par `TypeId`) est sûr.
+**Fix (architectural, différé)** — deux voies :
+1. **Rendre `IOException` résolvable au build runtime** : déplacer la racine `IOException` (au moins
+   la racine checked) dans `axle_runtime/axle/lang.axle` à côté d'`Object`/`Throwable`/`Exception`.
+   Alors `! IOException` → `User(IOException)`, l'export capture le nom, `synthesize_trait` peuple
+   le throws. **Risque** : réorganise la cascade d'exceptions / le classement checked-vs-unchecked.
+2. **Préserver le nom du throws non résolu** à travers la résolution de type + l'export (au lieu de
+   le perdre en `Unit`). Plus profond (le HIR ne porte pas de nom de type non résolu).
+
+Ensuite seulement, ré-activer le check impl-side **par nom** (`exception_check::{thrown_name_chain,
+is_checked}`, jamais par `TypeId`) — logique déjà écrite et reverté, prête à revenir.

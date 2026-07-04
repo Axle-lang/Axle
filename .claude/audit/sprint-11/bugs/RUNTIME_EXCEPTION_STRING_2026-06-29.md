@@ -2,21 +2,17 @@
 
 Fixed items removed. Living état : `.claude/roadmap/remaining.md` §0.05.
 
+## Résolu par vérification
+
+**S2-2 (UAF cross-thread) — NON-ISSUE (2026-07-04).** La garantie escape est présente et
+inconditionnelle : `hir_passes/escape/arena/escape.rs:263` `HirStmtKind::Throw(t) =>
+self.mark_frame(&t.value)` marque tout objet thrown comme échappant la frame (interdit la
+promotion arène) ET `escape/collector.rs:166` `mark_if_heap(&t.value)` interdit la promotion
+stack. Un objet thrown reste donc au tier **heap** (jamais arène/stack), process-wide, qui
+survit au teardown du worker. Le `Send`/`ptr` du runtime est donc sound — sa justification
+(« l'objet heap est independently owned et survit ») tient par construction. Aucun correctif.
+
 ## Ouvert
-
-### S2-2 🟠 (UAF potentiel, à confirmer) — re-throw cross-thread d'une exception heap par ptr brut
-`crates/axle_runtime/src/thread.rs` (`axle_thread_await`) et `coro/consume.rs` (`try_consume`),
-branche `native_message == None` : `__axle_throw(exc.ptr, exc.class_id)` re-lance l'objet
-thrown par **pointeur brut**. `StashedException::ptr` est justifié `Send` par « l'objet heap
-est independently owned et survit à la fenêtre throw→catch ». Le doute : pour un `TaskEntry::Thread`,
-l'objet a été alloué **sur le worker** ; si l'analyse d'échappement sema peut router un
-`throw new MyError(...)` vers le tier **arène** (parce qu'il ne s'échappe pas intra-fonction),
-alors `exc.ptr` **dangle** au teardown de l'arène du worker → UAF au re-throw du joiner.
-
-**Dépend de la garantie escape sema** : un objet thrown est-il toujours promu heap/shared
-(jamais arène) ? Si oui → note de contrat ; sinon → S1 UAF. À trancher `@architect`/escape.
-Fix (si confirmé) : forcer le tier shared (refcount process-wide) pour tout type apparaissant
-dans un `throw` atteignable depuis `spawn`/`async`, ou snapshot/promotion au point de capture.
 
 ### S3-1 🟡 (leak) — `axle_future_cancel` d'un `Future<string>` résolu droppe le buffer
 `crates/axle_runtime/src/coro/consume.rs` (`axle_future_cancel`) : ne libère le frame que pour

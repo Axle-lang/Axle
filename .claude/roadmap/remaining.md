@@ -317,14 +317,16 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
 
 **Différé (avec raison)** :
 - **Trait-throws impl-side** (`SEMA_BOUNDS_TRAIT_CONFORMANCE` S2-001 impl / S3-002)
-  — un check `impl.throws ⊆ contract.throws` par nom a été **tenté puis reverté**
-  (2ᵉ fois) : les contrats de traits stdlib **synthétisés** (`Closeable`,
-  `InputStream`, …) portent un `throws` **vide** au point où les impls sont
-  vérifiés (les throws de méthode de trait ne survivent pas au pipeline
-  prédiscovery/metadata), donc tout impl lançant `IOException` serait rejeté et
-  casserait la stdlib. **Prérequis** : capturer les throws de méthode de trait à
-  travers la synthèse (build.rs metadata + `synthesize_trait`) avant de ré-activer
-  le check.
+  — check `impl.throws ⊆ contract.throws` par nom **tenté puis reverté** (2ᵉ fois).
+  **Cause racine pinpointée** : `Closeable` vit dans `axle_runtime/axle/lang.axle`
+  (`fn close() ! IOException`), mais `IOException` est un type **stdlib** compilé
+  *après* le runtime → au build runtime `! IOException` est un forward-ref non
+  résolu, lowerisé en **`HirType::Unit`** (nom perdu), donc le throws exporté dans
+  `runtime_meta.bin` est **vide** ; `synthesize_trait` propage ce vide. Fix
+  architectural : (1) déplacer la racine `IOException` dans le runtime lang.axle
+  (réorganise la cascade d'exceptions — risqué), **ou** (2) préserver le nom du
+  throws non résolu à travers résolution+export. Ensuite ré-activer le check par
+  nom (`exception_check::{thrown_name_chain,is_checked}`, prêt). Voir le rapport.
 - **Visitor choke-points** (`SEMA_VISITOR_WILDCARD_AUDIT`, S1×5 + S2×~6) — refactor
   structurel des walkers sûreté (escape/collector, arena/escape, drop_insertion,
   async_check, double_await, break_continue, definite_assignment) vers des
@@ -332,22 +334,30 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
   `move_into_owner_targets`/`is_suspension_point`/…). **Latent** (aucun trou
   déclenchable sur l'ensemble actuel de variants) et haut risque (toucher la
   sûreté mémoire) → à faire classifieur-par-classifieur dans une passe dédiée.
-- **Runtime** : re-throw cross-thread d'une exception heap par ptr brut (UAF si
-  l'objet vit dans l'arène du worker — dépend de la garantie escape sema,
-  `@architect`) ; leak `axle_future_cancel` d'un `Future<string>` résolu (besoin
-  d'un descripteur de propriété codegen).
+- **Runtime** : leak `axle_future_cancel` d'un `Future<string>` résolu (`Done.result`
+  droppé sans free ; besoin d'un descripteur de propriété **codegen**).
 - **Stdlib metadata F1** : fix complet = remplacer `generic_body: Option<HirFunction>`
   par une struct export shallow (retire le canal de drift ; le canary n'est que
   partiel).
-- **Sema** : shuffle-via-variable (rejeter un masque non-`ArrayInit` exige de
-  const-évaluer la variable — un rejet global sur-rejette un `let idx=[…]` que
-  codegen gère) ; exhaustivité const-bool (`ConstEq`, besoin d'une table de
-  valeurs const dans la walk) ; substitution const en `AddrOf` fermée, mais la
-  généralisation « id non résolu → échec bruyant » de la monomorphisation
-  générique (B1-B5) reste différée (latent-inatteignable) ; visibilité champ
-  multi-module (ACCESS-02), remontée base_chain de `lookup_field` (ACCESS-03).
-- **Project** : récursion non bornée (`parse_file`/`visit`) → stack overflow sur
-  graphe profond adverse (cap de profondeur en backlog).
+- **Sema** : shuffle-via-variable et exhaustivité const-bool (`ConstEq`) — les deux
+  exigent de const-évaluer une valeur (variable / const) au site du check, infra
+  absente ; edge cases (over-reject / latent). Généralisation « id non résolu →
+  échec bruyant » de la monomorphisation générique (B1-B5) : différée
+  (latent-inatteignable + load-bearing sur toute instanciation de collection).
+  Visibilité champ privé stdlib multi-module (ACCESS-02).
+
+**Vérifiés NON-ISSUE (aucun correctif requis)** :
+- **S2-2 runtime (UAF cross-thread)** — l'escape analysis marque tout objet thrown
+  échappant (`escape/arena/escape.rs:263` `mark_frame` + `collector.rs:166`
+  `mark_if_heap`), donc un objet thrown reste au tier heap (jamais arène), qui
+  survit au worker. Le `Send`/`ptr` du runtime est sound par construction.
+- **ACCESS-03** — `preregister_field_layouts` stocke la layout aplatie base-first,
+  donc le lookup id-exact trouve déjà les champs hérités (asymétrie méthodes/champs
+  bénigne).
+- **Project récursion non bornée** — **CORRIGÉ** : `parse_file` borné à
+  `MAX_IMPORT_DEPTH` (`ResolveError::ImportTooDeep`).
+- **Enum discriminant width (S3-2)** — politique i64-puis-fit **documentée**
+  (sound : le discriminant EST la constante gravée) ; pas de changement de valeur.
 
 ### 0.1. Sprint-08 drop/refcount — end-to-end sample proof (deferred)
 
