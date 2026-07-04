@@ -28,6 +28,12 @@ fn report(e: ResolveError) {
             source,
             errors,
         } => errors::print_parse_errors(&path.to_string_lossy(), &source, &errors),
+        ResolveError::ImportTooDeep { path, depth } => eprintln!(
+            "error: import chain too deep at `{}` ({} levels) — possible import cycle \
+             or a generated project exceeding the resolver's depth limit",
+            path.display(),
+            depth,
+        ),
     }
 }
 

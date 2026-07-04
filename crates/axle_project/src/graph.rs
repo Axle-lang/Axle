@@ -42,6 +42,11 @@ pub enum ResolveError {
         source: String,
         errors: Vec<axle_parser::ParseError>,
     },
+    /// The import chain exceeded [`limits::MAX_IMPORT_DEPTH`]. Cycles are
+    /// broken by the parse cache, so this only fires on a pathologically
+    /// deep *acyclic* chain — a guard against a stack-overflow DoS rather
+    /// than a real project shape.
+    ImportTooDeep { path: PathBuf, depth: u32 },
 }
 
 /// Reads a file's text. Defaults to disk; the LSP overrides it so the
@@ -306,6 +311,36 @@ pub(crate) fn parse_file(
     dep_names: &HashSet<String>,
     read: &ReadFn<'_>,
 ) -> Result<(), ResolveError> {
+    parse_file_at_depth(file, root, cache, dep_names, read, 0)
+}
+
+/// Hard cap on the file-import chain depth (`a use b; b use c; …`). Import
+/// cycles are already broken by the parse cache; this bounds a deep
+/// *acyclic* chain (thousands of files) that would otherwise grow the
+/// recursion stack unbounded — a stack-overflow DoS on a generated /
+/// adversarial project. Project-internal (not shared with sema/codegen),
+/// so it lives here rather than in `axle_common::limits`. Far past any real
+/// project's depth; exceeding it surfaces `ResolveError::ImportTooDeep`.
+const MAX_IMPORT_DEPTH: u32 = 512;
+
+/// Depth-carrying body of [`parse_file`]. `depth` is the length of the
+/// import chain walked so far; it bounds the recursion at
+/// [`MAX_IMPORT_DEPTH`] so a deep acyclic chain surfaces a typed error
+/// instead of overflowing the stack.
+fn parse_file_at_depth(
+    file: &Path,
+    root: &Path,
+    cache: &mut HashMap<PathBuf, FileInfo>,
+    dep_names: &HashSet<String>,
+    read: &ReadFn<'_>,
+    depth: u32,
+) -> Result<(), ResolveError> {
+    if depth > MAX_IMPORT_DEPTH {
+        return Err(ResolveError::ImportTooDeep {
+            path: file.to_path_buf(),
+            depth,
+        });
+    }
     let key = canon(file);
     if cache.contains_key(&key) {
         return Ok(());
@@ -378,7 +413,7 @@ pub(crate) fn parse_file(
         },
     );
     for dep in dep_files {
-        parse_file(&dep, root, cache, dep_names, read)?;
+        parse_file_at_depth(&dep, root, cache, dep_names, read, depth + 1)?;
     }
     Ok(())
 }
