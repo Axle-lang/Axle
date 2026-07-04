@@ -156,6 +156,105 @@ pub(crate) fn local_module_file(dir: &Path, root: &Path, segs: &[&str]) -> Optio
     }
 }
 
+/// The immutable resolution environment threaded through a `use` tree
+/// walk: the importing file's own directory (for relative imports), the
+/// package source root (for `crate`-rooted imports), and the set of
+/// declared cross-crate dependency names.
+struct UseResolveCtx<'a> {
+    dir: &'a Path,
+    root: &'a Path,
+    dep_names: &'a HashSet<String>,
+}
+
+/// Classify one terminal `use` endpoint `prefix::name`, pushing every
+/// resolved local module into `deps` (and its binding name / `as` alias
+/// into `aliases` for a plain module import). A module import — the whole
+/// `prefix::name` names a sibling `.axle` file — returns [`UseKind::Local`].
+/// Otherwise `prefix` names the module and `name` a symbol inside it: a
+/// resolvable sibling module is `Local` (folded in), a leading declared
+/// dependency is [`UseKind::CrossCrate`], anything else is [`UseKind::Kept`].
+fn classify_leaf(
+    name: &str,
+    alias: &Option<String>,
+    prefix: &[&str],
+    ctx: &UseResolveCtx<'_>,
+    deps: &mut Vec<PathBuf>,
+    aliases: &mut Vec<String>,
+) -> UseKind {
+    let mut full = prefix.to_vec();
+    full.push(name);
+    if let Some(mf) = local_module_file(ctx.dir, ctx.root, &full) {
+        deps.push(canon(&mf));
+        aliases.push(alias.clone().unwrap_or_else(|| name.to_string()));
+        return UseKind::Local;
+    }
+    if let Some(mf) = local_module_file(ctx.dir, ctx.root, prefix) {
+        deps.push(canon(&mf));
+        return UseKind::Local;
+    }
+    if prefix
+        .first()
+        .map(|s| ctx.dep_names.contains(*s))
+        .unwrap_or(false)
+    {
+        UseKind::CrossCrate
+    } else {
+        UseKind::Kept
+    }
+}
+
+/// The strip kind for a whole `{ … }` group from its endpoints' kinds:
+/// `Local` only when every endpoint is local (the line folds in and is
+/// stripped), `CrossCrate` when they are uniformly cross-crate, and
+/// `Kept` for a mixed or unresolved group (kept verbatim so the
+/// unresolved paths surface as ordinary sema errors). An empty group —
+/// rejected upstream by the parser — degenerates to `Local`.
+fn reduce_group_kind(kinds: &[UseKind]) -> UseKind {
+    if kinds.iter().all(|k| *k == UseKind::Local) {
+        UseKind::Local
+    } else if kinds.iter().all(|k| *k == UseKind::CrossCrate) {
+        UseKind::CrossCrate
+    } else {
+        UseKind::Kept
+    }
+}
+
+/// Recursively classify every endpoint of a `use` tree, folding each
+/// resolved local module into `deps`/`aliases` and returning the strip
+/// [`UseKind`] for the whole declaration. `prefix` is the segment path
+/// shared by every endpoint — the declaration's `path`, extended by each
+/// `Nested` segment as the walk descends a `{ … }` group. A bare `Leaf`
+/// (e.g. `use crate::config;`) and a group leaf are classified
+/// identically; a group's kind is folded via [`reduce_group_kind`].
+fn classify_use_tree(
+    tree: &axle_ast::declaration::UseTree,
+    prefix: &[&str],
+    ctx: &UseResolveCtx<'_>,
+    deps: &mut Vec<PathBuf>,
+    aliases: &mut Vec<String>,
+) -> UseKind {
+    use axle_ast::declaration::{UseItem, UseTree};
+    match tree {
+        UseTree::Leaf { name, alias, .. } => classify_leaf(name, alias, prefix, ctx, deps, aliases),
+        UseTree::Group(items) => {
+            let kinds: Vec<UseKind> = items
+                .iter()
+                .map(|item| match item {
+                    UseItem::Leaf { name, alias, .. } => {
+                        classify_leaf(name, alias, prefix, ctx, deps, aliases)
+                    }
+                    UseItem::Nested { segment, tree } => {
+                        let mut nested = prefix.to_vec();
+                        nested.push(segment.name.as_str());
+                        classify_use_tree(tree, &nested, ctx, deps, aliases)
+                    }
+                })
+                .collect();
+            reduce_group_kind(&kinds)
+        }
+    }
+}
+
 /// Lex + parse one file, recording its `use` sites and local
 /// dependencies, then recurse into those dependencies. Relative imports
 /// resolve against the file's own folder; `crate`-rooted imports resolve
@@ -201,6 +300,11 @@ pub(crate) fn parse_file(
     let mut uses = Vec::new();
     let mut deps = Vec::new();
     let mut aliases = Vec::new();
+    let ctx = UseResolveCtx {
+        dir: &dir,
+        root,
+        dep_names,
+    };
     for decl in &program.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
             let segs: Vec<&str> = u.path.iter().map(|s| s.name.as_str()).collect();
@@ -208,46 +312,14 @@ pub(crate) fn parse_file(
             let end = u.span.end() as usize;
             let sig = format!("{}|{:?}", segs.join("::"), u.tree);
 
-            // Module import — `use crate::config;`: the WHOLE path (prefix
-            // segments + the trailing leaf) names a module file. Bind the
-            // leaf (or its `as` alias) as a namespace whose `alias::`
-            // qualifiers are stripped from this file, and merge the module.
-            if let axle_ast::declaration::UseTree::Leaf { name, alias, .. } = &u.tree {
-                let mut full = segs.clone();
-                full.push(name.as_str());
-                if let Some(mf) = local_module_file(&dir, root, &full) {
-                    deps.push(canon(&mf));
-                    aliases.push(alias.clone().unwrap_or_else(|| name.clone()));
-                    uses.push(UseSite {
-                        start,
-                        end,
-                        kind: UseKind::Local,
-                        sig,
-                    });
-                    continue;
-                }
-            }
-
-            // Symbol import — `use crate::config::WIDTH;`: the prefix names
-            // the module file, the leaf/group names the imported symbols.
-            // A sibling module file in this crate is `Local` (folded in,
-            // stripped); a leading segment naming a declared dependency is
-            // `CrossCrate` (kept for sema's crate-aware resolution by the
-            // workspace merge); anything else (`std::…` or an unresolved
-            // path) is `Kept` verbatim.
-            let module_file = local_module_file(&dir, root, &segs);
-            let kind = if let Some(mf) = &module_file {
-                deps.push(canon(mf));
-                UseKind::Local
-            } else if segs
-                .first()
-                .map(|s| dep_names.contains(*s))
-                .unwrap_or(false)
-            {
-                UseKind::CrossCrate
-            } else {
-                UseKind::Kept
-            };
+            // Classify the whole `use` tree from the shared `path` prefix.
+            // A bare `Leaf` (`use crate::config;` / `use crate::config::X;`)
+            // and every endpoint of a braced group (`use crate::{a, b};`) go
+            // through the same module-vs-symbol logic, so a group's local
+            // modules are all folded in as deps — not lost to the symbol
+            // path. The returned kind drives suppression of this one
+            // declaration's byte range.
+            let kind = classify_use_tree(&u.tree, &segs, &ctx, &mut deps, &mut aliases);
             uses.push(UseSite {
                 start,
                 end,
@@ -331,4 +403,80 @@ fn walk_axle(dir: &Path, out: &mut Vec<PathBuf>) {
 /// needed (the CLI path).
 pub fn disk_read(path: &Path) -> std::io::Result<String> {
     std::fs::read_to_string(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::process;
+
+    /// Throwaway `src/` tree under the OS temp dir; the caller removes it.
+    /// The name carries the pid + tag so parallel tests don't collide.
+    fn scratch_src(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("axle_graph_{}_{}", process::id(), tag))
+            .join("src");
+        fs::create_dir_all(&dir).expect("create scratch src");
+        dir
+    }
+
+    #[test]
+    fn test_parse_file_group_use_pushes_each_module_dep() {
+        // `use crate::{a, b};` names two sibling module files. A `Group`
+        // tree must discover BOTH as deps; the pre-fix code only unpacked a
+        // top-level `Leaf`, so a group fell through to the symbol path and
+        // neither module was ever pushed.
+        let src = scratch_src("group_use");
+        fs::write(src.join("a.axle"), "fn a_val() : i32 { return 1; }\n").unwrap();
+        fs::write(src.join("b.axle"), "fn b_val() : i32 { return 2; }\n").unwrap();
+        let main = src.join("main.axle");
+        fs::write(
+            &main,
+            "use crate::{a, b};\nfn main() : i32 { return a_val() + b_val(); }\n",
+        )
+        .unwrap();
+
+        let mut cache = HashMap::new();
+        parse_file(&main, &src, &mut cache, &HashSet::new(), &disk_read).expect("parse_file ok");
+
+        let info = cache.get(&canon(&main)).expect("main cached");
+        assert!(
+            info.deps.contains(&canon(&src.join("a.axle"))),
+            "module `a` must be discovered as a dep"
+        );
+        assert!(
+            info.deps.contains(&canon(&src.join("b.axle"))),
+            "module `b` must be discovered as a dep"
+        );
+        // Both endpoints resolved locally → the whole group is one stripped
+        // `Local` use.
+        assert_eq!(info.uses.len(), 1);
+        assert_eq!(info.uses[0].kind, UseKind::Local);
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
+
+    #[test]
+    fn test_parse_file_unresolved_group_use_kept_no_deps() {
+        // A group whose members back no file resolves to nothing: no deps,
+        // and the line is kept verbatim to surface as an ordinary sema error.
+        let src = scratch_src("group_missing");
+        let main = src.join("main.axle");
+        fs::write(
+            &main,
+            "use crate::{gone, absent};\nfn main() : i32 { return 0; }\n",
+        )
+        .unwrap();
+
+        let mut cache = HashMap::new();
+        parse_file(&main, &src, &mut cache, &HashSet::new(), &disk_read).expect("parse_file ok");
+
+        let info = cache.get(&canon(&main)).expect("main cached");
+        assert!(info.deps.is_empty(), "no backing files → no deps");
+        assert_eq!(info.uses.len(), 1);
+        assert_eq!(info.uses[0].kind, UseKind::Kept);
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
 }

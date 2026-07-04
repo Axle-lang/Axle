@@ -16,7 +16,7 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 9;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct StdlibMetadata {
     /// See `CURRENT_SCHEMA_VERSION`.
     pub schema_version: u32,
@@ -40,6 +40,25 @@ pub struct StdlibMetadata {
     /// index is derived state, not authoritative.
     #[serde(skip)]
     pub(super) class_index: OnceLock<HashMap<String, (usize, usize)>>,
+}
+
+/// Manual `Clone` so `class_index` is never copied: it caches
+/// `(module_idx, class_idx)` pairs computed against *this* value's
+/// `modules`. A caller clones a base blob and then mutates the clone's
+/// `modules` (the stdlib build appends the pre-discovered modules), which
+/// would leave a copied index pointing at the wrong slots. Resetting the
+/// cell to `OnceLock::new()` makes the clone re-derive its index lazily
+/// against its own `modules` — safe by construction.
+impl Clone for StdlibMetadata {
+    fn clone(&self) -> Self {
+        Self {
+            schema_version: self.schema_version,
+            modules: self.modules.clone(),
+            prelude: self.prelude.clone(),
+            internal_functions: self.internal_functions.clone(),
+            class_index: OnceLock::new(),
+        }
+    }
 }
 
 /// One module's worth of metadata.

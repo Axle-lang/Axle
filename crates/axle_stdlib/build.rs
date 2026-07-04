@@ -975,7 +975,15 @@ fn runtime_metadata() -> Option<&'static axle_hir::stdlib_metadata::StdlibMetada
         if axle_runtime::RUNTIME_METADATA.is_empty() {
             return None;
         }
-        axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA).ok()
+        match axle_hir::stdlib_metadata::StdlibMetadata::decode_checked(
+            axle_runtime::RUNTIME_METADATA,
+        ) {
+            Ok(meta) => Some(meta),
+            // A non-empty runtime blob that fails decode_checked is a stale or
+            // corrupt embed — an inconsistent build, not a runtime condition.
+            // A build script's job is to fail loudly on it.
+            Err(e) => panic!("runtime metadata blob failed to decode: {e}"),
+        }
     })
     .as_ref()
 }
