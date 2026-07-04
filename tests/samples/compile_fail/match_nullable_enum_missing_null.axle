@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0001
+// A `match` on a `Color | null` scrutinee that covers every enum variant
+// but omits the `null` case is not exhaustive: `null` is an extra
+// inhabitant no variant arm matches. Without a `null => …` arm the value
+// falls through to codegen's `unreachable` block and traps at runtime, so
+// sema lists `null` as the missing case rather than accepting the match.
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+fn pick(c : Color | null) : i32 {
+    return match c {
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Blue => 3,
+    };
+}
+
+fn main() : i32 {
+    return pick(null);
+}

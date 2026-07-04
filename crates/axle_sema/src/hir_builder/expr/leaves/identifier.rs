@@ -109,7 +109,13 @@ fn nullable_smart_cast(
     if !ctx.fn_ctx.null_scope.is_non_null(nkey) {
         return None;
     }
-    let peeled = (**inner).clone();
+    // Compose with the strict-subclass narrowing: a `T | null` binding
+    // also proved a subclass (`if (v is Dirt)`) must read as the narrowed
+    // `Dirt`, not the declared inner `T`. Peeling the nullable alone would
+    // drop the `is`-proof, so member resolution and a proven `v as Dirt`
+    // would mis-dispatch statically / reject a valid downcast. Threading
+    // the peeled inner through `narrowed_read_type` keeps both proofs.
+    let peeled = narrowed_read_type(ctx, kind, (**inner).clone());
     let base = ctx.make_expr(span, declared.clone(), kind.clone());
     Some(ctx.make_expr(
         span,

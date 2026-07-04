@@ -1,0 +1,25 @@
+// Pending: nullable VALUE-enum codegen. Sema accepts this — a `match`
+// on a `Color | null` scrutinee is exhaustive once every enum variant
+// AND the `null` inhabitant are covered (the companion of
+// compile_fail/match_nullable_enum_missing_null.axle, which drops the
+// `null` arm). Codegen has no tag layout for a nullable user-enum
+// (`is_tagged_nullable_inner` covers only numeric / bool / char), so it
+// cannot lower the scrutinee yet.
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+fn pick(c : Color | null) : i32 {
+    return match c {
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Blue => 3,
+        null => 0,
+    };
+}
+
+fn main() : i32 {
+    return pick(null);
+}

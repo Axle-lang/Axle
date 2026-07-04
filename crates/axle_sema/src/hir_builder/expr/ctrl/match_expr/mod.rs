@@ -204,19 +204,28 @@ fn missing_enum_variants(
             _ => None,
         })?;
     let mut covered = HashSet::new();
+    let mut null_covered = false;
     for arm in arms {
         if arm.guard.is_none() {
             collect_covered_variants(&arm.pattern, &mut covered);
+            null_covered = null_covered || pattern_covers_null(&arm.pattern);
         }
     }
-    Some(
-        variant_names
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| !covered.contains(&(*i as u32)))
-            .map(|(_, name)| name)
-            .collect(),
-    )
+    let mut missing: Vec<String> = variant_names
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !covered.contains(&(*i as u32)))
+        .map(|(_, name)| name)
+        .collect();
+    // A `Nullable<Enum>` scrutinee (`Color?`) carries `null` as an extra
+    // inhabitant no enum variant covers. Without an arm matching it the
+    // match falls through to codegen's `unreachable` block on a null
+    // scrutinee — a runtime trap. Count `null` as an obligation so an
+    // all-variants-but-no-null match is reported non-exhaustive.
+    if matches!(scrutinee_ty, HirType::Nullable(_)) && !null_covered {
+        missing.push("null".to_string());
+    }
+    Some(missing)
 }
 
 /// Collect the variant indices an enum pattern covers, descending into
@@ -232,6 +241,18 @@ fn collect_covered_variants(pat: &HirPattern, covered: &mut HashSet<u32>) {
             }
         }
         _ => {}
+    }
+}
+
+/// `true` when a pattern matches a `null` scrutinee — an explicit `null`
+/// literal (also inside an or-pattern) or an irrefutable wildcard /
+/// binding. Used by [`missing_enum_variants`] to decide whether a
+/// `Nullable<Enum>` match covers its `null` inhabitant.
+fn pattern_covers_null(pat: &HirPattern) -> bool {
+    match pat {
+        HirPattern::NullLiteral => true,
+        HirPattern::Or(branches) => branches.iter().any(pattern_covers_null),
+        other => other.matches_any(),
     }
 }
 
@@ -513,6 +534,107 @@ mod tests {
             !errs[0].message.contains("Red"),
             "a covered variant must not be listed as missing, got: {}",
             errs[0].message
+        );
+    }
+
+    /// Seed a three-variant `Color` enum and a scrutinee expression
+    /// typed `Color | null`, returning the arm-building context. The
+    /// scrutinee is a local `c : Color?` referenced by name.
+    fn nullable_enum_scrutinee(ctx: &mut LowerCtx) -> Expression {
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+        use axle_ast::Mutability;
+        use axle_hir::HirEnumVariant;
+        let variant = |name: &str, d: i64| HirEnumVariant {
+            name: name.into(),
+            fields: vec![],
+            discriminant: d,
+            span: sp(),
+        };
+        let enum_id = ctx.program.push_type(HirTypeDef::Enum {
+            name: "Color".into(),
+            backing: HirType::I32,
+            variants: vec![variant("Red", 0), variant("Green", 1), variant("Blue", 2)],
+            span: sp(),
+        });
+        let local = ctx.alloc_local_id();
+        ctx.fn_ctx.scope.declare(
+            "c".into(),
+            Symbol {
+                kind: SymbolKind::Local(local),
+                ty: HirType::Nullable(Box::new(HirType::User(enum_id))),
+                mutability: Mutability::Mutable,
+            },
+        );
+        Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0))
+    }
+
+    fn variant_arm(name: &str) -> MatchArm {
+        MatchArm {
+            pattern: AstPattern::Variant {
+                name: name.into(),
+                bindings: vec![],
+            },
+            guard: None,
+            body: int(1),
+            span: sp(),
+        }
+    }
+
+    /// A `match` over a `Color | null` scrutinee that covers every enum
+    /// variant but omits the `null` case is non-exhaustive: `null` is an
+    /// extra inhabitant, so the diagnostic must list it as missing rather
+    /// than accept the match (which would trap in codegen on a null value).
+    #[test]
+    fn test_match_nullable_enum_missing_null_arm_errors() {
+        let mut ctx = LowerCtx::new();
+        let scrut = nullable_enum_scrutinee(&mut ctx);
+        let arms = [
+            variant_arm("Red"),
+            variant_arm("Green"),
+            variant_arm("Blue"),
+        ];
+        let _ = check(&mut ctx, &scrut, &arms, sp());
+        let errs = ctx.take_errors();
+        assert_eq!(
+            errs.len(),
+            1,
+            "exactly the exhaustiveness diagnostic, got {errs:?}"
+        );
+        assert!(
+            errs[0].message.contains("null"),
+            "the missing `null` case must be named, got: {}",
+            errs[0].message
+        );
+    }
+
+    /// The same match with an explicit `null => …` arm is exhaustive:
+    /// every enum variant plus the `null` inhabitant is covered, so sema
+    /// raises no non-exhaustiveness diagnostic.
+    #[test]
+    fn test_match_nullable_enum_with_null_arm_is_exhaustive() {
+        let mut ctx = LowerCtx::new();
+        let scrut = nullable_enum_scrutinee(&mut ctx);
+        let null_arm = MatchArm {
+            pattern: AstPattern::Literal(Expression::new(
+                ExpressionKind::NullLiteral,
+                sp(),
+                NodeId::new(0),
+            )),
+            guard: None,
+            body: int(0),
+            span: sp(),
+        };
+        let arms = [
+            variant_arm("Red"),
+            variant_arm("Green"),
+            variant_arm("Blue"),
+            null_arm,
+        ];
+        let _ = check(&mut ctx, &scrut, &arms, sp());
+        let errs = ctx.take_errors();
+        assert!(
+            errs.is_empty(),
+            "an all-variants + null match is exhaustive, got {errs:?}"
         );
     }
 
