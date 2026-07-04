@@ -331,7 +331,14 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
                 // Payload already dropped — cannot resurrect.
                 return std::ptr::null_mut();
             }
-            match strong.compare_exchange_weak(cur, cur + 1, Ordering::Acquire, Ordering::Relaxed) {
+            // Abort-on-overflow, mirroring `axle_refcount_increment` /
+            // `axle_shared_downgrade`: a wrap to zero would let the next
+            // decrement free still-live data. `u32::MAX` live strong refs is
+            // unreachable in practice; the branch is never taken.
+            let Some(next) = cur.checked_add(1) else {
+                std::process::abort()
+            };
+            match strong.compare_exchange_weak(cur, next, Ordering::Acquire, Ordering::Relaxed) {
                 Ok(_) => return user_ptr,
                 Err(actual) => cur = actual,
             }
@@ -465,6 +472,46 @@ mod tests {
         assert!(
             !status.status.success(),
             "weak-count underflow must abort the process, not return"
+        );
+    }
+
+    /// A strong-count overflow on `axle_weak_upgrade` (count already at
+    /// `u32::MAX`) must abort in *every* build rather than wrap to zero — a
+    /// wrap would let the next decrement free still-live data. Mirrors the
+    /// increment/downgrade overflow guard. Driven in a re-exec of the test
+    /// binary because the abort kills the process; a normal child exit would
+    /// mean the guard silently passed.
+    #[test]
+    fn test_weak_upgrade_overflow_aborts_in_every_build() {
+        const TRIGGER: &str = "AXLE_RT_TEST_UPGRADE_OVERFLOW";
+        if std::env::var(TRIGGER).is_ok() {
+            // Child: keep the block mapped but saturate its strong count to
+            // `u32::MAX` (the pre-overflow state) without 2^32 real
+            // increments, then upgrade once. The `checked_add` in the CAS
+            // loop must abort *before* touching the block.
+            let p = axle_shared_alloc(16);
+            // SAFETY: `p` is live; overwrite the header's strong counter to
+            // simulate the saturated state without extra references.
+            unsafe {
+                let header = p.sub(HEADER_SIZE) as *const Header;
+                (*header).strong.store(u32::MAX, Ordering::Release);
+            }
+            axle_weak_upgrade(p); // strong u32::MAX → checked_add None → abort
+                                  // Unreachable in a correct build.
+            std::process::exit(0);
+        }
+        let exe = std::env::current_exe().expect("test binary path");
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "refcount::tests::test_weak_upgrade_overflow_aborts_in_every_build",
+            ])
+            .env(TRIGGER, "1")
+            .output()
+            .expect("re-exec test binary");
+        assert!(
+            !status.status.success(),
+            "strong-count overflow on upgrade must abort the process, not wrap"
         );
     }
 }

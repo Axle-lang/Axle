@@ -9,6 +9,8 @@
 
 use std::cell::{RefCell, UnsafeCell};
 use std::ffi::CStr;
+use std::fmt;
+use std::io::Write;
 use std::os::raw::c_char;
 use std::ptr;
 
@@ -25,6 +27,18 @@ use super::slot::__axle_throw;
 fn verbose_enabled() -> bool {
     static VERBOSE: OnceLock<bool> = OnceLock::new();
     *VERBOSE.get_or_init(|| std::env::var_os("AXLE_VERBOSE").is_some())
+}
+
+/// Best-effort stderr diagnostic that never unwinds.
+///
+/// `eprintln!` panics (`"failed printing to stderr"`) when the write to
+/// stderr fails. On the runtime's `extern "C"` entries — a native throw, a
+/// terminal abort, an OOM frame allocation — that unwind would cross the
+/// C-ABI boundary, which is UB (CONV-023). Routing every runtime diagnostic
+/// on those paths through here degrades a broken stderr to silence instead
+/// of a crash: the write result is discarded, so no error can propagate.
+pub(crate) fn diag_eprint(args: fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stderr(), "{}", args);
 }
 
 /// Throw an exception of class `class_name` from native FFI code.
@@ -52,11 +66,11 @@ pub unsafe extern "C" fn axle_native_throw(
                 // unwind into `axle_unhandled_exception`. Name the
                 // mismatch so the developer sees the registration gap.
                 let short = name.rsplit_once("::").map_or(name, |(_, s)| s);
-                eprintln!(
+                diag_eprint(format_args!(
                     "axle: native throw of unregistered exception class `{}` — \
                      ensure axle_register_exception_class was called for it",
                     short
-                );
+                ));
                 NO_CLASS_ID
             }),
             Err(_) => NO_CLASS_ID,
@@ -77,7 +91,7 @@ pub unsafe extern "C" fn axle_native_throw(
         } else {
             CStr::from_ptr(message_ptr).to_str().unwrap_or("")
         };
-        eprintln!("axle: [{}] {}", class, msg);
+        diag_eprint(format_args!("axle: [{}] {}", class, msg));
     }
     // Thread-local Exception placeholder.
     //
