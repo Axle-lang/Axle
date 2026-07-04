@@ -128,18 +128,48 @@ fn check_class_against_trait(
                     func.span,
                 ))
             }
-            // Impl-side throws-coverage (`impl.throws ⊆ contract.throws`) is
-            // NOT enforced: the synthesised stdlib trait contracts (Closeable,
-            // InputStream, …) carry an *empty* throws set at the point impls
-            // are checked (trait-method throws are not captured through the
-            // prediscovery / metadata pipeline), so any real impl that throws
-            // a checked `IOException` would be spuriously rejected as
-            // "beyond contract" and break the stdlib. Deferred until
-            // trait-method throws survive synthesis — see
-            // `.claude/roadmap/remaining.md`.
+            Some(func) if !impl_throws_within_contract(program, func, contract) => {
+                errors.push(SemanticError::impl_throws_beyond_contract(
+                    class_name,
+                    iface_name,
+                    &contract.name,
+                    func.span,
+                ))
+            }
             Some(_) => {}
         }
     }
+}
+
+/// A checked exception the implementing method throws must be covered by
+/// the trait contract's `throws` set — an implementer may not throw *more*
+/// checked exceptions than it promised.
+///
+/// Comparison is **by name** (plus the name-based subclass chain), never by
+/// `TypeId`: a stdlib trait synthesised from `stdlib_meta.bin` /
+/// `runtime_meta.bin` resolves its `throws` names to fresh `TypeId`s
+/// distinct from the ones the implementing class resolves, so a `TypeId`
+/// comparison would spuriously reject every conforming stdlib impl. Reuses
+/// `exception_check`'s name-chain primitives so the checked-classification
+/// and coverage rule stay identical to the call-site throws check. Only
+/// checked exceptions are constrained; a throw whose class name cannot be
+/// resolved yields an empty chain (`is_checked` false) and is skipped — the
+/// conservative direction (never a false positive).
+fn impl_throws_within_contract(
+    program: &HirProgram,
+    func: &HirFunction,
+    contract: &HirTraitMethod,
+) -> bool {
+    use crate::hir_checks::exception_check::{is_checked, thrown_name_chain, type_name};
+    let contract_names: Vec<String> = contract
+        .throws
+        .iter()
+        .filter_map(|t| type_name(program, t))
+        .collect();
+    func.throws.iter().all(|thrown| {
+        let chain = thrown_name_chain(program, thrown);
+        !is_checked(&chain) || contract_names.iter().any(|c| chain.contains(c))
+    })
 }
 
 /// How strict a structural-conformance scan is about a contract method the

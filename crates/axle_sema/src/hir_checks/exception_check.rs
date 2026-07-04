@@ -326,7 +326,7 @@ impl<'a> ExceptionVisitor<'a> {
 /// error-set validation so a checked/unchecked verdict can be reached
 /// off a declared `!` type. A free function (it reads only `program`)
 /// so both the visitor and the per-function `!` scan share it.
-fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
+pub(crate) fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = thrown.peel_class_id();
     // Same `for _ in 0..MAX_INHERITANCE_DEPTH` idiom as
@@ -384,7 +384,7 @@ fn thrown_id_chain(program: &HirProgram, thrown: &HirType) -> Vec<TypeId> {
 /// subclasses contribute their `base` chain (`thrown_name_chain`),
 /// so `class MyIo extends IOException { }` is also treated as
 /// checked.
-fn is_checked(chain: &[String]) -> bool {
+pub(crate) fn is_checked(chain: &[String]) -> bool {
     if chain.is_empty() {
         return false;
     }
@@ -415,7 +415,7 @@ fn is_covered_chain(
 /// sometimes adds around the underlying `User(TypeId)`, so a
 /// `throws SomeException?` clause matches a `catch e : SomeException`
 /// shape (L02 in `.claude/docs/limitations.md`).
-fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
+pub(crate) fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
     ty.peel_class_id().and_then(|id| class_name(program, id))
 }
 
