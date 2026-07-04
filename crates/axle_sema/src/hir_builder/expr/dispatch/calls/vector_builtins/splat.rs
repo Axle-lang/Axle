@@ -34,6 +34,7 @@ pub(super) fn build_splat(
             &ctx.pretty_type(&arg.ty),
             span,
         ));
+        return ctx.make_error(span, shape.vec());
     }
     make_vec_call(ctx, shape, op, vec![arg], span)
 }
@@ -61,6 +62,7 @@ pub(super) fn build_literal_construct(
         .iter()
         .map(|a| crate::hir_builder::expr::convert_expression(ctx, a))
         .collect();
+    let mut all_ok = true;
     for a in &hir_args {
         if !type_matches_scalar(&a.ty, shape.elem) {
             ctx.err(SemanticError::vector_method_arg_type(
@@ -70,7 +72,11 @@ pub(super) fn build_literal_construct(
                 &ctx.pretty_type(&a.ty),
                 span,
             ));
+            all_ok = false;
         }
+    }
+    if !all_ok {
+        return ctx.make_error(span, shape.vec());
     }
     make_vec_call(ctx, shape, op, hir_args, span)
 }

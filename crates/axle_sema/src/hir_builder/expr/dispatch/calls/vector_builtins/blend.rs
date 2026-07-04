@@ -37,6 +37,7 @@ pub(super) fn build_select(
         .map(|a| crate::hir_builder::expr::convert_expression(ctx, a))
         .collect();
     let mask_shape = shape.integer_mask();
+    let mut all_ok = true;
     if !mask_shape.matches_vec(&hir_args[0].ty) {
         ctx.err(SemanticError::vector_method_arg_type(
             &shape.name(),
@@ -45,6 +46,7 @@ pub(super) fn build_select(
             &ctx.pretty_type(&hir_args[0].ty),
             span,
         ));
+        all_ok = false;
     }
     for (i, a) in hir_args.iter().enumerate().skip(1) {
         if !shape.matches_vec(&a.ty) {
@@ -56,7 +58,11 @@ pub(super) fn build_select(
                 &ctx.pretty_type(&a.ty),
                 span,
             ));
+            all_ok = false;
         }
+    }
+    if !all_ok {
+        return ctx.make_error(span, shape.vec());
     }
     make_vec_call(ctx, shape, op, hir_args, span)
 }

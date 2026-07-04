@@ -25,13 +25,16 @@ pub(super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
 
 /// Validate that `arg` is an array of the lane scalar — `elem[]` or
 /// `elem[N]`. Emits `vector_method_arg_type` (E0716) on mismatch.
+/// Returns `true` when admissible; a `false` result gates HIR
+/// construction so a mistyped buffer never reaches the `load`/`store`
+/// GEP in codegen.
 pub(super) fn check_array_buf_arg(
     ctx: &mut LowerCtx,
     arg: &HirExpr,
     shape: VectorShape,
     op: VectorOp,
     span: Span,
-) {
+) -> bool {
     let elem_match = arg
         .ty
         .peel_indexable()
@@ -47,6 +50,7 @@ pub(super) fn check_array_buf_arg(
             span,
         ));
     }
+    elem_match
 }
 
 /// Diagnostic-side display name of the expected integer type for
@@ -56,14 +60,16 @@ pub(super) fn check_array_buf_arg(
 const INDEX_ARG_EXPECTED_TY: &str = "i64";
 
 /// Validate that `arg` is an integer scalar — the index slot of
-/// `Tx<L>.load(buf, i)` / `.store(buf, i, v)`.
+/// `Tx<L>.load(buf, i)` / `.store(buf, i, v)`. Returns `true` when
+/// admissible; a `false` result gates HIR construction so a non-integer
+/// index never reaches `compute_index_gep` in codegen.
 pub(super) fn check_integer_index_arg(
     ctx: &mut LowerCtx,
     arg: &HirExpr,
     shape: VectorShape,
     op: VectorOp,
     span: Span,
-) {
+) -> bool {
     if !arg.ty.is_integer() {
         ctx.err(SemanticError::vector_method_arg_type(
             &shape.name(),
@@ -72,34 +78,39 @@ pub(super) fn check_integer_index_arg(
             &ctx.pretty_type(&arg.ty),
             span,
         ));
+        return false;
     }
+    true
 }
 
 /// Validate the `indices` argument of `Tx<L>.shuffle(v, indices)`.
+/// Returns `true` only when the mask is admissible; a `false` result
+/// gates HIR construction so an out-of-range or non-constant mask never
+/// reaches the `shufflevector` in codegen, whose mask is required to be
+/// a compile-time constant.
 ///
 /// Two-stage check:
 /// 1. Surface type: must be `i32[lanes]` (a static array of the correct
 ///    length). Any other type is rejected with E0716.
 /// 2. Value range: when the argument is an `ArrayInit` literal, each
 ///    element is const-folded via `int_eval::try_eval`; a value outside
-///    `[0, 2 * lanes)` is rejected with E0716. If const-folding fails
-///    (a non-literal element) the entry is accepted silently — the
-///    restriction "shuffle indices must be compile-time constants" is a
-///    future constraint.
+///    `[0, 2 * lanes)` is rejected with E0716, and an element that does
+///    not const-fold is rejected as non-constant (E0716) — a
+///    `shufflevector` mask is fixed at compile time.
 pub(super) fn check_shuffle_indices_arg(
     ctx: &mut LowerCtx,
     arg: &HirExpr,
     shape: VectorShape,
     span: Span,
-) {
-    let ok = matches!(
+) -> bool {
+    let type_ok = matches!(
         &arg.ty,
         HirType::Array {
             elem,
             size: axle_hir::ArraySize::Static(n),
         } if **elem == HirType::I32 && *n == shape.lanes as u64
     );
-    if !ok {
+    if !type_ok {
         let expected = format!("i32[{}]", shape.lanes);
         ctx.err(SemanticError::vector_method_arg_type(
             &shape.name(),
@@ -108,25 +119,33 @@ pub(super) fn check_shuffle_indices_arg(
             &ctx.pretty_type(&arg.ty),
             span,
         ));
-        return;
+        return false;
     }
-    // Type is correct: validate each literal element's range.
+    // Type is correct: every element must const-fold to an in-range value.
+    let mut all_ok = true;
     if let HirExprKind::ArrayInit(elems) = &arg.kind {
         let valid_hi = 2 * shape.lanes as i64;
         for elem in elems {
-            if let Some(v) = int_eval::try_eval(elem) {
-                if v < 0 || v >= valid_hi {
+            match int_eval::try_eval(elem) {
+                Some(v) if v < 0 || v >= valid_hi => {
                     ctx.err(SemanticError::vector_shuffle_index_out_of_range(
                         &shape.name(),
                         v,
                         shape.lanes,
                         span,
                     ));
+                    all_ok = false;
+                }
+                Some(_) => {}
+                None => {
+                    ctx.err(SemanticError::vector_shuffle_index_not_const(
+                        &shape.name(),
+                        span,
+                    ));
+                    all_ok = false;
                 }
             }
-            // Non-const elements: silently accepted; a future const-only
-            // restriction would add a `vector_lane_index_not_const`-style
-            // diagnostic here.
         }
     }
+    all_ok
 }

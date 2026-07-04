@@ -31,7 +31,10 @@ pub(super) fn build_load(
         .iter()
         .map(|a| crate::hir_builder::expr::convert_expression(ctx, a))
         .collect();
-    check_array_buf_arg(ctx, &hir_args[0], shape, op, span);
-    check_integer_index_arg(ctx, &hir_args[1], shape, op, span);
+    let buf_ok = check_array_buf_arg(ctx, &hir_args[0], shape, op, span);
+    let idx_ok = check_integer_index_arg(ctx, &hir_args[1], shape, op, span);
+    if !buf_ok || !idx_ok {
+        return ctx.make_error(span, shape.vec());
+    }
     make_vec_call(ctx, shape, op, hir_args, span)
 }

@@ -38,12 +38,17 @@
 //! expression so downstream passes keep walking.
 
 mod blend;
+mod helpers;
 mod lane;
 mod mask;
 mod memory;
 mod shape;
 mod splat;
 
+use helpers::{
+    check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,
+    rec_err,
+};
 pub(crate) use lane::build_lane_extract;
 
 use crate::error::SemanticError;
@@ -245,7 +250,7 @@ pub(crate) fn dispatch_vec_instance(
         op,
         VectorOp::Splat | VectorOp::Load | VectorOp::LiteralConstruct | VectorOp::Select
     ) {
-        ctx.err(SemanticError::vector_method_unknown(
+        ctx.err(SemanticError::vector_op_needs_type_receiver(
             &shape.name(),
             method,
             span,
@@ -298,7 +303,9 @@ pub(crate) fn dispatch_vec_instance(
             if !expect_arity(ctx, shape, op, &extra, 1, span) {
                 return rec_err(ctx, shape, op, span);
             }
-            check_vec_operands(ctx, shape, op, &extra, span);
+            if !check_vec_operands(ctx, shape, op, &extra, span) {
+                return rec_err(ctx, shape, op, span);
+            }
             let mut a = vec![recv];
             a.extend(extra);
             a
@@ -316,7 +323,9 @@ pub(crate) fn dispatch_vec_instance(
             if !expect_arity(ctx, shape, op, &extra, 2, span) {
                 return ctx.make_error(span, shape.vec());
             }
-            check_vec_operands(ctx, shape, op, &extra, span);
+            if !check_vec_operands(ctx, shape, op, &extra, span) {
+                return ctx.make_error(span, shape.vec());
+            }
             let mut a = vec![recv];
             a.extend(extra);
             a
@@ -326,7 +335,9 @@ pub(crate) fn dispatch_vec_instance(
             if !expect_arity(ctx, shape, op, &extra, 1, span) {
                 return ctx.make_error(span, shape.vec());
             }
-            shape::check_shuffle_indices_arg(ctx, &extra[0], shape, span);
+            if !shape::check_shuffle_indices_arg(ctx, &extra[0], shape, span) {
+                return ctx.make_error(span, shape.vec());
+            }
             let mut a = vec![recv];
             a.extend(extra);
             a
@@ -336,8 +347,11 @@ pub(crate) fn dispatch_vec_instance(
             if !expect_arity(ctx, shape, op, &extra, 2, span) {
                 return ctx.make_error(span, HirType::Unit);
             }
-            shape::check_array_buf_arg(ctx, &extra[0], shape, op, span);
-            shape::check_integer_index_arg(ctx, &extra[1], shape, op, span);
+            let buf_ok = shape::check_array_buf_arg(ctx, &extra[0], shape, op, span);
+            let idx_ok = shape::check_integer_index_arg(ctx, &extra[1], shape, op, span);
+            if !buf_ok || !idx_ok {
+                return ctx.make_error(span, HirType::Unit);
+            }
             let mut a = extra;
             a.push(recv);
             a
@@ -359,89 +373,4 @@ pub(crate) fn dispatch_vec_instance(
         }
     };
     make_vec_call(ctx, shape, op, hir_args, span)
-}
-
-/// Arity guard for an instance op's trailing (non-receiver) args.
-fn expect_arity(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    op: VectorOp,
-    extra: &[HirExpr],
-    want: usize,
-    span: Span,
-) -> bool {
-    if extra.len() == want {
-        return true;
-    }
-    ctx.err(SemanticError::vector_method_arity(
-        &shape.name(),
-        op.method_name(),
-        want,
-        extra.len(),
-        span,
-    ));
-    false
-}
-
-/// Validate that every operand in `extra` shares the receiver's shape.
-fn check_vec_operands(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    op: VectorOp,
-    extra: &[HirExpr],
-    span: Span,
-) {
-    for a in extra {
-        if !shape.matches_vec(&a.ty) {
-            ctx.err(SemanticError::vector_method_arg_type(
-                &shape.name(),
-                op.method_name(),
-                &shape.name(),
-                &ctx.pretty_type(&a.ty),
-                span,
-            ));
-        }
-    }
-}
-
-/// Recovery node typed by the op's return shape (used on an arity miss
-/// for the receiver-only / `Eq` ops).
-fn rec_err(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span: Span) -> HirExpr {
-    ctx.make_error(
-        span,
-        super::return_ty::vector_builtin_return_type(shape, op),
-    )
-}
-
-/// Move the single trailing arg out of `v`.
-///
-/// PRECONDITION: `v.len() == 1` (the `Extract` caller's `expect_arity(…,
-/// 1, …)`). `remove(0)` panics on an empty `v`, so the guard must stay
-/// upstream of this call.
-fn extra_into_1(mut v: Vec<HirExpr>) -> HirExpr {
-    v.remove(0)
-}
-
-/// Move the two trailing args `(a, b)` out of `v` in source order.
-///
-/// PRECONDITION: `v.len() == 2` (the `Insert` caller's `expect_arity(…,
-/// 2, …)`). `remove(1)` precedes `remove(0)` so removing index 0 doesn't
-/// shift the old index 1 down; both panic without the upstream guard.
-fn extra_into_2(mut v: Vec<HirExpr>) -> (HirExpr, HirExpr) {
-    let b = v.remove(1);
-    let a = v.remove(0);
-    (a, b)
-}
-
-/// Defensive diagnostic for the structurally-unreachable exhaustiveness
-/// arm of `dispatch_vec_instance`. The op's real shape + method name
-/// (never a fabricated `"vector"` / `"<internal>"`) keep the message
-/// honest if a routing regression surfaces it; recovery is panic-free
-/// (CONV-023).
-fn internal_dispatch_invariant(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span: Span) {
-    ctx.err(SemanticError::vector_method_unknown(
-        &shape.name(),
-        op.method_name(),
-        span,
-    ));
 }
