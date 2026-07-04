@@ -206,10 +206,9 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
             // Only a class declared in *this* unit (the `local` view) may
             // reach its own `private`/`protected` field — a stdlib class
             // pulled in through `base` (populated on a workspace build) must
-            // not have its private fields readable from user code.
-            // `contains_local_type_id` == `contains_type_id` on a
-            // single-crate build (`base` empty), so behaviour there is
-            // unchanged.
+            // not have its private fields readable from user code. On a
+            // single-crate build `base` is empty, so `local` is the whole
+            // set and behaviour is unchanged.
             ctx.naming.ids.contains_local_type_id(owner)
         }
     }

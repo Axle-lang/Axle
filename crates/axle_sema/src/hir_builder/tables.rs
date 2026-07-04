@@ -69,7 +69,7 @@ struct NameMaps {
     module_aliases: HashMap<String, String>,
     /// Top-level `let`/`const` global → `(GlobalId, declared_ty)`.
     globals_by_name: HashMap<String, (GlobalId, HirType)>,
-    /// Mirror of `types_by_name`'s value set for O(1) `contains_type_id`.
+    /// Mirror of `types_by_name`'s value set for O(1) `contains_local_type_id`.
     type_ids: HashSet<u32>,
 }
 
@@ -273,18 +273,11 @@ impl IdTable {
             .map(|(id, ty)| (*id, ty))
     }
 
-    /// `true` if `id` is the type-id of any registered named type, in
-    /// either view. Used by the field-visibility check to decide whether
-    /// the owning class was declared in the same compilation unit.
-    pub(crate) fn contains_type_id(&self, id: TypeId) -> bool {
-        self.local.type_ids.contains(&id.0) || self.base.type_ids.contains(&id.0)
-    }
-
     /// `true` if `id` is a type registered in the **local** view only — a
     /// class declared in this unit, not a stdlib/prelude symbol from `base`.
     /// Used by the field-visibility check so `private`/`protected` access is
-    /// granted only to the owning unit (single-crate `base` is empty, so it
-    /// matches `contains_type_id` there).
+    /// granted only to the owning unit (single-crate `base` is empty, so
+    /// `local` is the whole set there).
     pub(crate) fn contains_local_type_id(&self, id: TypeId) -> bool {
         self.local.type_ids.contains(&id.0)
     }
