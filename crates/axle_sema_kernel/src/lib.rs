@@ -11,9 +11,11 @@
 //! - [`pass`] — the pass scheduler ([`pass::Schedule`]): declared order,
 //!   per-pass timing, gating, a post-run hook, and an order-validity
 //!   check.
-//! - [`dataflow`] — the monotone fixpoint engine: [`dataflow::grow_fixpoint`]
-//!   drives a growing set of node ids to its least fixpoint under a
-//!   caller-supplied monotone predicate.
+//! - [`dataflow`] — the monotone fixpoint engines:
+//!   [`dataflow::grow_fixpoint`] / [`dataflow::propagate`] drive a growing
+//!   set of node ids to its least fixpoint, and
+//!   [`dataflow::iterate_to_fixpoint`] folds an arbitrary lattice state to
+//!   convergence under a caller step + hard iteration cap.
 //!
 //! `axle_sema` supplies the concrete passes and lattices; this crate
 //! supplies the loop, the timing, and the convergence.

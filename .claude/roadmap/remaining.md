@@ -38,7 +38,7 @@ D 🔧 Refactor/maintenance · E 🛠️ Tooling/infra · F 📚 Docs · G 📌 
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
 
-### 0.0. Sprint-09 refonte kernel L0 — état (audit `.claude/audit/sprint-09/`)
+### 0.0. Sprint-09 refonte kernel L0 — état (audit clôturé, dossier archivé)
 
 Refonte « kernel constructeur de langage » (extraction de la mécanique
 générique en couche L0). **Livré et vert** :
@@ -74,13 +74,22 @@ générique en couche L0). **Livré et vert** :
   (`in_bounds_gep`/`gep`, arithmétique de pointeur — L0 est
   `#![forbid(unsafe_code)]`). Le gate `tools/check_no_burst_builder.sh`
   verrouille l'état (tout usage brut hors GEP = CI rouge).
-- **ÉTAPE 5** 🟠 — moteur `axle_sema_kernel::dataflow` (`Lattice`/`Transfer`/
-  `solve`) + migration des **3 vrais** point-fixes (`may_throw`,
-  `returns_owned_string`, `ownership_flow` — meet verbatim, en dernier).
-  L'exploration a montré que les 4 autres « fixpoints » du rapport 06 sont
-  single-pass/closure : NE PAS les forcer dans `solve` (changerait la
-  sémantique). Extraire à la place le helper `run_branch`/`intersect`
-  dupliqué. Corpus `compile_fail` rouge au même E0xxx à chaque migration.
+- **ÉTAPE 5** ✅ — les **3 vrais** point-fixes ridant le moteur
+  `axle_sema_kernel::dataflow` (pas de crate `axle_sema_dataflow` séparé —
+  le moteur vit dans le kernel existant) : `may_throw` → `propagate`,
+  `returns_owned_string` → `grow_fixpoint`, et **`ownership_flow`** →
+  `iterate_to_fixpoint` (fixpoint borné générique sur un état `PartialEq` +
+  cap ; le `meet` reste verbatim côté sema comme politique, dans la closure
+  `step`). Le boucle-jusqu'à-`state == prev` de `walk_loop_body_fixpoint`
+  (cap 8) est descendu au kernel ; dedup + warning `AXLE_DEBUG_OWNERSHIP_FIXPOINT`
+  inchangés. Iso-sémantique : corpus `compile_fail` rouge au même E0xxx,
+  tests flow (`loop_fixpoint_emits_each_diagnostic_once`, loop-rebind,
+  E0504/05/06/08) verts. Les 4 autres « fixpoints » du rapport 06 sont
+  single-pass/closure et **restent** des walks (les forcer changerait la
+  sémantique) ; `subclass_closure` + les 2 point-fixes escape restent
+  hand-rollés (voir ÉTAPE 9 NOT-CLEAN-FIT). NB : le rapport 06 décrit un
+  crate séparé `axle_sema_dataflow` — périmé, superseded par
+  `axle_sema_kernel::dataflow`.
 - **ÉTAPE 6 §3** ✅ — locals possédés non libérés sur l'unwind d'un `await`.
   **CORRIGÉ** (commit `fix(memory): free owned locals on an await-unwind edge`)
   : `CallIdCollector` collecte les nœuds `Await`/`AwaitTimeout`, `await_expr`/
@@ -228,9 +237,9 @@ générique en couche L0). **Livré et vert** :
   §2. `HashMap<string,…>`/`HashSet<string>`/`ArrayList<string>` **ne libère
   jamais ses clés/valeurs string** (mesuré ~64 o/itér : `for { let m=new HashMap;
   m.put("k"+toString(i),i) }` = 32 Mo/500K ; l'objet aussi : `ArrayList<Node>`
-  en boucle = 68 o/itér). **PAS bloqué architecturalement** — scopé dans
-  `.claude/audit/sprint-09/07_SCOPE_SHARED_STRING_COLLECTIONS.md` (@architect,
-  sourcé fichier:ligne). Les deux prémisses « bloquantes » étaient **périmées** :
+  en boucle = 68 o/itér). **PAS bloqué architecturalement** — la conception
+  (Étapes 1 et 2+3 livrées, généralisation owned-class restante ci-dessous) a
+  montré que les deux prémisses « bloquantes » étaient **périmées** :
   1. Libérer un littéral ne crashe PAS : `axle_string_free` no-op sur un littéral
      via le bit `STRING_STATIC_LEN_TAG` du header de longueur
      (`runtime/src/marshal.rs:384-399`). Le tag runtime owned-vs-borrowed est

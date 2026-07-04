@@ -58,31 +58,28 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
     let mut body_locals: Vec<u32> = Vec::new();
     collect_block_locals(body, &mut body_locals);
 
-    let mut iterations = 0;
-    let mut converged = false;
-    for _ in 0..MAX_LOOP_ITERS {
-        iterations += 1;
-        let prev = state.clone();
-        walk_block(t, body, state);
-        // Drop body-local entries before the meet so a fresh
-        // iteration's rebind starts from a clean slot rather than
-        // widening with the previous iteration's terminal state.
-        state.forget_local_keys(&body_locals);
-        // Branch-join the post-body state with the entry state, so
-        // bindings that disagree across iterations widen to
-        // `MaybeConsumed` (or `Dropped` / etc., per `meet`).
-        *state = state.meet(&prev);
-        if *state == prev {
-            converged = true;
-            break;
-        }
-    }
+    // The bounded converge-until-`state == prev` loop is the kernel's
+    // `iterate_to_fixpoint`; sema supplies the lattice as the step closure.
+    // Each round re-walks the body from a clone of the entry state (pushing
+    // any diagnostics into `t.errors` as a side effect), forgets the
+    // body-locals so a fresh iteration's rebind starts from a clean slot,
+    // and branch-joins with the entry state via `meet` — so bindings that
+    // disagree across iterations widen to `MaybeConsumed` (or `Dropped` /
+    // etc., per `meet`).
+    let outcome =
+        axle_sema_kernel::dataflow::iterate_to_fixpoint(state.clone(), MAX_LOOP_ITERS, |prev| {
+            let mut next = prev.clone();
+            walk_block(t, body, &mut next);
+            next.forget_local_keys(&body_locals);
+            next.meet(prev)
+        });
+    *state = outcome.state;
     // Hitting the cap without converging is sound: the lattice widens to
     // the last computed state — it may miss a diagnostic but never reports
     // a false one, and never aborts a legal program. `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1`
     // logs to stderr so a user can confirm whether the cap ever fires.
-    if !converged
-        && iterations == MAX_LOOP_ITERS
+    if !outcome.converged
+        && outcome.iterations == MAX_LOOP_ITERS
         && std::env::var_os("AXLE_DEBUG_OWNERSHIP_FIXPOINT").is_some()
     {
         eprintln!(
