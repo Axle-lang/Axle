@@ -34,6 +34,8 @@
 //! misjudge an assignment that happened through the escaped pointer.
 //! Each tracked local is reported at most once to avoid cascades.
 
+mod collect;
+
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
@@ -44,7 +46,7 @@ use axle_hir::LocalId;
 
 /// Run the definite-assignment rule over one function body.
 pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
-    let tracked = collect_tracked(f);
+    let tracked = collect::collect_tracked(f);
     if tracked.is_empty() {
         return;
     }
@@ -52,85 +54,12 @@ pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     let mut checker = DefiniteAssignment {
         tracked,
         assigned: HashSet::new(),
+        assigned_anywhere: collect::collect_assigned_anywhere(f),
         reported: HashSet::new(),
         names,
         errors,
     };
     checker.visit_block(&f.body);
-}
-
-/// The locals eligible for the rule: declared without an initialiser
-/// AND never address-taken in the body. An address-taken local is
-/// excluded because codegen always materialises a slot for it (no ICE
-/// to guard) and a flow-only read could misjudge an assignment that
-/// happened through the escaped pointer.
-fn collect_tracked(f: &HirFunction) -> HashSet<LocalId> {
-    let mut uninit = HashSet::new();
-    collect_uninit_decls(&f.body, &mut uninit);
-    if uninit.is_empty() {
-        return uninit;
-    }
-    let mut addr_taken = AddrTakenScan {
-        found: HashSet::new(),
-    };
-    addr_taken.visit_block(&f.body);
-    uninit
-        .into_iter()
-        .filter(|id| !addr_taken.found.contains(id))
-        .collect()
-}
-
-/// Walk the body collecting every `let x : T;` whose declaration has
-/// no initialiser AND whose type fits in an SSA value (the `Direct`
-/// candidates — the only shape codegen ICEs on without an init). An
-/// aggregate slot declared bare is a buffer on the alloca path, not a
-/// tracked binding. A re-declaration with an initialiser of the same
-/// id can't happen — each `let` mints a fresh `LocalId` — so a plain
-/// insert is sound.
-fn collect_uninit_decls(block: &HirBlock, out: &mut HashSet<LocalId>) {
-    let mut scan = UninitDeclScan { out };
-    scan.visit_block(block);
-}
-
-/// A bare declaration is trackable when its type is an SSA-fitting
-/// scalar / pointer that `slot_class` could downgrade to `Direct`.
-/// `Unit` and `Error` are excluded: a `Unit` slot carries no value to
-/// read uninitialised, and an `Error`-typed sub-tree was already
-/// diagnosed upstream — flagging a read of it would only cascade.
-fn is_trackable_ty(ty: &axle_hir::HirType) -> bool {
-    !matches!(ty, axle_hir::HirType::Unit | axle_hir::HirType::Error) && ty.fits_in_ssa_value()
-}
-
-struct UninitDeclScan<'a> {
-    out: &'a mut HashSet<LocalId>,
-}
-
-impl<'a> HirVisit for UninitDeclScan<'a> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(v) = &stmt.kind {
-            if v.init.is_none() && is_trackable_ty(&v.ty) {
-                self.out.insert(v.local);
-            }
-        }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
-    }
-}
-
-/// Scans for `&local` operators so an address-taken local is dropped
-/// from tracking. Rides the default exhaustive `HirVisit` walk.
-struct AddrTakenScan {
-    found: HashSet<LocalId>,
-}
-
-impl HirVisit for AddrTakenScan {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::AddrOf(inner) = &expr.kind {
-            if let HirExprKind::Local(id) = &inner.kind {
-                self.found.insert(*id);
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
 }
 
 /// Forward definite-assignment dataflow. `assigned` is the set of
@@ -139,6 +68,9 @@ impl HirVisit for AddrTakenScan {
 struct DefiniteAssignment<'a> {
     tracked: HashSet<LocalId>,
     assigned: HashSet<LocalId>,
+    /// Every local assigned somewhere in the function — the baseline a
+    /// deferred body is checked against (see [`collect::collect_assigned_anywhere`]).
+    assigned_anywhere: HashSet<LocalId>,
     reported: HashSet<LocalId>,
     names: HashMap<LocalId, String>,
     errors: &'a mut Vec<SemanticError>,
@@ -280,13 +212,49 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 let _ = self.run_branch(|s| s.visit_scope(&fo.body));
             }
             // `defer` runs its body at scope exit, after the rest of the
-            // scope has executed (and possibly assigned the local). A
-            // read inside a deferred body therefore observes the
-            // exit-time assignment set, which this in-order walk has not
-            // reached yet — visiting it in place would risk a false
-            // positive. The conservative choice is to skip it for this
-            // rule (a missed diagnostic is the safe direction).
-            HirStmtKind::Defer(_) => {}
+            // scope has executed (and possibly assigned the local). A read
+            // inside a deferred body therefore observes the exit-time
+            // assignment set, which this in-order walk has not reached yet.
+            // The body is checked against `assigned_anywhere` (every local
+            // assigned somewhere in the function): a read of a local assigned
+            // later in the scope is not flagged (no false positive), while a
+            // read of a local never assigned on any path still fires E0010.
+            // The body's own assignments do not leak into the main flow.
+            HirStmtKind::Defer(inner) => {
+                let baseline = self.assigned_anywhere.clone();
+                let saved = std::mem::replace(&mut self.assigned, baseline);
+                self.visit_stmt(inner);
+                self.assigned = saved;
+            }
+            // `try { … } catch … finally { … }` — a branch join. A throw can
+            // occur at any point in the try body, so its assignments are only
+            // guaranteed on the normal-completion path and must NOT survive
+            // the join on their own. Each catch handler is entered *on* a
+            // throw that may precede any try assignment, so it is played from
+            // the pre-try state. The join keeps only locals assigned on every
+            // falling-through path (try-fallthrough ∩ each catch-fallthrough);
+            // a try-only assignment is dropped because the catches lack it.
+            // `finally` runs on every exit path, so it threads straight over
+            // the post-join state.
+            HirStmtKind::TryCatch(tc) => {
+                let try_state = self.run_branch(|s| s.visit_scope(&tc.try_block));
+                let mut survivors = Vec::new();
+                if !block_terminates(&tc.try_block, false) {
+                    survivors.push(try_state);
+                }
+                // `run_branch` restored `self.assigned` to the pre-try state,
+                // so each catch is naturally played from it.
+                for clause in &tc.catches {
+                    let catch_state = self.run_branch(|s| s.visit_scope(&clause.body));
+                    if !block_terminates(&clause.body, false) {
+                        survivors.push(catch_state);
+                    }
+                }
+                self.join(survivors);
+                if let Some(finally_block) = &tc.finally_block {
+                    self.visit_scope(finally_block);
+                }
+            }
             // Every other statement either holds no branch join or is a
             // straight-line carrier; the default walk descends into its
             // sub-expressions, which is where reads / assigns surface.
@@ -303,7 +271,6 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
-            | HirStmtKind::TryCatch(_)
             | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::SuperCall(_)
@@ -360,6 +327,25 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 survivors.push(self.assigned.clone());
                 self.join(survivors);
             }
+            // `a && b` / `a || b` short-circuit: the LHS always runs, the RHS
+            // only when the LHS doesn't decide the result. An assignment in
+            // the RHS is therefore conditional — play the RHS as a branch and
+            // join with the RHS-skipped (LHS-only) state so a local assigned
+            // only in `a && (x = 1)` is NOT assumed assigned afterwards.
+            HirExprKind::LogicBinary(b) => {
+                self.visit_expr(&b.lhs);
+                let rhs_state = self.run_branch(|s| s.visit_expr(&b.rhs));
+                let lhs_only = self.assigned.clone();
+                self.join(vec![lhs_only, rhs_state]);
+            }
+            // `a ?? b` — the RHS is evaluated only when the LHS is null, so
+            // its assignments are conditional exactly like the `&&`/`||` RHS.
+            HirExprKind::NullCoalesce(nc) => {
+                self.visit_expr(&nc.lhs);
+                let rhs_state = self.run_branch(|s| s.visit_expr(&nc.rhs));
+                let lhs_only = self.assigned.clone();
+                self.join(vec![lhs_only, rhs_state]);
+            }
             // Every other expression kind is straight-line: descend via the
             // default exhaustive walk. Enumerated (not `_`) so a NEW
             // branch-joining expression can't be walked straight-line and
@@ -379,7 +365,6 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::This
             | HirExprKind::ArithBinary(_)
             | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
             | HirExprKind::BitBinary(_)
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
@@ -388,7 +373,6 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
             | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
             | HirExprKind::Deref(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::TryUnwrapShared(_)

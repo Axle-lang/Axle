@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0010
+// E0010: `x` is declared without an initialiser and never assigned on any
+// path, then read inside a deferred statement. The definite-assignment
+// rule now checks a deferred body (previously skipped entirely), so a read
+// of a genuinely-uninitialised local in a `defer` fires E0010 — while a
+// local assigned elsewhere in the function is not flagged (the defer runs
+// at scope exit, after those assignments).
+fn main() : i32 {
+    let x : i32;
+    let sink : i32 = 0;
+    defer sink = x;
+    return 0;
+}

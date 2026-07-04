@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0010
+// E0010: `x` is assigned only inside the `try` body; the `catch` handler
+// does not assign it. A throw before `x = 1` enters the catch with `x`
+// still uninitialised, so the read after the construct is rejected. The
+// definite-assignment join now plays each catch from the pre-try state
+// and drops a try-only assignment (previously the try/catch was walked
+// straight-line, masking this E0010).
+exception Boom {}
+
+fn attempt() : i32 {
+    let x : i32;
+    try {
+        x = 1;
+    } catch e : Boom {
+        // does not assign x
+    }
+    return x;
+}
+
+fn main() : i32 {
+    return attempt();
+}

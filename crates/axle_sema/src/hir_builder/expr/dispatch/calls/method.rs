@@ -214,7 +214,12 @@ pub(crate) fn method_call(
             }
             let recv_ty = ctx.pretty_type(&recv_ty_for_err);
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
-            ctx.walk_args_for_errors(args);
+            // The args were already converted into `user_hir_args` above
+            // (each visited for nested errors, its NodeId minted); those
+            // that flowed into `prelim_args` were consumed by the trait-
+            // default attempt. Re-walking `args` here would re-lower the
+            // same AST, doubling every nested-arg diagnostic and inflating
+            // the NodeId counter — so nothing is re-converted.
             return ctx.make_error(span, HirType::Unit);
         }
     };
