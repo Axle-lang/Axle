@@ -326,13 +326,13 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
 - **ACCESS-02** — **CORRIGÉ** : `contains_local_type_id` (vue `local` seule) remplace
   `contains_type_id` dans `is_field_visible_here` ; un champ privé stdlib n'est plus
   lisible depuis le code user en build workspace.
+- **RUNTIME S3-1 (leak `Future<string>` cancel)** — **CORRIGÉ** : descripteur d'ownership
+  `result_owns_string` threadé dans l'ABI coroutine (codegen stampe depuis le type élément
+  → 6ᵉ arg `axle_coro_create` → `CoroTask`/`RunnableCoro`/`TaskEntry::Done` → `axle_future_cancel`
+  free via `axle_string_free`). Pas de champ HIR sérialisé / bump schéma. Test runtime dédié.
+  (Rapport RUNTIME_EXCEPTION clos — S2-2 était déjà non-issue.)
 
 **Différé (avec raison, chemin scopé)** :
-- **Runtime — leak `axle_future_cancel(Future<string>)` résolu** : fuite bornée
-  memory-safe (annulation-après-résolution). Fix scopé = flag stampé
-  `HirFunction.async_result_owns_string` (bumpe le schéma metadata + le canary) →
-  6ᵉ arg `axle_coro_create` → `TaskEntry::Done` → `axle_string_free` au cancel.
-  Disproportionné (4 couches + bump schéma) pour la fuite ; scopé pour une passe dédiée.
 - **Visitor choke-points** (`SEMA_VISITOR_WILDCARD_AUDIT`, S1×5 + S2×~6) — refactor
   structurel des walkers sûreté vers des classifieurs exhaustifs `axle_hir`
   (`is_loop`/`escape_positions`/`move_into_owner_targets`/`is_suspension_point`).
