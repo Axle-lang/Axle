@@ -3,7 +3,7 @@
 //! ## Surface
 //!
 //! ```text
-//!   axle_coro_create(resume, frame, size, str_offs, n) -> i64  register a machine
+//!   axle_coro_create(resume, frame, size, str_offs, n, res_owns_str) -> i64  register a machine
 //!   axle_coro_await(handle)                -> i64   drive the loop until done
 //!   axle_future_is_done(handle)            -> bool  non-driving readiness peek
 //!   axle_future_wait_for(handle, ms)       -> bool  drive with a deadline
@@ -74,6 +74,7 @@ pub unsafe extern "C" fn axle_coro_create(
     frame_size: i64,
     owned_str_offsets: *const i64,
     owned_str_count: i64,
+    result_owns_string: i64,
 ) -> i64 {
     // The scheduler reads word 0 of the frame (`*(frame as *const i64)`,
     // the `__state` field) on every resume. That read is only in-bounds
@@ -98,6 +99,7 @@ pub unsafe extern "C" fn axle_coro_create(
             frame_size,
             owned_str_offsets,
             owned_str_count,
+            result_owns_string: result_owns_string != 0,
             running: false,
             blocked_on: None,
         },
@@ -200,10 +202,10 @@ mod tests {
     #[test]
     fn test_scheduler_interleaves_coroutine_dependency() {
         unsafe {
-            let dep = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0);
+            let dep = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0, 0);
             let frame = fresh_frame(3);
             *(frame as *mut i64).add(2) = dep;
-            let outer = axle_coro_create(guarded_resume, frame, 24, std::ptr::null(), 0);
+            let outer = axle_coro_create(guarded_resume, frame, 24, std::ptr::null(), 0, 0);
             assert_eq!(axle_coro_await(outer), 42);
         }
     }
@@ -268,7 +270,7 @@ mod tests {
             0
         }
         unsafe {
-            let h = axle_coro_create(throwing, fresh_frame(1), 8, std::ptr::null(), 0);
+            let h = axle_coro_create(throwing, fresh_frame(1), 8, std::ptr::null(), 0, 0);
             assert_eq!(axle_coro_await(h), 0);
             assert!(crate::exception::axle_has_exception());
             crate::exception::axle_take_exception();
@@ -287,7 +289,7 @@ mod tests {
             crate::exception::axle_take_exception();
             assert_eq!(crate::thread::axle_thread_await(t), 5);
 
-            let c = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0);
+            let c = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0, 0);
             assert_eq!(crate::thread::axle_thread_await(c), 0);
             assert!(crate::exception::axle_has_exception());
             crate::exception::axle_take_exception();
@@ -298,7 +300,7 @@ mod tests {
     #[test]
     fn test_double_await_raises_illegal_state() {
         unsafe {
-            let c = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0);
+            let c = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0, 0);
             assert_eq!(axle_coro_await(c), 1);
             assert_eq!(axle_coro_await(c), 0);
             assert!(crate::exception::axle_has_exception());
@@ -356,7 +358,7 @@ mod tests {
             let frame = axle_spawn_args_alloc(8);
             // Declare a sub-word frame_size even though the allocation is
             // larger — the descriptor's size is what the scheduler trusts.
-            let h = axle_coro_create(one_state_resume, frame, 4, std::ptr::null(), 0);
+            let h = axle_coro_create(one_state_resume, frame, 4, std::ptr::null(), 0, 0);
             assert_eq!(h, 0, "undersized frame must not yield a real handle");
             assert!(crate::exception::axle_has_exception());
             crate::exception::axle_take_exception();
@@ -368,9 +370,35 @@ mod tests {
     #[test]
     fn test_is_done_never_drives_a_live_coroutine() {
         unsafe {
-            let h = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0);
+            let h = axle_coro_create(one_state_resume, fresh_frame(1), 8, std::ptr::null(), 0, 0);
             assert!(!axle_future_is_done(h));
             assert_eq!(axle_coro_await(h), 1);
         }
+    }
+
+    #[test]
+    fn test_cancel_frees_a_resolved_future_string_result() {
+        // A resolved `Future<string>` cancelled (not awaited) must free its
+        // result buffer, or it leaks. Park a real owned string as a `Done`
+        // with `result_owns_string = true`, cancel it, and confirm the entry
+        // is removed and a second cancel is a harmless no-op (no double-free —
+        // which would abort). A `Done` NOT marked owns-string must NOT touch
+        // its `i64` result (it is a plain value there).
+        let raw = crate::marshal::AxleString::from_rust("cancel me".to_string()).into_raw_i64();
+        let id = crate::thread::next_handle();
+        tasks().lock().insert_done(id, raw, None, true);
+        unsafe { axle_future_cancel(id) };
+        assert!(
+            tasks().lock().get(&id).is_none(),
+            "cancel must remove the Done entry"
+        );
+        // Second cancel: entry gone → no free, no double-free.
+        unsafe { axle_future_cancel(id) };
+
+        // A plain-i64 Done (owns-string false) is untouched by cancel.
+        let plain = crate::thread::next_handle();
+        tasks().lock().insert_done(plain, 12345, None, false);
+        unsafe { axle_future_cancel(plain) };
+        assert!(tasks().lock().get(&plain).is_none());
     }
 }

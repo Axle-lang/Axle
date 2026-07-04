@@ -28,6 +28,13 @@ pub struct CoroTask {
     /// [`crate::thread::teardown_coro_frame`] on completion/exception/cancel.
     pub(crate) owned_str_offsets: *const i64,
     pub(crate) owned_str_count: i64,
+    /// `true` when this coroutine's *result* (the `i64` its resume fn
+    /// returns on completion) is an owned `AxleString` pointer — i.e. a
+    /// `Future<string>`. Stamped by codegen from the async fn's element
+    /// type. Carried into the `Done` entry so `axle_future_cancel` can free
+    /// the result buffer; a normal `await` consumes it instead. Distinct
+    /// from `owned_str_offsets`, which covers the *frame's* string fields.
+    pub(crate) result_owns_string: bool,
     /// Re-entrancy guard: a machine being resumed must not be resumed again.
     pub(crate) running: bool,
     /// Dependency this machine is parked on (the handle its last re-entry
