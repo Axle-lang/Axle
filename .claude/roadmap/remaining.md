@@ -315,36 +315,34 @@ safe, bounded residuals were closed; a few remain deferred with a reason.
   garde build stdlib « enums payload-free » ; détecteur d'ambiguïté enum
   cross-module (`enum_module_count` + `ambiguous_stdlib_enum`, latent).
 
-**Différé (avec raison)** :
-- **Trait-throws impl-side** (`SEMA_BOUNDS_TRAIT_CONFORMANCE` S2-001 impl / S3-002)
-  — check `impl.throws ⊆ contract.throws` par nom **tenté puis reverté** (2ᵉ fois).
-  **Cause racine pinpointée** : `Closeable` vit dans `axle_runtime/axle/lang.axle`
-  (`fn close() ! IOException`), mais `IOException` est un type **stdlib** compilé
-  *après* le runtime → au build runtime `! IOException` est un forward-ref non
-  résolu, lowerisé en **`HirType::Unit`** (nom perdu), donc le throws exporté dans
-  `runtime_meta.bin` est **vide** ; `synthesize_trait` propage ce vide. Fix
-  architectural : (1) déplacer la racine `IOException` dans le runtime lang.axle
-  (réorganise la cascade d'exceptions — risqué), **ou** (2) préserver le nom du
-  throws non résolu à travers résolution+export. Ensuite ré-activer le check par
-  nom (`exception_check::{thrown_name_chain,is_checked}`, prêt). Voir le rapport.
+**Résolu (2ᵉ continuation)** :
+- **Trait-throws impl-side** — **CORRIGÉ**. Cause racine (runtime `! IOException` →
+  `HirType::Unit`) fermée en capturant les noms de throws de méthode de trait **depuis
+  l'AST** dans `axle_runtime/build.rs` (map `TraitName.method → [noms]` threadée
+  parse→export). Le check impl-side `impl.throws ⊆ contract.throws` **par nom** est
+  ré-activé (`trait_conformance`, E0029, sample `impl_throws_beyond_trait_contract`).
+  Stdlib + corpus verts. **Trou de soundness fermé** (une exception checked ne peut
+  plus s'échapper d'un appel trait-typé via un impl non-conforme).
+- **ACCESS-02** — **CORRIGÉ** : `contains_local_type_id` (vue `local` seule) remplace
+  `contains_type_id` dans `is_field_visible_here` ; un champ privé stdlib n'est plus
+  lisible depuis le code user en build workspace.
+
+**Différé (avec raison, chemin scopé)** :
+- **Runtime — leak `axle_future_cancel(Future<string>)` résolu** : fuite bornée
+  memory-safe (annulation-après-résolution). Fix scopé = flag stampé
+  `HirFunction.async_result_owns_string` (bumpe le schéma metadata + le canary) →
+  6ᵉ arg `axle_coro_create` → `TaskEntry::Done` → `axle_string_free` au cancel.
+  Disproportionné (4 couches + bump schéma) pour la fuite ; scopé pour une passe dédiée.
 - **Visitor choke-points** (`SEMA_VISITOR_WILDCARD_AUDIT`, S1×5 + S2×~6) — refactor
-  structurel des walkers sûreté (escape/collector, arena/escape, drop_insertion,
-  async_check, double_await, break_continue, definite_assignment) vers des
-  classifieurs exhaustifs `axle_hir` (`is_loop`/`escape_positions`/
-  `move_into_owner_targets`/`is_suspension_point`/…). **Latent** (aucun trou
-  déclenchable sur l'ensemble actuel de variants) et haut risque (toucher la
-  sûreté mémoire) → à faire classifieur-par-classifieur dans une passe dédiée.
-- **Runtime** : leak `axle_future_cancel` d'un `Future<string>` résolu (`Done.result`
-  droppé sans free ; besoin d'un descripteur de propriété **codegen**).
-- **Stdlib metadata F1** : fix complet = remplacer `generic_body: Option<HirFunction>`
-  par une struct export shallow (retire le canal de drift ; le canary n'est que
-  partiel).
-- **Sema** : shuffle-via-variable et exhaustivité const-bool (`ConstEq`) — les deux
-  exigent de const-évaluer une valeur (variable / const) au site du check, infra
-  absente ; edge cases (over-reject / latent). Généralisation « id non résolu →
-  échec bruyant » de la monomorphisation générique (B1-B5) : différée
-  (latent-inatteignable + load-bearing sur toute instanciation de collection).
-  Visibilité champ privé stdlib multi-module (ACCESS-02).
+  structurel des walkers sûreté vers des classifieurs exhaustifs `axle_hir`
+  (`is_loop`/`escape_positions`/`move_into_owner_targets`/`is_suspension_point`).
+  **Latent** (aucun trou déclenchable) + haut risque (sûreté mémoire) → passe dédiée,
+  classifieur-par-classifieur.
+- **Stdlib metadata F1** : fix complet = `generic_body: Option<HirFunction>` → struct
+  export shallow (retire le canal de drift ; le canary n'est que partiel).
+- **Sema** : shuffle-via-variable + exhaustivité const-bool (`ConstEq`) — les deux
+  exigent une const-évaluation au site du check (infra absente) ; edge cases.
+  Monomorphisation générique B1-B5 (noisy-fail) : latent-inatteignable + load-bearing.
 
 **Vérifiés NON-ISSUE (aucun correctif requis)** :
 - **S2-2 runtime (UAF cross-thread)** — l'escape analysis marque tout objet thrown
