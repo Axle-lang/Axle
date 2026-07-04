@@ -226,6 +226,21 @@ impl HirType {
             | HirType::TypeParam(_) => None,
         }
     }
+
+    /// The two's-complement `INT_MIN` for a signed integer of `width`
+    /// bits, as the raw `u64` bit pattern (`1 << (width - 1)`: sign bit
+    /// set, all others clear). Single source of truth for the
+    /// signed-division `INT_MIN / -1` overflow guard — the scalar guard
+    /// and the lane-wise vector guard both feed this pattern to
+    /// `const_int` to build a width-correct `INT_MIN` constant. A `width`
+    /// of 64 (or more) yields `1 << 63` without overflowing the shift.
+    pub const fn int_min_u64(width: u32) -> u64 {
+        if width >= 64 {
+            1u64 << 63
+        } else {
+            1u64 << (width - 1)
+        }
+    }
 }
 
 #[cfg(test)]

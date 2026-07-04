@@ -74,8 +74,7 @@ use axle_hir::{
 /// the null-safe runtime calls, so the `Nullable` form is handled by the
 /// same `RefcountInc` node as the strict one.
 fn is_inc_balanced_shared(ty: &HirType) -> bool {
-    matches!(ty, HirType::HeapShared(_))
-        || matches!(ty, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapShared(_)))
+    ty.is_strong_refcounted()
 }
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases

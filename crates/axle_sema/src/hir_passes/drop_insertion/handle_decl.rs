@@ -80,8 +80,7 @@ impl Walker<'_> {
         // so `refcount_balance` cannot raise the weak count at an alias.
         // Its alias balancing is therefore a *collapse* — like an array
         // buffer — handled separately just below.
-        let is_strong_shared = matches!(decl.ty, HirType::HeapShared(_))
-            || matches!(&decl.ty, HirType::Nullable(i) if matches!(i.as_ref(), HirType::HeapShared(_)));
+        let is_strong_shared = decl.ty.is_strong_refcounted();
         let is_weak = matches!(decl.ty, HirType::HeapWeak(_));
         if is_heap_array(&decl.ty) {
             // A dynamic `T[]` buffer (the `FreeArray` path) is a single-owner

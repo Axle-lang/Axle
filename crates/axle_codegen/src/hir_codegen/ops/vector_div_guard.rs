@@ -58,12 +58,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             let elem = vec_ty.get_element_type().into_int_type();
             let neg_one_lane = elem.const_all_ones();
             let width = elem.get_bit_width();
-            let int_min_u64: u64 = if width >= 64 {
-                1u64 << 63
-            } else {
-                1u64 << (width - 1)
-            };
-            let int_min_lane = elem.const_int(int_min_u64, false);
+            let int_min_lane = elem.const_int(axle_hir::HirType::int_min_u64(width), false);
             let neg_one = splat_int(neg_one_lane, lanes);
             let int_min = splat_int(int_min_lane, lanes);
 

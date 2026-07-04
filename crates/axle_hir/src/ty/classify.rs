@@ -329,6 +329,56 @@ impl HirType {
         }
     }
 
+    /// `true` for a binding whose scope-exit teardown is a *strong*
+    /// reference-count decrement: a strict `HeapShared<T>` and a
+    /// `Nullable<HeapShared<T>>` (the value `Weak.upgrade` recovers).
+    /// Both share one runtime path — the `RefcountInc` / `RefcountDec`
+    /// nodes lower to the null-safe `axle_refcount_{increment,decrement}`
+    /// calls — so the `Nullable` form balances with the same inc/dec as
+    /// the strict one.
+    ///
+    /// Single source of truth for the strong-refcount taxonomy: the
+    /// `refcount_balance` pass increments exactly this set at every alias
+    /// site and `drop_insertion` decrements exactly this set at scope
+    /// exit, so the two can never drift (a drift would leak or
+    /// double-free). `HeapWeak<T>` is deliberately **excluded** — it is
+    /// released with a `WeakDec` that has no `WeakInc` counterpart, so its
+    /// alias-balancing is a slot collapse owned by `drop_insertion`, not a
+    /// per-alias strong inc.
+    pub fn is_strong_refcounted(&self) -> bool {
+        match self {
+            HirType::HeapShared(_) => true,
+            // A `Nullable<HeapShared<T>>` shares the strong-refcount path;
+            // any other nullable inner does not.
+            HirType::Nullable(inner) => matches!(inner.as_ref(), HirType::HeapShared(_)),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
+        }
+    }
+
     /// `true` for the scalar value primitives that, wrapped in `T | null`,
     /// need the tagged `{ i1, T }` representation: their value space has no
     /// spare null sentinel (every bit pattern, `0` included, is valid), so
@@ -406,6 +456,47 @@ impl HirType {
         match self {
             HirType::Array { size, .. } => {
                 matches!(size, crate::ty::ArraySize::Dynamic)
+            }
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
+        }
+    }
+
+    /// `true` for a static array (`T[N]`) — a fixed-size buffer that
+    /// sits inline in its parent storage with no runtime length header.
+    /// Twin of [`is_dynamic_array`](Self::is_dynamic_array): read where
+    /// codegen must single out the inline buffers that use a typed
+    /// `[N x T]` GEP shape and cross the ABI as an opaque pointer (a
+    /// static array param), as opposed to the header-bearing dynamic
+    /// `T[]`.
+    pub fn is_static_array(&self) -> bool {
+        match self {
+            HirType::Array { size, .. } => {
+                matches!(size, crate::ty::ArraySize::Static(_))
             }
             HirType::I8
             | HirType::I16

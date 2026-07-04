@@ -128,15 +128,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // and must use the flat `T [i]` GEP through the element type;
     // emitting `[0 x T] [0, i]` here would walk a zero-sized array
     // and silently corrupt anything stored after the pointer slot.
-    let direct_array = receiver.ty.peel_array().filter(|t| {
-        matches!(
-            t,
-            axle_hir::HirType::Array {
-                size: axle_hir::ArraySize::Static(_),
-                ..
-            }
-        )
-    });
+    let direct_array = receiver.ty.peel_array().filter(|t| t.is_static_array());
     let two_index = direct_array.is_some() || static_buf_count.is_some();
     // Bounds guard for a `Checked` index. One unsigned `icmp uge`
     // covers both bounds — a negative index sext'd to i64 becomes a

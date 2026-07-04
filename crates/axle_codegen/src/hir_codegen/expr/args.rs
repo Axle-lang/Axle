@@ -10,7 +10,7 @@ use crate::error::CodegenError;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
 /// Lower a slice of HIR expression args into the
@@ -55,13 +55,7 @@ fn lower_arg<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if matches!(
-        arg.ty,
-        HirType::Array {
-            size: ArraySize::Static(_),
-            ..
-        }
-    ) {
+    if arg.ty.is_static_array() {
         return array_arg_pointer(cg, arg);
     }
     let v = cg.lower_expr(arg)?;
