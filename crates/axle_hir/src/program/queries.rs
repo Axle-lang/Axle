@@ -69,6 +69,20 @@ impl HirProgram {
         }
     }
 
+    /// Every concrete type whose runtime `__type_id` implements the trait
+    /// `iface` — the tag set a `x is iface` membership test accepts.
+    /// Reads the closure stamped by sema's
+    /// `hir_analyses::trait_impl_closure`; returns an empty vec when the
+    /// trait has no implementer entry (a trait no concrete type
+    /// implements), so `x is iface` folds to a constant `false`. The
+    /// trait-side mirror of [`Self::catch_closure`].
+    pub fn trait_impl_closure(&self, iface: TypeId) -> Vec<TypeId> {
+        self.trait_impl_closure
+            .get(&iface)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// Look up a type definition by id. Panics on out-of-range ids
     /// because ids are always minted from the program itself.
     pub fn type_def(&self, id: TypeId) -> &HirTypeDef {

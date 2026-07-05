@@ -31,6 +31,7 @@ pub struct AnalysesRun {
     pub inline_decision: bool,
     pub subclass_closure: bool,
     pub trait_vtables: bool,
+    pub trait_impl_closure: bool,
     pub template_body: bool,
     pub intrinsic_lowering: bool,
 }

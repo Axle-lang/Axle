@@ -6,14 +6,30 @@
 //! constructor returns (`allocation::stamp_type_id` for direct
 //! `new`; the spawn ctor thunk does the same when run on a worker).
 //!
-//! The check itself is fully unrolled at codegen time: for `x is C`
-//! we collect the static set `{ C ∪ descendants_of(C) }` (walked
-//! from the codegen `class_bases` index) and emit an `(tag == c1)
-//! || (tag == c2) || …` chain. No runtime helper, no global table
-//! — LLVM folds the chain into a switch / icmp+or sequence under
-//! `-O1+`. Empty descendant set (no class declares the requested
-//! type as base) collapses to a single comparison against the
-//! exact id, mirroring the static `User as User` cast classifier.
+//! The check is fully unrolled at codegen time: it loads the
+//! receiver's tag and emits an `(tag == c1) || (tag == c2) || …` chain
+//! over an **accept set** of concrete `TypeId`s. No runtime helper, no
+//! global table — LLVM folds the chain into a switch / icmp+or sequence
+//! under `-O1+`. Two target families share one lowering:
+//!
+//! * **`x is Class`** — the accept set is `{ C ∪ descendants_of(C) }`,
+//!   walked from the codegen `class_bases` index. An empty descendant
+//!   set collapses to a single comparison, mirroring the static
+//!   `User as User` cast classifier.
+//! * **`x is Trait`** — the accept set is the trait's concrete
+//!   implementer closure, read off `program.trait_impl_closure(trait)`
+//!   (stamped by sema's `hir_analyses::trait_impl_closure`; codegen does
+//!   not re-derive it — CONV-001). A value typed as one trait or a base
+//!   class is thereby queried at runtime for a *different* trait
+//!   capability (`if (m is Flies)`). An empty closure (no implementer)
+//!   folds to a constant `false`.
+//!
+//! The receiver's tag lives at offset 0 for a trait-typed (or otherwise
+//! polymorphic) receiver — every trait implementer is a header class
+//! (E0609 forbids a throwable implementer), so the tag is the leading
+//! i32 readable off the bare object pointer. A class-typed receiver
+//! routes through `tag_slot_ptr`, which also places a throwable class's
+//! trailing tag correctly.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -21,11 +37,12 @@ use crate::hir_codegen::optimization::{invariant_md, range_md};
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
-use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
 /// `expr is T` — load the receiver's runtime tag and compare against
-/// the static descendant set of `against`. The `!is` form is lowered
+/// the accept set of `against` (its class-descendant set, or its
+/// concrete trait-implementer closure). The `!is` form is lowered
 /// upstream as `LogicalNot(TypeCheck(..))`, so this emits the positive
 /// check only.
 pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
@@ -37,25 +54,16 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         .ty
         .peel_class_id()
         .ok_or_else(|| internal_err(msg::is_check_receiver_not_class(&expr.ty)))?;
-    if !matches!(cg.type_def(recv_class), Some(HirTypeDef::Class { .. })) {
-        return Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF));
-    }
-    let receiver_st = cg.resolve_struct_type(recv_class)?;
-
     let recv_val = cg.lower_expr(expr)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
-    // `tag_slot_ptr` places the load at `recv_class`'s tag offset — index
-    // 0 for a normal (header) class, so the read is correct even when
-    // `recv_class` is a base of the concrete runtime class (an upcast
-    // receiver); the trailing slot for a throwable class.
-    let tag_ptr = cg.tag_slot_ptr(receiver_st, recv_ptr, recv_class)?;
+    let tag_ptr = tag_pointer(cg, recv_class, recv_ptr)?;
     let i32_ty = cg.context.i32_type();
     let tag_loaded = cg.ir().load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
     range_md::attach_tag_range(cg.context, tag_loaded, cg.hir.types.len() as u64);
     invariant_md::attach_to_load_value(cg.context, tag_loaded);
     let tag = expect_int(tag_loaded, "RTTI receiver __type_id loads as an i32")?;
 
-    let accept = collect_descendants(cg, against);
+    let accept = accept_set(cg, against);
     let mut result: Option<IntValue<'ctx>> = None;
     for id in accept {
         let cmp = cg.ir().int_compare(
@@ -71,6 +79,37 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     }
     let bool_result = result.unwrap_or_else(|| cg.context.bool_type().const_int(0, false));
     Ok(bool_result.into())
+}
+
+/// GEP to the receiver's `__type_id` slot. A class receiver routes
+/// through `tag_slot_ptr` (index 0 for a header class — correct even
+/// when `recv_class` is a base of the concrete runtime class — the
+/// trailing slot for a throwable class); a trait-typed receiver reads
+/// the tag as the leading i32 off the bare object pointer.
+fn tag_pointer<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    recv_class: TypeId,
+    recv_ptr: PointerValue<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    match cg.type_def(recv_class) {
+        Some(HirTypeDef::Class { .. }) => {
+            let receiver_st = cg.resolve_struct_type(recv_class)?;
+            cg.tag_slot_ptr(receiver_st, recv_ptr, recv_class)
+        }
+        Some(HirTypeDef::Trait { .. }) => Ok(recv_ptr),
+        _ => Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
+    }
+}
+
+/// The concrete `TypeId`s a runtime tag must match for `x is against`:
+/// the trait's implementer closure when `against` is a trait
+/// (`program.trait_impl_closure`, sema-stamped), else the class
+/// descendant set walked from `class_bases`.
+fn accept_set(cg: &ProgramCodegen, against: TypeId) -> Vec<TypeId> {
+    match cg.type_def(against) {
+        Some(HirTypeDef::Trait { .. }) => cg.hir.trait_impl_closure(against),
+        _ => collect_descendants(cg, against),
+    }
 }
 
 /// Static descendant set: every class whose `base` chain reaches

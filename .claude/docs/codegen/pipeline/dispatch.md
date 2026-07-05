@@ -120,7 +120,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | String concat | `StringConcat` | `strings::string_concat` |
 | Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `TaskIsAlive` `FutureIsDone` | `concurrency::*` |
 | Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
-| RTTI | `TypeCheck(t)` | `rtti::type_check` (positive `is`; `!is` is the `LogicalNot` of this node) |
+| RTTI | `TypeCheck(t)` | `rtti::type_check` (positive `is`; `!is` is the `LogicalNot` of this node; a trait target tests membership in the sema-stamped implementer set) |
 | Match | `Match(m)` | `match_expr::match_expr` |
 | Match-type | `MatchType(_)` | `internal_err` — the compile-time type switch is resolved entirely by sema; a residual `MatchType` means resolution was skipped (never user-facing) |
 | Lambda | `Lambda(_)` | `stubs::lambda` (`internal_err`, E0700) |
@@ -293,6 +293,15 @@ shape; sema stamps it and codegen reads the field:
   sema's `hir_analyses::subclass_closure` stamp on
   `HirProgram::subclass_closure`) for the catch-arm id set, instead of
   recomputing the base-class closure.
+- **Trait implementer set** — `x is Trait` (`expr::rtti::type_check`)
+  reads `HirProgram::trait_impl_closure(trait) -> Vec<TypeId>` (stamped by
+  sema's `hir_analyses::trait_impl_closure` from the finalised
+  `trait_vtables` keys) for the accept set of the `(tag == c1) || …`
+  membership chain, instead of re-deriving the implementer set from
+  `trait_vtables`. The trait-side mirror of the catch closure. A
+  trait-typed receiver reads its `__type_id` as the leading i32 at offset
+  0 (every implementer is a header class); a class receiver routes
+  through `tag_slot_ptr`.
 - **Non-null loads** — `leaves/locals.rs` reads `HirLocal::load_nonnull`
   (field loads read `HirFieldExpr.load_attrs`) to attach `!nonnull`,
   never testing the HIR type itself.

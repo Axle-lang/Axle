@@ -109,7 +109,9 @@ fn coerce_trait_elements(ctx: &mut LowerCtx, elems: &mut [HirExpr], trait_ty: &H
         if !ctx.is_assignable_in(&e.ty, trait_ty, AssignContext::CallArgument) {
             let expected = ctx.pretty_type(trait_ty);
             let found = ctx.pretty_type(&e.ty);
-            ctx.err(SemanticError::array_heterogeneous(&expected, &found, e.span));
+            ctx.err(SemanticError::array_heterogeneous(
+                &expected, &found, e.span,
+            ));
         }
     }
 }

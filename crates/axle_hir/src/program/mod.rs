@@ -17,6 +17,7 @@ mod binding;
 mod call_resolve;
 mod dispatch_tables;
 mod function;
+mod hierarchy;
 #[cfg(debug_assertions)]
 mod invariants;
 mod queries;
@@ -187,6 +188,15 @@ pub struct HirProgram {
     /// analysis fills it; the field exists ahead of that so call sites
     /// don't churn. Sema's trait-vtable pass is the sole writer.
     pub trait_vtables: std::collections::HashMap<(TypeId, TypeId), Vec<FunctionId>>,
+
+    /// For each trait `TypeId`, every concrete type whose runtime
+    /// `__type_id` implements it (class implementers plus `trait_box_synth`
+    /// value boxes), sorted by `TypeId.0`. Codegen's `x is Trait`
+    /// membership test reads `trait_impl_closure(trait)` instead of
+    /// re-deriving the set from `trait_vtables` (CONV-001) — the trait-side
+    /// mirror of `subclass_closure`. Sole writer: sema's
+    /// `hir_analyses::trait_impl_closure`, run after `trait_box_synth`.
+    pub trait_impl_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
 
     /// For each class `TypeId`, whether a fresh allocation of it needs
     /// a pre-ctor `memset(self, 0)`. `true` (the conservative value,
@@ -384,28 +394,6 @@ impl HirProgram {
     /// see [`Self::stdlib_exception_classes`] for the rationale.
     pub fn add_stdlib_exception_class(&mut self, id: TypeId) {
         self.stdlib_exception_classes.insert(id);
-    }
-
-    /// Walk `id`'s `base` chain, most-derived first. Yields `id`,
-    /// then its immediate parent, then its grandparent, … Stops at
-    /// the first non-class or at `MAX_INHERITANCE_DEPTH` (guard
-    /// against a malformed cyclic chain).
-    pub fn base_chain(&self, id: TypeId) -> impl Iterator<Item = TypeId> + '_ {
-        let mut cur = Some(id);
-        let mut depth = 0;
-        std::iter::from_fn(move || {
-            let next = cur?;
-            if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
-                cur = None;
-                return None;
-            }
-            depth += 1;
-            // `class_base` resolves the parent via a bounds-checked
-            // lookup, so a stray / unregistered `TypeId` ends the
-            // chain instead of panicking.
-            cur = self.class_base(next);
-            Some(next)
-        })
     }
 
     /// Add a lambda body and return its [`LambdaId`].

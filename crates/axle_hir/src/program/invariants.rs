@@ -129,6 +129,10 @@ impl HirProgram {
         assert!(r.inline_decision, "analysis::inline_decision did not run");
         assert!(r.subclass_closure, "analysis::subclass_closure did not run");
         assert!(r.trait_vtables, "analysis::trait_vtables did not run");
+        assert!(
+            r.trait_impl_closure,
+            "analysis::trait_impl_closure did not run"
+        );
         assert!(r.template_body, "analysis::template_body did not run");
         assert!(
             r.intrinsic_lowering,

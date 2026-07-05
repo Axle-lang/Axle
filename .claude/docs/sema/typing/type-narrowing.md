@@ -81,6 +81,49 @@ A base → subclass cast `x as Sub` is a downcast. It is accepted only when
 A downcast without a covering `is` is rejected: there is no unchecked
 downcast. An upcast (subclass → ancestor) is always a safe reinterpret.
 
+## Cross-trait `is` / `as` (capability narrowing)
+
+A value typed as one trait (`dyn Mob`) — or a base class — can be queried
+at runtime for a **different** trait capability:
+
+```axle
+fn shockwave(mobs : dyn Mob[]) {
+    for (i of 0..n) {
+        let m : dyn Mob = mobs[i];
+        m.hit();                     // Mob contract — static trait dispatch
+        if (m is Flies) {            // does m's concrete type implement Flies?
+            (m as Flies).flee();     // proven → dyn Flies view, Flies dispatch
+        }
+    }
+}
+```
+
+- `x is TraitB` is a runtime membership test: is `x`'s concrete
+  `__type_id` in the set of types that implement `TraitB`? Accepted for
+  any trait-object or class scrutinee (the concrete type is a runtime
+  fact). `type_ops::type_check` lowers it to the same `HirTypeCheck`
+  node as the class `is`; codegen reads the trait's implementer set (see
+  [`../../codegen/pipeline/dispatch.md`] RTTI).
+- Inside `if (x is TraitB)` the binding reads as `dyn TraitB`
+  (`type_propagate` marks it via `with_class_id(TraitB)`), so
+  `x.traitBMethod()` resolves against the `TraitB` contract and
+  dispatches by RTTI. The consumption guard in
+  `expr::leaves::identifier` applies a trait proof only when the declared
+  type does **not** already statically satisfy it — a redundant
+  `if (flyer is Mob)` on a `dyn Flies` binding cannot downgrade its view.
+- `x as TraitB` is a capability downcast: accepted only where a covering
+  `is TraitB` has proven it (the proof makes the source read as
+  `dyn TraitB`, so the cast classifies as the identity `Reinterpret`).
+  Without the proof, `classify_user_cast` rejects it as a `Downcast`
+  (E0001) — the same rule and E-code as an unproven class downcast. A
+  statically-known capability (a class to a trait it implements, a
+  sub-trait to a super-trait it extends) is always a safe reinterpret.
+
+Boxed value types compose uniformly: a struct / enum / primitive stored
+in a `dyn TraitA` slot is boxed into a tagged class-box whose leading
+`__type_id` is the concrete type in the implementer set, so the runtime
+test and the reinterpret work with no special case.
+
 ## Limits
 
 - No inter-procedural tracking.
