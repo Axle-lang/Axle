@@ -1,5 +1,10 @@
 //! Compile-time bounds inference for array index access.
 //!
+//! "Bounds" here means **integer-interval** bounds (`[lo, hi[` value
+//! ranges) for bounds-check elision — NOT generic **trait bounds**
+//! (`K: Hashable`), which are a wholly distinct concept resolved in
+//! `stdlib_class::instantiate::bounds` (E0601).
+//!
 //! `IntRange` tracks `[lo, hi[` (exclusive on `hi`) per local. Either
 //! bound may be `None` — read as "unknown lower / upper". A range
 //! that has both ends and lies within `[0, len[` proves an
@@ -91,15 +96,19 @@ pub(crate) fn check_index_access(
             errors.push(SemanticError::index_negative(span));
             BoundsCheckPolicy::Checked
         }
-        (Some(lo), Some(hi), Some(n)) if hi > n as i64 || lo >= n as i64 => {
+        // Out of bounds when the (exclusive) top `hi` exceeds the length.
+        // Tested in the unsigned domain — `hi` is already `>= 0` here (a
+        // negative `lo < hi` is caught above, an empty range collapsed to
+        // unknown), so `hi as u64` is exact and a length past `i64::MAX`
+        // can't wrap `n as i64` negative into a false positive. A separate
+        // `lo >= n` term is redundant: `lo < hi <= n` already implies
+        // `lo < n`.
+        (Some(lo), Some(hi), Some(n)) if (hi as u64) > n => {
             errors.push(SemanticError::index_out_of_bounds(lo, hi, n, span));
             BoundsCheckPolicy::Checked
         }
-        // `lo` / `hi` are already known `>= 0` here (negative `lo` is
-        // caught above; an empty range is collapsed to unknown), so the
-        // upper-bound test is done in the unsigned domain against the
-        // `u64` static length — no ambiguous `n as i64` that could go
-        // negative for a (theoretical) length past `i64::MAX`.
+        // The mirror: `lo >= 0` (guaranteed above) and `hi <= n` in the
+        // same unsigned domain proves every access in range — elide.
         (Some(lo), Some(hi), Some(n)) if lo >= 0 && (hi as u64) <= n => BoundsCheckPolicy::Elided,
         // Static array with an unprovable index → codegen guards it.
         // Dynamic array → codegen emits the bare GEP today.

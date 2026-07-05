@@ -87,7 +87,6 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
     // the assignability checker would reject the cast at the call
     // site. Float widening for `f32` is symmetric.
     if matches!(arg.ty, HirType::I8 | HirType::I16) {
-        let prev_ty = arg.ty.clone();
         arg = ctx.make_expr(
             arg.span,
             HirType::I32,
@@ -98,7 +97,6 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
                 kind: axle_hir::CastKind::IntWidening,
             }),
         );
-        let _ = prev_ty;
     } else if matches!(arg.ty, HirType::F32) {
         arg = ctx.make_expr(
             arg.span,

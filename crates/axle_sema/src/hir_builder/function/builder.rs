@@ -289,6 +289,15 @@ impl<'a> HirFunctionBuilder<'a> {
         let value_self_pin = value_self_param
             .as_ref()
             .map(|(_, id, ty)| (*id, ty.clone()));
+        // The id of the *injected* receiver (object `self` or value `self`),
+        // captured before the params vec is built. Using this instead of
+        // `params.first()` is load-bearing: a Method/Ctor/Dtor template built
+        // without a receiver but WITH user params would otherwise bind
+        // `self_param` to the first user argument (a corrupt `this`/GEP).
+        let injected_self_id = self_param
+            .as_ref()
+            .map(|p| p.id)
+            .or_else(|| value_self_param.as_ref().map(|(p, _, _)| p.id));
         let mut params: Vec<HirParameter> = self_param
             .into_iter()
             .chain(value_self_param.map(|(p, _, _)| p))
@@ -328,8 +337,7 @@ impl<'a> HirFunctionBuilder<'a> {
         // now that we know the `self_param`'s id (or that there's
         // none for free functions). The kind carries `current_class`
         // so codegen reads it instead of name-parsing.
-        let self_param_alloc_id = params.first().map(|p| p.id);
-        let kind = match (kind_template, self_param_alloc_id) {
+        let kind = match (kind_template, injected_self_id) {
             (KindTemplate::Free, _) => HirFunctionKind::Free,
             (KindTemplate::StaticMethod(class), _) => HirFunctionKind::StaticMethod { class },
             (KindTemplate::Method(class), Some(self_param)) => {
@@ -341,11 +349,25 @@ impl<'a> HirFunctionBuilder<'a> {
             (KindTemplate::Destructor(class), Some(self_param)) => {
                 HirFunctionKind::Destructor { class, self_param }
             }
-            // Defensive: a Method/Ctor/Dtor template without a leading
-            // self param means the caller forgot `with_self`. Fall
-            // back to Free so the HIR stays consistent — sema will
-            // surface its own diagnostic upstream.
-            _ => HirFunctionKind::Free,
+            // A Method/Ctor/Dtor template with no injected receiver means
+            // the caller forgot `with_self`/`with_value_self`. Every
+            // `convert_*` entry injects the receiver, so this is
+            // unreachable — pin it in debug and fall back to Free in release
+            // so the HIR stays consistent rather than binding `self` to a
+            // stray user param.
+            (
+                KindTemplate::Method(_)
+                | KindTemplate::Constructor(_)
+                | KindTemplate::Destructor(_),
+                None,
+            ) => {
+                debug_assert!(
+                    false,
+                    "Method/Constructor/Destructor template built without an \
+                     injected self param (missing with_self/with_value_self)"
+                );
+                HirFunctionKind::Free
+            }
         };
 
         HirFunction {

@@ -59,10 +59,14 @@ pub(crate) fn cast(
         }
         return ctx.make_error(span, to);
     }
-    // `enum as <int>` — unwrap the discriminant to the backing-width
-    // integer. Lets a pure-Axle facade hand the raw tag to a `native fn`
-    // taking the backing int (an enum can't cross the FFI boundary as a
-    // value). Only integer targets; everything else falls through.
+    // `enum as <int>` — unwrap the discriminant and reconcile its width
+    // to the target `to`. The node is typed `to`, and codegen's
+    // `EnumToInt` lowering routes the unwrapped tag through the single
+    // `match_int_width` point (sext / trunc to `to`), so the stamped type
+    // and the produced width always agree — a narrower target truncates
+    // the tag exactly like `i32 as i8`. Lets a pure-Axle facade hand the
+    // raw tag to a `native fn` taking the backing int (an enum can't cross
+    // the FFI boundary as a value). Only integer targets; else falls through.
     if let HirType::User(id) = &source.ty {
         if is_enum_type(ctx, *id)
             && matches!(to, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
@@ -297,6 +301,12 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         (I64, I32) | (I64, I16) | (I64, I8) | (I32, I16) | (I32, I8) | (I16, I8) => {
             CastKind::IntTruncation
         }
+        // int→float is accepted for every pair, including the lossy ones
+        // (`i64 → f32` / `i64 → f64` / `i32 → f32` lose precision past the
+        // mantissa). This is tolerated by design — the conversion is total
+        // and never traps (unlike float→int, whose out-of-range / rounding
+        // is undefined and so must be named by the user). C accepts the
+        // same implicit widening; naming it would be noise.
         (I8, F32)
         | (I8, F64)
         | (I16, F32)

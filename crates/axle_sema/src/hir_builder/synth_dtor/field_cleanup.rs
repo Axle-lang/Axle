@@ -56,20 +56,14 @@ pub(super) fn owned_field_cleanup(
     }
 }
 
-/// `true` for a field type the synthesised destructor releases — kept in
-/// lockstep with [`owned_field_cleanup`] so the `all_dtors` membership
-/// test (which drives element-cleanup classification) and the actual
-/// per-field cleanup never disagree.
+/// `true` for a field type the synthesised destructor releases. Defined
+/// as "does [`owned_field_cleanup`] classify it?" so the `all_dtors`
+/// membership test (which drives element-cleanup classification) and the
+/// actual per-field cleanup cannot drift: the Some/None decision depends
+/// only on the type variant, not on `has_dtor` / `string_elems` (those
+/// shape the cleanup *payload*, never its presence).
 pub(super) fn is_owned_heap_field(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::Array {
-            size: ArraySize::Dynamic,
-            ..
-        } | HirType::HeapShared(_)
-            | HirType::HeapOwned(_)
-            | HirType::HeapWeak(_)
-    )
+    owned_field_cleanup(ty, &HashSet::new(), StringElemOwnership::Borrowed).is_some()
 }
 
 /// The cleanup statement shape for one owned field.
@@ -134,15 +128,19 @@ pub(super) fn field_cleanup_stmt(
             HirStmt::new(HirStmtKind::Expression(dec), span)
         }
         // POD element → `Free`; element-with-dtor → `DropOwnedObject`
-        // (calls `<class>::__dtor` then frees). `nullable: false` because a
-        // `ctor_init`-checked field is never null — a null guard on a
-        // non-null field load would mis-emit.
+        // (calls `<class>::__dtor` then frees). `nullable: true` guards the
+        // dtor+free behind `ptr != null`, matching the null-safe `Free` path
+        // (`libc::free(NULL)` is a no-op): a `HeapOwned<T>` field whose ctor
+        // left it unset is zero-initialised to null by `zero_init` when
+        // `ctor_inits_all` is false, so an unguarded `<T>::__dtor(null)`
+        // would dereference null. The guard is a no-op on a genuinely-set
+        // field.
         FieldCleanup::DropObject(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
         FieldCleanup::DropObject(Some(class)) => HirStmt::new(
             HirStmtKind::DropOwnedObject {
                 class_id: Some(*class),
                 ptr: field_expr,
-                nullable: false,
+                nullable: true,
             },
             span,
         ),

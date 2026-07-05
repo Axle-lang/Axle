@@ -82,9 +82,15 @@ fn lower_named_alloc(
                 None
             }
             // Any other instantiated shape is an internal inconsistency
-            // (not a user-facing miss) — fail the site without a
-            // second diagnostic.
-            Some(_) => None,
+            // (not a user-facing miss): `instantiated_type_id` cannot
+            // reduce it to a class `TypeId`. Surface a typed internal
+            // diagnostic here rather than falling silently into an
+            // `HirExpr::Error` that only trips codegen's
+            // `HIR_ERROR_REACHED_CODEGEN` with no sema message.
+            Some(_) => {
+                ctx.err(SemanticError::instantiation_shape_invalid(class_name, span));
+                None
+            }
         }
     };
     let Some(ty_id) = resolved else {

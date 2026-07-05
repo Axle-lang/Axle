@@ -85,8 +85,8 @@ pub(in crate::hir_builder) fn enum_def(
                 v.span,
             ));
         }
-        // Auto-increment for the next variant. `checked_add` instead of
-        // `wrapping_add` so a variant pinned at `i64::MAX` does not wrap
+        // Auto-increment for the next variant. `saturating_add` instead
+        // of `wrapping_add` so a variant pinned at `i64::MAX` does not wrap
         // its successor to `i64::MIN` (which `fits(i64)` would silently
         // accept). On overflow we hold at `i64::MAX`: a following auto
         // variant then collides with `i64::MAX` and is reported as a

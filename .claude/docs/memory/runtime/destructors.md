@@ -4,7 +4,7 @@ Deterministic cleanup without GC: auto-invoked destructors, LIFO `defer`, RAII f
 
 ## Destructors
 
-A class with a `drop()` member compiles to a synthetic `ClassName::__dtor(self)` function, mangled by `axle_hir::naming::dtor_of`. `drop()` takes no parameters; the synthesised per-field cleanup is appended after the user body.
+A class with a `drop()` member compiles to a synthetic `ClassName::__dtor(self)` function, mangled by `axle_hir::naming::dtor_of`. `drop()` takes no parameters. An explicit `drop()` body **owns the cleanup of its own class's heap fields** — `synth_dtor` does not append per-field cleanup to it (only the base-destructor chain call is appended as the tail, so an ancestor `drop()` still runs — see below). A heap field the explicit body forgets to release is therefore leaked, not auto-freed; the synthesised per-field cleanup exists only for classes with **no** `drop()`.
 
 ### Synthesised destructors
 

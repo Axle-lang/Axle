@@ -34,10 +34,11 @@ pub(crate) fn check(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    // Reject obvious primitive mismatches (`"str" * 2`, `10 - "5"`).
-    // String+anything goes through StringConcat, not ArithBinary, so
-    // a non-numeric landing here is a real error.
-    if !is_numeric_or_deferred(&lhs.ty) || !is_numeric_or_deferred(&rhs.ty) {
+    // Reject obvious primitive mismatches (`"str" * 2`, `10 - "5"`,
+    // `f() + 1` where `f` returns `void`). String+anything goes through
+    // StringConcat, not ArithBinary, so a non-numeric landing here is a
+    // real error.
+    if !operand_ok(&lhs) || !operand_ok(&rhs) {
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
@@ -55,17 +56,21 @@ pub(crate) fn check(
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
     }
-    // Reject `_ / 0` and `_ % 0` when the divisor is a literal zero —
-    // the alternative is a SIGFPE at runtime. Non-literal zero divisors
-    // are not analysed (would need flow-sensitive value tracking).
-    if matches!(op, ArithOp::Div | ArithOp::Mod) && is_literal_zero(&rhs) {
-        ctx.err(SemanticError::division_by_zero(span));
-    }
     // Promote to the wider of the two operand types. Falls back to
     // the LHS type when either side is non-numeric (already
     // diagnosed) so an `Error`-tainted subtree doesn't spawn follow-on
     // cascades.
     let ty = promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
+    // Reject `_ / 0` and `_ % 0` for a literal-zero divisor — integer
+    // *and* float. Integer `/ 0` traps (SIGFPE); float `/ 0.0` is trapped
+    // at runtime too by the codegen `FLOAT_DIV` guard, so a provably-zero
+    // float divisor is rejected here for consistency with that trap rather
+    // than admitted on an IEEE-754 premise the runtime does not honour.
+    // Non-literal zero divisors are not analysed (would need flow-sensitive
+    // value tracking).
+    if matches!(op, ArithOp::Div | ArithOp::Mod) && is_literal_zero(&rhs) {
+        ctx.err(SemanticError::division_by_zero(span));
+    }
     // Constant-fold reachability check: when both operands are
     // integer literals, evaluate the result with checked arithmetic
     // and emit `int_literal_out_of_range` if it overflows the
@@ -176,17 +181,23 @@ fn classify_checked(result: Option<i64>) -> ConstArith {
     }
 }
 
-/// Accept numeric types and known placeholders so we don't
-/// double-fire on earlier errors. `Unit` is treated as "this
-/// expression already produced a diagnostic" — skip. SIMD vectors
-/// with a numeric lane shape are accepted: arith on `f64x4 + f64x4`
-/// lowers to elementwise `fadd` via the existing scalar path
-/// (inkwell `build_float_add` accepts vector operands).
-fn is_numeric_or_deferred(ty: &HirType) -> bool {
-    if let HirType::Vec { elem, .. } = ty {
-        return elem.is_numeric();
+/// `true` when an operand is acceptable for arithmetic. An operand
+/// already diagnosed upstream — an `Error` node or an `Error` type —
+/// defers so we don't cascade a second diagnostic. Otherwise the operand
+/// must be numeric: a genuine `Unit` (`void`) result (a call to a
+/// `void`-returning fn) is a real non-numeric and IS reported here,
+/// mirroring the cast path's void-operand rejection. SIMD vectors with a
+/// numeric lane shape are accepted: arith on `f64x4 + f64x4` lowers to
+/// elementwise `fadd` via the existing scalar path (inkwell
+/// `build_float_add` accepts vector operands).
+fn operand_ok(e: &HirExpr) -> bool {
+    if matches!(e.kind, HirExprKind::Error) || matches!(e.ty, HirType::Error) {
+        return true;
     }
-    ty.is_numeric() || matches!(ty, HirType::Unit | HirType::Error)
+    match &e.ty {
+        HirType::Vec { elem, .. } => elem.is_numeric(),
+        ty => ty.is_numeric(),
+    }
 }
 
 /// `true` iff `e` is a literal `0` (int) or `0.0` (float). Used by

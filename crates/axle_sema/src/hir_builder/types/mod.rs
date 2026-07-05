@@ -16,6 +16,24 @@
 //!   construction.
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
 //!   has already reported its syntactic issue.
+//!
+//! ## Three `AxleType` walkers
+//!
+//! Three manual descents over the `AxleType` tree coexist, each with a
+//! distinct purpose — they must evolve together when a wrapper variant is
+//! added:
+//!
+//! 1. `named_refs::collect_named_refs` — gathers every referenced type
+//!    name (exhaustive match; a new variant breaks the build).
+//! 2. `type_params::resolve_with_type_params` — rewrites `TypeParam`
+//!    occurrences; intentionally `_ => None` for the shapes it doesn't
+//!    handle (it does NOT descend `Tuple` / `Function`, unlike the other
+//!    two).
+//! 3. `ResolveCtx::resolve` — the final `AxleType → HirType` resolution
+//!    (exhaustive).
+//!
+//! Adding a wrapper variant obliges updating all three; only (1) and (3)
+//! break at compile time, so (2)'s coverage is the drift surface to check.
 
 use super::{stdlib_class, tables};
 

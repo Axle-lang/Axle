@@ -23,8 +23,13 @@ use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind,
-    HirIncDecExpr, HirLValue, HirType, IncDecOp, LogicOp, PlaceRef,
+    CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue,
+    HirType, IncDecOp, LogicOp, PlaceRef,
+};
+
+mod classify;
+use classify::{
+    classify_arith, classify_bit, classify_logical, is_integer_or_deferred, LogicalCompound,
 };
 
 pub(crate) fn assign(
@@ -53,11 +58,7 @@ pub(crate) fn assign(
     // Route the constructor through the headered heap path so its layout
     // matches `malloc<T>(n)`.
     let rhs = lower_rhs_for_slot(ctx, value, &lv_ty);
-    if !ctx.is_assignable_in(&rhs.ty, &lv_ty, AssignContext::VariableInit) {
-        let rhs_p = ctx.pretty_type(&rhs.ty);
-        let lv_p = ctx.pretty_type(&lv_ty);
-        ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
-    }
+    check_assignable(ctx, &rhs.ty, &lv_ty, span);
     invalidate_narrowing(ctx, &lv, Some(&rhs));
     ctx.make_expr(
         span,
@@ -148,6 +149,28 @@ fn invalidate_type_narrowing(ctx: &mut LowerCtx, lv: &HirLValue) {
     ctx.fn_ctx.type_scope.clear(key);
 }
 
+/// Assignability gate shared by every assignment family (plain `=`,
+/// arithmetic `+=`, bitwise `|=`, logical `&&=`): emit
+/// `assignment_type_mismatch` when `found` cannot flow into a `target`
+/// slot. Kept in one place so the rule, the context, and the diagnostic
+/// never drift between the four families.
+///
+/// The context is [`AssignContext::VariableInit`] on purpose: an
+/// initialisation and a reassignment share the same coercion rules in
+/// Axle (the slot type is already fixed; the value must fit it — strict
+/// integer widening, `f32`→`f64`, pointer-wrapper peel, static→dynamic
+/// array, nullable widening). There is no distinct "reassignment"
+/// coercion, so `VariableInit` is the single init/reassign context.
+fn check_assignable(ctx: &mut LowerCtx, found: &HirType, target: &HirType, span: Span) {
+    if !ctx.is_assignable_in(found, target, AssignContext::VariableInit) {
+        let found_p = ctx.pretty_type(found);
+        let target_p = ctx.pretty_type(target);
+        ctx.err(SemanticError::assignment_type_mismatch(
+            &found_p, &target_p, span,
+        ));
+    }
+}
+
 pub(crate) fn compound(
     ctx: &mut LowerCtx,
     target: &AstExpression,
@@ -171,11 +194,7 @@ pub(crate) fn compound(
         let ty = lvalue_type(ctx, &lv);
         // Mirror `assign`'s assignability gate so e.g. `s += 42`
         // where `s : String` is rejected.
-        if !ctx.is_assignable_in(&rhs.ty, &ty, AssignContext::VariableInit) {
-            let rhs_p = ctx.pretty_type(&rhs.ty);
-            let lv_p = ctx.pretty_type(&ty);
-            ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
-        }
+        check_assignable(ctx, &rhs.ty, &ty, span);
         invalidate_narrowing(ctx, &lv, Some(&rhs));
         return ctx.make_expr(
             span,
@@ -208,11 +227,7 @@ pub(crate) fn compound(
             let rhs_p = ctx.pretty_type(&rhs.ty);
             ctx.err(SemanticError::bitwise_non_integer(&lv_p, &rhs_p, span));
         }
-        if !ctx.is_assignable_in(&rhs.ty, &ty, AssignContext::VariableInit) {
-            let rhs_p = ctx.pretty_type(&rhs.ty);
-            let lv_p = ctx.pretty_type(&ty);
-            ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
-        }
+        check_assignable(ctx, &rhs.ty, &ty, span);
         invalidate_narrowing(ctx, &lv, Some(&rhs));
         return ctx.make_expr(
             span,
@@ -236,22 +251,6 @@ pub(crate) fn compound(
     // and surface as an unexplained downstream cascade.
     ctx.err(SemanticError::invalid_compound_operator(span));
     ctx.make_error(span, HirType::Unit)
-}
-
-/// The short-circuit compound family: `&&=`, `||=`, `??=`.
-enum LogicalCompound {
-    And,
-    Or,
-    Coalesce,
-}
-
-fn classify_logical(op: &AstBinaryOp) -> Option<LogicalCompound> {
-    Some(match op {
-        AstBinaryOp::And => LogicalCompound::And,
-        AstBinaryOp::Or => LogicalCompound::Or,
-        AstBinaryOp::NullCoalesce => LogicalCompound::Coalesce,
-        _ => return None,
-    })
 }
 
 /// `a &&= b` / `a ||= b` / `a ??= b` — short-circuit compounds.
@@ -298,11 +297,7 @@ fn logical_compound(
         LogicalCompound::Coalesce => super::check_null_coalesce(ctx, read, rhs, span),
     };
 
-    if !ctx.is_assignable_in(&combined.ty, &ty, AssignContext::VariableInit) {
-        let rhs_p = ctx.pretty_type(&combined.ty);
-        let lv_p = ctx.pretty_type(&ty);
-        ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
-    }
+    check_assignable(ctx, &combined.ty, &ty, span);
     invalidate_null_narrowing(ctx, &lv, &combined);
     invalidate_type_narrowing(ctx, &lv);
     ctx.make_expr(
@@ -371,37 +366,6 @@ pub(crate) fn inc_dec(
     )
 }
 
-fn classify_arith(op: &AstBinaryOp) -> Option<ArithOp> {
-    Some(match op {
-        AstBinaryOp::Add => ArithOp::Add,
-        AstBinaryOp::Sub => ArithOp::Sub,
-        AstBinaryOp::Mul => ArithOp::Mul,
-        AstBinaryOp::Div => ArithOp::Div,
-        AstBinaryOp::Mod => ArithOp::Mod,
-        _ => return None,
-    })
-}
-
-/// `true` when `ty` is a legal operand for a bitwise compound, or an
-/// already-errored placeholder (`Unit` / `Error`) that a prior pass
-/// diagnosed — matching `binary::bit::is_integer_or_deferred` so the
-/// compound and stand-alone bit paths reject the same operand set.
-fn is_integer_or_deferred(ty: &HirType) -> bool {
-    ty.is_integer() || matches!(ty, HirType::Unit | HirType::Error)
-}
-
-fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
-    Some(match op {
-        AstBinaryOp::BitAnd => BitOp::And,
-        AstBinaryOp::BitOr => BitOp::Or,
-        AstBinaryOp::BitXor => BitOp::Xor,
-        AstBinaryOp::ShiftLeft => BitOp::Shl,
-        AstBinaryOp::ShiftRight => BitOp::Shr,
-        AstBinaryOp::UShiftRight => BitOp::Ushr,
-        _ => return None,
-    })
-}
-
 /// Walk a [`HirLValue`] to its type, so `assign` / `compound` /
 /// `inc_dec` type the result expression from the target rather than a
 /// hardcoded `I32`.
@@ -414,14 +378,29 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
     match lv {
         HirLValue::Local(id) => ctx.fn_ctx.scope.type_of_local(*id).unwrap_or(HirType::Unit),
         HirLValue::Param(id) => ctx.fn_ctx.scope.type_of_param(*id).unwrap_or(HirType::Unit),
-        HirLValue::Field { origin, index, .. } => ctx
-            .naming
-            .sigs
-            .field_layouts
-            .get(origin)
-            .and_then(|layout| layout.get(*index as usize))
-            .map(|entry| entry.ty.clone())
-            .unwrap_or(HirType::Unit),
+        HirLValue::Field { origin, index, .. } => {
+            let looked = ctx
+                .naming
+                .sigs
+                .field_layouts
+                .get(origin)
+                .and_then(|layout| layout.get(*index as usize))
+                .map(|entry| entry.ty.clone());
+            // `access::lookup_field` validated this field before the
+            // `HirLValue::Field` was built, so on well-formed HIR the layout
+            // lookup cannot miss — pin that in debug. The `Unit` fallback
+            // survives in release only as a post-error inert value.
+            debug_assert!(
+                looked.is_some(),
+                "lvalue_type: Field layout lookup missed a field access already \
+                 validated by access::lookup_field"
+            );
+            looked.unwrap_or(HirType::Unit)
+        }
+        // Index / Deref lean on the upstream gates (`require_integer_index`,
+        // `deref_non_pointer`): a non-indexable receiver or non-pointer
+        // operand has already been diagnosed, so an unpeelable type here is a
+        // post-error residue that collapses to the inert `Unit`.
         HirLValue::Index { receiver, .. } => receiver
             .ty
             .peel_indexable()
@@ -437,7 +416,7 @@ mod tests {
     use super::*;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::{HirType, LocalId};
+    use axle_hir::{ArithOp, BitOp, HirType, LocalId};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -510,8 +489,8 @@ mod tests {
     #[test]
     fn float_compound_bit_emits_e0001() {
         // `f &= g` on `f : f64` must be rejected with the same E0001
-        // the stand-alone `f & g` raises — the compound path no longer
-        // short-circuits the integrity gate, so codegen's `apply_bit_op`
+        // the stand-alone `f & g` raises — the compound path does not
+        // short-circuit the integrity gate, so codegen's `apply_bit_op`
         // (which assumes integer operands) is never reached.
         let mut ctx = LowerCtx::new();
         declare(&mut ctx, "f", 1, HirType::F64);

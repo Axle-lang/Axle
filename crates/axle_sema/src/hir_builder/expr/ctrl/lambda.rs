@@ -73,11 +73,18 @@ fn lower_params(ctx: &mut LowerCtx, params: &[LambdaParam], span: Span) -> Vec<H
     params
         .iter()
         .map(|p| {
+            // An untyped lambda parameter (`(x, y) => …`) has no
+            // annotation to resolve. It poisons to `Error` (the deferred
+            // type), not `Unit`: a lambda is rejected wholesale by
+            // `unsupported_features` (E0700), and `Error` operands defer
+            // the arithmetic operand check so a body like `x + y` does not
+            // masking-fire a spurious void-operand diagnostic (E0001)
+            // ahead of the real E0700.
             let ty = p
                 .param_type
                 .as_ref()
                 .map(|t| resolve_type(ctx, t, span))
-                .unwrap_or(HirType::Unit);
+                .unwrap_or(HirType::Error);
             let id = ctx.alloc_param_id();
             ctx.fn_ctx.scope.declare(
                 p.name.clone(),

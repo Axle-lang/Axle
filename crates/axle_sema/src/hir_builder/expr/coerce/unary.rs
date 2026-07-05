@@ -27,7 +27,14 @@ pub(crate) fn check(
     let hir_operand = crate::hir_builder::expr::convert_expression(ctx, operand);
     let hir_op = translate_op(op);
     check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
-    let ty = hir_operand.ty.clone();
+    // `LogicalNot` always yields `Bool`, even on an invalid operand
+    // (`!42`): the diagnostic is already emitted, and a `Bool` recovery
+    // type keeps the surrounding boolean context from cascading on the
+    // operand's `i32`. `Neg` / `BitNot` preserve the operand's type.
+    let ty = match hir_op {
+        UnaryOp::LogicalNot => HirType::Bool,
+        UnaryOp::Neg | UnaryOp::BitNot => hir_operand.ty.clone(),
+    };
     ctx.make_expr(
         span,
         ty,

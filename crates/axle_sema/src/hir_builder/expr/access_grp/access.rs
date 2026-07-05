@@ -16,6 +16,13 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
+/// Placeholder "type name" passed to [`SemanticError::field_not_found`]
+/// when a field access targets a non-object receiver (a primitive, a
+/// pointer, …). Shared by the rvalue (`access`) and lvalue paths so the
+/// two report the same wording. The real class name is used whenever the
+/// receiver *is* an object whose field is simply missing.
+pub(super) const NON_OBJECT_TYPE_LABEL: &str = "(non-object type)";
+
 pub(crate) fn field_access(
     ctx: &mut LowerCtx,
     object: &AstExpression,
@@ -152,7 +159,7 @@ fn resolve_field_or_error(
 ) -> Option<(u32, HirType, TypeId)> {
     let Some(class_id) = receiver.ty.peel_class_id() else {
         ctx.err(SemanticError::field_not_found(
-            "(non-object type)",
+            NON_OBJECT_TYPE_LABEL,
             field,
             span,
         ));
@@ -289,10 +296,12 @@ pub(in crate::hir_builder::expr) fn require_integer_index(
     idx: &HirExpr,
     span: Span,
 ) {
-    if !matches!(
-        idx.ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Unit | HirType::Error
-    ) {
+    // Delegate integer classification to the single source of truth
+    // (`HirType::is_integer`) so a future integer width added there is
+    // accepted on the write path too — a hard-coded list would silently
+    // reject it, creating a read/write asymmetry. `Unit`/`Error` are
+    // post-error sentinels absorbed here so the diagnostic isn't doubled.
+    if !(idx.ty.is_integer() || matches!(idx.ty, HirType::Unit | HirType::Error)) {
         let idx_p = ctx.pretty_type(&idx.ty);
         ctx.err(SemanticError::array_index_not_integer(&idx_p, span));
     }

@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// A `void`-returning call has no value; using its result as an arithmetic
+// operand (`nothing() + 1`) is a real type error, not a silently-accepted
+// `Unit`. Sema reports it like any other non-numeric operand instead of
+// stamping an `ArithBinary` typed `void` that flows to codegen.
+fn nothing() : void {
+    return;
+}
+
+fn main() : i32 {
+    let x : i32 = nothing() + 1;
+    return x;
+}

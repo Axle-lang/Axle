@@ -68,17 +68,20 @@ struct DtorPlan {
     crate_id: CrateId,
 }
 
-/// The crate a class belongs to, inferred from any function whose kind
-/// is bound to that class (`Method` / `StaticMethod` / `Constructor` /
-/// `Destructor`). Returns [`CrateId::ROOT`] when no such function
-/// exists. Read once per class needing a synthesised destructor.
-fn class_crate_id(program: &HirProgram, class: TypeId) -> CrateId {
-    program
-        .functions
-        .iter()
-        .find(|f| f.kind.class() == Some(class))
-        .map(|f| f.crate_id)
-        .unwrap_or(CrateId::ROOT)
+/// Map every class to the crate it belongs to, inferred from any
+/// function whose kind is bound to that class (`Method` / `StaticMethod`
+/// / `Constructor` / `Destructor`). First binding wins (matching a linear
+/// `find`); a class with no such function is absent and falls back to
+/// [`CrateId::ROOT`] at the read site. Built once — O(functions) — so the
+/// per-class crate lookup during plan synthesis stays O(1).
+fn class_crate_map(program: &HirProgram) -> HashMap<TypeId, CrateId> {
+    let mut map: HashMap<TypeId, CrateId> = HashMap::new();
+    for f in &program.functions {
+        if let Some(class) = f.kind.class() {
+            map.entry(class).or_insert(f.crate_id);
+        }
+    }
+    map
 }
 
 /// Append a synthesised destructor to every class that owns heap
@@ -160,6 +163,10 @@ pub(crate) fn run(program: &mut HirProgram) {
     // borrow `program.types` immutably in the same expression.
     let owned_string = program.owned_string_array_fields.clone();
 
+    // Class → crate map, built once so each plan's crate lookup is O(1)
+    // instead of a full `program.functions` scan per class.
+    let class_to_crate = class_crate_map(program);
+
     // Snapshot the synthesis plan under a shared borrow before the
     // mutable `push_function` calls.
     let plans: Vec<DtorPlan> = program
@@ -178,14 +185,14 @@ pub(crate) fn run(program: &mut HirProgram) {
                 own_from,
                 chain_base,
             )?;
-            plan.crate_id = class_crate_id(program, *tid);
+            plan.crate_id = class_to_crate.get(tid).copied().unwrap_or(CrateId::ROOT);
             Some(plan)
         })
         .collect();
 
     // An explicit destructor participates in the same chain: its body
     // gains the base-dtor invocation as its final statement, so a
-    // subclass `drop()` no longer skips the ancestor teardown.
+    // subclass `drop()` does not skip the ancestor teardown.
     // Idempotent — a body whose tail already chains to that base (a
     // carried stdlib dtor re-entering synthesis) is left untouched.
     let chained_explicit: Vec<(usize, TypeId)> = program
