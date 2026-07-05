@@ -23,9 +23,10 @@
 
 use std::collections::HashMap;
 
-use super::body_remap::{remap_stdlib_body, MethodSlotRemapper};
+use super::body_remap::{remap_stdlib_body, IdDrift, MethodSlotRemapper};
 use super::instantiate::map_user_ids;
 use super::synthesize;
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{GenericBodyRefs, HirFunctionExport};
@@ -78,9 +79,20 @@ pub(super) fn synthesise_generic_template_fn(
     // Walk the body: remap embedded ids + re-allocate node ids from the
     // live lowering counter, then publish the high-water mark back so
     // later allocations stay unique (mirror of `substitute_body_types`).
-    ctx.with_node_ids(|ids| {
-        remap_stdlib_body(&mut f.body, &type_map, &fn_map, &string_map, ids);
-    });
+    let remap = ctx
+        .with_node_ids(|ids| remap_stdlib_body(&mut f.body, &type_map, &fn_map, &string_map, ids));
+    // A body id with no user-program mapping is metadata drift — a
+    // stale `stdlib_meta.bin` against the running compiler. Surface it as
+    // a diagnostic rather than let the stdlib-relative id leak into the
+    // user program (a wrong string literal / mis-linked call — CONV-001).
+    if let Err(drift) = remap {
+        let (what, id) = match drift {
+            IdDrift::String(sid) => ("string-literal", sid.0),
+            IdDrift::Function(fid) => ("function", fid.0),
+        };
+        ctx.err(SemanticError::stdlib_metadata_id_drift(what, id, span));
+        return None;
+    }
 
     // Rebind the method onto the user class. The body arrives non-native
     // and still holding `TypeParam`, so `template_body::run` stamps it as a

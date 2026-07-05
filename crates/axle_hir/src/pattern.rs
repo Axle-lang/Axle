@@ -2,11 +2,12 @@
 //!
 //! `axle_sema` converts AST patterns to `HirPattern` during match
 //! lowering; codegen matches on `HirPattern` directly without
-//! depending on `axle_ast::Pattern`. Patterns that codegen cannot
-//! yet match (variant, or, range, string literals) land as
-//! [`HirPattern::Unsupported`] so the codegen path surfaces
-//! `CodegenError::Unsupported` instead of silently evaluating to
-//! `false`.
+//! depending on `axle_ast::Pattern`. Variant, or, range, and struct
+//! patterns are first-class variants codegen lowers. The shapes codegen
+//! cannot match — float / string literals and a binding inside an
+//! or-pattern — land as [`HirPattern::Unsupported`] so the codegen path
+//! surfaces `CodegenError::Unsupported` instead of silently evaluating
+//! to `false`.
 
 use crate::expr::HirExpr;
 use crate::ids::LocalId;
@@ -58,9 +59,10 @@ pub enum HirPattern {
     },
     /// `pat1 | pat2 | …` — matches when any sub-pattern matches.
     /// Each sub-pattern is lowered independently; codegen folds them
-    /// with `or`. Bindings inside an or-pattern aren't supported yet
-    /// (each branch would need to bind the same names) — they
-    /// surface as `Unsupported` from the sub-pattern.
+    /// with `or`. A branch that binds anything (a root binding or one
+    /// nested in a variant / struct sub-pattern) is rejected during
+    /// lowering — the sibling branches would leave that local
+    /// uninitialised — so a binding-bearing or lowers to `Unsupported`.
     Or(Vec<HirPattern>),
     /// `Point { x: 0, y: _ }` — destructure a class / struct
     /// scrutinee. `class_id` identifies the type sema resolved (a
@@ -86,11 +88,11 @@ pub enum HirPattern {
         discriminant: i64,
         bindings: Vec<(u32, LocalId)>,
     },
-    /// Any pattern shape that sema recognised structurally but codegen
-    /// cannot yet match — variant destructuring, float / string
-    /// literals, ranges with non-literal bounds, or bindings inside
-    /// an or-pattern. The embedded string describes the specific
-    /// feature for diagnostics.
+    /// A pattern shape sema recognised structurally but codegen cannot
+    /// match — a float / string literal, or a binding inside an
+    /// or-pattern (`Some(x) | None`, rejected because the sibling
+    /// branches leave the local uninitialised). The embedded string
+    /// describes the specific feature for diagnostics.
     Unsupported(String),
 }
 

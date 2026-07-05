@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0001
+// An or-pattern branch that binds a payload (`Some(x)`) cannot be lowered:
+// the sibling `None` branch never initialises `x`, so matching `None` would
+// read an uninitialised local (a garbage pointer for a heap payload — a
+// segfault). Sema rejects the binding-in-or before it can reach codegen —
+// the guard must catch a binding NESTED in a variant, not only a root one.
+enum Opt {
+    Some(i32),
+    None,
+}
+
+fn get(o : Opt) : i32 {
+    return match o {
+        Opt::Some(x) | Opt::None => x,
+        _ => 1,
+    };
+}
+
+fn main() : i32 {
+    return get(Opt::None);
+}

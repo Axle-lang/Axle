@@ -1,10 +1,12 @@
 //! `match value { arm1, arm2, ... }` — match expression.
 //!
-//! `HirMatchArm` carries the AST `Pattern` verbatim: there is no
-//! dedicated `HirPattern` node, so pattern semantics are evaluated
-//! against the AST shape downstream. Each arm's guard and body are
-//! lowered into HIR; the pattern itself is forwarded untouched. The
-//! result type is taken from the first arm's body.
+//! Each arm carries a `HirPattern` lowered by
+//! [`pattern_lower::convert_pattern`] (variant → `EnumVariant`, or →
+//! `Or`, range → `IntRange`, …); the discriminant / `variant_index` /
+//! field index are stamped here and read as-is by codegen (CONV-001).
+//! Each arm's guard and body are lowered into HIR. The result type is
+//! taken from the first non-`Error` arm's body (so an upstream error in
+//! the first arm doesn't poison the whole match).
 //!
 //! Pattern-lowering helpers live in [`pattern_lower`]; the
 //! orchestrator + exhaustiveness check stay here.
@@ -18,12 +20,10 @@ use crate::hir_builder::expr::convert_expression;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, HirTypeDef, LocalId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, LocalId};
 use std::collections::{HashMap, HashSet};
 
-use pattern_lower::{convert_pattern, peel_user_id};
+use pattern_lower::{convert_pattern, enum_def, peel_user_id};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -65,9 +65,17 @@ pub(crate) fn check(
             }
         })
         .collect();
+    // Result type is the first NON-`Error` arm's body type: an
+    // already-diagnosed first arm (`HirType::Error`) must not poison the
+    // whole match and cascade false mismatches onto every later arm.
+    // Falls back to the first arm's type (all-`Error`), then `Unit` (no
+    // arms). A full LUB across arms is tracked in `remaining.md`.
     let ty = hir_arms
-        .first()
-        .map(|a| a.body.ty.clone())
+        .iter()
+        .map(|a| &a.body.ty)
+        .find(|t| !matches!(t, HirType::Error))
+        .or_else(|| hir_arms.first().map(|a| &a.body.ty))
+        .cloned()
         .unwrap_or(HirType::Unit);
     // All arm bodies must share a compatible type — the whole
     // match expression collapses to one slot, so mixing `42` and
@@ -211,17 +219,8 @@ fn missing_enum_variants(
     scrutinee_ty: &HirType,
 ) -> Option<Vec<String>> {
     let enum_id = peel_user_id(scrutinee_ty)?;
-    let variant_names: Vec<String> = ctx
-        .program
-        .types
-        .iter()
-        .find(|(id, _)| *id == enum_id)
-        .and_then(|(_, def)| match def {
-            HirTypeDef::Enum { variants, .. } => {
-                Some(variants.iter().map(|v| v.name.clone()).collect())
-            }
-            _ => None,
-        })?;
+    let (_, variants) = enum_def(ctx, enum_id)?;
+    let variant_names: Vec<String> = variants.iter().map(|v| v.name.clone()).collect();
     let mut covered = HashSet::new();
     let mut null_covered = false;
     for arm in arms {
@@ -312,6 +311,7 @@ mod tests {
     use super::*;
     use axle_ast::pattern::Pattern as AstPattern;
     use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_hir::HirTypeDef;
 
     fn sp() -> Span {
         Span::new(0, 1)
