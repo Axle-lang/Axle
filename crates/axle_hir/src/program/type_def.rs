@@ -97,6 +97,11 @@ pub enum HirTypeDef {
         /// this width.
         backing: HirType,
         variants: Vec<HirEnumVariant>,
+        /// Traits this enum implements. A value type with no RTTI header,
+        /// an enum flowing into a trait-typed slot is boxed into a tagged
+        /// class-box (`hir_builder::…::trait_box`) whose leading `__type_id`
+        /// drives dispatch; the box's shims tail-call these inherent methods.
+        implements: Vec<TypeId>,
         /// Inherent method ids declared in the enum body (bodies live as
         /// top-level `HirFunction` entries after sema synthesis, one per
         /// declaration position). `MethodId.0` indexes this vec — the same

@@ -101,12 +101,27 @@ pub(in crate::hir_builder) fn enum_def(
         });
     }
 
+    // Resolve each named trait to its `TypeId`. On a miss we emit the
+    // diagnostic but skip the entry — no `TypeId::new(0)` sentinel leaks
+    // into `implements` (CONV-025). Mirrors `struct_def`.
+    let implements = decl
+        .implements
+        .iter()
+        .filter_map(|name| match ctx.naming.ids.lookup_type(name) {
+            Some(tid) => Some(tid),
+            None => {
+                ctx.err(SemanticError::undefined_type(name, span));
+                None
+            }
+        })
+        .collect();
     let (methods, method_table) = build_enum_method_table(ctx, id, decl);
     ctx.naming.sigs.method_tables.insert(id, method_table);
     HirTypeDef::Enum {
         name: decl.name.clone(),
         backing,
         variants,
+        implements,
         methods,
         span,
     }

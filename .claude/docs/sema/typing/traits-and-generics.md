@@ -64,7 +64,16 @@ service the contract:
   rejects a receiver-less method (trait dispatch prepends a receiver with no
   parameter slot to land in), so the contract method is reported missing
   (**E0026**). `class_satisfies_trait` is the reusable structural predicate
-  the bound check also calls.
+  the bound check also calls. A **struct** or **enum** implements a trait too:
+  a value type carries no base chain, so conformance walks its
+  `value_type_trait_closure` and resolves each contract slot through the
+  type's own inherent `methods` (`resolve_value_method_fid`) — the same
+  **E0026 / E0029** obligations, checked over `check_type_against_trait` (the
+  shared class/struct/enum path).
+- **Vtables (value types)** — a struct / enum reaches a trait-typed slot by
+  being **boxed** (below), so its dispatch row is the box's
+  `trait_vtables[(trait, box_class)]` row, not a raw `(trait, struct)` row.
+  The box shim tail-calls the type's inherent method (or grafted default).
 - **Vtables** — `hir_analyses::trait_vtables` precomputes, for every
   `(trait, class)` pair, the row of concrete `FunctionId`s in contract
   order into `HirProgram::trait_vtables`. A trait-typed call
@@ -74,27 +83,43 @@ service the contract:
   Every implementing class (including one that inherits the impl through
   its base chain) gets its own row.
 
-## Primitive→trait coercion (box-on-coercion, §5.11.5)
+## Value→trait coercion (box-on-coercion, §5.11.5)
 
-A primitive that *satisfies* a bound via `impl Self` also **coerces into a
-trait-typed slot**. A bare primitive has no `__type_id` header, so when one
-flows into a trait-typed slot — a call/ctor argument (`take(42)` for `fn
-take(x : D)`), a variable init (`let x : D = 42;`), or a function return (`fn
-make() : D { return 42; }`) — `calls::trait_box::try_box_coercion` wraps it in
-a synthesised one-field **box class** laid out so its RTTI tag sits at offset 0
-like any class. The coercion is hooked at each of those boundaries
-(`signature.rs` / `allocation.rs` for arguments, `stmt::var_decl` for the
-init, `stmt::return_stmt` against the builder-pinned `current_return_type` for
-the return; the late `hir_checks::return_type` check is box-aware). The
-wrap is a `HeapAlloc` typed `HeapOwned<box>`; a synthesised ctor stores the
-primitive, and one **unbox shim** per trait method loads the field and
-tail-calls the `impl Self` value-self body. Each box is recorded in
-`HirProgram::trait_box_rows`; `hir_analyses::trait_box_synth` materialises its
-`trait_vtables[(trait, box_class)]` dispatch row (after `trait_vtables`
-rebuilds the class rows), so `expr/trait_dispatch.rs` dispatches the box
-exactly like a class — **unchanged, zero ABI change**. Additive: class→trait
-stays zero-cost, and a throwable box never arises (the box is a plain class,
-so E0609 is unaffected).
+A header-less value that *satisfies* a trait also **coerces into a trait-typed
+slot**. This covers a **primitive** (via `impl Self`) and a **value type** — a
+`struct` / `enum`, both stored inline with no `__type_id` header. When such a
+value flows into a trait-typed slot — a call/ctor argument (`take(v)` for `fn
+take(x : D)`), a variable init (`let x : D = v;`), or a function return —
+`calls::trait_box::try_box_coercion` wraps it in a synthesised one-field **box
+class** laid out so its RTTI tag sits at offset 0 like any class. The coercion
+is hooked at each of those boundaries (`signature.rs` / `allocation.rs` for
+arguments, `stmt::var_decl` for the init, `stmt::return_stmt` against the
+builder-pinned `current_return_type` for the return; the late
+`hir_checks::return_type` check is box-aware).
+
+The wrap is a `HeapAlloc` typed `HeapOwned<box>`; a synthesised ctor stores the
+value into the box field (a struct/enum value is `own`ed in, a primitive
+copied), and one **unbox shim** per trait method loads the field and
+tail-calls the concrete body — a primitive's `impl Self` value-self body, or
+the struct/enum's inherent method (falling back to a grafted trait default,
+`resolve_value_method_fid` / `trait_default_impl_for`). The shim inspects that
+body's own `self` slot to shape the receiver: a **pointer** `&self.value` for a
+struct or grafted-default body (struct methods take a pointer receiver), the
+**loaded value** for a primitive or by-value enum receiver. Each box is
+recorded in `HirProgram::trait_box_rows`; `hir_analyses::trait_box_synth`
+materialises its `trait_vtables[(trait, box_class)]` dispatch row (after
+`trait_vtables` rebuilds the class rows), so `expr/trait_dispatch.rs`
+dispatches the box exactly like a class — **unchanged, zero ABI change**.
+Additive: class→trait stays zero-cost, and a throwable box never arises (the
+box is a plain class, so E0609 is unaffected).
+
+A struct trait **default** grafts exactly like a class default
+(`type_def::trait_default_value`): pass 1 reserves a pointer-receiver
+`FunctionId` for each omitted defaulted method, pass 3 lowers its body against
+the struct; the box shim then reaches it through `trait_default_impl_for`.
+Only value types whose fields / payloads are trivially-copyable scalars are
+boxed (`is_copy_safe_value`) — a value owning a resource would risk a
+double-free on the box copy, so it is not boxed.
 
 The escape analysis chooses storage: a **non-escaping** box demotes to a
 stack slot (no drop); an **escaping** box (stored in a field / returned)
@@ -103,7 +128,7 @@ read), but a heap box reached through a trait-typed binding is currently
 **conservatively leaked** — a trait-typed binding is a borrow-view in the
 type model, so single-free under escape awaits an owned-trait representation.
 Because the box carries no destructor, **`String` is excluded from
-`is_boxable`**: an escaping boxed `String` would free its computed buffer at
+`is_boxable_primitive`**: an escaping boxed `String` would free its computed buffer at
 the creating scope while the box still points at it (use-after-free). Only
 trivially-copyable scalars box today; re-enabling `String` is gated on the
 owned-trait representation (the box owning and freeing its field exactly once).

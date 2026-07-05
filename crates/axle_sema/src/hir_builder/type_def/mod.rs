@@ -18,6 +18,7 @@ pub(in crate::hir_builder) mod layout;
 mod struct_;
 mod trait_def;
 mod trait_default;
+mod trait_default_value;
 mod when_methods;
 
 pub(in crate::hir_builder) use alias::alias_def;
@@ -29,6 +30,9 @@ pub(in crate::hir_builder) use trait_def::{
 };
 pub(in crate::hir_builder) use trait_default::{
     fill_trait_default_bodies, reserve_trait_default_grafts,
+};
+pub(in crate::hir_builder) use trait_default_value::{
+    fill_struct_default_bodies, reserve_struct_default_grafts,
 };
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
@@ -153,6 +157,7 @@ mod tests {
         let decl = EnumDecl {
             name: "Color".into(),
             backing: None,
+            implements: vec![],
             variants: vec![
                 EnumVariant {
                     name: "Red".into(),
@@ -217,6 +222,7 @@ mod tests {
         let decl = EnumDecl {
             name: "Bad".into(),
             backing: None,
+            implements: vec![],
             variants: vec![
                 EnumVariant {
                     name: "A".into(),

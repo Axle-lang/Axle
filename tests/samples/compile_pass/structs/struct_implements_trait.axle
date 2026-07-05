@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 42
+// A struct is a value type with no RTTI header, yet it can implement a
+// trait: flowing into a trait-typed slot boxes it into a tagged class-box
+// whose leading `__type_id` drives the same RTTI dispatch a class uses. The
+// box's unbox shim tail-calls the struct's inherent `sound` (passing the
+// address of the boxed value as the pointer receiver). `use_it` dispatches
+// dynamically and returns the Dog's own field.
+trait Speaks {
+    fn sound() : i32;
+}
+
+struct Dog implements Speaks {
+    volume : i32;
+
+    fn sound(self) : i32 {
+        return this.volume;
+    }
+}
+
+fn use_it(s : Speaks) : i32 {
+    return s.sound();
+}
+
+fn main() : i32 {
+    let d : Dog = Dog { volume: 42 };
+    return use_it(d);
+}

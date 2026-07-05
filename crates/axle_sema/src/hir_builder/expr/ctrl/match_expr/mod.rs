@@ -531,6 +531,7 @@ mod tests {
         let enum_id = ctx.program.push_type(HirTypeDef::Enum {
             name: "Color".into(),
             backing: HirType::I32,
+            implements: Vec::new(),
             methods: Vec::new(),
             variants: vec![variant("Red", 0), variant("Green", 1), variant("Blue", 2)],
             span: sp(),
@@ -590,6 +591,7 @@ mod tests {
         let enum_id = ctx.program.push_type(HirTypeDef::Enum {
             name: "Color".into(),
             backing: HirType::I32,
+            implements: Vec::new(),
             methods: Vec::new(),
             variants: vec![variant("Red", 0), variant("Green", 1), variant("Blue", 2)],
             span: sp(),

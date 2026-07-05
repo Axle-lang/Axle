@@ -90,6 +90,7 @@ fn test_declaration_enum() {
         backing: None,
         variants: vec![variant],
         methods: vec![],
+        implements: vec![],
     };
 
     let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 10), NodeId::new(0));

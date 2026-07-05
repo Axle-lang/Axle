@@ -73,6 +73,10 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         let def = type_def::struct_def(ctx, id, s, span);
         ctx.program.set_type(id, def);
         lower_struct_methods(ctx, s, id, span);
+        // Fill each defaulted trait method the struct omits, into the
+        // `FunctionId` pass 1 reserved for it. Runs after the struct's own
+        // members so the default body's `this.<member>` references resolve.
+        type_def::fill_struct_default_bodies(ctx, s, id, &self.traits, span);
     }
 
     fn on_class(

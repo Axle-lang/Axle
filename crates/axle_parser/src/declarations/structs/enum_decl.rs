@@ -25,6 +25,11 @@ impl Parser {
             None
         };
 
+        // Optional trait list: `enum E implements Speaks { … }`. The `:`
+        // form is reserved for the backing type, so trait conformance is
+        // spelled with the `implements` keyword (matching struct/class).
+        let implements = self.parse_implements_list()?;
+
         self.expect(Token::LBrace)?;
         let mut variants = vec![];
         let mut methods = vec![];
@@ -50,6 +55,7 @@ impl Parser {
             backing,
             variants,
             methods,
+            implements,
         }))
     }
 

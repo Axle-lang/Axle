@@ -139,6 +139,9 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
                 .or_default()
                 .push(fid);
         }
+        // A defaulted trait method the struct omits is grafted as its own
+        // (pointer-receiver) body — the value-type mirror of the class graft.
+        type_def::reserve_struct_default_grafts(ctx, s, id, &self.traits, span);
     }
 
     fn on_class(

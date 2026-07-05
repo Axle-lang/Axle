@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 7
+// A trait default body grafts onto a struct implementer just as it does onto
+// a class: `Bot` provides only `base`, so the omitted `greet` inherits the
+// trait's default (`this.base() + 1`), lowered against `Bot` with its pointer
+// receiver. Dispatched through a `Greeter`-typed slot, the box shim reaches
+// the grafted default, which calls back into `Bot.base`. 6 + 1 = 7.
+trait Greeter {
+    fn base() : i32;
+
+    fn greet() : i32 {
+        return this.base() + 1;
+    }
+}
+
+struct Bot implements Greeter {
+    v : i32;
+
+    fn base(self) : i32 {
+        return this.v;
+    }
+}
+
+fn use_greet(g : Greeter) : i32 {
+    return g.greet();
+}
+
+fn main() : i32 {
+    let b : Bot = Bot { v: 6 };
+    return use_greet(b);
+}

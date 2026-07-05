@@ -16,6 +16,11 @@ pub struct EnumDecl {
     /// A value type dispatched statically, mirroring the struct-body method
     /// path; the receiver is the enum value.
     pub methods: Vec<FunctionDecl>,
+    /// Traits this enum implements (`enum E implements Speaks { … }`), by
+    /// name — resolved to `TypeId`s at lowering. Mirrors the struct-body
+    /// `implements` list; the enum value is boxed into a tagged class-box
+    /// when it flows into a trait-typed slot.
+    pub implements: Vec<String>,
 }
 
 #[derive(Debug, Clone)]

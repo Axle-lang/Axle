@@ -123,6 +123,7 @@ fn test_enum_decl() {
             },
         ],
         methods: vec![],
+        implements: vec![],
     };
     assert_eq!(enm.name, "Status");
     assert_eq!(enm.variants.len(), 2);

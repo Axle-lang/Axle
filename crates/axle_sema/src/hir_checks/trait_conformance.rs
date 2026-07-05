@@ -71,7 +71,24 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // `HirProgram::implemented_trait_closure` query the vtable build also
         // iterates, so the two take the contract over an identical set.
         for iface in program.implemented_trait_closure(*id) {
-            check_class_against_trait(program, *id, class_name, *class_span, iface, errors);
+            check_type_against_trait(program, *id, class_name, *class_span, iface, errors);
+        }
+    }
+    // A struct / enum is a value type: it carries no base chain and reaches a
+    // trait-typed slot by being boxed (`hir_builder::…::trait_box`), whose
+    // shims tail-call the type's inherent methods. Conformance is the same
+    // compile-time obligation as for a class — every contract method must
+    // resolve to a matching inherent body (or a grafted default) — so each
+    // value-type implementer is checked over its own implements closure.
+    for (id, def) in &program.types {
+        let (name, span) = match def {
+            HirTypeDef::Struct { name, span, .. } | HirTypeDef::Enum { name, span, .. } => {
+                (name, *span)
+            }
+            _ => continue,
+        };
+        for iface in program.value_type_trait_closure(*id) {
+            check_type_against_trait(program, *id, name, span, iface, errors);
         }
     }
 }
@@ -91,13 +108,13 @@ fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
     })
 }
 
-/// Check that concrete class `class_id` provides a matching body for
-/// every method declared by `iface`.
-fn check_class_against_trait(
+/// Check that concrete type `type_id` (a class, struct, or enum) provides a
+/// matching body for every method declared by `iface`.
+fn check_type_against_trait(
     program: &HirProgram,
-    class_id: TypeId,
-    class_name: &str,
-    class_span: axle_diagnostics::Span,
+    type_id: TypeId,
+    type_name: &str,
+    type_span: axle_diagnostics::Span,
     iface: TypeId,
     errors: &mut Vec<SemanticError>,
 ) {
@@ -110,19 +127,19 @@ fn check_class_against_trait(
         return;
     };
     for contract in methods {
-        match resolve_class_method(program, class_id, &contract.name) {
-            // A method the class omits but the trait supplies a default for
-            // is satisfied: lowering grafts the default body onto the class.
+        match resolve_type_method(program, type_id, &contract.name) {
+            // A method the type omits but the trait supplies a default for
+            // is satisfied: lowering grafts the default body onto it.
             None if contract.has_default => {}
             None => errors.push(SemanticError::class_missing_trait_method(
-                class_name,
+                type_name,
                 iface_name,
                 &contract.name,
-                class_span,
+                type_span,
             )),
-            Some(func) if !signature_matches(contract, func, iface, class_id) => {
+            Some(func) if !signature_matches(contract, func, iface, type_id) => {
                 errors.push(SemanticError::trait_method_signature_mismatch(
-                    class_name,
+                    type_name,
                     iface_name,
                     &contract.name,
                     func.span,
@@ -130,7 +147,7 @@ fn check_class_against_trait(
             }
             Some(func) if !impl_throws_within_contract(program, func, contract) => {
                 errors.push(SemanticError::impl_throws_beyond_contract(
-                    class_name,
+                    type_name,
                     iface_name,
                     &contract.name,
                     func.span,
@@ -263,6 +280,23 @@ pub(crate) fn resolve_class_method<'p>(
 ) -> Option<&'p HirFunction> {
     program
         .resolve_class_method_fid(class_id, method)
+        .map(|fid| program.function(fid))
+}
+
+/// Resolve `method` on any concrete implementer `type_id` — a class (through
+/// its base chain), a struct / enum (its inherent `methods`), or a grafted
+/// trait default. The class and value-type resolvers are mutually exclusive by
+/// type kind, so the fallback chain resolves each exactly as the vtable / box
+/// build does, keeping conformance and dispatch over one resolution.
+fn resolve_type_method<'p>(
+    program: &'p HirProgram,
+    type_id: TypeId,
+    method: &str,
+) -> Option<&'p HirFunction> {
+    program
+        .resolve_class_method_fid(type_id, method)
+        .or_else(|| program.resolve_value_method_fid(type_id, method))
+        .or_else(|| program.trait_default_impl_for(type_id, method))
         .map(|fid| program.function(fid))
 }
 
