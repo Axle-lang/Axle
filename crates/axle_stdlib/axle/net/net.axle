@@ -14,7 +14,7 @@
  * `Socket.getInputStream()`. Closing it shuts down the underlying
  * read side of the TCP connection.
  */
-class InputStream implements Closeable {
+class InputStream : Closeable {
     handle : i64;
 
     /**
@@ -34,7 +34,7 @@ class InputStream implements Closeable {
  * `Socket.getOutputStream()`. Closing it shuts down the underlying
  * write side of the TCP connection.
  */
-class OutputStream implements Closeable {
+class OutputStream : Closeable {
     handle : i64;
 
     /**
@@ -62,7 +62,7 @@ class OutputStream implements Closeable {
  * actual three-way handshake happens on `connect()`. I/O streams are
  * surfaced as `InputStream` / `OutputStream` handle-backed objects.
  */
-class Socket implements Closeable {
+class Socket : Closeable {
     handle : i64;
 
     /**
@@ -136,7 +136,7 @@ class Socket implements Closeable {
  * `accept()` blocks until an inbound connection arrives and returns it
  * as a connected `Socket`.
  */
-class ServerSocket implements Closeable {
+class ServerSocket : Closeable {
     handle : i64;
 
     /**

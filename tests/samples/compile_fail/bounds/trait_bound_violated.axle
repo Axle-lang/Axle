@@ -6,7 +6,7 @@ trait Drawable {
     fn draw() : i32;
 }
 
-class Sprite implements Drawable {
+class Sprite : Drawable {
     constructor() {}
     fn draw() : i32 { return 1; }
 }

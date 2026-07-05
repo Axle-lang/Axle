@@ -60,8 +60,6 @@ impl std::fmt::Display for Token {
             Token::New => kw::NEW,
             Token::This => kw::THIS,
             Token::Super => kw::SUPER,
-            Token::Extends => "extends",
-            Token::Implements => "implements",
             Token::Constructor => "constructor",
             Token::Drop => "drop",
             // Memory

@@ -185,7 +185,7 @@ class ProcessBuilder {
  * `isAlive()` / `destroy()`; once it has exited, read the captured
  * `getStdout()` / `getStderr()` and its `exitValue()`.
  */
-class Process implements Closeable {
+class Process : Closeable {
     handle : i64;
 
     /**

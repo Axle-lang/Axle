@@ -16,10 +16,10 @@ fn test_enum_distinct_variants_ok() {
 }
 
 #[test]
-fn test_class_extends_tuple_errors() {
-    // A non-named base in `extends` position must produce a diagnostic
-    // instead of being silently dropped.
-    let result = analyze_code("class A extends (i32, i32) { } fn main() : void { }");
+fn test_class_supertype_tuple_errors() {
+    // A non-named base in the `:` supertype list must produce a
+    // diagnostic instead of being silently dropped.
+    let result = analyze_code("class A : (i32, i32) { } fn main() : void { }");
     assert!(result.is_err());
 }
 
@@ -78,7 +78,7 @@ fn test_trait_declaration() {
 #[test]
 fn test_trait_typed_receiver_resolves_contract_method() {
     let src = "trait Reader { fn read() : i32; } \
-               class Mem implements Reader { \
+               class Mem : Reader { \
                    v : i32, \
                    constructor(v : i32) { this.v = v; } \
                    fn read() : i32 { return this.v; } \
@@ -97,7 +97,7 @@ fn test_trait_typed_receiver_resolves_contract_method() {
 #[test]
 fn test_trait_typed_receiver_unknown_method_rejected() {
     let src = "trait Reader { fn read() : i32; } \
-               class Mem implements Reader { \
+               class Mem : Reader { \
                    v : i32, \
                    constructor(v : i32) { this.v = v; } \
                    fn read() : i32 { return this.v; } \

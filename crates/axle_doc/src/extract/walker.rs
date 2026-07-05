@@ -202,7 +202,7 @@ impl<'a> Walker<'a> {
         self.idx += 1; // consume `class`
         let name = self.consume_identifier()?;
         let generics = self.consume_generics();
-        // Optional `extends Foo` / `implements Bar, Baz` — keep
+        // Optional `: Base, TraitA, TraitB` supertype clause — kept
         // verbatim so the rendered header can surface it.
         let header = self.consume_until_lbrace();
         let mut class = Class {
@@ -216,10 +216,10 @@ impl<'a> Walker<'a> {
         Some(class)
     }
 
-    /// Parse an `exception Name [extends Base] { body }` declaration.
+    /// Parse an `exception Name [: Base] { body }` declaration.
     /// An `exception` uses the same grammar as a `class` — fields,
     /// methods, and a `constructor` live in the body — with an implicit
-    /// `extends Exception` when no explicit base is given. Rendered as a
+    /// `Exception` base when no explicit one is given. Rendered as a
     /// class so the reference shows the throwable type, its base, its
     /// fields and its constructor.
     ///
@@ -236,14 +236,13 @@ impl<'a> Walker<'a> {
         let generics = self.consume_generics();
         let doc = std::mem::take(&mut self.pending_doc);
 
-        // `extends Base` (explicit) or the implicit `Exception` base.
-        let header = if matches!(self.peek_token(), Some(Token::Extends)) {
-            self.idx += 1; // consume `extends`
-            let base = self.consume_identifier().unwrap_or_default();
-            let base_generics = self.consume_generics();
-            format!("extends {base}{base_generics}")
+        // `: Base [, Trait…]` (explicit) or the implicit `Exception` base.
+        // `consume_until_lbrace` also consumes the opening `{`, entering
+        // the body directly, so that branch skips the `{`-consume below.
+        let (header, entered_body) = if matches!(self.peek_token(), Some(Token::Colon)) {
+            (self.consume_until_lbrace(), true)
         } else {
-            "extends Exception".to_string()
+            (": Exception".to_string(), false)
         };
 
         let mut class = Class {
@@ -255,7 +254,9 @@ impl<'a> Walker<'a> {
         };
         // `{ body }` — fields, methods, and a `constructor`, parsed
         // exactly like a class body.
-        if matches!(self.peek_token(), Some(Token::LBrace)) {
+        if entered_body {
+            self.parse_class_body(&mut class);
+        } else if matches!(self.peek_token(), Some(Token::LBrace)) {
             self.idx += 1; // enter the body; parse_class_body runs at depth 1
             self.parse_class_body(&mut class);
         }

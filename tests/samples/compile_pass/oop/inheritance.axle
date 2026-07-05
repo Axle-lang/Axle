@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 7
 // Constructs a base class and a derived class side-by-side so the
-// `extends`-aware vtable + struct layout both run. Method dispatch
+// `:`-aware vtable + struct layout both run. Method dispatch
 // on a derived receiver still has open codegen limits (MethodId
 // range), so we observe state via field reads only.
 //
@@ -17,7 +17,7 @@ class Animal {
     }
 }
 
-class Dog extends Animal {
+class Dog : Animal {
     barks : i32;
 
     constructor(barks : i32) {

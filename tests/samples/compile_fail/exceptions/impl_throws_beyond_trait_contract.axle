@@ -9,7 +9,7 @@ trait Reader {
     fn read() : i32 ! IOException;
 }
 
-class Parser implements Reader {
+class Parser : Reader {
     constructor() {}
 
     fn read() : i32 ! ParseException {

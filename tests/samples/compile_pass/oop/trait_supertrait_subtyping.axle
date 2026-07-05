@@ -8,7 +8,7 @@ trait Base {
 trait Sub : Base {
     fn sub() : i32;
 }
-class Impl implements Sub {
+class Impl : Sub {
     constructor() {}
     fn sub() : i32 { return 5; }
     fn base() : i32 { return 0; }

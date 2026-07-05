@@ -1,13 +1,13 @@
 // EXPECTED_EXIT: 42
 // A `trait` is the named capability contract. A class satisfies it with
-// `implements` and a trait-typed receiver dispatches at runtime off the
+// `:` and a trait-typed receiver dispatches at runtime off the
 // RTTI header. `Mem` and `Const` flow into the same `Reader` slot and
 // select different `read` bodies. Exit = 30 (Mem) + 12 (Const) = 42.
 trait Reader {
     fn read() : i32;
 }
 
-class Mem implements Reader {
+class Mem : Reader {
     v : i32;
 
     constructor(v : i32) {
@@ -18,7 +18,7 @@ class Mem implements Reader {
     }
 }
 
-class Const implements Reader {
+class Const : Reader {
     constructor() {}
     fn read() : i32 {
         return 12;

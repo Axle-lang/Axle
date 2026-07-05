@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A trait supplies a default body: `Printable` declares `show()` and gives
 // `print()` a default implementation calling `this.show()`. `Label`
-// implements `show()` but omits `print()`, so it inherits the default —
+// satisfies `show()` but omits `print()`, so it inherits the default —
 // conformance accepts the omission and lowering grafts the trait body onto
 // `Label` as its own method. `lbl.print()` dispatches to that grafted body
 // and prints the label text. (Exit stays 0; the print is the observable.)

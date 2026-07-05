@@ -7,8 +7,8 @@
 //! - [`enum_decl`] — `parse_enum_decl`
 //! - [`type_alias`] — `parse_type_alias`
 //!
-//! Cross-cutting field/`implements` helpers stay here and are reused
-//! by the specific parsers above.
+//! Cross-cutting field and `: supertype` helpers stay here and are
+//! reused by the specific parsers above.
 
 mod class;
 mod enum_decl;
@@ -111,15 +111,15 @@ impl Parser {
         Ok(None)
     }
 
-    /// Parse `implements A, B, …` with each element produced by `parse_one`.
-    fn parse_implements_list_with<T>(
-        &mut self,
-        mut parse_one: impl FnMut(&mut Self) -> Result<T, ParseError>,
-    ) -> Result<Vec<T>, ParseError> {
+    /// Parse a `: A, B, …` supertype list of plain identifier names, or an
+    /// empty list when no `:` clause is present. The struct / enum trait
+    /// lists are name-only (no generic arguments), mirroring the surface
+    /// they resolve against in sema.
+    pub(crate) fn parse_supertype_names(&mut self) -> Result<Vec<String>, ParseError> {
         let mut list = vec![];
-        if self.match_token(&Token::Implements) {
+        if self.match_token(&Token::Colon) {
             loop {
-                list.push(parse_one(self)?);
+                list.push(self.expect_identifier()?);
                 if !self.match_token(&Token::Comma) {
                     break;
                 }
@@ -128,25 +128,11 @@ impl Parser {
         Ok(list)
     }
 
-    /// Parse `implements` list — returns plain identifier strings.
-    pub(crate) fn parse_implements_list(&mut self) -> Result<Vec<String>, ParseError> {
-        self.parse_implements_list_with(|p| p.expect_identifier())
-    }
-
-    /// Parse `implements` list — returns AxleType (for ClassDecl).
-    pub(crate) fn parse_implements_list_as_types(
-        &mut self,
-    ) -> Result<Vec<axle_ast::AxleType>, ParseError> {
-        self.parse_implements_list_with(|p| p.parse_type())
-    }
-
-    /// Parse a class's inheritance clause, supporting both forms:
-    /// - new `: Base, TraitA, TraitB` — a unified supertype list. The
-    ///   parser cannot tell a base class from a trait (both are type
-    ///   names), so it returns `(None, list)`; sema classifies each entry.
-    /// - legacy `extends Base implements I1, I2` — already split.
-    ///
-    /// The two are mutually exclusive (a `:` precludes `extends`/`implements`).
+    /// Parse a class's supertype clause: `: Base, TraitA, TraitB` — a
+    /// unified list. The parser cannot tell a base class from a trait (both
+    /// are type names), so it returns `(None, list)` and sema classifies
+    /// each entry (a registered class id becomes the base, the rest traits).
+    /// With no `:` clause the list is empty.
     pub(crate) fn parse_supertypes(
         &mut self,
     ) -> Result<(Option<axle_ast::AxleType>, Vec<axle_ast::AxleType>), ParseError> {
@@ -157,12 +143,7 @@ impl Parser {
             }
             Ok((None, list))
         } else {
-            let base = if self.match_token(&Token::Extends) {
-                Some(self.parse_type()?)
-            } else {
-                None
-            };
-            Ok((base, self.parse_implements_list_as_types()?))
+            Ok((None, vec![]))
         }
     }
 }

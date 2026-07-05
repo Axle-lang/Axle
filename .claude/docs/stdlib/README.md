@@ -94,7 +94,7 @@ owner.
 
 - `throw X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
 - Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require an enclosing `!` error-set declaration or a `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (E0005).
-- `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in a `!` error set / `catch` / `extends` — no `use` needed for exception types.
+- `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in a `!` error set / `catch` / `:` supertype clause — no `use` needed for exception types.
 
 ## Modules
 

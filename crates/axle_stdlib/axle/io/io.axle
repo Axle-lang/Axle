@@ -158,7 +158,7 @@ trait OutputStream : Closeable {
  * stream the caller is responsible for closing. Content is streamed, so
  * there is no whole-file read/write shortcut.
  */
-class File implements Closeable {
+class File : Closeable {
     path : string;
 
     /**
@@ -248,7 +248,7 @@ class File implements Closeable {
  * `handle` holds the `FILE*` as an `i64` (0 once closed). Async reads
  * offload the blocking call to a worker thread.
  */
-class FileInputStream implements InputStream {
+class FileInputStream : InputStream {
     handle : i64; // FILE* held as i64; 0 once closed
 
     /**
@@ -358,7 +358,7 @@ class FileInputStream implements InputStream {
  *
  * `handle` holds the `FILE*` as an `i64` (0 once closed).
  */
-class FileOutputStream implements OutputStream {
+class FileOutputStream : OutputStream {
     handle : i64; // FILE* held as i64; 0 once closed
 
     /**
@@ -448,7 +448,7 @@ class FileOutputStream implements OutputStream {
  * Fields: `data` is the backing buffer; `cursor` is the next-read
  * index; `len` is the number of valid bytes in `data`.
  */
-class ByteArrayInputStream implements InputStream {
+class ByteArrayInputStream : InputStream {
     data   : i8[];
     cursor : i64;
     len    : i64;
@@ -562,7 +562,7 @@ class ByteArrayInputStream implements InputStream {
  * minimum fits. `toByteArray` / `toString` materialise the written
  * content; `reset` resets the write cursor without freeing the buffer.
  */
-class ByteArrayOutputStream implements OutputStream {
+class ByteArrayOutputStream : OutputStream {
     buf : i8[];
     len : i64;
     cap : i64;
@@ -691,7 +691,7 @@ class ByteArrayOutputStream implements OutputStream {
  * is `new BufferedReader(new FileInputStream(path))`; the reader steals
  * the source stream's handle, leaving the source inert.
  */
-class BufferedReader implements Closeable {
+class BufferedReader : Closeable {
     handle : i64;
 
     /**
@@ -776,7 +776,7 @@ class BufferedReader implements Closeable {
  * `new BufferedWriter(new FileOutputStream(path, false))`; the writer
  * steals the source stream's handle, leaving the source inert.
  */
-class BufferedWriter implements Closeable {
+class BufferedWriter : Closeable {
     handle : i64;
 
     /**
@@ -837,7 +837,7 @@ class BufferedWriter implements Closeable {
  * sibling of `Console`. Constructed like `BufferedWriter`, stealing the
  * source stream's handle.
  */
-class PrintWriter implements Closeable {
+class PrintWriter : Closeable {
     handle : i64;
 
     /**
@@ -915,7 +915,7 @@ class PrintWriter implements Closeable {
  * `hasNextLine` look ahead for EOF without consuming the byte the next
  * read must return.
  */
-class Scanner implements Closeable {
+class Scanner : Closeable {
     handle : i64; // libc stdin FILE* as an integer address; 0 once closed
     peeked : i32; // one-byte lookahead, or -1 when the slot is empty
 

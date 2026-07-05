@@ -3,7 +3,7 @@
 Class-based byte-stream + file API, all in `std/io`. Streaming only: there
 is **no** whole-file `readAll` / `writeAll` — content is read and written
 through the streams (optionally wrapped by the buffered/text classes), so a
-large file never has to live in memory at once. Every stream implements
+large file never has to live in memory at once. Every stream satisfies
 `Closeable`; polymorphism is at the trait boundary (`fn f(s : InputStream)`
 accepts any concrete stream).
 
@@ -30,7 +30,7 @@ polymorphic `stream.close()` dispatches against `InputStream`'s own row.
 | `flush` | `() : void` | `IOException` |
 | `close` | `() : void` | `IOException` |
 
-## `class File implements Closeable`
+## `class File : Closeable`
 
 A path wrapper that owns no open handle; it hands back open streams the
 caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
@@ -47,7 +47,7 @@ caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
 | `openAppend` | `() : FileOutputStream` (append) | `IOException` |
 | `close` | `() : void` — no-op release for `Closeable` | `IOException` |
 
-## `class FileInputStream implements InputStream`
+## `class FileInputStream : InputStream`
 
 `handle : i64` holds the libc `FILE*` (0 once closed).
 
@@ -57,7 +57,7 @@ caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
 | `static fromFile(file)` | `(File) : FileInputStream` | `FileNotFoundException` |
 | `read` / `readBytes` / `skip` / `available` / `close` | (the `InputStream` contract) | `IOException` |
 
-## `class FileOutputStream implements OutputStream`
+## `class FileOutputStream : OutputStream`
 
 `handle : i64` holds the libc `FILE*` (0 once closed).
 
@@ -74,7 +74,7 @@ caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
 passes `APPEND`). The first stdlib enum exposed across the module
 boundary — `use std::io::FileOpenMode` resolves it in user code.
 
-## `class ByteArrayInputStream implements InputStream`
+## `class ByteArrayInputStream : InputStream`
 
 In-memory read cursor over an `i8[]`. `read` returns -1 at EOF without throwing.
 
@@ -86,7 +86,7 @@ In-memory read cursor over an `i8[]`. `read` returns -1 at EOF without throwing.
 | `reset` | `() : void` — rewind the cursor to 0 | — |
 | `close` | `() : void` — no-op | `IOException` |
 
-## `class ByteArrayOutputStream implements OutputStream`
+## `class ByteArrayOutputStream : OutputStream`
 
 Growable in-memory `i8[]` sink.
 
@@ -119,7 +119,7 @@ holds it as an `i64`.
   streams every remaining byte through a fixed 8 KiB buffer (no whole-stream
   buffering), returning the total copied. Accepts any concrete stream.
 
-## `class Scanner implements Closeable`
+## `class Scanner : Closeable`
 
 Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin`
 runtime shim). A one-byte pushback slot lets `hasNextLine` look ahead for EOF

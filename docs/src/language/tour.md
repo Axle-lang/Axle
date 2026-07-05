@@ -55,12 +55,12 @@ traits, and `enum` declarations all live at the top level of a
 `.axle` file. Inside classes: fields first (each terminated by
 `,`), then `constructor` / `destructor`, then methods.
 
-The canonical class header places the base class and any traits in one
+The class header places the base class and any traits in one
 `:` list — `class Sprite : Shape, Renderable, Serialisable { … }`.
-The legacy `extends`/`implements` spelling is also accepted. A trait may
+The `:` list is the only supertype syntax. A trait may
 carry **default method bodies** (inherited by an implementer that omits
 the method) and an `impl Self` table that equips primitives with the trait
-without an `implements` clause. Pass a trait parameter as `dyn Trait` to
+without a `: Trait` clause. Pass a trait parameter as `dyn Trait` to
 make the dynamic dispatch explicit:
 `fn process(r : dyn Reader) : i32 { return r.read(); }`.
 
@@ -403,7 +403,7 @@ surface, hard-abort with `std::ffi::runtime::panicMsg`.
 
 Declare your own exception types with the `exception` keyword — the
 body uses the same grammar as a class. An exception implicitly
-extends `Exception`, so `message : string` is inherited; in throw
+derives `Exception`, so `message : string` is inherited; in throw
 position a call on the exception type constructs **and** throws it
 (no `new`):
 

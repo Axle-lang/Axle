@@ -7,12 +7,12 @@ trait Pair {
     fn lo() : i32;
     fn hi() : i32;
 }
-class A implements Pair {
+class A : Pair {
     constructor() {}
     fn lo() : i32 { return 3; }
     fn hi() : i32 { return 4; }
 }
-class B implements Pair {
+class B : Pair {
     constructor() {}
     fn lo() : i32 { return 7; }
     fn hi() : i32 { return 9; }

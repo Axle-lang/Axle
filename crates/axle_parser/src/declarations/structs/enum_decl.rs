@@ -2,7 +2,7 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
+use axle_ast::{AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
 use axle_lexer::Token;
 
 /// One parsed enum-body member — a variant or a method — routed into the
@@ -18,17 +18,11 @@ impl Parser {
         self.expect(Token::Enum)?;
         let name = self.expect_identifier()?;
 
-        // Optional backing type: `enum E : i32 { … }` (tag width).
-        let backing = if self.match_token(&Token::Colon) {
-            Some(self.parse_type()?)
-        } else {
-            None
-        };
-
-        // Optional trait list: `enum E implements Speaks { … }`. The `:`
-        // form is reserved for the backing type, so trait conformance is
-        // spelled with the `implements` keyword (matching struct/class).
-        let implements = self.parse_implements_list()?;
+        // Optional `: <backing?>, <traits…>` supertype clause. A leading
+        // primitive type is the backing tag width (`enum E : i32`); every
+        // other name — and anything after a comma — is a trait
+        // (`enum E : Area`, `enum Flags : i32, Serialize`).
+        let (backing, implements) = self.parse_enum_supertypes()?;
 
         self.expect(Token::LBrace)?;
         let mut variants = vec![];
@@ -57,6 +51,32 @@ impl Parser {
             methods,
             implements,
         }))
+    }
+
+    /// Parse the enum `: <backing?>, <traits…>` supertype clause. Returns
+    /// the optional backing type (tag width) and the trait names.
+    ///
+    /// Classification rule: the first supertype is the backing type when it
+    /// is a primitive type token — these can never name a trait, since a
+    /// trait reference is an identifier — and a trait otherwise. Every
+    /// entry after the first comma is a trait. A leading non-integer
+    /// primitive (`enum E : f32`) is still routed to the backing so sema
+    /// reports it as a non-integer backing rather than a missing trait.
+    fn parse_enum_supertypes(&mut self) -> Result<(Option<AxleType>, Vec<String>), ParseError> {
+        if !self.match_token(&Token::Colon) {
+            return Ok((None, vec![]));
+        }
+        let mut backing = None;
+        let mut implements = vec![];
+        if Self::is_type_token(&self.peek()) {
+            backing = Some(self.parse_type()?);
+        } else {
+            implements.push(self.expect_identifier()?);
+        }
+        while self.match_token(&Token::Comma) {
+            implements.push(self.expect_identifier()?);
+        }
+        Ok((backing, implements))
     }
 
     /// Parse one enum-body member — a method (`fn` shape) or a variant.

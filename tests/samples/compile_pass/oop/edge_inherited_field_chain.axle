@@ -14,7 +14,7 @@ class Vehicle {
     }
 }
 
-class Car extends Vehicle {
+class Car : Vehicle {
     doors : i32;
 
     constructor(doors : i32) {
@@ -22,7 +22,7 @@ class Car extends Vehicle {
     }
 }
 
-class SportsCar extends Car {
+class SportsCar : Car {
     topSpeed : i32;
 
     constructor(topSpeed : i32) {

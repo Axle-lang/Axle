@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0026
-// A concrete class that declares `implements Reader` must provide a
+// A concrete class that declares `: Reader` must provide a
 // body for every method the trait contract requires. `Mem` omits
 // `read`, so a call through a `Reader`-typed receiver would dispatch to
 // nothing — rejected at compile time.
@@ -7,7 +7,7 @@ trait Reader {
     fn read() : i32;
 }
 
-class Mem implements Reader {
+class Mem : Reader {
     v : i32,
     constructor(v : i32) { this.v = v; }
 }

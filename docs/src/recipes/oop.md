@@ -11,8 +11,8 @@ constructors and an optional `drop()` destructor, and `trait` contracts.
 Class-method calls resolve statically on the receiver's declared type; a
 `trait`-typed or `dyn Trait` receiver dispatches dynamically through a
 runtime type tag (see below). The canonical form `class Foo : Base, Trait`
-places the base class and any number of traits in one `:` list; the legacy
-`extends`/`implements` spelling is also accepted. Generics are monomorphised
+places the base class and any number of traits in one `:` list; the `:`
+list is the only supertype syntax. Generics are monomorphised
 at compile time over four representations — `i32`, `i64`, `f64`, `string`
 — but feel like generic types in source.
 
@@ -64,7 +64,7 @@ class Shape {
     }
 }
 
-class Circle extends Shape {
+class Circle : Shape {
     radius : f64,
 
     constructor(radius : f64) {
@@ -77,7 +77,7 @@ class Circle extends Shape {
     }
 }
 
-class Square extends Shape {
+class Square : Shape {
     side : f64,
 
     constructor(side : f64) {
@@ -91,7 +91,7 @@ class Square extends Shape {
 }
 ```
 
-- `extends` declares the immediate base class.
+- The first `:` supertype declares the immediate base class.
 - `super(...)` invokes the base constructor — call it first in a
   derived constructor (skipping it leaves the base fields
   zero-initialised).
@@ -107,7 +107,7 @@ class Square extends Shape {
 
 ### Single inheritance only
 
-A class extends **one** base. Multiple inheritance is not
+A class has **one** base. Multiple inheritance is not
 supported — use traits for cross-cutting capabilities.
 
 ### Inheritance walks the field layout
@@ -119,14 +119,14 @@ class A {
         this.x = x;
     }
 }
-class B extends A {
+class B : A {
     y : i32,
     constructor(x : i32, y : i32) {
         super(x);
         this.y = y;
     }
 }
-class C extends B {
+class C : B {
     z : i32,
     constructor(x : i32, y : i32, z : i32) {
         super(x, y);
@@ -147,7 +147,7 @@ upcasts are free.
 ## Traits
 
 A `trait` is the sole named capability contract. A class opts in with
-`implements` (or the unified `:` syntax below), and a trait-typed
+a `: Trait` clause, and a trait-typed
 receiver dispatches at runtime from the instance's concrete type
 through its RTTI header.
 
@@ -252,8 +252,9 @@ class Sprite : Shape, Renderable, Serialisable {
 }
 ```
 
-The legacy `extends`/`implements` spelling is also accepted and
-lowers to the same HIR.
+The `:` supertype list is the only form the class header accepts: the
+first entry may be a base class, and every entry (or anything after a
+comma) is a trait.
 
 ### Default method bodies
 
@@ -298,10 +299,10 @@ is declared in the file. One edge remains (see the roadmap): a default
 body on a trait imported from another crate / the stdlib is not grafted
 (the body is not carried in the package metadata).
 
-### `impl Self` — equipping types without `implements`
+### `impl Self` — equipping types without declaring a trait
 
 An `impl Self` block inside a trait records concrete types that
-satisfy the trait **without** an `implements` clause — this is how a
+satisfy the trait **without** a `: Trait` clause — this is how a
 primitive (`i32`, `string`) can satisfy a user trait's bound. (`Hashable`
 and `Comparable` are illustrative trait names, not built-ins: the stdlib
 ships no such trait and uses no `impl Self` block of its own — a trait with
@@ -339,7 +340,7 @@ fn main() : i32 {
 
 A method call on a concrete primitive (`n.describe()`) resolves
 statically to the matching `impl Self` branch, so `i32` carries the
-trait method without any `implements` clause.
+trait method without any `: Trait` clause.
 
 A primitive that satisfies a trait via `impl Self` can also be **used
 anywhere a trait-typed value is expected** — as a call argument
@@ -419,7 +420,7 @@ class Base {
     }
 }
 
-class Derived extends Base {
+class Derived : Base {
     extra : string,
     constructor(id : i32, extra : string) {
         super(id);                              // MUST be first
@@ -434,7 +435,7 @@ Rules :
 - A derived constructor that never calls `super(...)` still
   compiles — the base's fields stay zero-initialised, which is
   rarely what you want.
-- A class with no `extends` clause needs no `super()` call.
+- A class with no base class in its `:` clause needs no `super()` call.
 
 ## Field access and `this`
 
@@ -625,7 +626,7 @@ class Block {
     }
 }
 
-class Dirt extends Block {
+class Dirt : Block {
     depth : i32,
     constructor(depth : i32) {
         this.depth = depth;
@@ -648,10 +649,10 @@ the RTTI header.
 
 | Want to … | Use |
 |---|---|
-| Share fields + method bodies | Base class (`class Child : Base` or `extends Base`) |
-| Document a contract several classes satisfy | A `trait`, satisfied with `: Trait` (or `implements Trait`) in the class header |
+| Share fields + method bodies | Base class (`class Child : Base`) |
+| Document a contract several classes satisfy | A `trait`, satisfied with `: Trait` in the class header |
 | Runtime polymorphism (different body per concrete type) | A `trait`-typed or `dyn Trait` parameter (RTTI-dispatched), or `is`-narrowing a base binding |
-| Shared implementation that any type can opt into without `implements` | Trait `impl Self` table |
+| Shared implementation that any type can opt into without a `: Trait` clause | Trait `impl Self` table |
 | Layered specialisation (Shape → Circle → ColoredCircle) | Inheritance chain |
 | Synthesise `equals` / `compareTo` / `hashCode` / `toString` / `clone` | `@derive(Eq, Ord, Hashable, ToString, Clone)` |
 
@@ -723,7 +724,7 @@ inserts the drop when a heap instance leaves scope, and a
 ### Forgetting `super(…)` in a derived constructor
 
 ```axle
-class Derived extends Base {
+class Derived : Base {
     extra : string,
     constructor(extra : string) {
         this.extra = extra;                     // base fields stay zero-initialised !

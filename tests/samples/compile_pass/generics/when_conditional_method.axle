@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 7
 // A generic class gates a method group on a trait bound: `when T : Printable
 // { ... }` adds `boosted()` only to instantiations whose `T` satisfies
-// `Printable`. `main` builds a `Holder<Label>` — `Label` implements
+// `Printable`. `main` builds a `Holder<Label>` — `Label` satisfies
 // `Printable` — so the bound holds, the gated method is materialised on the
 // instance's method table, and `h.boosted()` resolves and runs. Sema
 // materialises the gated method as an ordinary instance method of the
@@ -15,7 +15,7 @@ trait Printable {
     fn show() : string;
 }
 
-class Label implements Printable {
+class Label : Printable {
     text : string,
     constructor(t : string) { this.text = t; }
     fn show() : string { return this.text; }

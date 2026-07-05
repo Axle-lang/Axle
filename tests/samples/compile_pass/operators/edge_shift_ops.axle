@@ -7,7 +7,7 @@
 //  1 << 4   = 16
 //  1 << 30  = 1073741824   (largest non-sign-bit power of two in i32)
 //  256 >> 4 = 16
-//  -16 >> 2 = -4    (arithmetic shift: sign-extends, floors toward -inf)
+//  -16 >> 2 = -4    (arithmetic shift: sign-extension, floors toward -inf)
 //  7 >> 0   = 7     (right shift by zero is identity)
 //
 // exit codes 101..106 below.

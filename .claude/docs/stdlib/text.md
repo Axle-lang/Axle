@@ -82,7 +82,7 @@ All four are auto-imported via `[builtin_classes]` in `prelude.toml`.
 
 ## `std/text/regex`
 
-### `class Pattern implements Closeable`
+### `class Pattern : Closeable`
 
 | Method | Signature | Throws |
 |---|---|---|

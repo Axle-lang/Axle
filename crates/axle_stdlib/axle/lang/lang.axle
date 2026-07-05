@@ -5,7 +5,7 @@
  * `runtime/lang` (axle_runtime). This file carries the stdlib-level
  * subclass hierarchy, declared with the `exception` form:
  *
- *   exception ThingError extends IOException {
+ *   exception ThingError : IOException {
  *       path: string,
  *       constructor(message: string, path: string) {
  *          super(message);
@@ -26,7 +26,7 @@
 // ─── Runtime exceptions (unchecked branch) ────────────────────
 //
 // The checked/unchecked distinction is enforced structurally: every
-// type in this branch transitively extends `RuntimeException`, so a
+// type in this branch transitively subclasses `RuntimeException`, so a
 // sema rule can match on the chain ancestor without a separate flag.
 
 /**
@@ -36,31 +36,31 @@
 exception RuntimeException {}
 
 /** An argument fails the precondition of the called operation. */
-exception IllegalArgumentException extends RuntimeException {}
+exception IllegalArgumentException : RuntimeException {}
 
 /** The object is in a state where the requested operation is invalid. */
-exception IllegalStateException extends RuntimeException {}
+exception IllegalStateException : RuntimeException {}
 
 /** A null reference was dereferenced. */
-exception NullPointerException extends RuntimeException {}
+exception NullPointerException : RuntimeException {}
 
 /** An index falls outside the valid range of a sequence. */
-exception IndexOutOfBoundsException extends RuntimeException {}
+exception IndexOutOfBoundsException : RuntimeException {}
 
 /** An arithmetic fault, e.g. integer division by zero. */
-exception ArithmeticException extends RuntimeException {}
+exception ArithmeticException : RuntimeException {}
 
 /** A cast to an incompatible runtime type was attempted. */
-exception ClassCastException extends RuntimeException {}
+exception ClassCastException : RuntimeException {}
 
 /** The requested operation is not implemented for this type. */
-exception UnsupportedOperationException extends RuntimeException {}
+exception UnsupportedOperationException : RuntimeException {}
 
 /** An iteration or lookup found no element to return. */
-exception NoSuchElementException extends RuntimeException {}
+exception NoSuchElementException : RuntimeException {}
 
 /** A collection was mutated while being iterated. */
-exception ConcurrentModificationException extends RuntimeException {}
+exception ConcurrentModificationException : RuntimeException {}
 
 // ─── Checked exceptions ───────────────────────────────────────
 //
@@ -73,19 +73,19 @@ exception ConcurrentModificationException extends RuntimeException {}
 exception IOException {}
 
 /** The requested file or directory does not exist. */
-exception FileNotFoundException extends IOException {}
+exception FileNotFoundException : IOException {}
 
 /** End of stream reached before the expected data. */
-exception EOFException extends IOException {}
+exception EOFException : IOException {}
 
 /** A socket-level networking failure. */
-exception SocketException extends IOException {}
+exception SocketException : IOException {}
 
 /** Establishing a connection to the remote endpoint failed. */
-exception ConnectException extends IOException {}
+exception ConnectException : IOException {}
 
 /** An HTTP request or response was rejected at the protocol level. */
-exception HttpException extends IOException {}
+exception HttpException : IOException {}
 
 /** A blocking wait was interrupted before it could complete. */
 exception InterruptedException {}
@@ -99,12 +99,12 @@ exception ParseException {}
 // ─── Default-method carrier ───────────────────────────────────
 //
 // `Rankable` ships a default `rank()` body so a class in a *user*
-// compilation that `implements Rankable` and omits the method inherits
+// compilation that `: Rankable` and omits the method inherits
 // it cross-crate: the default body travels in the stdlib metadata
 // (`HirTraitMethodExport::default_body`) and is grafted by
 // `axle_sema::hir_builder::type_def::trait_default`. The body is
 // deliberately a self-referential primitive (the shape the metadata graft
-// relocates today). `DefaultRankable` implements the trait and omits
+// relocates today). `DefaultRankable` satisfies the trait and omits
 // `rank()` so the stdlib build itself grafts — and thus carries — the body.
 
 /**
@@ -118,7 +118,7 @@ trait Rankable {
 }
 
 /** Minimal `Rankable` that keeps the default `rank()`. */
-class DefaultRankable implements Rankable {
+class DefaultRankable : Rankable {
     handle : i32;
     constructor() {
         this.handle = 0;

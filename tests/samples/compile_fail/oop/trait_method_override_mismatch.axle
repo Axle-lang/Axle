@@ -6,11 +6,11 @@
 trait Reader {
     fn read() : i32;
 }
-class Base implements Reader {
+class Base : Reader {
     constructor() {}
     fn read() : i32 { return 1; }
 }
-class Derived extends Base {
+class Derived : Base {
     constructor() {}
     fn read() : i64 { return 2; }
 }

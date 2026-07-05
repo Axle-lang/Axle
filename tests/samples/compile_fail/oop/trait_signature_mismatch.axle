@@ -7,7 +7,7 @@ trait Reader {
     fn read() : i32;
 }
 
-class Mem implements Reader {
+class Mem : Reader {
     v : i32,
     constructor(v : i32) { this.v = v; }
     fn read() : i64 { return 0; }

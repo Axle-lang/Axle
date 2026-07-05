@@ -136,14 +136,14 @@ type) must be unique across the file's namespaces.
 ### E0001 — a `class` may not extend `Exception`
 
 A throwable type is declared with the `exception` keyword, not by
-extending `Exception` from a plain `class`:
+subclassing `Exception` from a plain `class`:
 
 ```axle
-class MyError extends Exception { }   // ✗ E0001
+class MyError : Exception { }   // ✗ E0001
 ```
 
 **Fix:** declare it as an exception type instead — it implicitly
-extends `Exception` and inherits `message`:
+derives `Exception` and inherits `message`:
 
 ```axle
 exception MyError {
@@ -155,11 +155,11 @@ exception MyError {
 
 ### E0032 — an inheritance cycle
 
-A class's `extends` chain loops back to itself:
+A class's base chain loops back to itself:
 
 ```axle
-class A extends B { }
-class B extends A { }   // ✗ E0032 — A → B → A is a cycle
+class A : B { }
+class B : A { }   // ✗ E0032 — A → B → A is a cycle
 ```
 
 **Fix:** break the loop — a class hierarchy must be a tree. One of

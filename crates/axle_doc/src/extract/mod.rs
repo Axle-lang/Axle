@@ -91,8 +91,8 @@ pub struct Class {
     pub name: String,
     pub generics: String,
     /// Raw header text between the class name + generics and the
-    /// opening `{` — usually `extends Foo` or `implements Bar, Baz`
-    /// or both. Empty when the class has no parent / no traits.
+    /// opening `{` — the `: Base, TraitA, TraitB` supertype clause.
+    /// Empty when the class has no parent / no traits.
     pub header: String,
     pub fields: Vec<Field>,
     pub constructors: Vec<Function>,
@@ -104,7 +104,7 @@ pub struct Trait {
     pub doc: Vec<String>,
     pub name: String,
     pub generics: String,
-    /// `extends Foo, Bar` text or empty.
+    /// `: Foo, Bar` supertrait clause text or empty.
     pub header: String,
     pub methods: Vec<Function>,
 }
@@ -172,7 +172,7 @@ mod tests {
     fn test_extract_exception_renders_as_class() {
         // An `exception` body uses class grammar — fields, a
         // `constructor`, and methods all render like a class.
-        let src = "exception Foo extends IOException {\n\
+        let src = "exception Foo : IOException {\n\
                    code : i32,\n\
                    constructor(code : i32) { this.code = code; }\n\
                    fn detail() : i32 { return this.code; }\n}";
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(module.classes.len(), 1, "exception renders as one class");
         let class = &module.classes[0];
         assert_eq!(class.name, "Foo");
-        assert_eq!(class.header, "extends IOException");
+        assert_eq!(class.header, ": IOException");
         assert!(class
             .fields
             .iter()
@@ -190,12 +190,12 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_empty_exception_defaults_to_extends_exception() {
+    fn test_extract_empty_exception_defaults_to_exception_base() {
         let module = extract_module("std/test", "exception NotReady").expect("extract");
         assert_eq!(module.classes.len(), 1);
         let class = &module.classes[0];
         assert_eq!(class.name, "NotReady");
-        assert_eq!(class.header, "extends Exception", "implicit Exception base");
+        assert_eq!(class.header, ": Exception", "implicit Exception base");
         assert!(class.fields.is_empty());
         assert!(class.constructors.is_empty());
     }
@@ -208,7 +208,7 @@ mod tests {
         // surface: a sample the real parser accepts must extract to
         // the same name/base/field/ctor shape — if the parser grammar
         // evolves, this sample (and the walker) must follow.
-        let src = "exception Foo extends IOException {
+        let src = "exception Foo : IOException {
                    code : i32,
                    constructor(code : i32) { this.code = code; }
 }";
@@ -219,7 +219,7 @@ mod tests {
         let module = extract_module("std/test", src).expect("extract");
         let class = &module.classes[0];
         assert_eq!(class.name, "Foo");
-        assert_eq!(class.header, "extends IOException");
+        assert_eq!(class.header, ": IOException");
         assert_eq!(class.constructors.len(), 1);
     }
 

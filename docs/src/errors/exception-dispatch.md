@@ -101,7 +101,7 @@ try.dispatch.next.0:
 ```
 
 The expected class ids for each catch arm come from a precomputed
-**subclass-closure table** — the transitive `extends` set of every
+**subclass-closure table** — the transitive base-class set of every
 class, built once by the compiler after type resolution. The dispatch
 reads that closure for each catch's declared type and OR-chains an
 `icmp eq` against every id in it, so:

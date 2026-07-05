@@ -9,8 +9,8 @@ an already-handled HIR form by an `axle_sema` pass.
 ## Traits are the capability contract
 
 A `trait` lowers to `HirTypeDef::Trait` — the one internal representation
-for a capability contract. A class satisfies it via `implements` (or the
-`:` form below). A trait-typed receiver dispatches at runtime off the RTTI
+for a capability contract. A class satisfies it via the `:` supertype
+clause. A trait-typed receiver dispatches at runtime off the RTTI
 header (`fn use_reader(r : Reader)` selects the concrete `read` body per
 instance). The trait surface carries:
 
@@ -38,7 +38,7 @@ instance). The trait surface carries:
 - **`impl Self` branches** — an `impl Self { Type => body, … }` table
   inside a trait records, in the `HirProgram::trait_impl_self` side-table,
   the concrete types (resolved from each branch's `TypePattern`) that
-  satisfy the trait without an `implements` clause. Each branch body is an
+  satisfy the trait without a `:` supertype clause. Each branch body is an
   expression, a `{ block }`, a bare-name delegation, or `unsupported "msg"`.
   This is what lets primitives satisfy a bound. The **expression**, **block**,
   and **delegation** forms each lower (pass 1 `preregister_ids` reserves a
@@ -54,7 +54,7 @@ Lowering lives in `hir_builder/type_def/trait_def.rs` (`trait_def`,
 service the contract:
 
 - **Conformance** — `hir_checks::trait_conformance` walks each class's
-  `:` / `implements` closure (`collect_trait_closure`, the visited-set
+  `:` supertype closure (`collect_trait_closure`, the visited-set
   walker shared with the vtable build so the two never disagree) and
   requires a signature-exact body for every contract method — **E0026**
   (missing), **E0029** (signature mismatch). The check re-walks the full
@@ -64,7 +64,7 @@ service the contract:
   rejects a receiver-less method (trait dispatch prepends a receiver with no
   parameter slot to land in), so the contract method is reported missing
   (**E0026**). `class_satisfies_trait` is the reusable structural predicate
-  the bound check also calls. A **struct** or **enum** implements a trait too:
+  the bound check also calls. A **struct** or **enum** satisfies a trait too:
   a value type carries no base chain, so conformance walks its
   `value_type_trait_closure` and resolves each contract slot through the
   type's own inherent `methods` (`resolve_value_method_fid`) — the same
@@ -133,16 +133,16 @@ the creating scope while the box still points at it (use-after-free). Only
 trivially-copyable scalars box today; re-enabling `String` is gated on the
 owned-trait representation (the box owning and freeing its field exactly once).
 
-## `:`-inheritance unifies extends/implements
+## The `:` supertype clause
 
-`class Foo : Base, Trait1, Trait2 { … }` is the canonical supertype form.
+`class Foo : Base, Trait1, Trait2 { … }` is the sole supertype form.
 The parser stores the supertype list and leaves `base_class = None` as the
 marker; sema (`type_def/class.rs` `lower_class_inheritance`) classifies each
 resolved supertype as **base class** vs **trait** using the
 `name → DeclarationKind` registry populated in pass 1 (`preregister_ids`) —
 *not* the `HirTypeDef`, which may still be the pre-pass `Struct` placeholder
-at that point. More than one base class is **E0033**. The legacy
-`extends`/`implements` spelling still parses and lowers unchanged.
+at that point. More than one base class is **E0033**. The `:` clause is the
+only supertype syntax; there is no separate base-class or trait keyword.
 
 A trait may itself name **super-traits** (`trait Reader : Closeable`), and
 the subtyping relation honours them: a value statically typed as a sub-trait
@@ -205,16 +205,15 @@ template. `stdlib_class/instantiate/bounds.rs::verify` calls the unified
 predicate (`axle_hir::program::queries`) which accepts the argument when it
 satisfies the trait by any of three paths:
 
-1. **`class_implements`** — the class declares the trait via `:` /
-   `implements`.
+1. **`class_implements`** — the class declares the trait via `:`.
 2. **`trait_impl_self`** — a primitive (or any type) listed in the trait's
    `impl Self` table.
 3. **structural conformance** — the class structurally has every method of
    the trait (`hir_checks/trait_conformance::class_satisfies_trait`,
    reusing the signature-matching used for trait conformance). A class that
-   satisfies the bound *only* structurally (no `implements` clause) gets its
+   satisfies the bound *only* structurally (no `:` clause) gets its
    `trait_vtables` row grafted at the instantiation site
-   (`bounds::graft_structural_impl` records the implicit `implements` so the
+   (`bounds::graft_structural_impl` records the implicit `: Trait` so the
    vtable build emits a `(bound, class)` row), so a bounded call lowered to
    `HirCallTarget::TraitMethod` dispatches correctly off the receiver's
    `__type_id` instead of hitting an empty row. The graft is restricted to a
@@ -240,8 +239,8 @@ the body's `TraitMethod` target, and the post-pass
 `TraitMethod` to the primitive's static `impl Self` function (mirroring
 `try_impl_self_method`), since a primitive carries no RTTI row to dispatch on.
 
-A **throwable** class (its `extends` chain reaches a stdlib exception root,
-`HirProgram::class_is_throwable`) may not implement a trait — **E0609**,
+A **throwable** class (its base chain reaches a stdlib exception root,
+`HirProgram::class_is_throwable`) may not declare a trait supertype — **E0609**,
 raised by `hir_checks/trait_conformance`. An exception carries its
 `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload`
 ABI), whereas trait dispatch reads the tag from the *leading* header slot,
@@ -302,7 +301,7 @@ a trait-typed value already dispatches dynamically (a trait *is* the
 trait contract), the parser consumes the `dyn` marker and resolves it
 to the named trait type — reusing the existing dispatch, assignability, and
 conformance machinery with no new HIR type variant and no ABI change. A
-`dyn Trait` slot only accepts a value whose class implements the trait; the
+`dyn Trait` slot only accepts a value whose class satisfies the trait; the
 existing trait-typed-receiver assignability gate rejects a non-implementer
 at the call site. The real fat-pointer representation stays deferred.
 
@@ -333,12 +332,12 @@ fields:
 `@derive` synthesises **methods only** — it does not make the class a trait
 *implementer*. None of the five derivable names is backed by a real trait
 type (the stdlib declares no `Eq` / `Ord` / `Hashable` / `ToString` / `Clone`
-trait), so the parser posts **no `implements` clause**: doing so would name a
+trait), so the parser posts **no `:` clause**: doing so would name a
 non-existent trait and surface a spurious **E0014**. A derived class therefore
 satisfies a `<T : Trait>` bound only by **structural conformance** (which, per
 the bounds section, still grafts a `trait_vtables` row at the use site). The
 follow-up, once such a trait exists (stdlib or built-in), is to add a hook in
-the parser that posts `implements <Trait>` for the matching derivable — **not
+the parser that posts a `: <Trait>` supertype for the matching derivable — **not
 yet wired**.
 
 Rejected at parse time: a collision with a hand-written method of the same

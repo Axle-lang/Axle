@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A base class's user `drop()` body runs for a SUBCLASS instance.
 //
-// `Loud` increments an i32 cell from its `drop()`. `Quiet extends
+// `Loud` increments an i32 cell from its `drop()`. `Quiet :
 // Loud` declares no destructor of its own, so sema synthesises a
 // chain-only one that invokes `Loud::__dtor`. Dropping one `Quiet`
 // must bump the cell exactly once:
@@ -25,7 +25,7 @@ class Loud {
     }
 }
 
-class Quiet extends Loud {
+class Quiet : Loud {
     tag : i32;
 
     constructor(c : i64) {

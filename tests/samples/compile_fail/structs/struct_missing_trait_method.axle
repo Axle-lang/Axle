@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0026
-// A struct that declares `implements Speaks` must provide a body for every
+// A struct that declares `: Speaks` must provide a body for every
 // method the trait contract requires — conformance is the same compile-time
 // obligation as for a class. `Cat` omits `sound`, so a call through a
 // `Speaks`-typed receiver would dispatch to nothing: rejected with E0026.
@@ -7,7 +7,7 @@ trait Speaks {
     fn sound() : i32;
 }
 
-struct Cat implements Speaks {
+struct Cat : Speaks {
     v : i32;
 }
 

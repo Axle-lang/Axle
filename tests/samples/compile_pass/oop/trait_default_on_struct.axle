@@ -12,7 +12,7 @@ trait Greeter {
     }
 }
 
-struct Bot implements Greeter {
+struct Bot : Greeter {
     v : i32;
 
     fn base(self) : i32 {

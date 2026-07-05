@@ -4,7 +4,7 @@
 // its value; the failing one rides the existing post-call unwind path
 // up through `load` to `main`'s try/catch. Exit 2 if propagation breaks.
 
-exception ConfigError extends ParseException {
+exception ConfigError : ParseException {
     constructor(message : string) {
         super(message);
     }

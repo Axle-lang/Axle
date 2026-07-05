@@ -64,7 +64,7 @@ fn risky(n : i32) : i32 {
 #[test]
 fn test_fallible_call_with_question_accepted_strict() {
     let src = "\
-exception NetError extends IOException { constructor(m : string) { super(m); } }
+exception NetError : IOException { constructor(m : string) { super(m); } }
 fn inner() : i32 ! NetError { throw NetError(\"x\"); }
 fn outer() : i32 ! NetError { return inner()?; }";
     assert!(
@@ -78,7 +78,7 @@ fn outer() : i32 ! NetError { return inner()?; }";
 #[test]
 fn test_propagated_call_undeclared_rejected_strict() {
     let src = "\
-exception NetError extends IOException { constructor(m : string) { super(m); } }
+exception NetError : IOException { constructor(m : string) { super(m); } }
 fn inner() : i32 ! NetError { throw NetError(\"x\"); }
 fn outer() : i32 { return inner(); }";
     let errors = analyze_code_strict(src).expect_err("undeclared propagation must be rejected");

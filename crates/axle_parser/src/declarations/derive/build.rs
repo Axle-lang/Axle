@@ -180,7 +180,7 @@ pub(super) fn class_self_type(class: &ClassDecl) -> AxleType {
     }
 }
 
-/// Record `implements <trait_name>` on `class`. Each `@derive`
+/// Record `: <trait_name>` (a trait supertype) on `class`. Each `@derive`
 /// synthesiser calls this after injecting its method, so a derived
 /// class is a real implementer of the backing capability trait
 /// (`Eq` / `Ord` / `Hashable` / `ToString` / `Clone`) — its synthesised

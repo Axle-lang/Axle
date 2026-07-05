@@ -860,11 +860,11 @@ fn call_effect_mirrors_tail_call_sites() {
 fn inherited_layout_is_declaration_order_independent() {
     let base_first = r#"
         class Base { a: i32, constructor() { this.a = 1; } }
-        class Derived extends Base { b: i32, constructor() { this.b = 2; } }
+        class Derived : Base { b: i32, constructor() { this.b = 2; } }
         fn main() : void {}
     "#;
     let subclass_first = r#"
-        class Derived extends Base { b: i32, constructor() { this.b = 2; } }
+        class Derived : Base { b: i32, constructor() { this.b = 2; } }
         class Base { a: i32, constructor() { this.a = 1; } }
         fn main() : void {}
     "#;

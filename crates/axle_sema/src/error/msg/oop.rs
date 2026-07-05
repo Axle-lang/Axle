@@ -31,7 +31,7 @@ impl SemanticError {
         relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
         "class `{class}` relies on trait `{trait_name}`'s default method \
          `{method}` through structural conformance",
-        hint = "declare `implements {trait_name}` on `{class}` to inherit the \
+        hint = "declare `: {trait_name}` on `{class}` to inherit the \
                 default — a default body is only grafted for an explicit implementor"
     );
 
@@ -45,7 +45,7 @@ impl SemanticError {
     def_error!(
         trait_no_implementors(name: &str) = E0605,
         "trait `{name}` has no implementors and cannot be used as a value type",
-        hint = "add a class that implements `{name}`, or a primitive `impl Self` for it."
+        hint = "add a class that declares `: {name}`, or a primitive `impl Self` for it."
     );
 
     def_error!(
@@ -132,10 +132,10 @@ impl SemanticError {
 
     def_error!(
         inheritance_cycle(name: &str) = E0032,
-        "class `{name}` is part of an inheritance cycle — following its `extends` \
+        "class `{name}` is part of an inheritance cycle — following its base \
          chain reaches `{name}` again",
-        hint = "A class may not extend itself, directly or transitively. Break the \
-                cycle so every `extends` chain ends at a root class."
+        hint = "A class may not subclass itself, directly or transitively. Break the \
+                cycle so every base chain ends at a root class."
     );
 
     def_error!(

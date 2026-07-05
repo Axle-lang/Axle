@@ -22,7 +22,7 @@ class Base {
     constructor(v : i32) { this.inner = new Inner(v); }
 }
 
-class Derived extends Base {
+class Derived : Base {
     tag : i32;
     constructor(v : i32) {
         super(v);

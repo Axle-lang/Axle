@@ -43,7 +43,7 @@ trait Encoder {
     fn encode(s : string) : string;
 }
 
-class Base64 implements Encoder {
+class Base64 : Encoder {
     // …
 }
 

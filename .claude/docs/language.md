@@ -206,7 +206,7 @@ fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
 ## Classes
 
 ```axle
-class MyClass extends Parent implements Iface1, Iface2 {
+class MyClass : Parent, Iface1, Iface2 {
     field : i32,
 
     constructor(x : i32) {
@@ -336,17 +336,17 @@ independence, nested field writes, whole-field replacement) plus
 ## Traits
 
 A `trait` is the sole named capability contract. A class satisfies it with
-`implements` (or the `:` form) and a trait-typed receiver dispatches at
+a `: Trait` clause and a trait-typed receiver dispatches at
 runtime off the RTTI header. A trait also carries **default method bodies**
 (grafted onto an implementer that omits the method) and an `impl Self` table
-that equips types it owns (primitives, stdlib) with the capability without an
-`implements` clause.
+that equips types it owns (primitives, stdlib) with the capability without a
+`: Trait` clause.
 
 ```axle
 trait Reader {
     fn read() : i32;
 }
-class Mem implements Reader {        // class : Reader, Other  also works
+class Mem : Reader {                 // class Mem : Reader, Other for more supertypes
     v : i32,
     constructor(v : i32) {
         this.v = v;
@@ -362,7 +362,7 @@ fn use_reader(r : Reader) : i32 {
 ```
 
 - **`<T : Trait>` bounds** on a generic *class* are verified at the
-  instantiation site (E0601) by three paths: explicit `implements`, the
+  instantiation site (E0601) by three paths: an explicit `: Trait` clause, the
   trait's `impl Self` table, or structural conformance (the class has all the
   trait's methods). The bound's methods are **callable through the type
   parameter** — `item.mark()` where `item : T` resolves against the bound
@@ -628,8 +628,8 @@ Multiple defers in the same function fire in LIFO order (last registered → fir
 
 Exception types are declared with the `exception` keyword, using the **same
 grammar as a class** — fields, a `constructor`, and methods in the body. An
-exception implicitly `extends Exception`, so it inherits `message : string`;
-declare only the fields it adds. An optional `extends` targets another
+exception implicitly derives `Exception`, so it inherits `message : string`;
+declare only the fields it adds. An optional `:` supertype targets another
 exception type:
 
 ```axle
@@ -640,7 +640,7 @@ exception NotFound {
         this.path = path;
     }
 }
-exception BadInput extends RuntimeException {   // subclass another exception
+exception BadInput : RuntimeException {         // subclass another exception
     constructor(message : string) {
         super(message);
     }
@@ -658,7 +658,7 @@ exception Timeout {
 ```
 
 `exception X` desugars to a class deriving `Exception` (or the explicit
-`extends` target). A plain `class` may **not** extend `Exception` or any of its
+`:` supertype). A plain `class` may **not** subclass `Exception` or any of its
 subclasses — sema rejects it (E0001) and points at the `exception` form. A
 derived constructor forwards to its base with a `super(...)` statement.
 

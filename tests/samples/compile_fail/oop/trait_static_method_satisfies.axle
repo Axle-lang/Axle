@@ -5,7 +5,7 @@
 trait Reader {
     fn read() : i32;
 }
-class Bad implements Reader {
+class Bad : Reader {
     constructor() {}
     static fn read() : i32 { return 1; }
 }

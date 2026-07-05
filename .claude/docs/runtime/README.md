@@ -48,5 +48,5 @@ What R-08 forbids is _string-literaling runtime symbol names on the compiler sid
 
 ## See also
 
-- [`../memory/`](../memory/) — the model the runtime implements
+- [`../memory/`](../memory/) — the model the runtime provides
 - [`../stdlib/`](../stdlib/) — the rest of the standard library

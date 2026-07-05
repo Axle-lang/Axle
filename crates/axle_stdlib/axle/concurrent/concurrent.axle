@@ -186,7 +186,7 @@ trait Channel : Closeable {
  * Channel with no capacity bound — `send` never blocks on a full
  * queue.
  */
-class UnboundedChannel implements Channel {
+class UnboundedChannel : Channel {
     handle : i64;
 
     /**
@@ -219,7 +219,7 @@ class UnboundedChannel implements Channel {
  * Channel with a fixed `capacity` — `send` blocks once the queue is
  * full, giving back-pressure to the producer.
  */
-class BoundedChannel implements Channel {
+class BoundedChannel : Channel {
     handle : i64;
 
     /**
@@ -276,7 +276,7 @@ trait Executor {
  * Pool of worker threads sized between `core` and `max`, draining a
  * shared task queue.
  */
-class ThreadPoolExecutor implements Executor {
+class ThreadPoolExecutor : Executor {
     handle : i64;
 
     /**

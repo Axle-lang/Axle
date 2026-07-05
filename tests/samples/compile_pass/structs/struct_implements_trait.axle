@@ -9,7 +9,7 @@ trait Speaks {
     fn sound() : i32;
 }
 
-struct Dog implements Speaks {
+struct Dog : Speaks {
     volume : i32;
 
     fn sound(self) : i32 {

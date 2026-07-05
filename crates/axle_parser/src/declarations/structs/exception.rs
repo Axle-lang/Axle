@@ -1,12 +1,14 @@
-//! `exception Name [extends T] { body }` declarations.
+//! `exception Name [: Base [, Trait…]] { body }` declarations.
 //!
 //! An `exception` is parsed with the exact same grammar as a `class`
 //! body (fields, methods, an explicit `constructor`), differing only by
-//! the keyword and an implicit `extends Exception` when no explicit base
-//! is given. There is no `(params)` shorthand — fields and the
-//! constructor are declared in the body like any class. Desugaring to
-//! `ClassDecl` keeps sema/codegen on the existing class path — `extends
-//! Exception` marks the class throwable.
+//! the keyword and an implicit `Exception` base when no explicit one is
+//! given. There is no `(params)` shorthand — fields and the constructor
+//! are declared in the body like any class. Desugaring to `ClassDecl`
+//! keeps sema/codegen on the existing class path — deriving `Exception`
+//! marks the class throwable. In the `: …` clause the first supertype is
+//! the base exception (an exception always derives an exception); any
+//! entries after the first comma are traits.
 
 use crate::error::ParseError;
 use crate::parser::Parser;
@@ -15,23 +17,32 @@ use axle_lexer::Token;
 
 impl Parser {
     /// Parse an `exception` declaration and desugar it to a `ClassDecl`
-    /// extending `Exception` (or the explicit `extends` target). The body
+    /// deriving `Exception` (or the explicit `: Base` target). The body
     /// uses the same grammar as a `class` body (`parse_class_body`).
     pub(crate) fn parse_exception_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Exception)?;
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
 
-        // Implicitly derives `Exception`; an explicit `extends T`
-        // targets another exception type instead.
-        let base_class = if self.match_token(&Token::Extends) {
-            Some(self.parse_type()?)
+        // A `: Base [, Trait…]` clause names the base exception first (an
+        // exception always derives an exception) and any trailing traits;
+        // with no clause the class implicitly derives `Exception`.
+        let (base_class, traits) = if self.match_token(&Token::Colon) {
+            let base = Some(self.parse_type()?);
+            let mut traits = vec![];
+            while self.match_token(&Token::Comma) {
+                traits.push(self.parse_type()?);
+            }
+            (base, traits)
         } else {
-            Some(AxleType::Named {
-                name: "Exception".to_string(),
-                generic_args: vec![],
-                is_dyn: false,
-            })
+            (
+                Some(AxleType::Named {
+                    name: "Exception".to_string(),
+                    generic_args: vec![],
+                    is_dyn: false,
+                }),
+                vec![],
+            )
         };
 
         // Exceptions are classes too, but `when T: Bound` conditional
@@ -42,7 +53,7 @@ impl Parser {
         Ok(DeclarationKind::Class(ClassDecl {
             name,
             base_class,
-            traits: vec![],
+            traits,
             members,
             generic_params,
             when_blocks: vec![],
@@ -75,7 +86,7 @@ mod tests {
         assert_eq!(c.name, "NotFound");
         assert!(
             matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "Exception"),
-            "implicit `extends Exception`"
+            "implicit `Exception` base"
         );
         let fields = c
             .members
@@ -98,20 +109,20 @@ mod tests {
     }
 
     #[test]
-    fn test_exception_decl_explicit_extends() {
-        let DeclarationKind::Class(c) = parse_decl("exception BadInput extends AppError {}") else {
+    fn test_exception_decl_explicit_base() {
+        let DeclarationKind::Class(c) = parse_decl("exception BadInput : AppError {}") else {
             panic!("expected a desugared class");
         };
         assert!(
             matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "AppError"),
-            "explicit `extends AppError`"
+            "explicit `: AppError` base"
         );
     }
 
     #[test]
     fn test_exception_body_constructor_kept() {
         let DeclarationKind::Class(c) = parse_decl(
-            "exception BadInput extends AppError { constructor(message : string) { this.message = message; } }",
+            "exception BadInput : AppError { constructor(message : string) { this.message = message; } }",
         ) else {
             panic!("expected a desugared class");
         };
@@ -143,24 +154,23 @@ mod tests {
 
     #[test]
     fn test_exception_missing_body_rejected() {
-        let tokens = tokenize("exception Foo extends RuntimeException").expect("lex");
+        let tokens = tokenize("exception Foo : RuntimeException").expect("lex");
         let mut parser = Parser::new(tokens);
         assert!(
             parser.parse_declaration().is_err(),
-            "the `{{ … }}` body is mandatory — `exception Foo extends RuntimeException` lacks it"
+            "the `{{ … }}` body is mandatory — `exception Foo : RuntimeException` lacks it"
         );
     }
 
     #[test]
-    fn test_exception_no_parens_parses_with_extends() {
-        let DeclarationKind::Class(c) = parse_decl("exception Foo extends RuntimeException {}")
-        else {
+    fn test_exception_no_parens_parses_with_base() {
+        let DeclarationKind::Class(c) = parse_decl("exception Foo : RuntimeException {}") else {
             panic!("expected a desugared class");
         };
         assert_eq!(c.name, "Foo");
         assert!(
             matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "RuntimeException"),
-            "no-paren exception keeps its explicit `extends`"
+            "no-paren exception keeps its explicit `: RuntimeException` base"
         );
     }
 }

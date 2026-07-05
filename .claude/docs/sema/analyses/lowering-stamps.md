@@ -248,7 +248,7 @@ by every class whose `base` chain reaches `parent`, in
 declaration order. Codegen's exception dispatch reads it through the
 `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (O(1) per
 catch, falling back to `[expected]` for an unregistered id) instead of
-recomputing the transitive `extends` closure per catch arm (O(N×K) for N
+recomputing the transitive base-class closure per catch arm (O(N×K) for N
 classes and K catches) or holding its own `catch_id_set` in codegen
 state.
 

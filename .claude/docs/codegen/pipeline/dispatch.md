@@ -277,7 +277,7 @@ shape; sema stamps it and codegen reads the field:
   reads `HirProgram::catch_closure(expected) -> Vec<TypeId>` (backed by
   sema's `hir_analyses::subclass_closure` stamp on
   `HirProgram::subclass_closure`) for the catch-arm id set, instead of
-  recomputing the `extends` closure.
+  recomputing the base-class closure.
 - **Non-null loads** — `leaves/locals.rs` reads `HirLocal::load_nonnull`
   (field loads read `HirFieldExpr.load_attrs`) to attach `!nonnull`,
   never testing the HIR type itself.

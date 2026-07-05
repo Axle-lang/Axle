@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0605
-// `Logger` is declared but no class declares `implements Logger`, no
-// primitive `impl Self` covers it, and no box implements it. Trait dispatch
+// `Logger` is declared but no class declares `: Logger`, no
+// primitive `impl Self` covers it, and no box satisfies it. Trait dispatch
 // selects a concrete body by the receiver's runtime `__type_id`, so a value
 // typed as `Logger` has no dispatch row to land on — codegen would reach an
 // empty table and ICE. Using it as a parameter type is rejected in sema.

@@ -39,7 +39,7 @@ trait World {
  * The orchestrator: owns the level, hero and goombas, and applies every
  * rule — movement, blocks, coins, stomps, deaths, and the goal.
  */
-class Game implements World {
+class Game : World {
     level      : Level;
     player     : Player;
     enemies    : Enemies;

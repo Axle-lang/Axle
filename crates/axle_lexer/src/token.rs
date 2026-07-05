@@ -95,10 +95,6 @@ pub enum Token {
     This,
     #[token("super")]
     Super,
-    #[token("extends")]
-    Extends,
-    #[token("implements")]
-    Implements,
     #[token("constructor")]
     Constructor,
     /// Reserved class-member name introducing the user destructor —

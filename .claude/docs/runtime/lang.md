@@ -19,7 +19,7 @@ Root of every reference type. The `handle : i32` field is the layout marker code
 
 Base of every thrown value. Field: `message : string`. Methods: `constructor(m : string)`, `getMessage() : string`.
 
-### `class Exception extends Throwable`
+### `class Exception : Throwable`
 
 Canonical base of every `exception`. Its sole field is the inherited
 `message`; an exception that needs an integer code declares its own `code`
@@ -28,7 +28,7 @@ field (it is not a base concept).
 Fields: none of its own — inherits `message : string` from `Throwable`.
 Method: `constructor(m : string)`.
 
-### `class Error extends Throwable`
+### `class Error : Throwable`
 
 Unrecoverable failure. Field: `message : string`. Method: `constructor(m : string)`.
 

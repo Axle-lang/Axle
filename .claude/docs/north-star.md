@@ -9,7 +9,7 @@ shipped one. `language.md` documents the **shipped** surface in detail.
 | Decision | Target | Status |
 |---|---|---|
 | One capability contract keyword | `trait` (no `interface`) | **Shipped** — there is no `interface` keyword (lexer, parser, sema, doc tooling); stdlib, samples and docs are trait-only. `interface` lexes as a plain identifier. |
-| Supertypes after one `:` | `class C : Base, Trait1, Trait2` | **Shipped** (`:` form); legacy `extends`/`implements` still parse. |
+| Supertypes after one `:` | `class C : Base, Trait1, Trait2` | **Shipped** — the `:` supertype list is the only form (class base + traits, struct/enum traits, `enum E : i32, Trait` backing-then-traits, `exception E : Base`); sema classifies each entry. There is no `extends` / `implements` keyword (both lex as plain identifiers). |
 | One arm arrow | `=>` everywhere (`match` / `match type` / `impl Self` / lambda) | **Shipped** — `=>` is the only arm arrow. |
 | Generic bounds | `<T: A + B>` and a `where T: …` clause | `<T: A+B>` **shipped** (verified at instantiation, E0601); the `where` *clause* and `where T: … { … }` conditional method group are **design-only** — shipped spelling is the `when` block. |
 | Compile-time type switch | `match type T { … }` | **Shipped** (sema-resolved). Works in a generic *class method* and in a **free** generic `fn` (pin `T` via turbofish when it is not inferrable from the value arguments — `tests/samples/compile_pass/generics/turbofish_match_type.axle`). |

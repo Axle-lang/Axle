@@ -1,6 +1,6 @@
 // game — the rules: advance the snake, eat, grow, detect the end.
 //
-// `Game` implements the `World` contract the main loop drives: feed it a
+// `Game` satisfies the `World` contract the main loop drives: feed it a
 // `Command`, step it, ask whether it finished. Holding the game behind a
 // trait keeps the loop ignorant of the concrete rules — a second mode
 // could implement `World` and drop straight into the same driver.
@@ -21,7 +21,7 @@ trait World {
     fn finished() : bool;
 }
 
-class Game implements World {
+class Game : World {
     snake : Snake;
     food  : Point;
     score : i32;

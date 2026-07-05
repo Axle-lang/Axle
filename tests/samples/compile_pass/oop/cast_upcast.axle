@@ -14,7 +14,7 @@ class Animal {
     }
 }
 
-class Dog extends Animal {
+class Dog : Animal {
     barks : i32;
 
     constructor(barks : i32) {

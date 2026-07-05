@@ -256,11 +256,11 @@ fn lower_class_inheritance(
     decl: &ClassDecl,
     span: Span,
 ) -> (Option<TypeId>, Vec<TypeId>) {
-    // Legacy `extends Base` keeps the base explicit; the `: …` form leaves
-    // `base_class` None and lists every supertype in `traits`. In the
-    // latter case we classify each: an id flagged a class in
-    // `class_type_ids` (stamped at preregister, so reliable here even for
-    // forward references) is the base, everything else is a trait.
+    // An `exception` desugars with its base explicit; a `class`'s `: …`
+    // clause leaves `base_class` None and lists every supertype in
+    // `traits`. In the latter case we classify each: an id flagged a class
+    // in `class_type_ids` (stamped at preregister, so reliable here even
+    // for forward references) is the base, everything else is a trait.
     if let Some(base_ty) = &decl.base_class {
         let base = resolve_inherited_type(ctx, base_ty, span);
         let traits = decl

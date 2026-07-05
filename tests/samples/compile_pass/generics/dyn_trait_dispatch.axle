@@ -10,7 +10,7 @@ trait Reader {
     fn read() : i32;
 }
 
-class Mem implements Reader {
+class Mem : Reader {
     v : i32;
 
     constructor(v : i32) {
@@ -21,7 +21,7 @@ class Mem implements Reader {
     }
 }
 
-class Const implements Reader {
+class Const : Reader {
     constructor() {}
     fn read() : i32 {
         return 12;

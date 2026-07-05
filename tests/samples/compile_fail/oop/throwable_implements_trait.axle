@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0609
-// A throwable class (its `extends` chain reaches `Exception`) may not
+// A throwable class (its `:` chain reaches `Exception`) may not
 // implement a trait. An exception stores its `__type_id` RTTI tag in a
 // trailing slot (the fixed runtime `ExceptionPayload` ABI), whereas trait
 // dispatch reads the tag from the leading header slot — so a trait call on

@@ -95,7 +95,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `lock` / `unlock` | `() : void` |
 | `tryLock` / `isLocked` | `() : bool` |
 
-### `class UnboundedChannel implements Channel`
+### `class UnboundedChannel : Channel`
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -105,7 +105,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
-### `class BoundedChannel implements Channel`
+### `class BoundedChannel : Channel`
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -116,7 +116,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
-### `class ThreadPoolExecutor implements Executor`
+### `class ThreadPoolExecutor : Executor`
 
 > ⚠ The `Runnable`-callback ABI is not implemented, so `execute`, `waitForTermination`, and `waitForTerminationWithTimeout` all raise `UnsupportedOperationException`. Only `constructor` / `shutdown` work. Use the `spawn fn()` built-in plus a `channels`-based work queue.
 

@@ -95,7 +95,7 @@ exception NotFound {
 }
 ```
 
-Add `extends` to subclass another exception. A derived constructor calls
+Add a `:` supertype to subclass another exception. A derived constructor calls
 the base constructor with a `super(...)` statement — the first statement
 of the body — then sets its own fields:
 
@@ -106,7 +106,7 @@ exception AppError {
     }
 }
 
-exception ConfigError extends AppError {
+exception ConfigError : AppError {
     line: i32,
     constructor(line: i32, message: string) {
         super(message);          // forward to AppError's constructor
@@ -370,7 +370,7 @@ call. A failing `new` unwinds the half-built object and the frame's owned
 locals exactly once before the failure escapes:
 
 ```axle
-exception ConfigParseException extends ParseException {
+exception ConfigParseException : ParseException {
     line: i32,
     constructor(line: i32, message: string) {
         super(message);              // `message` lives on Throwable (via Exception)

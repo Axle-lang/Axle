@@ -110,10 +110,10 @@ missing bound.
 A type argument satisfies a bound by any of three paths; the compiler
 accepts the first match:
 
-1. **Explicit `implements`** (or `: TraitName` in the class header) —
+1. **Explicit `: TraitName`** in the class header —
    the class declares the trait.
 2. **`impl Self` table** inside the trait — a primitive or named type
-   listed there satisfies the trait without an `implements` clause (how
+   listed there satisfies the trait without a `: Trait` clause (how
    `i32` satisfies `Marker` above).
 3. **Structural conformance** — the class already has every method the
    trait declares, even without naming the trait; the compiler checks
@@ -224,7 +224,7 @@ class Width<T> {
 ## `impl Self` — equipping a primitive with a trait
 
 A trait's `impl Self` table lets concrete types (primitives, stdlib
-types) carry a trait method without an `implements` clause. A method call
+types) carry a trait method without a `: Trait` clause. A method call
 on a concrete primitive resolves statically to the matching branch:
 
 ```axle
@@ -241,7 +241,7 @@ fn main() : i32 {
 }
 ```
 
-See [OOP → impl Self](../recipes/oop.md#impl-self----equipping-types-without-implements)
+See [OOP → impl Self](../recipes/oop.md#impl-self----equipping-types-without-declaring-a-trait)
 for the branch forms. An inline expression, a `{ block }`, and a bare-name
 delegation (`i32 => someFn`, desugaring to `someFn(this, …)`) all produce a
 callable method; `unsupported "msg"` satisfies a bound but is not callable.

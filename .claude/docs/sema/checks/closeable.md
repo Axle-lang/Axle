@@ -16,7 +16,7 @@ fn read_file_ok(path : string) {
 }
 ```
 
-The walker scans every `let` whose static type implements `Closeable` (resolved through the stdlib metadata) and clears the binding when it sees either a visible `local.close()` call OR a `return local` (ownership transfer to the caller). Parameters are never tracked — the caller passed the handle in and stays responsible for closing it (the borrowed-handle convention).
+The walker scans every `let` whose static type satisfies `Closeable` (resolved through the stdlib metadata) and clears the binding when it sees either a visible `local.close()` call OR a `return local` (ownership transfer to the caller). Parameters are never tracked — the caller passed the handle in and stays responsible for closing it (the borrowed-handle convention).
 
 ## Limits
 

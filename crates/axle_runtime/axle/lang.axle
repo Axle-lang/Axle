@@ -1,8 +1,8 @@
 // runtime/lang — root types of the language : Object, Throwable,
 // Exception, Error. Loaded ahead of `std/lang` so the stdlib
-// exception subclass cascade extends `Exception` from here.
+// exception subclass cascade subclasses `Exception` from here.
 
-// Marker root — every reference type extends `Object`. The
+// Marker root — every reference type subclasses `Object`. The
 // `handle : i32` field gives the type a layout slot; codegen reads
 // the slot to lay out a real type, the field itself is unused.
 class Object {
@@ -32,13 +32,13 @@ class Throwable {
 // the matching `ExceptionPayload` edit AND the Rust `const offset_of!`
 // asserts there. Otherwise native-thrown exceptions silently corrupt
 // `e.message` reads.
-class Exception extends Throwable {
+class Exception : Throwable {
     constructor(m : string) {
         this.message = m;
     }
 }
 
-class Error extends Throwable {
+class Error : Throwable {
     constructor(m : string) {
         this.message = m;
     }
@@ -56,7 +56,7 @@ trait Closeable {
 
 // `@derive(...)` capability traits. Each backs one derivable: a class
 // annotated `@derive(Eq)` gains a synthesised `equals` body AND an
-// `implements Eq` conformance, so it is a real implementer of the
+// `: Eq` conformance, so it is a real implementer of the
 // contract rather than a mere structural match. The method signatures
 // here are exactly what the `@derive` synthesisers inject, so the
 // conformance check accepts the generated body.

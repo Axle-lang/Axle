@@ -21,7 +21,7 @@
  * whole-string (`matches`) or scanning (`find`) queries, derive a
  * per-input `Matcher`, or rewrite via `replaceAll` / `replaceFirst`.
  */
-class Pattern implements Closeable {
+class Pattern : Closeable {
     handle : i64;
 
     /**

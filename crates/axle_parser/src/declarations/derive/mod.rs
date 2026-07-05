@@ -2,7 +2,7 @@
 //!
 //! A `@derive(Trait)` annotation on a class is expanded — right after the
 //! class is parsed, while its annotations are in hand — into synthesised
-//! method members plus an `implements <Trait>` conformance, so the generated
+//! method members plus a `: <Trait>` conformance, so the generated
 //! code flows through the normal lowering, conformance, and codegen paths
 //! unchanged (a purely syntactic expansion, like a macro). Each synthesiser
 //! injects its method(s) and posts the matching capability trait
@@ -195,14 +195,14 @@ mod tests {
     }
 
     #[test]
-    fn test_derive_posts_implements_for_each_trait() {
+    fn test_derive_posts_trait_supertype_for_each_trait() {
         let kind = parse("@derive(Eq, Ord, Hashable, ToString, Clone) class P { x : i32, }")
             .expect("parse");
         let traits = trait_names(&kind);
         for expected in ["Eq", "Ord", "Hashable", "ToString", "Clone"] {
             assert!(
                 traits.iter().any(|t| t == expected),
-                "deriving `{expected}` must post `implements {expected}`"
+                "deriving `{expected}` must post `: {expected}`"
             );
         }
     }

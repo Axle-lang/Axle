@@ -58,8 +58,6 @@ pub const KEYWORDS: &[&str] = &[
     "new",
     "this",
     "super",
-    "extends",
-    "implements",
     "constructor",
     "drop",
     // Memory

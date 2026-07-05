@@ -8,7 +8,7 @@ class Animal {
     pub legs : i32;
 }
 
-class Dog extends Animal {
+class Dog : Animal {
     pub bark : i32;
 }
 

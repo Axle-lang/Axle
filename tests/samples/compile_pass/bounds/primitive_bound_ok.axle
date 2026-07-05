@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A primitive satisfies a trait bound when the trait's `impl Self` table
 // covers it: `Marker` lists `i32`, so `Tagged<i32>` passes `<K: Marker>`
-// even though `i32` has no class `implements`.
+// even though `i32` has no class `:`.
 trait Marker {
     fn mark() : i32;
     impl Self {

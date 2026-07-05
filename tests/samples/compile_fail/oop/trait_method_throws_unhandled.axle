@@ -6,7 +6,7 @@
 trait Reader {
     fn read() : i32 ! IOException;
 }
-class File implements Reader {
+class File : Reader {
     constructor() {}
     fn read() : i32 ! IOException {
         throw IOException("boom");
