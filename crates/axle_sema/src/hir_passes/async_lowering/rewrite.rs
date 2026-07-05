@@ -9,6 +9,7 @@
 
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
+use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind,
@@ -104,10 +105,18 @@ impl RefRewriter<'_> {
         walk_hir_stmt_mut(self, stmt);
     }
 
-    /// `frame.__state = <state>;` — field 0 store, the word the
-    /// runtime pump reads.
+    /// `frame.__state = <state>;` — the `ASYNC_STATE_FIELD_INDEX` store,
+    /// the word the runtime pump reads.
     pub(super) fn state_store(&mut self, state: i64, span: Span) -> HirStmt {
         let value = self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(state));
+        self.field_store(ASYNC_STATE_FIELD_INDEX, value, span)
+    }
+
+    /// `frame.<index> = <value>;` — the generic frame-field store, mirror
+    /// of [`Self::field_read`]. Centralises the `Param(FRAME_PARAM)`
+    /// receiver + `origin = layout.type_id` construction so every frame
+    /// write (state word, pend slot) goes through one place.
+    pub(super) fn field_store(&mut self, index: u32, value: HirExpr, span: Span) -> HirStmt {
         let recv = self.frame_receiver(span);
         let origin = self.layout.type_id;
         let assign = self.build_expr(
@@ -116,7 +125,7 @@ impl RefRewriter<'_> {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(recv),
-                    index: 0,
+                    index,
                     origin,
                 },
                 value: Box::new(value),

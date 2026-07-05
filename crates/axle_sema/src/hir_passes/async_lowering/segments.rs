@@ -20,6 +20,7 @@
 
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
+use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
 use axle_hir::NodeBuilder;
 use axle_hir::{
     AwaitRuntime, CmpOp, HirAssignExpr, HirAwait, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
@@ -53,7 +54,7 @@ pub(super) fn build_machine(
     // terminates. Dead after a guaranteed return; DCE trims it.
     let done = b.rewriter().state_store(ASYNC_STATE_DONE, span);
     b.arms[last].push(done);
-    b.arms[last].push(HirStmt::new(HirStmtKind::Return(None), span));
+    b.arms[last].push(return_none(span));
 
     let dispatch = b.into_dispatch();
     let while_stmt = HirStmt::new(
@@ -155,30 +156,11 @@ impl Segmenter<'_> {
             .add_pend_slot(self.program, handle_ty.clone(), span);
 
         // frame.__pend_j = <fut>;
-        let frame_tid = self.layout.type_id;
-        let pend_store = {
-            let mut rw = self.rewriter();
-            let receiver = rw.frame_receiver(span);
-            HirStmt::new(
-                HirStmtKind::Expression(self.build_expr(
-                    span,
-                    HirType::Unit,
-                    HirExprKind::Assign(HirAssignExpr {
-                        target: HirLValue::Field {
-                            receiver: Box::new(receiver),
-                            index: pend_idx,
-                            origin: frame_tid,
-                        },
-                        value: Box::new(fut),
-                    }),
-                )),
-                span,
-            )
-        };
+        let pend_store = self.rewriter().field_store(pend_idx, fut, span);
         self.arms[cur].push(pend_store);
         let state_store = self.rewriter().state_store(next as i64, span);
         self.arms[cur].push(state_store);
-        self.arms[cur].push(HirStmt::new(HirStmtKind::Return(None), span));
+        self.arms[cur].push(return_none(span));
         // Record `next` as a real transition target so `into_dispatch`'s
         // empty-arm skip asserts it is never dropped.
         self.targeted.insert(next);
@@ -205,10 +187,7 @@ impl Segmenter<'_> {
         let guard = HirStmt::new(
             HirStmtKind::If(HirIfStmt {
                 condition: not_done,
-                then_block: HirBlock::new(
-                    vec![HirStmt::new(HirStmtKind::Return(None), span)],
-                    span,
-                ),
+                then_block: HirBlock::new(vec![return_none(span)], span),
                 else_arm: None,
             }),
             span,
@@ -354,12 +333,14 @@ impl Segmenter<'_> {
         // The last arm always carries the seeded DONE-store + `Return`, so
         // the fallback is unreachable on a well-formed machine — a neutral
         // `return;` guard-rail, not a panic, if a refactor empties every arm.
-        chain.unwrap_or_else(|| HirStmt::new(HirStmtKind::Return(None), span))
+        chain.unwrap_or_else(|| return_none(span))
     }
 
     /// `frame.__state == k`
     fn state_eq(&mut self, k: i64, span: Span) -> HirExpr {
-        let state = self.rewriter().field_read(0, HirType::I64, span);
+        let state = self
+            .rewriter()
+            .field_read(ASYNC_STATE_FIELD_INDEX, HirType::I64, span);
         let lit = self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(k));
         self.build_expr(
             span,
@@ -373,6 +354,13 @@ impl Segmenter<'_> {
             }),
         )
     }
+}
+
+/// A bare `return;` node. The suspend yield, the re-entry guard's early
+/// yield, the machine's fall-off terminator, and the dispatch fallback
+/// all emit this same span-carrying statement.
+fn return_none(span: Span) -> HirStmt {
+    HirStmt::new(HirStmtKind::Return(None), span)
 }
 
 /// Try to consume `stmt` as the uniform suspension shape

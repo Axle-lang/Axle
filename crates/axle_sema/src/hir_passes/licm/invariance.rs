@@ -76,6 +76,16 @@ pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
 /// root), reads no memory (`is_pure_arith_leaf`), and cannot trap — `Div`
 /// / `Mod` are excluded so hoisting never moves a divide-by-zero ahead of
 /// a guard or into a zero-trip loop.
+///
+/// Integer overflow safety: `Add` / `Sub` / `Mul` are treated as
+/// non-trapping because Axle lowers them to plain LLVM `add` / `sub` /
+/// `mul` (2's-complement wraparound, no `nsw`/`nuw` — see
+/// `axle_codegen::hir_codegen::ops::arith`). Hoisting one ahead of a
+/// possibly-zero-trip loop therefore only changes *when* a bit-identical
+/// wrapped value is computed, never *whether* it traps. If Axle ever
+/// gains a trapping / checked-arithmetic mode, this predicate must add an
+/// "operands provably in range, or arithmetic is wrapping" condition,
+/// exactly as it already special-cases `Div` / `Mod`.
 pub(super) fn is_hoistable_init(e: &HirExpr) -> bool {
     e.trivial_leaf_children().is_some_and(|c| !c.is_empty())
         && e.is_pure_arith_leaf()

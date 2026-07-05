@@ -175,6 +175,13 @@ pub fn async_frame_name(fn_name: &str) -> String {
 /// diagnostic that renders the frame layout.
 pub const ASYNC_STATE_FIELD: &str = "__state";
 
+/// Frame-field index of [`ASYNC_STATE_FIELD`]. The state word is always
+/// the first field, so the synthesiser (which pushes it first), the
+/// state-store rewrite, and the dispatch's `__state == k` read all key
+/// off this one constant — if the layout ever prefixes another word,
+/// the three sites move together.
+pub const ASYNC_STATE_FIELD_INDEX: u32 = 0;
+
 /// The rewritten resume function's sole parameter (the frame
 /// pointer).
 pub const ASYNC_FRAME_PARAM_NAME: &str = "__frame";

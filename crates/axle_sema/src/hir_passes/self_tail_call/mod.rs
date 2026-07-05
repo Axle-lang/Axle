@@ -31,6 +31,20 @@
 //! sites, and every non-tail self-call, are left as ordinary recursive
 //! calls — correct, just not loop-optimised.
 //!
+//! ## Owned body locals
+//!
+//! Eligibility restricts only the **parameters** to by-value scalars; the
+//! body may still declare owned heap locals (`let b = new Thing()`, a
+//! `malloc<T>` array). Their lifetimes stay correct because
+//! `drop_insertion` (a blocking-check transform that runs *before* this
+//! pass) has already stamped the explicit scope-exit drop
+//! (`DropOwnedObject` / `StackDtor` / `DropArray`) ahead of the tail
+//! `return`. The rewrite re-emits those drops verbatim (they fall through
+//! the enumerated pass-through arm) and only turns the `Return` into the
+//! continue-sequence, so each drop still runs before the `continue` and
+//! the next iteration re-initialises the local — no leak, no double-free.
+//! Locked by `compile_pass/optimize/tre_owned_body_local.axle`.
+//!
 //! ## Non-terminating input
 //!
 //! A recursion with no base case (`fn loop(n) { return loop(n+1); }`)
@@ -168,12 +182,12 @@ fn seed_decl(local: LocalId, name: &str, ty: &HirType, init: HirExpr, span: Span
 }
 
 /// A synthesised node's span: inherits the source position it was
-/// rewritten from, tagged as an optimisation rewrite (never `Span::dummy`
-/// in production). Shared with [`rewrite`].
+/// rewritten from, tagged with the tail-call-elimination provenance
+/// (never `Span::dummy` in production). Shared with [`rewrite`].
 pub(super) fn synth(from: Span) -> Span {
     Span::Inherited {
         from: from.primary(),
-        reason: SyntheticReason::StrengthReduce,
+        reason: SyntheticReason::TailCallElim,
     }
 }
 
