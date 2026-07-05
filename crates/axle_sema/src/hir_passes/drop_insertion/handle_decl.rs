@@ -49,23 +49,37 @@ impl Walker<'_> {
             return;
         }
         // A local of an enum that owns a `string` payload needs a
-        // tag-keyed scope-exit `DropEnumPayload`. The inline value is
-        // a single owner: `let b = a` copies the same storage, so
-        // register only the first owner and reuse every anti-double-
-        // free skip (alias, moved-out, explicit free).
+        // tag-keyed scope-exit `DropEnumPayload`. The inline value is a
+        // single owner, so two shapes must NOT register a second drop of
+        // the same payload (both `DropEnumPayload`s would free the active
+        // variant's owned fields twice — a double-free), symmetric with the
+        // `FreeArray` / `WeakDec` collapse:
+        //   - a bare `let b = a` re-bind of an already-owned enum local
+        //     (`peel_to_local` + `owned_enum_locals`),
+        //   - a projection `let e = obj.enumField` reading a
+        //     container-owned enum field (released by the container's
+        //     synthesised `DropEnumPayload`; `peel_to_local` returns `None`
+        //     for a `Field`, so without the projection check `e` was
+        //     wrongly a fresh owner).
+        // Plus the `moved_out` / `explicit_freed` skips.
         if let HirType::User(enum_id) = &decl.ty {
             if self.owning_enums.contains(enum_id) {
-                let aliases = decl
-                    .init
-                    .as_ref()
+                let init = decl.init.as_ref();
+                let is_alias = init
                     .and_then(peel_to_local)
-                    .is_some_and(|src| self.owned_enum_locals.contains(&src));
-                let skip = aliases
-                    || self.moved_out.contains(&decl.local)
+                    .is_some_and(|src| self.owned_enum_locals.contains(&src))
+                    || init.is_some_and(init_reads_projection);
+                let moved_or_freed = self.moved_out.contains(&decl.local)
                     || self.explicit_freed.contains(&decl.local);
-                if !skip {
+                if !is_alias && !moved_or_freed {
                     self.owned_enum_locals.insert(decl.local);
                     self.register_cleanup(decl.local);
+                } else if init.is_some_and(init_reads_projection) && !moved_or_freed {
+                    // A projection alias still claims the slot (no drop) so a
+                    // downstream `let f = e` re-bind collapses onto it rather
+                    // than re-registering its own drop of the container-owned
+                    // payload.
+                    self.owned_enum_locals.insert(decl.local);
                 }
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                 return;
@@ -122,9 +136,12 @@ impl Walker<'_> {
             // matching `RefcountInc` that `transforms::refcount_balance`
             // prepends at every alias site (its `is_inc_balanced_shared` is
             // the exact dual of `is_strong_shared` here). None of `moved_out`
-            // / `explicit_freed` may skip this dec: a `Shared` passed `own`
-            // receives a balancing inc at the boundary, and `free()` is not
-            // legal on a `Shared`.
+            // / `explicit_freed` may skip this dec: passing a `Shared` as a
+            // call argument is a borrow — the callee never decs a parameter —
+            // so this binding still owns its own strong count and must dec it.
+            // Should the callee retain the value (store it into a field), that
+            // field store raises the count on the codegen side, so the two
+            // owners stay balanced. `free()` is not legal on a `Shared`.
             self.register_cleanup(decl.local);
         } else if is_weak {
             // A `Weak<T>` is released with a `WeakDec` that has no `WeakInc`

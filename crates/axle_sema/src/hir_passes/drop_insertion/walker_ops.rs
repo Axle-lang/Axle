@@ -283,7 +283,7 @@ impl Walker<'_> {
         let id = self.minter.fresh(ret_temp_name, ty.clone(), span);
         // Keep the type table in sync so a later emit that looks the
         // temp up resolves its type.
-        self.local_tys.push((id, ty));
+        self.local_tys.insert(id, ty);
         id
     }
 
@@ -549,7 +549,7 @@ mod tests {
             Walker {
                 ids: &mut self.ids,
                 scopes,
-                local_tys,
+                local_tys: local_tys.into_iter().collect(),
                 errors: &mut self.errors,
                 fn_span: sp(),
                 loop_scope_depth: Vec::new(),

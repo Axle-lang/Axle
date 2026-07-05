@@ -172,16 +172,32 @@ impl Walker<'_> {
             HirStmtKind::VariableDecl(decl) => self.handle_variable_decl(decl, span, out),
             HirStmtKind::Return(expr) => self.handle_return(expr, span, out),
             HirStmtKind::Throw(throw) => {
+                // Deliberately more conservative than `handle_return`: the
+                // skip-set is EVERY local the thrown value reads, with no
+                // scratch-freeable hoist (`reads_freeable_owning_binding`).
+                // A `throw makeError(scratch)` therefore keeps `scratch`
+                // alive across the throw (a leak on the rare exception path),
+                // rather than risk hoisting a binding the exception object may
+                // alias. The thrown value is an exception object that escapes
+                // the frame, so — unlike a returnable POD — a copy cannot be
+                // proven non-aliasing here; keeping the reads alive is the
+                // memory-safe default.
                 self.stamp_throwing_calls(&throw.value, span);
                 let referenced = collect_locals(&throw.value);
                 self.emit_exit_decs(out, &referenced, span);
                 out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
             }
             HirStmtKind::While(mut s) => {
+                // A throwing call in the loop condition (`while (g())`) runs
+                // with the owned locals live; snapshot them on its unwind
+                // edge, in mirror of the `If` condition, so an exception with
+                // no enclosing `try` still releases them (else they leak).
+                self.stamp_throwing_calls(&s.condition, span);
                 self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::While(s), span));
             }
             HirStmtKind::DoWhile(mut s) => {
+                self.stamp_throwing_calls(&s.condition, span);
                 self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::DoWhile(s), span));
             }
@@ -198,10 +214,22 @@ impl Walker<'_> {
                     self.handle_stmt(*init, &mut scratch);
                     s.init = scratch.into_iter().next().map(Box::new);
                 }
+                // The condition and update expressions run each iteration
+                // with the owned locals live; a throwing call in either needs
+                // its unwind-edge snapshot, in mirror of the `If` condition.
+                if let Some(cond) = &s.condition {
+                    self.stamp_throwing_calls(cond, span);
+                }
+                if let Some(update) = &s.update {
+                    self.stamp_throwing_calls(update, span);
+                }
                 self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::ForLoop(s), span));
             }
             HirStmtKind::ForOf(mut s) => {
+                // The iterable is evaluated with the owned locals live; a
+                // throwing call in it needs its unwind-edge snapshot too.
+                self.stamp_throwing_calls(&s.iterable, span);
                 self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::ForOf(s), span));
             }
@@ -228,6 +256,14 @@ impl Walker<'_> {
             // would omit the per-iteration / loop-exit refcount decrements and
             // corrupt the drop schedule. A new variant breaks this match and
             // forces the loop-vs-straight-line decision.
+            //
+            // Invariant: `VariableDecl` is the ONLY statement that introduces
+            // an owning binding this pass must clean up. Everything routed
+            // here descends via `walk_stmt_rewrite` (which re-emits verbatim)
+            // but registers no cleanup. A future `HirStmtKind` that binds an
+            // owning local must be handled by an explicit arm above (as
+            // `VariableDecl` is), not left to this default walk — else the
+            // binding leaks / is never dropped.
             other @ (HirStmtKind::Expression(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::If(_)
@@ -291,7 +327,7 @@ mod tests {
         let mut walker = Walker {
             ids: &mut ids,
             scopes: Vec::new(),
-            local_tys: Vec::new(),
+            local_tys: HashMap::new(),
             errors: &mut errors,
             fn_span: Span::new(0, 1),
             loop_scope_depth: Vec::new(),

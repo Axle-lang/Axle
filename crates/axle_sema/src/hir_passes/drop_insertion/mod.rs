@@ -208,7 +208,7 @@ fn rewrite_function(
     tables: ProgramTables,
     unwind_stamps: &mut HashMap<HirNodeId, Vec<HirStmt>>,
 ) {
-    let local_tys: Vec<(LocalId, HirType)> =
+    let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
     let mut walker = Walker {
         ids,
@@ -268,7 +268,10 @@ pub(super) struct Walker<'a> {
     /// through `local_tys`, and array-buffer aliasing through
     /// `owned_array_locals`.
     pub(super) scopes: Vec<Vec<LocalId>>,
-    pub(super) local_tys: Vec<(LocalId, HirType)>,
+    /// `LocalId → type` lookup used by `emit_dec` to pick each binding's
+    /// cleanup shape. A map (not a `Vec`) so the emit-time lookup is O(1)
+    /// rather than a linear scan per dec (O(n²) over a function's decs).
+    pub(super) local_tys: HashMap<LocalId, HirType>,
     pub(super) errors: &'a mut Vec<SemanticError>,
     /// Span anchoring `cleanup_local_type_missing` diagnostics when
     /// the per-function local-type table loses a binding registered

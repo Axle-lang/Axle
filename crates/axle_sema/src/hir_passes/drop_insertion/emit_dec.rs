@@ -19,12 +19,7 @@ impl Walker<'_> {
         // function's local table — surface a typed diagnostic and
         // emit an `Error` statement so the rest of the block still
         // walks.
-        let Some(local_ty) = self
-            .local_tys
-            .iter()
-            .find(|(id, _)| *id == local)
-            .map(|(_, ty)| ty.clone())
-        else {
+        let Some(local_ty) = self.local_tys.get(&local).cloned() else {
             self.errors.push(SemanticError::cleanup_local_type_missing(
                 local.0,
                 self.fn_span,
@@ -217,7 +212,7 @@ mod tests {
             Walker {
                 ids: &mut self.ids,
                 scopes: Vec::new(),
-                local_tys,
+                local_tys: local_tys.into_iter().collect(),
                 errors: &mut self.errors,
                 fn_span: sp(),
                 loop_scope_depth: Vec::new(),
