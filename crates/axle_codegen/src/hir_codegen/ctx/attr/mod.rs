@@ -10,10 +10,10 @@
 //! Entry points:
 //!   - [`api::add_fn_enum`]              — function enum attr.
 //!   - [`api::add_fn_string`]            — function string attr.
+//!   - [`api::add_fn_allocsize`]         — function `allocsize(...)` attr.
+//!   - [`api::add_fn_memory_effect`]     — function typed `memory(...)` attr.
 //!   - [`api::add_param_enum`]           — per-param enum attr.
-//!   - [`api::add_param_dereferenceable`]— per-param `dereferenceable(N)`.
 //!   - [`api::add_return_enum`]          — return-position enum attr.
-//!   - [`api::add_call_enum`]            — per-call-site enum attr.
 //!
 //! Each API entry runs `debug_assert!(kind != 0, "unknown LLVM
 //! attribute: {name}")` so a typo or LLVM-version mismatch fails

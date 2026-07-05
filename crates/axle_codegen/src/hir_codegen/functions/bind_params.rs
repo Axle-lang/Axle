@@ -5,6 +5,18 @@
 //! `slot_class_annotate` Phase 2 pass. Reading the stamped field
 //! keeps the decision in sema and avoids re-walking the body in
 //! codegen to recover mutability.
+//!
+//! **Invariant — a 1:1 LLVM-param ↔ `HirParameter` mapping.** This
+//! binds *every* `f.params` entry against `llvm_fn.get_nth_param(i)`,
+//! so it assumes the LLVM signature carries exactly `f.params.len()`
+//! parameters. That is true only because the one place a signature is
+//! *narrower* than `f.params` — a native handle-class ctor whose
+//! synthetic `self` is stripped by [`super::declare::abi_param_slice`]
+//! (`&f.params[1..]`) — is also skipped at body emission by
+//! `ctx::program_codegen::should_skip_body_emission` (`f.is_native`),
+//! so `bind_parameters` is never reached for it. If that skip ever
+//! stops covering every self-stripped function, this mapping breaks and
+//! reads the wrong LLVM slots; the `debug_assert_eq!` below pins it.
 
 use crate::error::{internal_err, CodegenError};
 use crate::hir_codegen::{slot, ProgramCodegen};
@@ -15,6 +27,13 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
+    debug_assert_eq!(
+        llvm_fn.count_params() as usize,
+        f.params.len(),
+        "bind_parameters assumes a 1:1 LLVM-param ↔ HirParameter mapping; a \
+         self-stripped signature (native handle-class ctor) must be skipped \
+         upstream by should_skip_body_emission before reaching body emission"
+    );
     for (i, p) in f.params.iter().enumerate() {
         let incoming = llvm_fn
             .get_nth_param(i as u32)

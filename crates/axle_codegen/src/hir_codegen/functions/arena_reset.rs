@@ -9,7 +9,7 @@
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::arena_inline::arena_globals_if_present;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels::LL_ARENA_RESET_CALL;
 

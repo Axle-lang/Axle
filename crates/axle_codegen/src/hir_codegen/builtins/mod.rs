@@ -20,8 +20,6 @@
 //! function up in the current module and reuse it, creating it
 //! once per compilation unit.
 
-use super::ctx;
-
 mod bits;
 mod hash;
 mod print;
@@ -31,7 +29,6 @@ pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr};
 use inkwell::values::BasicValueEnum;
@@ -132,7 +129,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     match which {
         Builtin::Print => print::lower_print(cg, args, false),
         Builtin::Println => print::lower_print(cg, args, true),
-        Builtin::Abs => lower_abs(cg, args),
+        Builtin::Abs => bits::lower_abs(cg, args),
         Builtin::HashKey => hash::lower_hash_key(cg, args),
         Builtin::CttzI32 => bits::lower_cttz_i32(cg, args),
         Builtin::CttzI64 => bits::lower_cttz_i64(cg, args),
@@ -147,40 +144,6 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         Builtin::RotlI64 => bits::lower_rotl_i64(cg, args),
         Builtin::RotrI64 => bits::lower_rotr_i64(cg, args),
     }
-}
-
-/// `abs(x)` → `@llvm.abs.iN` with `is_int_min_poison = false`. The
-/// peephole that synthesises this builtin only fires for `srem` with
-/// a positive literal divisor, so the result range
-/// `[-(c-1), c-1]` never reaches `INT_MIN` and the poison flag is
-/// trivially safe.
-fn lower_abs<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 1 {
-        return Err(internal_err(msg::BUILTIN_ABS_ARITY));
-    }
-    let lowered = cg.lower_expr(&args[0])?;
-    let int_v = expect_int(lowered, "abs: operand is an integer")?;
-    let int_ty = int_v.get_type();
-    let bits = int_ty.get_bit_width();
-    if !matches!(bits, 8 | 16 | 32 | 64) {
-        return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY));
-    }
-    let intrinsic_name = crate::labels::ll_abs_intrinsic(bits);
-    let bool_ty = cg.context.bool_type();
-    let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
-    let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty)?;
-    let is_int_min_poison = bool_ty.const_zero();
-    let site = cg.ir().call(
-        func,
-        &[int_v.into(), is_int_min_poison.into()],
-        crate::labels::LL_ABS,
-    )?;
-    let v = ctx::llvm_helpers::call_site_basic(site)
-        .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))?;
-    Ok(v)
 }
 
 #[cfg(test)]

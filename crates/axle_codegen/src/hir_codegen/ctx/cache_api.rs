@@ -83,19 +83,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// including the function-scoped cache, since the callee can
     /// observe whichever alias was passed to it.
     pub(in crate::hir_codegen) fn clear_local_load_cache(&mut self) {
-        self.state.caches.local_load_cache.clear();
-        self.state.caches.heap_ptr_cache.clear();
+        // For cache purposes an alias-leaking call is exactly a block
+        // rotation PLUS the loss of the dominator-stable pointer cache:
+        // the callee may have written through an aliased pointer or
+        // `realloc`'d a buffer, so even the fn-scoped `heap_ptr_cache_fn`
+        // is suspect here (unlike on a plain block change). Route the
+        // per-block flush through the single `BlockCacheRegistry`
+        // enumeration — guarded by `rotate_clears_all_per_block_caches`
+        // — so this operation can never drift from the block-rotation
+        // membership; the fn-scoped pointer cache is the only extra.
+        // (Casts of the same SSA source stay valid across calls, but the
+        // cache is block-scoped and rotation drops it anyway, keeping the
+        // value-cache family's invalidation uniform.)
+        block_caches::BlockCacheRegistry::new(&mut self.state).rotate_for_new_block();
         self.state.caches.heap_ptr_cache_fn.clear();
-        self.state.caches.gep_cache.clear();
-        self.state.caches.gep_value_cache.clear();
-        self.state.caches.arith_cache.clear();
-        // Casts of the same SSA source remain valid across calls
-        // (they don't read or write memory), but the cache is BB-
-        // scoped anyway and a non-pure call usually changes basic
-        // block — clear defensively to keep the invalidation rules
-        // uniform across the value-caches family.
-        self.state.caches.cast_cache.clear();
-        self.state.caches.pending_local_stores.clear();
     }
 
     /// Narrower variant of [`Self::clear_local_load_cache`] for

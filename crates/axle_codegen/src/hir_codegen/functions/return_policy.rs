@@ -24,12 +24,10 @@ pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> Cow<'_, 
     let needs_fallback = matches!(f.effective_return_type, HirType::Unit)
         && (!matches!(f.return_type, HirType::Unit) || f.name == fn_name::MAIN);
     if needs_fallback {
-        // Test fixtures bypass `main_signature::run`; rebuild the
-        // promoted type locally. Production HIR hits the borrow path
-        // below and avoids the clone entirely.
-        let mut tmp = f.clone();
-        tmp.promote_main_signature();
-        return Cow::Owned(tmp.effective_return_type);
+        // Test fixtures bypass `main_signature::run`; recompute the
+        // promoted type from the signature fields alone (no whole-function
+        // clone). Production HIR hits the borrow path below.
+        return Cow::Owned(f.promoted_effective_return_type());
     }
     Cow::Borrowed(&f.effective_return_type)
 }

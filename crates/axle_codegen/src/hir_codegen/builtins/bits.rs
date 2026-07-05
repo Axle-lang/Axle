@@ -24,9 +24,46 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::HirExpr;
 use inkwell::types::{BasicType, IntType};
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicValueEnum, IntValue};
+
+/// `abs(x)` → `@llvm.abs.iN` with `is_int_min_poison = false`. The
+/// peephole that synthesises this builtin only fires for `srem` with
+/// a positive literal divisor, so the result range `[-(c-1), c-1]`
+/// never reaches `INT_MIN` and the poison flag is trivially safe.
+///
+/// Lives here beside the other integer intrinsics (`cttz` / `ctlz` /
+/// `ctpop` / …) rather than in the builtin dispatcher, whose job is
+/// only routing.
+pub(super) fn lower_abs<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 1 {
+        return Err(internal_err(msg::BUILTIN_ABS_ARITY));
+    }
+    let lowered = cg.lower_expr(&args[0])?;
+    let int_v = expect_int(lowered, "abs: operand is an integer")?;
+    let int_ty = int_v.get_type();
+    let bits = int_ty.get_bit_width();
+    if !matches!(bits, 8 | 16 | 32 | 64) {
+        return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY));
+    }
+    let intrinsic_name = labels::ll_abs_intrinsic(bits);
+    let bool_ty = cg.context.bool_type();
+    let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
+    let func = cg.declare_runtime_fn(&intrinsic_name, fn_ty)?;
+    let is_int_min_poison = bool_ty.const_zero();
+    let site = cg.ir().call(
+        func,
+        &[int_v.into(), is_int_min_poison.into()],
+        labels::LL_ABS,
+    )?;
+    crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+        .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))
+}
 
 pub(super) fn lower_cttz_i32<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -186,16 +223,8 @@ fn lower_funnel_rotate<'ctx, 'hir>(
             args.len(),
         )));
     }
-    let value = cg.lower_int(&args[0])?;
+    let value = check_intrinsic_width(cg.lower_int(&args[0])?, int_ty, intrinsic)?;
     let intrinsic_bits = int_ty.get_bit_width();
-    let value_bits = value.get_type().get_bit_width();
-    if value_bits != intrinsic_bits {
-        return Err(internal_err(msg::bit_intrinsic_width_mismatch(
-            intrinsic,
-            value_bits,
-            intrinsic_bits,
-        )));
-    }
     // The wrapper's rotate count is i32; the funnel-shift intrinsic is
     // monomorphic on the value width, so bring the count to that width.
     // Zero-extend (the count is a small non-negative rotate amount) and
@@ -241,7 +270,6 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
             args.len(),
         )));
     }
-    let raw = cg.lower_int(&args[0])?;
     // The LLVM intrinsic is monomorphic on width. Sema's
     // implicit-widening cast already brings the operand to the exact
     // width (`cttz_i32` types its arg `i32`, `cttz_i64` types it
@@ -249,16 +277,7 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     // here. A widen at this point would be wrong for `ctlz` — zext
     // pads the high bits with zeros, inflating the leading-zero count —
     // so a mismatch is surfaced as a sema↔codegen drift, never patched.
-    let operand_bits = raw.get_type().get_bit_width();
-    let intrinsic_bits = int_ty.get_bit_width();
-    if operand_bits != intrinsic_bits {
-        return Err(internal_err(msg::bit_intrinsic_width_mismatch(
-            intrinsic,
-            operand_bits,
-            intrinsic_bits,
-        )));
-    }
-    let arg = raw;
+    let arg = check_intrinsic_width(cg.lower_int(&args[0])?, int_ty, intrinsic)?;
     let fn_ty = if needs_is_zero_poison {
         int_ty.fn_type(
             &[
@@ -278,4 +297,28 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     };
     let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     cg.call_basic_value(site, msg::bit_intrinsic_no_value(intrinsic))
+}
+
+/// Verify a lowered operand's width equals the monomorphic intrinsic's
+/// width and return it typed. The LLVM bit intrinsics are monomorphic on
+/// width, and sema's implicit-widening cast brings the operand to the
+/// exact width upstream, so a mismatch here is a sema↔codegen drift —
+/// surfaced as an internal error, never silently patched (a zext would
+/// inflate `ctlz`'s leading-zero count). Shared by the rotate and the
+/// count/permute lowerers so the guard lives once.
+fn check_intrinsic_width<'ctx>(
+    value: IntValue<'ctx>,
+    int_ty: IntType<'ctx>,
+    intrinsic: &str,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let value_bits = value.get_type().get_bit_width();
+    let intrinsic_bits = int_ty.get_bit_width();
+    if value_bits != intrinsic_bits {
+        return Err(internal_err(msg::bit_intrinsic_width_mismatch(
+            intrinsic,
+            value_bits,
+            intrinsic_bits,
+        )));
+    }
+    Ok(value)
 }

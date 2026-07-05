@@ -13,6 +13,7 @@
 //! choice between inline and libc call based on its own heuristic.
 
 use crate::error::CodegenError;
+use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use inkwell::attributes::{Attribute, AttributeLoc};
@@ -21,8 +22,9 @@ use inkwell::module::Module;
 use inkwell::values::{FunctionValue, PointerValue};
 use inkwell::AddressSpace;
 
-/// LLVM symbol for the `i64`-length `@llvm.memcpy.inline` intrinsic.
-const INTR_MEMCPY_INLINE: &str = "llvm.memcpy.inline.p0.p0.i64";
+/// LLVM symbol for the `i64`-length `@llvm.memcpy.inline` intrinsic —
+/// the single source of the spelling is [`labels::LL_INTR_MEMCPY_INLINE_I64`].
+const INTR_MEMCPY_INLINE: &str = labels::LL_INTR_MEMCPY_INLINE_I64;
 
 /// Idempotently fetch / declare `@llvm.memcpy.inline.p0.p0.i64` on
 /// the module.
@@ -65,7 +67,7 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     // attribute is rejected for `align <= 1`, where the default ABI
     // alignment already applies.
     if align > 1 {
-        let kind = Attribute::get_named_enum_kind_id("align");
+        let kind = Attribute::get_named_enum_kind_id(attr::names::PARAM_ALIGN);
         debug_assert!(kind != 0, "LLVM build does not expose `align`");
         if kind != 0 {
             let attr_dst = cg.context.create_enum_attribute(kind, align as u64);

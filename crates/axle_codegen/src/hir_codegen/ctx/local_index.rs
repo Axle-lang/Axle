@@ -59,7 +59,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let Some(max_id) = max_id else {
             return;
         };
-        index.resize(max_id as usize + 1, LOCAL_INDEX_NONE);
+        // `saturating_add(1)` mirrors `DenseMap::insert`'s guard: on a
+        // 32-bit host `max_id == u32::MAX` (the `LOCAL_INDEX_NONE`
+        // sentinel value) would overflow `usize + 1`. `max_id` is bounded
+        // far below that by `MAX_FUNCTION_PARAMS` / size limits in
+        // practice, so the guard never triggers — it keeps the two
+        // vec-sizing sites defensively consistent.
+        index.resize((max_id as usize).saturating_add(1), LOCAL_INDEX_NONE);
         for (pos, local) in f.locals.iter().enumerate() {
             // A duplicate `LocalId` would be a sema-side write-once
             // violation; last-writer-wins keeps the index total and

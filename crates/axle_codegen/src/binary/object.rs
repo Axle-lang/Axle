@@ -84,19 +84,9 @@ pub fn module_to_binary_with_cpu(
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     crate::pin_module_layout(module, target.triple());
-
-    // Wrap the scratch dir in a Drop guard so a `?` short-circuit out of
-    // `compile_module_to_object` or `link_to_executable` still cleans up.
-    let scratch = TempBuildDir::new()?;
-    let obj_file = scratch.path().join(if target.is_windows() {
-        OBJ_FILE_WINDOWS
-    } else {
-        OBJ_FILE_UNIX
-    });
-
-    compile_module_to_object(module, &obj_file, cpu, opt)?;
-    link_to_executable(target, scratch.path(), &obj_file, output, link)?;
-    Ok(())
+    emit_and_link(target, output, link, |obj_file| {
+        compile_module_to_object(module, obj_file, cpu, opt)
+    })
 }
 
 /// Variant of [`module_to_binary_with_cpu`] that reuses a target
@@ -112,15 +102,31 @@ pub fn module_to_binary_with_machine(
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     crate::pin_module_layout(module, target.triple());
+    emit_and_link(target, output, link, |obj_file| {
+        machine
+            .write_to_file(module, FileType::Object, obj_file)
+            .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))
+    })
+}
+
+/// Set up the per-build scratch dir + object-file path, run `write_obj`
+/// to emit the object into it, then link the object into `output`.
+/// Shared by the CPU-aware and pre-built-machine object-emit entry
+/// points; the `TempBuildDir` `Drop` still cleans up the scratch dir on
+/// any `?` short-circuit out of `write_obj` or the link step.
+fn emit_and_link(
+    target: &TargetSpec,
+    output: &Path,
+    link: &LinkConfig,
+    write_obj: impl FnOnce(&Path) -> Result<(), CodegenError>,
+) -> Result<(), CodegenError> {
     let scratch = TempBuildDir::new()?;
     let obj_file = scratch.path().join(if target.is_windows() {
         OBJ_FILE_WINDOWS
     } else {
         OBJ_FILE_UNIX
     });
-    machine
-        .write_to_file(module, FileType::Object, &obj_file)
-        .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))?;
+    write_obj(&obj_file)?;
     link_to_executable(target, scratch.path(), &obj_file, output, link)?;
     Ok(())
 }
