@@ -49,7 +49,7 @@ impl Walker<'_> {
     /// every `Assign` node in `e` — not only a top-level `a = c`, but one
     /// nested in a compound expression (`(a = c) + d`), an argument
     /// (`f(a = c)`), or a value-position block arm. The aliasing notion for
-    /// the three single-owner backings is identical (`peel_to_local` over
+    /// the four single-owner backings is identical (`peel_to_local` over
     /// the owning registry), so a reassignment `a = c` between two locals of
     /// the same backing kind drops `a`'s cleanup and lets the canonical
     /// owner `c` release the shared backing once. `a`'s previous backing
@@ -78,6 +78,15 @@ impl Walker<'_> {
             // A `Weak<T>` slot: both `WeakDec`s would decrement the same
             // weak count (no `WeakInc` to balance an alias).
             if self.owned_weak_locals.contains(&target) && self.owned_weak_locals.contains(&src) {
+                self.deregister_cleanup(target);
+            }
+            // A stack-promoted class value with a synthesized destructor:
+            // both scope-exit `StackDtor`s would run the destructor on the
+            // now-shared storage, freeing its owned fields twice. Collapse
+            // onto the canonical owner `src` so the object is dtor'd once.
+            if self.stack_dtor_classes.contains_key(&target)
+                && self.stack_dtor_classes.contains_key(&src)
+            {
                 self.deregister_cleanup(target);
             }
         }

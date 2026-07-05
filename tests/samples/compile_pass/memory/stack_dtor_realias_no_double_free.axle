@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// Reassigning one stack-dtor'd class local onto another (`saved = bag`,
+// both a class whose `drop()` frees a heap buffer, both stack-promoted
+// by escape analysis) must not run the destructor on the shared object
+// twice at scope exit. The declaration-time alias collapse only catches
+// `let b = a`; a reassignment left both `saved` (now aliasing bag's
+// storage) and `bag` registered for a scope-exit `StackDtor`, so the
+// last iteration's buffer was freed twice (bag's dtor at the end of the
+// iteration, saved's dtor at scope exit) — a double-free →
+// STATUS_HEAP_CORRUPTION / abort. The target's own scope-exit dtor is
+// now dropped on an aliasing reassignment, so each buffer is freed
+// exactly once (saved's original buffer leaks — memory-safe, the same
+// shape a plain overwrite of a single owner already leaks). Looping the
+// realias 50 times turns a regression into a crash; exit 0 proves one
+// destructor per shared object.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Bag2 {
+    buf : i64;
+
+    constructor() {
+        unsafe {
+            this.buf = libc_malloc(16) as i64;
+        }
+    }
+    drop() {
+        unsafe {
+            libc_free(this.buf as ptr);
+        }
+    }
+}
+
+fn main() : i32 {
+    let saved : Bag2 = new Bag2();
+    let i : i32 = 0;
+    while (i < 50) {
+        let bag : Bag2 = new Bag2();
+        saved = bag; // saved now aliases bag's storage; dtor once, not twice
+        i = i + 1;
+    }
+    return 0;
+}
