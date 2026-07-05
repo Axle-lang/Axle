@@ -47,6 +47,11 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     use inkwell::types::AsTypeRef;
     use inkwell::values::AsValueRef;
+    // The index operand is lowered before the receiver base pointer is
+    // resolved. Sema normalises index operands (a side-effectful index is
+    // hoisted to its own statement), so `idx` here is side-effect-free and
+    // the evaluation order relative to the receiver is not observable —
+    // the two orderings are interchangeable for the values that reach here.
     let idx_raw = cg.lower_int(idx)?;
     // Widen the GEP index to i64 (the canonical pointer-arithmetic
     // width on x86-64). Without this, LLVM emits the GEP at the

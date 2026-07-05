@@ -293,11 +293,8 @@ fn emit_fast_path<'ctx, 'hir>(
     // path. Telling LLVM via @llvm.assume lets downstream null-check
     // elimination drop any redundant `base != null` guards later.
     let is_nonnull = cg.ir().is_not_null(base, labels::LL_ARENA_BASE_NONNULL)?;
-    cg.ir().call(
-        assume_fn,
-        &[is_nonnull.into()],
-        labels::LL_ARENA_BASE_ASSUME,
-    )?;
+    cg.ir()
+        .call(assume_fn, &[is_nonnull.into()], labels::LL_NOOP)?;
     cg.ir()
         .store(globals.cursor.as_pointer_value(), sites.new_cur)?;
     // SAFETY: the `arena.fits` ULE check above guarantees

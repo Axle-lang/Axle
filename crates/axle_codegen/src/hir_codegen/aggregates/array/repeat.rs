@@ -74,8 +74,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
             // an internal-invariant guard, never a user-reachable path.
             let byte = fill_byte_v
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL))?;
-            let is_zero_fill = fill_byte == Some(0);
-            let buffer = try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte, is_zero_fill)?
+            let buffer = try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte)?
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_FAILED))?;
             Ok(buffer.into())
         }

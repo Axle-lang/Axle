@@ -20,6 +20,15 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
 
     let arr_ty = llvm_ty.into_array_type();
+    // Sema derives an `[a, b, c]` literal's `Static(N)` from its element
+    // count, so `array_ty`'s stamped `N` equals `elements.len()`. The
+    // `[0, i]` GEP + store below rely on that equality for in-bounds
+    // addressing; assert it in debug builds as defence in depth.
+    debug_assert_eq!(
+        arr_ty.len() as usize,
+        elements.len(),
+        "array literal element count must match the stamped [N x T] length",
+    );
     let elem_hir = array_ty.array_element();
     let i32_ty = cg.context.i32_type();
     for (i, e) in elements.iter().enumerate() {
@@ -30,9 +39,10 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         };
         let idx0 = i32_ty.const_int(0, false);
         let idx_i = i32_ty.const_int(i as u64, false);
-        // SAFETY: `i` ranges over `0..elements.len()`, and the alloca was
-        // typed `[elements.len() x T]`, so the `[0, i]` GEP addresses an
-        // in-bounds slot of the array.
+        // SAFETY: `i` ranges over `0..elements.len()`, and sema guarantees
+        // the stamped array type is `[elements.len() x T]` (asserted above),
+        // so the alloca is `[N x T]` with `N == elements.len()` and the
+        // `[0, i]` GEP addresses an in-bounds slot of the array.
         let gep = unsafe {
             cg.mcg.builder.build_in_bounds_gep(
                 arr_ty.as_basic_type_enum(),

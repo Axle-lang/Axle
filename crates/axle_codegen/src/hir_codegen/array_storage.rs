@@ -13,8 +13,11 @@
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
+use axle_codegen_kernel::expect_int;
 use axle_hir::{HirLValue, HirType};
+use inkwell::values::BasicValueEnum;
 
 /// `true` when the lvalue points at an array slot — the only case
 /// where storage may be wider than the HIR element type. Other lvalue
@@ -30,9 +33,6 @@ use axle_hir::{HirLValue, HirType};
 pub(in crate::hir_codegen) fn is_array_element_target(lv: &HirLValue) -> bool {
     matches!(lv, HirLValue::Index { .. })
 }
-use crate::hir_codegen::ctx::llvm_helpers;
-use axle_codegen_kernel::expect_int;
-use inkwell::values::BasicValueEnum;
 
 /// Convert a value loaded from an array slot back to its HIR shape.
 /// Currently a `trunc i8 → i1` for `Bool`; pass-through otherwise.
@@ -94,7 +94,7 @@ pub(in crate::hir_codegen) fn widen_to_storage<'ctx, 'hir>(
 /// the i8 operand of that trunc. `None` otherwise (constant, phi,
 /// other compute, or wider source). Used to short-circuit
 /// `zext i1 (trunc i8 X) → i8` back to `X`.
-fn trunc_from_i8_source<'ctx>(v: BasicValueEnum<'ctx>) -> Option<BasicValueEnum<'ctx>> {
+fn trunc_from_i8_source(v: BasicValueEnum) -> Option<BasicValueEnum> {
     let int_v = match v {
         BasicValueEnum::IntValue(iv) => iv,
         _ => return None,

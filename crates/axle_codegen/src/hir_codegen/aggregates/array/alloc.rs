@@ -29,6 +29,12 @@ use axle_codegen_kernel::expect_ptr;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_hir::HirAllocStrategy;
 
+/// LLVM attribute-kind names handed to inkwell's
+/// `Attribute::get_named_enum_kind_id`. Named here so each string appears
+/// once rather than inline at its `create_enum_attribute` call site.
+const ATTR_ALIGN: &str = "align";
+const ATTR_DEREFERENCEABLE_OR_NULL: &str = "dereferenceable_or_null";
+
 /// Stack-allocation fast path: when `count` and `sizeof(elem)` are
 /// statically known and their product is ≤ `STACK_ALLOC_BYTES_MAX`,
 /// allocate the buffer via an entry-block `alloca [N x T]` and fill
@@ -40,7 +46,6 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
     count_v: IntValue<'ctx>,
     fill: IntValue<'ctx>,
-    is_zero_fill: bool,
 ) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
     let count_const = match count_v.get_zero_extended_constant() {
         Some(c) => c,
@@ -68,15 +73,12 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     let arr_ty = elem_ty.array_type(count_const as u32);
     let alloca = cg.build_entry_alloca(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 
-    // memset the buffer in one shot. `is_zero_fill` lets LLVM emit a
-    // shorter sequence (the `0` immediate is folded into the
-    // intrinsic), but the fill-byte path is taken for non-zero
-    // replicable values too (e.g. `i32[4](-1)` widens to byte
-    // 0xFF).
+    // memset the buffer in one shot. A zero fill folds the `0` immediate
+    // into the intrinsic; a non-zero byte-replicable value (e.g.
+    // `i32[4](-1)` widened to byte 0xFF) takes the same path.
     let i64_ty = cg.context.i64_type();
     let len_const = i64_ty.const_int(total, false);
     let alignment = elem_size.clamp(1, 16) as u32;
-    let _ = is_zero_fill; // both branches collapse to the same memset call today
     cg.ir().memset(alloca, alignment, fill, len_const)?;
     Ok(Some(alloca))
 }
@@ -152,7 +154,7 @@ fn attach_alloc_align<'ctx, 'hir>(
 ) {
     let elem_size = static_size_bytes(elem_ty).unwrap_or(1);
     let alignment = elem_size.clamp(1, 16);
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("align");
+    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(ATTR_ALIGN);
     let attr = cg.context.create_enum_attribute(kind, alignment);
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
 }
@@ -165,7 +167,7 @@ fn attach_dereferenceable<'ctx, 'hir>(
     site: CallSiteValue<'ctx>,
     bytes: u64,
 ) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("dereferenceable_or_null");
+    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(ATTR_DEREFERENCEABLE_OR_NULL);
     let attr = cg.context.create_enum_attribute(kind, bytes);
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
 }

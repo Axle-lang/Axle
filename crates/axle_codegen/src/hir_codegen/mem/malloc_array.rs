@@ -289,7 +289,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
         labels::LL_ARR_SIZE_OVF_PANIC,
         labels::LL_ARR_SIZE_OVF_OK,
         labels::LL_ARR_SIZE_OVF_ABORT,
-        "array allocation: size overflow",
+        axle_common::abi::ARRAY_ALLOC_SIZE_OVERFLOW_MSG,
     )?;
     Ok(total)
 }
@@ -384,6 +384,6 @@ fn emit_array_size_guard<'ctx, 'hir>(
         labels::LL_ARR_SIZE_PANIC,
         labels::LL_ARR_SIZE_OK,
         labels::LL_ARR_SIZE_ABORT,
-        "array allocation: count must be > 0",
+        axle_common::abi::ARRAY_ALLOC_COUNT_NONPOSITIVE_MSG,
     )
 }

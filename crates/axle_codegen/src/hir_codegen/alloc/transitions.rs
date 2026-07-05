@@ -39,7 +39,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 use axle_codegen_kernel::expect_ptr;
-use axle_common::abi::symbol;
+use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirNodeId, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
@@ -78,8 +78,12 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
         .lower_expr(inner)?
         .expect_pointer("Shared::wrap source")?;
     let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
+    // Resolve the allocator/deallocator through the one role→symbol table
+    // (CONV-005) so this consumed-buffer `free` below can never diverge
+    // from the `free` the paired allocation sites emit.
+    let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
     let shared = expect_ptr(
-        RuntimeCall::new(cg, symbol::SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
+        RuntimeCall::new(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
             .arg_int(size)
             .build_basic(labels::LL_SHARED_ALLOC)?,
         "axle_shared_alloc returns a pointer",
@@ -102,8 +106,10 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // mis-states the ABI.
     cg.ir().memcpy(shared, 1, src, 1, size)?;
     // The operand is `Consumed` at sema (and excluded from
-    // drop-insertion), so reclaim its old buffer here.
-    RuntimeCall::new(cg, symbol::FREE, RuntimeReturn::Void)
+    // drop-insertion), so reclaim its old buffer here — through the
+    // resolver so this `free` matches the allocator's `free` symbol.
+    let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
+    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(src)
         .build(labels::LL_SHARE_WRAP_FREE)?;
     Ok(shared.into())
@@ -149,7 +155,8 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     cg.ir().position(unique_bb);
     let own = cg.emit_struct_malloc(st)?;
     cg.ir().memcpy(own, 1, shared, 1, size)?;
-    RuntimeCall::new(cg, symbol::SHARED_FREE, RuntimeReturn::Void)
+    let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
+    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
     cg.ir().br(end_bb)?;
