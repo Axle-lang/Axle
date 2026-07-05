@@ -13,6 +13,13 @@ loops into single library calls. None of them changes the
 program's observable behaviour ; they exist so the optimiser
 sees the simplest equivalent shape.
 
+A `for … of` counter is incremented with signed-overflow (`nsw`)
+semantics, so a **negative-capable** range such as
+`for (i of -3..3)` counts correctly across zero. The stronger
+unsigned-overflow (`nuw`) annotation on the step is applied **only**
+when both bounds are provably non-negative — it must never mark a
+step that crosses zero, or the induction value would be poisoned.
+
 ## `memset` / `memcpy` recognition
 
 Two `for-of-range` patterns collapse into a single library call :

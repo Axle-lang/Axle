@@ -88,7 +88,14 @@ match s {
 ```
 
 A `match` that names every variant needs no `_` arm; a missing variant is a
-compile error.
+compile error. An arm may name a variant **bare** — `Circle(r)` or `Empty`
+without the `Shape::` prefix — and it resolves against the scrutinee's enum
+as that variant, not as a fresh catch-all binding.
+
+An **or-pattern** arm (`A | B`) may match several tags at once but may **not**
+bind a value on any branch — `Some(x) | None` is rejected, because the `None`
+branch would leave `x` uninitialised. Match the tag alone (`Some(_) | None`)
+or split the binding into its own arm.
 
 ## Primitive types
 
@@ -279,9 +286,10 @@ Two guard rails on the numeric operators:
   (nearest), `Math::truncToInt(x)` (toward zero), `Math::floorToInt(x)`
   or `Math::ceilToInt(x)` instead; each returns an `i64` and saturates
   an out-of-range value (`NaN` maps to `0`).
-- Division by zero is an **error**, never an `Inf` / `NaN` producer:
-  a literal `x / 0` is rejected at compile time, and a runtime zero
-  divisor traps instead of diverging.
+- Division by zero is an **error**, never an `Inf` / `NaN` producer.
+  A literal zero divisor — integer `x / 0` or float `x / 0.0` alike —
+  is rejected at compile time (**E0019**); float division does not
+  yield IEEE `±Inf`. A runtime zero divisor traps instead of diverging.
 
 ## Structs — value semantics
 
