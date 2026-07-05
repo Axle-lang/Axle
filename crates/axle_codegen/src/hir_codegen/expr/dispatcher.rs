@@ -124,14 +124,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::WeakDec(inner) => transitions::emit_weak_dec(cg, inner),
 
         HirExprKind::RangeBinary(r) => {
-            // Lower as a `{ T, T, i1 }` struct value. The element
-            // type comes from `expr.ty`'s `Range(elem)` payload set
-            // by sema (read via the `range_elem` accessor).
-            let elem_ty = expr
-                .ty
-                .range_elem()
-                .ok_or_else(|| internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE))?;
-            range_value::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
+            range_value::range_binary(cg, &r.lo, &r.hi, r.inclusive, &expr.ty)
         }
         HirExprKind::StringConcat { parts } => strings::string_concat(cg, parts),
 

@@ -38,12 +38,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // emit the `@llvm.<op>.f64` intrinsic instead of a `call
             // @<sym>` into libm — codegen reads the stamped fact off the
             // callee (CONV-001), never inspecting the symbol name.
-            if let Some(kind) = cg
-                .hir
-                .functions
-                .get(id.0 as usize)
-                .and_then(|f| f.intrinsic)
-            {
+            if let Some(kind) = cg.hir.try_function(*id).and_then(|f| f.intrinsic) {
                 return crate::hir_codegen::ops::lower_float_intrinsic(cg, kind, args);
             }
             let fn_val = cg.resolve_function(*id)?;

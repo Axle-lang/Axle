@@ -29,6 +29,14 @@ impl HirProgram {
             .expect("FunctionId is always minted from this program's push_function")
     }
 
+    /// Fallible function lookup — `None` for an out-of-range id.
+    /// Keeps the `FunctionId.0`-as-index unwrapping in one place so
+    /// consumers that read a stamped field off the callee (codegen's
+    /// intrinsic check) never spell the raw `id.0 as usize` at the site.
+    pub fn try_function(&self, id: FunctionId) -> Option<&HirFunction> {
+        self.functions.get(id.0 as usize)
+    }
+
     /// `true` when the function `id` is in the analyzer's `may_throw`
     /// set — i.e. its body can possibly propagate an exception to
     /// the caller. Codegen consults this at every call site to
