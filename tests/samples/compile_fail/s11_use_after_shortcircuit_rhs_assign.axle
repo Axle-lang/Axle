@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0010
+// E0010: `x` is assigned only inside the short-circuit RHS of `c && …`.
+// When `c` is false the RHS never runs, so the later read reaches with
+// `x` still uninitialised. The definite-assignment join now treats the
+// `&&` RHS as a conditional branch and drops the RHS-only assignment
+// (previously the RHS was walked straight-line, masking this E0010).
+// The condition is a parameter so no pass can constant-fold it away.
+fn choose(c : bool) : i32 {
+    let x : i32;
+    let ok : bool = c && ((x = 1) > 0);
+    if (ok) {
+        return 1;
+    }
+    return x;
+}
+
+fn main() : i32 {
+    return choose(false);
+}

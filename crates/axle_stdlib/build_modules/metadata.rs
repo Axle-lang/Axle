@@ -27,7 +27,6 @@ pub(crate) fn build_stdlib_metadata(
         Visibility, CURRENT_SCHEMA_VERSION,
     };
     use axle_hir::HirTypeDef;
-    use std::collections::HashMap;
 
     let mut modules = Vec::with_capacity(compiled.len());
     // Empty fallback for modules that declare nothing (e.g. utility
@@ -228,7 +227,25 @@ pub(crate) fn build_stdlib_metadata(
                         backing: hir_type_to_ref_with_hir(hir, backing),
                         variants: variants
                             .iter()
-                            .map(|v| (v.name.clone(), v.discriminant))
+                            .map(|v| {
+                                // The export schema carries only (name,
+                                // discriminant) — no variant fields. A stdlib
+                                // enum with a payload variant would be
+                                // synthesised cross-module as all-nullary
+                                // (a silent miscompile), so reject it loudly
+                                // at build time. Latent: no stdlib enum has a
+                                // payload today.
+                                assert!(
+                                    v.fields.is_empty(),
+                                    "axle_stdlib build: enum `{}` variant `{}` \
+                                     has a payload; stdlib enums must be \
+                                     payload-free (the metadata schema cannot \
+                                     carry variant fields).",
+                                    name,
+                                    v.name,
+                                );
+                                (v.name.clone(), v.discriminant)
+                            })
                             .collect(),
                     },
                     doc: module_docs.and_then(|d| d.for_type(name)),
@@ -271,7 +288,12 @@ pub(crate) fn build_stdlib_metadata(
         prelude.builtin_classes.insert(name, module);
     }
 
-    let mut internal_functions = HashMap::new();
+    // Seed every internal role from the canonical defaults, then overlay
+    // the prelude `[internal]` entries. The shipped blob is thus
+    // self-sufficient (all 14 roles) rather than the ≤3 the prelude names,
+    // so a consumer reading the shipped `internal_functions` directly
+    // (rather than `with_defaults()`) can't silently miss a role.
+    let mut internal_functions = StdlibMetadata::with_defaults().internal_functions;
     for (name, module) in &prelude_toml.internals {
         let Some(role) = internal_role_for(name) else {
             panic!(

@@ -30,7 +30,10 @@ pub const FN_COLD: &str = "cold";
 pub const PARAM_NONNULL: &str = "nonnull";
 pub const PARAM_NOUNDEF: &str = "noundef";
 pub const PARAM_NOALIAS: &str = "noalias";
-pub const PARAM_DEREFERENCEABLE: &str = "dereferenceable";
+/// `align(N)` — integer-payload param attribute (the pointee
+/// alignment in bytes). Stamped on the `@llvm.memcpy.inline` pointer
+/// args so LLVM can widen the inlined load+store to a vector store.
+pub const PARAM_ALIGN: &str = "align";
 
 // ── Return-position enum attributes ──────────────────────────────────────────
 pub const RET_NOALIAS: &str = "noalias";

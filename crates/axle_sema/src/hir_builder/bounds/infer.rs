@@ -265,6 +265,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -361,6 +362,7 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lit(i64::MAX)),
                 rhs: Box::new(lit(1)),
@@ -410,6 +412,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(local),
                 rhs: Box::new(lit(1)),

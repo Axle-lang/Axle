@@ -77,16 +77,39 @@ pub(crate) fn check(
 /// Pushes the relevant diagnostic and returns `None` on any miss.
 fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<TypeId> {
     let ExpressionKind::Identifier(ns_name) = &namespace.kind else {
-        ctx.err(SemanticError::undefined_namespace(
-            "(complex expression)",
-            namespace.span,
-        ));
+        // A module-qualified path (`Module::Color::Red`) parses with a
+        // `ScopedPath` namespace. Name the real cause instead of the opaque
+        // "(complex expression)" so the user isn't misled toward an
+        // undefined-namespace fix.
+        if let Some(path) = render_scoped_path(namespace) {
+            ctx.err(SemanticError::qualified_path_unsupported(
+                &path,
+                namespace.span,
+            ));
+        } else {
+            ctx.err(SemanticError::undefined_namespace(
+                "(complex expression)",
+                namespace.span,
+            ));
+        }
         return None;
     };
     if let Some(id) = ctx.naming.ids.lookup_type(ns_name) {
         return Some(id);
     }
     if ctx.stdlib_meta.find_enum_any_module(ns_name).is_some() {
+        // Two stdlib modules declaring an enum of the same name make a bare
+        // `Name::Variant` reference ambiguous — `find_enum_any_module`
+        // resolves it first-wins, which would silently graft one enum's
+        // discriminants. Reject rather than miscompile. (Latent: stdlib enum
+        // names are unique today, so this never fires.)
+        if ctx.stdlib_meta.enum_module_count(ns_name) > 1 {
+            ctx.err(SemanticError::ambiguous_stdlib_enum(
+                ns_name,
+                namespace.span,
+            ));
+            return None;
+        }
         if let Some(id) =
             crate::hir_builder::stdlib_class::synthesize_enum(ctx, ns_name, namespace.span)
         {
@@ -95,6 +118,21 @@ fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<Ty
     }
     ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
     None
+}
+
+/// Render a scoped-path expression back to `A::B::C` source form for a
+/// diagnostic, or `None` for any other shape. Only `Identifier` and
+/// `ScopedPath` are module-qualifier segments; anything else (a call,
+/// index, …) is a genuinely complex expression the caller reports
+/// separately.
+fn render_scoped_path(expr: &AstExpression) -> Option<String> {
+    match &expr.kind {
+        ExpressionKind::Identifier(name) => Some(name.clone()),
+        ExpressionKind::ScopedPath { namespace, name } => {
+            Some(format!("{}::{}", render_scoped_path(namespace)?, name))
+        }
+        _ => None,
+    }
 }
 
 /// When `ns_id` is an enum that has **no** variant named `name`, return

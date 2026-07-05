@@ -33,6 +33,23 @@ impl SemanticError {
     );
 
     def_error!(
+        ambiguous_stdlib_enum(name: &str) = E0017,
+        "ambiguous enum `{name}` — more than one stdlib module declares an \
+         enum with this name, so a bare `{name}::…` reference cannot pick one",
+        hint = "This is a stdlib-internal name collision; report it. Enum \
+                names are expected to be unique across stdlib modules."
+    );
+
+    def_error!(
+        qualified_path_unsupported(path: &str) = E0017,
+        "module-qualified paths are not supported here: `{path}`",
+        hint = "Reference the enum or type by its own name (`Color::Red`), \
+                not through a module qualifier (`module::Color::Red`) — \
+                stdlib and sibling-module names resolve without the module \
+                prefix."
+    );
+
+    def_error!(
         tuple_access_on_non_tuple(found: &str) = E0001,
         "`.N` element access requires a tuple value, but the receiver \
          has type `{found}`"

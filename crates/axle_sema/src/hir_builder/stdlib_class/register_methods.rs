@@ -32,7 +32,7 @@ pub(super) fn register_methods(
     for method_name in &export.methods {
         // Stdlib functions export their class methods as
         // `"ClassName.methodName"` — see `axle_stdlib/build.rs`.
-        let qualified = format!("{}.{}", class_name, method_name);
+        let qualified = axle_hir::naming::qualified_method_key(class_name, method_name);
         let Some(export_fn) = ctx
             .stdlib_meta
             .lookup_function(module_path, &qualified)

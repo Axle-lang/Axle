@@ -1,8 +1,11 @@
 //! Target specification: platform, architecture, and LLVM target triple.
 //!
-//! This module is pure — no I/O, no side effects, no inkwell imports.
-//! It computes a TargetSpec from explicit Platform + Arch values,
-//! enabling runtime target selection and cross-compilation.
+//! Side-effect free except one host-detection warning: no inkwell
+//! imports and no file/network I/O. `host()` emits a single `eprintln!`
+//! when it meets an unrecognised host arch (falling back to `X86_64`);
+//! every other path just computes a `TargetSpec` from explicit
+//! Platform + Arch values, enabling runtime target selection and
+//! cross-compilation.
 
 /// CPU architecture for the compilation target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

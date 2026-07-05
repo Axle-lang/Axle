@@ -60,7 +60,7 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
             // `cached_heap_pointer_payload` only loads for pointer-like
             // / dynamic-array receivers, so the static-array case is
             // handled here directly.
-            if is_static_array(&receiver.ty) {
+            if receiver.ty.is_static_array() {
                 load_cached_heap_pointer(cg, alloca, key)
             } else {
                 cached_heap_pointer_payload(cg, &receiver.ty, alloca, key)
@@ -179,14 +179,7 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
     // loaded buffer. Without this, `local[i]` GEPs into the alloca's
     // pointer-storage slot instead of the heap buffer, corrupting
     // memory the moment a write hits an "index ≥ 1" cell.
-    let is_dynamic_array = matches!(
-        receiver_ty,
-        HirType::Array {
-            size: axle_hir::ArraySize::Dynamic,
-            ..
-        }
-    );
-    if !receiver_ty.is_pointer_like() && !is_dynamic_array {
+    if !receiver_ty.is_pointer_like() && !receiver_ty.is_dynamic_array() {
         // Inline arrays / scalars: no load to elide, no cache entry
         // to maintain. Skip the cache machinery.
         return Ok(slot_ptr);
@@ -215,17 +208,6 @@ fn direct_slot_ptr<'ctx>(
             &receiver.ty,
         ))),
     }
-}
-
-/// `true` when `ty` is a statically-sized inline array (`T[N]`).
-fn is_static_array(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::Array {
-            size: axle_hir::ArraySize::Static(_),
-            ..
-        }
-    )
 }
 
 /// Load the heap-buffer pointer held in `slot_ptr` once per block,

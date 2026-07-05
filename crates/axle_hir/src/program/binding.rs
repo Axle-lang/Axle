@@ -90,10 +90,10 @@ impl HirParameter {
     /// Mirrors the spelling sema's HIR builder emits, so call sites
     /// that need the same shape (the preregister-signatures pass, the
     /// stdlib synthesiser, ad-hoc tests) reach for one constructor
-    /// instead of redeclaring every field. The `ty` defaults to the
-    /// by-value `User(class)`; the emission sites that pass `self` as a
-    /// pointer (instance-method/destructor bodies) override it with
-    /// `HeapOwned<User(class)>`.
+    /// instead of redeclaring every field. The `ty` is the by-value
+    /// `User(class)`; the emission sites that pass `self` as a pointer
+    /// (instance-method / constructor / destructor bodies) use
+    /// [`Self::self_ptr`] instead.
     pub fn self_param(class: crate::ids::TypeId, span: Span) -> Self {
         Self {
             id: ParamId::new(0),
@@ -102,6 +102,21 @@ impl HirParameter {
             ownership: OwnershipKind::Borrowed,
             span,
             ..Default::default()
+        }
+    }
+
+    /// [`Self::self_param`] in its pointer shape —
+    /// `HeapOwned<User(class)>`. The single source of the form every
+    /// emitted instance-method / constructor / destructor body carries:
+    /// the receiver crosses the ABI as a pointer and its field
+    /// accesses GEP through it. The by-value [`Self::self_param`]
+    /// remains only for the pre-registration placeholder (rewritten in
+    /// pass 3) and for stdlib handle-class ctors, whose synthetic
+    /// `self` is stripped from the native stub's signature.
+    pub fn self_ptr(class: crate::ids::TypeId, span: Span) -> Self {
+        Self {
+            ty: HirType::HeapOwned(Box::new(HirType::User(class))),
+            ..Self::self_param(class, span)
         }
     }
 

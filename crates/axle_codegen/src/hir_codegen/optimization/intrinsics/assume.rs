@@ -23,8 +23,9 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{FunctionValue, IntValue};
 
-/// LLVM symbol for the i1 `@llvm.assume(i1 %cond)` intrinsic.
-const INTR_ASSUME: &str = "llvm.assume";
+/// LLVM symbol for the i1 `@llvm.assume(i1 %cond)` intrinsic — the
+/// single source of the spelling is [`labels::LL_INTR_ASSUME`].
+const INTR_ASSUME: &str = labels::LL_INTR_ASSUME;
 
 /// Idempotently fetch / declare `@llvm.assume(i1)` on the module.
 /// Public so the few hot-path sites that inline their own assume

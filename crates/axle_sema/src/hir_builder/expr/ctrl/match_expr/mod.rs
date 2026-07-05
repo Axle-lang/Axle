@@ -1,10 +1,12 @@
 //! `match value { arm1, arm2, ... }` — match expression.
 //!
-//! `HirMatchArm` carries the AST `Pattern` verbatim: there is no
-//! dedicated `HirPattern` node, so pattern semantics are evaluated
-//! against the AST shape downstream. Each arm's guard and body are
-//! lowered into HIR; the pattern itself is forwarded untouched. The
-//! result type is taken from the first arm's body.
+//! Each arm carries a `HirPattern` lowered by
+//! [`pattern_lower::convert_pattern`] (variant → `EnumVariant`, or →
+//! `Or`, range → `IntRange`, …); the discriminant / `variant_index` /
+//! field index are stamped here and read as-is by codegen (CONV-001).
+//! Each arm's guard and body are lowered into HIR. The result type is
+//! taken from the first non-`Error` arm's body (so an upstream error in
+//! the first arm doesn't poison the whole match).
 //!
 //! Pattern-lowering helpers live in [`pattern_lower`]; the
 //! orchestrator + exhaustiveness check stay here.
@@ -18,10 +20,10 @@ use crate::hir_builder::expr::convert_expression;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, HirTypeDef};
-use std::collections::HashSet;
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType, LocalId};
+use std::collections::{HashMap, HashSet};
 
-use pattern_lower::{convert_pattern, peel_user_id};
+use pattern_lower::{convert_pattern, enum_def, peel_user_id};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -63,9 +65,17 @@ pub(crate) fn check(
             }
         })
         .collect();
+    // Result type is the first NON-`Error` arm's body type: an
+    // already-diagnosed first arm (`HirType::Error`) must not poison the
+    // whole match and cascade false mismatches onto every later arm.
+    // Falls back to the first arm's type (all-`Error`), then `Unit` (no
+    // arms). A full LUB across arms is tracked in `remaining.md`.
     let ty = hir_arms
-        .first()
-        .map(|a| a.body.ty.clone())
+        .iter()
+        .map(|a| &a.body.ty)
+        .find(|t| !matches!(t, HirType::Error))
+        .or_else(|| hir_arms.first().map(|a| &a.body.ty))
+        .cloned()
         .unwrap_or(HirType::Unit);
     // All arm bodies must share a compatible type — the whole
     // match expression collapses to one slot, so mixing `42` and
@@ -99,7 +109,9 @@ fn check_exhaustiveness(
     scrutinee_ty: &HirType,
     span: Span,
 ) {
-    if matches!(scrutinee_ty, HirType::Error) || is_match_exhaustive(arms, scrutinee_ty) {
+    if matches!(scrutinee_ty, HirType::Error)
+        || is_match_exhaustive(arms, scrutinee_ty, &ctx.fn_ctx.const_bool_locals)
+    {
         return;
     }
     match missing_enum_variants(ctx, arms, scrutinee_ty) {
@@ -114,10 +126,21 @@ fn check_exhaustiveness(
                 span,
             ));
         }
-        // Non-enum, non-bool, no irrefutable arm — generic.
+        // Non-enum, non-bool, no irrefutable arm.
         None => {
             let pretty = ctx.pretty_type(scrutinee_ty);
-            ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+            // A nullable non-enum (`i32?`, …) whose `null` case no unguarded
+            // arm covers: name `null` explicitly, consistent with the
+            // nullable-enum path, instead of the generic message.
+            let null_uncovered = matches!(scrutinee_ty, HirType::Nullable(_))
+                && !arms
+                    .iter()
+                    .any(|a| a.guard.is_none() && pattern_covers_null(&a.pattern));
+            if null_uncovered {
+                ctx.err(SemanticError::match_not_exhaustive_nullable(&pretty, span));
+            } else {
+                ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+            }
         }
     }
 }
@@ -162,7 +185,11 @@ fn pattern_is_irrefutable(pat: &HirPattern) -> bool {
 /// `match_not_exhaustive` diagnostic. We deliberately don't try to
 /// prove integer / class exhaustiveness — those would need
 /// range-coverage / closed-set analysis well beyond the MVP.
-fn is_match_exhaustive(arms: &[HirMatchArm], scrutinee_ty: &HirType) -> bool {
+fn is_match_exhaustive(
+    arms: &[HirMatchArm],
+    scrutinee_ty: &HirType,
+    const_bools: &HashMap<LocalId, bool>,
+) -> bool {
     let irrefutable =
         |arm: &HirMatchArm| arm.guard.is_none() && pattern_is_irrefutable(&arm.pattern);
     if arms.iter().any(irrefutable) {
@@ -175,7 +202,7 @@ fn is_match_exhaustive(arms: &[HirMatchArm], scrutinee_ty: &HirType) -> bool {
             if arm.guard.is_some() {
                 continue;
             }
-            collect_bool_literals(&arm.pattern, &mut has_true, &mut has_false);
+            collect_bool_literals(&arm.pattern, const_bools, &mut has_true, &mut has_false);
         }
         return has_true && has_false;
     }
@@ -192,31 +219,31 @@ fn missing_enum_variants(
     scrutinee_ty: &HirType,
 ) -> Option<Vec<String>> {
     let enum_id = peel_user_id(scrutinee_ty)?;
-    let variant_names: Vec<String> = ctx
-        .program
-        .types
-        .iter()
-        .find(|(id, _)| *id == enum_id)
-        .and_then(|(_, def)| match def {
-            HirTypeDef::Enum { variants, .. } => {
-                Some(variants.iter().map(|v| v.name.clone()).collect())
-            }
-            _ => None,
-        })?;
+    let (_, variants) = enum_def(ctx, enum_id)?;
+    let variant_names: Vec<String> = variants.iter().map(|v| v.name.clone()).collect();
     let mut covered = HashSet::new();
+    let mut null_covered = false;
     for arm in arms {
         if arm.guard.is_none() {
             collect_covered_variants(&arm.pattern, &mut covered);
+            null_covered = null_covered || pattern_covers_null(&arm.pattern);
         }
     }
-    Some(
-        variant_names
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| !covered.contains(&(*i as u32)))
-            .map(|(_, name)| name)
-            .collect(),
-    )
+    let mut missing: Vec<String> = variant_names
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !covered.contains(&(*i as u32)))
+        .map(|(_, name)| name)
+        .collect();
+    // A `Nullable<Enum>` scrutinee (`Color?`) carries `null` as an extra
+    // inhabitant no enum variant covers. Without an arm matching it the
+    // match falls through to codegen's `unreachable` block on a null
+    // scrutinee — a runtime trap. Count `null` as an obligation so an
+    // all-variants-but-no-null match is reported non-exhaustive.
+    if matches!(scrutinee_ty, HirType::Nullable(_)) && !null_covered {
+        missing.push("null".to_string());
+    }
+    Some(missing)
 }
 
 /// Collect the variant indices an enum pattern covers, descending into
@@ -235,15 +262,44 @@ fn collect_covered_variants(pat: &HirPattern, covered: &mut HashSet<u32>) {
     }
 }
 
-/// Walk a pattern looking for `BoolLiteral` leaves (including those
-/// inside an or-pattern). Used by [`is_match_exhaustive`].
-fn collect_bool_literals(pat: &HirPattern, has_true: &mut bool, has_false: &mut bool) {
+/// `true` when a pattern matches a `null` scrutinee — an explicit `null`
+/// literal (also inside an or-pattern) or an irrefutable wildcard /
+/// binding. Used by [`missing_enum_variants`] to decide whether a
+/// `Nullable<Enum>` match covers its `null` inhabitant.
+fn pattern_covers_null(pat: &HirPattern) -> bool {
+    match pat {
+        HirPattern::NullLiteral => true,
+        HirPattern::Or(branches) => branches.iter().any(pattern_covers_null),
+        other => other.matches_any(),
+    }
+}
+
+/// Walk a pattern looking for `bool`-covering leaves (including those
+/// inside an or-pattern). A `BoolLiteral` covers its value directly; a
+/// `ConstEq` whose value is a `const` boolean local (`match b { YES => …
+/// }`) covers the recorded value of that const. Used by
+/// [`is_match_exhaustive`].
+fn collect_bool_literals(
+    pat: &HirPattern,
+    const_bools: &HashMap<LocalId, bool>,
+    has_true: &mut bool,
+    has_false: &mut bool,
+) {
     match pat {
         HirPattern::BoolLiteral(true) => *has_true = true,
         HirPattern::BoolLiteral(false) => *has_false = true,
+        HirPattern::ConstEq { value } => {
+            if let HirExprKind::Local(id) = &value.kind {
+                match const_bools.get(id) {
+                    Some(true) => *has_true = true,
+                    Some(false) => *has_false = true,
+                    None => {}
+                }
+            }
+        }
         HirPattern::Or(branches) => {
             for b in branches {
-                collect_bool_literals(b, has_true, has_false);
+                collect_bool_literals(b, const_bools, has_true, has_false);
             }
         }
         _ => {}
@@ -255,6 +311,7 @@ mod tests {
     use super::*;
     use axle_ast::pattern::Pattern as AstPattern;
     use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_hir::HirTypeDef;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -388,10 +445,233 @@ mod tests {
             ),
             span: sp(),
         };
-        assert!(is_match_exhaustive(&[arm], &HirType::I32));
+        assert!(is_match_exhaustive(&[arm], &HirType::I32, &HashMap::new()));
         // A plain literal-only or-pattern stays refutable.
         let refutable = HirPattern::Or(vec![HirPattern::IntLiteral(1), HirPattern::IntLiteral(2)]);
         assert!(!pattern_is_irrefutable(&refutable));
+    }
+
+    /// `match x { _ => …, 2 => … }` — the literal arm sits behind an
+    /// unguarded wildcard, so `check_arm_reachability` flags it as dead
+    /// code via `unreachable_match_arm`.
+    #[test]
+    fn test_match_unreachable_arm_after_wildcard_errors() {
+        let mut ctx = LowerCtx::new();
+        let arms = [
+            MatchArm {
+                pattern: AstPattern::Wildcard,
+                guard: None,
+                body: int(1),
+                span: sp(),
+            },
+            MatchArm {
+                pattern: AstPattern::Literal(int(2)),
+                guard: None,
+                body: int(3),
+                span: sp(),
+            },
+        ];
+        let _ = check(&mut ctx, &int(0), &arms, sp());
+        let errs = ctx.take_errors();
+        assert_eq!(
+            errs.len(),
+            1,
+            "exactly the reachability diagnostic, got {errs:?}"
+        );
+        assert!(errs[0].message.contains("unreachable"));
+    }
+
+    /// Arms yielding `i32` then `bool` cannot collapse into the match's
+    /// single value slot — the second arm is diagnosed against the first
+    /// arm's type, and the match keeps that first type (no cascade).
+    #[test]
+    fn test_match_arm_type_mismatch_errors() {
+        let mut ctx = LowerCtx::new();
+        let bool_lit = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
+        let arms = [
+            MatchArm {
+                pattern: AstPattern::Literal(int(1)),
+                guard: None,
+                body: int(10),
+                span: sp(),
+            },
+            MatchArm {
+                pattern: AstPattern::Wildcard,
+                guard: None,
+                body: bool_lit,
+                span: sp(),
+            },
+        ];
+        let e = check(&mut ctx, &int(0), &arms, sp());
+        assert_eq!(e.ty, HirType::I32, "the match keeps the first arm's type");
+        let errs = ctx.take_errors();
+        assert_eq!(
+            errs.len(),
+            1,
+            "exactly the arm-type diagnostic, got {errs:?}"
+        );
+        assert!(errs[0].message.contains("Match arms must share a type"));
+    }
+
+    /// A one-arm match on a three-variant enum is non-exhaustive; the
+    /// diagnostic must NAME each uncovered variant (`match_not_exhaustive_enum`),
+    /// not fall back to the generic "not exhaustive" wording.
+    #[test]
+    fn test_match_enum_missing_variant_named() {
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+        use axle_ast::Mutability;
+        use axle_hir::HirEnumVariant;
+        let mut ctx = LowerCtx::new();
+        let variant = |name: &str, d: i64| HirEnumVariant {
+            name: name.into(),
+            fields: vec![],
+            discriminant: d,
+            span: sp(),
+        };
+        let enum_id = ctx.program.push_type(HirTypeDef::Enum {
+            name: "Color".into(),
+            backing: HirType::I32,
+            variants: vec![variant("Red", 0), variant("Green", 1), variant("Blue", 2)],
+            span: sp(),
+        });
+        // Enum-typed scrutinee: a local `c : Color` referenced by name.
+        let local = ctx.alloc_local_id();
+        ctx.fn_ctx.scope.declare(
+            "c".into(),
+            Symbol {
+                kind: SymbolKind::Local(local),
+                ty: HirType::User(enum_id),
+                mutability: Mutability::Mutable,
+            },
+        );
+        let scrut = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
+        let arm = MatchArm {
+            pattern: AstPattern::Variant {
+                name: "Red".into(),
+                bindings: vec![],
+            },
+            guard: None,
+            body: int(1),
+            span: sp(),
+        };
+        let _ = check(&mut ctx, &scrut, &[arm], sp());
+        let errs = ctx.take_errors();
+        assert_eq!(
+            errs.len(),
+            1,
+            "exactly the exhaustiveness diagnostic, got {errs:?}"
+        );
+        assert!(
+            errs[0].message.contains("Green") && errs[0].message.contains("Blue"),
+            "missing variants must be named, got: {}",
+            errs[0].message
+        );
+        assert!(
+            !errs[0].message.contains("Red"),
+            "a covered variant must not be listed as missing, got: {}",
+            errs[0].message
+        );
+    }
+
+    /// Seed a three-variant `Color` enum and a scrutinee expression
+    /// typed `Color | null`, returning the arm-building context. The
+    /// scrutinee is a local `c : Color?` referenced by name.
+    fn nullable_enum_scrutinee(ctx: &mut LowerCtx) -> Expression {
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+        use axle_ast::Mutability;
+        use axle_hir::HirEnumVariant;
+        let variant = |name: &str, d: i64| HirEnumVariant {
+            name: name.into(),
+            fields: vec![],
+            discriminant: d,
+            span: sp(),
+        };
+        let enum_id = ctx.program.push_type(HirTypeDef::Enum {
+            name: "Color".into(),
+            backing: HirType::I32,
+            variants: vec![variant("Red", 0), variant("Green", 1), variant("Blue", 2)],
+            span: sp(),
+        });
+        let local = ctx.alloc_local_id();
+        ctx.fn_ctx.scope.declare(
+            "c".into(),
+            Symbol {
+                kind: SymbolKind::Local(local),
+                ty: HirType::Nullable(Box::new(HirType::User(enum_id))),
+                mutability: Mutability::Mutable,
+            },
+        );
+        Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0))
+    }
+
+    fn variant_arm(name: &str) -> MatchArm {
+        MatchArm {
+            pattern: AstPattern::Variant {
+                name: name.into(),
+                bindings: vec![],
+            },
+            guard: None,
+            body: int(1),
+            span: sp(),
+        }
+    }
+
+    /// A `match` over a `Color | null` scrutinee that covers every enum
+    /// variant but omits the `null` case is non-exhaustive: `null` is an
+    /// extra inhabitant, so the diagnostic must list it as missing rather
+    /// than accept the match (which would trap in codegen on a null value).
+    #[test]
+    fn test_match_nullable_enum_missing_null_arm_errors() {
+        let mut ctx = LowerCtx::new();
+        let scrut = nullable_enum_scrutinee(&mut ctx);
+        let arms = [
+            variant_arm("Red"),
+            variant_arm("Green"),
+            variant_arm("Blue"),
+        ];
+        let _ = check(&mut ctx, &scrut, &arms, sp());
+        let errs = ctx.take_errors();
+        assert_eq!(
+            errs.len(),
+            1,
+            "exactly the exhaustiveness diagnostic, got {errs:?}"
+        );
+        assert!(
+            errs[0].message.contains("null"),
+            "the missing `null` case must be named, got: {}",
+            errs[0].message
+        );
+    }
+
+    /// The same match with an explicit `null => …` arm is exhaustive:
+    /// every enum variant plus the `null` inhabitant is covered, so sema
+    /// raises no non-exhaustiveness diagnostic.
+    #[test]
+    fn test_match_nullable_enum_with_null_arm_is_exhaustive() {
+        let mut ctx = LowerCtx::new();
+        let scrut = nullable_enum_scrutinee(&mut ctx);
+        let null_arm = MatchArm {
+            pattern: AstPattern::Literal(Expression::new(
+                ExpressionKind::NullLiteral,
+                sp(),
+                NodeId::new(0),
+            )),
+            guard: None,
+            body: int(0),
+            span: sp(),
+        };
+        let arms = [
+            variant_arm("Red"),
+            variant_arm("Green"),
+            variant_arm("Blue"),
+            null_arm,
+        ];
+        let _ = check(&mut ctx, &scrut, &arms, sp());
+        let errs = ctx.take_errors();
+        assert!(
+            errs.is_empty(),
+            "an all-variants + null match is exhaustive, got {errs:?}"
+        );
     }
 
     #[test]

@@ -24,6 +24,47 @@ exit.
 3. Else, check builtin classes via [`stdlib-class-synthesis.md`](stdlib-class-synthesis.md)
 4. Else, emit `E0014` — except in stdlib context, where an unresolved `Named { "X" }` is tolerated and lowered to `Unit` so stdlib template bitcode still emits. Once user-defined generics monomorphise per call site, this fallback collapses into a hard `E0014` and the proper `HirType::TypeParam` carries the binding.
 
+## Method-call dispatch & overload resolution
+
+`hir_builder/expr/dispatch/calls/{method,resolution}.rs` — lowers
+`obj.method(args)` (instance) and `ClassName::method(args)` (static-style)
+into a `HirExprKind::Call` carrying the `HirCallTarget` codegen dispatches
+on.
+
+Both call shapes converge on one shared tail, `finish_method_call`; their
+only difference is where the receiver value comes from, modelled by
+`enum ReceiverSource`:
+
+- `Value(HirExpr)` — the converted `obj` receiver (instance call).
+- `SynthAlloc(TypeId)` — the `ClassName::method()` desugar; a
+  `new ClassName()` allocation is synthesised as the receiver, but only
+  once the resolved method turns out to be an instance method.
+
+`finish_method_call` then, uniformly for both shapes, prepends the
+receiver as `self` for an instance method (dropping it for a static one),
+applies the receiver instantiation's generic substitution
+(`stdlib_class::method_substitution`) to the return type and the checked
+signature, and builds `HirCallTarget::Method { class, method }`. A static
+method receives **no** synthetic `This`/`self`: the user args pass through
+verbatim (CONV-012) — prepending a receiver would hand the LLVM signature
+one argument too many.
+
+### Overload scoring
+
+`resolve_overload` walks the receiver class's inheritance chain
+(`base_chain`, most-derived first) and, within each class, picks the
+tightest-scoring overload of `method` whose user-visible parameters accept
+the argument types. The score is a two-level `ArgMatch`: `Exact` (every
+argument matches by identity or subclass) ranks over `Widened` (at least
+one argument matched only through a numeric widening the call-argument
+assignability rule accepts — `i32 → i64`, `i32 → f64`, …). An exact
+overload therefore always beats a widened one of the same name; numeric
+widening is integrated into resolution rather than bolted on afterwards.
+Score ties keep the first entry (declaration order); a most-derived class
+that declares any accepting overload shadows an inherited one. When no
+overload accepts the args the caller falls back to the name-only
+`resolve_method` for a "method not found" diagnostic.
+
 ## Memoization
 
 `hir_builder/types/` is a stateless resolver — `resolve(ctx, ty)` walks

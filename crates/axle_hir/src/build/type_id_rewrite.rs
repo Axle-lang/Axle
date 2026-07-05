@@ -397,6 +397,7 @@ mod tests {
                 lhs: user3(HirExprKind::This),
                 rhs: user3(HirExprKind::This),
                 unified_ty: HirType::User(tid(3)),
+                signedness: crate::ScalarSignedness::default(),
             }),
         );
         let mut block = HirBlock::empty(Span::dummy());
@@ -409,6 +410,7 @@ mod tests {
                 lhs: Box::new(arith),
                 rhs: user3(HirExprKind::This),
                 unified_ty: HirType::User(tid(3)),
+                signedness: crate::ScalarSignedness::default(),
             }),
         )));
         let mut ids = NodeIdAllocator::new(0);

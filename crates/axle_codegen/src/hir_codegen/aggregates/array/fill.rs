@@ -8,9 +8,9 @@
 //! * `emit_loop_fill` — open-coded element loop fallback when the
 //!   fill value's bytes differ.
 //!
-//! `byte_replicable_fill_byte` classifies the value once for the
-//! caller so the orchestrator can pick the path without re-walking
-//! the SSA pattern.
+//! Which path runs is the sema-stamped `fill_byte` on the `ArrayRepeat`
+//! node (`Some(b)` ⇒ memset, `None` ⇒ loop): codegen reads the byte
+//! rather than re-classifying the lowered value (CONV-001).
 
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -85,11 +85,11 @@ fn emit_memset_fill<'ctx, 'hir>(
     // memset lowering can widen to vector stores ; aggregates fall
     // back to align 1 — LLVM can still widen when it proves the
     // buffer's provenance, but it has nothing to start from.
-    let align = scalar_byte_size(elem_ty).unwrap_or(1) as u32;
+    let align = super::alloc::scalar_align_bytes(elem_ty);
 
     if let (Some(c), Some(s)) = (
         count.get_zero_extended_constant(),
-        scalar_byte_size(elem_ty),
+        super::alloc::static_size_bytes(elem_ty),
     ) {
         let total = i64_ty.const_int(c.saturating_mul(s), false);
         cg.ir().memset(buffer, align, byte, total)?;
@@ -111,50 +111,6 @@ fn emit_memset_fill<'ctx, 'hir>(
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
     cg.ir().memset(buffer, align, byte, total_bytes)?;
     Ok(())
-}
-
-/// Concrete byte size of a primitive LLVM type, when known at codegen
-/// time without going through the `ptrtoint sizeof` constexpr.
-/// Returns `None` for aggregates / pointers / vector types whose
-/// layout is data-layout dependent and best left to the LLVM optimiser.
-///
-/// Shared with `loops::idiom::compute_byte_extent` so the for-of-range
-/// memset path also folds `count * sizeof(elem)` to a literal when both
-/// are statically known. Without this, every memset emits the
-/// `mul (i64 ptrtoint (...))` constexpr that LLVM only fully resolves
-/// past the early simplification passes.
-pub(in crate::hir_codegen) fn scalar_byte_size(
-    ty: inkwell::types::BasicTypeEnum<'_>,
-) -> Option<u64> {
-    use inkwell::types::BasicTypeEnum;
-    match ty {
-        BasicTypeEnum::IntType(it) => {
-            // LLVM stores `iN` in `(N + 7) / 8` bytes, padded up to
-            // the next power of two for store width. Match LLVM's
-            // standard alloc-size rounding.
-            let bits = it.get_bit_width();
-            Some(match bits {
-                1 | 8 => 1,
-                16 => 2,
-                32 => 4,
-                64 => 8,
-                _ => return None,
-            })
-        }
-        BasicTypeEnum::FloatType(ft) => {
-            // inkwell 0.9 doesn't expose `get_bit_width` on FloatType;
-            // identify via context-equality with the canonical f32/f64.
-            let ctx_ref = ft.get_context();
-            if ft == ctx_ref.f32_type() {
-                Some(4)
-            } else if ft == ctx_ref.f64_type() {
-                Some(8)
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
 }
 
 /// Fallback: open-coded fill loop for values that aren't a single
@@ -217,67 +173,53 @@ fn emit_loop_fill<'ctx, 'hir>(
     Ok(())
 }
 
-/// If `value` is a constant whose bit pattern is the same byte
-/// repeated across its full width, return that byte as an `i8`
-/// constant ready for `build_memset`. Returns `None` for
-/// non-constants or constants whose bytes differ.
-///
-/// Exhaustive test cases: all-zeros (any width, integer or float),
-/// all-ones (i8 0xFF, i32 0xFFFFFFFF, …), `i8 0x42`. Excluded:
-/// `i32 0x12345678` (bytes differ), `-0.0` (sign bit set in the top
-/// byte — not byte-replicable). Float-zero acceptance must stay in
-/// lockstep with `axle_sema::hir_analyses::alloc_routing::strategy::
-/// byte_replicable_fill_byte`, otherwise sema picks `StackAlloca`
-/// for a `f64[N] = f64[N]` site that codegen can't honour.
-pub(super) fn byte_replicable_fill_byte<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-) -> Option<IntValue<'ctx>> {
-    let int_val = match value {
-        BasicValueEnum::IntValue(iv) => iv,
-        BasicValueEnum::PointerValue(pv) if pv.is_null() => {
-            return Some(cg.context.i8_type().const_zero());
+#[cfg(test)]
+mod size_inclusion_tests {
+    use super::super::alloc::{scalar_align_bytes, static_size_bytes};
+    use axle_hir::HirType;
+    use inkwell::context::Context;
+    use inkwell::types::BasicTypeEnum;
+    use inkwell::AddressSpace;
+
+    /// Sema ⊆ codegen: every primitive byte size sema computes via
+    /// `HirType::storage_size_bytes` must be reproduced *identically* by
+    /// the single codegen size table `static_size_bytes` (fill, alloc
+    /// and `loops::idiom` all read it, so a fill/alloc byte extent can no
+    /// longer disagree with the size sema used to route the tier). The
+    /// derived `scalar_align_bytes` view must equal that byte size for
+    /// every primitive (all size to a power of two).
+    #[test]
+    fn test_codegen_size_table_matches_sema_storage_size_bytes() {
+        let ctx = Context::create();
+        let ptr = ctx.ptr_type(AddressSpace::default());
+        // Each row pairs a primitive `HirType` sema can size with the
+        // LLVM `BasicTypeEnum` codegen lowers it to.
+        let cases: [(HirType, BasicTypeEnum); 9] = [
+            (HirType::I8, ctx.i8_type().into()),
+            (HirType::Bool, ctx.i8_type().into()),
+            (HirType::I16, ctx.i16_type().into()),
+            (HirType::I32, ctx.i32_type().into()),
+            (HirType::Char, ctx.i32_type().into()),
+            (HirType::F32, ctx.f32_type().into()),
+            (HirType::I64, ctx.i64_type().into()),
+            (HirType::F64, ctx.f64_type().into()),
+            (HirType::Ptr(None), ptr.into()),
+        ];
+        for (hir_ty, ll_ty) in &cases {
+            let sema = hir_ty.storage_size_bytes();
+            assert!(sema.is_some(), "test setup: sema must size {hir_ty:?}");
+            assert_eq!(
+                static_size_bytes(*ll_ty),
+                sema,
+                "static_size_bytes diverges from sema storage_size_bytes for {hir_ty:?}"
+            );
+            // The alignment view is the same value for every primitive
+            // (each sizes to a power of two).
+            assert_eq!(
+                Some(u64::from(scalar_align_bytes(*ll_ty))),
+                sema,
+                "scalar_align_bytes diverges from the size table for {hir_ty:?}"
+            );
         }
-        BasicValueEnum::FloatValue(fv) => {
-            // Only `+0.0` is byte-replicable (all bits zero). `-0.0`
-            // carries the sign bit in its top byte; NaN / Inf / any
-            // non-zero literal differ across bytes too. inkwell
-            // exposes the constant value via `get_constant()`; the
-            // bool it returns is the "loses information" flag from
-            // `LLVMConstRealGetDouble`, which we don't care about.
-            let (val, _lossy) = fv.get_constant()?;
-            if val == 0.0 && !val.is_sign_negative() {
-                return Some(cg.context.i8_type().const_zero());
-            }
-            return None;
-        }
-        _ => return None,
-    };
-    if !int_val.is_const() {
-        return None;
-    }
-    let raw = int_val.get_zero_extended_constant()?;
-    let width = int_val.get_type().get_bit_width();
-    if width == 0 || width > 64 {
-        return None;
-    }
-    let lowest_byte = raw & 0xFF;
-    let bytes = (width / 8).max(1);
-    // Reconstruct the value from the lowest byte tiled `bytes`
-    // times — if that matches `raw` (masked to `width` bits), the
-    // bit pattern is byte-replicable.
-    let mut tiled: u64 = 0;
-    for i in 0..bytes {
-        tiled |= lowest_byte << (i * 8);
-    }
-    let mask: u64 = if width >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << width) - 1
-    };
-    if (raw & mask) == (tiled & mask) {
-        Some(cg.context.i8_type().const_int(lowest_byte, false))
-    } else {
-        None
     }
 }

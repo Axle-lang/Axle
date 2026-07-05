@@ -23,14 +23,15 @@
 
 use std::collections::HashMap;
 
-use super::body_remap::{remap_stdlib_body, MethodSlotRemapper};
-use super::instantiate::map_user_ids;
+use super::body_remap::{remap_stdlib_body, IdDrift, MethodSlotRemapper};
+use super::instantiate::{map_user_ids, rebind_kind_class};
 use super::synthesize;
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{GenericBodyRefs, HirFunctionExport};
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{FunctionId, HirFunctionKind, HirType, MethodId, StringId, TypeId};
+use axle_hir::{FunctionId, HirType, MethodId, StringId, TypeId};
 
 /// Reconstruct one template method (or constructor) from its
 /// `generic_body`, returning the new [`FunctionId`] — or `None` when the
@@ -78,9 +79,20 @@ pub(super) fn synthesise_generic_template_fn(
     // Walk the body: remap embedded ids + re-allocate node ids from the
     // live lowering counter, then publish the high-water mark back so
     // later allocations stay unique (mirror of `substitute_body_types`).
-    ctx.with_node_ids(|ids| {
-        remap_stdlib_body(&mut f.body, &type_map, &fn_map, &string_map, ids);
-    });
+    let remap = ctx
+        .with_node_ids(|ids| remap_stdlib_body(&mut f.body, &type_map, &fn_map, &string_map, ids));
+    // A body id with no user-program mapping is metadata drift — a
+    // stale `stdlib_meta.bin` against the running compiler. Surface it as
+    // a diagnostic rather than let the stdlib-relative id leak into the
+    // user program (a wrong string literal / mis-linked call — CONV-001).
+    if let Err(drift) = remap {
+        let (what, id) = match drift {
+            IdDrift::String(sid) => ("string-literal", sid.0),
+            IdDrift::Function(fid) => ("function", fid.0),
+        };
+        ctx.err(SemanticError::stdlib_metadata_id_drift(what, id, span));
+        return None;
+    }
 
     // Rebind the method onto the user class. The body arrives non-native
     // and still holding `TypeParam`, so `template_body::run` stamps it as a
@@ -103,9 +115,13 @@ pub(super) fn synthesise_generic_template_fn(
 /// table. The body's own class name maps to `class_id` (the class under
 /// synthesis); every other class name resolves through the naming table,
 /// synthesising on demand (`synthesize` is idempotent and short-circuits
-/// on `lookup_type`). An unresolvable name is dropped — its id stays
-/// identity, which a later analysis would surface rather than silently
-/// miscompiling.
+/// on `lookup_type`). An unresolvable name is dropped, leaving its id at
+/// identity — a build-relative stdlib `TypeId` that, if it collides with a
+/// user `TypeId`, is *not* surfaced by any later analysis and silently
+/// reads the wrong class layout. This is only reached on metadata drift
+/// (a sibling stdlib class renamed/removed); `synthesize` covers the
+/// nominal case. Hardening this into a noisy failure on an unresolved
+/// name is tracked in `.claude/roadmap/remaining.md`.
 fn build_type_map(
     ctx: &mut LowerCtx,
     class_name: &str,
@@ -177,6 +193,7 @@ pub(super) fn remap_template_method_slots(
     ctx: &mut LowerCtx,
     class_id: TypeId,
     method_slots: &[String],
+    span: Span,
 ) {
     let user_methods: Vec<FunctionId> = match ctx.program.types.get(class_id.0 as usize) {
         Some((_, axle_hir::HirTypeDef::Class { methods, .. })) => methods.clone(),
@@ -184,21 +201,27 @@ pub(super) fn remap_template_method_slots(
     };
     // user short-name → user slot, from the backfilled method table. The
     // name is the match key, so a duplicate short name would silently
-    // overwrite a slot and mis-dispatch every internal call to it; a
-    // well-formed class has unique member names, so a collision is drift —
-    // assert it loudly rather than guess (CONV: debug-only invariant).
-    let mut name_to_slot: HashMap<&str, MethodId> = HashMap::new();
+    // overwrite a slot and mis-dispatch every internal call to it. Member
+    // uniqueness is not enforced upstream for synthesised stdlib classes, so
+    // a collision (only reachable on `stdlib_meta.bin` drift) is surfaced as
+    // an internal-invariant diagnostic rather than silently overwriting.
+    let mut name_to_slot: HashMap<String, MethodId> = HashMap::new();
+    let mut collisions: Vec<String> = Vec::new();
     for (slot, fid) in user_methods.iter().enumerate() {
         if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
-            let short = axle_hir::naming::short_method_name(&f.name);
-            let prev = name_to_slot.insert(short, MethodId::new(slot as u32));
-            debug_assert!(
-                prev.is_none(),
-                "duplicate short method name `{short}` while remapping slots \
-                 for type {} — internal calls would mis-dispatch",
-                class_id.0
-            );
+            let short = axle_hir::naming::short_method_name(&f.name).to_string();
+            if name_to_slot
+                .insert(short.clone(), MethodId::new(slot as u32))
+                .is_some()
+            {
+                collisions.push(short);
+            }
         }
+    }
+    for method in &collisions {
+        ctx.err(SemanticError::stdlib_template_slot_name_collision(
+            class_id.0, method, span,
+        ));
     }
     // stdlib slot → user slot (None when a name has no user counterpart).
     let slot_map: Vec<Option<MethodId>> = method_slots
@@ -218,29 +241,5 @@ pub(super) fn remap_template_method_slots(
             slot_map: &slot_map,
         };
         remap.visit_block(&mut f.body);
-    }
-}
-
-/// Rebind a method-shaped `kind` onto the user class id, carrying the
-/// `self_param` slot through. `Free` has no class to rebind. Mirror of
-/// `method_clone::rebind_kind_class` (kept local so the synthesis path
-/// and the instantiation path stay decoupled; both are exhaustive, so a
-/// new `HirFunctionKind` breaks both).
-fn rebind_kind_class(kind: HirFunctionKind, class_id: TypeId) -> HirFunctionKind {
-    match kind {
-        HirFunctionKind::Method { self_param, .. } => HirFunctionKind::Method {
-            class: class_id,
-            self_param,
-        },
-        HirFunctionKind::StaticMethod { .. } => HirFunctionKind::StaticMethod { class: class_id },
-        HirFunctionKind::Constructor { self_param, .. } => HirFunctionKind::Constructor {
-            class: class_id,
-            self_param,
-        },
-        HirFunctionKind::Destructor { self_param, .. } => HirFunctionKind::Destructor {
-            class: class_id,
-            self_param,
-        },
-        HirFunctionKind::Free => HirFunctionKind::Free,
     }
 }

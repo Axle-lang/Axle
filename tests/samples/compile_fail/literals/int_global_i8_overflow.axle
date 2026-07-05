@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0001
+// A top-level integer constant whose value overflows its declared width
+// is rejected at sema (pass-1 pre-registration), exactly like the local
+// `let x : i8 = 1000;` path already is. Without the check the global
+// would silently truncate to -24 in codegen. `1000` does not fit `i8`
+// (inclusive range -128..=127).
+const g : i8 = 1000;
+
+fn main() : i32 {
+    return 0;
+}

@@ -22,7 +22,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{HirFunction, HirType, TypeId};
 
 use super::body_subst::BodySubstituter;
-use super::subst::{remap_user_id, substitute};
+use super::subst::{rebind_kind_class, remap_user_id, substitute};
 
 /// Per-instantiation context shared by every method clone within
 /// the same `ClassName<T1, T2, ...>` site. Bundles the five
@@ -191,34 +191,6 @@ pub(super) fn clone_method_for_instance(
     ctx.naming.ids.insert_function(new_symbol, new_fid);
 
     Some(new_fid)
-}
-
-/// Rebind a method-shaped function `kind` to the instantiated class,
-/// carrying the `self_param` slot through unchanged. `Free` has no class
-/// to rebind.
-fn rebind_kind_class(
-    kind: axle_hir::HirFunctionKind,
-    instance_id: TypeId,
-) -> axle_hir::HirFunctionKind {
-    use axle_hir::HirFunctionKind;
-    match kind {
-        HirFunctionKind::Method { self_param, .. } => HirFunctionKind::Method {
-            class: instance_id,
-            self_param,
-        },
-        HirFunctionKind::StaticMethod { .. } => {
-            HirFunctionKind::StaticMethod { class: instance_id }
-        }
-        HirFunctionKind::Constructor { self_param, .. } => HirFunctionKind::Constructor {
-            class: instance_id,
-            self_param,
-        },
-        HirFunctionKind::Destructor { self_param, .. } => HirFunctionKind::Destructor {
-            class: instance_id,
-            self_param,
-        },
-        HirFunctionKind::Free => HirFunctionKind::Free,
-    }
 }
 
 /// Walk the cloned body, substituting `TypeParam(i) → args[i]` and

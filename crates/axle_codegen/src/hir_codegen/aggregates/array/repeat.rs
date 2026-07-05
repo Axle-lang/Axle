@@ -5,12 +5,13 @@
 //! sema by `axle_sema::hir_analyses::alloc_routing`; codegen matches the
 //! stamped variant and emits the corresponding LLVM IR sequence.
 
-use axle_hir::{HirAllocStrategy, HirExpr};
+use axle_hir::{HirAllocStrategy, HirExpr, MallocRuntimeCheck};
 use inkwell::values::BasicValueEnum;
 
-use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffer, HugeChoice};
-use super::fill::{byte_replicable_fill_byte, fill_heap_buffer_with};
+use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffer};
+use super::fill::fill_heap_buffer_with;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::ProgramCodegen;
 
 /// `T[count]` / `T[count](value)` lowering. Reads the
@@ -18,13 +19,28 @@ use crate::hir_codegen::ProgramCodegen;
 ///
 /// `uninit_ok = true` means sema has proved the fresh buffer is
 /// overwritten in full before any read; the fill is skipped.
+///
+/// `fill_byte` is the sema-stamped byte-replicable fill: `Some(b)` ⇒ a
+/// single `memset` of `b`, `None` ⇒ the open-coded element loop over
+/// `value`. Read off the HIR node rather than re-classified from the
+/// lowered value, so the byte-replicability decision lives once in
+/// `alloc_routing` (CONV-001).
 pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
     count: &HirExpr,
     uninit_ok: bool,
     strategy: HirAllocStrategy,
+    fill_byte: Option<u8>,
+    headered: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // A `headered` store into a dynamic `T[]` slot lays out the
+    // `[capacity|length]` header exactly like `malloc<T>(n)` and returns
+    // the user pointer past it — so the slot's bounds-check (`ptr - 8`)
+    // and free (`ptr - 16`) address the real allocation.
+    if headered {
+        return array_repeat_headered(cg, value, count, uninit_ok, strategy, fill_byte);
+    }
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
     let count_v = cg.lower_int(count)?;
 
@@ -37,7 +53,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     // iso-semantic. The tier is the sema-stamped one (`HugeAlloc` ⇒
     // huge, otherwise libc).
     if uninit_ok {
-        let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v, malloc_tier(strategy))?;
+        let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v, strategy)?;
         return Ok(buffer.into());
     }
 
@@ -46,15 +62,19 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     let v_raw = cg.lower_expr(value)?;
     let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
 
+    // Materialise the sema-stamped fill byte (if any) as an `i8`
+    // constant. `StackAlloca` and the memset arm of the malloc path
+    // consume it; the loop arm consumes `v` when it is `None`.
+    let fill_byte_v = fill_byte.map(|b| cg.context.i8_type().const_int(b as u64, false));
+
     match strategy {
         HirAllocStrategy::StackAlloca => {
-            let byte = byte_replicable_fill_byte(cg, v)
+            // Sema only stamps `StackAlloca` when the fill is
+            // byte-replicable, so `fill_byte` is `Some` here; the error is
+            // an internal-invariant guard, never a user-reachable path.
+            let byte = fill_byte_v
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL))?;
-            let is_zero_fill = byte
-                .get_zero_extended_constant()
-                .map(|b| b == 0)
-                .unwrap_or(false);
-            let buffer = try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte, is_zero_fill)?
+            let buffer = try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte)?
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_FAILED))?;
             Ok(buffer.into())
         }
@@ -63,8 +83,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
             // re-derived from a recomputed size: a `HugeCalloc` buffer
             // is freed by `__axle_runtime_huge_free`, a `LibcCalloc`
             // buffer by `libc::free`, so the alloc must match (CONV-001).
-            let tier = calloc_tier(strategy);
-            let buffer = try_calloc_buffer(cg, elem_storage_ty, count_v, tier)?
+            let buffer = try_calloc_buffer(cg, elem_storage_ty, count_v, strategy)?
                 .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_CALLOC_FAILED))?;
             Ok(buffer.into())
         }
@@ -72,9 +91,8 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
             // Same reasoning as the calloc arm: transcribe the stamped
             // malloc tier (`HugeAlloc` ⇒ huge, freed by munmap;
             // `LibcMalloc` ⇒ libc, freed by `libc::free`).
-            let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v, malloc_tier(strategy))?;
-            let fill_byte = byte_replicable_fill_byte(cg, v);
-            fill_heap_buffer_with(cg, buffer, elem_storage_ty, count_v, v, fill_byte)?;
+            let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v, strategy)?;
+            fill_heap_buffer_with(cg, buffer, elem_storage_ty, count_v, v, fill_byte_v)?;
             Ok(buffer.into())
         }
         // ArrayRepeat does not produce SharedAlloc / ArenaBump /
@@ -90,37 +108,52 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     }
 }
 
-/// Map a stamped malloc-family [`HirAllocStrategy`] to the allocator
-/// tier codegen must emit. Enumerated (no wildcard) so a new strategy
-/// variant forces an explicit decision rather than defaulting to libc
-/// and risking a deallocator mismatch with the paired scope-exit free.
-fn malloc_tier(strategy: HirAllocStrategy) -> HugeChoice {
-    match strategy {
-        HirAllocStrategy::HugeAlloc => HugeChoice::Huge,
-        HirAllocStrategy::LibcMalloc
-        | HirAllocStrategy::LibcCalloc
-        | HirAllocStrategy::HugeCalloc
-        | HirAllocStrategy::StackAlloca
-        | HirAllocStrategy::SharedAlloc
-        | HirAllocStrategy::ArenaBump
-        | HirAllocStrategy::StdlibFfiHandle => HugeChoice::Libc,
+/// `T[N]` / `T[N](v)` that flows into a dynamic `T[]` slot: allocate a
+/// header-bearing buffer through the shared `malloc<T>(n)` path (so the
+/// `[capacity|length]` header and the user-pointer offset are laid out
+/// in one place, CONV-006), then fill it exactly as the plain heap
+/// `ArrayRepeat` would. `strategy` is the sema-stamped libc-heap tier
+/// (`decide_array_repeat` forces `LibcMalloc` for a headered buffer, so
+/// the paired `FreeArray` / `DropArray` releases it via `libc::free`).
+fn array_repeat_headered<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: &HirExpr,
+    count: &HirExpr,
+    uninit_ok: bool,
+    strategy: HirAllocStrategy,
+    fill_byte: Option<u8>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let zero_fill = fill_byte == Some(0);
+    // `malloc_array` guards a non-positive count itself; a provably
+    // positive literal `N` elides the guard, matching `malloc<T>(N)`.
+    let runtime_check = if count.as_int_literal().is_some_and(|n| n > 0) {
+        MallocRuntimeCheck::None
+    } else {
+        MallocRuntimeCheck::RequireNonZero
+    };
+    // Zero the payload only when a zero fill is actually wanted: an
+    // `uninit_ok` buffer is fully overwritten by a following loop, so
+    // zeroing would be dead work.
+    let zero_data = zero_fill && !uninit_ok;
+    let buffer = crate::hir_codegen::mem::malloc_array(
+        cg,
+        &value.ty,
+        count,
+        strategy,
+        runtime_check,
+        zero_data,
+    )?;
+    // `uninit_ok` skips the fill (loop initialises it); a zero fill was
+    // already handled by `zero_data`. Only a non-zero fill remains.
+    if uninit_ok || zero_fill {
+        return Ok(buffer);
     }
-}
-
-/// Map a stamped calloc-family [`HirAllocStrategy`] to the allocator
-/// tier. `HugeCalloc` ⇒ huge calloc; every other variant collapses to
-/// libc calloc (the calloc arm is only reached with `HugeCalloc` /
-/// `LibcCalloc`, but the match stays exhaustive so a new tier is a
-/// compile error here, not a silent libc default).
-fn calloc_tier(strategy: HirAllocStrategy) -> HugeChoice {
-    match strategy {
-        HirAllocStrategy::HugeCalloc => HugeChoice::Huge,
-        HirAllocStrategy::LibcCalloc
-        | HirAllocStrategy::LibcMalloc
-        | HirAllocStrategy::HugeAlloc
-        | HirAllocStrategy::StackAlloca
-        | HirAllocStrategy::SharedAlloc
-        | HirAllocStrategy::ArenaBump
-        | HirAllocStrategy::StdlibFfiHandle => HugeChoice::Libc,
-    }
+    let buffer_ptr = buffer.expect_pointer("array_repeat_headered")?;
+    let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
+    let count_v = cg.lower_int(count)?;
+    let v_raw = cg.lower_expr(value)?;
+    let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+    let fill_byte_v = fill_byte.map(|b| cg.context.i8_type().const_int(b as u64, false));
+    fill_heap_buffer_with(cg, buffer_ptr, elem_storage_ty, count_v, v, fill_byte_v)?;
+    Ok(buffer)
 }

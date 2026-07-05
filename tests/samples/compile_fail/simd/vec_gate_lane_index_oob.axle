@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0716
+// Lane index 9 is out of range for `f64x4` (valid lanes: 0..4). A lane
+// index that escapes `[0, lanes)` is poison at the `extractelement`
+// codegen, so sema is the sole guard: it rejects the call here and
+// never hands the malformed lane access to codegen.
+
+fn main() : i32 {
+    let v : f64x4 = f64x4.splat(1.0);
+    let x : f64 = v.lane(9);
+    return 0;
+}

@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A `for-of` range whose lower bound is negative. Sema stamps the
+// range signedness as *not* `BothNonNeg`, so the comparison predicate
+// is signed (`SLT`) and the induction increment must NOT carry `nuw`:
+// the induction steps through `-1 -> 0`, i.e. `add (0xFFFF_FFFF), 1`,
+// an unsigned wrap that a `nuw` flag would turn into poison — the
+// header would then branch on poison (immediate UB). This sample runs
+// the loop and checks the visited values, so a miscompiled increment
+// shows up as a wrong sum / count (or a crash).
+//
+// -3..3 (exclusive) visits {-3,-2,-1,0,1,2}:
+//   count = 6
+//   sum   = -3 + -2 + -1 + 0 + 1 + 2 = -3
+//
+// exit codes:
+//  101 — sum wrong
+//  102 — visit count wrong
+//  103 — did not cross zero from the negative side
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    let count : i32 = 0;
+    let saw_minus_one : i32 = 0;
+    for (i of -3..3) {
+        sum = sum + i;
+        count = count + 1;
+        if (i == -1) { saw_minus_one = 1; }
+    }
+    if (sum != -3) { exit(101); }
+    if (count != 6) { exit(102); }
+    if (saw_minus_one != 1) { exit(103); }
+    return 0;
+}

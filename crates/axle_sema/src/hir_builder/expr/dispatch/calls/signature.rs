@@ -158,6 +158,7 @@ fn wrap_nullable_param(arg: &mut HirExpr, pty: &HirType) {
         span,
         ty: pty.clone(),
         kind: HirExprKind::Cast(HirCastExpr {
+            signedness: axle_hir::ScalarSignedness::default(),
             expr: Box::new(inner),
             to: pty.clone(),
             kind: CastKind::NullableWrap,
@@ -171,7 +172,7 @@ fn wrap_nullable_param(arg: &mut HirExpr, pty: &HirType) {
 /// (those are either irrelevant — pointer / class / etc. — or the
 /// assignability check above already rejected them).
 ///
-/// Public to the sema crate so the ctor (`expr::mem::allocation`),
+/// Public to the sema crate so the ctor (`expr::mem::ctor_check`),
 /// `super(args)` (`stmt::misc::super_call`), and return-expression
 /// widening pass (`hir_checks::return_widening`) can share the same
 /// rewriter — without it, codegen would need redundant width
@@ -211,6 +212,7 @@ pub(crate) fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
         span,
         ty: pty.clone(),
         kind: HirExprKind::Cast(HirCastExpr {
+            signedness: axle_hir::ScalarSignedness::default(),
             expr: Box::new(inner),
             to: pty.clone(),
             kind,

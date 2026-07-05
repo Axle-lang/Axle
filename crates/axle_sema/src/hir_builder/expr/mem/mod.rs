@@ -4,6 +4,7 @@
 
 pub mod allocation;
 pub mod collections;
+mod ctor_check;
 
 // `allocation_tests.rs` is included by `allocation.rs` via
 // `#[cfg(test)] #[path = "allocation_tests.rs"] mod tests;` —

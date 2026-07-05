@@ -87,12 +87,14 @@ pub(super) fn synthesize_module_namespace(
         .insert_module_alias(alias.to_string(), prefix.to_string());
     // Snapshot the matching modules — we hold a `&mut LowerCtx`
     // through `synthesize_qualified`, so the metadata can't stay
-    // borrowed.
+    // borrowed. The submodule prefix (`std/math/`) is computed once
+    // rather than re-allocated per module inside the filter.
+    let sub_prefix = format!("{}/", prefix);
     let modules: Vec<(String, Vec<axle_hir::stdlib_metadata::HirFunctionExport>)> = ctx
         .stdlib_meta
         .modules
         .iter()
-        .filter(|m| m.path == prefix || m.path.starts_with(&format!("{}/", prefix)))
+        .filter(|m| m.path == prefix || m.path.starts_with(&sub_prefix))
         .map(|m| (m.path.clone(), m.hir.functions.clone()))
         .collect();
     for (module_path, functions) in modules {
@@ -105,7 +107,7 @@ pub(super) fn synthesize_module_namespace(
             // Class methods are exported as `"Class.method"` — skip
             // them; they're reachable through `Class.method` /
             // `instance.method` paths.
-            if export.name.contains('.') {
+            if axle_hir::naming::is_qualified_method_key(&export.name) {
                 continue;
             }
             let qualified = if suffix.is_empty() {

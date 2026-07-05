@@ -57,7 +57,7 @@ pub(crate) struct LoopContext<'ctx> {
     /// branching out, so a `finally` nested in the loop fires on exit.
     pub(crate) finally_depth: usize,
     /// `Some(mark)` when the loop's body was stamped
-    /// `arena_per_iteration = true` by sema's
+    /// `HirLoopMeta::arena_per_iteration = true` by sema's
     /// `analysis::loop_arena_scope`. The runtime `mark` value is
     /// emitted at body entry ; every exit edge (break / continue /
     /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
@@ -400,17 +400,20 @@ impl<'ctx> Default for BlockCaches<'ctx> {
     /// 64 buckets up front is a few hundred bytes per function and
     /// trades one alloc for none in the hot codegen path.
     fn default() -> Self {
-        const CAP: usize = 64;
+        /// Buckets pre-allocated per per-function cache: a small
+        /// power-of-two chosen so the first dozen inserts avoid the
+        /// `HashMap` grow + rehash (see the doc above).
+        const CACHE_PRESIZE_BUCKETS: usize = 64;
         Self {
-            local_load_cache: HashMap::with_capacity(CAP),
-            heap_ptr_cache: HashMap::with_capacity(CAP),
+            local_load_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            heap_ptr_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
             load_cache_block: None,
-            heap_ptr_cache_fn: HashMap::with_capacity(CAP),
-            gep_cache: HashMap::with_capacity(CAP),
-            gep_value_cache: HashMap::with_capacity(CAP),
-            arith_cache: HashMap::with_capacity(CAP),
-            cast_cache: HashMap::with_capacity(CAP),
-            pending_local_stores: HashMap::with_capacity(CAP),
+            heap_ptr_cache_fn: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            gep_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            gep_value_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            arith_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            cast_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            pending_local_stores: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
         }
     }
 }

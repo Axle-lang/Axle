@@ -50,7 +50,7 @@ pub use payloads::{
     HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
-pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
+pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness, ScalarSignedness};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
 
 use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
@@ -198,6 +198,28 @@ pub enum HirExprKind {
         /// `axle_sema::hir_analyses::alloc_routing::decide_array_repeat`.
         /// Codegen dispatches the alloc + fill emission on this variant.
         strategy: crate::HirAllocStrategy,
+        /// The repeating fill byte when `value` is a byte-replicable
+        /// constant (`Some(b)` ⇒ the buffer is filled with a single
+        /// `memset` of `b`), or `None` when the fill is not
+        /// byte-replicable (codegen emits the open-coded element loop
+        /// over `value`) or is elided (`uninit_ok`). Stamped by
+        /// `alloc_routing` alongside `strategy` so codegen reads the
+        /// byte instead of re-classifying the lowered value — one
+        /// byte-replicability decision, no sema↔codegen drift (CONV-001).
+        fill_byte: Option<u8>,
+        /// `true` when this buffer flows into a dynamic `T[]`
+        /// (`Array { size: Dynamic, .. }`) slot — a class field, or any
+        /// place whose bounds-check and free assume the
+        /// `[ capacity | length ]` header (`ARRAY_HEADER_SIZE`) that
+        /// `malloc<T>(n)` writes. Stamped by `hir_builder` at the store
+        /// site (an inline `T[N]` is otherwise headerless / stack-promoted,
+        /// so a `FreeArray` on the field would free `ptr - 16` on a buffer
+        /// with no header — heap corruption). When set, `alloc_routing`
+        /// forces the libc-heap tier (never stack / calloc) and codegen
+        /// lays out the header exactly like `malloc<T>(n)`, returning the
+        /// user pointer past it. Default `false`: a local `let x = T[N]`
+        /// stays headerless (its `HeapOwned<T>` local is freed at `ptr`).
+        headered: bool,
     },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),

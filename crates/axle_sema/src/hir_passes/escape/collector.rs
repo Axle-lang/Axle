@@ -175,7 +175,40 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     self.mark_if_heap(&r.init);
                 }
             }
-            _ => {}
+            // No stack-escape decision at this statement: none of these move a
+            // heap value into a position that outlives the frame (control flow
+            // descends via `walk_hir_stmt` below; cleanup/drop statements act on
+            // values already classified). Enumerated (not `_`) so a NEW
+            // `HirStmtKind` that could escape a heap value breaks this match and
+            // forces a conscious safe/unsafe decision — the compile-time guard
+            // against recurrence of the use-after-return blind spot.
+            HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(None)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Error => {}
         }
         walk_hir_stmt(self, stmt);
     }
@@ -296,7 +329,64 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     }
                 }
             }
-            _ => {}
+            // No stack-escape decision at this node: leaves / reads carry no
+            // allocation; operators and casts flow operands through
+            // `walk_hir_expr` below; the conditional-value forms already had
+            // every branch `mark_if_heap`'d by the `as_control_flow` classifier
+            // above; refcount / shared-weak transitions and concurrency reads
+            // operate on already-heap (refcounted / handle) values that are
+            // never stack-promoted. Enumerated (not `_`) so a NEW `HirExprKind`
+            // that could smuggle a heap pointer into an escaping position breaks
+            // this match and forces a conscious safe/unsafe decision — the
+            // compile-time guard against recurrence of the use-after-return
+            // blind spot (mirror of `escape/arena/escape.rs`).
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }

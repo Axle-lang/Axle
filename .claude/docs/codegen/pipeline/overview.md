@@ -17,11 +17,16 @@ pass pipeline's own globaldce covers it). See
 [`../optimization/overview.md`](../optimization/overview.md) for the
 per-level pass pipeline.
 
-The bitcode-producing path (`compile_hir_to_bitcode`, used by the stdlib
-build) runs `module.verify()` on each module before publishing its blob,
-so a malformed function — a return type disagreeing with its `ret`
-operand, say — fails at its source module instead of as a downstream
-`merge_bitcodes` `Invalid record`.
+Every emission path ends in `module.verify()` (`verify_module`, mapped
+to a typed `module_verify_failed`). `prepare_user_module` verifies the
+merged module before returning it, so every user-facing emit (binary /
+ir / object / asm) fails there on invalid-but-linkable IR instead of as
+an opaque pass-manager / lld error (or a silent `-O0` miscompile). The
+bitcode-producing path (`compile_hir_to_bitcode`, used by the stdlib
+build) runs the same verification on each module before publishing its
+blob, so a malformed function — a return type disagreeing with its
+`ret` operand, say — fails at its source module instead of as a
+downstream `merge_bitcodes` `Invalid record`.
 
 ## Pass 1 — declare types
 

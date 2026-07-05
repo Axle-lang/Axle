@@ -1,0 +1,75 @@
+//! Range-loop header pieces: destructure the `for-of` pattern + iterable
+//! into the induction local and its `HirRangeBinary`, and emit the bounds
+//! compare that decides whether the loop body runs this iteration. Called
+//! by [`super::for_of_range`]; emits IR only through the guarded builder.
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
+use axle_codegen_kernel::expect_int;
+use axle_hir::HirExpr;
+use inkwell::values::BasicValueEnum;
+
+/// Step 1 — destructure for-of pattern + RangeBinary iterable.
+/// Sema must only route a RangeBinary to this lowering, so a
+/// non-Range iterable is a sema bug surfaced as Internal.
+pub(super) fn unpack_range_pattern<'a>(
+    pattern: &axle_hir::HirForPattern,
+    iterable: &'a HirExpr,
+) -> Result<(axle_hir::LocalId, &'a axle_hir::HirRangeBinary), CodegenError> {
+    use axle_hir::{HirExprKind, HirForPattern};
+    let local_id = match pattern {
+        HirForPattern::Identifier(id) => *id,
+        HirForPattern::Destructure(_) => {
+            return Err(internal_err(msg::FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED));
+        }
+    };
+    let range = match &iterable.kind {
+        HirExprKind::RangeBinary(r) => r,
+        _ => {
+            return Err(internal_err(msg::FOR_OF_RANGE_NOT_RANGEBINARY));
+        }
+    };
+    Ok((local_id, range))
+}
+
+/// Header step — emit `i < hi` (or `i <= hi`) in the current
+/// block and branch to `body_bb` / `exit_bb`. The phi for `i` was
+/// already created by the caller; we just consume its SSA value.
+/// The shape of a range-loop bounds test: the induction value, the
+/// element type, the upper bound, the two target blocks, and the two
+/// flags (inclusivity + signedness) that pick the LLVM predicate.
+/// Grouped so the seven shape parameters travel as one named unit.
+pub(super) struct RangeCompare<'ctx, 'a> {
+    pub(super) i_value: BasicValueEnum<'ctx>,
+    pub(super) elem_ty: &'a axle_hir::HirType,
+    pub(super) hi_expr: &'a HirExpr,
+    pub(super) inclusive: bool,
+    pub(super) body_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    pub(super) exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    pub(super) both_bounds_nonneg: bool,
+}
+
+pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    cmp: RangeCompare<'ctx, 'a>,
+) -> Result<(), CodegenError> {
+    let hi_val = cg.lower_expr(cmp.hi_expr)?;
+    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
+    let pred = match (cmp.inclusive, cmp.both_bounds_nonneg) {
+        (true, true) => inkwell::IntPredicate::ULE,
+        (true, false) => inkwell::IntPredicate::SLE,
+        (false, true) => inkwell::IntPredicate::ULT,
+        (false, false) => inkwell::IntPredicate::SLT,
+    };
+    let cond = cg.ir().int_compare(
+        pred,
+        expect_int(cmp.i_value, "range induction value is an integer")?,
+        expect_int(hi_val, "range upper bound is an integer")?,
+        labels::LL_LOOP_IND_CMP,
+    )?;
+    let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;
+    branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
+    Ok(())
+}

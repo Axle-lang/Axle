@@ -80,6 +80,16 @@ the reassigned shadow locals as `Alloca`). Disabled on the LSP path
 (`for_lsp()`): the rewrite replaces parameter reads with shadow locals,
 which the span index would lose.
 
+## Synthetic provenance
+
+Every node the rewrite fabricates — the shadow-parameter seeds, the
+`while(true)` condition, the `continue`, and the shadow commits — carries a
+`Span::Inherited` stamped `SyntheticReason::TailCallElim`, so a downstream
+diagnostic or the LSP span index can attribute a TRE-synthesised node to
+this pass. The reason is its own variant, distinct from `StrengthReduce` /
+`MonotonicBreak` / `AsyncLowering`, so the provenance is never conflated
+across transforms.
+
 ## Relation to the `tail_call` analysis
 
 Distinct from `hir_analyses::tail_call` (see

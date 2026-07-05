@@ -48,7 +48,7 @@ pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_f
 
 pub(crate) use queries::method_substitution;
 use queries::wrap_class_or_handle;
-pub(crate) use subst::{contains_type_param, map_user_ids, substitute};
+pub(crate) use subst::{contains_type_param, map_user_ids, rebind_kind_class, substitute};
 
 use super::synthesize;
 use crate::error::SemanticError;
@@ -62,9 +62,23 @@ use axle_hir::{HirField, HirType, HirTypeDef, TypeId};
 use method_clone::clone_method_for_instance;
 
 /// Identity key for a concrete type-argument list — keys the
-/// instantiation cache. `Debug` is identity-stable (it prints the
-/// `TypeId`), so `ArrayList<File>` ≠ `ArrayList<Socket>` even though both
-/// share the `i64` FFI dimension. Internal key only, never user-facing.
+/// instantiation cache.
+///
+/// `HirType` is `PartialEq` but deliberately not `Eq`/`Hash` (it carries
+/// `Vec<HirType>` payloads with embedded floats), so a `Vec<HirType>`
+/// cannot key a `HashMap` directly; its derived `Debug` is the canonical
+/// structural rendering used as the key instead. `Debug` prints the
+/// interned `TypeId`, so `ArrayList<File>` ≠ `ArrayList<Socket>` even
+/// though both share the `i64` FFI dimension. Internal key only, never
+/// user-facing.
+///
+/// The cache correctness depends on `Debug` being **structurally
+/// injective** — distinct argument lists must render distinct strings,
+/// identical lists identical strings. That dependency is locked by
+/// `test_instantiation_key_*` below: a change to the `HirType` `Debug`
+/// derive that broke it (collision → wrong shared `type_args`;
+/// over-distinction → duplicate re-instantiation) fails those tests
+/// rather than silently miscompiling.
 fn instantiation_key(args: &[HirType]) -> String {
     format!("{args:?}")
 }
@@ -104,7 +118,7 @@ fn instantiation_key(args: &[HirType]) -> String {
 /// every `ArrayList<File>` / `HashMap<…, Socket>` store at the call boundary.
 pub(crate) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
     if ty.peel_class_id().is_some() {
-        return Some("i64");
+        return Some(axle_hir::ty::MONO_DIM_I64);
     }
     ty.mono_dimension()
 }
@@ -363,14 +377,23 @@ fn try_instantiate_inner(
     };
     let mut fid_map: std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId> =
         std::collections::HashMap::new();
-    let instance_methods: Vec<axle_hir::FunctionId> = template_methods
-        .iter()
-        .filter_map(|&fid| {
-            let new_fid = clone_method_for_instance(ctx, fid, &inst)?;
-            fid_map.insert(fid, new_fid);
-            Some(new_fid)
-        })
-        .collect();
+    // Clone each template method into the instance. A `filter_map` would
+    // silently drop a method whose clone fails, compacting the Vec and
+    // shifting every later `MethodId` slot — mis-dispatch/ABI corruption. A
+    // clone `None` is always a genuine drift (an invalid template fid or a
+    // mangling failure), never a legitimate skip, so fail loudly and abort
+    // the instantiation instead.
+    let mut instance_methods: Vec<axle_hir::FunctionId> =
+        Vec::with_capacity(template_methods.len());
+    for &fid in &template_methods {
+        let Some(new_fid) = clone_method_for_instance(ctx, fid, &inst) else {
+            ctx.errors
+                .push(SemanticError::generic_method_clone_failed(name, span));
+            return Some(HirType::Error);
+        };
+        fid_map.insert(fid, new_fid);
+        instance_methods.push(new_fid);
+    }
     if let Some(HirTypeDef::Class { methods: slot, .. }) = ctx.program.types_def_mut(instance_id) {
         *slot = instance_methods;
     }
@@ -412,6 +435,26 @@ mod tests {
 
     fn tid(n: u32) -> TypeId {
         TypeId::new(n)
+    }
+
+    #[test]
+    fn test_instantiation_key_distinct_class_args_differ() {
+        // The cache identity must distinguish `Foo<File>` from `Foo<Socket>`
+        // even though both share the `i64` FFI dimension — otherwise the two
+        // instances would collide and share one `type_args` (the frozen-return
+        // hole). Locks the `Debug`-injectivity dependency of `instantiation_key`.
+        let file = [HirType::User(tid(5))];
+        let socket = [HirType::User(tid(6))];
+        assert_ne!(instantiation_key(&file), instantiation_key(&socket));
+    }
+
+    #[test]
+    fn test_instantiation_key_identical_args_match() {
+        // Structurally equal argument lists must produce the same key, or the
+        // same `Foo<i32>` site would re-instantiate on every reference.
+        let a = [HirType::I32, HirType::User(tid(5))];
+        let b = [HirType::I32, HirType::User(tid(5))];
+        assert_eq!(instantiation_key(&a), instantiation_key(&b));
     }
 
     #[test]

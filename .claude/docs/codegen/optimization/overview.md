@@ -42,6 +42,15 @@ Rule of thumb:
 | metadata  | `metadata/` | a specific instruction (load / store / br / switch / call) |
 | intrinsic | `intrinsics/` | a call to an `@llvm.*` symbol |
 
+The `intrinsics/` emitters (`assume`, `lifetime`, `memcpy_inline`)
+never spell the `@llvm.*` name inline — each forwards to a
+`labels::LL_INTR_*` constant (`LL_INTR_ASSUME`,
+`LL_INTR_LIFETIME_{START,END}`, `LL_INTR_MEMCPY_INLINE_I64`), so
+`labels.rs` is the one file answering "what LLVM intrinsics does codegen
+declare". `memcpy_inline` stamps the pointee alignment on its two
+pointer call-args through the `attr::names::PARAM_ALIGN` (`"align"`)
+enum-attribute name rather than a local literal.
+
 ## Sema → codegen contract
 
 The contract: **sema decides, codegen transcribes**. Annotations requiring a semantic decision (purity, may_throw, alias class) are stamped on the HIR by sema; codegen reads them and emits the corresponding LLVM attribute.

@@ -82,7 +82,8 @@ pub use expr::{
     HirIndexExpr, HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
     HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirStructInit,
     HirTypeCheck, HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef,
-    OperatorRef, PlaceRef, RangeSignedness, TailPosition, VectorElem, VectorOp, VectorShape,
+    OperatorRef, PlaceRef, RangeSignedness, ScalarSignedness, TailPosition, VectorElem, VectorOp,
+    VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
@@ -104,7 +105,7 @@ pub use query::{
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
     HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall,
+    HirForPattern, HirIfStmt, HirLoopMeta, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall,
     HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
     HirWhileStmt, LoopUnrollDirective, NestedItemRef, StringElemOwnership,
 };

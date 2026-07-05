@@ -97,3 +97,151 @@ fn preserves_caller_locals(
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        CallEffect, HirCallExpr, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp,
+        VectorShape,
+    };
+
+    fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    fn scalar_arg() -> HirExpr {
+        expr(HirType::I64, HirExprKind::IntLiteral(1))
+    }
+
+    #[test]
+    fn test_preserves_caller_locals_nonthrowing_fn_scalar_args_is_true() {
+        // No pointer crosses the call boundary and the callee cannot
+        // unwind → codegen may keep its load / heap-pointer caches.
+        let may_throw = HashSet::new();
+        assert!(preserves_caller_locals(
+            &HirCallTarget::Function(FunctionId::new(1)),
+            &[scalar_arg()],
+            &may_throw
+        ));
+    }
+
+    #[test]
+    fn test_preserves_caller_locals_throwing_fn_is_false() {
+        let mut may_throw = HashSet::new();
+        may_throw.insert(FunctionId::new(1));
+        assert!(!preserves_caller_locals(
+            &HirCallTarget::Function(FunctionId::new(1)),
+            &[scalar_arg()],
+            &may_throw
+        ));
+    }
+
+    #[test]
+    fn test_preserves_caller_locals_pointer_bearing_arg_is_false() {
+        // A String arg can carry an alias to a caller local the callee
+        // writes through — keeping the caches alive across the call
+        // would read stale values.
+        let may_throw = HashSet::new();
+        let arg = expr(HirType::String, HirExprKind::Local(LocalId::new(0)));
+        assert!(!preserves_caller_locals(
+            &HirCallTarget::Function(FunctionId::new(1)),
+            &[arg],
+            &may_throw
+        ));
+    }
+
+    #[test]
+    fn test_preserves_caller_locals_method_target_is_false() {
+        // Methods are conservatively impure even with no args — the
+        // receiver itself is a pointer into caller-visible state.
+        let may_throw = HashSet::new();
+        assert!(!preserves_caller_locals(
+            &HirCallTarget::Method {
+                class: TypeId::new(1),
+                method: MethodId::new(0),
+            },
+            &[],
+            &may_throw
+        ));
+    }
+
+    #[test]
+    fn test_preserves_caller_locals_vector_store_is_false() {
+        let may_throw = HashSet::new();
+        assert!(!preserves_caller_locals(
+            &HirCallTarget::VectorBuiltin {
+                shape: VectorShape::new(VectorElem::F32, 8),
+                op: VectorOp::Store,
+            },
+            &[],
+            &may_throw
+        ));
+    }
+
+    #[test]
+    fn test_preserves_caller_locals_pure_vector_builtin_is_true() {
+        let may_throw = HashSet::new();
+        assert!(preserves_caller_locals(
+            &HirCallTarget::VectorBuiltin {
+                shape: VectorShape::new(VectorElem::F32, 8),
+                op: VectorOp::Splat,
+            },
+            &[],
+            &may_throw
+        ));
+    }
+
+    fn call_expr(node: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(node),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    fn stamped_tail(e: &HirExpr) -> TailPosition {
+        match &e.kind {
+            HirExprKind::Call(c) => c.effect.tail_position,
+            _ => panic!("expected Call"),
+        }
+    }
+
+    #[test]
+    fn test_call_effect_pass_stamps_tail_position_from_site_set() {
+        let mut e = call_expr(7);
+        let mut sites = HashSet::new();
+        sites.insert(HirNodeId::new(7));
+        let may_throw = HashSet::new();
+        let mut pass = CallEffectPass {
+            tail_sites: &sites,
+            may_throw: &may_throw,
+        };
+        pass.visit_expr(&mut e);
+        assert_eq!(stamped_tail(&e), TailPosition::Tail);
+    }
+
+    #[test]
+    fn test_call_effect_pass_leaves_non_site_call_as_no() {
+        // A call whose id is not in the tail-site set must stay `No`
+        // — a spurious `tail` qualifier on a non-tail call is UB-adjacent
+        // (the frame may still be live).
+        let mut e = call_expr(8);
+        let mut sites = HashSet::new();
+        sites.insert(HirNodeId::new(7));
+        let may_throw = HashSet::new();
+        let mut pass = CallEffectPass {
+            tail_sites: &sites,
+            may_throw: &may_throw,
+        };
+        pass.visit_expr(&mut e);
+        assert_eq!(stamped_tail(&e), TailPosition::No);
+    }
+}

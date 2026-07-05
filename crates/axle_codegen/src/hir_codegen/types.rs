@@ -311,13 +311,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         &self,
         ty: &HirType,
     ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
-        if matches!(
-            ty,
-            HirType::Array {
-                size: ArraySize::Static(_),
-                ..
-            }
-        ) {
+        if ty.is_static_array() {
             return Ok(self.opaque_ptr_type().as_basic_type_enum());
         }
         // A class instance is reference-typed: it lives in an alloca

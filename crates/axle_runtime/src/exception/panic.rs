@@ -7,6 +7,7 @@
 //! division by zero, out-of-bounds index). All three diverge via
 //! `std::process::exit(1)`.
 
+use super::native_throw::diag_eprint;
 use super::{registry, slot};
 
 /// Terminal abort path. Called by the codegen epilogue when an exception
@@ -26,14 +27,14 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
     // when the registry has no match (early-startup unhandled, or a
     // sema/codegen drift where the class was never registered).
     match registry::name_for_id(class_id) {
-        Some(name) => eprintln!(
+        Some(name) => diag_eprint(format_args!(
             "Axle runtime: unhandled exception at {:p} (class={}, id={})",
             ptr, name, class_id
-        ),
-        None => eprintln!(
+        )),
+        None => diag_eprint(format_args!(
             "Axle runtime: unhandled exception at {:p} (class_id={})",
             ptr, class_id
-        ),
+        )),
     }
     // Release the thread-local arena before exiting so leak detectors
     // (valgrind, ASAN, heap-track) don't flag the freelist chunks as
@@ -75,7 +76,7 @@ pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
         }
         s
     };
-    eprintln!("axle: {}", text);
+    diag_eprint(format_args!("axle: {}", text));
     std::process::exit(1)
 }
 
@@ -90,6 +91,9 @@ pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
 /// to match the codegen-declared FFI signature.
 #[no_mangle]
 pub unsafe extern "C" fn axle_panic_oob(index: i64, len: i64) -> ! {
-    eprintln!("axle: index {} out of bounds for length {}", index, len);
+    diag_eprint(format_args!(
+        "axle: index {} out of bounds for length {}",
+        index, len
+    ));
     std::process::exit(1)
 }

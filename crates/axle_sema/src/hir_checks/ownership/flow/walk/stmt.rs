@@ -2,7 +2,7 @@
 
 use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
 use super::expr::walk_expr;
-use super::{walk_block, walk_scoped_block};
+use super::{meet_all, walk_block, walk_scoped_block};
 use crate::hir_checks::ownership::flow::diagnostics::key_of;
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
@@ -118,12 +118,13 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             let entry = state.clone();
             let mut try_state = entry.clone();
             walk_scoped_block(t, &tc.try_block, &mut try_state);
-            let mut merged: State = try_state;
+            let mut posts: Vec<State> = vec![try_state];
             for c in &tc.catches {
                 let mut catch_state = entry.clone();
                 walk_scoped_block(t, &c.body, &mut catch_state);
-                merged = merged.meet(&catch_state);
+                posts.push(catch_state);
             }
+            let mut merged = meet_all(posts).expect("posts is seeded with try_state, never empty");
             // `finally` runs on every exit path — walk it on the merged
             // post-try/catch state, then forget its own locals so they
             // don't leak past the construct.

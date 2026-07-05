@@ -77,6 +77,19 @@ A field-bearing stdlib class is synthesised in one of three shapes:
 non-generic classes; a generic class with a compiled body is synthesised
 through the Phase 2 monomorphisation path below.
 
+### The ctor table key (`"new"` vs `"__ctor"`)
+
+Every ctor synthesiser routes its `method_tables` key through the single
+`register::ctor_table_key`, so the dual-key convention can never silently
+disagree across the ctor forms. A **handle class** has no mangled `__ctor`
+— only a native `_new` symbol — so its ctor keys under
+`abi::stdlib_naming::CTOR_METHOD_KEY` (`"new"`), the slot the handle-`new`
+lowering probes. Every other class (exception roots, body-bearing regular
+heap classes, generic reconstructions) keys under `naming::CTOR_NAME`
+(`"__ctor"`), consulted by `invoke_ctor` / `check_ctor_signature`. Deciding
+by handle-class-ness mirrors `ctor_self_param`: a heap ctor keyed under
+`"new"` (or vice versa) would make `new Class(args)` unresolvable.
+
 ### Module-namespace reachability (`use std;` / `use std::concurrent;`)
 
 `synthesize_module_namespace` (in `mod.rs`) walks every function the namespace covers and pulls a function in iff **every** user-type reference in its signature is synthesisable — i.e. resolves to a stdlib class **or** a stdlib trait. Functions whose signatures bottom out in something we can't materialise (enums, type aliases) stay reachable only through an explicit `use std::module::fn;`.
@@ -116,7 +129,15 @@ such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with
 
 ## FFI mangling
 
-Cloned methods carry the mangled name `__axle_stdlib_<mod>_<Class>_<dim>_<method>`. See `crates/axle_stdlib/README.md` (step 2) for FFI detail.
+Cloned methods carry the mangled name
+`__axle_stdlib_<mod>_<Class>_<dim>_<method>`, where `<dim>` is one of the
+mono-dimension tags `axle_hir::ty::dimension::MONO_DIM_{I32,I64,F64,STRING}`
+(mirrored by `axle_common::abi::stdlib_symbol::MONO_DIMS`) — the dimension
+keys the *symbol name only*; the instance identity is the concrete
+type-argument tuple (see the generic-instantiation section above). The
+qualified `"Class.method"` export/resolution key goes through the
+`axle_hir::naming` helpers (`qualified_method_key`), never a hand-spliced
+string. See `crates/axle_stdlib/README.md` (step 2) for FFI detail.
 
 ## See also
 

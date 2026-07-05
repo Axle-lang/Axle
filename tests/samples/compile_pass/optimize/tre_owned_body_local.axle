@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// TRE eligibility gates only the *parameters* to by-value scalars, but a
+// tail-recursive function may still declare an owned heap local in its
+// body. After the self_tail_call rewrite each recursion level is one loop
+// iteration reusing a single stack frame; drop_insertion (which runs
+// before this pass) stamps the scope-exit drop of the per-iteration owned
+// array BEFORE the tail self-return, and the rewrite re-emits that drop
+// verbatim ahead of the `continue`. So the buffer is freed exactly once
+// per level and re-allocated next iteration — no leak, and no double-free
+// (a double-free would show as exit None / SIGSEGV in the corpus).
+fn sum_down(n : i32, acc : i32) : i32 {
+    if (n <= 0) { return acc; }
+    let buf : i32[] = malloc<i32>(4);
+    buf[0] = n;
+    let contrib : i32 = buf[0];
+    return sum_down(n - 1, acc + contrib);
+}
+
+fn main() : i32 {
+    // Σ n for n = 5,4,3,2,1 = 15
+    let r : i32 = sum_down(5, 0);
+    if (r != 15) { return 1; }
+    return 0;
+}

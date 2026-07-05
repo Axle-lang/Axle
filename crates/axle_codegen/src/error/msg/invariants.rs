@@ -105,6 +105,15 @@ pub const MATCH_TYPE_REACHED_CODEGEN: &str =
 /// counterpart.
 pub const CORO_CREATE_NOT_LOWERED: &str =
     "internal: CoroCreate reached codegen before the coroutine lowering is wired";
+
+/// `owned_string_offsets_global` computed a `None` byte offset for an
+/// owned-string frame field index — the index is out of range for the
+/// LLVM frame struct, i.e. sema's async-frame layout and codegen's have
+/// drifted. Distinct from [`CORO_CREATE_NOT_LOWERED`], which marks the
+/// whole coroutine lowering as unwired rather than a bad field index.
+pub const CORO_OWNED_STR_FIELD_OUT_OF_RANGE: &str =
+    "coro_create: owned-string field index out of range for the frame struct — \
+     sema and codegen frame layouts have drifted";
 pub const HIR_STMT_ERROR_REACHED_CODEGEN: &str =
     "HirStmtKind::Error reached codegen — sema should have stopped compilation";
 pub const HIR_TYPE_ERROR_REACHED_CODEGEN: &str =
@@ -182,6 +191,16 @@ pub const ARRAY_REPEAT_CALLOC_FAILED: &str =
     "array_repeat: sema picked LibcCalloc/HugeCalloc but try_calloc_buffer rejected the count/size";
 pub const ARRAY_REPEAT_UNEXPECTED_STRATEGY: &str =
     "array_repeat: sema stamped a strategy variant that cannot occur on an ArrayRepeat node";
+pub const TIER_RESOLVER_NON_HEAP_STRATEGY: &str =
+    "resolve_tier: a stack / arena / stdlib-FFI strategy has no runtime allocator+deallocator \
+     symbol pair and cannot reach a dynamic heap-buffer site — sema stamped the wrong tier";
+pub const MALLOC_ARRAY_UNEXPECTED_TIER: &str =
+    "malloc_array buffer alloc: sema stamped a calloc / shared tier on an uninitialised \
+     malloc<T>(n) site, which only accepts the malloc-family tiers (malloc / huge_alloc)";
+pub const MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
+    "malloc_array_buffer: the huge tier reached the dynamic-count fallback, but sema stamps \
+     HugeAlloc only for constant counts — freeing a libc-malloc'd buffer with munmap would corrupt \
+     the heap, so the mismatch is refused instead of collapsed to libc";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
 pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =
@@ -244,6 +263,16 @@ pub const AWAIT_HANDLE_NOT_INT: &str =
 pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no computable size_of";
 pub const SPAWN_ARGS_NO_SIZE: &str = "spawn args struct has no computable size";
 pub const SPAWN_RETURN_NO_SIZEOF: &str = "spawn return composite has no computable size_of";
+/// The spawn thunk's composite box path found `result == None` — the
+/// target returned void, yet the HIR result type is composite. Distinct
+/// from [`SPAWN_RETURN_NO_SIZEOF`] (a composite type with no static
+/// size): here the returned value itself is absent. Sema's async
+/// return-type gate (E0729) should prevent a void target carrying a
+/// composite handle type.
+pub const SPAWN_COMPOSITE_RESULT_NONE: &str =
+    "spawn thunk: composite result is None on the box path — target returned \
+     void but the HIR type is composite; sema's async return-type gate (E0729) \
+     should prevent this";
 /// Builder had no active insert block after emitting the composite-box
 /// or composite-throw basic block inside a spawn thunk. Indicates an
 /// LLVM IR builder state violation — should never occur in practice.
@@ -290,6 +319,11 @@ pub const FOR_OF_RANGE_INDUCTION_UNBOUND: &str =
     "for_of_range: induction local must be bound when lowering the loop exit";
 pub const FOR_OF_RANGE_ELEM_NOT_INTEGER: &str =
     "for_of_range: range element type is not an integer — sema's hir_checks::range_check (E0518) must reject a floating-point for-of range before codegen";
+pub const FOR_OF_RANGE_ARENA_PER_ITERATION: &str =
+    "for_of_range: sema stamped arena_per_iteration=true on a ForOf, but the range \
+     lowering engine emits no per-iteration arena mark/reset — loop_arena_scope keeps \
+     ForOf at false because this engine cannot honour it; a true value would silently \
+     leak the arena on every iteration, so it is refused loudly instead";
 
 /// `set_metadata` for `!llvm.loop` failed — wraps the inkwell error
 /// so the diagnostic carries the underlying cause.

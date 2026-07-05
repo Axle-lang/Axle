@@ -22,6 +22,12 @@ impl SemanticError {
     );
 
     def_error!(
+        vector_op_needs_type_receiver(vec_type: &str, method: &str) = E0714,
+        "`{method}` constructs a `{vec_type}` value; call it on the type, not on a value",
+        hint = "Use the type form: `{vec_type}.{method}(…)`.",
+    );
+
+    def_error!(
         vector_method_arity(vec_type: &str, method: &str, expected: usize, got: usize) = E0715,
         "`{vec_type}.{method}` expects {expected} argument(s), got {got}"
     );
@@ -46,6 +52,12 @@ impl SemanticError {
         vector_lane_index_not_const(vec_type: &str) = E0716,
         "Lane index for `{vec_type}` must be a compile-time constant",
         hint = "Write a literal like `v[2]` / `v.lane(2)`; dynamic lane access is not supported.",
+    );
+
+    def_error!(
+        vector_shuffle_index_not_const(vec_type: &str) = E0716,
+        "Shuffle index array for `{vec_type}` must contain compile-time constants",
+        hint = "A `shufflevector` mask is fixed at compile time; every entry must be an integer literal.",
     );
 
     /// E0716 — A shuffle index array contains a value outside `[0, 2 * lanes)`.
@@ -95,6 +107,18 @@ impl SemanticError {
             format!("`{vec_type}.{op}` requires a floating-point lane type (f32 / f64)"),
             span,
             "Use the matching scalar arithmetic on integer-lane vectors instead.",
+        )
+    }
+
+    /// E0718 — an integer-only op (`movemask`) invoked on a float-lane
+    /// vector. A float lane carries no integer MSB to pack, so the sign
+    /// bit has no direct representation for the mask.
+    pub fn vector_op_requires_integer(vec_type: &str, op: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0718,
+            format!("`{vec_type}.{op}` requires an integer lane type (i8 / i16 / i32 / i64)"),
+            span,
+            "Compare the float vector first (`a.eq(b)` yields an integer mask), then pack that.",
         )
     }
 }

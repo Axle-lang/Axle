@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 1
+// `(x / z) * 0` must still abort: multiplying by zero does not license
+// dropping the divide, whose runtime guard traps on `z == 0` (a defined,
+// observable effect). The div-by-zero panic exits 1. A peephole that
+// folded `_ * 0 -> 0` unconditionally would erase the divide and its
+// guard and exit 0 instead. `z` is a runtime `let`, so no literal-zero
+// E0019 fires at sema and the divide reaches codegen.
+fn main() : i32 {
+    let x : i32 = 10;
+    let z : i32 = 0;
+    let r : i32 = (x / z) * 0;
+    return r;
+}

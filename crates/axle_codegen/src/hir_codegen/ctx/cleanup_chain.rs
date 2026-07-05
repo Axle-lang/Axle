@@ -227,6 +227,40 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.scopes.finally_stack.len()
     }
 
+    /// Snapshot the four cleanup/defer/ffi-string/finally depths in one
+    /// place and push a [`LoopContext`] onto `loop_stack`. Both loop
+    /// engines (`HirLoopBuilder::build` and `range::for_of_range`) enter
+    /// a loop body through here so the four floors that `break` /
+    /// `continue` unwind against are captured identically — a missed
+    /// field on one engine would silently skip that cleanup for a whole
+    /// loop family. Returns the `ffi_string_depth` snapshot, which the
+    /// caller reuses to free this iteration's owned strings before the
+    /// back-edge.
+    pub(in crate::hir_codegen) fn push_loop_context(
+        &mut self,
+        continue_block: inkwell::basic_block::BasicBlock<'ctx>,
+        break_block: inkwell::basic_block::BasicBlock<'ctx>,
+        arena_mark: Option<inkwell::values::IntValue<'ctx>>,
+    ) -> usize {
+        let cleanup_depth = self.current_cleanup_depth();
+        let defer_depth = self.current_defer_depth();
+        let ffi_string_depth = self.state.scopes.owned_ffi_strings.len();
+        let finally_depth = self.current_finally_depth();
+        self.state
+            .scopes
+            .loop_stack
+            .push(crate::hir_codegen::LoopContext {
+                continue_block,
+                break_block,
+                cleanup_depth,
+                defer_depth,
+                ffi_string_depth,
+                finally_depth,
+                arena_mark,
+            });
+        ffi_string_depth
+    }
+
     /// Emit the `finally` body of every try-construct whose frame sits
     /// strictly above `floor`, innermost-first, before an abrupt
     /// control transfer (`return` / `break` / `continue` / `throw` out

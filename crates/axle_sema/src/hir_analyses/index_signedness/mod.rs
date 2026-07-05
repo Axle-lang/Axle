@@ -40,10 +40,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
-/// `true` when `expr` is a literal integer ≥ 0. Shared by both
-/// halves — `nonneg` consults it to seed the non-negative-local set
-/// from init shapes, `stamp` consults it to decide the per-range
-/// signedness.
+/// `true` when `expr` is a literal integer ≥ 0. The `nonneg`
+/// collector consults it to seed the non-negative-local set from init
+/// shapes; `stamp` proves a range bound non-negative through
+/// `idx_is_nonneg`, which subsumes this literal check with the proven
+/// `nonneg` set.
 fn literal_nonneg(expr: &HirExpr) -> bool {
     expr.as_int_literal().is_some_and(|n| n >= 0)
 }

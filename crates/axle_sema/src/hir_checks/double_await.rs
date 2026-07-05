@@ -180,10 +180,23 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 return;
             }
             HirStmtKind::ForLoop(fl) => {
+                // `init` runs exactly once, before the loop.
+                if let Some(init) = &fl.init {
+                    self.visit_stmt(init);
+                }
                 if let Some(cond) = &fl.condition {
                     self.visit_expr(cond);
                 }
-                self.visit_loop_body(&fl.body);
+                // `body` and `update` both run on every iteration, so they
+                // replay together twice: a handle drained on iteration 1
+                // (in the body or by an `update` like `t.join()`) is then
+                // re-observed as already-consumed on iteration 2 (E0510).
+                for _ in 0..2 {
+                    self.visit_block(&fl.body);
+                    if let Some(upd) = &fl.update {
+                        self.visit_expr(upd);
+                    }
+                }
                 return;
             }
             HirStmtKind::ForOf(fo) => {
@@ -191,7 +204,37 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 self.visit_loop_body(&fo.body);
                 return;
             }
-            _ => {}
+            // Not a loop, so no body replay — plain descent. (`If` was
+            // consumed by the branch-join above; listing it here is dead but
+            // keeps the match exhaustive.) Enumerated (not `_`) so a NEW loop
+            // form can't reach here without a `visit_loop_body` replay — which
+            // would miss the second-iteration double-await (E0510).
+            HirStmtKind::If(_)
+            | HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Error => {}
         }
         walk_hir_stmt(self, stmt);
     }
@@ -241,7 +284,69 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 self.awaited = joined.unwrap_or(entry);
                 self.visit_expr_post(expr);
             }
-            _ => walk_hir_expr(self, expr),
+            // Not an await and not a branch-join value form: plain descent.
+            // Enumerated (not `_`) so a NEW await-like consumption, or a NEW
+            // mutually-exclusive branch form, can't be walked straight-line —
+            // which would miscount the awaited set (a missed or spurious
+            // E0510).
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::This
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::TaskIsAlive(_)
+            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::Error => walk_hir_expr(self, expr),
         }
     }
 }
@@ -408,9 +513,7 @@ mod tests {
             HirStmtKind::While(axle_hir::HirWhileStmt {
                 condition: bool_lit(),
                 body: axle_hir::stmt::HirBlock::new(body, sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         )

@@ -28,6 +28,14 @@ return / coercion boundary, so `g(3.9)` into an `i32` param and
 `3.9 as i32`. `numeric_assignable` (`rules.rs`) refuses the
 `(float, int)` pair before any context-specific rule runs.
 
+**The int-narrowing / float→int asymmetry is intentional.** An `int → int`
+narrowing is legal through an explicit `as` (`i64 as i32`, a
+`CastKind::IntTruncation`); a `float → int` conversion is refused *even with*
+an explicit `as` in user code (only stdlib may write it, lowered as saturating
+`fptosi.sat`). Integer truncation is total and defined — it drops the high
+bits — whereas float→int rounding / out-of-range behaviour is not, so it must
+be named through `Math::round` / `truncToInt` / … rather than spelled `as`.
+
 In `VariableInit` context the rule is the strict width ordering above
 (`numeric_rank(from) <= numeric_rank(to)`, with `f32 → f64` the only
 cross-float widening). Every other context (`Return`, `CallArgument`,
@@ -47,6 +55,7 @@ excluded as above) and lets codegen reconcile the representation.
 
 ### Dynamic-array decay (`as ptr`)
 - The only cast off a dynamic array is `array → ptr` (a `Reinterpret` to the buffer's user-data pointer), and it is always **`unsafe`-gated** (E0707 outside `unsafe`). `array → array` (`i8[] as i32[]`, an element-stride reinterpret) and `array → i64` are rejected — `is_reinterpretable_ptr` deliberately excludes arrays so the bounds check can't be silently defeated. (`expr::coerce::type_ops::classify_cast`.)
+- The `unsafe` reinterpret gate in `type_ops::cast` keys specifically on the raw `HirType::Ptr` shape: it fires whenever the cast's source **or** target is a `Ptr`, so `ptr ↔ ptr`, `ptr ↔ i64`, and `array → ptr` all require `unsafe`, while managed `T*` (`HeapOwned` / `Shared`) and class up/downcasts carry no `Ptr` and stay safe. A reinterpret bridging a `Nullable<T>` to another pointer shape sidesteps this `Ptr`-keyed gate — a tracked open item in `remaining.md`.
 
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)
@@ -55,7 +64,7 @@ excluded as above) and lets codegen reconcile the representation.
 
 ### Generic instantiation
 - `ArrayList<i32>` vs `ArrayList<i64>`: different `TypeId`, not assignable (invariance)
-- `ArrayList<MyClass>` vs `ArrayList<i32>`: same `TypeId` (collapses to mono dim `i32`), assignable
+- `ArrayList<MyClass>` vs `ArrayList<i32>`: different `TypeId`, not assignable (invariance). Each concrete type-argument tuple monomorphises to its own cached instance (keyed on the argument tuple), so a user class never collapses to a shared dimension — the old `_i64` dimension-erasure model is gone (see [`../lowering/stdlib-class-synthesis.md`](../lowering/stdlib-class-synthesis.md)).
 
 ## Rules dispatch
 

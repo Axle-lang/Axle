@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A class's `Weak<T>` field is released by the synthesised `Holder::__dtor`
+// (`WeakDec` at the field pointer). Aliasing that field into a local via a
+// projection init (`let wa = h.w`) must NOT register a second scope-exit
+// `WeakDec`: a per-alias weak dec has no `WeakInc` to balance it, so before
+// the projection-alias fix `wa`'s dec plus the destructor's dec underflowed
+// the weak count (runtime `release_weak: weak count was already 0` abort).
+// Exit 0 proves the weak slot is decremented exactly once.
+class Cell {
+    n : i32;
+
+    constructor(v : i32) {
+        this.n = v;
+    }
+}
+
+class Holder {
+    w : Weak<Cell>;
+
+    constructor(c : Shared<Cell>) {
+        this.w = Shared::downgrade(c);
+    }
+}
+
+fn main() : i32 {
+    let s : Shared<Cell> = new shared Cell(5);
+    let h : Holder = new Holder(s);
+    let wa : Weak<Cell> = h.w; // projection alias of the owned weak field
+    return 0;
+}

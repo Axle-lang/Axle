@@ -95,10 +95,11 @@ pub(super) fn check_function(
 mod tests {
     use super::*;
     use crate::hir_checks::test_support::fn_with_locals as fn_with;
+    use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType, LocalId,
+        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLocal,
+        HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
     };
 
     fn sp() -> Span {
@@ -168,9 +169,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: cond,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         )];
@@ -299,9 +298,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: cond,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         )];
@@ -318,6 +315,148 @@ mod tests {
              before the read; got {} E0506: {:?}",
             e0506, errors,
         );
+    }
+
+    fn param_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(id)),
+        )
+    }
+
+    /// Caller-side parameter `x` with the given ownership annotation —
+    /// `seed_params` turns it into the entry lattice state
+    /// (`Owned` → `LiveOwned`, `Borrowed`/`Mutable` → `LiveBorrow`).
+    fn caller_param(ownership: OwnershipKind) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(0),
+            name: "x".into(),
+            ty: HirType::I32,
+            ownership,
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// Program holding one callee `consume(own p: i32)` at
+    /// `FunctionId(0)` — the `own` parameter is what drives the
+    /// `apply_call_consume` transitions on the caller's bindings.
+    fn program_with_own_callee() -> HirProgram {
+        let mut callee = fn_with(vec![], vec![]);
+        callee.params = vec![HirParameter {
+            id: ParamId::new(0),
+            name: "p".into(),
+            ty: HirType::I32,
+            ownership: OwnershipKind::Owned,
+            span: sp(),
+            ..Default::default()
+        }];
+        let mut program = HirProgram::new();
+        program.push_function(callee);
+        program
+    }
+
+    /// `consume(arg)` — a call whose single argument feeds the `own`
+    /// parameter of [`program_with_own_callee`]'s callee.
+    fn call_own_callee(arg: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![arg],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// `if true { consume(x); }` — consumes `x` on the then-path only;
+    /// the missing else keeps the fall-through path live, so the join
+    /// meets `Consumed × LiveOwned` into `MaybeConsumed`.
+    fn conditional_consume_stmt() -> HirStmt {
+        use axle_hir::stmt::HirIfStmt;
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond,
+                then_block: HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::Expression(call_own_callee(param_expr(0))),
+                        sp(),
+                    )],
+                    sp(),
+                ),
+                else_arm: None,
+            }),
+            sp(),
+        )
+    }
+
+    /// E0504 — the caller only borrows `x` (`LiveBorrow` entry state),
+    /// so it cannot hand ownership to the callee's `own` parameter.
+    #[test]
+    fn test_flow_own_arg_from_borrowed_param_emits_e0504() {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(call_own_callee(param_expr(0))),
+            sp(),
+        )];
+        let mut f = fn_with(stmts, vec![]);
+        f.params = vec![caller_param(OwnershipKind::Borrowed)];
+        let mut errors = Vec::new();
+        check_function(&program_with_own_callee(), &f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0504);
+    }
+
+    /// Boundary of E0504 — the identical call is legal when the caller
+    /// itself owns the binding (`own x` parameter): the transfer is a
+    /// silent `LiveOwned → Consumed` transition, no diagnostic.
+    #[test]
+    fn test_flow_own_arg_from_owned_param_is_clean() {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(call_own_callee(param_expr(0))),
+            sp(),
+        )];
+        let mut f = fn_with(stmts, vec![]);
+        f.params = vec![caller_param(OwnershipKind::Owned)];
+        let mut errors = Vec::new();
+        check_function(&program_with_own_callee(), &f, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// E0505 — `if c { consume(x); } read(x);`: one branch consumed,
+    /// the fall-through didn't, and the later read observes the
+    /// `MaybeConsumed` join.
+    #[test]
+    fn test_flow_read_after_conditional_consume_emits_e0505() {
+        let read = HirStmt::new(HirStmtKind::Expression(param_expr(0)), sp());
+        let mut f = fn_with(vec![conditional_consume_stmt(), read], vec![]);
+        f.params = vec![caller_param(OwnershipKind::Owned)];
+        let mut errors = Vec::new();
+        check_function(&program_with_own_callee(), &f, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, crate::error::ErrorCode::E0505);
+    }
+
+    /// Boundary of E0505 — the conditional consume itself is legal:
+    /// `MaybeConsumed` only becomes a diagnostic on a later read, so
+    /// the same `if` with no subsequent use of `x` stays clean.
+    #[test]
+    fn test_flow_conditional_consume_without_read_is_clean() {
+        let mut f = fn_with(vec![conditional_consume_stmt()], vec![]);
+        f.params = vec![caller_param(OwnershipKind::Owned)];
+        let mut errors = Vec::new();
+        check_function(&program_with_own_callee(), &f, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
     }
 
     #[test]

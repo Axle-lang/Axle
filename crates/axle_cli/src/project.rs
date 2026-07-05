@@ -28,6 +28,12 @@ fn report(e: ResolveError) {
             source,
             errors,
         } => errors::print_parse_errors(&path.to_string_lossy(), &source, &errors),
+        ResolveError::ImportTooDeep { path, depth } => eprintln!(
+            "error: import chain too deep at `{}` ({} levels) — possible import cycle \
+             or a generated project exceeding the resolver's depth limit",
+            path.display(),
+            depth,
+        ),
     }
 }
 
@@ -64,6 +70,11 @@ fn report_ws(e: WorkspaceError) {
                 path.join(" → ")
             )
         }
+        WorkspaceError::DepGraphTooDeep { name, depth } => eprintln!(
+            "error: crate dependency chain too deep at `{}` ({} levels) — \
+             possible cycle or a generated workspace exceeding the depth limit",
+            name, depth,
+        ),
     }
 }
 

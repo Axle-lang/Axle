@@ -32,7 +32,7 @@ fn small_zero_fill_routes_stack_alloca() {
     let value = lit_int(0, HirType::I32);
     let count = lit_int(8, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false),
+        decide_array_repeat(&value, &count, false, false),
         HirAllocStrategy::StackAlloca
     );
 }
@@ -43,7 +43,7 @@ fn small_byte_replicable_nonzero_routes_stack_alloca() {
     let value = lit_int(-1, HirType::I32);
     let count = lit_int(4, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false),
+        decide_array_repeat(&value, &count, false, false),
         HirAllocStrategy::StackAlloca
     );
 }
@@ -55,7 +55,7 @@ fn non_replicable_small_zero_count_routes_libc_malloc_for_oversize() {
     let value = lit_int(0x12345678, HirType::I32);
     let count = lit_int(4, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false),
+        decide_array_repeat(&value, &count, false, false),
         HirAllocStrategy::LibcMalloc
     );
 }
@@ -68,7 +68,7 @@ fn zero_fill_above_stack_threshold_routes_libc_calloc() {
     let count = lit_int(20_000, HirType::I64);
     const _: () = assert!(20_000_u64 * 4 > STACK_ALLOC_BYTES_MAX);
     assert_eq!(
-        decide_array_repeat(&value, &count, false),
+        decide_array_repeat(&value, &count, false, false),
         HirAllocStrategy::LibcCalloc
     );
 }
@@ -85,7 +85,7 @@ fn zero_fill_above_huge_threshold_routes_huge_calloc() {
     );
     let count = lit_int(300_000, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false),
+        decide_array_repeat(&value, &count, false, false),
         HirAllocStrategy::HugeCalloc
     );
 }
@@ -98,7 +98,7 @@ fn uninit_ok_skips_calloc_tier() {
     // sema certified the zero-fill is wasted — drop to plain
     // malloc.
     assert_eq!(
-        decide_array_repeat(&value, &count, true),
+        decide_array_repeat(&value, &count, true, false),
         HirAllocStrategy::LibcMalloc
     );
 }
@@ -119,7 +119,7 @@ fn test_freed_when_uninit_stack_tier_buffer_returns_false() {
     let count = lit_int(1000, HirType::I64);
     const _: () = assert!(1000_u64 * 4 <= STACK_ALLOC_BYTES_MAX);
     assert_eq!(
-        decide_array_repeat(&value, &count, false),
+        decide_array_repeat(&value, &count, false, false),
         HirAllocStrategy::StackAlloca
     );
     assert!(
@@ -152,7 +152,7 @@ fn dynamic_count_routes_libc_malloc() {
         HirExprKind::Local(axle_hir::LocalId::new(0)),
     );
     assert_eq!(
-        decide_array_repeat(&value, &count, false),
+        decide_array_repeat(&value, &count, false, false),
         HirAllocStrategy::LibcMalloc
     );
 }
@@ -163,7 +163,7 @@ fn bool_zero_fill_small_routes_stack_alloca() {
     let value = lit_bool(false);
     let count = lit_int(16, HirType::I64);
     assert_eq!(
-        decide_array_repeat(&value, &count, false),
+        decide_array_repeat(&value, &count, false, false),
         HirAllocStrategy::StackAlloca
     );
 }
@@ -291,5 +291,76 @@ mod router {
         // exhaustive non-alloc arm is a no-op).
         let e = route(HirExprKind::IntLiteral(7));
         assert!(matches!(e.kind, HirExprKind::IntLiteral(7)));
+    }
+
+    fn int_lit(v: i64, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn array_repeat(value: HirExpr, count: HirExpr) -> HirExprKind {
+        HirExprKind::ArrayRepeat {
+            value: Box::new(value),
+            count: Box::new(count),
+            uninit_ok: false,
+            strategy: HirAllocStrategy::default(),
+            fill_byte: None,
+            headered: false,
+        }
+    }
+
+    #[test]
+    fn test_router_array_repeat_stamps_replicable_fill_byte() {
+        // `i32[8](0x12345678)` — bytes differ → not replicable. Codegen
+        // reads `None` and takes the open-coded loop-fill path.
+        let e = route(array_repeat(
+            int_lit(0x1234_5678, HirType::I32),
+            int_lit(8, HirType::I64),
+        ));
+        let HirExprKind::ArrayRepeat { fill_byte, .. } = e.kind else {
+            panic!("expected ArrayRepeat");
+        };
+        assert_eq!(fill_byte, None, "a non-byte-replicable fill stamps None");
+    }
+
+    #[test]
+    fn test_router_array_repeat_stamps_zero_fill_byte() {
+        // `i32[8](0)` — byte-replicable zero → `Some(0)`, the memset byte
+        // codegen reads instead of re-classifying the lowered value.
+        let e = route(array_repeat(
+            int_lit(0, HirType::I32),
+            int_lit(8, HirType::I64),
+        ));
+        let HirExprKind::ArrayRepeat {
+            fill_byte,
+            strategy,
+            ..
+        } = e.kind
+        else {
+            panic!("expected ArrayRepeat");
+        };
+        assert_eq!(fill_byte, Some(0), "a zero fill stamps the memset byte 0");
+        assert_eq!(strategy, HirAllocStrategy::StackAlloca);
+    }
+
+    #[test]
+    fn test_router_array_repeat_stamps_nonzero_replicable_fill_byte() {
+        // `i32[4](-1)` — bytes 0xFF×4 → replicable `Some(0xFF)`.
+        let e = route(array_repeat(
+            int_lit(-1, HirType::I32),
+            int_lit(4, HirType::I64),
+        ));
+        let HirExprKind::ArrayRepeat { fill_byte, .. } = e.kind else {
+            panic!("expected ArrayRepeat");
+        };
+        assert_eq!(
+            fill_byte,
+            Some(0xFF),
+            "0xFFFFFFFF is the byte 0xFF replicated"
+        );
     }
 }

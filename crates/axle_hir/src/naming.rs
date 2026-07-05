@@ -144,6 +144,26 @@ pub fn llvm_name(class: &str, member: &str) -> String {
     format!("{}{}{}", class, LLVM_SEP, member)
 }
 
+/// Return the qualified-method export key for a stdlib class member.
+///
+/// Stdlib functions export their class methods as `"Class.method"`
+/// (the `.` [`LLVM_SEP`] separator) — the key `axle_stdlib/build.rs`
+/// emits and `stdlib_class` synthesis looks up in `StdlibMetadata`.
+/// The SSOT for that convention, distinct from the HIR resolution key
+/// (`Class::method`, `::` separator via [`qualify`]).
+///
+/// Example: `qualified_method_key("HashMap", "put")` → `"HashMap.put"`.
+pub fn qualified_method_key(class: &str, method: &str) -> String {
+    format!("{}{}{}", class, LLVM_SEP, method)
+}
+
+/// Return `true` if `name` is a qualified-method export key
+/// (`"Class.method"`) rather than a bare free-function name. The
+/// class-synthesis path owns these; free-function synthesis skips them.
+pub fn is_qualified_method_key(name: &str) -> bool {
+    name.contains(LLVM_SEP)
+}
+
 /// Return `true` if `name` is an internal/synthetic name (starts with `__`).
 pub fn is_internal(name: &str) -> bool {
     name.starts_with(INTERNAL_PREFIX)
@@ -174,6 +194,13 @@ pub fn async_frame_name(fn_name: &str) -> String {
 /// pump reads. The name is shared by the frame synthesiser and any
 /// diagnostic that renders the frame layout.
 pub const ASYNC_STATE_FIELD: &str = "__state";
+
+/// Frame-field index of [`ASYNC_STATE_FIELD`]. The state word is always
+/// the first field, so the synthesiser (which pushes it first), the
+/// state-store rewrite, and the dispatch's `__state == k` read all key
+/// off this one constant — if the layout ever prefixes another word,
+/// the three sites move together.
+pub const ASYNC_STATE_FIELD_INDEX: u32 = 0;
 
 /// The rewritten resume function's sole parameter (the frame
 /// pointer).

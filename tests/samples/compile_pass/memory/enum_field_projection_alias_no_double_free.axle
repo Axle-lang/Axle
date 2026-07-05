@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A class's owning-enum field (a `string`-payload enum) is freed by the
+// synthesised `Holder::__dtor` (a tag-keyed `DropEnumPayload` frees the
+// active variant's `string`). Aliasing that field into a local via a
+// projection init (`let t = h.tag`) must NOT register a second scope-exit
+// `DropEnumPayload` for `t`: `peel_to_local` returns `None` for the field
+// read, so before the enum projection-alias fix `t` was mistaken for a
+// fresh owner and dropped the shared inline payload a second time — a
+// double-free of the "hi" buffer (STATUS_HEAP_CORRUPTION / exit None).
+// Exit 0 proves a single release, mirroring the array / weak projection
+// paths.
+enum Tagged {
+    Named(string),
+    Anon,
+}
+
+class Holder {
+    tag : Tagged;
+
+    constructor() {
+        this.tag = Tagged::Named("hi");
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    let t : Tagged = h.tag; // projection alias of the container-owned enum field
+    return match t {
+        Tagged::Named(s) => 0,
+        Tagged::Anon => 1,
+    };
+}

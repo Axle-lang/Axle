@@ -137,7 +137,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, HirArithBinary, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNodeId,
-        HirType, HirVariableDecl, HirWhileStmt, LocalId, LoopUnrollDirective,
+        HirType, HirVariableDecl, HirWhileStmt, LocalId,
     };
 
     fn local(id: u32) -> HirExpr {
@@ -155,6 +155,7 @@ mod tests {
             Span::new(0, 1),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(a),
                 rhs: Box::new(b),
@@ -194,9 +195,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: local(99),
                 body: HirBlock::new(body, Span::new(0, 1)),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::default(),
+                meta: Default::default(),
             }),
             Span::new(0, 1),
         )
@@ -225,10 +224,8 @@ mod tests {
                 pattern,
                 iterable: range,
                 body: HirBlock::new(body, Span::new(0, 1)),
-                vectorize_hint: None,
                 has_outer_continue: false,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::default(),
+                meta: Default::default(),
             }),
             Span::new(0, 1),
         )

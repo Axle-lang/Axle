@@ -13,8 +13,7 @@ use crate::hir_codegen::aggregates;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
-use axle_hir::{HirTypeDef, LocalId, TypeId};
-use inkwell::types::BasicTypeEnum;
+use axle_hir::{LocalId, TypeId};
 use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Match an enum-variant pattern: normalise the scrutinee to its tag
@@ -68,8 +67,7 @@ fn bind_enum_payload<'ctx, 'hir>(
     let storage_ptr = cg
         .ir()
         .struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
-    let field_tys = variant_field_llvm_types(cg, enum_ty, variant_index)?;
-    let variant_st = cg.context.struct_type(&field_tys, false);
+    let (variant_st, field_tys) = aggregates::variant_payload_struct(cg, enum_ty, variant_index)?;
     for (field_index, local_id) in binds {
         let f_ty = *field_tys.get(*field_index as usize).ok_or_else(|| {
             internal_err(msg::enum_payload_field_index_oor(enum_ty, *field_index))
@@ -90,24 +88,4 @@ fn bind_enum_payload<'ctx, 'hir>(
         bindings.push((local_id.0, prev));
     }
     Ok(())
-}
-
-/// The LLVM types of a variant's payload fields, in declaration order.
-fn variant_field_llvm_types<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    enum_ty: TypeId,
-    variant_index: u32,
-) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
-    let variants = match cg.hir.type_def(enum_ty) {
-        HirTypeDef::Enum { variants, .. } => variants,
-        _ => return Err(internal_err(msg::scoped_path_not_enum(enum_ty))),
-    };
-    let variant = variants
-        .get(variant_index as usize)
-        .ok_or_else(|| internal_err(msg::enum_variant_index_oor(enum_ty, variant_index)))?;
-    variant
-        .fields
-        .iter()
-        .map(|t| cg.mcg.type_mapper.map(t))
-        .collect()
 }

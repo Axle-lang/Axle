@@ -164,12 +164,22 @@ impl Hoister<'_> {
     }
 }
 
-/// Mutable children of an expression, for the hoist descent. Only
-/// the shapes that can host an await in a valid async body matter;
-/// everything else returns no children (their sub-shapes are either
-/// impossible here or rejected upstream by `async_check`).
+/// Mutable children of an expression, for the hoist descent. The
+/// pass hoists awaits only out of the **eager** operand positions —
+/// the ones evaluated unconditionally before the host expression — so
+/// those are the arms that return children. Lazily-evaluated operands
+/// stay inline (hoisting would change evaluation order / run a future
+/// unconditionally); leaves and the remaining value forms carry no
+/// await-hoisting site here.
+///
+/// Every `HirExprKind` is enumerated (no `_`): a new await-bearing
+/// variant must break this match's compilation rather than have its
+/// awaits silently escape the hoist (CONV-003/028 applied to the
+/// async normaliser).
 fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
     match &mut e.kind {
+        // Eager operands — descend so a nested await is hoisted ahead
+        // of the host expression.
         HirExprKind::ArithBinary(b) => vec![&mut b.lhs, &mut b.rhs],
         HirExprKind::CmpBinary(b) => vec![&mut b.lhs, &mut b.rhs],
         HirExprKind::BitBinary(b) => vec![&mut b.lhs, &mut b.rhs],
@@ -188,12 +198,71 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         // `async_check`'s loop/protected gates), but a nested `await` in
         // its future or deadline must still be hoisted ahead of it.
         HirExprKind::AwaitTimeout(at) => vec![&mut at.future, &mut at.millis],
-        // Logical / coalesce operands short-circuit: an await on the lazy
-        // side would change evaluation if hoisted, so leave it in place —
-        // codegen lowers it inline (driving the loop where the branch
-        // reaches it), which preserves the short-circuit. An await nested
-        // in such an operand inside a loop / protected scope is still
-        // caught by `async_check` (it walks every child expression).
-        _ => Vec::new(),
+
+        // Lazy / short-circuit operands — an await on a conditionally
+        // evaluated side must stay in place: hoisting it would run the
+        // future unconditionally and change evaluation. Codegen lowers
+        // it inline (driving the loop where the branch reaches it),
+        // which preserves the short-circuit. An await nested in such an
+        // operand inside a loop / protected scope is still caught by
+        // `async_check` (it walks every child expression). `Ternary`
+        // staying inline is locked by
+        // `test_async_lowering_await_in_ternary_stays_inline`.
+        HirExprKind::LogicBinary(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_) => Vec::new(),
+
+        // Leaves — no sub-expression to descend into.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::This
+        | HirExprKind::Lambda(_)
+        | HirExprKind::Error => Vec::new(),
+
+        // Remaining value forms — not await-hoisting sites here. The
+        // compiler-synthesised memory / refcount / ownership-transfer
+        // nodes (`drop_insertion` runs before this pass) wrap a place,
+        // not a user operand; the allocation forms, `EnumCtor`,
+        // `RangeBinary`, `Compound`, `IncDec`, `Deref`, `AddrOf`,
+        // `TypeCheck` and value-`Block` are not hoisted; and the
+        // concurrency nodes are owned by the suspension machinery, not
+        // operand hoisting (`Await` itself is peeled in `hoist_in_expr`
+        // before this function is reached).
+        HirExprKind::EnumCtor { .. }
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::Deref(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::FutureIsDone(_)
+        | HirExprKind::CoroCreate(_) => Vec::new(),
     }
 }

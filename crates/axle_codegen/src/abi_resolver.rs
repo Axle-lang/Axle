@@ -10,6 +10,35 @@
 //! `resolve_runtime` maps `axle_common::abi::fn_name` keys to the
 //! corresponding `axle_common::abi::symbol` constants; it also has
 //! no implicit defaults.
+//!
+//! ## Which path is canonical
+//!
+//! Three mechanisms reach a runtime symbol, each for a distinct caller
+//! shape — they are not interchangeable:
+//!
+//! * **`resolve_internal`** — for a role *stamped in metadata*
+//!   (`InternalRole`), where the binding may be overridden per build
+//!   (stdlib FFI vs bare runtime). This is the only path that consults
+//!   `StdlibMetadata`.
+//! * **`resolve_runtime`** — for a caller that holds a *`fn_name`
+//!   string* at runtime (a key it can't turn into a compile-time
+//!   `symbol::*` constant), e.g. `alloc/tier_resolver.rs`,
+//!   `alloc/refcount.rs`, `alloc/array_free.rs`, which pick an
+//!   allocator/deallocator key by tier. It is **live** — not dead
+//!   code — precisely because those sites resolve dynamically.
+//! * **Direct `symbol::*` into `RuntimeCall::new`** — the canonical path
+//!   for a call site that names one *fixed* primitive at compile time
+//!   (`arena_reset.rs` → `symbol::ARENA_RESET`, `main_prologue.rs` →
+//!   `symbol::SIMD_INIT`, …). Prefer this whenever the symbol is a
+//!   compile-time constant: it skips the resolver entirely.
+//!
+//! Symbols with *double membership* (`Throw` / `Free` / `ArenaAllocate`
+//! / `ArenaReset` exist both as an `InternalRole` and as a `fn_name`
+//! key) all bottom out in the same `axle_common::abi` constant, so the
+//! two tables cannot spell the symbol differently — but a call site
+//! should pick the path by *what it holds* (a role → `resolve_internal`;
+//! a `fn_name` string → `resolve_runtime`; a compile-time symbol →
+//! direct), not resolve the same fact twice.
 
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
 use axle_hir::stdlib_metadata::{InternalRole, StdlibMetadata};

@@ -8,6 +8,7 @@
 //! name-only lookup (constructor / super-call resolution), and
 //! [`resolve_overload`] is the type-aware variant call sites use.
 
+use crate::assignability::AssignContext;
 use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{FunctionId, HirExpr, HirType, MethodId, TypeId};
 
@@ -34,12 +35,18 @@ pub(super) fn resolve_method(
 }
 
 /// Resolve a method on `class` by name AND user-arg types. Walks the
-/// inheritance chain. Returns the unique overload whose user-visible
-/// parameter types match the supplied `user_args` (the args excluding the
-/// implicit receiver — uniform for both static and instance methods).
-/// When multiple overloads match we pick the first (no ambiguity
-/// detection yet); when none match the caller falls back to
-/// [`resolve_method`] for a generic "method not found" diagnostic.
+/// inheritance chain. Returns the best-matching overload whose
+/// user-visible parameter types accept the supplied `user_args` (the args
+/// excluding the implicit receiver — uniform for both static and instance
+/// methods), preferring an exact match over one reached by numeric
+/// widening. When several overloads tie on score we pick the first (no
+/// ambiguity detection yet); when none accept the args the caller falls
+/// back to [`resolve_method`] for a generic "method not found" diagnostic.
+///
+/// The most-derived class in the chain that declares *any* accepting
+/// overload wins — a derived overload shadows an inherited one of the same
+/// name even if the inherited one would score better, matching normal
+/// method-shadowing semantics.
 ///
 /// `receiver_class` is the user-typed class identifier from the call site
 /// (`ClassName.method(...)`); it is the slack-match fallback for
@@ -54,57 +61,85 @@ pub(super) fn resolve_overload(
 ) -> Option<(TypeId, MethodId, FunctionId)> {
     // `base_chain` is bounded against a cyclic `base` link.
     ctx.program.base_chain(class).find_map(|c| {
-        let entry = ctx
-            .naming
+        // Within one class, pick the tightest-scoring overload. `min_by_key`
+        // keeps the first entry on a score tie, preserving declaration order.
+        ctx.naming
             .sigs
             .method_overloads(c, method)?
             .iter()
-            .find(|e| method_matches_args(ctx, e.function, receiver_class, user_args))?;
-        Some((c, entry.method, entry.function))
+            .filter_map(|e| {
+                method_match_score(ctx, e.function, receiver_class, user_args).map(|s| (s, e))
+            })
+            .min_by_key(|(score, _)| *score)
+            .map(|(_, e)| (c, e.method, e.function))
     })
 }
 
-/// Compare the user-visible parameter types of `fn_id` against
-/// `user_args` (the call-site args, excluding any implicit receiver). For
-/// instance methods, `func.params[0]` is the `self` receiver — checked
-/// separately against `receiver_class` — and the user-visible params
-/// start at index 1. For static methods, every entry in `func.params` is
-/// a user param, so the receiver-skip is unnecessary. Compatibility is
-/// "exact match" today — a future pass adds widening (i32 → i64, implicit
-/// string coercion) here.
-fn method_matches_args(
+/// How tightly a candidate overload accepts a set of arguments: an exact
+/// (or subclass) match on every argument, versus a match that needed a
+/// numeric widening on at least one.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ArgMatch {
+    /// Every user param matched the arg exactly (or by subclass).
+    Exact,
+    /// At least one arg matched only through numeric widening
+    /// (`i32 → i64`, `i32 → f64`, …).
+    Widened,
+}
+
+/// `Some(score)` when `fn_id`'s user-visible params accept `user_args`,
+/// where a lower score is a tighter match (`Exact` < `Widened`); `None`
+/// when any argument is incompatible even with widening.
+///
+/// For instance methods, `func.params[0]` is the `self` receiver — the
+/// owning class already filtered the candidate set through the
+/// `method_tables` lookup keyed by `class`, so the receiver is not
+/// re-validated here — and the user-visible params start at index 1. For
+/// static methods every entry in `func.params` is a user param.
+fn method_match_score(
     ctx: &LowerCtx,
     fn_id: FunctionId,
     _receiver_class: TypeId,
     user_args: &[HirExpr],
-) -> bool {
-    let Some(func) = ctx.program.functions.get(fn_id.0 as usize) else {
-        return false;
-    };
-    // Instance methods carry `self` as `func.params[0]`; static methods
-    // (or `Free`) don't. The receiver itself is implicit at the call site
-    // for both shapes (the call-site dispatch synthesises one when
-    // needed), so we only compare the user-visible params against the
-    // user-visible args here. The owning class has already filtered the
-    // candidate set through the `method_tables` lookup keyed by `class`,
-    // so we don't need to re-validate the receiver type here.
+) -> Option<ArgMatch> {
+    let func = ctx.program.functions.get(fn_id.0 as usize)?;
     let skip = if func.kind.is_static_method() { 0 } else { 1 };
     let user_params: Vec<&HirType> = func.params.iter().skip(skip).map(|p| &p.ty).collect();
     if user_params.len() != user_args.len() {
-        return false;
+        return None;
     }
+    let mut score = ArgMatch::Exact;
     for (param_ty, arg) in user_params.iter().zip(user_args.iter()) {
-        if !types_compatible(ctx, param_ty, &arg.ty) {
-            return false;
+        match arg_compatibility(ctx, param_ty, &arg.ty) {
+            Some(ArgMatch::Exact) => {}
+            Some(ArgMatch::Widened) => score = ArgMatch::Widened,
+            None => return None,
         }
     }
-    true
+    Some(score)
 }
 
-/// Is `arg` acceptable where the overload's parameter declares `param`?
-/// Exact match plus subclass widening (a `Derived` arg satisfies a `Base`
-/// param). Two *unrelated* classes never match — that would pick the
-/// wrong overload and miscompile the call.
+/// Classify how `arg` fits where the overload's parameter declares
+/// `param`. Identity or subclass (a `Derived` arg for a `Base` param) is
+/// [`ArgMatch::Exact`]; a numeric widening the downstream signature check
+/// would accept (`i32 → i64`, …) is [`ArgMatch::Widened`] — a looser but
+/// still valid match; anything else is `None`. Two *unrelated* classes
+/// never match — picking such an overload would miscompile the call.
+fn arg_compatibility(ctx: &LowerCtx, param: &HirType, arg: &HirType) -> Option<ArgMatch> {
+    if types_compatible(ctx, param, arg) {
+        return Some(ArgMatch::Exact);
+    }
+    // A widening the call-argument assignability rule accepts (e.g. an
+    // `i32` operand into an `i64` slot) is a valid — but looser — overload
+    // match, so an exact overload of the same name is still preferred.
+    if ctx.is_assignable_in(arg, param, AssignContext::CallArgument) {
+        return Some(ArgMatch::Widened);
+    }
+    None
+}
+
+/// Is `arg` an exact-or-subclass match where the overload's parameter
+/// declares `param`? Two *unrelated* classes never match.
 fn types_compatible(ctx: &LowerCtx, param: &HirType, arg: &HirType) -> bool {
     match (param.peel_class_id(), arg.peel_class_id()) {
         (Some(param_cls), Some(arg_cls)) => ctx.is_subclass_or_same(arg_cls, param_cls),

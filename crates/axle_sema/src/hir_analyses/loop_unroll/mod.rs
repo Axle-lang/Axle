@@ -1,4 +1,4 @@
-//! Stamp `unroll_directive: LoopUnrollDirective` on every loop
+//! Stamp `meta.unroll_directive` (`LoopUnrollDirective`) on every loop
 //! statement (for-of, for-loop, while, do-while). Combines the
 //! source-level `@vectorize(...)` annotation with the heuristic
 //! detectors so codegen reads a single stamped directive per loop.
@@ -24,8 +24,8 @@ use axle_hir::LoopUnrollDirective;
 use axle_hir::{HirBlock, HirExpr, HirForPattern, HirProgram, HirStmt, HirStmtKind};
 use std::num::NonZeroU32;
 
-/// Walk every function body and stamp `unroll_directive` on each
-/// loop statement.
+/// Walk every function body and stamp `meta.unroll_directive` on
+/// each loop statement.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut annotator = LoopAnnotator;
     for f in program.functions.iter_mut() {
@@ -39,26 +39,28 @@ impl HirVisitMut for LoopAnnotator {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         match &mut stmt.kind {
             HirStmtKind::While(w) => {
-                w.unroll_directive = decide_no_induction(w.vectorize_hint, &w.body);
+                w.meta.unroll_directive = decide_no_induction(w.meta.vectorize_hint, &w.body);
             }
             HirStmtKind::DoWhile(dw) => {
-                dw.unroll_directive = decide_no_induction(dw.vectorize_hint, &dw.body);
+                dw.meta.unroll_directive = decide_no_induction(dw.meta.vectorize_hint, &dw.body);
             }
             HirStmtKind::ForLoop(fl) => {
-                // C-style for loops take `fl.vectorize_hint` directly;
-                // the strided-scatter detector does not run here.
-                fl.unroll_directive = match fl.vectorize_hint {
-                    Some(h) => LoopUnrollDirective::Source(h),
-                    None => LoopUnrollDirective::Inherit,
-                };
+                // A C-style `for` has no for-of induction local, so the
+                // random-access/small-unroll combo never applies; the
+                // strided-scatter shape does not need one and still runs.
+                fl.meta.unroll_directive = decide_no_induction(fl.meta.vectorize_hint, &fl.body);
             }
             HirStmtKind::ForOf(fo) => {
                 let induction = match &fo.pattern {
                     HirForPattern::Identifier(id) => Some(*id),
                     _ => None,
                 };
-                fo.unroll_directive =
-                    decide_for_with_induction(fo.vectorize_hint, &fo.iterable, &fo.body, induction);
+                fo.meta.unroll_directive = decide_for_with_induction(
+                    fo.meta.vectorize_hint,
+                    &fo.iterable,
+                    &fo.body,
+                    induction,
+                );
             }
             _ => {}
         }

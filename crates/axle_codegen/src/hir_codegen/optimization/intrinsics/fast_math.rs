@@ -90,6 +90,58 @@ pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, m
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inkwell::context::Context;
+
+    /// Build `fadd double %a, %b` and stamp `mode`'s flags on it, then
+    /// return the printed IR. Exercises the real
+    /// `FastMathFlags::from_bits_truncate` path so the inkwell↔LLVM bit
+    /// mapping is observed end-to-end, not just the local `flags_for`
+    /// table.
+    fn fadd_ir_with_mode(mode: FpMode) -> String {
+        let context = Context::create();
+        let module = context.create_module("fmf_ir_test");
+        let builder = context.create_builder();
+        let f64_ty = context.f64_type();
+        let fn_ty = f64_ty.fn_type(&[f64_ty.into(), f64_ty.into()], false);
+        let f = module.add_function("fadd_probe", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+        let a = f.get_nth_param(0).expect("param 0").into_float_value();
+        let b = f.get_nth_param(1).expect("param 1").into_float_value();
+        let sum = builder.build_float_add(a, b, "sum").expect("fadd");
+        apply_to_float(sum, mode);
+        builder.build_return(Some(&sum)).expect("ret");
+        module.print_to_string().to_string()
+    }
+
+    /// Pins the inkwell 0.9 → LLVM-18 `FastMathFlags` bit correspondence:
+    /// `FpMode::Fast` (every bit set) must print the `fast` shorthand on
+    /// the `fadd`. If an inkwell bump reorders/remaps the bits, this
+    /// fails loudly instead of silently emitting the wrong flags.
+    #[test]
+    fn fast_mode_emits_fast_flag_in_ir() {
+        let ir = fadd_ir_with_mode(FpMode::Fast);
+        assert!(
+            ir.contains("fadd fast"),
+            "FpMode::Fast must print `fadd fast`; got:\n{ir}"
+        );
+    }
+
+    /// `FpMode::Contract` sets only the contract bit — LLVM prints the
+    /// `contract` flag (not the `fast` shorthand), pinning that a single
+    /// bit maps to the intended flag.
+    #[test]
+    fn contract_mode_emits_contract_flag_in_ir() {
+        let ir = fadd_ir_with_mode(FpMode::Contract);
+        assert!(
+            ir.contains("contract"),
+            "FpMode::Contract must print the `contract` flag; got:\n{ir}"
+        );
+        assert!(
+            !ir.contains("fadd fast"),
+            "FpMode::Contract must NOT print the `fast` shorthand; got:\n{ir}"
+        );
+    }
 
     #[test]
     fn strict_emits_no_flags() {

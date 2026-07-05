@@ -22,18 +22,20 @@
 //!
 //! ## Bounds-guard preservation (the critical precondition)
 //!
-//! The vector `Store` builtin is always emitted with
-//! `BoundsCheckPolicy::Elided` — the explicit store builtin is
-//! intentionally unchecked (the caller is responsible for keeping `iv`
-//! within the buffer). The pass is therefore **only** legal when the
-//! corresponding scalar store would *also* have been `Elided`, meaning
-//! `hi ≤ static_buf_count(dst)` is provable at compile time. If the
-//! destination has a `static_buf_count` (a `malloc<T>(N)` local with
-//! constant `N`) and `hi` is not a literal proven ≤ `N`, the scalar
-//! store would guard at runtime via `axle_panic_oob`; vectorising it
-//! would silently replace that trap with a heap overflow. The
-//! [`dst_bounds_proven_safe`] predicate enforces this: the pass leaves
-//! any loop scalar whose runtime store guard would be dropped.
+//! The vector `Load`/`Store` builtins are always emitted with
+//! `BoundsCheckPolicy::Elided` — they are intentionally unchecked (the
+//! caller is responsible for keeping `iv` within the buffer). The pass is
+//! therefore **only** legal when the corresponding scalar access would
+//! *also* have been `Elided`, meaning `hi ≤ static_buf_count(buf)` is
+//! provable at compile time — for the destination store **and every
+//! source load** `s[i]`. If any buffer has a `static_buf_count` (a
+//! `malloc<T>(N)` local with constant `N`) and `hi` is not a literal
+//! proven ≤ `N`, the scalar access would guard at runtime via
+//! `axle_panic_oob`; vectorising it would silently replace that trap with
+//! a heap over-read/overflow. The [`index_bounds_proven_safe`] predicate
+//! enforces this over `{dst} ∪ {sources}` (the source receivers gathered
+//! by [`collect_index_receivers`]): the pass leaves any loop scalar whose
+//! runtime access guard would be dropped.
 //!
 //! The `n_vec` computation evaluates `hi - lo` in the induction type.
 //! This assumes the bounds fit that type without the subtraction
@@ -245,13 +247,21 @@ impl Vectorizer<'_> {
         if !is_profitable_trip(&range.lo, &range.hi, range.inclusive, lanes) {
             return None;
         }
-        // Safety precondition: the vector store is `Elided`; only
-        // vectorise when the scalar store would also have been `Elided`
-        // (i.e. `hi ≤ static_buf_count(dst)` is proven). Otherwise the
-        // vectorisation would silently drop a runtime `axle_panic_oob`
-        // guard (see module-level `## Bounds-guard preservation` note).
-        if !dst_bounds_proven_safe(dst, &range.hi, range.inclusive, self.locals) {
+        // Safety precondition: the vector store AND every vector load are
+        // `Elided`; only vectorise when each scalar access would also have
+        // been `Elided` (i.e. `hi ≤ static_buf_count(buf)` is proven).
+        // Otherwise the rewrite would silently drop a runtime
+        // `axle_panic_oob` guard — on the destination store or on any
+        // source load (see module-level `## Bounds-guard preservation`).
+        if !index_bounds_proven_safe(dst, &range.hi, range.inclusive, self.locals) {
             return None;
+        }
+        let mut sources = Vec::new();
+        collect_index_receivers(&assign.value, &mut sources);
+        for src in sources {
+            if !index_bounds_proven_safe(src, &range.hi, range.inclusive, self.locals) {
+                return None;
+            }
         }
         Some(VectorPlan {
             induction,
@@ -320,28 +330,48 @@ fn as_int_literal(expr: &HirExpr) -> Option<i64> {
     }
 }
 
-/// `true` when vectorising the store to `dst` across `[lo, hi)` / `[lo,
-/// hi]` cannot drop a runtime bounds guard that the scalar store would
-/// have emitted.
+/// Collect every `Index` receiver appearing in the vectorised RHS. Each
+/// `s[i]` load becomes a `BoundsCheckPolicy::Elided` `VectorOp::Load`
+/// exactly like the destination store, so a source whose scalar load
+/// would have trapped must keep the loop scalar. The RHS shape is the one
+/// [`Vectorizer::build_vec`] admits (same-index loads, splat leaves,
+/// `+ - *`), so this walk mirrors that structure.
+fn collect_index_receivers<'e>(expr: &'e HirExpr, out: &mut Vec<&'e HirExpr>) {
+    match &expr.kind {
+        HirExprKind::Index(ix) => {
+            out.push(ix.receiver.as_ref());
+            collect_index_receivers(&ix.idx, out);
+        }
+        HirExprKind::ArithBinary(ab) => {
+            collect_index_receivers(&ab.lhs, out);
+            collect_index_receivers(&ab.rhs, out);
+        }
+        _ => {}
+    }
+}
+
+/// `true` when vectorising an indexed access to `buf` across `[lo, hi)` /
+/// `[lo, hi]` cannot drop a runtime bounds guard that the scalar access
+/// (store to the destination, or load from a source) would have emitted.
 ///
-/// The vector `Store` builtin is `BoundsCheckPolicy::Elided` by
-/// contract. The scalar store on a `HeapOwned` buffer from
+/// The vector `Load`/`Store` builtins are `BoundsCheckPolicy::Elided` by
+/// contract. The scalar access on a `HeapOwned` buffer from
 /// `malloc<T>(N)` is `Checked` when the index is not provably `< N`.
-/// Vectorising such a store silently removes the `axle_panic_oob` trap.
+/// Vectorising such an access silently removes the `axle_panic_oob` trap.
 ///
-/// The safe condition: either `dst` has no `static_buf_count` (its
-/// scalar store was also unchecked — dynamic-size heap array, or a
+/// The safe condition: either `buf` has no `static_buf_count` (its
+/// scalar access was also unchecked — dynamic-size heap array, or a
 /// borrow/arena ref) or `hi ≤ static_buf_count` is proven via constant
-/// literals (the scalar store would have been `Elided` anyway).
+/// literals (the scalar access would have been `Elided` anyway).
 /// Any other case is left scalar.
-fn dst_bounds_proven_safe(
-    dst: &HirExpr,
+fn index_bounds_proven_safe(
+    buf: &HirExpr,
     hi: &HirExpr,
     inclusive: bool,
     locals: &[HirLocal],
 ) -> bool {
     // Only `Local(id)` receivers have a `static_buf_count` we can read.
-    let local_id = match &dst.kind {
+    let local_id = match &buf.kind {
         HirExprKind::Local(id) => *id,
         // Param / borrow / arena-ref: no static size tracked in this
         // pass — treat as safe (the scalar store itself was unchecked or
@@ -394,7 +424,7 @@ mod tests {
     use super::*;
     use axle_hir::{ArraySize, HirAssignExpr, HirLValue, HirNodeId, ParamId};
 
-    // ── dst_bounds_proven_safe ───────────────────────────────────────
+    // ── index_bounds_proven_safe ───────────────────────────────────────
 
     fn make_local_with_buf(id: u32, count: Option<u64>) -> HirLocal {
         HirLocal {
@@ -417,75 +447,75 @@ mod tests {
     }
 
     #[test]
-    fn test_dst_bounds_proven_safe_no_buf_count_is_safe() {
+    fn test_index_bounds_proven_safe_no_buf_count_is_safe() {
         // A local without static_buf_count: scalar store was not guarded
         // via static size → vectorisation does not drop any guard.
         let locals = vec![make_local_with_buf(0, None)];
         let dst = local_expr_dyn(0);
         assert!(
-            dst_bounds_proven_safe(&dst, &lit(16), false, &locals),
+            index_bounds_proven_safe(&dst, &lit(16), false, &locals),
             "no static_buf_count → always safe to vectorise"
         );
     }
 
     #[test]
-    fn test_dst_bounds_proven_safe_hi_proven_within_buf_is_safe() {
+    fn test_index_bounds_proven_safe_hi_proven_within_buf_is_safe() {
         // buf size = 8, hi = 8 (exclusive), so scalar store was Elided → safe.
         let locals = vec![make_local_with_buf(0, Some(8))];
         let dst = local_expr_dyn(0);
         assert!(
-            dst_bounds_proven_safe(&dst, &lit(8), false, &locals),
+            index_bounds_proven_safe(&dst, &lit(8), false, &locals),
             "hi == buf_count (exclusive) → scalar store was Elided → safe"
         );
     }
 
     #[test]
-    fn test_dst_bounds_proven_safe_hi_exceeds_buf_is_unsafe() {
+    fn test_index_bounds_proven_safe_hi_exceeds_buf_is_unsafe() {
         // buf size = 8, hi = 10 → scalar store was Checked → must not vectorise.
         let locals = vec![make_local_with_buf(0, Some(8))];
         let dst = local_expr_dyn(0);
         assert!(
-            !dst_bounds_proven_safe(&dst, &lit(10), false, &locals),
+            !index_bounds_proven_safe(&dst, &lit(10), false, &locals),
             "hi > buf_count → scalar store was Checked → unsafe to vectorise"
         );
     }
 
     #[test]
-    fn test_dst_bounds_proven_safe_runtime_hi_is_unsafe() {
+    fn test_index_bounds_proven_safe_runtime_hi_is_unsafe() {
         // Runtime hi cannot be proven ≤ buf_count → must leave scalar.
         let locals = vec![make_local_with_buf(0, Some(8))];
         let dst = local_expr_dyn(0);
         let runtime_hi = local_expr(1); // not a literal
         assert!(
-            !dst_bounds_proven_safe(&dst, &runtime_hi, false, &locals),
+            !index_bounds_proven_safe(&dst, &runtime_hi, false, &locals),
             "runtime hi with static_buf_count → cannot prove safety → must leave scalar"
         );
     }
 
     #[test]
-    fn test_dst_bounds_proven_safe_inclusive_hi_at_buf_minus_one_is_safe() {
+    fn test_index_bounds_proven_safe_inclusive_hi_at_buf_minus_one_is_safe() {
         // Inclusive `0..=7` with buf_count = 8: last index is 7 < 8 → safe.
         let locals = vec![make_local_with_buf(0, Some(8))];
         let dst = local_expr_dyn(0);
         assert!(
-            dst_bounds_proven_safe(&dst, &lit(7), true, &locals),
+            index_bounds_proven_safe(&dst, &lit(7), true, &locals),
             "inclusive hi=7 < buf_count=8 → safe"
         );
     }
 
     #[test]
-    fn test_dst_bounds_proven_safe_inclusive_hi_at_buf_count_is_unsafe() {
+    fn test_index_bounds_proven_safe_inclusive_hi_at_buf_count_is_unsafe() {
         // Inclusive `0..=8` with buf_count = 8: last index is 8, out of bounds.
         let locals = vec![make_local_with_buf(0, Some(8))];
         let dst = local_expr_dyn(0);
         assert!(
-            !dst_bounds_proven_safe(&dst, &lit(8), true, &locals),
+            !index_bounds_proven_safe(&dst, &lit(8), true, &locals),
             "inclusive hi == buf_count → out-of-bounds → unsafe"
         );
     }
 
     #[test]
-    fn test_dst_bounds_proven_safe_non_local_dst_is_safe() {
+    fn test_index_bounds_proven_safe_non_local_dst_is_safe() {
         // A Param dst has no static_buf_count tracked here → treated as safe.
         let locals = vec![];
         let param_dst = HirExpr::new(
@@ -495,7 +525,7 @@ mod tests {
             HirExprKind::Param(ParamId::new(0)),
         );
         assert!(
-            dst_bounds_proven_safe(&param_dst, &lit(100), false, &locals),
+            index_bounds_proven_safe(&param_dst, &lit(100), false, &locals),
             "non-Local dst → treated as safe (no static_buf_count)"
         );
     }
@@ -645,5 +675,55 @@ mod tests {
             Span::dummy(),
         );
         assert!(single_index_assign(&non_assign).is_none());
+    }
+
+    // ── source bounds ───────────────────────────────────────────────
+
+    fn index_of(recv: HirExpr, idx: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(recv),
+                idx: Box::new(idx),
+                idx_signedness: axle_hir::IndexSignedness::default(),
+                check: axle_hir::BoundsCheckPolicy::Checked,
+            }),
+        )
+    }
+
+    #[test]
+    fn test_collect_index_receivers_gathers_all_sources() {
+        // RHS `s[i] + t[i]` — both source receivers must be collected so
+        // their bounds are proven alongside the destination.
+        let rhs = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: axle_hir::ArithOp::Add,
+                lhs: Box::new(index_of(local_expr_dyn(1), local_expr(0))),
+                rhs: Box::new(index_of(local_expr_dyn(2), local_expr(0))),
+                unified_ty: HirType::I32,
+            }),
+        );
+        let mut out = Vec::new();
+        collect_index_receivers(&rhs, &mut out);
+        assert_eq!(out.len(), 2, "both source receivers must be collected");
+    }
+
+    #[test]
+    fn test_source_buffer_smaller_than_bound_is_unsafe() {
+        // Destination is large but a source `s[8]` read with `hi = 100`
+        // would over-read; the source must fail the bounds proof so the
+        // loop stays scalar and keeps its `axle_panic_oob` trap.
+        let locals = vec![make_local_with_buf(1, Some(8))];
+        let src = local_expr_dyn(1);
+        assert!(
+            !index_bounds_proven_safe(&src, &lit(100), false, &locals),
+            "source buffer smaller than hi → must leave the loop scalar"
+        );
     }
 }

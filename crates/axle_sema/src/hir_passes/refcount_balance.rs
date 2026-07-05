@@ -63,6 +63,7 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
 };
+use std::collections::HashMap;
 
 /// The single classifier of "a binding whose strong refcount this pass
 /// balances with a `RefcountInc`". It must stay exactly equal to the
@@ -74,8 +75,7 @@ use axle_hir::{
 /// the null-safe runtime calls, so the `Nullable` form is handled by the
 /// same `RefcountInc` node as the strict one.
 fn is_inc_balanced_shared(ty: &HirType) -> bool {
-    matches!(ty, HirType::HeapShared(_))
-        || matches!(ty, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapShared(_)))
+    ty.is_strong_refcounted()
 }
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
@@ -97,7 +97,7 @@ pub fn run(program: &mut HirProgram) {
 }
 
 fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
-    let local_tys: Vec<(LocalId, HirType)> =
+    let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
     let mut walker = Walker {
         ids,
@@ -108,7 +108,9 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
 
 struct Walker<'a> {
     ids: &'a mut NodeIdAllocator,
-    local_tys: &'a [(LocalId, HirType)],
+    /// `LocalId → type` lookup for the alias/reassign balancing. A map so
+    /// the per-`VariableDecl`/`Assign` lookup is O(1), not a linear scan.
+    local_tys: &'a HashMap<LocalId, HirType>,
 }
 
 impl axle_hir::NodeBuilder for Walker<'_> {
@@ -119,10 +121,7 @@ impl axle_hir::NodeBuilder for Walker<'_> {
 
 impl<'a> Walker<'a> {
     fn lookup_type(&self, local: LocalId) -> Option<&HirType> {
-        self.local_tys
-            .iter()
-            .find(|(id, _)| *id == local)
-            .map(|(_, ty)| ty)
+        self.local_tys.get(&local)
     }
 
     /// Build a `RefcountInc` over an aliased `HeapShared` *source
@@ -145,7 +144,11 @@ impl<'a> Walker<'a> {
         HirStmt::new(HirStmtKind::Expression(inc), span)
     }
 
-    fn mk_dec_stmt(&mut self, local: LocalId, local_ty: HirType, span: Span) -> HirStmt {
+    /// Forge a bare `RefcountDec` over the OLD referent a `q = p` reassign
+    /// drops. Distinct from `emit_dec::mk_dec_stmt`, which *selects* the
+    /// cleanup shape (array / weak / enum / owned-object / refcount) — this
+    /// one only ever produces a `RefcountDec`.
+    fn mk_refcount_dec_stmt(&mut self, local: LocalId, local_ty: HirType, span: Span) -> HirStmt {
         let class_id = local_ty.peel_class_id();
         let inner = self.build_expr(span, local_ty, HirExprKind::Local(local));
         let dec = self.build_expr(
@@ -229,7 +232,7 @@ impl<'a> Walker<'a> {
                     if is_inc_balanced_shared(&dst_ty) {
                         if let Some(src) = self.aliased_shared_source(&a.value) {
                             pre.push(self.mk_inc_stmt(src, span));
-                            pre.push(self.mk_dec_stmt(dst, dst_ty, span));
+                            pre.push(self.mk_refcount_dec_stmt(dst, dst_ty, span));
                         }
                     }
                 }

@@ -14,13 +14,26 @@ It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
 
 Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_id` appears in an **escape position**:
 
-- Returned from the function (return / throw payload)
-- Passed to a callee whose parameter could retain it (`own name: T`, a `Shared<T>` argument, or unknown type)
+- Returned from the function (return / throw payload) or a block tail
+- Passed to a callee whose parameter could retain it: an `own` param, an
+  unknown target (a constructor / builtin / vector / lambda / import, with
+  no static `HirParameter` list), or **any** argument of an `async` callee
+  (moved into the heap coroutine frame the caller's `Future` owns). The
+  decision is `OwnershipFacts::retains_arg_async` — a borrow / `mut` param
+  of a known synchronous callee does not retain
 - Stored in a struct field (assignment or `StructInit`)
-- Placed in a collection (`ArrayInit`, `TupleInit`)
-- Bound to a `try-resources` declaration
-- Materialised as either branch of `Ternary` / `If`
-- Passed to `spawn` (auto-promoted shared)
+- Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its
+  `DropEnumPayload` teardown)
+- Placed in a collection (`ArrayInit`, `TupleInit`, `ArrayRepeat` value)
+- Consumed by a `Shared::wrap(own x)` transition (`ShareOwned` frees the
+  operand's buffer, so the operand must stay heap-resident)
+- Bound to a `try-resources` declaration, or a `SuperCall` argument
+- Materialised as a value-position branch of any conditional form — a
+  `Ternary` / `If` branch, a `Match` / `MatchType` arm body, or either
+  operand of `??` (NullCoalesce) — routed through
+  `HirExpr::as_control_flow` / `for_each_branch`
+- Passed to `spawn` (crosses the task boundary; each arg of a direct call
+  target escapes too)
 - **Read out through a field / index of a container, where that value
   then escapes.** A `obj.field` / `arr[i]` read whose value reaches an
   escape position (returned, thrown, `spawn`-captured) carries the
@@ -32,8 +45,15 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   stack collector (`mark_if_heap`) and the arena `FrameWalker`
   (`collect_alloc_ids` / `record_escaped_slot`) recurse into it.
 - **Laundered through a reassigned local then escaped.** The shared
-  `OriginMap` records a binding's heap origin only at its
-  `VariableDecl` (`let q = p`), never at a later `Assign`. So a value
+  `OriginMap` (`escape/origin.rs`) records, at each `VariableDecl`, the
+  alloc `HirNodeId` a binding's init ultimately points at — peeling a
+  `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf`
+  chain back to the alloc node (`OriginMap::resolve`). It records that
+  origin only at the `VariableDecl` (`let q = p`), never at a later
+  `Assign`. The stack pass builds it with `OriginVariants::HeapOnly` (only
+  `HeapAlloc` is an origin at that stage); the arena pass rebuilds it with
+  `OriginVariants::AllFour` (a `HeapAlloc` may already have been rewritten
+  to `StackAlloc`). So a value
   reassigned into a local (`let p = new T(); q = p; return q;` or
   `q = new T(); return q;`) would otherwise slip past the walk and be
   stack/arena-promoted while its pointer escapes — a use-after-return /

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0717
+// Literal-list constructor for `f64x4` expects 4 lanes, got 2. A lane
+// count that does not match the vector's width would leave codegen
+// building a vector of the wrong arity, so sema rejects the call and
+// never produces the mismatched HIR.
+
+fn main() : i32 {
+    let v : f64x4 = f64x4(1.0, 2.0);
+    return 0;
+}

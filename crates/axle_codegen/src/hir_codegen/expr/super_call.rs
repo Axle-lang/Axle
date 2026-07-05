@@ -11,8 +11,8 @@ use axle_hir::{HirSuperCall, ParamId};
 
 /// `super(args)` inside a derived-class constructor.
 ///
-/// Reads the pre-resolved `base_class` / `base_ctor` fields off
-/// the HIR (sema populates them in `stmt::misc::super_call`).
+/// Reads the pre-resolved `base_ctor` field off the HIR (sema
+/// populates it in `stmt::misc::super_call`).
 /// The fall-back lookup against `cg.indices.class_bases` /
 /// `cg.indices.constructors` covers the diagnostic-only path
 /// where sema couldn't resolve (e.g. `super(...)` outside a

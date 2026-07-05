@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
 /// Per-array-local buffer-provenance map used to prove two
@@ -91,34 +91,37 @@ struct AliasBuilder {
 
 impl HirVisit for AliasBuilder {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::VariableDecl(decl) => {
-                let origin = match decl.init.as_ref() {
-                    Some(init) if is_fresh_array_alloc(init) => {
-                        let id = self.next_fresh;
-                        self.next_fresh += 1;
-                        Origin::Fresh(id)
-                    }
-                    Some(init) => match peel_local(init) {
-                        Some(parent) => Origin::AliasOf(parent.0),
-                        None => Origin::Unknown,
-                    },
-                    None => Origin::Unknown,
-                };
-                self.origins.insert(decl.local.0, origin);
-            }
-            HirStmtKind::Expression(e) => {
-                if let HirExprKind::Assign(a) = &e.kind {
-                    if let HirLValue::Local(dst) = a.target {
-                        self.reassigned.push(dst.0);
-                    }
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            let origin = match decl.init.as_ref() {
+                Some(init) if is_fresh_array_alloc(init) => {
+                    let id = self.next_fresh;
+                    self.next_fresh += 1;
+                    Origin::Fresh(id)
                 }
-            }
-            // Other statements carry no array binding shape this map
-            // tracks; descend for nested blocks.
-            _ => {}
+                Some(init) => match peel_local(init) {
+                    Some(parent) => Origin::AliasOf(parent.0),
+                    None => Origin::Unknown,
+                },
+                None => Origin::Unknown,
+            };
+            self.origins.insert(decl.local.0, origin);
         }
         walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        // Any write to a local — a top-level `Expression(Assign)`, an
+        // assignment nested in a sub-expression (`foo(a = other)`,
+        // `let z = (a = other)`), or a `Compound` / `IncDec` target —
+        // collapses that local to `Unknown` (it may hold any buffer at
+        // the copy site). Reuse the shared `lvalue_write_target` shape so
+        // no rebind position is missed; a statement-only scan would let a
+        // sub-expression rebind keep a stale `Fresh` origin and admit an
+        // overlapping `@llvm.memcpy`.
+        if let Some(HirLValue::Local(dst)) = expr.lvalue_write_target() {
+            self.reassigned.push(dst.0);
+        }
+        walk_hir_expr(self, expr);
     }
 }
 
@@ -176,6 +179,8 @@ mod tests {
                 count: Box::new(expr(HirExprKind::IntLiteral(8), HirType::I64)),
                 uninit_ok: false,
                 strategy: HirAllocStrategy::default(),
+                fill_byte: None,
+                headered: false,
             },
             arr_ty(),
         )
@@ -249,5 +254,41 @@ mod tests {
         );
         let m = AliasMap::build(&body);
         assert!(!m.provably_distinct(0, 1));
+    }
+
+    /// A rebind nested in a sub-expression (`a = (b = c)`) must still
+    /// collapse the inner target `b` to Unknown — the write-detection
+    /// walks sub-expressions, not only top-level `Expression(Assign)`.
+    #[test]
+    fn test_alias_subexpression_rebind_collapses_to_unknown() {
+        let inner = expr(
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(1)),
+                value: Box::new(local_read(2)),
+            }),
+            HirType::Unit,
+        );
+        let outer = HirStmt::new(
+            HirStmtKind::Expression(expr(
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(inner),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, fresh_array_init()),
+                decl(2, fresh_array_init()),
+                outer,
+            ],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        // `1` was rebound inside a sub-expression → Unknown → not distinct.
+        assert!(!m.provably_distinct(1, 2));
     }
 }

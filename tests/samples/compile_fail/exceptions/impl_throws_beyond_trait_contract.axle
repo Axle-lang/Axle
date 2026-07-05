@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0029
+// A class implementing a trait may not throw a checked exception the
+// trait's contract does not declare. `Reader.read()`'s contract permits
+// only `IOException`, but `Parser.read()` declares/throws the unrelated
+// checked `ParseException` — an implementer that throws *more* checked
+// exceptions than it promised is rejected (the by-name throws-coverage
+// check on trait conformance).
+trait Reader {
+    fn read() : i32 ! IOException;
+}
+
+class Parser implements Reader {
+    constructor() {}
+
+    fn read() : i32 ! ParseException {
+        throw ParseException("bad input");
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

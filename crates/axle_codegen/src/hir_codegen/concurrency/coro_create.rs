@@ -51,6 +51,12 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         .get(cc.resume.0 as usize)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let owned_str_fields = hir_fn.async_owned_string_fields.clone();
+    // A `Future<string>` coroutine returns an owned `AxleString` pointer as
+    // its result; the async fn's logical element type (`return_type`, kept
+    // distinct from the `i64` resume ABI in `effective_return_type`) is the
+    // stamped source of truth. The runtime frees it on `cancel` of a resolved
+    // future (a normal `await` consumes it) — see `axle_future_cancel`.
+    let result_owns_string = matches!(hir_fn.return_type, axle_hir::HirType::String);
     let null_ptr = ptr_ty.const_null();
     for &idx in &owned_str_fields {
         let gep = cg
@@ -77,7 +83,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
         owned_string_offsets_global(cg, frame_st, cc.resume, &owned_str_fields)?;
 
     // Register the machine:
-    // axle_coro_create(resume, frame, size, owned_str_offsets, n).
+    // axle_coro_create(resume, frame, size, owned_str_offsets, n, res_owns_str).
     let resume_fn = cg
         .mcg
         .functions
@@ -90,6 +96,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
             ptr_ty.into(),
             i64_ty.into(),
             ptr_ty.into(),
+            i64_ty.into(),
             i64_ty.into(),
         ],
         false,
@@ -104,6 +111,7 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
             size.into(),
             offsets_ptr.into(),
             offsets_len.into(),
+            i64_ty.const_int(result_owns_string as u64, false).into(),
         ],
         labels::LL_CORO_CREATE_CALL,
     )?;
@@ -146,7 +154,7 @@ fn owned_string_offsets_global<'ctx, 'hir>(
                     // fail loudly instead of substituting it.
                     let off = td
                         .offset_of_element(&frame_st, idx)
-                        .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
+                        .ok_or_else(|| internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE))?;
                     Ok(i64_ty.const_int(off, false))
                 })
                 .collect::<Result<Vec<_>, CodegenError>>()?;

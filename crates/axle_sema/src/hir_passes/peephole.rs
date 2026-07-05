@@ -62,7 +62,7 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
     // unconditionally `x`) and the condition is side-effect-free (so
     // dropping its evaluation observes nothing).
     if let HirExprKind::Ternary(cond) = &expr.kind {
-        if cond.then_expr.same_pure_leaf(&cond.else_expr) && is_side_effect_free(&cond.cond) {
+        if cond.then_expr.same_pure_leaf(&cond.else_expr) && is_droppable_arith(&cond.cond) {
             *expr = (*cond.then_expr).clone();
         }
         return;
@@ -115,15 +115,15 @@ fn rewrite_arith(expr: &mut HirExpr) {
         ArithOp::Div if rhs_one => *expr = (*ab.lhs).clone(),
         // x % 1 → 0  (only when the dividend is pure — else its
         // evaluation, e.g. a bound check, must be preserved)
-        ArithOp::Mod if rhs_one && is_side_effect_free(&ab.lhs) => {
+        ArithOp::Mod if rhs_one && is_droppable_arith(&ab.lhs) => {
             expr.kind = HirExprKind::IntLiteral(0);
         }
         // x * 0 / 0 * x → 0  (only when the surviving side is pure —
         // otherwise we'd erase a side effect)
-        ArithOp::Mul if rhs_zero && is_side_effect_free(&ab.lhs) => {
+        ArithOp::Mul if rhs_zero && is_droppable_arith(&ab.lhs) => {
             expr.kind = HirExprKind::IntLiteral(0);
         }
-        ArithOp::Mul if lhs_zero && is_side_effect_free(&ab.rhs) => {
+        ArithOp::Mul if lhs_zero && is_droppable_arith(&ab.rhs) => {
             expr.kind = HirExprKind::IntLiteral(0);
         }
         _ => {}
@@ -145,10 +145,10 @@ fn rewrite_bitwise(expr: &mut HirExpr) {
         BitOp::Or | BitOp::Xor if rhs_zero => *expr = (*bb.lhs).clone(),
         BitOp::Or | BitOp::Xor if lhs_zero => *expr = (*bb.rhs).clone(),
         // x & 0 → 0 (when LHS pure); 0 & x → 0 (when RHS pure)
-        BitOp::And if rhs_zero && is_side_effect_free(&bb.lhs) => {
+        BitOp::And if rhs_zero && is_droppable_arith(&bb.lhs) => {
             expr.kind = HirExprKind::IntLiteral(0);
         }
-        BitOp::And if lhs_zero && is_side_effect_free(&bb.rhs) => {
+        BitOp::And if lhs_zero && is_droppable_arith(&bb.rhs) => {
             expr.kind = HirExprKind::IntLiteral(0);
         }
         // x << 0 / x >> 0 / x >>> 0 → x  (shifts by 0 are identity)
@@ -187,6 +187,7 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
                     let rhs = inner.rhs.clone();
                     let unified_ty = inner.unified_ty.clone();
                     expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                        signedness: axle_hir::ScalarSignedness::default(),
                         op: inverted,
                         lhs,
                         rhs,
@@ -242,14 +243,29 @@ fn literal_eq(expr: &HirExpr, target: i64) -> bool {
     expr.as_int_literal() == Some(target)
 }
 
-/// Conservative purity check: only literals / locals / params / `this`
-/// qualify. We deliberately reject `Field` / `Index` / `Call` /
-/// `Unary` because dropping them on the floor inside `x * 0` would
-/// erase a possibly-side-effecting evaluation (a `Call`, a bound
-/// check, …). Pure arith / bit subtrees over those leaves do
-/// qualify recursively.
-fn is_side_effect_free(expr: &HirExpr) -> bool {
-    expr.is_pure_arith_leaf()
+/// `true` iff `expr` may be discarded unevaluated by an erasing rewrite
+/// (`x * 0`, `x & 0`, `x % 1`, `c ? x : x`).
+///
+/// It is the `is_pure_arith_leaf` whitelist (literals / locals / params /
+/// `this`, recursive over `Unary` / `ArithBinary` / `CmpBinary` /
+/// `BitBinary`) with one extra refusal: any integer `Div` / `Mod`. Those
+/// abort the program on a zero divisor (or the `INT_MIN / -1` overflow
+/// pair) — a defined, observable effect — so a tree carrying one must be
+/// kept even when its arithmetic value is provably unused. The identity
+/// rewrites that *keep* their operand (`x + 0`, `x * 1`, …) stay on the
+/// weaker `is_pure_arith_leaf`, which the inliner also shares.
+fn is_droppable_arith(expr: &HirExpr) -> bool {
+    match &expr.kind {
+        // A `Div` / `Mod` can trap; refuse it regardless of operands.
+        HirExprKind::ArithBinary(ab) if matches!(ab.op, ArithOp::Div | ArithOp::Mod) => false,
+        // Otherwise a droppable node is a trivial-leaf shape whose
+        // operands are themselves droppable (so a nested `Div` / `Mod`
+        // deeper in the tree is still caught). A shape outside the
+        // trivial-leaf whitelist (`Call`, `Index`, …) is `None` → refused.
+        _ => expr
+            .trivial_leaf_children()
+            .is_some_and(|children| children.into_iter().all(is_droppable_arith)),
+    }
 }
 
 #[cfg(test)]
@@ -282,6 +298,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -305,6 +322,7 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(local_of(unified_ty.clone())),
                 rhs: Box::new(local_of(unified_ty.clone())),
@@ -375,6 +393,37 @@ mod tests {
         let mut e = arith(ArithOp::Mul, var(), lit(0));
         try_rewrite_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(0)));
+    }
+
+    #[test]
+    fn mul_zero_does_not_erase_div_trap() {
+        // `(a / b) * 0` must NOT fold to 0: the divide aborts on `b == 0`
+        // (a defined effect), so dropping the dividend would erase it.
+        let b = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let div = arith(ArithOp::Div, var(), b);
+        let mut e = arith(ArithOp::Mul, div, lit(0));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    #[test]
+    fn and_zero_does_not_erase_mod_trap() {
+        // `(a % b) & 0` must NOT fold to 0 for the same reason.
+        let b = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let rem = arith(ArithOp::Mod, var(), b);
+        let mut e = bit(BitOp::And, rem, lit(0));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BitBinary(_)));
     }
 
     #[test]

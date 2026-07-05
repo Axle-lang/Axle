@@ -196,7 +196,9 @@ impl VectorElem {
         matches!(self, VectorElem::F32 | VectorElem::F64)
     }
 
-    /// `true` for `i8` / `i16` / `i32` / `i64`.
+    /// `true` for every integer lane — signed `i8` / `i16` / `i32` /
+    /// `i64` and their unsigned `u8` / `u16` / `u32` / `u64`
+    /// counterparts (the complement of the float lanes).
     pub fn is_integer(self) -> bool {
         !self.is_float()
     }

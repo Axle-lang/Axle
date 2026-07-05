@@ -275,6 +275,86 @@ mod tests {
         );
     }
 
+    fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
+        axle_hir::HirParameter {
+            id: axle_hir::ParamId::new(idx),
+            name: name.into(),
+            ty,
+            ownership: axle_common::OwnershipKind::default(),
+            span: Span::dummy(),
+            slot_class: axle_hir::SlotClass::default(),
+            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            container_move: Default::default(),
+        }
+    }
+
+    /// A native stdlib handle-class ctor keeps a synthetic
+    /// `self : User(class)` param at index 0 on the HIR side (sema's
+    /// `check_ctor_signature` validates `new C(args)` with the
+    /// standard `skip(1)` arity rule), but the FFI shim allocates the
+    /// handle and returns it — it never receives one. `declare` must
+    /// strip that slot (`abi_param_slice`), exposing
+    /// `params.len() - 1` LLVM parameters; otherwise every call site
+    /// (which passes user args only) mismatches the declaration.
+    #[test]
+    fn test_handle_ctor_strips_synthetic_self_param() {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        let handle_ty = hir.push_type(axle_hir::HirTypeDef::Struct {
+            name: "File".into(),
+            fields: vec![axle_hir::HirField {
+                name: "handle".into(),
+                ty: HirType::I64,
+                span: Span::dummy(),
+            }],
+            implements: vec![],
+            span: Span::dummy(),
+        });
+        hir.add_stdlib_handle_class(handle_ty);
+        let name = "__axle_stdlib_fs_File_new";
+        let mut f = bare_fn(name, HirType::User(handle_ty));
+        f.is_native = true;
+        f.params = vec![
+            param(0, "self", HirType::User(handle_ty)),
+            param(1, "path", HirType::String),
+        ];
+        hir.push_function(f);
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        let ctor = module.get_function(name).expect("ctor declared");
+        assert_eq!(
+            ctor.count_params(),
+            1,
+            "the synthetic self slot must be stripped from a native handle-ctor signature"
+        );
+    }
+
+    /// Control for [`test_handle_ctor_strips_synthetic_self_param`]:
+    /// the strip fires only when param 0 is a stdlib handle class. A
+    /// native fn whose name ends with the ctor suffix but whose first
+    /// param is a plain scalar keeps its full signature.
+    #[test]
+    fn test_non_handle_ctor_keeps_all_params() {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        let name = "__axle_stdlib_misc_Counter_new";
+        let mut f = bare_fn(name, HirType::I64);
+        f.is_native = true;
+        f.params = vec![
+            param(0, "seed", HirType::I64),
+            param(1, "step", HirType::I64),
+        ];
+        hir.push_function(f);
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        let ctor = module.get_function(name).expect("ctor declared");
+        assert_eq!(
+            ctor.count_params(),
+            2,
+            "a ctor-suffixed native fn without a handle-class first param keeps every param"
+        );
+    }
+
     #[test]
     fn param_passthrough_compiles() {
         // fn id(x: i32) : i32 { return x; }

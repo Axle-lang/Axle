@@ -1,15 +1,24 @@
-//! Monotone fixpoint over integer node ids — the language-agnostic engine
-//! under the call-graph classifications `axle_sema` repeats by hand
-//! (`returns_owned_string` via [`grow_fixpoint`], `may_throw` via
-//! [`propagate`], and any future whole-set / reachability taint of the same
-//! shape).
+//! Monotone fixpoint engines — the language-agnostic loops `axle_sema`
+//! repeats by hand for its flow / call-graph analyses. Two families live
+//! here:
 //!
-//! Each of those is the same shape: a set of nodes that only ever *grows*,
-//! where a node joins once a monotone predicate holds of it under the set
-//! built so far, iterated to a least fixpoint. The kernel owns the
-//! iterate-until-stable loop; the caller supplies the candidate ids and
-//! the predicate. Nothing here names an Axle type — the node ids are bare
-//! `u32`, the predicate is the caller's closure — so it stays L0 (R-09).
+//! - **Set-growth over integer node ids** — a set that only ever *grows*,
+//!   where a node joins once a monotone predicate holds of it under the
+//!   set built so far (`returns_owned_string` via [`grow_fixpoint`],
+//!   `may_throw` via [`propagate`], and any future whole-set /
+//!   reachability taint of the same shape). The kernel owns the
+//!   iterate-until-stable loop; the caller supplies the candidate ids and
+//!   the predicate.
+//! - **Bounded fixpoint over an arbitrary lattice state** — a running
+//!   state re-folded by a caller step until a round leaves it unchanged
+//!   or a hard iteration cap elapses ([`iterate_to_fixpoint`], driving the
+//!   ownership flow analysis's loop-body convergence). The kernel owns the
+//!   converge-until-`state == prev` loop and the cap; the caller supplies
+//!   the state, the transfer, and the branch `meet`.
+//!
+//! Nothing here names an Axle type — node ids are bare `u32`, the lattice
+//! state is a caller generic, the predicates / transfers are the caller's
+//! closures — so it stays L0 (R-09).
 
 use std::collections::{HashSet, VecDeque};
 
@@ -90,6 +99,69 @@ where
         }
     }
     set
+}
+
+/// Outcome of [`iterate_to_fixpoint`]: the stable (or cap-widened) state,
+/// the number of rounds run, and whether a fixpoint was reached before
+/// the cap. `converged == false` means the cap was exhausted first — the
+/// `state` is then the last computed widening, which the caller may accept
+/// or react to (the ownership walker logs a debug note in that case).
+pub struct Fixpoint<S> {
+    /// The converged state, or the last widening if the cap was hit first.
+    pub state: S,
+    /// Rounds of `step` actually run (`1..=max_iters`; `0` iff
+    /// `max_iters == 0`).
+    pub iterations: u32,
+    /// `true` iff a round left the state unchanged before the cap.
+    pub converged: bool,
+}
+
+/// A bounded monotone fixpoint over an arbitrary lattice `S`: apply `step`
+/// to the running state until a round leaves it unchanged (`next == prev`)
+/// or `max_iters` rounds elapse, whichever comes first. Returns the final
+/// state alongside whether it converged and how many rounds it took.
+///
+/// This is the lattice-state counterpart to [`grow_fixpoint`]: rather than
+/// a growing id set, the caller carries a whole abstract state (a binding
+/// lattice, an assignment set, …) and folds it each round with its own
+/// transfer + branch `meet`. The kernel owns only the convergence loop.
+///
+/// # Contract
+/// `step` SHOULD be monotone — each round only widens the lattice — so the
+/// converged state is well-defined and order-independent. Termination
+/// itself is *structural*, not contingent on monotonicity: the loop runs
+/// at most `max_iters` rounds regardless of the step, so a non-monotone
+/// step still returns (it merely converges to a state that depends on how
+/// many rounds it took). Hitting the cap without convergence is sound: the
+/// caller gets the last computed state — a widening that may miss
+/// information but never invents it — and `converged == false` so it can
+/// react (e.g. warn). The kernel names no lattice detail: `S: PartialEq`
+/// is the only bound, and `step` carries all policy (the transfer, the
+/// branch `meet`, any per-round bookkeeping such as forgetting
+/// scope-locals or emitting diagnostics as a side effect).
+pub fn iterate_to_fixpoint<S, F>(init: S, max_iters: u32, mut step: F) -> Fixpoint<S>
+where
+    S: PartialEq,
+    F: FnMut(&S) -> S,
+{
+    let mut state = init;
+    let mut iterations = 0;
+    let mut converged = false;
+    for _ in 0..max_iters {
+        iterations += 1;
+        let next = step(&state);
+        let stable = next == state;
+        state = next;
+        if stable {
+            converged = true;
+            break;
+        }
+    }
+    Fixpoint {
+        state,
+        iterations,
+        converged,
+    }
 }
 
 #[cfg(test)]
@@ -236,5 +308,78 @@ mod tests {
         };
         let out = propagate([1u32], succ);
         assert_eq!(out, HashSet::from([1, 2]));
+    }
+
+    #[test]
+    fn iterate_to_fixpoint_converges_and_stops_early() {
+        // A saturating counter: each round adds 1 until it reaches 3, then
+        // stays. The fixpoint is 3, reached on round 3; round 4 leaves it
+        // unchanged and breaks. So it converges at iteration 4 (the first
+        // round that produced no change).
+        let out = iterate_to_fixpoint(0u32, 8, |&n| (n + 1).min(3));
+        assert_eq!(out.state, 3);
+        assert!(out.converged);
+        assert_eq!(out.iterations, 4);
+    }
+
+    #[test]
+    fn iterate_to_fixpoint_hits_cap_without_converging() {
+        // A step that never stabilises (always increments) must exhaust the
+        // cap: `converged == false`, `iterations == max_iters`, and the
+        // state is the last widening (5 increments from 0).
+        let out = iterate_to_fixpoint(0u32, 5, |&n| n + 1);
+        assert_eq!(out.state, 5);
+        assert!(!out.converged);
+        assert_eq!(out.iterations, 5);
+    }
+
+    #[test]
+    fn iterate_to_fixpoint_single_round_on_an_idempotent_step() {
+        // A step that returns its input unchanged converges on the first
+        // round — one `step` call, immediately stable.
+        let out = iterate_to_fixpoint(42u32, 8, |&n| n);
+        assert_eq!(out.state, 42);
+        assert!(out.converged);
+        assert_eq!(out.iterations, 1);
+    }
+
+    #[test]
+    fn iterate_to_fixpoint_counts_rounds_on_a_known_chain() {
+        // Doubling until ≥ 10 then clamping: 1→2→4→8→10→10. The clamp makes
+        // 10 a fixpoint reached on round 5; round 6 confirms stability.
+        let out = iterate_to_fixpoint(1u32, 16, |&n| if n >= 10 { 10 } else { n * 2 });
+        assert_eq!(out.state, 10);
+        assert!(out.converged);
+        assert_eq!(out.iterations, 6);
+    }
+
+    #[test]
+    fn iterate_to_fixpoint_terminates_on_whole_state_equality() {
+        // A `Vec` lattice: each round appends the next id until the set
+        // covers {0,1,2}, then a canonical rebuild yields an equal vec and
+        // the loop stops on `state == prev` (whole-value equality, the
+        // ownership walker's convergence shape).
+        let step = |prev: &Vec<u32>| {
+            let mut next = prev.clone();
+            let missing = [0u32, 1, 2].into_iter().find(|k| !next.contains(k));
+            if let Some(k) = missing {
+                next.push(k);
+            }
+            next
+        };
+        let out = iterate_to_fixpoint(Vec::<u32>::new(), 8, step);
+        assert_eq!(out.state, vec![0, 1, 2]);
+        assert!(out.converged);
+        assert_eq!(out.iterations, 4);
+    }
+
+    #[test]
+    fn iterate_to_fixpoint_zero_cap_runs_no_rounds() {
+        // A zero cap is a degenerate but well-defined case: no round runs,
+        // the init state is returned verbatim, and it did not converge.
+        let out = iterate_to_fixpoint(7u32, 0, |&n| n + 1);
+        assert_eq!(out.state, 7);
+        assert!(!out.converged);
+        assert_eq!(out.iterations, 0);
     }
 }

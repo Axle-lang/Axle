@@ -35,7 +35,13 @@ pub(super) fn try_consume(handle: i64) -> Consume {
     let mut map = tasks().lock();
     match map.get(&handle) {
         Some(TaskEntry::Done { .. }) => {
-            let Some(TaskEntry::Done { result, exception }) = map.remove(&handle) else {
+            // `await` consumes `result` — ownership transfers to the caller,
+            // which frees it. `result_owns_string` only matters on the
+            // *cancel* path (`axle_future_cancel`), so ignore it here.
+            let Some(TaskEntry::Done {
+                result, exception, ..
+            }) = map.remove(&handle)
+            else {
                 return Consume::Missing;
             };
             drop(map);
@@ -177,15 +183,31 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
         }
     };
     // Lock released. A removed `Coro` frees its frame here; a dropped `Io`
-    // releases its resources through its own `Drop`, a `Done` marker is a
-    // plain payload, and a detached offload runs on with nobody to consume it
-    // — all handled by `removed` going out of scope.
-    if let Some(TaskEntry::Coro(c)) = removed {
-        crate::thread::teardown_coro_frame(
+    // releases its resources through its own `Drop`, a detached offload runs
+    // on with nobody to consume it — all handled by `removed` going out of
+    // scope. A `Done` whose result is an owned string (`Future<string>`) is
+    // the one payload with no `Drop`: `await` would have consumed it, but
+    // `cancel` discards it, so free the buffer here or it leaks.
+    match removed {
+        Some(TaskEntry::Coro(c)) => crate::thread::teardown_coro_frame(
             c.frame,
             c.frame_size,
             c.owned_str_offsets,
             c.owned_str_count,
-        );
+        ),
+        Some(TaskEntry::Done {
+            result,
+            result_owns_string: true,
+            ..
+        }) => {
+            // SAFETY: `result` is the owned `AxleString` pointer the resume
+            // fn returned for a resolved `Future<string>`; `axle_string_free`
+            // is null-safe and header-aware. The entry was removed under the
+            // lock, so this frees exactly once.
+            unsafe {
+                crate::marshal::axle_string_free(result as *const std::os::raw::c_char);
+            }
+        }
+        _ => {}
     }
 }

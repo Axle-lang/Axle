@@ -31,8 +31,9 @@ const MOVEMASK_MAX_LANES: u32 = 32;
 pub(super) fn check_movemask_shape(ctx: &mut LowerCtx, shape: VectorShape, span: Span) -> bool {
     let op = VectorOp::Movemask;
     if shape.elem.is_float() {
-        // Lane-kind code (E0718) shared with Fma, reframed as "integer-only".
-        ctx.err(SemanticError::vector_op_requires_float(
+        // `movemask` packs each lane's sign bit; a float lane has no
+        // integer MSB, so the integer-only variant of E0718 applies.
+        ctx.err(SemanticError::vector_op_requires_integer(
             &shape.name(),
             op.method_name(),
             span,

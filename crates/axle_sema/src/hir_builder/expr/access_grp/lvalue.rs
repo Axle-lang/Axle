@@ -93,7 +93,7 @@ fn field_access_lvalue(
     let receiver_is_this = matches!(receiver.kind, HirExprKind::This);
     let Some(id) = receiver.ty.peel_class_id() else {
         ctx.err(SemanticError::field_not_found(
-            "(non-object type)",
+            access::NON_OBJECT_TYPE_LABEL,
             field,
             span,
         ));

@@ -12,6 +12,14 @@
 
 pub const KIND_LLVM_LOOP: &str = "llvm.loop";
 
+/// Placeholder occupying slot 0 of a fresh `!llvm.loop` MDTuple before
+/// it is patched into a self-reference (`distinct !{!N, ...}`). Its
+/// contents are overwritten by `LLVMReplaceMDNodeOperandWith`, so the
+/// string is never observed by any LLVM pass — but it is still a name
+/// handed to inkwell (`Context::metadata_string`), so it lives here
+/// with the rest of the loop-metadata strings rather than inline.
+pub const LOOP_ID_PLACEHOLDER: &str = "axle.loop.id";
+
 /// Loop vectorization toggle — paired with an `i1` operand:
 /// `true` for `@vectorize`, `false` for `@vectorize(disable)`.
 /// LLVM's `LoopVectorizePass` reads the same property name and

@@ -41,6 +41,14 @@ impl SemanticError {
     );
 
     def_error!(
+        stdlib_metadata_id_drift(what: &str, id: u32) = E0001,
+        "internal: stdlib metadata carried a {what} id ({id}) with no \
+         user-program mapping — the compiled `stdlib_meta.bin` id tables \
+         fell out of sync with the running compiler (collector / remapper \
+         lockstep break). Rebuild the stdlib (clean + rebuild `axle_stdlib`)"
+    );
+
+    def_error!(
         stdlib_metadata_missing() = E0001,
         "internal: StringConcat lowering needs stdlib metadata that was \
          not injected before sema ran (typically a partial LSP bring-up \
@@ -95,6 +103,34 @@ impl SemanticError {
         "internal: a pass schedule failed its order validation ({detail}); \
          the schedule table and its `requires` fell out of sync. This is a \
          compiler bug — please report it"
+    );
+
+    def_error!(
+        instantiation_shape_invalid(name: &str) = E0001,
+        "internal: instantiating generic template `{name}` produced a type \
+         shape that is neither `User` / `HeapOwned` / `HeapShared` nor a \
+         reported `Error`; the allocation site cannot reduce it to a class \
+         `TypeId`. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        stdlib_template_slot_name_collision(class: u32, method: &str) = E0001,
+        "internal: two methods named `{method}` on generic stdlib template \
+         TypeId({class}) share a short name while remapping method slots — \
+         internal `this.{method}(…)` calls would mis-dispatch to whichever \
+         slot won. The compiled `stdlib_meta.bin` method table is out of sync \
+         with the running compiler. Rebuild the stdlib (clean + rebuild \
+         `axle_stdlib`)"
+    );
+
+    def_error!(
+        generic_method_clone_failed(class: &str) = E0001,
+        "internal: cloning a method of generic class `{class}` for one of \
+         its instantiations failed (an invalid template FunctionId or a \
+         symbol-mangling failure); silently dropping it would compact the \
+         instance's method table and shift every later MethodId slot, \
+         mis-dispatching the instance. This is a compiler bug — please \
+         report it"
     );
 }
 

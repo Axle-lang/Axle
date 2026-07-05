@@ -18,6 +18,14 @@ of every `HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc` site
 against the ctor's `!` set. Without this a constructor's checked
 exception would be silently bypassed at every `new` site.
 
+A call through a **trait-typed receiver** (`HirCallTarget::TraitMethod`)
+has no single static callee, but the trait *contract* declares the method's
+`!` set — the union every implementer must honour. `check_trait_method_throws`
+reads the contract's `throws` off `HirTypeDef::Trait` and runs the same
+coverage check (`check_throws_set`, shared with the direct-call / `new` paths),
+so a checked exception cannot cross a trait-typed call unhandled even though the
+concrete body is selected only at runtime by `__type_id`.
+
 A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a
 `throw` (or a call to a throwing callee) inside it must be covered by an
@@ -46,26 +54,41 @@ chain) appearing in `axle_hir::naming::CHECKED_EXCEPTION_NAMES`
 the `is_checked` helper); the `RuntimeException` / `Error` families
 propagate freely. Coverage is **polymorphic**: catching (or declaring)
 a parent covers every descendant, because the check walks the thrown
-class's `base` chain (`thrown_name_chain`) and matches any name in the
-active catch frames or the function's own error set
+class's `base` id-chain (`thrown_id_chain`) and matches any `TypeId` in
+the active catch frames or the function's own error set
 (`is_covered_chain`). A non-class / non-throwable thrown or caught value
 is rejected with **E0001** (`throw_non_exception` / `catch_non_throwable`,
 gated by `class_is_throwable`).
 
-> **Invariant — name-based coverage ≡ id-based catch.** This check decides
-> coverage by **name** (`HashSet<String>` of `extends`-chain names,
-> `is_covered_chain`), while codegen decides *capture* by **TypeId**
-> (`HirProgram::catch_closure`, see
+> **Invariant — id-based coverage ≡ id-based catch.** This check decides
+> coverage by **`TypeId`** (the thrown class's `base` id-chain via
+> `thrown_id_chain` / `is_covered_chain`), aligned with codegen's *capture*
+> by **TypeId** (`HirProgram::catch_closure`, see
 > [`codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
-> The two models of identity must stay equivalent: any throw sema accepts as
-> covered must be captured by the matching catch at runtime, and vice versa.
-> They coincide today because the `class_is_throwable(id)` gate filters both
-> `throw` and `catch` upstream of the name match, and a cross-module
+> Keying coverage on the id rather than the simple class name closes the
+> cross-module aliasing hole: two exception classes that share a simple name
+> across crates do not cover one another, so sema's verdict cannot diverge
+> from codegen's id-based dispatch. The checked-family classification
+> (`is_checked`, over `thrown_name_chain`) stays name-based because it gates
+> only the lenient stdlib path and never decides catch coverage.
+> The models coincide because the `class_is_throwable(id)` gate filters both
+> `throw` and `catch` upstream of the match, and a cross-module
 > stdlib↔user throw is reconciled by `axle_native_throw(name, …)`. A user
 > subtype of a stdlib exception caught by a parent
 > (`exception MyIO extends IOException` caught by `catch e : Exception`) is the
 > seam where the two could drift; `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
 > pins it.
+
+The one place throws are compared **by name, not by `TypeId`**, is trait
+conformance: `trait_conformance.rs`'s `impl_throws_within_contract` checks that
+an implementing method throws no *more* checked exceptions than the trait
+contract's `throws` set promises. It reuses `exception_check`'s name-chain
+primitives (`thrown_name_chain` / `is_checked`) deliberately — a stdlib trait
+synthesised from `stdlib_meta.bin` / `runtime_meta.bin` resolves its `throws`
+names to fresh `TypeId`s distinct from the ones the implementing class resolves,
+so a `TypeId` comparison would spuriously reject every conforming stdlib impl
+(the synthesized-exception distinct-`TypeId` landmine). Coverage keying stays
+id-based; only this implementer-vs-contract subset comparison is name-based.
 
 ### Owned-local release on the propagation edge
 

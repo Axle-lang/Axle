@@ -38,7 +38,19 @@ fn run_pipeline() -> Result<(), String> {
     fs::write(&meta_path, b"").map_err(|e| format!("write {}: {}", meta_path.display(), e))?;
 
     let mut modules: Vec<String> = Vec::new();
-    let mut compiled: Vec<(String, axle_hir::HirProgram)> = Vec::new();
+    // Each entry carries the module path, its sema'd HIR, and an
+    // AST-sourced `TraitName.method → [throw names]` map. The map is
+    // needed because a runtime trait method may throw a type defined only
+    // in the *stdlib* (`Closeable.close() ! IOException`); that forward
+    // reference is unresolved at the runtime build and lowers to
+    // `HirType::Unit`, losing the name — so the HIR can't recover it, but
+    // the AST still has `Named { name: "IOException" }`.
+    #[allow(clippy::type_complexity)]
+    let mut compiled: Vec<(
+        String,
+        axle_hir::HirProgram,
+        std::collections::HashMap<String, Vec<String>>,
+    )> = Vec::new();
 
     let entries = match fs::read_dir(&axle_dir) {
         Ok(it) => it,
@@ -70,7 +82,7 @@ fn run_pipeline() -> Result<(), String> {
         // runtime `.axle` isn't silently swallowed into a distant
         // linker error.
         match parse_to_hir(&path) {
-            Ok(hir) => compiled.push((module_path, hir)),
+            Ok((hir, trait_throws)) => compiled.push((module_path, hir, trait_throws)),
             Err(e) => println!(
                 "cargo:warning=axle_runtime: `{}` skipped (sema best-effort): {}",
                 stem, e
@@ -98,19 +110,70 @@ fn run_pipeline() -> Result<(), String> {
     Ok(())
 }
 
-fn parse_to_hir(path: &std::path::Path) -> Result<axle_hir::HirProgram, String> {
+#[allow(clippy::type_complexity)]
+fn parse_to_hir(
+    path: &std::path::Path,
+) -> Result<
+    (
+        axle_hir::HirProgram,
+        std::collections::HashMap<String, Vec<String>>,
+    ),
+    String,
+> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|e| format!("{:?}", e))?;
     let program = axle_parser::parse(tokens).map_err(|e| format!("{:?}", e))?;
-    axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_stdlib())
-        .map_err(|e| format!("{:?}", e))
+    // Capture trait-method throw names from the AST before sema, where a
+    // forward-referenced exception type is still named (post-sema it may be
+    // `HirType::Unit`).
+    let trait_throws = collect_trait_throws(&program);
+    let hir = axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_stdlib())
+        .map_err(|e| format!("{:?}", e))?;
+    Ok((hir, trait_throws))
 }
 
-fn emit_bitcode(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>, String> {
+/// Collect `TraitName.method → [throw type names]` straight from the AST.
+/// Mirrors `axle_stdlib`'s `collect_throws_names` for the trait surface:
+/// the runtime metadata export can't read these off the HIR because a
+/// forward-referenced throw type (e.g. `Closeable.close() ! IOException`,
+/// where `IOException` is a stdlib type) is unresolved at the runtime build.
+fn collect_trait_throws(
+    program: &axle_ast::Program,
+) -> std::collections::HashMap<String, Vec<String>> {
+    use axle_ast::{AxleType, DeclarationKind};
+    let mut map = std::collections::HashMap::new();
+    for decl in &program.declarations {
+        if let DeclarationKind::Trait(t) = &decl.kind {
+            for m in &t.methods {
+                let names: Vec<String> = m
+                    .throws
+                    .iter()
+                    .filter_map(|ty| match ty {
+                        AxleType::Named { name, .. } => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if !names.is_empty() {
+                    map.insert(format!("{}.{}", t.name, m.name), names);
+                }
+            }
+        }
+    }
+    map
+}
+
+#[allow(clippy::type_complexity)]
+fn emit_bitcode(
+    compiled: &[(
+        String,
+        axle_hir::HirProgram,
+        std::collections::HashMap<String, Vec<String>>,
+    )],
+) -> Result<Vec<u8>, String> {
     use axle_codegen::Compiler;
 
     let mut per_module: Vec<Vec<u8>> = Vec::with_capacity(compiled.len());
-    for (module_path, hir) in compiled {
+    for (module_path, hir, _trait_throws) in compiled {
         let mut mangled = hir.clone();
         rewrite_runtime_names(&mut mangled, module_path);
         let bytes = Compiler::new(module_path)
@@ -134,7 +197,14 @@ fn rewrite_runtime_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     }
 }
 
-fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>, String> {
+#[allow(clippy::type_complexity)]
+fn emit_metadata(
+    compiled: &[(
+        String,
+        axle_hir::HirProgram,
+        std::collections::HashMap<String, Vec<String>>,
+    )],
+) -> Result<Vec<u8>, String> {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
         HirTraitMethodExport, StdlibMetadata, StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
@@ -142,7 +212,7 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
     use axle_hir::HirTypeDef;
 
     let mut out_modules = Vec::with_capacity(compiled.len());
-    for (path, hir) in compiled {
+    for (path, hir, trait_throws) in compiled {
         let functions: Vec<HirFunctionExport> = hir
             .functions
             .iter()
@@ -242,20 +312,33 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                                 .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
                                 .collect(),
                             return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
-                            throws: m
-                                .throws
-                                .iter()
-                                .filter_map(|t| match t {
-                                    axle_hir::HirType::User(id) => {
-                                        hir.types.get(id.0 as usize).and_then(|(_, d)| match d {
-                                            HirTypeDef::Class { name, .. }
-                                            | HirTypeDef::Trait { name, .. } => Some(name.clone()),
+                            // Prefer the AST-sourced throw names: a
+                            // forward-referenced type (a stdlib exception a
+                            // runtime trait names, e.g. `IOException`) is
+                            // `HirType::Unit` post-sema, so the HIR filter
+                            // below would drop it. Fall back to the HIR for
+                            // any method the AST map didn't cover.
+                            throws: trait_throws
+                                .get(&format!("{}.{}", name, m.name))
+                                .cloned()
+                                .unwrap_or_else(|| {
+                                    m.throws
+                                        .iter()
+                                        .filter_map(|t| match t {
+                                            axle_hir::HirType::User(id) => hir
+                                                .types
+                                                .get(id.0 as usize)
+                                                .and_then(|(_, d)| match d {
+                                                    HirTypeDef::Class { name, .. }
+                                                    | HirTypeDef::Trait { name, .. } => {
+                                                        Some(name.clone())
+                                                    }
+                                                    _ => None,
+                                                }),
                                             _ => None,
                                         })
-                                    }
-                                    _ => None,
-                                })
-                                .collect(),
+                                        .collect()
+                                }),
                             // Runtime-level traits (`Closeable`) carry no default
                             // bodies; the stdlib build owns the default-graft path
                             // (`axle_stdlib::build_modules::metadata`).

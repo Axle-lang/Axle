@@ -19,12 +19,7 @@ impl Walker<'_> {
         // function's local table — surface a typed diagnostic and
         // emit an `Error` statement so the rest of the block still
         // walks.
-        let Some(local_ty) = self
-            .local_tys
-            .iter()
-            .find(|(id, _)| *id == local)
-            .map(|(_, ty)| ty.clone())
-        else {
+        let Some(local_ty) = self.local_tys.get(&local).cloned() else {
             self.errors.push(SemanticError::cleanup_local_type_missing(
                 local.0,
                 self.fn_span,
@@ -130,11 +125,7 @@ impl Walker<'_> {
         // dtor-then-`libc::free` at the raw pointer (no header offset).
         // Reached only for bindings `handle_stmt` registered with a real
         // heap init, so the `free` is the sole release.
-        let nullable = matches!(
-            &local_ty,
-            HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapOwned(_))
-        );
-        if nullable || matches!(&local_ty, HirType::HeapOwned(_)) {
+        if let Some(nullable) = super::drop_owned_object_nullable(&local_ty) {
             let class_id = local_ty
                 .peel_class_id()
                 .filter(|c| self.destructors.contains(c));
@@ -164,5 +155,252 @@ impl Walker<'_> {
             },
         );
         HirStmt::new(HirStmtKind::Expression(dec), span)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir_passes::LocalMinter;
+    use crate::hir_shared::ownership_facts::OwnershipFacts;
+    use axle_common::Mutability;
+    use axle_hir::{
+        HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirNodeId,
+        HirProgram, HirVariableDecl, NodeIdAllocator, TypeId,
+    };
+    use std::collections::{HashMap, HashSet};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn shared_ty() -> HirType {
+        HirType::HeapShared(Box::new(HirType::I32))
+    }
+
+    /// The program-level tables a bare [`Walker`] borrows. Owned here so
+    /// each test builds a walker over exactly the `local_tys` it needs and
+    /// can read the diagnostics back after the walker borrow ends.
+    struct Fixture {
+        ids: NodeIdAllocator,
+        errors: Vec<SemanticError>,
+        destructors: HashSet<TypeId>,
+        owning_enums: HashSet<TypeId>,
+        facts: OwnershipFacts,
+        returns_owned_fresh: Vec<bool>,
+        unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            Fixture {
+                ids: NodeIdAllocator::new(0),
+                errors: Vec::new(),
+                destructors: HashSet::new(),
+                owning_enums: HashSet::new(),
+                facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
+                returns_owned_fresh: Vec::new(),
+                unwind_stamps: HashMap::new(),
+            }
+        }
+
+        fn walker(&mut self, local_tys: Vec<(LocalId, HirType)>) -> Walker<'_> {
+            Walker {
+                ids: &mut self.ids,
+                scopes: Vec::new(),
+                local_tys: local_tys.into_iter().collect(),
+                errors: &mut self.errors,
+                fn_span: sp(),
+                loop_scope_depth: Vec::new(),
+                owned_array_locals: HashSet::new(),
+                owned_weak_locals: HashSet::new(),
+                destructors: &self.destructors,
+                stack_dtor_classes: HashMap::new(),
+                minter: LocalMinter::seeded(&[]),
+                transition_consumed: HashSet::new(),
+                moved_out: HashSet::new(),
+                explicit_freed: HashSet::new(),
+                array_drops: HashMap::new(),
+                owning_enums: &self.owning_enums,
+                owned_enum_locals: HashSet::new(),
+                facts: &self.facts,
+                returns_owned_fresh: &self.returns_owned_fresh,
+                unwind_stamps: &mut self.unwind_stamps,
+            }
+        }
+    }
+
+    /// A `Shared<T>` binding at scope exit releases one strong reference:
+    /// the emitted statement is an `Expression(RefcountDec)` whose operand
+    /// reads the binding itself — the shape codegen's decrement-and-drop
+    /// block consumes.
+    #[test]
+    fn test_mk_dec_stmt_shared_binding_emits_refcount_dec_on_local() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker(vec![(LocalId::new(0), shared_ty())]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        match &stmt.kind {
+            HirStmtKind::Expression(e) => match &e.kind {
+                HirExprKind::RefcountDec { inner, .. } => {
+                    assert!(
+                        matches!(inner.kind, HirExprKind::Local(id) if id == LocalId::new(0)),
+                        "the dec must read the Shared binding itself"
+                    );
+                }
+                _ => panic!("a Shared binding must dec via RefcountDec"),
+            },
+            _ => panic!("a Shared binding's cleanup must be an Expression statement"),
+        }
+        assert!(
+            fx.errors.is_empty(),
+            "a declared binding must emit its dec without a diagnostic"
+        );
+    }
+
+    /// A `HeapOwned<T>` binding (a `try_unwrap` recovery / fresh-call
+    /// owner) is torn down with `DropOwnedObject`: dtor-then-free at the
+    /// raw pointer, non-nullable for the strict `HeapOwned` form, with no
+    /// destructor class when the payload has none registered.
+    #[test]
+    fn test_mk_dec_stmt_owned_object_emits_drop_owned_object() {
+        let mut fx = Fixture::new();
+        let owned = HirType::HeapOwned(Box::new(HirType::I32));
+        let mut w = fx.walker(vec![(LocalId::new(0), owned)]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        match &stmt.kind {
+            HirStmtKind::DropOwnedObject {
+                class_id,
+                ptr,
+                nullable,
+            } => {
+                assert!(class_id.is_none(), "no destructor registered for i32");
+                assert!(!*nullable, "a strict HeapOwned binding is non-nullable");
+                assert!(
+                    matches!(ptr.kind, HirExprKind::Local(id) if id == LocalId::new(0)),
+                    "the drop must free the binding's own pointer"
+                );
+            }
+            _ => panic!("a HeapOwned binding must be released via DropOwnedObject"),
+        }
+    }
+
+    /// A dynamic `T[]` binding with no registered buffer plan rides the
+    /// `FreeArray` path; a POD element type carries no per-slot cleanup.
+    #[test]
+    fn test_mk_dec_stmt_dynamic_array_emits_free_array_pod_cleanup() {
+        let mut fx = Fixture::new();
+        let arr = HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        };
+        let mut w = fx.walker(vec![(LocalId::new(0), arr)]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        match &stmt.kind {
+            HirStmtKind::FreeArray {
+                ptr,
+                element_cleanup,
+            } => {
+                assert!(
+                    matches!(element_cleanup, axle_hir::ArrayElementCleanup::None),
+                    "a POD element type needs no per-slot cleanup"
+                );
+                assert!(matches!(ptr.kind, HirExprKind::Local(_)));
+            }
+            _ => panic!("a dynamic T[] binding must be released via FreeArray"),
+        }
+    }
+
+    /// A `LocalId` the function never declared means the scope tracker
+    /// drifted from the local table: `mk_dec_stmt` must surface a typed
+    /// diagnostic and emit an `Error` statement — never a dec over an
+    /// unknown type (CONV-023: an impossible case is data, not a crash).
+    #[test]
+    fn test_mk_dec_stmt_unknown_local_emits_error_stmt_not_dec() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker(Vec::new());
+        let stmt = w.mk_dec_stmt(LocalId::new(7), sp());
+        assert!(
+            matches!(stmt.kind, HirStmtKind::Error),
+            "an undeclared binding must produce an Error statement, not a cleanup"
+        );
+        assert_eq!(
+            fx.errors.len(),
+            1,
+            "the missing-type drift must record exactly one diagnostic"
+        );
+    }
+
+    /// A `Shared` binding consumed by a `Shared::try_unwrap` transition has
+    /// its storage reclaimed by the transition lowering itself — the full
+    /// pass must emit NO scope-exit `RefcountDec` for it, or the count is
+    /// dropped twice (double-free).
+    #[test]
+    fn test_run_transition_consumed_binding_emits_no_dec() {
+        let s = LocalId::new(0);
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::SharedAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: HirAllocStrategy::default(),
+            }),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: s,
+                name: "s".into(),
+                ty: shared_ty(),
+                init: Some(alloc),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let unwrap = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32)))),
+            HirExprKind::TryUnwrapShared(Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                shared_ty(),
+                HirExprKind::Local(s),
+            ))),
+        );
+        let consume = HirStmt::new(HirStmtKind::Expression(unwrap), sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![decl, consume], sp()),
+            locals: vec![HirLocal {
+                id: s,
+                name: "s".into(),
+                ty: shared_ty(),
+                span: sp(),
+                ..Default::default()
+            }],
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        crate::hir_passes::drop_insertion::run(&mut prog, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        let dec_count = prog.functions[0]
+            .body
+            .stmts
+            .iter()
+            .filter(|st| match &st.kind {
+                HirStmtKind::Expression(e) => {
+                    matches!(e.kind, HirExprKind::RefcountDec { .. })
+                }
+                _ => false,
+            })
+            .count();
+        assert_eq!(
+            dec_count, 0,
+            "a transition-consumed Shared binding must not also get a scope-exit dec"
+        );
     }
 }

@@ -32,6 +32,11 @@ use axle_hir::{
 use std::collections::HashSet;
 
 pub(crate) fn compute(program: &mut HirProgram) {
+    // Attestation is coupled to the work: the bit is flipped here, in the
+    // pass that does it, so the two cannot drift — set before the early
+    // return so an empty-candidate module still records the pass as run.
+    program.analyses_run.returns_owned_string = true;
+
     // Native shims that return a malloc-backed `AxleString` — the one
     // shared build (see `string_facts`).
     let native_string_fns = crate::hir_shared::string_facts::native_string_fns(program);

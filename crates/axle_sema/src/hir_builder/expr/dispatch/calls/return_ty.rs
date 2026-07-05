@@ -11,6 +11,14 @@ use axle_hir::{FunctionId, HirCallTarget, HirType, VectorOp};
 /// Forward references (calling a function declared later) still
 /// land on `Unit`; sharpening those is a later pass that
 /// precomputes signatures.
+///
+/// A total, exhaustive `HirCallTarget` classifier by design (CONV-003):
+/// the current sole caller (`free_function::function_call`) only produces
+/// `Function` / `Builtin` / `Import` targets, but every other variant is
+/// typed here too so the helper stays the one SSOT for "return type of a
+/// resolved target" — a new caller (or a routing change) gets the right
+/// type without adding an arm, and the `Method` / `TraitMethod` sites that
+/// compute their type inline stay checkable against this table.
 pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
     match target {
         // Prefer the pre-registered signature (populated by

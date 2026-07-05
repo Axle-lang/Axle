@@ -157,10 +157,13 @@ fn lower_nested_function(
     let mut nested = ctx::LowerFnCtx::new(ctx);
     let hf = function::convert(&mut nested, fdecl, &[], span);
     let fid = nested.program.push_function(hf);
-    // Later-declared nested name wins over any earlier registration
-    // in `functions_by_name` — acceptable for an MVP where the rare
-    // case of same-name nested + top-level fn isn't expected to
-    // collide. Full lexical scoping of function symbols is a
+    // `insert_function` is last-wins: a nested `fn` sharing a name with a
+    // top-level `fn` overwrites the top-level entry in `functions_by_name`,
+    // so bare-name resolution of that name becomes declaration-order
+    // dependent within the crate. Accepted for an MVP without lexical
+    // function scoping — the collision is rare and the nested body is the
+    // more-local intent — rather than routed through `try_insert_function`
+    // + a diagnostic. Full lexical scoping of function symbols is a
     // follow-up.
     nested.naming.ids.insert_function(fdecl.name.clone(), fid);
     // Drop runs here → `restore_function_state` is invoked even if

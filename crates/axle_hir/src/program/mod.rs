@@ -39,6 +39,12 @@ use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
 
 /// Top-level HIR container. Every item is addressed by id;
 /// references are Copy-cheap indices.
+///
+/// **Write-once contract.** The id-addressed tables are append-only
+/// through the `push_*` / `set_*` / `intern_string` helpers, which
+/// mint each id from the table's length (`table[id.0].id == id`);
+/// `assert_well_formed` re-checks density in debug builds at the end
+/// of sema. A direct push silently shifts the id↔slot mapping.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
     /// Top-level user functions plus stdlib synthesis.

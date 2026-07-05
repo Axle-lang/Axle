@@ -2,12 +2,15 @@
 # Reject `TypeId::new(0)` / `TypeId::default()` in production code.
 #
 # `TypeId(0)` is the sentinel for "unresolved" / "synthetic placeholder"
-# in `axle_hir::ids`. It's legitimate inside the type-table seeding logic
-# (`axle_hir::program::initial_types` reserves index 0) and inside test
-# harnesses that synthesise HIR by hand. Anywhere else, a `TypeId::new(0)`
-# means a sema lowering forgot to resolve a type and is about to feed
-# codegen a sentinel that aliases the "Object" / "Unit" pre-seeded slot
-# — silently corrupting GEPs, vtable lookups, or alignment computations.
+# in `axle_hir::ids`. Index 0 is minted like any other id — in
+# registration order by `HirProgram::push_type`
+# (`crates/axle_hir/src/program/mod.rs`) — so it belongs to the first
+# type sema pre-registers. `TypeId::new(0)` is legitimate inside
+# `crates/axle_hir/src/` and inside test harnesses that synthesise HIR
+# by hand. Anywhere else, a `TypeId::new(0)` means a sema lowering
+# forgot to resolve a type and is about to feed codegen a sentinel that
+# aliases the slot-0 type — silently corrupting GEPs, vtable lookups,
+# or alignment computations.
 # `TypeId::default()` derives to that same index-0 sentinel, so it is
 # banned in production for the identical reason.
 #
@@ -41,9 +44,9 @@ if [[ -n "$hits" ]]; then
     printf '%s\n' "$hits" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Resolve the type via the LowerCtx naming table or the stdlib"
-    echo "metadata before constructing the TypeId. The sentinel value 0"
-    echo "is reserved for the pre-seeded 'Object' slot — feeding it to"
-    echo "codegen aliases that slot's GEP/vtable layout."
+    echo "metadata before constructing the TypeId. The value 0 aliases"
+    echo "whichever type owns slot 0 (the first type sema pre-registers)"
+    echo "— feeding it to codegen corrupts that slot's GEP/vtable layout."
     exit 1
 fi
 

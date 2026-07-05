@@ -41,10 +41,11 @@ fn strip_uses(
     let mut out = String::with_capacity(src.len());
     let mut pos = 0usize;
     for (start, end) in remove {
-        // Clamp to the source length: a stale or overrun `use` span must
-        // not slice out of bounds (mirror of `blank_uses`).
-        let start = start.min(src.len());
-        let end = end.min(src.len());
+        // Snap to char boundaries (and clamp to length): a stale or overrun
+        // `use` span must not slice out of bounds or mid-character (mirror
+        // of `blank_uses`).
+        let start = crate::graph::clamp_to_char_boundary(src, start);
+        let end = crate::graph::clamp_to_char_boundary(src, end);
         if start > pos {
             out.push_str(&src[pos..start]);
         }

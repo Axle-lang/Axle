@@ -38,12 +38,11 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
-use axle_common::abi::symbol;
+use axle_codegen_kernel::expect_ptr;
+use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirNodeId, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
-use inkwell::IntPredicate;
 
 /// `Shared::wrap(own x)` — move the single-owner payload at `inner`
 /// into a fresh refcounted slot and reclaim the old buffer.
@@ -79,8 +78,12 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
         .lower_expr(inner)?
         .expect_pointer("Shared::wrap source")?;
     let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
+    // Resolve the allocator/deallocator through the one role→symbol table
+    // (CONV-005) so this consumed-buffer `free` below can never diverge
+    // from the `free` the paired allocation sites emit.
+    let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
     let shared = expect_ptr(
-        RuntimeCall::new(cg, symbol::SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
+        RuntimeCall::new(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
             .arg_int(size)
             .build_basic(labels::LL_SHARED_ALLOC)?,
         "axle_shared_alloc returns a pointer",
@@ -103,8 +106,10 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // mis-states the ABI.
     cg.ir().memcpy(shared, 1, src, 1, size)?;
     // The operand is `Consumed` at sema (and excluded from
-    // drop-insertion), so reclaim its old buffer here.
-    RuntimeCall::new(cg, symbol::FREE, RuntimeReturn::Void)
+    // drop-insertion), so reclaim its old buffer here — through the
+    // resolver so this `free` matches the allocator's `free` symbol.
+    let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
+    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(src)
         .build(labels::LL_SHARE_WRAP_FREE)?;
     Ok(shared.into())
@@ -132,26 +137,16 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
         .lower_expr(inner)?
         .expect_pointer("Shared::try_unwrap source")?;
 
-    // The decrement IS the drop of this handle's reference. The runtime
-    // returns 1 when the count just reached zero — i.e. this was the
-    // last live strong reference.
-    let i32_ty = cg.context.i32_type().as_basic_type_enum();
-    let rc = expect_int(
-        RuntimeCall::new(cg, symbol::REFCOUNT_DECREMENT, RuntimeReturn::Basic(i32_ty))
-            .arg_ptr(shared)
-            .build_basic(labels::LL_REFCOUNT_DEC)?,
-        "axle_refcount_decrement returns an i32",
-    )?;
+    // The decrement IS the drop of this handle's reference. The shared
+    // dec-then-compare prologue yields `is_unique` — true when the strong
+    // count just reached zero (this was the last live strong reference).
+    let is_unique = super::refcount::emit_dec_is_last(cg, shared)?;
 
     let function = cg.current_function()?;
     let unique_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
     let shared_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_SHARED_BB);
     let end_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_END_BB);
 
-    let one = cg.context.i32_type().const_int(1, false);
-    let is_unique =
-        cg.ir()
-            .int_compare(IntPredicate::EQ, rc, one, labels::LL_TRY_UNWRAP_IS_UNIQUE)?;
     cg.ir().cond_br(is_unique, unique_bb, shared_bb)?;
 
     // Unique branch — we held the last reference. Copy the payload into
@@ -160,7 +155,8 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     cg.ir().position(unique_bb);
     let own = cg.emit_struct_malloc(st)?;
     cg.ir().memcpy(own, 1, shared, 1, size)?;
-    RuntimeCall::new(cg, symbol::SHARED_FREE, RuntimeReturn::Void)
+    let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
+    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
         .arg_ptr(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
     cg.ir().br(end_bb)?;

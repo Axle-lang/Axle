@@ -16,9 +16,8 @@
 //! following store lowers into a live block.
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::array_free::{
-    emit_dtor_then_free, emit_free_string_slot, emit_refcount_dec_slot,
-};
+use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot};
+use crate::hir_codegen::alloc::refcount::emit_refcount_dec_with_drop;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -63,7 +62,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // Handled above; enumerated so a new disposition variant breaks here.
         ArrayElementCleanup::None => {}
         ArrayElementCleanup::FreeString => emit_free_string_slot(cg, elem)?,
-        ArrayElementCleanup::RefcountDec(class) => emit_refcount_dec_slot(cg, *class, elem)?,
+        ArrayElementCleanup::RefcountDec(class) => emit_refcount_dec_with_drop(cg, elem, *class)?,
         ArrayElementCleanup::DtorThenFree(class) => emit_dtor_then_free(cg, Some(*class), elem)?,
     }
     if !cg.current_block_is_terminated() {

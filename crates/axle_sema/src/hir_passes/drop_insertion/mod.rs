@@ -68,6 +68,9 @@
 //! ## Submodules
 //!
 //! - [`handle_stmt`] — the per-`HirStmtKind` dispatcher.
+//! - [`handle_decl`] — the per-binding ownership reasoning a
+//!   `VariableDecl` contributes (which cleanup shape, the anti-double-free
+//!   skips), routed to from `handle_stmt`.
 //! - [`emit_dec`] — picks `StackDtor` / `FreeArray` / `DropArray` /
 //!   `DropOwnedObject` / `WeakDec` / `RefcountDec` for a single owning
 //!   binding at scope exit.
@@ -79,6 +82,7 @@
 
 mod collectors;
 mod emit_dec;
+mod handle_decl;
 mod handle_stmt;
 mod returns_fresh;
 mod terminates;
@@ -126,10 +130,21 @@ fn is_heap_array(ty: &HirType) -> bool {
 /// at the raw pointer. `HeapShared` (refcounted) and arrays are handled
 /// by their own paths.
 fn is_drop_owned_object(ty: &HirType) -> bool {
+    drop_owned_object_nullable(ty).is_some()
+}
+
+/// The `nullable` teardown flag for a drop-owned heap object, or `None`
+/// when `ty` is not one. `Some(false)` for a plain `HeapOwned<T>`;
+/// `Some(true)` for a `Nullable<HeapOwned<T>>` (the value
+/// `Shared::try_unwrap` recovers, whose free is guarded by a null
+/// check). One classification consumed by both the registration side
+/// ([`is_drop_owned_object`]) and the emission side (`emit_dec`), so the
+/// two phases cannot disagree on what counts as a drop-owned object.
+fn drop_owned_object_nullable(ty: &HirType) -> Option<bool> {
     match ty {
-        HirType::HeapOwned(_) => true,
-        HirType::Nullable(inner) => matches!(inner.as_ref(), HirType::HeapOwned(_)),
-        _ => false,
+        HirType::HeapOwned(_) => Some(false),
+        HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapOwned(_)) => Some(true),
+        _ => None,
     }
 }
 
@@ -204,7 +219,7 @@ fn rewrite_function(
     tables: ProgramTables,
     unwind_stamps: &mut HashMap<HirNodeId, Vec<HirStmt>>,
 ) {
-    let local_tys: Vec<(LocalId, HirType)> =
+    let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
     let mut walker = Walker {
         ids,
@@ -264,7 +279,10 @@ pub(super) struct Walker<'a> {
     /// through `local_tys`, and array-buffer aliasing through
     /// `owned_array_locals`.
     pub(super) scopes: Vec<Vec<LocalId>>,
-    pub(super) local_tys: Vec<(LocalId, HirType)>,
+    /// `LocalId → type` lookup used by `emit_dec` to pick each binding's
+    /// cleanup shape. A map (not a `Vec`) so the emit-time lookup is O(1)
+    /// rather than a linear scan per dec (O(n²) over a function's decs).
+    pub(super) local_tys: HashMap<LocalId, HirType>,
     pub(super) errors: &'a mut Vec<SemanticError>,
     /// Span anchoring `cleanup_local_type_missing` diagnostics when
     /// the per-function local-type table loses a binding registered

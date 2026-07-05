@@ -215,12 +215,12 @@ impl<'a> ExceptionVisitor<'a> {
             // matched at any level. The id-chain drives coverage (aligned
             // with codegen); the name-chain only feeds the checked-family
             // classification below.
-            let id_chain = thrown_id_chain(self.program, thrown);
+            let (id_chain, name_chain) = thrown_chains(self.program, thrown);
             // Under the lenient (stdlib) model, unchecked exceptions
             // (`RuntimeException` / `Error` family) propagate silently.
             // Under the strict model every declared exception of the
             // callee must be covered here.
-            if !self.strict && !is_checked(&thrown_name_chain(self.program, thrown)) {
+            if !self.strict && !is_checked(&name_chain) {
                 continue;
             }
             if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
@@ -268,17 +268,16 @@ impl<'a> ExceptionVisitor<'a> {
     /// that the strict model — or the lenient model's checked families —
     /// requires must be declared in the enclosing `!` set or caught.
     fn check_throw(&mut self, e: &HirExpr) {
-        let name_chain = thrown_name_chain(self.program, &e.ty);
+        // One walk yields both chains: the name-chain feeds `is_checked`
+        // and the diagnostic display name; the id-chain (codegen-aligned)
+        // decides coverage.
+        let (id_chain, name_chain) = thrown_chains(self.program, &e.ty);
         if !self.type_is_throwable(&e.ty) {
             let name = name_chain.first().cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::throw_non_exception(&name, e.span));
             return;
         }
-        // Coverage is decided over the thrown class's `base` id-chain
-        // (codegen-aligned); the name-chain only feeds `is_checked` and
-        // the diagnostic's display name.
-        let id_chain = thrown_id_chain(self.program, &e.ty);
         if !id_chain.is_empty()
             && (self.strict || is_checked(&name_chain))
             && !is_covered_chain(&id_chain, self.own, &self.catch_stack)
@@ -297,6 +296,11 @@ impl<'a> ExceptionVisitor<'a> {
     fn type_is_throwable(&self, ty: &HirType) -> bool {
         match ty.peel_class_id() {
             Some(id) => self.program.class_is_throwable(id),
+            // A non-class type (`i32`, `bool`, a tuple, …) is never a
+            // catch/throw target; the type system rejects those before
+            // this check runs. Return `true` so the caller's
+            // `!type_is_throwable` filter fires only on classes that fail
+            // throwability, never on a non-class shape.
             None => true,
         }
     }
@@ -319,53 +323,43 @@ impl<'a> ExceptionVisitor<'a> {
     }
 }
 
-/// Walk the `thrown` exception's class `base` chain and collect every
-/// ancestor's class name (most-derived first). Used by
-/// `is_covered_chain` so `throw IOException` is matched by a
-/// `catch e : Exception` clause higher up the hierarchy, and by the
-/// error-set validation so a checked/unchecked verdict can be reached
-/// off a declared `!` type. A free function (it reads only `program`)
-/// so both the visitor and the per-function `!` scan share it.
-fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
-    let mut out = Vec::new();
+/// Walk the `thrown` exception's class `base` chain **once**, collecting
+/// both the ancestor [`TypeId`]s (every level) and their class names
+/// (named levels only), most-derived first. The id-chain drives catch /
+/// `throws` coverage (aligned with codegen's id-based dispatch, so a
+/// simple class name two crates share cannot spuriously cover a throw);
+/// the name-chain feeds the checked-family classification and the
+/// diagnostic display name. A single walk serves both, so a deep
+/// hierarchy (`IOException → Exception → Throwable`) is traversed once.
+///
+/// A free function (it reads only `program`) so both the visitor and the
+/// per-function `!` scan share it. The `for _ in
+/// 0..MAX_INHERITANCE_DEPTH` cap mirrors `assignability::is_subclass_of`
+/// — one shared depth bound — so a malformed cyclic HIR cannot spin.
+fn thrown_chains(program: &HirProgram, thrown: &HirType) -> (Vec<TypeId>, Vec<String>) {
+    let mut ids = Vec::new();
+    let mut names = Vec::new();
     let mut cur = thrown.peel_class_id();
-    // Same `for _ in 0..MAX_INHERITANCE_DEPTH` idiom as
-    // `assignability::is_subclass_of` — one shared depth cap, no
-    // off-by-one — to keep a malformed cyclic HIR from spinning forever.
     for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
         let Some(id) = cur else { break };
+        ids.push(id);
         if let Some(name) = class_name(program, id) {
-            out.push(name);
+            names.push(name);
         }
         cur = match program.type_def(id) {
             HirTypeDef::Class { base: Some(b), .. } => Some(*b),
             _ => None,
         };
     }
-    out
+    (ids, names)
 }
 
-/// Walk the `thrown` exception's class `base` chain and collect every
-/// ancestor's [`TypeId`] (most-derived first). The id-based analogue of
-/// [`thrown_name_chain`], used for catch / `throws` coverage so the
-/// verdict is decided by type identity (aligned with codegen's id-based
-/// dispatch) rather than by a simple class name that two crates could
-/// share.
-fn thrown_id_chain(program: &HirProgram, thrown: &HirType) -> Vec<TypeId> {
-    let mut out = Vec::new();
-    let mut cur = thrown.peel_class_id();
-    // Same `for _ in 0..MAX_INHERITANCE_DEPTH` idiom as
-    // `thrown_name_chain` — one shared depth cap — to keep a malformed
-    // cyclic HIR from spinning forever.
-    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
-        let Some(id) = cur else { break };
-        out.push(id);
-        cur = match program.type_def(id) {
-            HirTypeDef::Class { base: Some(b), .. } => Some(*b),
-            _ => None,
-        };
-    }
-    out
+/// The class-name chain of `thrown` (named levels, most-derived first) —
+/// the name projection of [`thrown_chains`]. Used where only the display
+/// name or the checked-family verdict is needed (catch-target display,
+/// trait-conformance throws check).
+pub(crate) fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
+    thrown_chains(program, thrown).1
 }
 
 /// `true` iff the exception identified by `chain` (most-derived
@@ -384,7 +378,7 @@ fn thrown_id_chain(program: &HirProgram, thrown: &HirType) -> Vec<TypeId> {
 /// subclasses contribute their `base` chain (`thrown_name_chain`),
 /// so `class MyIo extends IOException { }` is also treated as
 /// checked.
-fn is_checked(chain: &[String]) -> bool {
+pub(crate) fn is_checked(chain: &[String]) -> bool {
     if chain.is_empty() {
         return false;
     }
@@ -415,7 +409,7 @@ fn is_covered_chain(
 /// sometimes adds around the underlying `User(TypeId)`, so a
 /// `throws SomeException?` clause matches a `catch e : SomeException`
 /// shape (L02 in `.claude/docs/limitations.md`).
-fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
+pub(crate) fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
     ty.peel_class_id().and_then(|id| class_name(program, id))
 }
 
@@ -444,7 +438,7 @@ mod tests {
     }
 
     /// Build an id-chain from raw `TypeId` numbers (most-derived first),
-    /// the shape `thrown_id_chain` produces.
+    /// the shape `thrown_chains` produces for its id projection.
     fn ids(items: &[u32]) -> Vec<TypeId> {
         items.iter().map(|n| TypeId::new(*n)).collect()
     }

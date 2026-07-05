@@ -42,7 +42,17 @@ pub enum WorkspaceError {
     /// The dependency edges form a cycle. `path` is the crate-name chain
     /// that closes the loop (first repeats last).
     Cycle { path: Vec<String> },
+    /// The crate dependency chain exceeded [`MAX_DEP_GRAPH_DEPTH`]. Cycles
+    /// are already caught by the colour walk, so this only fires on a
+    /// pathologically deep *acyclic* chain — a guard against a
+    /// stack-overflow DoS on a generated workspace.
+    DepGraphTooDeep { name: String, depth: usize },
 }
+
+/// Hard cap on crate-dependency recursion depth — the workspace analogue of
+/// `graph::MAX_IMPORT_DEPTH`. Far past any real workspace; exceeding it
+/// surfaces `WorkspaceError::DepGraphTooDeep` instead of overflowing.
+const MAX_DEP_GRAPH_DEPTH: usize = 512;
 
 /// One crate in the resolved graph.
 #[derive(Debug, Clone)]
@@ -190,7 +200,7 @@ impl Builder {
         // Every node is a potential root (members may be disconnected
         // from the entry's dependency closure).
         for start in 0..self.nodes.len() {
-            self.visit(start, &mut color, &mut order)?;
+            self.visit(start, &mut color, &mut order, 0)?;
         }
         // `root` is always reachable, so it is already in `order`; the
         // loop above simply guarantees disconnected members are too.
@@ -203,7 +213,14 @@ impl Builder {
         idx: usize,
         color: &mut [Color],
         order: &mut Vec<usize>,
+        depth: usize,
     ) -> Result<(), WorkspaceError> {
+        if depth > MAX_DEP_GRAPH_DEPTH {
+            return Err(WorkspaceError::DepGraphTooDeep {
+                name: self.nodes[idx].name.clone(),
+                depth,
+            });
+        }
         match color[idx] {
             Color::Black => return Ok(()),
             Color::Gray => {
@@ -215,10 +232,14 @@ impl Builder {
         }
         color[idx] = Color::Gray;
         for (_, child) in &self.nodes[idx].deps {
-            if let Err(WorkspaceError::Cycle { mut path }) = self.visit(*child, color, order) {
-                // Unwind the cycle path back up to the crate that closed it.
-                path.push(self.nodes[idx].name.clone());
-                return Err(WorkspaceError::Cycle { path });
+            match self.visit(*child, color, order, depth + 1) {
+                Ok(()) => {}
+                Err(WorkspaceError::Cycle { mut path }) => {
+                    // Unwind the cycle path back up to the crate that closed it.
+                    path.push(self.nodes[idx].name.clone());
+                    return Err(WorkspaceError::Cycle { path });
+                }
+                Err(other) => return Err(other),
             }
         }
         color[idx] = Color::Black;

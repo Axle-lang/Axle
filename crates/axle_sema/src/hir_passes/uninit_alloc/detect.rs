@@ -28,6 +28,8 @@ pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<(LocalId, i64)> {
         count,
         uninit_ok,
         strategy: _,
+        fill_byte: _,
+        headered: _,
     } = &init.kind
     else {
         return None;

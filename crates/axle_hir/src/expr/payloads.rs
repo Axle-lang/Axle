@@ -61,6 +61,14 @@ pub struct HirArithBinary {
     /// rule. Defaults to `Unit` when sema couldn't promote — codegen
     /// then falls back to `lhs.ty`.
     pub unified_ty: HirType,
+    /// Signedness witness for the integer `sdiv`/`udiv`, `srem`/`urem`
+    /// selection, stamped by sema's `hir_analyses::scalar_signedness`
+    /// from [`Self::unified_ty`] and read by codegen's `ops::arith`.
+    /// Defaults to `Signed` (`#[serde(default)]` keeps pre-field
+    /// `stdlib_meta.bin` blobs deserialisable — the metadata tripwire in
+    /// `remaining.md` §14), the witness every current scalar carries.
+    #[serde(default)]
+    pub signedness: signedness::ScalarSignedness,
 }
 
 /// Comparison binary operator payload.
@@ -72,6 +80,11 @@ pub struct HirCmpBinary {
     /// Common operand type for the comparison. See
     /// [`HirArithBinary::unified_ty`].
     pub unified_ty: HirType,
+    /// Signedness witness picking the `S*` vs `U*` integer order
+    /// predicate. Stamped by sema from [`Self::unified_ty`], read by
+    /// codegen's `ops::cmp`. See [`HirArithBinary::signedness`].
+    #[serde(default)]
+    pub signedness: signedness::ScalarSignedness,
 }
 
 /// Short-circuit logical binary operator payload (`&&` / `||`).
@@ -330,6 +343,13 @@ pub struct HirCastExpr {
     pub expr: Box<HirExpr>,
     pub to: HirType,
     pub kind: CastKind,
+    /// Signedness of the **source** operand, stamped by sema from
+    /// `expr.ty` and read by codegen's `expr::casts` to pick `sext` vs
+    /// `zext` on an `IntWidening` and `sitofp` vs `uitofp` on an
+    /// `IntToFloat`. Defaults to `Signed`. See
+    /// [`HirArithBinary::signedness`].
+    #[serde(default)]
+    pub signedness: signedness::ScalarSignedness,
 }
 
 /// `expr is T` — runtime type check payload.

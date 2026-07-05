@@ -42,7 +42,7 @@ pub fn stdlib() -> &'static StdlibMetadata {
 /// richer entries in the lazy class index. The merge runs before the
 /// index is first built, so the appended modules are indexed too.
 fn merge_runtime_modules(meta: &mut StdlibMetadata) {
-    let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) else {
+    let Ok(runtime) = StdlibMetadata::decode_checked(axle_runtime::RUNTIME_METADATA) else {
         return;
     };
     let known: std::collections::HashSet<String> = meta

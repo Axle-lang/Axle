@@ -88,7 +88,39 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 self.loop_depth -= 1;
                 return;
             }
-            _ => {}
+            // Not a loop, so no depth change — descent runs via
+            // `walk_hir_stmt` below. `Break`/`Continue` reach here only when
+            // `loop_depth > 0` (the guarded arms above caught depth 0), i.e.
+            // legally nested. Enumerated (not `_`) so a NEW loop-bearing
+            // `HirStmtKind` cannot be silently absorbed here without a
+            // `loop_depth` bump — which would flag a nested `break`/`continue`
+            // as a spurious E0008/E0013.
+            HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Error => {}
         }
         walk_hir_stmt(self, stmt);
     }
@@ -101,7 +133,6 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirExpr, HirForLoopStmt, HirNodeId, HirStmt, HirWhileStmt,
-        LoopUnrollDirective,
     };
 
     fn sp() -> Span {
@@ -145,9 +176,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: bool_true(),
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         )
@@ -185,9 +214,7 @@ mod tests {
                 condition: None,
                 update: None,
                 body: HirBlock::new(vec![], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -212,9 +239,7 @@ mod tests {
                 condition: None,
                 update: None,
                 body: HirBlock::new(vec![], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -241,9 +266,7 @@ mod tests {
                 condition: None,
                 update: Some(break_block),
                 body: HirBlock::new(vec![], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -270,9 +293,7 @@ mod tests {
                 pattern: axle_hir::HirForPattern::Identifier(axle_hir::LocalId::new(0)),
                 iterable: break_block,
                 body: HirBlock::new(vec![], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
                 has_outer_continue: false,
             }),
             sp(),
@@ -298,9 +319,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: break_block,
                 body: HirBlock::new(vec![], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );

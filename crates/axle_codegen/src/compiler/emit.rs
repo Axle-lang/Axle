@@ -178,3 +178,49 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
     std::fs::create_dir_all(parent)
         .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_create_dir(parent.display(), e)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ensure_parent_dir;
+    use std::path::Path;
+
+    /// A bare filename has an empty parent component — nothing to
+    /// create, and turning that into an error would break the common
+    /// `axle build -o app` invocation.
+    #[test]
+    fn test_ensure_parent_dir_bare_filename_is_noop_ok() {
+        assert!(ensure_parent_dir(Path::new("just_a_file.txt")).is_ok());
+    }
+
+    /// A `./file` path resolves its parent to `.` (the current
+    /// directory), which always exists — `create_dir_all(".")` must be
+    /// a no-op success.
+    #[test]
+    fn test_ensure_parent_dir_dot_parent_is_noop_ok() {
+        assert!(ensure_parent_dir(Path::new("./just_a_file.txt")).is_ok());
+    }
+
+    /// A missing nested parent chain must be created (`mkdir -p`
+    /// semantics) so `axle build -o dist/app` with a fresh `dist/`
+    /// yields the typed `failed_to_create_dir` path instead of a
+    /// low-level "cannot open output file" from lld.
+    #[test]
+    fn test_ensure_parent_dir_creates_missing_nested_parent() {
+        let tid = format!("{:?}", std::thread::current().id());
+        let tid_num: String = tid.chars().filter(|c| c.is_ascii_digit()).collect();
+        let base = std::env::temp_dir().join(format!(
+            "axle_ensure_parent_dir_{}_{}",
+            std::process::id(),
+            tid_num
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let output = base.join("a").join("b").join("app.exe");
+
+        let result = ensure_parent_dir(&output);
+        let parent_exists = output.parent().map(|p| p.is_dir()).unwrap_or(false);
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert!(result.is_ok(), "ensure_parent_dir must create the chain");
+        assert!(parent_exists, "the nested parent chain must exist on disk");
+    }
+}

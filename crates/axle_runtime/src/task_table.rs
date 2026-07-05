@@ -57,6 +57,10 @@ pub(crate) enum TaskEntry {
     Done {
         result: i64,
         exception: Option<crate::coro::StashedException>,
+        /// `true` when `result` is an owned `AxleString` pointer
+        /// (`Future<string>`). `axle_future_cancel` frees it; a normal
+        /// `await` consumes it. `false` on the exception path (no result).
+        result_owns_string: bool,
     },
     /// Timer future from [`crate::coro::axle_timer_create`] — resolves once
     /// the deadline passes; the event loop parks until the nearest one when
@@ -113,6 +117,9 @@ pub(crate) struct RunnableCoro {
     pub(crate) frame_size: i64,
     pub(crate) owned_str_offsets: *const i64,
     pub(crate) owned_str_count: i64,
+    /// Carried so the scheduler can stamp it on the completed `Done` entry
+    /// (see [`crate::coro::CoroTask::result_owns_string`]).
+    pub(crate) result_owns_string: bool,
 }
 
 #[derive(Default)]
@@ -193,9 +200,16 @@ impl TaskTable {
         handle: i64,
         result: i64,
         exception: Option<crate::coro::StashedException>,
+        result_owns_string: bool,
     ) {
-        self.map
-            .insert(handle, TaskEntry::Done { result, exception });
+        self.map.insert(
+            handle,
+            TaskEntry::Done {
+                result,
+                exception,
+                result_owns_string,
+            },
+        );
         self.wake_waiters(handle);
     }
 
@@ -256,6 +270,7 @@ impl TaskTable {
                         frame_size: c.frame_size,
                         owned_str_offsets: c.owned_str_offsets,
                         owned_str_count: c.owned_str_count,
+                        result_owns_string: c.result_owns_string,
                     })
                 }
                 _ => None,

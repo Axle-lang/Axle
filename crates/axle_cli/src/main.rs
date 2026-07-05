@@ -168,6 +168,7 @@ fn main() {
             opt_level,
             link_lib,
             lib_path,
+            args,
         }) => {
             let opt = OptLevel::from_u8(opt_level);
             let is_project = input.as_ref().map(|p| p.is_dir()).unwrap_or(true);
@@ -186,7 +187,8 @@ fn main() {
                 {
                     Ok(bin) => {
                         println!("{}", format!("Running {}", bin).cyan());
-                        match std::process::Command::new(&bin).status() {
+                        // argv forwarded verbatim; env + stdio inherited.
+                        match std::process::Command::new(&bin).args(&args).status() {
                             Ok(status) => std::process::exit(status.code().unwrap_or(1)),
                             Err(e) => {
                                 eprintln!(
@@ -214,7 +216,7 @@ fn main() {
                     link_libs: link_lib,
                     lib_paths: lib_path,
                 };
-                if let Err(e) = run_command(&input, opts) {
+                if let Err(e) = run_command(&input, opts, &args) {
                     eprintln!("{}", format!("error: {}", e).red());
                     std::process::exit(1);
                 }

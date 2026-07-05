@@ -117,7 +117,7 @@ fn super_arg_check(
     };
     // Skip `self` at index 0 — `super(args)` only carries the
     // trailing user params, just like `check_ctor_signature_on` in
-    // `expr::mem::allocation`.
+    // `expr::mem::ctor_check`.
     let param_types: Vec<axle_hir::HirType> =
         func.params.iter().skip(1).map(|p| p.ty.clone()).collect();
     if param_types.len() != args.len() {

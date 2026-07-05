@@ -57,6 +57,14 @@ On the `mandelbrot.axle` sample (16 M pixels × max 50 iters), the
 rewrite cuts the `axle -O2` runtime from ~314 ms to ~187 ms (-41%),
 bringing it below `clang -O3` (~329 ms).
 
+## Synthetic provenance
+
+The injected `if (flag) break` guard is built with a `Span::Inherited`
+stamped `SyntheticReason::MonotonicBreak`, giving the rewrite its own
+provenance tag — distinct from `StrengthReduce` / `TailCallElim` /
+`AsyncLowering` — so a downstream diagnostic or the LSP span index can
+attribute the synthesised `break` to this pass rather than to user source.
+
 ## Why LLVM doesn't do this alone
 
 LLVM doesn't have monotonicity info — that's a compile-time invariant we have to prove from the source. At the IR level, `flag` is a normal mutable variable; LLVM must assume it could be rewritten to `false` somewhere.

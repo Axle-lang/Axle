@@ -96,6 +96,10 @@ fn capture_done(result: i64) -> TaskEntry {
     TaskEntry::Done {
         result,
         exception: capture_pending(),
+        // IO / offload future results are not tracked as owned strings here
+        // (the ownership descriptor rides `axle_coro_create`, the coroutine
+        // path); their cancel-time freeing is a separate follow-up.
+        result_owns_string: false,
     }
 }
 
@@ -292,6 +296,7 @@ pub(crate) fn run_one_round() -> bool {
                 frame_size,
                 owned_str_offsets,
                 owned_str_count,
+                result_owns_string,
             } = coro;
             // SAFETY: word 0 of a live frame is the `__state` i64 — the
             // layout contract every resume function upholds.
@@ -318,7 +323,8 @@ pub(crate) fn run_one_round() -> bool {
                         owned_str_count,
                     )
                 };
-                tasks().lock().insert_done(id, 0, Some(exc));
+                // Exception path: no valued result, so nothing owned to free.
+                tasks().lock().insert_done(id, 0, Some(exc), false);
                 progressed = true;
                 pass_progressed = true;
                 continue;
@@ -336,7 +342,7 @@ pub(crate) fn run_one_round() -> bool {
                         owned_str_count,
                     )
                 };
-                tasks().lock().insert_done(id, r, None);
+                tasks().lock().insert_done(id, r, None, result_owns_string);
                 progressed = true;
                 pass_progressed = true;
             } else {

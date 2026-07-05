@@ -59,10 +59,14 @@ pub(crate) fn cast(
         }
         return ctx.make_error(span, to);
     }
-    // `enum as <int>` — unwrap the discriminant to the backing-width
-    // integer. Lets a pure-Axle facade hand the raw tag to a `native fn`
-    // taking the backing int (an enum can't cross the FFI boundary as a
-    // value). Only integer targets; everything else falls through.
+    // `enum as <int>` — unwrap the discriminant and reconcile its width
+    // to the target `to`. The node is typed `to`, and codegen's
+    // `EnumToInt` lowering routes the unwrapped tag through the single
+    // `match_int_width` point (sext / trunc to `to`), so the stamped type
+    // and the produced width always agree — a narrower target truncates
+    // the tag exactly like `i32 as i8`. Lets a pure-Axle facade hand the
+    // raw tag to a `native fn` taking the backing int (an enum can't cross
+    // the FFI boundary as a value). Only integer targets; else falls through.
     if let HirType::User(id) = &source.ty {
         if is_enum_type(ctx, *id)
             && matches!(to, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
@@ -71,6 +75,7 @@ pub(crate) fn cast(
                 span,
                 to.clone(),
                 HirExprKind::Cast(HirCastExpr {
+                    signedness: axle_hir::ScalarSignedness::default(),
                     expr: Box::new(source),
                     to,
                     kind: CastKind::EnumToInt,
@@ -88,8 +93,7 @@ pub(crate) fn cast(
     // shape (numeric widen / truncate, pointer-pointer, …).
     let kind = match classify_user_cast(ctx, &source.ty, &to) {
         Some(UserCastVerdict::Reject(reason)) => {
-            let from_p = ctx.pretty_type(&source.ty);
-            let to_p = ctx.pretty_type(&to);
+            let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
             match reason {
                 UserCastReject::Downcast => ctx.err(
                     crate::error::SemanticError::downcast_without_is_proof(&from_p, &to_p, span),
@@ -107,8 +111,7 @@ pub(crate) fn cast(
     // diagnostic rather than a silent LLVM bitcast — return an
     // error-typed node so downstream passes don't cascade.
     let Some(kind) = kind else {
-        let from_p = ctx.pretty_type(&source.ty);
-        let to_p = ctx.pretty_type(&to);
+        let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
         ctx.err(crate::error::SemanticError::invalid_cast(
             &from_p, &to_p, span,
         ));
@@ -131,8 +134,7 @@ pub(crate) fn cast(
     // (rejected) and `compile_pass/types/s08_implicit_numeric_widening_ok.axle`
     // (lossless widenings still accepted).
     if matches!(kind, CastKind::FloatToInt) && !ctx.is_stdlib_module {
-        let from_p = ctx.pretty_type(&source.ty);
-        let to_p = ctx.pretty_type(&to);
+        let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
         ctx.err(crate::error::SemanticError::float_to_int_cast_forbidden(
             &from_p, &to_p, span,
         ));
@@ -154,6 +156,7 @@ pub(crate) fn cast(
         span,
         to.clone(),
         HirExprKind::Cast(HirCastExpr {
+            signedness: axle_hir::ScalarSignedness::default(),
             expr: Box::new(source),
             to,
             kind,
@@ -295,6 +298,12 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         (I64, I32) | (I64, I16) | (I64, I8) | (I32, I16) | (I32, I8) | (I16, I8) => {
             CastKind::IntTruncation
         }
+        // int→float is accepted for every pair, including the lossy ones
+        // (`i64 → f32` / `i64 → f64` / `i32 → f32` lose precision past the
+        // mantissa). This is tolerated by design — the conversion is total
+        // and never traps (unlike float→int, whose out-of-range / rounding
+        // is undefined and so must be named by the user). C accepts the
+        // same implicit widening; naming it would be noise.
         (I8, F32)
         | (I8, F64)
         | (I16, F32)

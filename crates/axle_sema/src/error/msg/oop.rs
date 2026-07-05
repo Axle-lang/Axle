@@ -96,6 +96,15 @@ impl SemanticError {
     );
 
     def_error!(
+        impl_throws_beyond_contract(class: &str, trait_name: &str, method: &str) = E0029,
+        "method `{method}` on class `{class}` throws a checked exception not \
+         declared by trait `{trait_name}`'s contract for `{method}`",
+        hint = "An implementer may not throw more checked exceptions than the \
+                trait declares — catch it inside `{method}`, or widen the \
+                trait's `!` throws set for `{method}` to include it."
+    );
+
+    def_error!(
         throwable_implements_trait(class: &str, trait_name: &str) = E0609,
         "throwable class `{class}` cannot implement trait `{trait_name}` — an \
          exception class carries its runtime type tag in a different slot than \

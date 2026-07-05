@@ -100,10 +100,18 @@ pub(super) fn run(program: &mut HirProgram) {
 }
 
 /// Return the lone `return <leaf>` payload when the function body
-/// matches the trivial-inlining shape, else `None`. Mirrors
-/// `axle_codegen::hir_codegen::inline_hint::is_trivial` so a
-/// function tagged `alwaysinline` at codegen is the same set we
-/// inline at HIR.
+/// matches the trivial-inlining shape, else `None`.
+///
+/// This is the **substitutable** subset: a single `return
+/// <pure_arith_leaf>` body whose payload can be spliced into a caller by
+/// [`super`]. It is intentionally narrower than
+/// `hir_analyses::inline_decision::is_trivial`, which stamps the
+/// `InlineHint::Always` attribute for a wider shape family (the
+/// `if (leaf) { return leaf } return leaf` form, pure-leaf-arg calls,
+/// cast chains) that LLVM inlines but this pass does not open-code. The
+/// `alwaysinline` attribute is applied by codegen purely off that stamp
+/// (`optimization::attrs::inline_hint::apply_if_trivial` reads
+/// `f.inline_hint`) — codegen derives no trivial-shape fact of its own.
 fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
     if f.is_native || f.is_async {
         return None;
@@ -246,6 +254,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -302,6 +311,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(param(0)),
                 rhs: Box::new(lit(31)),

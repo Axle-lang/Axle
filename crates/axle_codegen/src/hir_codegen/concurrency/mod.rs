@@ -85,6 +85,9 @@ mod spawn;
 mod spawn_args_layout;
 mod thunk;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) use await_op::await_expr;
 pub(super) use await_op::task_is_alive;
 pub(super) use await_op::{await_timeout, future_is_done};

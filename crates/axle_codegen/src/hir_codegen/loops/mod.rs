@@ -3,12 +3,12 @@
 //! [`HirLoopBuilder`] captures the variation as [`LoopShape`] and
 //! runs the shared plumbing in one place: allocate basic blocks,
 //! seed the pre-header branch, position on the condition block,
-//! push a [`LoopContext`], lower the body, conditionally branch
+//! push a `LoopContext` (via `push_loop_context`), lower the body,
+//! conditionally branch
 //! back, land on the exit block.
 
 use super::dispatch_stmt::lower_block;
 use super::optimization::metadata::branch_weights::{self, BranchProfile};
-use super::LoopContext;
 use super::ProgramCodegen;
 use super::{alloc, dispatch_stmt};
 use crate::error::{internal_err, msg, CodegenError};
@@ -147,24 +147,12 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::DoWhile => header_bb, // header is the cond block here
             LoopShape::For => update_bb.unwrap_or(header_bb),
         };
-        let cleanup_depth = cg.current_cleanup_depth();
-        let defer_depth = cg.current_defer_depth();
-        let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
-        let finally_depth = cg.current_finally_depth();
         let arena_mark = if arena_per_iteration {
             Some(alloc::arena_inline::emit_arena_mark(cg)?)
         } else {
             None
         };
-        cg.state.scopes.loop_stack.push(LoopContext {
-            continue_block: continue_target,
-            break_block: exit_bb,
-            cleanup_depth,
-            defer_depth,
-            ffi_string_depth,
-            finally_depth,
-            arena_mark,
-        });
+        let ffi_string_depth = cg.push_loop_context(continue_target, exit_bb, arena_mark);
         lower_block(cg, body)?;
         // End-of-iteration cleanups before the back-edge, as break /
         // continue do in `stmt::break_continue`.
@@ -236,11 +224,11 @@ pub(super) fn lower_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     w: &axle_hir::HirWhileStmt,
 ) -> Result<(), CodegenError> {
-    let hint = vectorize_hint_from_directive(w.unroll_directive);
+    let hint = vectorize_hint_from_directive(w.meta.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::While)
         .with_condition(&w.condition)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(w.arena_per_iteration)
+        .with_arena_per_iteration(w.meta.arena_per_iteration)
         .build(&w.body)
 }
 
@@ -248,11 +236,11 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dw: &axle_hir::HirDoWhileStmt,
 ) -> Result<(), CodegenError> {
-    let hint = vectorize_hint_from_directive(dw.unroll_directive);
+    let hint = vectorize_hint_from_directive(dw.meta.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::DoWhile)
         .with_condition(&dw.condition)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(dw.arena_per_iteration)
+        .with_arena_per_iteration(dw.meta.arena_per_iteration)
         .build(&dw.body)
 }
 
@@ -277,10 +265,10 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fl: &axle_hir::HirForLoopStmt,
 ) -> Result<(), CodegenError> {
-    let hint = vectorize_hint_from_directive(fl.unroll_directive);
+    let hint = vectorize_hint_from_directive(fl.meta.unroll_directive);
     let mut b = HirLoopBuilder::new(cg, LoopShape::For)
         .with_vectorize_hint(hint)
-        .with_arena_per_iteration(fl.arena_per_iteration);
+        .with_arena_per_iteration(fl.meta.arena_per_iteration);
     if let Some(i) = fl.init.as_deref() {
         b = b.with_init(i);
     }
@@ -312,12 +300,24 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
     use axle_hir::HirType;
     match &fo.iterable.ty {
         HirType::Range(elem_ty) => {
+            // The range engine (`range::for_of_range`) lowers outside
+            // `HirLoopBuilder` and emits no per-iteration arena mark /
+            // reset. Sema's `loop_arena_scope` keeps `arena_per_iteration
+            // = false` on every `ForOf` precisely because this engine
+            // cannot honour it. Reading the stamped field here turns that
+            // cross-crate contract into a mechanical guard: a future sema
+            // pass that ever stamps `true` on a `ForOf` fails loudly here
+            // instead of silently dropping the promised reset and leaking
+            // the arena each iteration.
+            if fo.meta.arena_per_iteration {
+                return Err(internal_err(msg::FOR_OF_RANGE_ARENA_PER_ITERATION));
+            }
             // Sema has already combined the source-level `@vectorize`
             // hint with the heuristic detectors (small-trip + nested →
             // disable, non-affine indexed read → boost) into one
             // decision attached to the loop payload. Codegen just reads
             // it.
-            let effective_hint = vectorize_hint_from_directive(fo.unroll_directive);
+            let effective_hint = vectorize_hint_from_directive(fo.meta.unroll_directive);
             range::for_of_range(
                 cg,
                 &fo.pattern,

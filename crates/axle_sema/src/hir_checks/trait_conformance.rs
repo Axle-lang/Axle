@@ -128,9 +128,48 @@ fn check_class_against_trait(
                     func.span,
                 ))
             }
+            Some(func) if !impl_throws_within_contract(program, func, contract) => {
+                errors.push(SemanticError::impl_throws_beyond_contract(
+                    class_name,
+                    iface_name,
+                    &contract.name,
+                    func.span,
+                ))
+            }
             Some(_) => {}
         }
     }
+}
+
+/// A checked exception the implementing method throws must be covered by
+/// the trait contract's `throws` set — an implementer may not throw *more*
+/// checked exceptions than it promised.
+///
+/// Comparison is **by name** (plus the name-based subclass chain), never by
+/// `TypeId`: a stdlib trait synthesised from `stdlib_meta.bin` /
+/// `runtime_meta.bin` resolves its `throws` names to fresh `TypeId`s
+/// distinct from the ones the implementing class resolves, so a `TypeId`
+/// comparison would spuriously reject every conforming stdlib impl. Reuses
+/// `exception_check`'s name-chain primitives so the checked-classification
+/// and coverage rule stay identical to the call-site throws check. Only
+/// checked exceptions are constrained; a throw whose class name cannot be
+/// resolved yields an empty chain (`is_checked` false) and is skipped — the
+/// conservative direction (never a false positive).
+fn impl_throws_within_contract(
+    program: &HirProgram,
+    func: &HirFunction,
+    contract: &HirTraitMethod,
+) -> bool {
+    use crate::hir_checks::exception_check::{is_checked, thrown_name_chain, type_name};
+    let contract_names: Vec<String> = contract
+        .throws
+        .iter()
+        .filter_map(|t| type_name(program, t))
+        .collect();
+    func.throws.iter().all(|thrown| {
+        let chain = thrown_name_chain(program, thrown);
+        !is_checked(&chain) || contract_names.iter().any(|c| chain.contains(c))
+    })
 }
 
 /// How strict a structural-conformance scan is about a contract method the
@@ -485,7 +524,10 @@ mod tests {
         let mut p = HirProgram::new();
         // More direct parents than `MAX_INHERITANCE_DEPTH` (a *depth* cap that
         // must not bound the closure's *width*), each declaring one method.
-        let count = axle_common::limits::MAX_INHERITANCE_DEPTH + 4;
+        // Any margin ≥ 1 exercises the "width exceeds the depth cap" case;
+        // 4 gives a comfortable buffer without inflating the fixture.
+        const WIDTH_MARGIN: usize = 4;
+        let count = axle_common::limits::MAX_INHERITANCE_DEPTH + WIDTH_MARGIN;
         let mut parents = Vec::new();
         for i in 0..count {
             let m = contract(&format!("m{i}"), vec![], HirType::I32);

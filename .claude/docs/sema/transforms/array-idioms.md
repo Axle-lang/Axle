@@ -46,9 +46,15 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   builds a per-function buffer-provenance `AliasMap` (`alias.rs`) and
   only emits `ArrayCopy` when both receivers are bare locals proven to
   root at **distinct fresh allocations** (`ArrayRepeat` / `MallocArray`
-  / `ArrayInit`, neither reassigned). When distinctness is not provable
-  the loop is left as a plain element copy (always correct). Codegen
-  additionally rejects the same-SSA-pointer `arr[i] = arr[i]` case.
+  / `ArrayInit`, neither reassigned). The reassignment set is seeded by a
+  `visit_expr` walk that flags every `lvalue_write_target`, not just a
+  top-level `Expression(Assign)` statement — so a sub-expression assignment
+  (`foo(a = other)`, `let z = (a = other)`), a `Compound` assign, or an
+  `IncDec` rebind also collapses the local's origin to `Unknown`. A
+  statement-only scan would let such a sub-expression rebind keep a stale
+  `Fresh` origin and admit an overlapping `@llvm.memcpy`. When distinctness
+  is not provable the loop is left as a plain element copy (always correct).
+  Codegen additionally rejects the same-SSA-pointer `arr[i] = arr[i]` case.
 
 ## See also
 

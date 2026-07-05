@@ -177,15 +177,18 @@ fn emit_shared_alloc<'ctx, 'hir>(
     st: StructType<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     use super::runtime_call::{RuntimeCall, RuntimeReturn};
-    use axle_common::abi::symbol::SHARED_ALLOC;
+    use axle_common::abi::fn_name;
 
     let size_i64 = struct_size_i64(cg, st)?;
     let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
-    let ret = RuntimeCall::new(cg, SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
+    // Resolve through the one role→symbol table (CONV-005) so the shared
+    // allocator matches the `axle_shared_free` the scope-exit drop emits.
+    let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
+    let ret = RuntimeCall::new(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
         .arg_int(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
     let ptr = expect_ptr(
-        ret.ok_or_else(|| internal_err(msg::runtime_alloc_void(SHARED_ALLOC)))?,
+        ret.ok_or_else(|| internal_err(msg::runtime_alloc_void(&alloc_sym)))?,
         "shared_alloc: runtime returns the payload pointer",
     )?;
     Ok(ptr)
@@ -270,12 +273,9 @@ fn stamp_type_id<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     st: StructType<'ctx>,
 ) -> Result<(), CodegenError> {
-    // Only a class carries the RTTI slot; `lower_alloc`'s `is_class`
-    // guard already gates this call, so a non-class miss is a
-    // defensive silent skip.
-    if !is_class(cg, ty) {
-        return Ok(());
-    }
+    // `lower_alloc`'s `is_class` guard already gates this call — only a
+    // class carries the RTTI slot — so the tag is stamped unconditionally
+    // here.
     cg.stamp_tag(st, ptr, ty)
 }
 

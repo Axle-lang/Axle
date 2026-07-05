@@ -25,6 +25,13 @@ post-call poll, and the constructor's exception would be swallowed. A
 stdlib handle class' missing `ctor_of` (its synthesised `throws`-free
 `_new`) is not a taint; a genuine unresolved ctor stays conservative.
 
+A `HirCallTarget::Lambda` or `Import` target taints the calling function
+**conservatively** (`may_throw = true`): a lambda body is opaque to this
+positional scan and an import is an unresolved cross-module callee, so the
+concrete throws-behaviour is unknown here. Assuming it non-throwing would let
+the caller skip its post-call unwind poll and swallow an exception, so the
+unknown cases err toward tainting.
+
 Codegen uses it to:
 - Skip the `axle_has_exception()` post-call poll when `may_throw == false` (zero hot-path cost)
 - Attach `nounwind` on the LLVM declaration when `may_throw == false`

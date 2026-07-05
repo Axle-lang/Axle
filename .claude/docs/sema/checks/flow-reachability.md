@@ -53,27 +53,48 @@ Tracks `loop_depth` during the walk. A `break` at `loop_depth == 0`
 emits **E0008**; a `continue` at `loop_depth == 0` emits **E0013**.
 Both `break` and `continue` resolve only against the innermost loop.
 
-## `flow/definite_assignment.rs` — E0010 (init before use)
+## `flow/definite_assignment/` — E0010 (init before use)
 
 A local declared without an initialiser (`let x : i32;`) read before it
 is assigned a value on **every** path reaching the read emits **E0010**.
-Before this rule the program parsed and lowered cleanly, then tripped an
+Without this rule such a program parses and lowers cleanly, then trips an
 `internal_err` in codegen (a `Direct` local with no initialiser) — an
 ICE rather than a user diagnostic. The rule makes the illegal program a
-clean compile-fail and turns the codegen "must have an initialiser"
-message into a genuinely-unreachable invariant (`sema decides, codegen
-reads`).
+clean compile-fail and keeps the codegen "must have an initialiser"
+message a genuinely-unreachable invariant (`sema decides, codegen
+reads`). The walk is split across `definite_assignment/mod.rs` (the
+forward dataflow) and `definite_assignment/collect.rs` (declaration /
+assignment collection).
 
 The analysis is a conservative forward definite-assignment dataflow:
 it fires only on a read uninitialised on every path, never on one *some*
 path initialised. At a branch join it keeps the **intersection** of the
-surviving arms; an arm that exits the scope (`return` / `throw`) drops
-out of the join. A `while` / `for` / `for-of` body may run zero times so
-its assignments do not survive past the loop; a `do-while` body runs at
+surviving arms (`join` over the `run_branch` post-states, each forked from
+the pre-branch `assigned` set); an arm that leaves the join drops out of it.
+"Leaves" is the `axle_hir::control_flow::arm_leaves_join` predicate — an arm
+that exits via `return` / `throw` **or** a terminal `break` / `continue` to an
+enclosing loop — so a `break`/`continue` arm never spuriously drops a local the
+surviving arm did assign. A `while` / `for` / `for-of` body may run zero times
+so its assignments do not survive past the loop; a `do-while` body runs at
 least once so they do. Only SSA-fitting scalar / pointer locals are
 tracked (the bindings `slot_class` can make `Direct`); aggregate buffers
 (`T[N]`) declared bare sit on the alloca path and never ICE, so they are
 left untracked. Address-taken locals (`&x`) are dropped from tracking.
+
+Every branch-joining shape is handled explicitly, and both the statement and
+expression `match` arms are **enumerated with no variant-hiding wildcard** — a
+new HIR variant that introduces a join must be wired here or it breaks the build
+(a straight-line walk would over-approximate the assigned set and mask an
+E0010). Beyond `If` and the loops, the joins covered are: `TryCatch` (each catch
+handler is played from the pre-try state, since a throw may precede any try
+assignment; the join keeps only locals assigned on every falling-through path,
+then `finally` threads straight over it), the `Ternary` / `Match` value forms,
+and the short-circuit forms `LogicBinary` (`a && b` / `a || b`) and
+`NullCoalesce` (`a ?? b`) — their rhs is conditional, so it is played as a branch
+and joined with the rhs-skipped state. `Defer` runs its body at scope exit: it
+is checked against `assigned_anywhere` (every local assigned somewhere in the
+function) so a read of a later-assigned local is not falsely flagged, while its
+own assignments do not leak into the main flow.
 
 ```axle
 fn f() : i32 {

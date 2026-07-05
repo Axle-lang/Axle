@@ -9,15 +9,14 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// Current on-disk schema version. Increment on any breaking
-/// change to the shapes below. Bumped to 8 when
-/// [`HirTraitMethodExport`] gained `default_body` / `default_body_refs`
-/// so a stdlib trait's default method survives the round-trip into a
-/// user compilation.
-pub const CURRENT_SCHEMA_VERSION: u32 = 8;
+/// change to the shapes below — including a layout change of any
+/// serialized HIR payload (e.g. the loop payloads carrying their
+/// optimisation fields grouped in `HirLoopMeta`).
+pub const CURRENT_SCHEMA_VERSION: u32 = 11;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct StdlibMetadata {
     /// See `CURRENT_SCHEMA_VERSION`.
     pub schema_version: u32,
@@ -31,9 +30,9 @@ pub struct StdlibMetadata {
     /// `InternalRole::StringConcat` → `"std/text::__string_concat"`).
     pub internal_functions: HashMap<InternalRole, QualifiedName>,
     /// Lazy O(1) class lookup index, built on first call to
-    /// [`StdlibMetadata::find_class_any_module`]. The naive linear scan was
-    /// O(M × C) and called per `use` declaration during sema.
-    /// Cached as `(module_idx, class_idx)` because returning
+    /// [`StdlibMetadata::find_class_any_module`]. A plain per-`use`
+    /// linear scan is O(M × C); this index collapses it to one hash
+    /// probe. Cached as `(module_idx, class_idx)` because returning
     /// `&HirClassExport` directly would borrow from `self.modules`
     /// and conflict with the cell's interior borrow on first init.
     ///
@@ -41,6 +40,25 @@ pub struct StdlibMetadata {
     /// index is derived state, not authoritative.
     #[serde(skip)]
     pub(super) class_index: OnceLock<HashMap<String, (usize, usize)>>,
+}
+
+/// Manual `Clone` so `class_index` is never copied: it caches
+/// `(module_idx, class_idx)` pairs computed against *this* value's
+/// `modules`. A caller clones a base blob and then mutates the clone's
+/// `modules` (the stdlib build appends the pre-discovered modules), which
+/// would leave a copied index pointing at the wrong slots. Resetting the
+/// cell to `OnceLock::new()` makes the clone re-derive its index lazily
+/// against its own `modules` — safe by construction.
+impl Clone for StdlibMetadata {
+    fn clone(&self) -> Self {
+        Self {
+            schema_version: self.schema_version,
+            modules: self.modules.clone(),
+            prelude: self.prelude.clone(),
+            internal_functions: self.internal_functions.clone(),
+            class_index: OnceLock::new(),
+        }
+    }
 }
 
 /// One module's worth of metadata.

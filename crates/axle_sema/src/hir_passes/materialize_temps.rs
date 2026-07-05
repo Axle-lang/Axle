@@ -196,3 +196,116 @@ impl HirVisitMut for Rewriter<'_> {
         block.stmts = out;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirFunction, HirNodeId, HirVariableDecl,
+    };
+
+    fn call(id: u32, ty: HirType, args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            ty,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args,
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    fn program_with_body(stmts: Vec<HirStmt>) -> HirProgram {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(stmts, Span::dummy()),
+            ..Default::default()
+        });
+        p
+    }
+
+    #[test]
+    fn test_run_nested_string_call_hoisted_to_temp() {
+        // g(h()) with h() : string  →  let __strtmpN = h(); g(__strtmpN);
+        let inner = call(1, HirType::String, Vec::new());
+        let outer = call(2, HirType::Unit, vec![inner]);
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Expression(outer),
+            Span::dummy(),
+        )]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(
+            f.body.stmts.len(),
+            2,
+            "one hoisted temp decl + the original call, got {:#?}",
+            f.body.stmts
+        );
+        let HirStmtKind::VariableDecl(vd) = &f.body.stmts[0].kind else {
+            panic!("expected the hoisted temp decl first");
+        };
+        assert_eq!(vd.ty, HirType::String);
+        assert_eq!(vd.name, axle_hir::naming::string_temp_name(vd.local.0));
+        assert!(
+            matches!(
+                vd.init.as_ref().map(|e| &e.kind),
+                Some(HirExprKind::Call(_))
+            ),
+            "the temp's initialiser is the hoisted inner call"
+        );
+        let HirStmtKind::Expression(e) = &f.body.stmts[1].kind else {
+            panic!("expected the outer call second");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            panic!("expected the outer call expression");
+        };
+        assert!(
+            matches!(&c.args[0].kind, HirExprKind::Local(l) if *l == vd.local),
+            "the nested call is replaced by a read of the temp"
+        );
+        assert_eq!(c.args[0].ty, HirType::String);
+        // The minted temp is registered on the function's locals table so
+        // `ffi_string_ownership` can flag and free it.
+        assert_eq!(f.locals.len(), 1);
+        assert_eq!(f.locals[0].id, vd.local);
+        assert_eq!(f.locals[0].ty, HirType::String);
+    }
+
+    #[test]
+    fn test_run_let_bound_string_call_left_in_place() {
+        // let s = h(); — the root call IS the binding. Hoisting it would
+        // create a second let of the same buffer, and once
+        // `ffi_string_ownership` flags both, codegen would free it twice.
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "s".into(),
+                ty: HirType::String,
+                init: Some(call(1, HirType::String, Vec::new())),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let mut p = program_with_body(vec![decl]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(f.body.stmts.len(), 1, "no hoist for a let-bound root call");
+        let HirStmtKind::VariableDecl(vd) = &f.body.stmts[0].kind else {
+            panic!("expected the original let");
+        };
+        assert_eq!(vd.name, "s");
+        assert!(
+            matches!(
+                vd.init.as_ref().map(|e| &e.kind),
+                Some(HirExprKind::Call(_))
+            ),
+            "the initialiser stays the direct call"
+        );
+        assert!(f.locals.is_empty(), "no temp minted");
+    }
+}

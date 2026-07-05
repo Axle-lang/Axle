@@ -185,6 +185,8 @@ mod tests {
                 count: Box::new(lit_int(count)),
                 uninit_ok: false,
                 strategy: axle_hir::HirAllocStrategy::default(),
+                fill_byte: None,
+                headered: false,
             },
         )
     }
@@ -240,10 +242,8 @@ mod tests {
                 pattern: HirForPattern::Identifier(LocalId::new(idx_local)),
                 iterable,
                 body,
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
                 has_outer_continue: false,
+                meta: Default::default(),
             }),
             sp(),
         )
@@ -339,6 +339,7 @@ mod tests {
                         sp(),
                         HirType::I32,
                         HirExprKind::ArithBinary(HirArithBinary {
+                            signedness: axle_hir::ScalarSignedness::default(),
                             op: ArithOp::Add,
                             lhs: Box::new(local_expr(2)),
                             rhs: Box::new(lit_int(1)),

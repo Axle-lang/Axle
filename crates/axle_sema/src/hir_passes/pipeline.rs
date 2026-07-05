@@ -98,8 +98,11 @@ impl TransformsToggle {
                 licm: true,
                 cse: true,
             },
-            1..=3 => Self::for_opt_level(0),
-            _ => Self::for_opt_level(3),
+            // Every level ≥ 1 converges on the O0 transform set — the HIR
+            // passes are level-independent and the LLVM-IR opt level is left
+            // to codegen. Point straight at level 0 (no bounce through a
+            // higher level that only redirects back here).
+            _ => Self::for_opt_level(0),
         }
     }
 }

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 2
+// A bare variant name (`Green`, with no `Color::` prefix and no `()`) in
+// pattern position resolves against the scrutinee's enum as a nullary
+// variant pattern, not a fresh binding. Without this routing, `Red` would
+// be an irrefutable catch-all and `Green` / `Blue` would be mis-flagged
+// unreachable. Here all three bare arms are real variant patterns, so the
+// match is exhaustive with no `_` arm and `Color::Blue` exits 2.
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+fn code(c : Color) : i32 {
+    return match c {
+        Red => 0,
+        Green => 1,
+        Blue => 2,
+    };
+}
+
+fn main() : i32 {
+    return code(Color::Blue);
+}

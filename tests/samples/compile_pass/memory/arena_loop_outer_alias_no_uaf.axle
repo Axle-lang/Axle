@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// Per-iteration arena reset must not fire when a loop smuggles an
+// in-loop allocation to an outer-in-frame local that is read after the
+// loop body has moved on.
+//
+// `new Wrap(..)` inside the loop does not frame-escape (the outer `last`
+// is only read via `last.value`, a field, never as a bare local that
+// escapes), so `loop_arena_scope` must NOT qualify this loop for a
+// per-iteration `axle_arena_mark`/`axle_arena_reset_to_mark` wrapper. If
+// it wrongly did (detecting escape by the `ArenaRef` TYPE the value never
+// carries, instead of by ORIGIN), the object `last` points to would be
+// freed at the end of each iteration — so `last.value` after the loop
+// reads freed memory (use-after-free → SIGSEGV / exit None). Exit 0
+// proves the loop was rejected and the allocation outlives the iteration.
+//
+// The outer local is read AFTER the loop (not chained through it) so this
+// stays a clean arena-scoping regression guard, independent of the
+// separate stack-tier move-on-reassign slot-reuse issue tracked in
+// `.claude/roadmap/remaining.md`.
+class Wrap {
+    value : i64;
+
+    constructor(v : i64) {
+        this.value = v;
+    }
+}
+
+fn f(n : i64) : i64 {
+    let last : Wrap = new Wrap(0);
+    let i : i64 = 0;
+    while (i < n) {
+        let cur : Wrap = new Wrap(i * 2);
+        last = cur;
+        i = i + 1;
+    }
+    // Final iteration wrote `new Wrap((n-1) * 2)`; `last` must still
+    // alias a live object holding that value.
+    return last.value;
+}
+
+fn main() : i32 {
+    // f(5): last = new Wrap(4 * 2) = 8.
+    let r : i64 = f(5);
+    if (r != 8) { return 1; }
+    return 0;
+}

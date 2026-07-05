@@ -316,6 +316,25 @@ pub(super) fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
     }
 }
 
+/// `true` when `expr` reads a value **out of a container** through a
+/// field or element projection (peeling `Cast`), e.g. `obj.buf` or
+/// `arr[i]`. Such a read copies a pointer to storage the container owns,
+/// not storage the binding owns: a class's `T[]` / `Weak<T>` field is
+/// released by the container's (synthesised) destructor, so a binding
+/// initialised from a projection of one already has a releaser and must
+/// not register a second scope-exit release of the same backing — that is
+/// the double-free `peel_to_local` alone cannot see (it returns `None` for
+/// a projection, so the projection binding was wrongly treated as a fresh
+/// owner). Does NOT peel through `Local`: a bare `let b = a` re-bind is the
+/// `peel_to_local` alias path, handled separately.
+pub(super) fn init_reads_projection(expr: &HirExpr) -> bool {
+    match &expr.kind {
+        HirExprKind::Field(_) | HirExprKind::SafeField(_) | HirExprKind::Index(_) => true,
+        HirExprKind::Cast(c) => init_reads_projection(&c.expr),
+        _ => false,
+    }
+}
+
 /// Collects every `target = src` reassignment between two bare locals
 /// reachable in an expression — the top-level `a = c` *and* one nested in
 /// a compound expression, an argument, or a value-position block arm — so

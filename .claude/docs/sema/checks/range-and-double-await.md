@@ -67,12 +67,23 @@ already in the set emits E0510.
 
 The analysis is **branch-aware**: the `awaited` set holds the bindings
 consumed on **every** control-flow path reaching the current point. Each
-arm of an `if` / `match` starts from the pre-branch snapshot and the join
-keeps only the bindings consumed on all arms, so
+arm of an `if` / `match` / `ternary` starts from the pre-branch snapshot and
+the join keeps only the bindings consumed on all arms, so
 `if c { await x } else { await x }` is clean — `x` is consumed on exactly
 one path at runtime. E0510 fires when a binding is consumed a second time
 on a path where it was already consumed (a repeat in a loop body, or a
 re-consume after a consume that dominates it).
+
+A loop replays its body once over the same `awaited` state, so a handle
+awaited on the first iteration reads as already-consumed on the second and
+fires E0510. The C-style `for` is handled position by position: its `init`
+runs exactly once and is visited before the loop, its `condition` once, then
+its **`body` and `update` replay together twice** — because both run on every
+iteration. So an `update` that consumes a handle (an `update` like `t.join()`)
+is re-observed as already-consumed on iteration 2 exactly as a `body` consume
+would be. The statement / expression matches are enumerated with no wildcard, so
+a new loop form cannot reach the walker without a body replay (which would miss
+the second-iteration double-await).
 
 ## See also
 

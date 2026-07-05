@@ -18,6 +18,7 @@ use crate::hir_builder::scope::ScopeEnv;
 use crate::hir_builder::type_scope::TypeScope;
 use axle_common::id_alloc::IdAllocator;
 use axle_hir::{HirLocal, HirType, LocalId, ParamId, TypeId};
+use std::collections::HashMap;
 
 /// Per-function lowering state. Reset by `LowerCtx::begin_function`
 /// at the entry of every function body; snapshotted en bloc by
@@ -79,6 +80,13 @@ pub(crate) struct FunctionCtx {
     /// declared inside an `unsafe` block does not inherit the marker
     /// — each function declares its own `unsafe` regions.
     pub(crate) unsafe_depth: u32,
+    /// Compile-time `bool` value of each `const` boolean local in the
+    /// function. Populated by `var_decl` for an immutable `const b = true`
+    /// binding (a `let` is `Mutable` and could be reassigned, so it is not
+    /// recorded). Read by bool-`match` exhaustiveness so a `match b { YES =>
+    /// …, NO => … }` over `const` boolean patterns is proven to cover both
+    /// `true` and `false` rather than being reported non-exhaustive.
+    pub(crate) const_bool_locals: HashMap<LocalId, bool>,
 }
 
 impl FunctionCtx {
@@ -98,6 +106,7 @@ impl FunctionCtx {
             next_local_id: IdAllocator::new(0),
             next_param_id: IdAllocator::new(0),
             unsafe_depth: 0,
+            const_bool_locals: HashMap::new(),
         }
     }
 

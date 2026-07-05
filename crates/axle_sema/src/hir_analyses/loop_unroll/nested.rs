@@ -59,9 +59,7 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirType, HirWhileStmt, LoopUnrollDirective,
-    };
+    use axle_hir::{HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirType, HirWhileStmt};
 
     fn empty_block() -> HirBlock {
         HirBlock::new(vec![], Span::dummy())
@@ -81,9 +79,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: bool_lit(),
                 body: empty_block(),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             Span::dummy(),
         )

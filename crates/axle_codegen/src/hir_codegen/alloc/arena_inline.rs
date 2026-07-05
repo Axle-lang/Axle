@@ -153,7 +153,7 @@ struct AllocSites<'ctx> {
 /// Emit a `%mark = call i64 @axle_arena_mark()` snapshot of the
 /// arena's current state. Paired with [`emit_arena_reset_to_mark`]
 /// at every exit edge of a per-iteration-arena-scoped loop body
-/// (`HirWhileStmt::arena_per_iteration` & siblings).
+/// (`HirLoopMeta::arena_per_iteration` on every loop payload).
 pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
@@ -293,11 +293,8 @@ fn emit_fast_path<'ctx, 'hir>(
     // path. Telling LLVM via @llvm.assume lets downstream null-check
     // elimination drop any redundant `base != null` guards later.
     let is_nonnull = cg.ir().is_not_null(base, labels::LL_ARENA_BASE_NONNULL)?;
-    cg.ir().call(
-        assume_fn,
-        &[is_nonnull.into()],
-        labels::LL_ARENA_BASE_ASSUME,
-    )?;
+    cg.ir()
+        .call(assume_fn, &[is_nonnull.into()], labels::LL_NOOP)?;
     cg.ir()
         .store(globals.cursor.as_pointer_value(), sites.new_cur)?;
     // SAFETY: the `arena.fits` ULE check above guarantees

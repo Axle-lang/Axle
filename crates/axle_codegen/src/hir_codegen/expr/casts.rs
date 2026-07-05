@@ -9,7 +9,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
 use axle_codegen_kernel::{expect_float, expect_int};
-use axle_hir::{CastKind, HirExpr, HirType};
+use axle_hir::{CastKind, HirExpr, HirType, ScalarSignedness};
 use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
@@ -17,11 +17,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     expr: &HirExpr,
     to: &HirType,
     kind: CastKind,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let v = cg.lower_expr(expr)?;
     let target_ty = cg.mcg.type_mapper.map(to)?;
     match kind {
-        CastKind::IntWidening => width_match(cg, v, target_ty),
+        // The source signedness (sema stamp) picks `zext` vs `sext` on
+        // the widening; every current scalar is signed, so the `sext`
+        // path is taken today. Truncation is signedness-invariant.
+        CastKind::IntWidening => int_widen(cg, v, target_ty, signedness),
         CastKind::IntTruncation => width_match(cg, v, target_ty),
         CastKind::IntToFloat => sitofp(cg, v, target_ty),
         CastKind::FloatToInt => fptosi(cg, v, target_ty),
@@ -60,13 +64,42 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
 }
 
+/// Widen an integer whose source signedness is the sema stamp. A signed
+/// source routes through the shared [`ProgramCodegen::match_int_width`]
+/// (`i1 → zext`, else `sext`, defensive `trunc`/identity), the path every
+/// current scalar takes. An unsigned source zero-extends, so the two
+/// forms differ only the day an unsigned scalar type appears — the fact
+/// is read here off the stamp, never re-derived from the value width.
+fn int_widen<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    signedness: ScalarSignedness,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if signedness.is_signed() {
+        return width_match(cg, v, target_ty);
+    }
+    let iv = expect_int(v, "IntWidening cast source lowers to an integer")?;
+    let target = target_ty.into_int_type();
+    let got = iv.get_type().get_bit_width();
+    let want = target.get_bit_width();
+    if got == want {
+        Ok(iv.into())
+    } else if got < want {
+        Ok(cg.ir().int_z_extend(iv, target, labels::LL_ZEXT)?.into())
+    } else {
+        Ok(cg.ir().int_truncate(iv, target, labels::LL_TRUNC)?.into())
+    }
+}
+
 /// Reconcile an int value's width against `target_ty` via the single
-/// [`ProgramCodegen::match_int_width`] helper. Both `IntWidening` and
-/// `IntTruncation` route here: the helper picks `zext` (i1) / `sext`
-/// (wider) / `trunc` (narrower) / identity (equal) from the runtime
-/// width pair, so a sema mis-classification (e.g. an `IntTruncation`
-/// stamped on an equal-width pair) degrades to a defensive identity
-/// rather than a raw `build_int_truncate` LLVM-verifier crash.
+/// [`ProgramCodegen::match_int_width`] helper. `IntTruncation` routes
+/// here, as does the signed arm of [`int_widen`]: the helper picks `zext`
+/// (i1) / `sext` (wider) / `trunc` (narrower) / identity (equal) from the
+/// runtime width pair, so a sema mis-classification (e.g. an
+/// `IntTruncation` stamped on an equal-width pair) degrades to a
+/// defensive identity rather than a raw `build_int_truncate`
+/// LLVM-verifier crash.
 fn width_match<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
@@ -272,6 +305,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: axle_hir::ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: HirType::I32,
                 kind: CastKind::Downcast,
@@ -319,6 +353,7 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: axle_hir::ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
@@ -360,6 +395,7 @@ mod tests {
             Span::dummy(),
             nullable_i32.clone(),
             HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: axle_hir::ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: nullable_i32.clone(),
                 kind: CastKind::NullableWrap,
@@ -396,6 +432,7 @@ mod tests {
             Span::dummy(),
             HirType::F32,
             HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: axle_hir::ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: HirType::F32,
                 kind: CastKind::FloatTruncation,
@@ -436,6 +473,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: axle_hir::ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: HirType::I32,
                 kind: CastKind::IntTruncation,

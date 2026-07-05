@@ -83,13 +83,22 @@ fn blank_uses(src: &str, info: &FileInfo, seen: &mut HashSet<String>) -> String 
     let mut out = String::with_capacity(src.len());
     let mut pos = 0usize;
     for (start, end) in blank {
-        let start = start.min(src.len());
-        let end = end.min(src.len());
+        // Snap to char boundaries (and clamp to length) so a stale/overrun
+        // span can neither slice mid-character nor out of bounds.
+        let start = crate::graph::clamp_to_char_boundary(src, start);
+        let end = crate::graph::clamp_to_char_boundary(src, end);
         if start > pos {
             out.push_str(&src[pos..start]);
         }
-        for &b in &bytes[start.max(pos)..end] {
-            out.push(if b == b'\n' { '\n' } else { ' ' });
+        // Guard the blank-fill range: an overlapping/nested later span can
+        // leave `end < start.max(pos)`, and an unguarded `bytes[from..end]`
+        // would panic (`slice starts at N but ends at M`). Mirror the copy
+        // guard above — only fill when the range is non-empty.
+        let from = start.max(pos);
+        if end > from {
+            for &b in &bytes[from..end] {
+                out.push(if b == b'\n' { '\n' } else { ' ' });
+            }
         }
         pos = end.max(pos);
     }

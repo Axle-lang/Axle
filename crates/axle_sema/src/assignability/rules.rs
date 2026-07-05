@@ -277,12 +277,10 @@ fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool 
             if from.is_integer() && to.is_integer() {
                 return numeric_rank(from).unwrap_or(0) <= numeric_rank(to).unwrap_or(u8::MAX);
             }
-            matches!(
-                (from, to),
-                (HirType::F32, HirType::F64)
-                    | (HirType::F32, HirType::F32)
-                    | (HirType::F64, HirType::F64)
-            )
+            // Only the widening `f32 → f64` remains: `is_assignable_dyn`
+            // short-circuits on `from == to` before reaching here, so the
+            // identity `f32 → f32` / `f64 → f64` pairs are unreachable.
+            matches!((from, to), (HirType::F32, HirType::F64))
         }
         _ => from.is_numeric() && to.is_numeric(),
     }

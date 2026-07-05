@@ -16,11 +16,30 @@
 //!   construction.
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
 //!   has already reported its syntactic issue.
+//!
+//! ## Three `AxleType` walkers
+//!
+//! Three manual descents over the `AxleType` tree coexist, each with a
+//! distinct purpose — they must evolve together when a wrapper variant is
+//! added:
+//!
+//! 1. `named_refs::collect_named_refs` — gathers every referenced type
+//!    name (exhaustive match; a new variant breaks the build).
+//! 2. `type_params::resolve_with_type_params` — rewrites `TypeParam`
+//!    occurrences; intentionally `_ => None` for the shapes it doesn't
+//!    handle (it does NOT descend `Tuple` / `Function`, unlike the other
+//!    two).
+//! 3. `ResolveCtx::resolve` — the final `AxleType → HirType` resolution
+//!    (exhaustive).
+//!
+//! Adding a wrapper variant obliges updating all three; only (1) and (3)
+//! break at compile time, so (2)'s coverage is the drift surface to check.
 
 use super::{stdlib_class, tables};
 
 mod named_refs;
 mod names;
+mod type_params;
 
 use super::ctx::{IdTable, LowerCtx, SignatureTable};
 use crate::SemanticError;
@@ -33,6 +52,7 @@ use axle_hir::{ArraySize, FunctionSig, HirType};
 use named_refs::collect_named_refs;
 use names::builtin_generic_wrapper;
 pub(crate) use names::parse_simd_vec_name;
+use type_params::resolve_with_type_params;
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
@@ -129,58 +149,6 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
         ty,
         span,
     )
-}
-
-/// If `ty` references any in-scope type-parameter name, lower
-/// directly to the `TypeParam` form. Returns `None` when the AST
-/// type contains no scope-matching `Named`, letting the caller fall
-/// through to the standard resolver. Walks structurally — pointer,
-/// nullable, range, future, async-future wrappers — so `T*`, `T?`,
-/// `Task<T>` all surface their `T` correctly.
-///
-/// **Composites NOT walked** here: `Tuple<..., T>` /
-/// `Function<T>` / generic-class `Foo<T>`. They have no flat ABI
-/// representation today (caller must use `ArrayList<T>` style
-/// instead), so this walker treats them as leaves and the standard
-/// resolver path handles them (which currently surfaces an
-/// unknown-name diagnostic for the bare `T`). `Array<T>` IS walked
-/// because heap arrays of a type-param (`T[]` in a generic class
-/// field) are a load-bearing pattern for pure-Axle collections
-/// (SwissTable HashMap, etc.).
-fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType> {
-    match ty {
-        AxleType::Named {
-            name, generic_args, ..
-        } if generic_args.is_empty() => ctx.lookup_type_param(name).map(HirType::TypeParam),
-        AxleType::Pointer(None) => Some(HirType::Ptr(None)),
-        AxleType::Pointer(Some(inner)) => {
-            resolve_with_type_params(ctx, inner).map(|i| HirType::Ptr(Some(Box::new(i))))
-        }
-        AxleType::Nullable(inner) => {
-            resolve_with_type_params(ctx, inner).map(|i| HirType::Nullable(Box::new(i)))
-        }
-        AxleType::Range(inner) => {
-            resolve_with_type_params(ctx, inner).map(|i| HirType::Range(Box::new(i)))
-        }
-        AxleType::Task(inner) => {
-            resolve_with_type_params(ctx, inner).map(|i| HirType::Task(Box::new(i)))
-        }
-        AxleType::Future(inner) => {
-            resolve_with_type_params(ctx, inner).map(|i| HirType::Future(Box::new(i)))
-        }
-        AxleType::Array { element_type, size } => {
-            let elem = resolve_with_type_params(ctx, element_type)?;
-            let hir_size = match size {
-                Some(n) => axle_hir::ArraySize::Static(*n),
-                None => axle_hir::ArraySize::Dynamic,
-            };
-            Some(HirType::Array {
-                elem: Box::new(elem),
-                size: hir_size,
-            })
-        }
-        _ => None,
-    }
 }
 
 /// Resolve like [`resolve_type`], but **swallow** any diagnostic

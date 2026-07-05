@@ -13,7 +13,9 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::naming::{async_frame_name, async_pend_field_name, ASYNC_STATE_FIELD};
+use axle_hir::naming::{
+    async_frame_name, async_pend_field_name, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
+};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, LocalId, ParamId, TypeId};
 
 /// Field-index map for one frame: where each rewritten reference
@@ -83,11 +85,15 @@ fn frame_fields_mut(program: &mut HirProgram, tid: TypeId) -> Option<&mut Vec<Hi
 /// no existing id shifts) and return its layout map.
 pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> FrameLayout {
     let f = &program.functions[idx];
-    let mut fields = vec![HirField {
+    // The state word occupies `ASYNC_STATE_FIELD_INDEX`; pushing it first
+    // into the empty vec is what makes that index hold.
+    let mut fields = Vec::new();
+    debug_assert_eq!(fields.len() as u32, ASYNC_STATE_FIELD_INDEX);
+    fields.push(HirField {
         name: ASYNC_STATE_FIELD.to_string(),
         ty: HirType::I64,
         span,
-    }];
+    });
     let mut params = HashMap::new();
     for p in &f.params {
         params.insert(p.id, fields.len() as u32);

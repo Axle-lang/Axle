@@ -35,6 +35,7 @@
 //! at the join.
 
 use parking_lot::Mutex;
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::OnceLock;
 use std::thread;
@@ -304,7 +305,14 @@ pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
         // allocator failure here is unrecoverable — abort
         // deterministically, the same contract as `next_handle`'s
         // overflow guard, rather than hand back a null.
-        eprintln!("Axle runtime: out of memory allocating a {size}-byte coroutine/spawn frame");
+        //
+        // Best-effort stderr write, never `eprintln!`: this is an
+        // `extern "C"` entry, and `eprintln!` panics on a failed stderr
+        // write — that unwind across the C-ABI boundary is UB (CONV-023).
+        let _ = writeln!(
+            std::io::stderr(),
+            "Axle runtime: out of memory allocating a {size}-byte coroutine/spawn frame"
+        );
         std::process::abort();
     }
     p

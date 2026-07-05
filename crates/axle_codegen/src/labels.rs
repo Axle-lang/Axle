@@ -29,7 +29,6 @@ pub const LL_ARENA_END_LOAD: &str = "arena.end";
 pub const LL_ARENA_FITS: &str = "arena.fits";
 pub const LL_ARENA_BASE_LOAD: &str = "arena.base";
 pub const LL_ARENA_BASE_NONNULL: &str = "arena.base.nonnull";
-pub const LL_ARENA_BASE_ASSUME: &str = "";
 pub const LL_ARENA_FAST_PTR: &str = "arena.fast.ptr";
 pub const LL_ARENA_SLOW_PTR: &str = "arena.slow.ptr";
 pub const LL_ARENA_PHI: &str = "arena.alloc";
@@ -133,6 +132,13 @@ pub const LL_THIS_LOAD: &str = "this.load";
 pub const LL_MATCH_MERGE: &str = "match.merge";
 pub const LL_MATCH_SLOT: &str = "match.slot";
 pub const LL_MATCH_EQ: &str = "match.eq";
+// Distinct names for the boolean folds / coercion a match pattern emits,
+// so an `--emit=llvm` dump reads a conjunction / disjunction / null-test /
+// width-cast for what it is instead of a misleading `match.eq`.
+pub const LL_MATCH_AND: &str = "match.and";
+pub const LL_MATCH_OR: &str = "match.or";
+pub const LL_MATCH_IS_NULL: &str = "match.is_null";
+pub const LL_MATCH_COERCE: &str = "match.coerce";
 pub const LL_MATCH_VAL: &str = "match.val";
 pub const LL_MATCH_BIND: &str = "match.bind";
 pub const LL_MATCH_NONEXHAUSTIVE_ABORT: &str = "match.nonexhaustive.abort";
@@ -183,6 +189,13 @@ pub const LL_COALESCE_IS_NULL: &str = "coalesce.is_null";
 pub const LL_NULLABLE_PRESENT: &str = "nullable.present";
 pub const LL_NULLABLE_VALUE: &str = "nullable.value";
 pub const LL_NULLABLE_IS_NULL: &str = "nullable.is_null";
+/// Two-tagged-nullable compare folds: both-present conjunction, the
+/// neither-present test, and the `select`s that pick the payload compare
+/// vs the one-sided constant — named apart from `nullable.is_null` so the
+/// IR dump distinguishes them.
+pub const LL_NULLABLE_BOTH_PRESENT: &str = "nullable.both_present";
+pub const LL_NULLABLE_NEITHER: &str = "nullable.neither";
+pub const LL_NULLABLE_SELECT: &str = "nullable.select";
 /// `string | null == string` content compare: the present-guarded
 /// `__stringEquals` call lives in its own block so a null receiver
 /// never reaches the dereferencing native, and the result merges via a
@@ -243,6 +256,15 @@ pub const LL_THROW_MSG: &str = "throw.msg";
 // ── post-call unwind probe (after a may-throw call returns) ─────────────────
 pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
 pub const LL_POST_CALL_CONT: &str = "post_call.cont";
+/// Result of `axle_has_exception()` in the post-call poll — the i1 the
+/// unwind/continue branch tests.
+pub const LL_HAS_EXCEPTION_CALL: &str = "has_exception.call";
+/// Result of `axle_current_exception_class_id()` — the class id read
+/// (non-clearing) before taking the exception into SSA.
+pub const LL_CLASS_ID_LOAD_CALL: &str = "class_id.call";
+/// Result of `axle_take_exception()` — the exception pointer taken out
+/// of the runtime thread-local (clears both slots).
+pub const LL_TAKE_EXCEPTION_CALL: &str = "take_exception.call";
 
 // ── try / catch — compile-time class match ──────────────────────────────────
 pub const LL_TRY_VALUE: &str = "try.value";
@@ -379,6 +401,12 @@ pub const LL_ARR_HDR_LEN_GEP: &str = "arr.hdr.len.gep";
 pub const LL_ARR_HDR_USER_GEP: &str = "arr.hdr.user.gep";
 pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
 
+// Load of the backing-storage pointer for a static-array argument that
+// arrived by pointer and was spilled to a param alloca. Distinct from
+// `LL_HEAP_PTR_LOAD` (a real heap payload load) so the IR dump names the
+// pointer for what it is — an argument backing store, possibly stack/inline.
+pub const LL_ARRAY_ARG_PTR_LOAD: &str = "array.arg.ptr.load";
+
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
 
@@ -447,6 +475,21 @@ pub fn ll_frame_owned_str_offsets(resume_fid: u32) -> String {
 pub fn ll_user_struct_name(name: &str) -> String {
     format!("T.{}", name)
 }
+
+// ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
+// The non-parametric counterparts of the `ll_*_intrinsic(width)` factories
+// below. Centralised here (with the factories) so one file answers "what LLVM
+// intrinsics does codegen declare"; the optimisation-intrinsic emitters
+// (`optimization::intrinsics::{assume, lifetime, memcpy_inline}`) forward to
+// these rather than spelling the symbol locally.
+/// `@llvm.assume(i1)` — static-fact optimisation hint.
+pub const LL_INTR_ASSUME: &str = "llvm.assume";
+/// `@llvm.lifetime.start.p0` — stack-slot live-range start marker.
+pub const LL_INTR_LIFETIME_START: &str = "llvm.lifetime.start.p0";
+/// `@llvm.lifetime.end.p0` — stack-slot live-range end marker.
+pub const LL_INTR_LIFETIME_END: &str = "llvm.lifetime.end.p0";
+/// `@llvm.memcpy.inline.p0.p0.i64` — always-inlined constant-length memcpy.
+pub const LL_INTR_MEMCPY_INLINE_I64: &str = "llvm.memcpy.inline.p0.p0.i64";
 
 /// LLVM intrinsic name for the fused-multiply-add over a vector of
 /// `lanes` × scalar — e.g. `llvm.fma.v8f32` for `lanes = 8` and

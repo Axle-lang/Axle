@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0716
+// A `shufflevector` mask is fixed at compile time, so every entry in a
+// `shuffle` index array must const-fold. The element `k` reads a local
+// binding and cannot be folded, so sema rejects the call here rather
+// than emitting a `shufflevector` with a runtime mask (an inkwell
+// invariant trip / poison in codegen).
+
+fn main() : i32 {
+    let v : i32x4 = i32x4.splat(0);
+    let k : i32 = 2;
+    let r : i32x4 = v.shuffle([0, k, 1, 3]);
+    return 0;
+}

@@ -65,7 +65,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirIfStmt, HirNodeId,
-        HirStmt, HirWhileStmt, LoopUnrollDirective,
+        HirStmt, HirWhileStmt,
     };
 
     fn sp() -> Span {
@@ -100,9 +100,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition,
                 body: HirBlock::new(vec![], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         )
@@ -146,9 +144,7 @@ mod tests {
             HirStmtKind::DoWhile(HirDoWhileStmt {
                 body: HirBlock::new(vec![], sp()),
                 condition: cond(HirType::I32),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -167,9 +163,7 @@ mod tests {
                 condition: Some(cond(HirType::I32)),
                 update: None,
                 body: HirBlock::new(vec![], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );
@@ -188,9 +182,7 @@ mod tests {
                 condition: None,
                 update: None,
                 body: HirBlock::new(vec![], sp()),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::Inherit,
+                meta: Default::default(),
             }),
             sp(),
         );

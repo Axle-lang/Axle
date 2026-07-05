@@ -41,8 +41,9 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::values::{FunctionValue, PointerValue};
 use inkwell::AddressSpace;
 
-const INTR_LIFETIME_START: &str = "llvm.lifetime.start.p0";
-const INTR_LIFETIME_END: &str = "llvm.lifetime.end.p0";
+// Single source of the intrinsic spellings is `labels::LL_INTR_LIFETIME_*`.
+const INTR_LIFETIME_START: &str = labels::LL_INTR_LIFETIME_START;
+const INTR_LIFETIME_END: &str = labels::LL_INTR_LIFETIME_END;
 
 /// One registered alloca: the pointer plus the element type whose
 /// `size_of()` constant feeds the intrinsic's `i64 size` operand.
@@ -52,30 +53,35 @@ pub(crate) struct LifetimeSlot<'ctx> {
     pub(crate) ty: BasicTypeEnum<'ctx>,
 }
 
-/// Idempotently fetch / declare the `llvm.lifetime.start.p0`
-/// intrinsic on the module.
-fn intr_start<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
-    if let Some(f) = module.get_function(INTR_LIFETIME_START) {
+/// Idempotently fetch / declare a `void(i64, ptr)` lifetime intrinsic
+/// (`llvm.lifetime.start.p0` / `.end.p0`) on the module. Both markers
+/// share the exact same signature, so `intr_start` / `intr_end` differ
+/// only by the symbol `name`.
+fn declare_lifetime_intrinsic<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    name: &str,
+) -> FunctionValue<'ctx> {
+    if let Some(f) = module.get_function(name) {
         return f;
     }
     let ptr_ty = context.ptr_type(AddressSpace::default());
     let i64_ty = context.i64_type();
     let void_ty = context.void_type();
     let fn_ty = void_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false);
-    module.add_function(INTR_LIFETIME_START, fn_ty, None)
+    module.add_function(name, fn_ty, None)
+}
+
+/// Idempotently fetch / declare the `llvm.lifetime.start.p0`
+/// intrinsic on the module.
+fn intr_start<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
+    declare_lifetime_intrinsic(context, module, INTR_LIFETIME_START)
 }
 
 /// Idempotently fetch / declare the `llvm.lifetime.end.p0`
 /// intrinsic on the module.
 fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
-    if let Some(f) = module.get_function(INTR_LIFETIME_END) {
-        return f;
-    }
-    let ptr_ty = context.ptr_type(AddressSpace::default());
-    let i64_ty = context.i64_type();
-    let void_ty = context.void_type();
-    let fn_ty = void_ty.fn_type(&[i64_ty.into(), ptr_ty.into()], false);
-    module.add_function(INTR_LIFETIME_END, fn_ty, None)
+    declare_lifetime_intrinsic(context, module, INTR_LIFETIME_END)
 }
 
 /// Emit `llvm.lifetime.start(i64 -1, ptr)` at the builder's current

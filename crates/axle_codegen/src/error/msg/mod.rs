@@ -7,7 +7,7 @@
 //! edit and grep stays useful. Prefer `msg::struct_layout_missing(id)`
 //! to inline `format!("struct layout for TypeId({}) missing", ty.0)`.
 //!
-//! Grouped by topic across seven sub-files; the top-level module
+//! Grouped by topic across eight sub-files; the top-level module
 //! flat-re-exports everything so call sites can stay on the short
 //! `error::msg::FOO` path without naming the sub-file.
 //!

@@ -35,6 +35,17 @@ unboxes and frees a composite box).
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
 for the LLVM IR shape.
 
+**Known limitation — `spawn new Class()` ctor-throw leaks `self_ptr`.**
+When the spawn target is a constructor (`spawn new Class(…)`), the thunk's
+`emit_ctor_alloc_call` (`codegen/concurrency/thunk.rs`) mallocs the receiver
+`self_ptr` and calls the ctor. If that ctor **throws**, the `HeapOwned(User)`
+result rides `widen_value_to_i64` (`build_ptr_to_int`) with no exception
+poll on that path, so the malloc'd `self_ptr` leaks. A correct fix gates a
+`FREE` on `axle_has_exception()` right after the ctor call — a CFG-diamond
+change with double-free risk that must be validated against the integration
+corpus; deferred and tracked in
+[`../../roadmap/remaining.md`](../../roadmap/remaining.md).
+
 ---
 
 ## Runtime — `axle_runtime::thread`

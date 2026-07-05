@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// AV-1 regression: auto_vectorize must prove the bounds guard for every
+// SOURCE load `s[i]`, not just the destination store. Here the source `s`
+// is smaller than the destination `d`; the loop is bounded to the source
+// size, so the source load is provably in range and the loop may still
+// vectorise correctly. A loop whose bound exceeded the source size would
+// instead stay scalar (keeping its axle_panic_oob trap) — locked by the
+// `test_source_buffer_smaller_than_bound_is_unsafe` unit test.
+fn main() : i32 {
+    let d : i32[] = malloc<i32>(16);
+    let s : i32[] = malloc<i32>(8);
+
+    for (i of 0..8) {
+        s[i] = i + 1; // s = [1, 2, …, 8]   (scalar; i used as value)
+    }
+
+    // Vectorised copy-map bounded to the SMALLER source: d[i] = s[i] + s[i].
+    for (i of 0..8) {
+        d[i] = s[i] + s[i];
+    }
+
+    let sum : i32 = 0;
+    for (i of 0..8) {
+        sum = sum + d[i]; // Σ 2*(i+1), i=0..7 = 2*36 = 72
+    }
+
+    if (sum != 72) { return 1; }
+    return 0;
+}

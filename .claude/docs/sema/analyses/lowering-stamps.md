@@ -25,11 +25,24 @@ stamps the variant.
 | `HirAllocation` | `strategy: HirAllocStrategy` | `StackAlloca` / `LibcCalloc` / `HugeCalloc` / `LibcMalloc` / `HugeAlloc` / `ArenaBump` / `SharedAlloc` / `StdlibFfiHandle` |
 | `HirArenaAllocation` | `strategy` | same enum |
 | `HirMallocArray` | `strategy`, `runtime_check: MallocRuntimeCheck` | `None` / `RequireNonZero` |
-| `HirExprKind::ArrayRepeat` payload | `strategy` | same enum |
+| `HirExprKind::ArrayRepeat` payload | `strategy`, `fill_byte: Option<u8>` | strategy enum; `fill_byte` = the repeating byte or `None` |
 
 Thresholds (`STACK_ALLOC_BYTES_MAX`, `HUGE_PAGE_MIN_BYTES`) live in
 `axle_common::limits`. The classifier reads them and the runtime
 huge-page allocator reads the same constants — no drift opportunity.
+
+For an `ArrayRepeat`, the same pass stamps `fill_byte`: the single
+byte-replicability decision (`byte_replicable_fill_byte`) — `Some(b)` when the
+constant fill value is one byte replicated across the element width (a zero, a
+`-1` → `0xFF`, `+0.0`; `-0.0` is excluded, its sign bit breaks uniformity),
+else `None`. Codegen reads the byte to pick the `memset` fast path vs the
+open-coded element loop instead of re-classifying the lowered value (CONV-001);
+a `uninit_ok` buffer skips the fill entirely and keeps `fill_byte = None`. The
+stack-alloca tier and this byte share the precondition (`fill_byte.is_some() &&
+total <= STACK_ALLOC_BYTES_MAX`), so the two decisions cannot disagree. The
+sibling `headered: bool` on the same node records whether the buffer flows into
+a dynamic `T[]` slot (`malloc<T>`-style `[capacity | length]` header) or stays a
+headerless local.
 
 Must run **after** the `uninit_alloc` transform so the classifier
 sees the final `ArrayRepeat.uninit_ok`.
@@ -59,9 +72,33 @@ demoted on both surfaces.
 
 The known-nonneg local set is a per-function `HashSet<LocalId>` private
 to the analysis (`compute_nonneg_locals` builds it, `stamp_block`
-consumes it in the same pass). It is never mirrored onto `HirLocal` or
-into codegen's `EmitState`; the only durable output is the per-node
-`idx_signedness` / `signedness` variant codegen reads.
+consumes it in the same pass). The `RangeBinary` endpoints consult the same
+proven-nonneg set: a range whose `lo` and `hi` are both provably `≥ 0` stamps
+`BothNonNeg` (codegen then uses the `ULT` comparison), otherwise `MixedSigned`.
+The set is never mirrored onto `HirLocal` or into codegen's `EmitState`; the
+only durable output is the per-node `idx_signedness` / `signedness` variant
+codegen reads.
+
+## `scalar_signedness`
+
+The scalar mirror of `index_signedness`: it stamps a `signedness:
+ScalarSignedness` (`Signed` / `Unsigned`) on every `HirArithBinary`,
+`HirCmpBinary`, and `HirCastExpr`, so codegen picks the signed vs unsigned
+integer instruction (`sdiv`/`udiv`, the `S*`/`U*` compare predicates,
+`sext`/`zext`, `sitofp`/`uitofp`) by reading the field rather than hard-coding
+the signed form. The witness is the pure `HirType::scalar_signedness` (the
+single producer): arithmetic and comparison read their `unified_ty`, a **cast**
+reads its *source* operand type. Rides the canonical `HirVisitMut`, and runs
+late in the analyses phase — after every transform that synthesises an
+arithmetic / comparison / cast node (`const_fold`, `cse`, `licm`,
+`auto_vectorize`, …) — so those nodes are stamped too.
+
+Every Axle scalar integer is signed today, so the stamp resolves to `Signed` at
+every node and the emitted IR is unchanged; the pass has **no `analyses_run`
+bit** — the stamp defaults to the conservative `Signed`, so an un-run pass
+cannot miscompile (it is verified through the emitted instruction, like
+`trait_box_synth`). It exists so that an unsigned scalar type, once added, is
+honoured with no codegen edit.
 
 ## `loop_unroll`
 
@@ -70,9 +107,9 @@ the heuristic detectors (small-trip + nested loops, non-affine
 indexed reads, strided-scatter shapes) into a single sema-decided
 directive.
 
-Stamps `unroll_directive: LoopUnrollDirective` onto every loop
-statement that carries the field — `HirForOfStmt`, `HirWhileStmt`,
-`HirDoWhileStmt`, `HirForLoopStmt`. Variants encode small-trip +
+Stamps `meta.unroll_directive: LoopUnrollDirective` (on the shared
+`HirLoopMeta` carried by every loop payload — `HirForOfStmt`,
+`HirWhileStmt`, `HirDoWhileStmt`, `HirForLoopStmt`). Variants encode small-trip +
 nested loops, non-affine indexed reads, and strided-scatter shapes.
 Codegen reads the variant at the latch and translates to
 `!llvm.loop.unroll.count` / `!llvm.loop.vectorize.enable` /
@@ -80,16 +117,23 @@ Codegen reads the variant at the latch and translates to
 
 ## `loop_arena_scope`
 
-Stamps `arena_per_iteration: bool` on loop variants whose body
+Stamps `meta.arena_per_iteration: bool` (`HirLoopMeta`) on loop variants whose body
 allocates into the arena without leaking refs past the iteration
 boundary. Codegen wraps the body between `axle_arena_mark()` and
 `axle_arena_reset_to_mark(mark)` so peak arena RSS stays bounded by
 one iteration's footprint. See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 
-Conservative : any loop that observably leaks an `ArenaRef` past the
-iteration (returned, stored in a long-lived binding, captured in a
-defer that fires outside) does NOT get the stamp — the function-level
-arena reset still releases it at function exit.
+Conservative : any loop that observably leaks an arena value past the
+iteration (returned, thrown, stored in a local declared outside the body,
+passed as a call argument, or embedded in an aggregate / behind `&` / through a
+cast) does NOT get the stamp — the function-level arena reset still releases it
+at function exit. An "arena value" is detected by **origin, not by the
+`ArenaRef` type**: `escape::arena::promote` rewrites `HeapAlloc` → `ArenaAlloc`
+while keeping the original `HeapOwned<T>` annotation, so a type-only test is
+blind to every auto-promoted value (the dominant case). A value is arena when it
+flows from an `ArenaAlloc` node (directly or through a `Cast` / `Local` /
+`Field` / `Index` / `Deref` / `AddrOf` chain), or carries the explicit
+`HirType::ArenaRef` type.
 
 ## `param_abi_attrs`
 

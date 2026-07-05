@@ -10,11 +10,12 @@ use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_float, expect_int, expect_vector, FnBuilder};
-use axle_hir::{ArithOp, HirExpr, HirType};
+use axle_hir::{ArithOp, HirExpr, HirType, ScalarSignedness};
 use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
 /// Lower an arithmetic binary op. Dispatches on whether both
-/// operands are floats; integer ops use signed semantics.
+/// operands are floats; integer `div` / `rem` pick the signed vs
+/// unsigned instruction from the sema-stamped `signedness` witness.
 ///
 /// Each operand is coerced to `result_ty` before the op so mixed-
 /// width pairs like `1_i32 + 2_i64` (where sema widens the HIR node
@@ -34,6 +35,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     lhs: &HirExpr,
     rhs: &HirExpr,
     result_ty: &HirType,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = cg.lower_expr(lhs)?;
     let r = cg.lower_expr(rhs)?;
@@ -56,7 +58,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         if let Some(hit) = lookup_int_arith_cache(cg, op, li, ri) {
             return Ok(hit);
         }
-        let out = arith_int(cg, op, li, ri)?;
+        let out = arith_int(cg, op, li, ri, signedness)?;
         record_int_arith_cache(cg, op, li, ri, out.into());
         Ok(out.into())
     }
@@ -192,18 +194,24 @@ fn arith_cache_key<'ctx>(
 /// signed-rem UB guard. Used by both the standalone `BinaryArith`
 /// path and the compound `x /= y` path so they share the same abort
 /// shape on `r == 0` and `INT_MIN / -1`.
+///
+/// `signedness` is the sema stamp read off the op node: it selects
+/// `sdiv`/`srem` vs `udiv`/`urem` for `Div`/`Mod`. The `INT_MIN / -1`
+/// guard is only emitted on the signed path, where that shape is UB
+/// (`udiv` has no such overflow). Every current scalar is signed, so
+/// today the signed path is taken.
 pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
+    signedness: ScalarSignedness,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_signed_div_safe(l, r) {
+    let signed = signedness.is_signed();
+    if signed && matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_signed_div_safe(l, r) {
         emit_signed_div_guard(cg, l, r)?;
     }
-    // Axle scalars are always signed; only the unsigned vector lanes
-    // take the `udiv` / `urem` path (via `arith_vector`).
-    build_int_op(cg.ir(), op, l, r, true)
+    build_int_op(cg.ir(), op, l, r, signed)
 }
 
 /// `true` when the constant-folded values of `l` and `r` rule out
@@ -263,16 +271,12 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     let zero = int_ty.const_zero();
     let neg_one = int_ty.const_all_ones();
     let width = int_ty.get_bit_width();
-    // INT_MIN as a width-correct constant: 1 << (width - 1) sets the
-    // sign bit and clears the rest. `const_int_arbitrary_precision`
-    // would be cleaner but `const_int(0x8000…, false)` works for
-    // every supported width and matches LLVM's IntegerType layout.
-    let int_min_u64: u64 = if width >= 64 {
-        1u64 << 63
-    } else {
-        1u64 << (width - 1)
-    };
-    let int_min = int_ty.const_int(int_min_u64, false);
+    // INT_MIN as a width-correct constant (sign bit set, rest clear).
+    // `const_int_arbitrary_precision` would be cleaner but
+    // `const_int(0x8000…, false)` works for every supported width and
+    // matches LLVM's IntegerType layout. The bit pattern is the shared
+    // `HirType::int_min_u64` so the scalar and vector guards agree.
+    let int_min = int_ty.const_int(axle_hir::HirType::int_min_u64(width), false);
 
     let r_is_zero = cg
         .ir()
@@ -297,8 +301,7 @@ fn emit_signed_div_guard<'ctx, 'hir>(
         labels::LL_SDIV_GUARD_PANIC,
         labels::LL_SDIV_GUARD_OK,
         labels::LL_SDIV_GUARD_ABORT,
-        "signed division: divisor is zero or operands trigger \
-         INT_MIN / -1 overflow",
+        super::guard_msg::SIGNED_DIV,
     )
 }
 
@@ -360,6 +363,6 @@ fn emit_float_div_guard<'ctx, 'hir>(
         labels::LL_FDIV_GUARD_PANIC,
         labels::LL_FDIV_GUARD_OK,
         labels::LL_FDIV_GUARD_ABORT,
-        "float division: divisor is zero",
+        super::guard_msg::FLOAT_DIV,
     )
 }

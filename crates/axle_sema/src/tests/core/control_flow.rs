@@ -172,3 +172,39 @@ fn test_match_same_types() {
     )
     .is_ok());
 }
+
+#[test]
+fn test_match_bool_const_patterns_is_exhaustive() {
+    // `const YES`/`const NO` boolean patterns cover both `true` and `false`,
+    // so the match is exhaustive. Previously reported non-exhaustive because
+    // the `ConstEq` arms weren't recognised as bool coverage.
+    let src = "fn choose(b : bool) : i32 { \
+                   const YES : bool = true; \
+                   const NO : bool = false; \
+                   match b { \
+                     YES => { return 1; } \
+                     NO => { return 0; } \
+                   } \
+                   return -1; \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "const-bool match should be exhaustive: {:?}",
+        analyze_code(src).err()
+    );
+}
+
+#[test]
+fn test_match_bool_single_const_pattern_not_exhaustive() {
+    // Only `true` is covered by the single `const` arm, so the match stays
+    // non-exhaustive — the const-value fix must not over-approve coverage.
+    let src = "fn choose(b : bool) : i32 { \
+                   const YES : bool = true; \
+                   match b { YES => { return 1; } } \
+                   return -1; \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "single-const bool match must stay non-exhaustive"
+    );
+}

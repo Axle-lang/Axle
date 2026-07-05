@@ -61,6 +61,16 @@ impl HirVisitMut for ConstFolder {
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
+        // `&local`: never substitute the addressed local with its literal —
+        // `AddrOf(IntLiteral)` is the address of a non-lvalue, which codegen
+        // cannot lower. A `Local` has no rvalue children to fold, so
+        // skipping the walk here is safe; other addressed places (`&arr[i]`)
+        // are not `Local` and still fold their rvalue sub-expressions below.
+        if let HirExprKind::AddrOf(inner) = &expr.kind {
+            if matches!(inner.kind, HirExprKind::Local(_)) {
+                return;
+            }
+        }
         // Walk children first — `try_eval` is recursive itself, but
         // folding bottom-up means inner sub-trees are simplified
         // before outer evaluation, so a partially-foldable tree like
@@ -152,6 +162,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -183,6 +194,7 @@ mod tests {
             Span::dummy(),
             HirType::I8,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(HirExpr::new(
                     HirNodeId::new(0),
@@ -199,6 +211,33 @@ mod tests {
                 unified_ty: HirType::I8,
             }),
         );
+        try_fold_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    fn binop(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    #[test]
+    fn intermediate_overflow_skips_fold() {
+        // `(100000 * 100000) / 100000 : i32`. The final quotient (100000)
+        // fits i32, but the product overflows i32 and wraps at runtime, so
+        // the tree must be left intact — folding to 100000 would diverge
+        // from the running program's 14100.
+        let inner = binop(ArithOp::Mul, lit(100_000), lit(100_000));
+        let mut e = binop(ArithOp::Div, inner, lit(100_000));
         try_fold_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }

@@ -3,6 +3,10 @@
 //! instantiation site (`class Cache<K: Hashable, V>` rejects a
 //! non-Hashable `K`). The resolved bounds live on
 //! `LowerCtx::class_param_bounds`, populated by class lowering.
+//!
+//! "Bounds" here means generic **trait bounds** — NOT the
+//! integer-interval index bounds of `hir_builder::bounds` (which drive
+//! bounds-check elision). Same word, unrelated concept.
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

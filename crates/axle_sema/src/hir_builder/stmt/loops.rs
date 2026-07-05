@@ -63,9 +63,7 @@ pub(crate) fn while_stmt(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: body_hir,
-            vectorize_hint,
-            arena_per_iteration: false,
-            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,
     )
@@ -91,9 +89,7 @@ pub(crate) fn do_while(
         HirStmtKind::DoWhile(HirDoWhileStmt {
             body: body_hir,
             condition: cond,
-            vectorize_hint,
-            arena_per_iteration: false,
-            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,
     )
@@ -138,9 +134,7 @@ pub(crate) fn for_loop(
             condition: cond_hir,
             update: update_hir,
             body: body_hir,
-            vectorize_hint,
-            arena_per_iteration: false,
-            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,
     )
@@ -167,12 +161,10 @@ pub(crate) fn for_of(
                 pattern: pat,
                 iterable: iter,
                 body,
-                vectorize_hint,
                 // Default false; populated by
                 // `analysis::loop_shape::run` after the body is final.
                 has_outer_continue: false,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+                meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
             })
         },
     )
@@ -240,9 +232,10 @@ fn for_iterator(
 }
 
 /// Peel an iterable type (`Range<T>`, `Array<T>`, `HeapOwned<T>`,
-/// `Borrow<T>`) to its element type. Unknown shapes fall back to
-/// `Unit` — matches the pre-refactor behaviour, and keeps the HIR
-/// codegen honest until the iterator protocol lands.
+/// `Borrow<T>`) to its element type. An unknown iterable shape falls
+/// back to `Unit` until the iterator protocol lands; the loop body's
+/// index checks then take the silent-accept path rather than binding a
+/// wrong element type.
 fn element_type_of(ty: &HirType) -> HirType {
     match ty {
         HirType::Range(inner) => (**inner).clone(),

@@ -27,6 +27,40 @@ Axle vectorises along two complementary paths:
 Explicit SIMD remains available through the typed builtins
 ([`builtins.md`](builtins.md)).
 
+## Preconditions for the sema rewrite
+
+### Bounds-guard preservation — the proof spans `{dst} ∪ {sources}`
+
+The vector `Load`/`Store` builtins are always emitted with
+`BoundsCheckPolicy::Elided` — intentionally unchecked. The rewrite is
+therefore legal only where the corresponding scalar access would *also*
+have been elided, i.e. `hi ≤ static_buf_count(buf)` is provable at compile
+time. This must hold for the destination store **and every source load**
+`s[i]`, not the destination alone: `index_bounds_proven_safe`
+(`hir_passes/auto_vectorize/mod.rs`) is applied across
+`{dst} ∪ {sources}`, where the source `Index` receivers are gathered by
+`collect_index_receivers`. If *any* buffer has a `static_buf_count` (a
+`malloc<T>(N)` local with constant `N`) and `hi` is not a literal proven
+≤ `N`, the scalar access would guard at runtime via `axle_panic_oob`;
+vectorising it would silently replace that trap with a heap over-read /
+overflow. So an unproven source keeps the loop **scalar**, preserving the
+scalar `axle_panic_oob` trap. A buffer with no `static_buf_count` (e.g. a
+parameter of unknown length) is treated as already-unchecked and does not
+block the rewrite.
+
+### Degenerate runtime span (`hi < lo`) stays iso-semantic
+
+A scalar `for i of lo..hi` with `hi < lo` runs zero times; the rewrite
+preserves that for a runtime span through **signed** division in the
+`n_vec` computation. `n_vec = lo + ((hi - lo [+1]) / width) * width`: when
+`hi < lo`, `hi - lo` is negative, the signed `/ width` truncates toward
+zero, and `n_vec ≤ lo`, so the vector main loop's `iv < n_vec` guard is
+false on the first iteration (zero vector iterations) and the scalar tail
+`n_vec..hi` is `low..lower` ⇒ empty. Both halves run zero times, matching
+the scalar loop. A future change that recomputed the span as **unsigned**
+would break this and must keep the invariant (locked by the
+`vectorize_degenerate_runtime_range` sample).
+
 ## `@vectorize` user annotation
 
 ```axle

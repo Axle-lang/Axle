@@ -4,7 +4,7 @@ Dataflow analysis catching use-after-move, double-move, refcount imbalance, and 
 
 ## Where it lives
 
-`crates/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states.
+`crates/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop-body convergence (`walk_loop_body_fixpoint`, cap 8) rides the shared L0 engine `axle_sema_kernel::dataflow::iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
 
 ## The lattice
 
@@ -32,7 +32,15 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
 
 There is no separate `LiveShared` lattice state. Refcount balance is tracked **outside** the state lattice, by two per-binding counters (`retain_counts` / `release_counts` in `flow/tracker.rs`) fed by the `RefcountInc` statements `hir_passes::refcount_balance` inserts at alias and co-ownership store sites and the `RefcountDec` statements `hir_passes::drop_insertion` inserts at scope exit. At function exit the walker emits **E0508** for any binding whose retains ≠ releases.
 
-A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` widens to `MaybeConsumed` (E0505 on any subsequent read) ; `Dropped` always wins over readable variants.
+A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` (`flow/state.rs`) resolves each key by these rules :
+
+- `Consumed` on one side + readable on the other → `MaybeConsumed` (E0505 on any subsequent read).
+- `Dropped` on either side → `Dropped` (use-after-free already a known error, so it wins).
+- `MaybeConsumed` on either side sticks.
+- `Consumed` on **both** sides (`if c { take(own w) } else { take(own w) }`) → `Consumed`, keeping the **earliest** span so the double-move diagnostic points at the first move.
+- One side missing → take the other.
+
+The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-reachable readable-but-distinct pair is `(LiveOwned, LiveBorrow)`, so in release a stray corruption surfaces as E0504 on the next consume rather than an internal panic.
 
 ## Codes the walker emits today
 

@@ -341,6 +341,16 @@ impl LowerCtx {
     /// Allocate a fresh [`HirNodeId`] and produce an `HirExpr::Error`
     /// placeholder — used when an expression cannot be lowered
     /// (undefined type, missing symbol, …).
+    ///
+    /// `ty` is the *recovery* type the placeholder advertises to the
+    /// surrounding lowering, not a claim that the node holds a value. It
+    /// is `HirType::Error` / `HirType::Unit` on most paths, but a recovery
+    /// site deliberately passes the type the context expects (a cast's
+    /// target `to`, an enum/namespace `User(id)`, `String`, `Bool`, …) so
+    /// the enclosing expression type-checks against the intended shape
+    /// instead of cascading a second diagnostic off an `Error` type. The
+    /// node itself is `HirExprKind::Error`, so codegen never reads it as a
+    /// real value regardless of the advertised type.
     pub(crate) fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }
@@ -435,6 +445,14 @@ impl LowerCtx {
     /// holding a `&LowerCtx`.
     pub(crate) fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
         crate::pretty::pretty_type(&self.program.types, ty)
+    }
+
+    /// Render a `(from, to)` type pair for a cast / coercion diagnostic —
+    /// the paired form of [`pretty_type`], so a rejection site that names
+    /// both ends reads `let (from_p, to_p) = ctx.pretty_pair(&a, &b);`
+    /// rather than two separate calls.
+    pub(crate) fn pretty_pair(&self, from: &HirType, to: &HirType) -> (String, String) {
+        (self.pretty_type(from), self.pretty_type(to))
     }
 
     /// Drain the per-function `current_locals` buffer. Called at the
@@ -663,6 +681,7 @@ mod tests {
             axle_diagnostics::Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

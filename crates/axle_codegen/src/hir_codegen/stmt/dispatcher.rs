@@ -33,10 +33,12 @@ pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
             return Ok(());
         }
     }
-    // Trailing expression (invariant I11). We evaluate it for its
-    // side effects and leave its value on the stack for the caller
-    // to consume. Caller (function emit) decides whether to return
-    // it.
+    // Trailing expression (invariant I11). In statement context the
+    // terminal expression is evaluated for its side effects only; its
+    // value is deliberately dropped (`lower_block` returns `()`). The
+    // value-producing block-expression is lowered separately by
+    // `control::block_expr` (the `HirExprKind::Block` arm), which owns
+    // the result and threads it to the caller.
     if let Some(result) = &block.result {
         expr::lower(cg, result)?;
     }

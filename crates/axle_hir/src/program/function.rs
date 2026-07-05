@@ -454,7 +454,18 @@ impl HirFunction {
     /// body returns `i64`, an IR type mismatch that runs by accident at
     /// `-O0` (eax/rax overlap) but fails LLVM ISel under optimisation.
     pub fn promote_main_signature(&mut self) {
-        self.effective_return_type = if self.async_frame.is_some() {
+        self.effective_return_type = self.promoted_effective_return_type();
+    }
+
+    /// The effective LLVM-side return type [`Self::promote_main_signature`]
+    /// would stamp, computed from the signature fields alone
+    /// (`async_frame` / `name` / `return_type`) with no body access and
+    /// no mutation. Lets a cold-path caller (e.g. a test fixture that
+    /// bypassed sema's `main_signature::run`) obtain the promoted type
+    /// without cloning the whole `HirFunction`. `promote_main_signature`
+    /// delegates here so the promotion rule stays single-sourced.
+    pub fn promoted_effective_return_type(&self) -> HirType {
+        if self.async_frame.is_some() {
             HirType::I64
         } else if self.name == axle_common::abi::fn_name::MAIN
             && matches!(self.return_type, HirType::Unit)
@@ -462,7 +473,7 @@ impl HirFunction {
             HirType::I32
         } else {
             self.return_type.clone()
-        };
+        }
     }
 }
 

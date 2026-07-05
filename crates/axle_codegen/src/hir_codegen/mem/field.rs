@@ -4,6 +4,12 @@
 //! null check + branchy load-into-slot dance described in its
 //! doc-comment. Read-only — writes through `Field` go through
 //! `assignment::lvalue` instead.
+//!
+//! Read/write asymmetry: this read path spills a by-value receiver to a
+//! throwaway alloca via `as_ptr_or_spill`, whereas the write path resolves
+//! the receiver's real backing pointer through
+//! `index::receiver::field_receiver_base_ptr` so the store lands in the
+//! owning storage, not a copy.
 
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};

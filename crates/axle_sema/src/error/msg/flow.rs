@@ -183,6 +183,16 @@ impl SemanticError {
     );
 
     def_error!(
+        or_pattern_binding() = E0001,
+        "an or-pattern branch cannot bind a value — a binding here \
+         (including one nested in a variant or struct sub-pattern, e.g. \
+         `Some(x) | None`) leaves the local uninitialised on the branches \
+         that don't match it",
+        hint = "Split the binding into its own arm, or drop it and match \
+                the tag alone (`Some(_) | None`)."
+    );
+
+    def_error!(
         match_not_exhaustive(scrutinee_ty: &str) = E0001,
         "match on `{scrutinee_ty}` is not exhaustive — at least one \
          value can fall through every arm",
@@ -198,6 +208,14 @@ impl SemanticError {
          variant(s): {missing}",
         hint = "Add an arm for each listed variant, or a wildcard `_ => …` \
                 to catch the rest."
+    );
+
+    def_error!(
+        match_not_exhaustive_nullable(scrutinee_ty: &str) = E0001,
+        "match on `{scrutinee_ty}` is not exhaustive — the `null` case is \
+         unmatched",
+        hint = "Add a `null => …` arm, or a wildcard `_ => …` to catch the \
+                remaining values."
     );
 
     def_error!(

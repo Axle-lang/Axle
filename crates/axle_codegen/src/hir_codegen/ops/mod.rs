@@ -16,6 +16,7 @@ use super::{ctx, optimization};
 mod arith;
 mod cmp;
 mod float_intrinsic;
+mod guard_msg;
 mod vector_div_guard;
 
 pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int, arith_vector};

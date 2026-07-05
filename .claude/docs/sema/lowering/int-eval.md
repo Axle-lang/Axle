@@ -46,6 +46,28 @@ amount outside `0..64` propagates `None`.
 - Function calls, `new T(...)`
 - Anything that reaches a binding
 
+## Enum discriminants use a separate evaluator
+
+Enum discriminant initializers are const-folded by `eval_const_int` in
+`type_def/enum_.rs`, **not** by `try_eval`. The two are deliberately
+distinct and kept in lockstep by this note:
+
+- `eval_const_int` folds the **AST** (`axle_ast::BinaryOp` / `UnaryOp`),
+  because enum lowering runs in the type-def phase — before expressions
+  become HIR and with no function context. `try_eval` folds **HIR**
+  (`ArithOp` / `BitOp` / `UnaryOp`) after lowering. The two op-enum shapes
+  differ, so a single shared folder is not possible.
+- **Width policy differs.** `eval_const_int` evaluates the whole
+  expression in `i64` and validates only the *final* value against the
+  backing width (`limits::fits`); intermediate sub-terms are not reduced to
+  the backing width. This is sound because the discriminant *is* the
+  constant baked into the tag — there is no runtime re-evaluation that
+  could diverge, unlike `try_eval`'s runtime-wrap concern.
+
+Both share the same checked discipline (overflow / div-by-zero /
+out-of-range shift → `None`), so they agree on which expressions are
+foldable at all.
+
 ## See also
 
 - [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md) — range propagation

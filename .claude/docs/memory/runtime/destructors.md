@@ -4,24 +4,42 @@ Deterministic cleanup without GC: auto-invoked destructors, LIFO `defer`, RAII f
 
 ## Destructors
 
-A class with a `drop()` member compiles to a synthetic `ClassName::__dtor(self)` function, mangled by `axle_hir::naming::dtor_of`. `drop()` takes no parameters; the synthesised per-field cleanup is appended after the user body.
+A class with a `drop()` member compiles to a synthetic `ClassName::__dtor(self)` function, mangled by `axle_hir::naming::dtor_of`. `drop()` takes no parameters. An explicit `drop()` body **owns the cleanup of its own class's heap fields** — `synth_dtor` does not append per-field cleanup to it (only the base-destructor chain call is appended as the tail, so an ancestor `drop()` still runs — see below). A heap field the explicit body forgets to release is therefore leaked, not auto-freed; the synthesised per-field cleanup exists only for classes with **no** `drop()`.
 
 ### Synthesised destructors
 
 A class that **owns heap fields** (`T[]`, `Shared<U>`, `HeapOwned<U>`,
 `Weak<U>`) but declares no `drop()` gets one synthesised by
 `hir_builder::synth_dtor` — a `Destructor`-kind `HirFunction` that frees
-each owned field (`synth_dtor::owned_field_cleanup` maps a
-`HeapOwned<class>` field to `FieldCleanup::DropObject`, invoking the
-field class's own `__dtor` when it has one, else a plain `Free`). The
-pass runs **after** `freeze()` (fresh `FunctionId`s, no index shift) and
-**before** any check, because escape / arena promotion and the drop
-passes read the destructor registry.
+each owned field, in **reverse declaration order** (LIFO, mirroring
+scope-exit cleanup), then chains to the base dtor.
+`synth_dtor::owned_field_cleanup` maps each owned field to its release
+shape: a dynamic `T[]` → `FreeArray`, a `Shared<U>` → `RefcountDec`, a
+`Weak<U>` → `WeakDec`, and a single-object `HeapOwned<class>` →
+`FieldCleanup::DropObject` — a `DropOwnedObject { nullable: true }` that
+invokes the field class's own `__dtor` when it has one (then `free`), or a
+plain null-safe `Free` when it does not. The `nullable: true` guard runs
+the dtor+free behind `ptr != null`: a `HeapOwned<T>` field whose
+constructor left it unset is zero-initialised to null by `zero_init` when
+`ctor_inits_all` is false, so an unguarded `<T>::__dtor(null)` would
+dereference null; the guard is a no-op on a genuinely-set field. The
+synthesised body's `self` receiver is typed `HirType::heap_owned_class`
+(a pointer, like every method), so the `StackDtor` / refcount-drop call
+sites pass the object pointer. The pass runs **after** `freeze()` (fresh
+`FunctionId`s, no index shift) and **before** any check, because escape /
+arena promotion and the drop passes read the destructor registry.
 
 A subclass's layout is flattened (`class B extends A` stores
-`[A's fields…, B's own…]`), so `B::__dtor` alone frees every field in
-the layout — there is **no** base-dtor chaining, which would double-free
-the inherited fields.
+`[A's fields…, B's own…]`), and destruction follows the
+derived-before-base chain: every destructor (synthesised or explicit)
+releases its class's **own** fields only, then invokes the nearest
+ancestor destructor on the same object pointer (a tail
+`StackDtor { class: base }` — dtor-only, no free). A subclass with no
+owned fields of its own still gets a chain-only destructor when an
+ancestor has one, so a base `drop()` body always runs for derived
+instances; each inherited field is released by exactly one dtor of the
+chain. Codegen keeps invoking a single dtor — the most-derived one —
+per teardown site; the chaining lives inside the HIR bodies.
 
 ```axle
 class Buffer {
@@ -42,9 +60,13 @@ Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 
 **Generic stdlib collections — owned element teardown.**
 A `HashMap` / `HashSet` / `ArrayList` synthesises a field-freeing destructor
-per monomorphised instance (`hir_builder::synth_dtor`). The backing arrays are
-carried from the stdlib build with an abstract `TypeParam` element, so the
-per-instance classification is re-derived once the element type is concrete:
+per monomorphised instance (`hir_builder::synth_dtor`). The raw template
+(`type_params` non-empty) gets no synthesised destructor — it is never
+instantiated as a value, so a dtor over its `TypeParam`-element backing could
+never run; only the concrete instantiations (empty `type_params`) do. The
+backing arrays are carried from the stdlib build with an abstract `TypeParam`
+element, so the per-instance classification is re-derived once the element type
+is concrete:
 
 - A `Shared<U>[]` backing field frees each live slot via `RefcountDec` (the
   matching per-store `RefcountInc` is inserted by

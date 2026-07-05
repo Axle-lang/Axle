@@ -557,6 +557,90 @@ fn test_break_emits_cleanup_for_shared_binding() {
 }
 
 #[test]
+fn test_shared_self_assign_emits_inc_before_dec() {
+    // A `Shared` rebind is balanced at the assignment site: the NEW
+    // referent's `RefcountInc` must precede the OLD referent's
+    // `RefcountDec` in statement order. On the degenerate rebind
+    // `p = p;` (src == dst) a dec-first ordering would drop the strong
+    // count to zero transiently — dtor + free mid-statement, then the
+    // inc resurrects a dangling pointer. The pass-local ordering is
+    // locked by `refcount_balance`'s unit tests; this invariant proves
+    // the full pipeline (transforms + cleanup) preserves it end-to-end.
+    let src = "
+        class Cell { value : i32 }
+        fn self_assign() : i32 {
+            let p : Shared<Cell> = new shared Cell(1);
+            p = p;
+            return p.value;
+        }
+    ";
+    let tp = analyze_code(src).unwrap();
+    let body = &tp
+        .functions
+        .iter()
+        .find(|f| f.name == "self_assign")
+        .expect("self_assign function present")
+        .body;
+    let first_inc = body
+        .stmts
+        .iter()
+        .position(is_refcount_inc_stmt)
+        .expect("the Shared self-assign must emit a balancing RefcountInc");
+    let first_dec = body
+        .stmts
+        .iter()
+        .position(is_refcount_dec_stmt)
+        .expect("the Shared rebind must emit a RefcountDec for the old referent");
+    assert!(
+        first_inc < first_dec,
+        "the rebind's RefcountInc (stmt #{first_inc}) must precede the first \
+         RefcountDec (stmt #{first_dec}) — dec-first frees the object \
+         transiently on a self-assign"
+    );
+}
+
+#[test]
+fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
+    // A throwing `Call` executed while an owned local is live must
+    // carry a per-call-site cleanup stamp in
+    // `HirProgram::call_site_unwind_cleanups`, keyed by the call's
+    // `HirNodeId` — the table `drop_insertion`'s `CallIdCollector`
+    // fills. Codegen's post-call unwind edge re-runs those cleanups
+    // when the call throws past a try-less frame; a missing stamp
+    // silently leaks the owned buffer on every propagated exception.
+    let src = "
+        fn boom() : i32 ! ArithmeticException {
+            throw ArithmeticException(\"boom\");
+        }
+        fn holder() : void ! ArithmeticException {
+            let buf : i32[] = malloc<i32>(4);
+            buf[0] = 7;
+            let v : i32 = boom();
+            buf[1] = v;
+        }
+    ";
+    let tp = analyze_code(src).unwrap();
+    let holder = tp
+        .functions
+        .iter()
+        .find(|f| f.name == "holder")
+        .expect("holder function present");
+    // The only `Call` in holder is `boom()` — `malloc<T>(n)` lowers to
+    // `MallocArray`, the index stores to plain assignments.
+    let call = find_in_hir_block(&holder.body, &|e| matches!(e.kind, HirExprKind::Call(_)))
+        .expect("holder must contain the boom() call");
+    let stamps = tp.call_site_unwind_cleanups.get(&call.id).expect(
+        "the throwing call must be stamped in call_site_unwind_cleanups \
+         while the owned `buf` is live across it — an unstamped call \
+         leaks the buffer on the unwind edge",
+    );
+    assert!(
+        !stamps.is_empty(),
+        "the unwind stamp must carry the live owned binding's cleanup"
+    );
+}
+
+#[test]
 fn test_no_e0512_emitted_anywhere_in_sema() {
     // E0512 is retired ; no sema factory mints it. The slot stays
     // in `ErrorCode` so older diagnostic snapshots still resolve.

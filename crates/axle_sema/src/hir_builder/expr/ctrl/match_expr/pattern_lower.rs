@@ -16,7 +16,10 @@ use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::Expression as AstExpression;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{GlobalId, HirExpr, HirExprKind, HirPattern, HirType, HirTypeDef, LocalId, TypeId};
+use axle_hir::{
+    GlobalId, HirEnumVariant, HirExpr, HirExprKind, HirPattern, HirType, HirTypeDef, LocalId,
+    TypeId,
+};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen
 /// does not yet lower surface as [`HirPattern::Unsupported`] so the
@@ -44,17 +47,22 @@ pub(super) fn convert_pattern(
             Some(value) => HirPattern::ConstEq {
                 value: Box::new(value),
             },
+            // A bare name that names a nullary variant of the scrutinee's
+            // enum (`match c { Red => … }`) is a variant pattern, not a
+            // fresh binding: routed to `convert_variant_pattern` so it
+            // matches the tag. Otherwise it would become an irrefutable
+            // catch-all that mis-flags every later arm unreachable.
+            None if bare_name_is_enum_variant(ctx, name, scrutinee_ty) => {
+                convert_variant_pattern(ctx, name, &[], scrutinee_ty, span)
+            }
             None => {
-                let local = ctx.alloc_local_id();
-                ctx.fn_ctx.scope.declare(
-                    name.clone(),
-                    Symbol {
-                        kind: SymbolKind::Local(local),
-                        ty: scrutinee_ty.clone(),
-                        mutability: Mutability::Mutable,
-                    },
+                let local = declare_pattern_local(
+                    ctx,
+                    name,
+                    scrutinee_ty.clone(),
+                    Mutability::Mutable,
+                    span,
                 );
-                ctx.push_local(local, name, scrutinee_ty.clone(), span);
                 HirPattern::Binding(local)
             }
         },
@@ -96,6 +104,31 @@ pub(super) fn convert_pattern(
             convert_struct_pattern(ctx, name, fields, scrutinee_ty, span)
         }
     }
+}
+
+/// Declare a fresh pattern binding: allocate a `LocalId`, register it in
+/// the current scope under `name` (so the arm body resolves references to
+/// it) and push it onto `current_locals` at `ty`. The single point for the
+/// root-`Binding` and payload-binder allocation triple — a binding shape
+/// change (extra scope bookkeeping, a new `HirLocal` field) lands once.
+fn declare_pattern_local(
+    ctx: &mut LowerCtx,
+    name: &str,
+    ty: HirType,
+    mutability: Mutability,
+    span: Span,
+) -> LocalId {
+    let local = ctx.alloc_local_id();
+    ctx.fn_ctx.scope.declare(
+        name.to_string(),
+        Symbol {
+            kind: SymbolKind::Local(local),
+            ty: ty.clone(),
+            mutability,
+        },
+    );
+    ctx.push_local(local, name, ty, span);
+    local
 }
 
 /// If `name` (in pattern position) resolves to a `const` of a type that
@@ -144,11 +177,58 @@ pub(super) fn peel_user_id(ty: &HirType) -> Option<TypeId> {
     }
 }
 
+/// The `(name, variants)` of the enum registered at `id`, or `None` when
+/// `id` is not an enum. Indexed lookup — `program.types` is ordered by
+/// `TypeId` (`push_type` mints ids in registration order), so slot `id.0`
+/// is that type's definition. Shared by the variant-pattern lowerer and
+/// the exhaustiveness check so both resolve the enum the same way.
+pub(super) fn enum_def(ctx: &LowerCtx, id: TypeId) -> Option<(&str, &[HirEnumVariant])> {
+    match ctx.program.types.get(id.0 as usize) {
+        Some((_, HirTypeDef::Enum { name, variants, .. })) => Some((name, variants)),
+        _ => None,
+    }
+}
+
+/// `true` when the bare pattern name (`Red`, or `Color::Red`) selects a
+/// variant of the scrutinee's enum — the signal that routes it to the
+/// variant path instead of a fresh binding.
+fn bare_name_is_enum_variant(ctx: &LowerCtx, name: &str, scrutinee_ty: &HirType) -> bool {
+    let variant = name.rsplit("::").next().unwrap_or(name);
+    peel_user_id(scrutinee_ty)
+        .and_then(|id| enum_def(ctx, id))
+        .is_some_and(|(_, variants)| variants.iter().any(|v| v.name == variant))
+}
+
+/// `true` when a pattern introduces any binding — a root `Binding`, a
+/// payload-binding `EnumVariant`, or a `Struct` / `Or` whose sub-patterns
+/// bind. An or-pattern branch that binds cannot be lowered: the sibling
+/// branches never initialise the same locals, so a value matched on
+/// another branch would read an uninitialised slot (a garbage pointer for
+/// a heap payload — a segfault). Used by [`convert_or_pattern`] to reject
+/// such a branch before it reaches codegen.
+fn pattern_binds(pat: &HirPattern) -> bool {
+    match pat {
+        HirPattern::Binding(_) => true,
+        HirPattern::EnumVariant { bindings, .. } => !bindings.is_empty(),
+        HirPattern::Struct { fields, .. } => fields.iter().any(|(_, sub)| pattern_binds(sub)),
+        HirPattern::Or(branches) => branches.iter().any(pattern_binds),
+        HirPattern::Wildcard
+        | HirPattern::IntLiteral(_)
+        | HirPattern::BoolLiteral(_)
+        | HirPattern::CharLiteral(_)
+        | HirPattern::NullLiteral
+        | HirPattern::IntRange { .. }
+        | HirPattern::ConstEq { .. }
+        | HirPattern::Unsupported(_) => false,
+    }
+}
+
 /// Lower an enum-variant pattern (`Color::Red`, or bare `Red` inferred from
-/// the scrutinee). Resolves the variant against the **scrutinee's** enum so
-/// the stamped `discriminant` always matches the tag codegen will compare —
-/// a qualified prefix only names the enum, the scrutinee is the source of
-/// truth. Stage 1 is tag-only: a payload-binding variant pattern is rejected.
+/// the scrutinee, or a payload-binding `Some(x)`). Resolves the variant
+/// against the **scrutinee's** enum so the stamped `discriminant` always
+/// matches the tag codegen will compare — a qualified prefix only names the
+/// enum, the scrutinee is the source of truth. Payload binders are declared
+/// as locals at their field types by [`bind_payload_locals`].
 fn convert_variant_pattern(
     ctx: &mut LowerCtx,
     name: &str,
@@ -160,29 +240,20 @@ fn convert_variant_pattern(
     if matches!(scrutinee_ty, HirType::Error) {
         return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
     }
-    // Snapshot the scrutinee enum's (name, [(variant, discriminant)]) under
-    // an immutable borrow, then drop it before any `ctx.err` (which needs
-    // `&mut`). A non-enum scrutinee can't carry a variant pattern.
+    // Snapshot the scrutinee enum's (name, [(variant, discriminant, fields)])
+    // under an immutable borrow, then drop it before any `ctx.err` (which
+    // needs `&mut`). A non-enum scrutinee can't carry a variant pattern.
     let snapshot = peel_user_id(scrutinee_ty).and_then(|id| {
-        ctx.program
-            .types
-            .iter()
-            .find(|(tid, _)| *tid == id)
-            .and_then(|(_, def)| match def {
-                HirTypeDef::Enum {
-                    name: enum_name,
-                    variants,
-                    ..
-                } => Some((
-                    id,
-                    enum_name.clone(),
-                    variants
-                        .iter()
-                        .map(|v| (v.name.clone(), v.discriminant, v.fields.clone()))
-                        .collect::<Vec<_>>(),
-                )),
-                _ => None,
-            })
+        enum_def(ctx, id).map(|(enum_name, variants)| {
+            (
+                id,
+                enum_name.to_string(),
+                variants
+                    .iter()
+                    .map(|v| (v.name.clone(), v.discriminant, v.fields.clone()))
+                    .collect::<Vec<_>>(),
+            )
+        })
     });
     let Some((enum_id, enum_name, variants)) = snapshot else {
         let pretty = ctx.pretty_type(scrutinee_ty);
@@ -236,19 +307,11 @@ fn bind_payload_locals(
 ) -> Vec<(u32, LocalId)> {
     bindings
         .iter()
+        .zip(field_tys)
         .enumerate()
-        .map(|(i, bind_name)| {
-            let field_ty = field_tys[i].clone();
-            let local = ctx.alloc_local_id();
-            ctx.fn_ctx.scope.declare(
-                bind_name.clone(),
-                Symbol {
-                    kind: SymbolKind::Local(local),
-                    ty: field_ty.clone(),
-                    mutability: Mutability::Mutable,
-                },
-            );
-            ctx.push_local(local, bind_name, field_ty, span);
+        .map(|(i, (bind_name, field_ty))| {
+            let local =
+                declare_pattern_local(ctx, bind_name, field_ty.clone(), Mutability::Mutable, span);
             (i as u32, local)
         })
         .collect()
@@ -301,10 +364,14 @@ fn convert_struct_pattern(
     }
 }
 
-/// Lower an or-pattern (`a | b | c`) to its HIR form. Each branch
-/// is lowered independently; a branch that introduces a `Binding`
-/// is rejected (would need every branch to bind the same names,
-/// not in scope for the MVP).
+/// Lower an or-pattern (`a | b | c`) to its HIR form. Each branch is
+/// lowered independently; a branch that introduces **any** binding —
+/// including one nested in an `EnumVariant` (`Some(x) | None`) or `Struct`
+/// sub-pattern — is rejected. The sibling branches never initialise those
+/// locals, so a value matched on another branch would read an
+/// uninitialised slot (a garbage pointer for a heap payload → segfault),
+/// which [`pattern_binds`] catches recursively before the branch reaches
+/// codegen.
 fn convert_or_pattern(
     ctx: &mut LowerCtx,
     alternatives: &[AstPattern],
@@ -314,7 +381,10 @@ fn convert_or_pattern(
     let mut hir_branches = Vec::with_capacity(alternatives.len());
     for alt in alternatives {
         let sub = convert_pattern(ctx, alt, scrutinee_ty, span);
-        if matches!(sub, HirPattern::Binding(_)) {
+        if pattern_binds(&sub) {
+            // Typed diagnostic first (so the sema stage rejects it); the
+            // `Unsupported` payload is the defence-in-depth codegen tag.
+            ctx.err(SemanticError::or_pattern_binding(span));
             return HirPattern::Unsupported(pat_msg::OR_BINDING.to_string());
         }
         hir_branches.push(sub);
@@ -466,6 +536,37 @@ mod tests {
             matches!(hir, HirPattern::Unsupported(_)),
             "a non-numeric range bound must lower to Unsupported, got {:?}",
             hir
+        );
+    }
+
+    #[test]
+    fn struct_pattern_unknown_type_errors() {
+        let mut ctx = LowerCtx::new();
+        // `Ghost { }` — no type of that name is registered.
+        let p = AstPattern::Struct {
+            name: "Ghost".into(),
+            fields: vec![],
+        };
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(matches!(hir, HirPattern::Unsupported(_)));
+        assert!(!ctx.errors.is_empty(), "unknown struct type must diagnose");
+    }
+
+    #[test]
+    fn struct_pattern_scrutinee_type_mismatch_errors() {
+        let mut ctx = LowerCtx::new();
+        // `Point { }` against an `i32` scrutinee — the pattern can never
+        // match, so the static mismatch is a hard error.
+        ctx.naming.ids.insert_type("Point".into(), TypeId::new(3));
+        let p = AstPattern::Struct {
+            name: "Point".into(),
+            fields: vec![],
+        };
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(matches!(hir, HirPattern::Unsupported(_)));
+        assert!(
+            !ctx.errors.is_empty(),
+            "a struct pattern on a non-matching scrutinee must diagnose"
         );
     }
 

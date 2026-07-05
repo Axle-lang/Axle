@@ -39,12 +39,12 @@ pub(super) fn rewrite_body_with_break(body: &mut HirBlock, flag: LocalId, rw: &m
 }
 
 /// Build `if (Local(flag)) { break; }` as a fresh `HirStmt`. The span
-/// is marked `Inherited{StrengthReduce}` so downstream diagnostics can
+/// is marked `Inherited{MonotonicBreak}` so downstream diagnostics can
 /// trace the synthetic origin.
 fn build_break_check(flag: LocalId, src_span: Span, rw: &mut Rewriter<'_>) -> HirStmt {
     let span = Span::Inherited {
         from: src_span.primary(),
-        reason: SyntheticReason::StrengthReduce,
+        reason: SyntheticReason::MonotonicBreak,
     };
     let cond = rw.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
     let break_stmt = HirStmt::new(HirStmtKind::Break, span);

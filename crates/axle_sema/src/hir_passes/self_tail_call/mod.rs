@@ -31,6 +31,20 @@
 //! sites, and every non-tail self-call, are left as ordinary recursive
 //! calls — correct, just not loop-optimised.
 //!
+//! ## Owned body locals
+//!
+//! Eligibility restricts only the **parameters** to by-value scalars; the
+//! body may still declare owned heap locals (`let b = new Thing()`, a
+//! `malloc<T>` array). Their lifetimes stay correct because
+//! `drop_insertion` (a blocking-check transform that runs *before* this
+//! pass) has already stamped the explicit scope-exit drop
+//! (`DropOwnedObject` / `StackDtor` / `DropArray`) ahead of the tail
+//! `return`. The rewrite re-emits those drops verbatim (they fall through
+//! the enumerated pass-through arm) and only turns the `Return` into the
+//! continue-sequence, so each drop still runs before the `continue` and
+//! the next iteration re-initialises the local — no leak, no double-free.
+//! Locked by `compile_pass/optimize/tre_owned_body_local.axle`.
+//!
 //! ## Non-terminating input
 //!
 //! A recursion with no base case (`fn loop(n) { return loop(n+1); }`)
@@ -52,8 +66,7 @@ use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, LoopUnrollDirective,
-    NodeIdAllocator, ParamId,
+    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, NodeIdAllocator, ParamId,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -122,9 +135,7 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: HirBlock::new(body_stmts, body_span),
-            vectorize_hint: None,
-            arena_per_iteration: false,
-            unroll_directive: LoopUnrollDirective::default(),
+            meta: Default::default(),
         }),
         span,
     );
@@ -171,12 +182,12 @@ fn seed_decl(local: LocalId, name: &str, ty: &HirType, init: HirExpr, span: Span
 }
 
 /// A synthesised node's span: inherits the source position it was
-/// rewritten from, tagged as an optimisation rewrite (never `Span::dummy`
-/// in production). Shared with [`rewrite`].
+/// rewritten from, tagged with the tail-call-elimination provenance
+/// (never `Span::dummy` in production). Shared with [`rewrite`].
 pub(super) fn synth(from: Span) -> Span {
     Span::Inherited {
         from: from.primary(),
-        reason: SyntheticReason::StrengthReduce,
+        reason: SyntheticReason::TailCallElim,
     }
 }
 
@@ -280,6 +291,7 @@ mod tests {
             Span::new(0, 1),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -295,6 +307,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: CmpOp::LessEq,
                 lhs: Box::new(param_ref(0)),
                 rhs: Box::new(int(1)),
@@ -417,7 +430,6 @@ mod tests {
     /// central safety gate of the pass).
     #[test]
     fn test_tre_does_not_rewrite_self_call_inside_while() {
-        use axle_hir::{HirWhileStmt, LoopUnrollDirective};
         // `fn fact(n, acc) { while (n<=1) { return fact(n-1, acc); } return acc; }`
         let inner_return = HirStmt::new(
             HirStmtKind::Return(Some(self_call(vec![
@@ -435,9 +447,7 @@ mod tests {
                     HirExprKind::BoolLiteral(true),
                 ),
                 body: HirBlock::new(vec![inner_return], Span::new(0, 1)),
-                vectorize_hint: None,
-                arena_per_iteration: false,
-                unroll_directive: LoopUnrollDirective::default(),
+                meta: Default::default(),
             }),
             Span::new(0, 1),
         );
@@ -476,6 +486,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: CmpOp::Eq,
                 lhs: Box::new(param_ref(0)),
                 rhs: Box::new(param_ref(1)),

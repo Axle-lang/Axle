@@ -85,8 +85,8 @@ pub(in crate::hir_builder) fn enum_def(
                 v.span,
             ));
         }
-        // Auto-increment for the next variant. `checked_add` instead of
-        // `wrapping_add` so a variant pinned at `i64::MAX` does not wrap
+        // Auto-increment for the next variant. `saturating_add` instead
+        // of `wrapping_add` so a variant pinned at `i64::MAX` does not wrap
         // its successor to `i64::MIN` (which `fits(i64)` would silently
         // accept). On overflow we hold at `i64::MAX`: a following auto
         // variant then collides with `i64::MAX` and is reported as a
@@ -177,6 +177,16 @@ fn resolve_discriminant(
 /// the type-def phase, before expressions are lowered to HIR and with no
 /// function context). Returns `None` for anything non-constant or an
 /// arithmetic/shift overflow — the caller reports it.
+///
+/// **Width policy (deliberate):** the whole expression is evaluated in
+/// `i64`, then the caller (`enum_def`) validates the *final* value against
+/// the backing width via `limits::fits`. Intermediate sub-terms are **not**
+/// reduced to the backing width. This differs from `int_eval`'s runtime-
+/// wrap semantics but is sound here because the discriminant *is* the
+/// constant baked into the tag — there is no runtime re-evaluation of the
+/// expression that could diverge, so a narrow-backing enum whose sub-terms
+/// overflow the backing (but whose final value fits) is accepted with its
+/// i64-computed value by design.
 fn eval_const_int(expr: &Expression) -> Option<i64> {
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => Some(*v),
