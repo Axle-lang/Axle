@@ -126,10 +126,24 @@ pub(crate) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     axle_hir::visitor::walk_hir_block(&mut visitor, &f.body);
 }
 
-/// A type whose value carries a borrowable pointer — escaping it can
-/// dangle. Primitives, `string`, `TypeParam`, raw `ptr<T>` (already
-/// `unsafe`-gated), tuples, ranges, and SIMD vectors are passed by
-/// value and are excluded.
+/// A type whose value is a *caller-owned second-class borrow* that must
+/// not escape its owner — the escape gate that backs E0513. Primitives,
+/// `string`, `TypeParam`, raw `ptr<T>` (already `unsafe`-gated), tuples,
+/// ranges, and SIMD vectors are passed by value and are excluded.
+///
+/// Deliberate exclusions (documented so a future reader doesn't "fix"
+/// them into the gate):
+/// - **`Array` (`T[]`)** — a dynamic array is a fat pointer, but Axle does
+///   **not** model an array parameter as a second-class borrow: the stdlib
+///   routinely forwards and stores array params (e.g.
+///   `ByteArrayInputStream.constructor(data : i8[])` stores `data` into a
+///   field, `ArrayList`/`HashSet` swap backing arrays). Treating them as
+///   escapable would reject that idiomatic ownership transfer. Array
+///   lifetime is governed by the four-tier / owned-field model, not this
+///   gate.
+/// - **`Function` / `Task` / `Future`** — an escaping closure / handle is
+///   governed by capture-ownership and the concurrency handle model, not
+///   by the second-class-borrow escape gate.
 fn is_escapable_ref(ty: &HirType) -> bool {
     match ty {
         HirType::HeapOwned(_)
@@ -140,7 +154,26 @@ fn is_escapable_ref(ty: &HirType) -> bool {
         | HirType::User(_) => true,
         // A nullable reference is still a reference once non-null.
         HirType::Nullable(inner) => is_escapable_ref(inner),
-        _ => false,
+        HirType::Array { .. }
+        | HirType::Function(_)
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::Tuple(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::Ptr(_)
+        | HirType::TypeParam(_)
+        | HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::Error => false,
     }
 }
 

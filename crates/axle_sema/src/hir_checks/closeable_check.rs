@@ -36,9 +36,10 @@ use crate::error::SemanticError;
 use axle_hir::naming::CLOSEABLE_TRAIT_NAME;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, TypeId,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId,
+    TypeId,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Diagnostic span paired with the binding name — kept in declaration
 /// order so the final emission produces stable output.
@@ -82,12 +83,12 @@ fn check_function(
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
-    let mut tracked: HashMap<u32, Tracked> = HashMap::new();
+    let mut tracked: HashMap<LocalId, Tracked> = HashMap::new();
     for l in &f.locals {
         if let Some(class) = l.ty.peel_class_id() {
             if program.class_implements(class, closeable_id) {
                 tracked.insert(
-                    l.id.0,
+                    l.id,
                     Tracked {
                         name: l.name.clone(),
                         span: l.span,
@@ -109,8 +110,8 @@ fn check_function(
     // Emit in declaration order — `f.locals` is the source-order
     // store, so iterating it produces stable diagnostics.
     for l in &f.locals {
-        if let Some(t) = tracked.get(&l.id.0) {
-            if !closed.contains(&l.id.0) {
+        if let Some(t) = tracked.get(&l.id) {
+            if !closed.contains(&l.id) {
                 errors.push(SemanticError::closeable_not_closed(&t.name, t.span));
             }
         }
@@ -120,11 +121,11 @@ fn check_function(
 /// Peel the receiver of a method call down to the addressed local —
 /// strips `Cast` / pointer-coercion wrappers so `borrowed_local.close()`
 /// still surfaces the local id.
-fn receiver_local_id(expr: &HirExpr) -> Option<u32> {
+fn receiver_local_id(expr: &HirExpr) -> Option<LocalId> {
     let mut cur = expr;
     loop {
         match &cur.kind {
-            HirExprKind::Local(id) => return Some(id.0),
+            HirExprKind::Local(id) => return Some(*id),
             HirExprKind::Cast(c) => cur = &c.expr,
             _ => return None,
         }
@@ -133,8 +134,8 @@ fn receiver_local_id(expr: &HirExpr) -> Option<u32> {
 
 struct CloseableVisitor<'a> {
     program: &'a HirProgram,
-    tracked: &'a HashMap<u32, Tracked>,
-    closed: std::collections::HashSet<u32>,
+    tracked: &'a HashMap<LocalId, Tracked>,
+    closed: HashSet<LocalId>,
 }
 
 impl<'a> CloseableVisitor<'a> {

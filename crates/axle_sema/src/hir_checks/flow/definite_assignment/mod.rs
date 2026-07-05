@@ -17,8 +17,9 @@
 //! path — never on a read that *some* path initialised. The forward
 //! dataflow carries the set of locals "definitely assigned so far";
 //! at a branch join it keeps the **intersection** of the surviving
-//! arms (an arm that leaves the scope via `return` / `throw` does not
-//! constrain the join). A loop body that may run zero times
+//! arms (an arm that leaves the join — via `return` / `throw`, or a
+//! terminal `break` / `continue` to an enclosing loop — does not
+//! constrain it). A loop body that may run zero times
 //! (`while` / `for` / `for-of`) contributes no post-loop assignment;
 //! a `do-while` body runs at least once, so its assignments survive.
 //!
@@ -41,7 +42,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::control_flow::block_terminates;
+use axle_hir::control_flow::{arm_leaves_join, stmt_leaves_join};
 use axle_hir::LocalId;
 
 /// Run the definite-assignment rule over one function body.
@@ -148,20 +149,21 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             HirStmtKind::If(i) => {
                 self.visit_expr(&i.condition);
                 let then_state = self.run_branch(|s| s.visit_scope(&i.then_block));
-                let then_div = block_terminates(&i.then_block, false);
+                // An arm that leaves the join — `return` / `throw`, or a
+                // terminal `break` / `continue` to an enclosing loop — never
+                // reaches the code after the `if`, so it must not constrain
+                // the merge (else a `break`/`continue` arm spuriously drops a
+                // local the surviving arm did assign → false E0010).
+                let then_div = arm_leaves_join(&i.then_block);
 
                 // Build the else arm's post-state and divergence. The
                 // `else if` chain is itself an `if` statement; recurse
                 // through the same join logic by visiting it as a stmt.
                 let (else_state, else_div) = match (i.else_block(), i.else_if()) {
-                    (Some(b), _) => (
-                        self.run_branch(|s| s.visit_scope(b)),
-                        block_terminates(b, false),
-                    ),
-                    (None, Some(ei)) => (
-                        self.run_branch(|s| s.visit_stmt(ei)),
-                        axle_hir::control_flow::stmt_terminates(ei, false),
-                    ),
+                    (Some(b), _) => (self.run_branch(|s| s.visit_scope(b)), arm_leaves_join(b)),
+                    (None, Some(ei)) => {
+                        (self.run_branch(|s| s.visit_stmt(ei)), stmt_leaves_join(ei))
+                    }
                     // No else: the fall-through arm assigns nothing and
                     // never diverges, so the join can't gain any local.
                     (None, None) => (self.assigned.clone(), false),
@@ -239,14 +241,14 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             HirStmtKind::TryCatch(tc) => {
                 let try_state = self.run_branch(|s| s.visit_scope(&tc.try_block));
                 let mut survivors = Vec::new();
-                if !block_terminates(&tc.try_block, false) {
+                if !arm_leaves_join(&tc.try_block) {
                     survivors.push(try_state);
                 }
                 // `run_branch` restored `self.assigned` to the pre-try state,
                 // so each catch is naturally played from it.
                 for clause in &tc.catches {
                     let catch_state = self.run_branch(|s| s.visit_scope(&clause.body));
-                    if !block_terminates(&clause.body, false) {
+                    if !arm_leaves_join(&clause.body) {
                         survivors.push(catch_state);
                     }
                 }
@@ -300,9 +302,9 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             // ICE this rule guards is the *pure read* path only.
             HirExprKind::Compound(c) => {
                 self.visit_expr(&c.value);
-                self.define_or_descend(&c.target);
+                self.visit_assign_target(&c.target);
             }
-            HirExprKind::IncDec(d) => self.define_or_descend(&d.target),
+            HirExprKind::IncDec(d) => self.visit_assign_target(&d.target),
             HirExprKind::Ternary(c) => {
                 self.visit_expr(&c.cond);
                 let then_state = self.run_branch(|s| s.visit_expr(&c.then_expr));
@@ -408,9 +410,12 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
 }
 
 impl<'a> DefiniteAssignment<'a> {
-    /// An assignment whose target is a bare local defines it; any other
-    /// lvalue (`field`, `index`, `deref`) reads its receiver, which the
-    /// default lvalue walk visits as expressions.
+    /// Define the target of an assignment / compound-assign / inc-dec: a
+    /// bare local is marked assigned; any other lvalue (`field`, `index`,
+    /// `deref`) is a define-through-a-place whose receiver / index are
+    /// *reads*, visited as expressions. "Assign target" and "define" are
+    /// the same operation here — a compound or inc-dec conservatively
+    /// counts as a definition of the bare local it names.
     fn visit_assign_target(&mut self, target: &HirLValue) {
         match target {
             HirLValue::Local(id) => self.mark_assigned(*id),
@@ -422,12 +427,6 @@ impl<'a> DefiniteAssignment<'a> {
             }
             HirLValue::Deref(inner) => self.visit_expr(inner),
         }
-    }
-
-    /// Compound / inc-dec target: define a bare local; for a
-    /// field/index/deref target, descend into the receiver reads.
-    fn define_or_descend(&mut self, target: &HirLValue) {
-        self.visit_assign_target(target)
     }
 }
 

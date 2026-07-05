@@ -19,7 +19,12 @@ fn maybeUpdate(mut x : MyClass) {
 }
 ```
 
-If the write counter (`x.field = ...`, `x.method_that_mutates()`) is 0, warn.
+The write counter tallies assignments / compound-assigns / inc-dec whose
+root binding is the parameter — a whole-binding write (`x = ...`), a field
+write (`x.field = ...`), or an element write (`x.0 = ...`). A method call
+(`x.push(v)`) is **not** counted: distinguishing a mutating method from a
+read-only one needs callee introspection the E0281 walker does not do. If
+the write counter is 0, warn.
 
 ## Flow lattice E0501-E0508
 

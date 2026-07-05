@@ -53,16 +53,18 @@ Tracks `loop_depth` during the walk. A `break` at `loop_depth == 0`
 emits **E0008**; a `continue` at `loop_depth == 0` emits **E0013**.
 Both `break` and `continue` resolve only against the innermost loop.
 
-## `flow/definite_assignment.rs` — E0010 (init before use)
+## `flow/definite_assignment/` — E0010 (init before use)
 
 A local declared without an initialiser (`let x : i32;`) read before it
 is assigned a value on **every** path reaching the read emits **E0010**.
-Before this rule the program parsed and lowered cleanly, then tripped an
+Without this rule such a program parses and lowers cleanly, then trips an
 `internal_err` in codegen (a `Direct` local with no initialiser) — an
 ICE rather than a user diagnostic. The rule makes the illegal program a
-clean compile-fail and turns the codegen "must have an initialiser"
-message into a genuinely-unreachable invariant (`sema decides, codegen
-reads`).
+clean compile-fail and keeps the codegen "must have an initialiser"
+message a genuinely-unreachable invariant (`sema decides, codegen
+reads`). The walk is split across `definite_assignment/mod.rs` (the
+forward dataflow) and `definite_assignment/collect.rs` (declaration /
+assignment collection).
 
 The analysis is a conservative forward definite-assignment dataflow:
 it fires only on a read uninitialised on every path, never on one *some*

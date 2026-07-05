@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0501
+// Both arms of the `if` consume `w` via an `own` transfer, so after the
+// join the binding is `Consumed` on every path. The trailing read is a
+// use-after-consume (E0501). This shape previously panicked the flow
+// lattice `meet` on the `Consumed × Consumed` pair (distinct spans).
+class Widget {
+    id: i32,
+    constructor(v: i32) {
+        this.id = v;
+    }
+}
+
+fn take(own w : Widget) : void {
+    free(w);
+}
+
+fn drop_both(cond : bool, own w : Widget) : void {
+    if (cond) {
+        take(w);
+    } else {
+        take(w);
+    }
+    Console::println(w.id);   // w moved on both branches → E0501
+}
+
+fn main() : void {
+    let w : Widget = new Widget(7);
+    drop_both(true, w);
+}

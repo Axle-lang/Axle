@@ -104,8 +104,19 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
             state.set(BindingKey::Local(id.0), BindingState::LiveOwned);
         }
         HirLValue::Param(id) => {
-            // Writing to a param re-binds the local copy — restore Live.
-            state.set(BindingKey::Param(id.0), BindingState::LiveOwned);
+            // A write mutates *through* the binding; it never transfers
+            // ownership. A `borrowed`/`mut` param keeps its `LiveBorrow`
+            // contract so a later `own`-transfer still trips E0504 — only
+            // an owned param is restored to `LiveOwned` (overwriting a
+            // prior consume). A borrowed param never reaches `Consumed`
+            // (`own_from_borrow` leaves its state alone), so the current
+            // state alone distinguishes the two.
+            let key = BindingKey::Param(id.0);
+            let restored = match state.get(key) {
+                Some(BindingState::LiveBorrow) => BindingState::LiveBorrow,
+                _ => BindingState::LiveOwned,
+            };
+            state.set(key, restored);
         }
         // Field / Index / Deref writes are mutations of an already-live
         // binding; they don't change the binding's lattice state.

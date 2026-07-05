@@ -10,6 +10,11 @@ use crate::hir_checks::ownership::flow::state::{dedupe_errors_from, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
+/// When set, logs a stderr note if the ownership flow lattice hits the
+/// fixpoint cap without converging (some E05xx diagnostics may then be
+/// missed). Off by default — a diagnostics aid, not part of the contract.
+const DEBUG_FIXPOINT_ENV: &str = "AXLE_DEBUG_OWNERSHIP_FIXPOINT";
+
 /// Walk a loop body to fixpoint.
 ///
 /// Walking once with the entry state misses any binding that gets
@@ -80,7 +85,7 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
     // logs to stderr so a user can confirm whether the cap ever fires.
     if !outcome.converged
         && outcome.iterations == MAX_LOOP_ITERS
-        && std::env::var_os("AXLE_DEBUG_OWNERSHIP_FIXPOINT").is_some()
+        && std::env::var_os(DEBUG_FIXPOINT_ENV).is_some()
     {
         eprintln!(
             "axle: ownership flow lattice widened after {} iterations \

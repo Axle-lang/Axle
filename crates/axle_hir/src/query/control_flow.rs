@@ -117,6 +117,82 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
     }
 }
 
+/// `true` when every path through `block` leaves the point that would
+/// follow it — either by leaving the function (`return` / `throw` /
+/// divergent loop, i.e. [`block_terminates`]) or by branching out of the
+/// enclosing block via a terminal `break` / `continue`.
+///
+/// Definite-assignment uses this to decide which arms of a branch join
+/// still reach the merge point: an arm that leaves the join cannot
+/// constrain the merged assigned-set. Unlike [`body_can_break`] (which
+/// finds a `break` *anywhere* in the block), this only fires when the
+/// jump is in **terminal** position — code after a mid-block `break` still
+/// reaches the join. The predicate is conservative: it claims "leaves"
+/// only when it can prove control never falls through, so a dropped arm is
+/// always genuinely divergent (never masking a real read-of-uninitialised).
+pub fn arm_leaves_join(block: &HirBlock) -> bool {
+    block_terminates(block, false) || block.stmts.last().is_some_and(stmt_leaves_via_jump)
+}
+
+/// `true` when `stmt`'s every path leaves the enclosing block before its
+/// fall-through exit: it terminates the function ([`stmt_terminates`]) or
+/// branches out via a terminal `break` / `continue`. The statement-level
+/// counterpart of [`arm_leaves_join`], used for an `else if` arm.
+pub fn stmt_leaves_join(stmt: &HirStmt) -> bool {
+    stmt_terminates(stmt, false) || stmt_leaves_via_jump(stmt)
+}
+
+/// `true` when `stmt` unconditionally transfers control out of the
+/// enclosing block via `break` / `continue` (to an enclosing loop) on
+/// every path — the terminal-jump half of [`arm_leaves_join`].
+/// (`return` / `throw` are the [`block_terminates`] half, handled by
+/// [`arm_leaves_join`] directly, so they are `false` here.)
+fn stmt_leaves_via_jump(stmt: &HirStmt) -> bool {
+    match &stmt.kind {
+        HirStmtKind::Break | HirStmtKind::Continue => true,
+        // A nested block leaves iff its own tail leaves.
+        HirStmtKind::Block(b) => arm_leaves_join(b),
+        // An `if` leaves only when *every* arm leaves (then + else / else-if).
+        HirStmtKind::If(i) => {
+            arm_leaves_join(&i.then_block)
+                && match i.else_branch() {
+                    Some(crate::stmt::HirElseRef::Block(b)) => arm_leaves_join(b),
+                    Some(crate::stmt::HirElseRef::ElseIf(ei)) => stmt_leaves_join(ei),
+                    None => false,
+                }
+        }
+        // Everything else does not unconditionally break/continue out of the
+        // enclosing block. Enumerated explicitly (no wildcard) so a new
+        // `HirStmtKind` forces a decision here, matching the sibling walks.
+        HirStmtKind::Return(_)
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::Expression(_)
+        | HirStmtKind::VariableDecl(_)
+        | HirStmtKind::While(_)
+        | HirStmtKind::DoWhile(_)
+        | HirStmtKind::ForLoop(_)
+        | HirStmtKind::ForOf(_)
+        | HirStmtKind::TryCatch(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Synchronized(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::ReclaimSlot { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropEnumPayload { .. }
+        | HirStmtKind::DropArray { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => false,
+    }
+}
+
 /// `true` when `block` contains a `break` that targets the enclosing loop
 /// (a nested loop swallows its own `break`). Drives the infinite-loop
 /// divergence arms of [`stmt_terminates`].
@@ -274,6 +350,46 @@ mod tests {
             }),
             Span::dummy(),
         )
+    }
+
+    fn continue_stmt() -> HirStmt {
+        HirStmt::new(HirStmtKind::Continue, Span::dummy())
+    }
+
+    /// A block whose tail statement is a `continue` leaves the join (it
+    /// jumps to the enclosing loop head, never reaching the code after).
+    #[test]
+    fn test_arm_leaves_join_tail_continue_is_true() {
+        assert!(arm_leaves_join(&block_of(vec![continue_stmt()])));
+    }
+
+    /// A block whose tail statement is a `break` leaves the join.
+    #[test]
+    fn test_arm_leaves_join_tail_break_is_true() {
+        assert!(arm_leaves_join(&block_of(vec![break_stmt()])));
+    }
+
+    /// A block that returns leaves the join (function exit).
+    #[test]
+    fn test_arm_leaves_join_return_is_true() {
+        assert!(arm_leaves_join(&block_of(vec![return_stmt()])));
+    }
+
+    /// A straight-line block that falls through does NOT leave the join —
+    /// it reaches the merge point and must constrain it.
+    #[test]
+    fn test_arm_leaves_join_plain_block_is_false() {
+        let e = HirStmt::new(HirStmtKind::Expression(lit(0)), Span::dummy());
+        assert!(!arm_leaves_join(&block_of(vec![e])));
+    }
+
+    /// A `break` that is not in terminal position (code follows it) does
+    /// not make the arm leave the join — the trailing code still reaches
+    /// the merge, so the conservative answer is `false`.
+    #[test]
+    fn test_arm_leaves_join_non_terminal_break_is_false() {
+        let after = HirStmt::new(HirStmtKind::Expression(lit(0)), Span::dummy());
+        assert!(!arm_leaves_join(&block_of(vec![break_stmt(), after])));
     }
 
     /// A bare `return;` statement terminates.

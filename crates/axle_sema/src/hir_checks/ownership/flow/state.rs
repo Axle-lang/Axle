@@ -105,6 +105,17 @@ impl State {
                 | (_, Some(BindingState::MaybeConsumed { at })) => {
                     BindingState::MaybeConsumed { at }
                 }
+                // Consumed on both branches (e.g. `if c { take(own w) }
+                // else { take(own w) }`): the binding is moved on every
+                // path, so it stays `Consumed`. Keep the earliest span so
+                // the double-move diagnostic points at the first move.
+                (
+                    Some(BindingState::Consumed { at: a }),
+                    Some(BindingState::Consumed { at: b }),
+                ) => {
+                    let at = if b.start() < a.start() { b } else { a };
+                    BindingState::Consumed { at }
+                }
                 // One side missing, take the other.
                 (None, Some(b)) => b,
                 (Some(a), None) => a,
@@ -162,4 +173,37 @@ pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
         }
     }
     errors.truncate(write);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both branches consume the same binding at distinct call sites.
+    /// The join must stay `Consumed` (not panic on the catch-all, not
+    /// resurrect the binding to `LiveBorrow`) and keep the earliest span.
+    #[test]
+    fn meet_consumed_both_branches_stays_consumed() {
+        let key = BindingKey::Local(0);
+        let mut then_branch = State::default();
+        then_branch.set(
+            key,
+            BindingState::Consumed {
+                at: Span::new(10, 12),
+            },
+        );
+        let mut else_branch = State::default();
+        else_branch.set(
+            key,
+            BindingState::Consumed {
+                at: Span::new(30, 32),
+            },
+        );
+
+        let merged = then_branch.meet(&else_branch);
+        match merged.get(key) {
+            Some(BindingState::Consumed { at }) => assert_eq!(at.start(), 10),
+            other => panic!("expected Consumed after both-branch move, got {other:?}"),
+        }
+    }
 }
