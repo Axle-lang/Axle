@@ -157,6 +157,7 @@ impl StrengthReducer<'_> {
         let lit_node = self.build_expr(span, lit_ty.clone(), HirExprKind::IntLiteral(new_c));
         let var_node = self.build_expr(span, var_ty, var_kind);
         expr.kind = HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Mul,
             lhs: Box::new(var_node),
             rhs: Box::new(lit_node),
@@ -229,6 +230,7 @@ mod tests {
             Span::dummy(),
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

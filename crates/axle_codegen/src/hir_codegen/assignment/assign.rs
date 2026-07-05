@@ -295,10 +295,13 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     } else {
         // Delegate to the standalone arith path so the signed-div /
         // signed-rem guard fires on compound `x /= y` too; the shared
-        // helper owns the canonical per-op label.
+        // helper owns the canonical per-op label. A compound target
+        // carries no per-node signedness stamp, and every current scalar
+        // is signed, so the signed witness matches the standalone path.
         let l = expect_arith_int(lhs)?;
         let r = expect_arith_int(rhs)?;
-        let out = crate::hir_codegen::ops::arith_int(cg, op, l, r)?;
+        let out =
+            crate::hir_codegen::ops::arith_int(cg, op, l, r, axle_hir::ScalarSignedness::Signed)?;
         Ok(out.into())
     }
 }

@@ -663,6 +663,7 @@ mod tests {
             axle_diagnostics::Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

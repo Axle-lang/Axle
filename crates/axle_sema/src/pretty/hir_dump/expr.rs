@@ -499,6 +499,7 @@ mod tests {
     #[test]
     fn test_expr_to_str_arith_binary_renders_infix() {
         let e = HirExprKind::ArithBinary(HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Mul,
             lhs: Box::new(expr(HirExprKind::IntLiteral(2))),
             rhs: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),

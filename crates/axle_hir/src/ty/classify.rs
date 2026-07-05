@@ -11,8 +11,56 @@
 //! classification).
 
 use super::HirType;
+use crate::expr::ScalarSignedness;
 
 impl HirType {
+    /// The scalar-integer signedness the instruction selection must use
+    /// for an operation whose operands have this type — the single
+    /// producer of the [`ScalarSignedness`] stamp, called by sema's
+    /// `hir_analyses::scalar_signedness` and never by codegen (codegen
+    /// reads the stamped field, CONV-001).
+    ///
+    /// Every current scalar integer is signed (`i8`..`i64`); `Bool` (`i1`)
+    /// and `Char` (a non-negative codepoint) reconcile through the signed
+    /// path today, and floats / non-scalars carry [`ScalarSignedness::Signed`]
+    /// as an inert default (the witness is meaningless for them, mirroring
+    /// the `Vec` float-lane convention). Enumerated with no wildcard — the
+    /// same discipline as [`is_integer`](Self::is_integer) — so the day an
+    /// unsigned scalar variant is added it fails to compile here until it
+    /// is classified [`ScalarSignedness::Unsigned`], and the arithmetic /
+    /// comparison / cast lowerers switch instruction automatically.
+    pub fn scalar_signedness(&self) -> ScalarSignedness {
+        match self {
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::F32
+            | HirType::F64
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => ScalarSignedness::Signed,
+        }
+    }
+
     /// `true` for any signed integer primitive.
     ///
     /// Enumerated (no `matches!` whitelist) so adding an `HirType`

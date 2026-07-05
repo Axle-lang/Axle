@@ -158,6 +158,7 @@ fn wrap_nullable_param(arg: &mut HirExpr, pty: &HirType) {
         span,
         ty: pty.clone(),
         kind: HirExprKind::Cast(HirCastExpr {
+            signedness: axle_hir::ScalarSignedness::default(),
             expr: Box::new(inner),
             to: pty.clone(),
             kind: CastKind::NullableWrap,
@@ -211,6 +212,7 @@ pub(crate) fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
         span,
         ty: pty.clone(),
         kind: HirExprKind::Cast(HirCastExpr {
+            signedness: axle_hir::ScalarSignedness::default(),
             expr: Box::new(inner),
             to: pty.clone(),
             kind,

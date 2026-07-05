@@ -34,17 +34,25 @@ pub(crate) fn assign(
     span: Span,
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
-    let rhs = convert_expression(ctx, value);
     // Upstream already diagnosed an invalid target — its type maps to
     // `Unit`, which would spuriously fail the assignability gate below
     // and stack a second diagnostic on the same span.
     if matches!(lv, HirLValue::Error) {
+        let _ = convert_expression(ctx, value);
         return ctx.make_error(span, HirType::Unit);
     }
     // The expression type of an assignment is the *target* type,
     // not the RHS: `int_field = 42` where `int_field: i64` must
     // surface as `i64`, not the `i32` of the literal.
     let lv_ty = lvalue_type(ctx, &lv);
+    // A store of an inline `T[N]` into a dynamic `T[]` slot (a class
+    // field, or any place whose free / bounds-check assume the
+    // `[capacity|length]` header) must carry that header — otherwise the
+    // field's `FreeArray` frees `ptr - 16` on a headerless (often
+    // stack-promoted, thus also dangling) buffer, corrupting the heap.
+    // Route the constructor through the headered heap path so its layout
+    // matches `malloc<T>(n)`.
+    let rhs = lower_rhs_for_slot(ctx, value, &lv_ty);
     if !ctx.is_assignable_in(&rhs.ty, &lv_ty, AssignContext::VariableInit) {
         let rhs_p = ctx.pretty_type(&rhs.ty);
         let lv_p = ctx.pretty_type(&lv_ty);
@@ -59,6 +67,34 @@ pub(crate) fn assign(
             value: Box::new(rhs),
         }),
     )
+}
+
+/// Lower an assignment RHS, honouring the target slot's storage
+/// contract. The only special case is an inline `T[N]` (AST
+/// `ArrayRepeat`) flowing into a dynamic `T[]` slot
+/// (`Array { size: Dynamic, .. }`): it is routed through the
+/// heap-with-header constructor so the buffer carries the
+/// `[capacity|length]` header the slot's free / bounds-check assume.
+/// Every other RHS lowers through the ordinary path.
+fn lower_rhs_for_slot(ctx: &mut LowerCtx, value: &AstExpression, lv_ty: &HirType) -> HirExpr {
+    if let (
+        HirType::Array {
+            size: axle_hir::ArraySize::Dynamic,
+            elem,
+        },
+        axle_ast::expression::ExpressionKind::ArrayRepeat { value: v, count },
+    ) = (lv_ty, &value.kind)
+    {
+        let target_elem = Some(elem.as_ref());
+        return super::mem::collections::array_repeat_headered(
+            ctx,
+            v,
+            count,
+            target_elem,
+            value.span,
+        );
+    }
+    convert_expression(ctx, value)
 }
 
 /// Single invalidation choke-point every reassigning lowering routes

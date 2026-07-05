@@ -92,6 +92,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
             arg.span,
             HirType::I32,
             HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: axle_hir::ScalarSignedness::default(),
                 expr: Box::new(arg),
                 to: HirType::I32,
                 kind: axle_hir::CastKind::IntWidening,
@@ -103,6 +104,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
             arg.span,
             HirType::F64,
             HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: axle_hir::ScalarSignedness::default(),
                 expr: Box::new(arg),
                 to: HirType::F64,
                 kind: axle_hir::CastKind::FloatWidening,

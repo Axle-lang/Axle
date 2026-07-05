@@ -36,8 +36,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // materialises that constant inline (no module storage).
         HirExprKind::Global(id) => leaves::globals::load_global(cg, id.0),
 
-        HirExprKind::ArithBinary(b) => ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
-        HirExprKind::CmpBinary(b) => ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty),
+        HirExprKind::ArithBinary(b) => ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty, b.signedness),
+        HirExprKind::CmpBinary(b) => {
+            ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty, b.signedness)
+        }
         HirExprKind::BitBinary(b) => ops::bit(cg, b.op, &b.lhs, &b.rhs),
         HirExprKind::Unary(u) => ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => logic::logic(cg, b.op, &b.lhs, &b.rhs),
@@ -57,7 +59,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         HirExprKind::Block(b) => control::block_expr(cg, b),
 
-        HirExprKind::Cast(c) => casts::lower(cg, &c.expr, &c.to, c.kind),
+        HirExprKind::Cast(c) => casts::lower(cg, &c.expr, &c.to, c.kind, c.signedness),
         HirExprKind::TupleInit(elems) => aggregates::tuple_init(cg, elems, &expr.ty),
         HirExprKind::TupleAccess { base, index } => aggregates::tuple_access(cg, base, *index),
         HirExprKind::ArrayInit(elems) => aggregates::array_init(cg, elems, &expr.ty),
@@ -67,7 +69,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             uninit_ok,
             strategy,
             fill_byte,
-        } => aggregates::array_repeat(cg, value, count, *uninit_ok, *strategy, *fill_byte),
+            headered,
+        } => aggregates::array_repeat(
+            cg, value, count, *uninit_ok, *strategy, *fill_byte, *headered,
+        ),
         HirExprKind::This => aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { namespace, name } => {
             aggregates::scoped_path(cg, *namespace, name)

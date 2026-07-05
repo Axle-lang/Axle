@@ -666,6 +666,7 @@ fn heap_ptr_load_is_cached_within_block() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: axle_hir::ArithOp::Add,
             lhs: Box::new(read(0)),
             rhs: Box::new(read(1)),

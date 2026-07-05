@@ -177,6 +177,7 @@ mod tests {
                 uninit_ok: false,
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
+                headered: false,
             },
             arr_ty(),
         )

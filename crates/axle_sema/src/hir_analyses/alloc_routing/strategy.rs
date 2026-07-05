@@ -54,12 +54,16 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
             value,
             count,
             uninit_ok,
+            headered,
             ..
         } => buffer_drop(
-            decide_array_repeat(value, count, *uninit_ok),
+            decide_array_repeat(value, count, *uninit_ok, *headered),
             const_count(count),
             value.ty.storage_size_bytes(),
-            false,
+            // A `headered` buffer carries the `[capacity|length]` prefix, so
+            // its free base is `ptr - ARRAY_HEADER_SIZE` — exactly like a
+            // `malloc<T>(n)` local. A plain (headerless) `T[N]` frees at `ptr`.
+            *headered,
         ),
         HirExprKind::MallocArray(m) => buffer_drop(
             decide_malloc_array(m).0,
@@ -180,7 +184,7 @@ pub(crate) fn array_repeat_freed_when_uninit(value: &HirExpr, count: &HirExpr) -
     // flip-then-malloc would leak; only a tier `buffer_drop` frees is safe
     // to flip. (Evaluating at `true` is wrong: that shape is always a plain
     // malloc, so it would always report "freed" and never block the flip.)
-    let strat = decide_array_repeat(value, count, false);
+    let strat = decide_array_repeat(value, count, false, false);
     buffer_drop(
         strat,
         const_count(count),
@@ -199,7 +203,17 @@ pub(super) fn decide_array_repeat(
     value: &HirExpr,
     count: &HirExpr,
     uninit_ok: bool,
+    headered: bool,
 ) -> HirAllocStrategy {
+    // A `headered` store into a dynamic `T[]` slot must take the
+    // libc-heap-with-header path: the buffer has to survive the enclosing
+    // frame (never `StackAlloca`) and its `[capacity|length]` header is laid
+    // out by `malloc_array` (the calloc path writes none). `libc::free` — not
+    // `munmap` — releases it, matching the `FreeArray` / `DropArray` the
+    // field / local teardown emits, so the huge tier is not taken here.
+    if headered {
+        return HirAllocStrategy::LibcMalloc;
+    }
     let (Some(count_const), Some(elem_size)) = (const_count(count), value.ty.storage_size_bytes())
     else {
         return HirAllocStrategy::LibcMalloc;
@@ -293,15 +307,50 @@ mod tests {
     #[test]
     fn test_decide_array_repeat_small_zero_fill_is_stack_alloca() {
         // `i64[8](0)` — 64 bytes, byte-replicable fill → the stack tier.
-        let strat = decide_array_repeat(&int_lit(0), &int_lit(8), false);
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(8), false, false);
         assert_eq!(strat, HirAllocStrategy::StackAlloca);
+    }
+
+    #[test]
+    fn test_decide_array_repeat_headered_forces_libc_malloc_not_stack() {
+        // `i64[8](0)` into a dynamic `T[]` slot: the same shape that routes
+        // to `StackAlloca` when headerless MUST take the libc-heap-with-header
+        // tier, never the stack (the buffer has to outlive the frame and its
+        // `FreeArray` releases it via `libc::free`).
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(8), false, true);
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    }
+
+    #[test]
+    fn test_classify_array_buffer_init_headered_repeat_frees_with_header() {
+        // A `headered` `ArrayRepeat` local frees at `ptr - ARRAY_HEADER_SIZE`,
+        // exactly like a `malloc<T>(n)` buffer — the field/local teardown and
+        // the allocation must agree on the header offset.
+        let init = expr(
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::ArrayRepeat {
+                value: Box::new(int_lit(0)),
+                count: Box::new(int_lit(8)),
+                uninit_ok: false,
+                strategy: HirAllocStrategy::LibcMalloc,
+                fill_byte: None,
+                headered: true,
+            },
+        );
+        assert_eq!(
+            classify_array_buffer_init(&init),
+            Some(ArrayBufferDrop {
+                has_header: true,
+                huge_size: None,
+            })
+        );
     }
 
     #[test]
     fn test_decide_array_repeat_dynamic_count_is_libc_malloc() {
         // `i64[n](0)` — a dynamic count must never stack-alloca: the
         // frame size is fixed at compile time.
-        let strat = decide_array_repeat(&int_lit(0), &dynamic_count(), false);
+        let strat = decide_array_repeat(&int_lit(0), &dynamic_count(), false, false);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }
 
@@ -310,14 +359,14 @@ mod tests {
         // One element past the stack cap → the calloc tier (still below
         // the huge-page floor by the limits ordering invariant).
         let count = (STACK_ALLOC_BYTES_MAX / 8 + 1) as i64;
-        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false);
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false, false);
         assert_eq!(strat, HirAllocStrategy::LibcCalloc);
     }
 
     #[test]
     fn test_decide_array_repeat_huge_zero_fill_is_huge_calloc() {
         let count = (HUGE_PAGE_MIN_BYTES / 8) as i64;
-        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false);
+        let strat = decide_array_repeat(&int_lit(0), &int_lit(count), false, false);
         assert_eq!(strat, HirAllocStrategy::HugeCalloc);
     }
 
@@ -327,7 +376,7 @@ mod tests {
         // stamping StackAlloca here would desync from codegen's fill
         // check (which rejects the pattern).
         let value = expr(HirType::F64, HirExprKind::FloatLiteral(-0.0));
-        let strat = decide_array_repeat(&value, &int_lit(8), false);
+        let strat = decide_array_repeat(&value, &int_lit(8), false, false);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }
 
@@ -368,6 +417,7 @@ mod tests {
                 uninit_ok: false,
                 strategy: HirAllocStrategy::LibcMalloc,
                 fill_byte: None,
+                headered: false,
             },
         )
     }

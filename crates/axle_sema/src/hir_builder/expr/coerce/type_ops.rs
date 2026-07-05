@@ -71,6 +71,7 @@ pub(crate) fn cast(
                 span,
                 to.clone(),
                 HirExprKind::Cast(HirCastExpr {
+                    signedness: axle_hir::ScalarSignedness::default(),
                     expr: Box::new(source),
                     to,
                     kind: CastKind::EnumToInt,
@@ -154,6 +155,7 @@ pub(crate) fn cast(
         span,
         to.clone(),
         HirExprKind::Cast(HirCastExpr {
+            signedness: axle_hir::ScalarSignedness::default(),
             expr: Box::new(source),
             to,
             kind,

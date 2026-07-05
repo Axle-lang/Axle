@@ -187,6 +187,7 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
                     let rhs = inner.rhs.clone();
                     let unified_ty = inner.unified_ty.clone();
                     expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                        signedness: axle_hir::ScalarSignedness::default(),
                         op: inverted,
                         lhs,
                         rhs,
@@ -297,6 +298,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -320,6 +322,7 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op,
                 lhs: Box::new(local_of(unified_ty.clone())),
                 rhs: Box::new(local_of(unified_ty.clone())),

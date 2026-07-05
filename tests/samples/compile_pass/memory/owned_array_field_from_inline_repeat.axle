@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// An inline `T[N]` constructor stored into a dynamic `T[]` field must carry the
+// `[capacity|length]` header a `malloc<T>(n)` buffer has: the synthesised
+// destructor frees the field via `FreeArray` at `ptr - ARRAY_HEADER_SIZE`, and
+// a `Checked` index reads the length at `ptr - 8`. A plain inline `T[N]` is
+// otherwise headerless (and, for a small/replicable fill, stack-promoted — so
+// it also dangles once the constructor frame pops), which made the dtor free
+// `ptr - 16` on a buffer with no header → heap corruption / invalid free.
+//
+// Sema now routes an `ArrayRepeat` flowing into a dynamic `T[]` slot through
+// the header-bearing heap path (`hir_builder` stamps `ArrayRepeat.headered`;
+// `alloc_routing` forces the libc-heap tier; codegen lays out the header like
+// `malloc<T>(n)`), so the allocation base and the `FreeArray` base match.
+//
+// Covers three inline forms — large zero-fill (`Big`), small count that would
+// otherwise stack-promote (`Small`), and an explicit non-zero fill (`Filled`).
+
+class Big {
+    buf : i32[];
+    constructor() { this.buf = i32[200]; }   // large zero-fill
+}
+
+class Small {
+    buf : i32[];
+    constructor() { this.buf = i32[3]; }      // small count (would stack-promote)
+}
+
+class Filled {
+    buf : i32[];
+    constructor() { this.buf = i32[8](7); }   // explicit non-zero fill
+}
+
+fn main() : i32 {
+    let b : Big = new Big();
+    b.buf[0] = 5;
+
+    let s : Small = new Small();
+    s.buf[1] = 9;
+
+    let f : Filled = new Filled();
+
+    // 5 (Big slot 0) + 9 (Small slot 1) + 7 (Filled fill) - 21 == 0.
+    // Each object's implicit destructor frees its header-bearing buffer at
+    // scope exit; a wrong free base would corrupt the heap before return.
+    return b.buf[0] + s.buf[1] + f.buf[4] - 21;
+}

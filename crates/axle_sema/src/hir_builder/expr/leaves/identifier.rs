@@ -121,6 +121,7 @@ fn nullable_smart_cast(
         span,
         peeled.clone(),
         HirExprKind::Cast(HirCastExpr {
+            signedness: axle_hir::ScalarSignedness::default(),
             expr: Box::new(base),
             to: peeled,
             kind: CastKind::NullableUnwrap,

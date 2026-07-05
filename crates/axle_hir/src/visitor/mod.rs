@@ -74,6 +74,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+                signedness: crate::expr::ScalarSignedness::default(),
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
                 rhs: Box::new(two),
@@ -145,6 +146,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+                signedness: crate::expr::ScalarSignedness::default(),
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
                 rhs: Box::new(two),
@@ -221,6 +223,7 @@ mod tests {
                 uninit_ok: false,
                 strategy: crate::HirAllocStrategy::default(),
                 fill_byte: None,
+                headered: false,
             },
         );
         // NullCoalesce(lhs=AwaitTimeout, rhs=ArrayRepeat)
@@ -273,6 +276,7 @@ mod tests {
                 uninit_ok: false,
                 strategy: crate::HirAllocStrategy::default(),
                 fill_byte: None,
+                headered: false,
             },
         );
         let mut c = IntCounter::default();

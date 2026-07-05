@@ -8,7 +8,7 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::{expect_float, expect_int, expect_ptr};
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
-use axle_hir::{CmpOp, HirExpr, HirType};
+use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
@@ -17,12 +17,15 @@ use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 ///
 /// `unified_ty` is the sema-stamped common operand type — codegen
 /// reads it directly instead of re-running the promotion rule.
+/// `signedness` is the sema stamp picking the `S*` vs `U*` integer
+/// order predicate (every current scalar is signed).
 pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
     unified_ty: &HirType,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l_raw = cg.lower_expr(lhs)?;
     let r_raw = cg.lower_expr(rhs)?;
@@ -32,7 +35,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     // `null` is unequal to every concrete value. Must precede every path
     // below, which all assume scalar / pointer operands and would
     // mis-handle the struct.
-    if let Some(res) = cmp_nullable(cg, op, lhs, rhs, l_raw, r_raw)? {
+    if let Some(res) = cmp_nullable(cg, op, lhs, rhs, l_raw, r_raw, signedness)? {
         return Ok(res);
     }
     // `string | null` against a concrete `string`: content compare with a
@@ -75,20 +78,22 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     } else {
         (l_raw, r_raw)
     };
-    scalar_cmp(cg, op, l_raw, r_raw, unified_ty)
+    scalar_cmp(cg, op, l_raw, r_raw, unified_ty, signedness)
 }
 
 /// Numeric / char comparison once both operands are known scalars.
 /// Coerces each side to `common_ty` (the sema-stamped promotion result)
 /// and emits the float or integer predicate. Factored out so the
 /// `Nullable<value-primitive>` payload compare reuses the exact same
-/// rule on the unwrapped value.
+/// rule on the unwrapped value. `signedness` (the sema stamp) picks the
+/// `S*` vs `U*` order predicate on the integer path.
 fn scalar_cmp<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
     l_raw: BasicValueEnum<'ctx>,
     r_raw: BasicValueEnum<'ctx>,
     common_ty: &HirType,
+    signedness: ScalarSignedness,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = coerce_numeric(cg, l_raw, common_ty)?;
     let r = coerce_numeric(cg, r_raw, common_ty)?;
@@ -116,13 +121,20 @@ fn scalar_cmp<'ctx, 'hir>(
         }
         Ok(cmp_result.into())
     } else {
-        let pred = match op {
-            CmpOp::Eq => IntPredicate::EQ,
-            CmpOp::NotEq => IntPredicate::NE,
-            CmpOp::Less => IntPredicate::SLT,
-            CmpOp::LessEq => IntPredicate::SLE,
-            CmpOp::Greater => IntPredicate::SGT,
-            CmpOp::GreaterEq => IntPredicate::SGE,
+        // Equality is signedness-invariant; the ordering predicates split
+        // signed (`S*`) vs unsigned (`U*`) per the sema stamp. Every
+        // current scalar is signed, so the `S*` arm is taken today.
+        let pred = match (op, signedness.is_signed()) {
+            (CmpOp::Eq, _) => IntPredicate::EQ,
+            (CmpOp::NotEq, _) => IntPredicate::NE,
+            (CmpOp::Less, true) => IntPredicate::SLT,
+            (CmpOp::Less, false) => IntPredicate::ULT,
+            (CmpOp::LessEq, true) => IntPredicate::SLE,
+            (CmpOp::LessEq, false) => IntPredicate::ULE,
+            (CmpOp::Greater, true) => IntPredicate::SGT,
+            (CmpOp::Greater, false) => IntPredicate::UGT,
+            (CmpOp::GreaterEq, true) => IntPredicate::SGE,
+            (CmpOp::GreaterEq, false) => IntPredicate::UGE,
         };
         Ok(cg
             .ir()
@@ -157,6 +169,7 @@ fn cmp_nullable<'ctx, 'hir>(
     rhs: &HirExpr,
     l_raw: BasicValueEnum<'ctx>,
     r_raw: BasicValueEnum<'ctx>,
+    signedness: ScalarSignedness,
 ) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
     use crate::hir_codegen::nullable;
     // Identify the tagged-nullable side, its payload type, and the other
@@ -205,7 +218,7 @@ fn cmp_nullable<'ctx, 'hir>(
         let lv = nullable::extract_value(cg, nv)?;
         let rv = nullable::extract_value(cg, other_raw)?;
         let payload_cmp = expect_int(
-            scalar_cmp(cg, op, lv, rv, inner)?,
+            scalar_cmp(cg, op, lv, rv, inner, signedness)?,
             "nullable payload compare yields i1",
         )?;
         let both_present = cg
@@ -236,7 +249,7 @@ fn cmp_nullable<'ctx, 'hir>(
     // present flag. An absent nullable yields the `absent` constant.
     let value = nullable::extract_value(cg, nv)?;
     let value_cmp = expect_int(
-        scalar_cmp(cg, op, value, other_raw, inner)?,
+        scalar_cmp(cg, op, value, other_raw, inner, signedness)?,
         "nullable payload cmp yields i1",
     )?;
     let res =

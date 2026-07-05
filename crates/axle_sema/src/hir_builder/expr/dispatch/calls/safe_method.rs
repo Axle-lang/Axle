@@ -88,6 +88,7 @@ pub(crate) fn safe_method_call(
         span,
         HirType::Bool,
         HirExprKind::CmpBinary(HirCmpBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(recv_read),
             rhs: Box::new(null_lit),

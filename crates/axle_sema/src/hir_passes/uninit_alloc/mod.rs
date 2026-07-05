@@ -186,6 +186,7 @@ mod tests {
                 uninit_ok: false,
                 strategy: axle_hir::HirAllocStrategy::default(),
                 fill_byte: None,
+                headered: false,
             },
         )
     }
@@ -338,6 +339,7 @@ mod tests {
                         sp(),
                         HirType::I32,
                         HirExprKind::ArithBinary(HirArithBinary {
+                            signedness: axle_hir::ScalarSignedness::default(),
                             op: ArithOp::Add,
                             lhs: Box::new(local_expr(2)),
                             rhs: Box::new(lit_int(1)),

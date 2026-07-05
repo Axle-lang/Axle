@@ -115,8 +115,9 @@ impl HirVisitMut for AllocRouter {
                 uninit_ok,
                 strategy: strat,
                 fill_byte,
+                headered,
             } => {
-                *strat = strategy::decide_array_repeat(value, count, *uninit_ok);
+                *strat = strategy::decide_array_repeat(value, count, *uninit_ok, *headered);
                 // Stamp the byte-replicable fill byte alongside the tier so
                 // codegen reads it instead of re-classifying the lowered
                 // value. A `uninit_ok` buffer skips the fill entirely, so its

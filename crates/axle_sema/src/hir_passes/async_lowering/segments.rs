@@ -365,6 +365,7 @@ impl Segmenter<'_> {
             span,
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
+                signedness: axle_hir::ScalarSignedness::default(),
                 op: CmpOp::Eq,
                 lhs: Box::new(state),
                 rhs: Box::new(lit),

@@ -100,6 +100,13 @@ pub(super) fn analyses_schedule() -> Result<Schedule<HirProgram, (), ()>, OrderE
             index_signedness::run,
             flips = index_signedness
         ),
+        // Per-scalar-op signedness stamp on arithmetic / comparison /
+        // cast nodes (`sdiv`/`udiv`, `S*`/`U*`, `sext`/`zext`,
+        // `sitofp`/`uitofp`). No `AnalysesRun` bit — the stamp defaults to
+        // the conservative `Signed`, so an un-run pass cannot miscompile;
+        // it is verified through the emitted instruction, like
+        // `trait_box_synth`.
+        analysis!("scalar_signedness", scalar_signedness::run),
         // Per-fn effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
@@ -181,6 +188,7 @@ mod tests {
         "loop_arena_scope",
         "loop_unroll",
         "index_signedness",
+        "scalar_signedness",
         "main_signature",
         "tail_expr",
         "param_abi_attrs",

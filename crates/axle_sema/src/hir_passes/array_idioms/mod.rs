@@ -430,6 +430,7 @@ mod tests {
                 uninit_ok,
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
+                headered: false,
             },
         )
     }

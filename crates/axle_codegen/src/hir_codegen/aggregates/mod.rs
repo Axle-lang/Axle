@@ -351,6 +351,7 @@ mod tests {
                 uninit_ok: false,
                 strategy,
                 fill_byte,
+                headered: false,
             },
         );
         let f = HirFunction {
@@ -464,6 +465,7 @@ mod tests {
                 uninit_ok,
                 strategy,
                 fill_byte,
+                headered: false,
             },
         );
         let f = HirFunction {
@@ -620,6 +622,7 @@ mod tests {
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
                 // Rejected on the strategy before any fill is emitted.
                 fill_byte: None,
+                headered: false,
             },
         );
         let f = HirFunction {

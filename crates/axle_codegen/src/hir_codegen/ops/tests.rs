@@ -28,6 +28,7 @@ fn arith_add_compiles() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(int_lit(2)),
             rhs: Box::new(int_lit(3)),
@@ -49,6 +50,7 @@ fn cmp_less_than_compiles() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: CmpOp::Less,
             lhs: Box::new(int_lit(1)),
             rhs: Box::new(int_lit(2)),
@@ -107,6 +109,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         Span::dummy(),
         HirType::I64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -162,6 +165,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         Span::dummy(),
         HirType::F64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -397,6 +401,7 @@ fn binop_over_two_params_ir(op: ArithOp) -> String {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -455,6 +460,7 @@ fn arith_div_const_divisor_elides_guard() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Div,
             lhs: Box::new(lhs),
             rhs: Box::new(int_lit(7)),
@@ -511,6 +517,7 @@ fn arith_vector_unsigned_div_guards_zero_only() {
         Span::dummy(),
         vec_ty.clone(),
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Div,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -573,6 +580,7 @@ fn cmp_pointer_eq_uses_icmp() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(lhs),
             rhs: Box::new(null),
@@ -618,6 +626,7 @@ fn cmp_string_eq_calls_string_equals() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -678,6 +687,7 @@ fn arith_char_add_compiles_as_i32() {
         Span::dummy(),
         HirType::Char,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            signedness: axle_hir::ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),

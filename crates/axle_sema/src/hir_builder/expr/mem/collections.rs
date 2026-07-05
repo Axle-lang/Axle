@@ -73,6 +73,25 @@ pub(crate) fn array_repeat(
     array_repeat_with_target(ctx, value, count, None, span)
 }
 
+/// `array_repeat` for a store into a dynamic `T[]` slot (a class field,
+/// or any place whose free / bounds-check assume the
+/// `[ capacity | length ]` header). Forces the heap-with-header layout:
+/// stack promotion is skipped and the resulting `ArrayRepeat` carries
+/// `headered = true`, so codegen writes the header exactly like
+/// `malloc<T>(n)` and the field's `FreeArray` at `ptr - 16` matches the
+/// allocation. Without this an inline `T[N]` would be a headerless (often
+/// stack-promoted, thus also dangling) buffer freed as if headered — heap
+/// corruption.
+pub(crate) fn array_repeat_headered(
+    ctx: &mut LowerCtx,
+    value: &AstExpression,
+    count: &AstExpression,
+    target_elem: Option<&HirType>,
+    span: Span,
+) -> HirExpr {
+    array_repeat_impl(ctx, value, count, target_elem, true, span)
+}
+
 /// `array_repeat` with the declared element type threaded in as the
 /// fill value's target (e.g. `f32` from a `let a : f32[N] = f32[N]`
 /// declaration). The element type of `f32[N]` is named explicitly, but
@@ -90,6 +109,22 @@ pub(crate) fn array_repeat_with_target(
     value: &AstExpression,
     count: &AstExpression,
     target_elem: Option<&HirType>,
+    span: Span,
+) -> HirExpr {
+    array_repeat_impl(ctx, value, count, target_elem, false, span)
+}
+
+/// Shared body for [`array_repeat_with_target`] and
+/// [`array_repeat_headered`]. `headered` forces the heap-with-header
+/// dynamic-array layout: stack promotion is bypassed and the resulting
+/// `ArrayRepeat` node carries `headered = true` for `alloc_routing` +
+/// codegen to read.
+fn array_repeat_impl(
+    ctx: &mut LowerCtx,
+    value: &AstExpression,
+    count: &AstExpression,
+    target_elem: Option<&HirType>,
+    headered: bool,
     span: Span,
 ) -> HirExpr {
     let hir_value = match (&value.kind, target_elem) {
@@ -112,27 +147,33 @@ pub(crate) fn array_repeat_with_target(
         ctx.err(SemanticError::array_repeat_non_const(span));
     }
 
-    if let Some(c) = int_count {
-        if let Some(elem_bytes) = elem_ty.storage_size_bytes() {
-            // Saturating mul: if the multiplication overflows u64
-            // (only possible for absurd `count` values that the
-            // `STACK_ARRAY_MAX_COUNT` check rejects anyway), the
-            // saturated `u64::MAX` exceeds the threshold and falls
-            // through to the heap path. Never UB.
-            let total = elem_bytes.saturating_mul(c);
-            if c <= STACK_ARRAY_MAX_COUNT
-                && total <= STACK_ARRAY_BYTES_THRESHOLD
-                && is_side_effect_free(&hir_value)
-            {
-                let elements = (0..c).map(|_| hir_value.clone()).collect::<Vec<_>>();
-                return ctx.make_expr(
-                    span,
-                    HirType::Array {
-                        elem: Box::new(elem_ty),
-                        size: ArraySize::Static(c),
-                    },
-                    HirExprKind::ArrayInit(elements),
-                );
+    // A `headered` store into a dynamic `T[]` slot must stay on the
+    // heap-with-header path: a stack-promoted buffer carries no header and
+    // dangles once its frame pops, so the field's `FreeArray` at `ptr - 16`
+    // would corrupt the heap. Skip the promotion entirely for it.
+    if !headered {
+        if let Some(c) = int_count {
+            if let Some(elem_bytes) = elem_ty.storage_size_bytes() {
+                // Saturating mul: if the multiplication overflows u64
+                // (only possible for absurd `count` values that the
+                // `STACK_ARRAY_MAX_COUNT` check rejects anyway), the
+                // saturated `u64::MAX` exceeds the threshold and falls
+                // through to the heap path. Never UB.
+                let total = elem_bytes.saturating_mul(c);
+                if c <= STACK_ARRAY_MAX_COUNT
+                    && total <= STACK_ARRAY_BYTES_THRESHOLD
+                    && is_side_effect_free(&hir_value)
+                {
+                    let elements = (0..c).map(|_| hir_value.clone()).collect::<Vec<_>>();
+                    return ctx.make_expr(
+                        span,
+                        HirType::Array {
+                            elem: Box::new(elem_ty),
+                            size: ArraySize::Static(c),
+                        },
+                        HirExprKind::ArrayInit(elements),
+                    );
+                }
             }
         }
     }
@@ -153,6 +194,7 @@ pub(crate) fn array_repeat_with_target(
             // Stamped by `alloc_routing` alongside `strategy`; unresolved
             // until then.
             fill_byte: None,
+            headered,
         },
     )
 }
