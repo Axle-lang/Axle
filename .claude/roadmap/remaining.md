@@ -447,6 +447,23 @@ that still need investigation or are dependent on bigger fixes:
 Bugs surfaced by the public-book snippet-compilation sweep (each
 reproduced with a minimal program through `axle build` + run):
 
+- **Loop-local object smuggled to an outer local via `x = cur` reads a
+  re-zeroed stack slot on the next iteration.** When an in-loop
+  `new Wrap()` is stack-promoted (a single reused entry-block alloca) and
+  reassigned into an outer-scope local (`prev = cur`), that outer local
+  now aliases the reused slot; the body's per-iteration
+  `store zeroinitializer` then wipes it to 0 before the next iteration
+  reads `prev.value`, so a cross-iteration read observes 0 instead of the
+  previous object's value (e.g. an accumulator loop returns 10 instead of
+  20 — a wrong value, not a crash). Root cause is escape/tier: an object
+  that escapes its iteration through a reassigned outer local must not be
+  stack-promoted into a per-iteration-reused slot (it should stay
+  heap/arena, giving each `new` a distinct address). The sample
+  `compile_pass/memory/arena_loop_outer_alias_no_uaf.axle` was reshaped to
+  read the smuggled object *after* the loop (not chained across
+  iterations) so it stays a clean arena-scoping guard and does not depend
+  on this path. Unrelated to the `loop_arena_scope` origin-based fix
+  (which is correct — no arena mark/reset is emitted for this loop).
 - **Nested class-field of a heap object read across the `spawn`
   boundary SIGSEGVs.** A worker thread (`spawn` → `*Job`) that reads a
   *class-typed* field of a heap object composed on the spawning side
@@ -921,6 +938,20 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
 Note: `dyn Trait` is a clarity marker over the RTTI path today (no real
 fat pointer); that is a deliberate impl note, not a bug — see
 `sema/typing/traits-and-generics.md`.
+
+#### 5.12 Overload resolution — no ambiguity detection 🟢
+
+Source (folded): sprint-11 expr-call-dispatch audit (S3).
+
+`resolve_overload` (`hir_builder/expr/dispatch/calls/resolution.rs`) now
+scores candidates (exact `<` numeric-widened) and picks the tightest, but
+when two overloads tie on score the **first by declaration order wins
+silently** — no ambiguity diagnostic. A genuinely ambiguous call (two
+equally-specific overloads both accepting the args) should be an error,
+not an order-dependent pick. Deferred: low priority (no shipped code hits
+it; the corpus has no type-based overload set), but a real diagnostic gap.
+Fix when overloading gets first-class corpus coverage: emit an "ambiguous
+call" error when ≥2 candidates share the minimum score.
 
 ---
 
@@ -2083,3 +2114,32 @@ Throwable                                         [runtime/lang]
     ├── TimeoutException
     └── ParseException
 ```
+
+---
+
+## Sprint-11 remediation — deferred/open
+
+Findings from the sprint-11 consolidation audits that are **not** closed in this
+remediation pass — each needs a sema/runtime decision, an @architect call, or a
+repro test before it can land. Recorded here so nothing is lost when the audit
+blocks are pruned. Each line is `severity · file:construct · why deferred`.
+
+- 🟠 S2 · `codegen/hir_codegen/control.rs:39-60` (`null_coalesce`) + `.../loops/match_expr.rs:104` — mixed-width `match`-arm / branch phi coercion; blocked on the sema policy for arm/branch width unification (question for @architect/sema).
+- 🔴 S1 (latent) · `codegen/hir_codegen/alloc/array_free.rs:62-69` + `alloc/free.rs:88-109` — `FreeArray`/`Free` buffer-free is libc-only (mismatched-free on huge element arrays) and huge `munmap` size excludes the 16-B header (partial unmap); à confirmer against runtime + sema tier stamping.
+- 🟡 S3 (known BUG) · sema `alloc_routing` F6 — `malloc<T>(n)` dynamic-count `count * sizeof` i64 multiply is unchecked; needs an `axle_runtime` checked-size helper (mirrors the "heap-array dynamic-count overflow" issue).
+- 🟡 S2 (contractual) · sema `assignability` F1 — implicit integer narrowing is accepted while `float→int` is rejected (asymmetry); a documented-contract semantic decision to confirm.
+- 🟠 S2 · sema `hir_passes` — `array_idioms` alias map misses sub-expression reassignments (potential memcpy-overlap); LICM/CSE/strength-reduce assume non-trapping integer arithmetic; TRE lets owned-heap body locals ride on `drop_insertion` placement — all à confirmer with repro samples.
+- 🔴 S1 (à confirmer) · sema `drop_insertion` (`peel_to_local`) F1 — a single-owner backing initialised by field/index projection (`let b = obj.buf`) is not recognised as an alias → potential double-free; needs a compile_pass/integration repro to decide reachability.
+- 🟡 S3 (à confirmer) · `codegen/hir_codegen/aggregates/drop_enum.rs:140` + `enum_ctor.rs:79`/`match_enum.rs:35` — enum drop frees only `string` payloads (other owned payloads leak) and `disc as u64` truncation can alias discriminants; needs the sema gate confirmed (else E0xxx or a stamped fact).
+- 🟠 S2 (contract-hole) · `CONTRACT_DROP_REFCOUNT` F1 — `DropEnumPayload` "owning field" criterion re-derived in codegen (CONV-001); the fact should be stamped by sema.
+- 🟡 S2 · sema `hir_checks/ownership/borrow_escape.rs:132-144` — `is_escapable_ref` omits dynamic `Array`; a `mut` param mutated via method can raise a false E0281 (the two docs disagree); à confirmer what a `borrowed [T]` param lowers to.
+- 🟠 S2 (needs @architect/@lsp) · sema `hir_builder/pipeline/orchestrate.rs:100-104` — the `inline_trivial` flag doubles as the LSP-mode proxy across three sites; proposed `AnalysisMode { Codegen, Editor }` touches `AnalyzeOptions`/`LowerCtx`.
+- 🟠 S2 (à confirmer) · `codegen/hir_codegen/aggregates/struct_init` F1/F2 — a brace-literal on a class gets `__type_id` tag 0 and omitted fields leave a non-nullable pointer slot null; no sema guard rejecting `Name { … }` on a class was found — needs a sema gate / E0xxx.
+- 🟠 S2 (à confirmer) · `codegen/hir_codegen/ops` (shifts) — shift-amount poison/UB not guarded; à confirmer whether sema enforces the shift-range rule.
+- 🟡 S2/S3 (à confirmer) · `CONTRACT_TYPE_LAYOUT` F1/F2/F3 — type alias is an opaque newtype not a transparent alias (doc overstates); `HeapWeak<HandleClass>` routes to the `ptr` arm instead of the `i64` handle arm (latent width mismatch); a re-declared `message` on a throwable subclass can move it off physical index 0; each à confirmer for reachability.
+- 🟠 S2 · `CONTRACT_EFFECTS_MAY_THROW` F3 — anti-conservative skip-poll polarity: a `false`/missing `may_throw` verdict swallows an exception if the analysis did not run; assert `may_throw` ran before codegen.
+- 🟡 S2 (structural drift) · `CONTRACT_ALLOC_TIER` S2-1 — alloc-tier (phase 5) and free-tier (phase 3) are decided by separate stampers/readers; have `alloc_routing` produce the array-buffer drop fact (or add a phase-5 re-classification `debug_assert`) to close the drift channel.
+- 🟢 S4 (à confirmer) · `codegen/.../hash.rs:60-64` — local `SPLITMIX64_*` constants may duplicate a native `hashI64` finaliser in `axle_runtime`/`axle_stdlib` (SSOT to merge if a native one exists).
+- 🟡 S2 · sema `hir_builder/expr/ctrl/match_expr/mod.rs` (match audit F3) — the match result type is the first NON-`Error` arm's body type (poison-by-Error now fixed); a full **LUB** across arm types (so `match` on sub/super-class arms is order-independent) is still open — needs an `assignability`-driven join, @architect call.
+- 🟡 S3 · sema `type_def/enum_.rs::eval_const_int`/`apply_bin` vs `int_eval::try_eval` (types audit F3) — two const-int evaluators (AST-side for enum discriminants, HIR-side for expressions) must stay operator-for-operator in lockstep (e.g. `ShiftRight` → `checked_shr`); no watchdog enforces it. Extract a shared operator table (a `ConstInt` trait over AST/HIR) if the effort is justified.
+- 🟡 S3 (à confirmer) · sema `hir_builder/expr/coerce/type_ops.rs:146` (coercion audit) — the raw-`ptr` `unsafe` cast gate keys on `HirType::Ptr` only; a `Nullable<prim>` structural reinterpret escapes it. Broadening to `Nullable` is unsafe as-is: `peel_class_id` peels `Nullable`, so a managed `dog? as Animal?` upcast also classifies as `Reinterpret` and would be wrongly forced into `unsafe`. Needs confirming whether `Nullable<prim>` is even constructible before touching the gate — @architect.

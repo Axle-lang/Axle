@@ -26,7 +26,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0019 | Division by zero (literal RHS) |
 | E0021 | Unreachable code after a terminator |
 
-**Retired in this range** : E0007, E0011, E0012 (constructor helpers that no pass ever called). E0010 was retired and is now reused for the definite-assignment rule (read of a possibly-uninitialised local). E0020 was never minted (gap kept for symmetry with the pre-0021 unreachable diagnostic).
+**Retired in this range** : E0007, E0011, E0012 (constructor helpers no pass calls) and E0020 (an unminted gap, kept for symmetry with the E0021 unreachable diagnostic). E0010 is active — the definite-assignment rule (read of a possibly-uninitialised local).
 
 ## Abstract classes & methods (E0022-E0025) — **retired**
 
@@ -262,7 +262,7 @@ Monomorphisation-time rejections at the instantiation / call site. E0601 is mint
 - A trait-method **override / inherited signature mismatch** is **E0029** — conformance re-checks the full base chain, so an override whose signature drifts from the contract is caught.
 - A checked exception that escapes a **trait-typed call** is **E0005** — the call site enforces the trait method's declared `!` set exactly like a direct call.
 
-E0607 remains earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/remaining.md`). The previously-unguarded shape — a value typed as a trait with **zero implementing classes**, whose empty `trait_vtables` could ICE at codegen — is now caught upstream by **E0605**.
+E0607 is earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/remaining.md`). A value typed as a trait with **zero implementing classes** — whose empty `trait_vtables` could ICE at codegen — is caught upstream by **E0605**.
 
 ## Codegen errors
 
