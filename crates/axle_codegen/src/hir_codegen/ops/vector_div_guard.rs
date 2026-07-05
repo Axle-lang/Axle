@@ -25,7 +25,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     rv: inkwell::values::VectorValue<'ctx>,
     signed: bool,
 ) -> Result<(), CodegenError> {
-    use crate::hir_codegen::runtime::call_builder::emit_runtime_guard;
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
     use inkwell::{FloatPredicate, IntPredicate};
 
     let vec_ty = rv.get_type();
@@ -38,7 +38,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             zero,
             labels::LL_VDIV_GUARD_RZERO,
         )?;
-        (bad, "vector float division: a lane divisor is zero")
+        (bad, super::guard_msg::VEC_FLOAT_DIV)
     } else {
         let zero = vec_ty.const_zero();
         let r_is_zero =
@@ -50,10 +50,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
             // values), so a zero-only guard is both sufficient and
             // necessary (the signed overflow lane would abort on valid
             // unsigned operands like `255 / 255`).
-            (
-                r_is_zero,
-                "vector unsigned division: a lane divisor is zero",
-            )
+            (r_is_zero, super::guard_msg::VEC_UNSIGNED_DIV)
         } else {
             let elem = vec_ty.get_element_type().into_int_type();
             let neg_one_lane = elem.const_all_ones();
@@ -78,11 +75,7 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
                 .ir()
                 .and(r_is_neg_one, l_is_min, labels::LL_VDIV_GUARD_OVF)?;
             let bad = cg.ir().or(r_is_zero, overflow, labels::LL_VDIV_GUARD_BAD)?;
-            (
-                bad,
-                "vector signed division: a lane divisor is zero or triggers \
-                 INT_MIN / -1 overflow",
-            )
+            (bad, super::guard_msg::VEC_SIGNED_DIV)
         }
     };
 

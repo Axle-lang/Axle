@@ -301,8 +301,7 @@ fn emit_signed_div_guard<'ctx, 'hir>(
         labels::LL_SDIV_GUARD_PANIC,
         labels::LL_SDIV_GUARD_OK,
         labels::LL_SDIV_GUARD_ABORT,
-        "signed division: divisor is zero or operands trigger \
-         INT_MIN / -1 overflow",
+        super::guard_msg::SIGNED_DIV,
     )
 }
 
@@ -364,6 +363,6 @@ fn emit_float_div_guard<'ctx, 'hir>(
         labels::LL_FDIV_GUARD_PANIC,
         labels::LL_FDIV_GUARD_OK,
         labels::LL_FDIV_GUARD_ABORT,
-        "float division: divisor is zero",
+        super::guard_msg::FLOAT_DIV,
     )
 }
