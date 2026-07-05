@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0015
+// Calling a method the enum does not declare is rejected with E0015 —
+// method not found (the same code the struct / class paths emit). `Light`
+// declares `code()` but no `brightness()`, so the dispatch cannot resolve.
+
+enum Light {
+    Red,
+    Green,
+
+    fn code(self) : i32 {
+        return match this {
+            Light::Red => 0,
+            Light::Green => 1,
+        };
+    }
+}
+
+fn main() : i32 {
+    let l : Light = Light::Green;
+    return l.brightness();
+}

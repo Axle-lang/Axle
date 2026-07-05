@@ -108,7 +108,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .ok_or_else(|| internal_err(msg::class_type_not_found(class)))?;
         let methods = match def {
             axle_hir::HirTypeDef::Class { methods, .. }
-            | axle_hir::HirTypeDef::Struct { methods, .. } => methods,
+            | axle_hir::HirTypeDef::Struct { methods, .. }
+            | axle_hir::HirTypeDef::Enum { methods, .. } => methods,
             _ => return Err(internal_err(msg::type_id_not_class(class))),
         };
         let fn_id = methods

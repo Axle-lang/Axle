@@ -194,6 +194,7 @@ pub(in crate::hir_builder) fn synthesize_enum(
         name: enum_name.to_string(),
         backing,
         variants,
+        methods: Vec::new(),
         span,
     });
     ctx.naming.ids.insert_type(enum_name.to_string(), type_id);

@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 3
+// An associated function declares no `self` receiver and is reached through
+// the enum name (`Direction::default()`). It builds and returns a variant
+// value by value — a factory, dispatched statically like a struct associated
+// fn. Here `default()` yields `West` (index 3), and the caller matches it.
+
+enum Direction {
+    North,
+    East,
+    South,
+    West,
+
+    fn default() : Direction {
+        return Direction::West;
+    }
+
+    fn index(self) : i32 {
+        return match this {
+            Direction::North => 0,
+            Direction::East => 1,
+            Direction::South => 2,
+            Direction::West => 3,
+        };
+    }
+}
+
+fn main() : i32 {
+    let d : Direction = Direction::default();
+    let i : i32 = d.index();   // 3
+
+    Console::println(i);
+
+    if (i != 3) { exit(1); }
+
+    return i;
+}

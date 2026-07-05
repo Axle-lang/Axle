@@ -174,10 +174,10 @@ impl HirProgram {
     pub fn resolve_method(&self, class: TypeId, method: MethodId) -> Option<&HirFunction> {
         let (_, def) = self.types.get(class.0 as usize)?;
         let methods = match def {
-            HirTypeDef::Class { methods, .. } | HirTypeDef::Struct { methods, .. } => methods,
-            HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
-                return None
-            }
+            HirTypeDef::Class { methods, .. }
+            | HirTypeDef::Struct { methods, .. }
+            | HirTypeDef::Enum { methods, .. } => methods,
+            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => return None,
         };
         let fid = methods.get(method.0 as usize).copied()?;
         self.functions.get(fid.0 as usize)

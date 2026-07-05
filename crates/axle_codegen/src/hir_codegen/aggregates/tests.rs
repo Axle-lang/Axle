@@ -80,6 +80,7 @@ fn scoped_path_lowers_to_variant_index() {
     let color_id = hir.add_type(HirTypeDef::Enum {
         name: "Color".into(),
         backing: HirType::I32,
+        methods: Vec::new(),
         variants: vec![
             HirEnumVariant {
                 name: "Red".into(),
@@ -147,6 +148,7 @@ fn scoped_path_variants_have_distinct_indices() {
     let status_id = hir.add_type(HirTypeDef::Enum {
         name: "Status".into(),
         backing: HirType::I32,
+        methods: Vec::new(),
         variants: vec![
             HirEnumVariant {
                 name: "Ok".into(),

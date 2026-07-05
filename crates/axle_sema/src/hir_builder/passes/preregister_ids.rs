@@ -237,6 +237,24 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         span: Span,
     ) {
         self.register_type_name(ctx, &e.name, span);
+        // Reserve a `FunctionId` for every inherent enum method, mirroring
+        // `on_struct`. The per-declaration-position fids are the dispatch
+        // source of truth (`class_method_decl_fids`); pass 3's `on_enum`
+        // body lowering fills each reserved slot.
+        let Some(id) = ctx.naming.ids.lookup_type(&e.name) else {
+            return;
+        };
+        for m in &e.methods {
+            let qualified = naming::qualify(&e.name, &m.name);
+            let fid = self.take_fn(ctx, &qualified, span);
+            ctx.naming.ids.insert_function(qualified, fid);
+            ctx.naming
+                .sigs
+                .class_method_decl_fids
+                .entry(id)
+                .or_default()
+                .push(fid);
+        }
     }
 
     fn on_type_alias(

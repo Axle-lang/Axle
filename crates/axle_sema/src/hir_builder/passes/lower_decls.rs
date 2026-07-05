@@ -164,8 +164,9 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ));
             return;
         };
-        let def = type_def::enum_def(ctx, e, span);
+        let def = type_def::enum_def(ctx, id, e, span);
         ctx.program.set_type(id, def);
+        lower_enum_methods(ctx, e, id, span);
     }
 
     fn on_type_alias(
@@ -288,6 +289,45 @@ fn lower_struct_methods(
             ctx,
             &function::MethodCtx {
                 class_name: &s.name,
+                class_type_id: id,
+            },
+            fd,
+            span,
+        );
+        ctx.program.set_function(reserved, hf);
+    }
+}
+
+/// Lower each inherent enum method into the `FunctionId` reserved for its
+/// declaration position (`class_method_decl_fids`, declaration-order aligned
+/// with `decl.methods`). Mirrors [`lower_struct_methods`] for the enum body.
+/// An instance method (`self` receiver) takes the enum value by value; an
+/// associated function (no `self`) is dispatched via `EnumName::assoc(...)`.
+fn lower_enum_methods(
+    ctx: &mut LowerCtx,
+    e: &axle_ast::declaration::EnumDecl,
+    id: axle_hir::TypeId,
+    span: Span,
+) {
+    let fids: Vec<axle_hir::FunctionId> = ctx
+        .naming
+        .sigs
+        .class_method_decl_fids
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    for (pos, fd) in e.methods.iter().enumerate() {
+        let Some(reserved) = fids.get(pos).copied() else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &pre_pass_label::method(&naming::qualify(&e.name, &fd.name)),
+                span,
+            ));
+            continue;
+        };
+        let hf = function::convert_enum_method(
+            ctx,
+            &function::MethodCtx {
+                class_name: &e.name,
                 class_type_id: id,
             },
             fd,

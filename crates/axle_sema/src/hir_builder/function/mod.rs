@@ -190,7 +190,7 @@ pub(crate) fn convert_struct_method(
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
-    let is_instance = has_struct_self_receiver(decl);
+    let is_instance = has_self_receiver(decl);
     // The receiver is stripped from the user-visible parameter list: an
     // instance method's real arguments start after `self`.
     let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
@@ -218,12 +218,61 @@ pub(crate) fn convert_struct_method(
     builder.build(&decl.body)
 }
 
+/// Lower one inherent enum method into a `HirFunction`.
+///
+/// An enum is a value type (an inline tagged union) dispatched statically.
+/// An **instance** method (whose first source parameter is the `self` /
+/// `mut self` / `own self` receiver) receives the enum **by value**: the
+/// receiver is injected as a leading by-value `self : User(enum)` parameter
+/// (`with_value_self`), so `this` in the body resolves to a `Param` read of
+/// the enum value itself — an enum-typed scrutinee that `match this` matches
+/// on the variant tag directly, with no pointer to dereference. Because the
+/// receiver is by value, a `mut self` write mutates the callee's local copy
+/// only; a transforming method returns a new value instead. An **associated**
+/// function (no `self`) is a `StaticMethod` dispatched via `EnumName::assoc(...)`.
+pub(crate) fn convert_enum_method(
+    ctx: &mut LowerCtx,
+    mc: &MethodCtx<'_>,
+    decl: &AstFunctionDecl,
+    span: Span,
+) -> HirFunction {
+    let is_instance = has_self_receiver(decl);
+    // The receiver is stripped from the user-visible parameter list: an
+    // instance method's real arguments start after `self`.
+    let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
+        &decl.params[1..]
+    } else {
+        &decl.params
+    };
+    let return_type = resolve_type(ctx, &decl.return_type, span);
+    let throws = resolve_throws(ctx, &decl.throws, span);
+    let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
+        .with_params(user_params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        .async_flag(decl.is_async)
+        .native_flag(decl.is_native)
+        .inline_flag(decl.is_inline);
+    let builder = if is_instance {
+        // A by-value enum receiver: `this` is the enum value, not a pointer.
+        // The `Method` kind keeps dispatch on `HirCallTarget::Method`, and
+        // the `value_self` binding makes `this` lower to a `Param` read.
+        builder
+            .with_value_self(HirType::User(mc.class_type_id))
+            .with_kind(KindTemplate::Method(mc.class_type_id))
+    } else {
+        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
+    };
+    builder.build(&decl.body)
+}
+
 /// `true` when the method's first parameter is the `self` / `mut self` /
 /// `own self` receiver, so it is an instance method. The parser encodes a
 /// receiver as a leading parameter named [`naming::SELF_PARAM_NAME`] whose
 /// type is the `AxleType::Inferred` sentinel (a real parameter always
-/// carries an explicit annotated type), so the two are unambiguous.
-fn has_struct_self_receiver(decl: &AstFunctionDecl) -> bool {
+/// carries an explicit annotated type), so the two are unambiguous. Shared by
+/// the struct-body and enum-body method lowerings.
+fn has_self_receiver(decl: &AstFunctionDecl) -> bool {
     decl.params.first().is_some_and(|first| {
         first.name == naming::SELF_PARAM_NAME
             && matches!(first.param_type, axle_ast::AxleType::Inferred)

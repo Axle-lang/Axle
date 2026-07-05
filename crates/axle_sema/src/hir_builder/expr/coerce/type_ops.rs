@@ -553,6 +553,7 @@ mod tests {
         let id = ctx.program.push_type(axle_hir::HirTypeDef::Enum {
             name: "Color".into(),
             backing: HirType::I32,
+            methods: Vec::new(),
             variants: vec![],
             span: sp(),
         });
@@ -617,6 +618,7 @@ mod tests {
         let enum_id = ctx.program.push_type(axle_hir::HirTypeDef::Enum {
             name: "Color".into(),
             backing: HirType::I32,
+            methods: Vec::new(),
             variants: vec![],
             span: sp(),
         });

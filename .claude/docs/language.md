@@ -483,6 +483,46 @@ value: it is freed exactly once by a tag-keyed teardown at scope exit — a
 double-frees. Shared/weak references and dynamic arrays are not yet accepted
 as payloads.
 
+An enum may declare **inherent methods** and associated functions in its
+body, mirroring the struct-body method path; dispatch is always static (a
+direct call — no vtable, no RTTI tag):
+
+```axle
+enum Shape {
+    Circle(i32),
+    Rect(i32, i32),
+
+    fn area(self) : i32 {
+        return match this {           // `this` is the enum value
+            Shape::Circle(r) => r * r,
+            Shape::Rect(w, h) => w * h,
+        };
+    }
+
+    fn unit() : Shape { return Shape::Circle(1); }   // associated fn
+}
+
+let s : Shape = Shape::Rect(4, 6);
+let a : i32   = s.area();             // instance method, value receiver
+```
+
+- **Methods.** An **instance method** names its receiver as the first
+  parameter — `self`, `mut self`, or `own self` — and refers to the enum
+  through `this`. Because an enum is a value type, the receiver is passed
+  **by value**: `this` is the enum value itself, so `match this` dispatches
+  on the receiver's variant with no pointer to dereference. A `mut self`
+  body therefore mutates the callee's local copy only (reassigning `this`
+  is not an lvalue); a transforming method returns a new value instead.
+- A method with **no** `self` receiver is an **associated function**, called
+  on the type (`Shape::unit()`); it typically builds and returns a variant.
+- Calling a method the enum does not declare is E0015 (method not found),
+  the same code the struct / class paths emit. Enums conforming to a trait
+  is a separate, later feature — inherent methods only for now.
+
+The method forms are pinned by `enum_method_match_this.axle`,
+`enum_assoc_fn.axle`, and `enum_method_mut.axle` under
+`tests/samples/compile_pass/enums/`.
+
 ## Operators
 
 | Group | Operators |

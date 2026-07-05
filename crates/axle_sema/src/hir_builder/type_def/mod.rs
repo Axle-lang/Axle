@@ -167,8 +167,9 @@ mod tests {
                     span: sp(),
                 },
             ],
+            methods: vec![],
         };
-        let def = enum_def(&mut ctx, &decl, sp());
+        let def = enum_def(&mut ctx, TypeId::new(3), &decl, sp());
         let HirTypeDef::Enum { variants, .. } = def else {
             panic!();
         };
@@ -230,8 +231,9 @@ mod tests {
                     span: sp(),
                 },
             ],
+            methods: vec![],
         };
-        let _ = enum_def(&mut ctx, &decl, sp());
+        let _ = enum_def(&mut ctx, TypeId::new(3), &decl, sp());
         let errs = ctx.take_errors();
         assert!(
             errs.iter()

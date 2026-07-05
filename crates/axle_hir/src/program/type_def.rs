@@ -97,6 +97,14 @@ pub enum HirTypeDef {
         /// this width.
         backing: HirType,
         variants: Vec<HirEnumVariant>,
+        /// Inherent method ids declared in the enum body (bodies live as
+        /// top-level `HirFunction` entries after sema synthesis, one per
+        /// declaration position). `MethodId.0` indexes this vec — the same
+        /// contract the `Struct` / `Class` variants carry. An enum is a value
+        /// type with static dispatch: the receiver is the enum value passed
+        /// by value (`this` reads it directly, so `match this` sees the
+        /// variant), never through a vtable or RTTI tag.
+        methods: Vec<FunctionId>,
         /// Span of the enum identifier in the source declaration.
         span: Span,
     },

@@ -1,5 +1,6 @@
 //! Enum declarations and their variants.
 
+use super::function::FunctionDecl;
 use crate::expression::Expression;
 use crate::types::AxleType;
 use axle_diagnostics::Span;
@@ -11,6 +12,10 @@ pub struct EnumDecl {
     /// `None` defaults to `i32` at lowering.
     pub backing: Option<AxleType>,
     pub variants: Vec<EnumVariant>,
+    /// Inherent methods declared in the enum body (`fn area(self) : i32 {…}`).
+    /// A value type dispatched statically, mirroring the struct-body method
+    /// path; the receiver is the enum value.
+    pub methods: Vec<FunctionDecl>,
 }
 
 #[derive(Debug, Clone)]

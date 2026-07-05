@@ -227,6 +227,7 @@ fn test_decl_enum() {
         name: "Result".to_string(),
         backing: None,
         variants: vec![var_a, var_b],
+        methods: vec![],
     };
     let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 20), NodeId::new(9));
     assert!(matches!(
