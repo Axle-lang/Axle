@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 42
+// A `dyn Draw[]` is a heterogeneous trait-object array: each element is a
+// pointer to a tagged object. A class implementer is stored as its own
+// pointer; a struct / enum implementer is boxed into a tagged class-box
+// (§5.11.5) so its leading `__type_id` drives the same RTTI dispatch. The
+// array literal mixes all three — a class `Widget`, a struct `Panel`, and
+// an enum `Shape` — into one `dyn Draw[]`. Iterating and calling `.f()`
+// per element dispatches dynamically via the per-element RTTI switch, the
+// receiver coming from the array index. Sum = 10 (Widget) + 20 (Panel) +
+// 12 (Shape::Dot 12) = 42.
+trait Draw {
+    fn f() : i32;
+}
+
+class Widget : Draw {
+    v : i32;
+
+    constructor(v : i32) {
+        this.v = v;
+    }
+    fn f() : i32 {
+        return this.v;
+    }
+}
+
+struct Panel : Draw {
+    w : i32;
+
+    fn f(self) : i32 {
+        return this.w;
+    }
+}
+
+enum Shape : Draw {
+    Dot(i32),
+    Box(i32, i32),
+
+    fn f(self) : i32 {
+        return match this {
+            Shape::Dot(r) => r,
+            Shape::Box(w, h) => w * h,
+        };
+    }
+}
+
+fn main() : i32 {
+    let a : Widget = new Widget(10);
+    let b : Panel = Panel { w: 20 };
+    let c : Shape = Shape::Dot(12);
+
+    let items : dyn Draw[] = [a, b, c];
+
+    let sum : i32 = 0;
+    for (i of 0..3) {
+        sum = sum + items[i].f();
+    }
+    return sum;
+}

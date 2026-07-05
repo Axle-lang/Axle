@@ -209,6 +209,21 @@ stack slot the cases store into and the merge reads back, sidestepping a
 phi. After the merge, `exceptions::emit_post_call_unwind_check` polls
 once for an exception any case body may have stashed.
 
+**`dyn Trait[]` — trait-object arrays.** A `dyn Trait[]` is
+`HirType::Array { elem: User(trait_id), .. }`; `User(trait_id)` maps to an
+opaque pointer (`types.rs`), so the array is `[N x ptr]` — one object
+pointer per slot. Sema boxes any struct / enum / primitive element on
+coercion, so every stored value is already a tagged object pointer; the
+`aggregates::array_init` slot-by-slot store and `mem::index` load need no
+special case (a ptr element passes through `array_storage::widen_to_storage`
+unchanged). A `arr[i].m(…)` call reaches `trait_dispatch::lower` unchanged —
+the receiver is the loaded slot pointer, its `__type_id` selecting the row
+exactly as for any trait receiver. **Cleanup:** the literal is a stack
+`[N x ptr]` value owning nothing (class elements are dropped via their own
+locals, leak-free); a boxed value element is conservatively leaked
+(memory-safe), the same escaping-box residual §5.11.5 documents — no
+`FreeArray` / per-element drop is emitted for it.
+
 **The drift trap.** Conformance (`hir_checks::trait_conformance`) makes
 the implementor set exhaustive, so no live tag reaches the `switch`
 default arm. Should `trait_vtables` ever drift from the live class set,

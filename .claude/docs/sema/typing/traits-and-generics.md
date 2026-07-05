@@ -311,6 +311,47 @@ ICE at codegen on that uncommon path. Sema does not yet reject it — a
 dedicated zero-implementor guard (and its diagnostic) is a deferred roadmap
 item, not a minted code.
 
+### `dyn Trait[]` — heterogeneous trait-object arrays
+
+An array whose element type is a trait object holds a **pointer to a tagged
+object** per slot — a class implementer stored as its own pointer, or a
+struct / enum / primitive **boxed on coercion** (§5.11.5). The element type
+resolves like any array: `AxleType::Array { element_type: dyn Trait, .. }`
+→ `HirType::Array { elem: User(trait_id), size }` (`resolve_array`); the
+`is_dyn` marker is dropped, "trait-ness" recovered by the `HirTypeDef::Trait`
+check on `trait_id` — the same shape a single `dyn Trait` slot carries.
+
+The literal `[a, b, c]` is normally **homogeneous** (element type inferred
+from the first element). When a declared element type is threaded in and it
+is a trait object, `collections::array_init_with_target` instead **coerces
+each element into the trait slot** and takes the array's element type from
+the trait, not the first element — a class / struct / enum mix has no common
+concrete type, the trait is the shared one. Per element it runs the same
+`try_box_coercion` the argument / var-init boundaries use: a class flows in
+as its object pointer, a struct / enum / primitive is boxed into a tagged
+class-box, and a **non-implementer** is rejected with the element-type
+diagnostic (E0001, worded against the trait). The declared element type
+reaches the literal through `stmt::var_decl` (`let items : dyn Draw[] =
+[…]`), which threads `declared_array_elem` into `array_init_with_target`
+exactly as it already does for `ArrayRepeat`.
+
+Iterating and calling a method per element — `items[i].m(…)` — needs **no
+new machinery**: the `Index` expression's type is the array element type
+(`peel_indexable` → `User(trait_id)`), so `method_call` peels it to a trait
+and routes to `trait_method_call` (`HirCallTarget::TraitMethod`) just as a
+`Local` / `Param` / `Field` receiver would. The only new part is that the
+receiver came from an array index.
+
+**Ownership.** A `[a, b, c]` literal is a stack `[N x ptr]` value (no heap
+buffer, no length header), so it owns nothing itself and never double-frees.
+Class elements stay owned by their own locals and are dropped once at scope
+exit — leak-free. A **boxed** value element (`HeapAlloc<box>`) reached
+through the trait-typed array slot is a borrow-view neither `drop_insertion`
+nor `synth_dtor` claims, so it is **conservatively leaked** (memory-safe),
+exactly as an escaping boxed value through any trait-typed binding is today
+(§5.11.5 / `roadmap/remaining.md` item 5). Single-free of boxed elements
+awaits the same owned-trait representation.
+
 ## `@derive(...)`
 
 `@derive(Trait, …)` on a class is expanded at parse time
