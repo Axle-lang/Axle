@@ -75,6 +75,16 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // and branching into an already-terminated block would emit a
         // second terminator, which the LLVM verifier rejects.
         if !cg.current_block_is_terminated() {
+            // Sema accepts arms narrower than the match's result type (a
+            // `let x : i64 = match n { 0 => 1, _ => 2 }` whose literals
+            // are i32) and unifies them to `result_ty`; the store into
+            // `merge_alloca` (typed `result_ty`) needs the value at that
+            // exact width. Coerce here for the same reason `null_coalesce`
+            // coerces its fallback (`control.rs`). A no-op when the arm
+            // already matches (pointer-shaped or same-width results). Done
+            // inside the live-block guard so no cast lands in a terminated
+            // arm body.
+            let body_val = super::numeric::coerce_numeric(cg, body_val, result_ty)?;
             cg.ir().store(merge_alloca, body_val)?;
             cg.ir().br(merge_bb)?;
         }
@@ -235,7 +245,7 @@ fn match_struct<'ctx, 'hir>(
             Some(prev) => cg
                 .mcg
                 .builder
-                .build_and(prev, sub_match, labels::LL_MATCH_EQ)?,
+                .build_and(prev, sub_match, labels::LL_MATCH_AND)?,
         });
     }
     // The `fields.is_empty()` fast-path above guarantees `acc` is `Some` by the
@@ -264,7 +274,7 @@ fn match_or<'ctx, 'hir>(
     let mut acc = pattern_matches(cg, first, scrutinee, bindings)?;
     for branch in iter {
         let next = pattern_matches(cg, branch, scrutinee, bindings)?;
-        acc = cg.ir().or(acc, next, labels::LL_MATCH_EQ)?;
+        acc = cg.ir().or(acc, next, labels::LL_MATCH_OR)?;
     }
     Ok(acc)
 }
@@ -284,7 +294,7 @@ fn match_null_literal<'ctx, 'hir>(
     };
     cg.mcg
         .builder
-        .build_is_null(p, labels::LL_MATCH_EQ)
+        .build_is_null(p, labels::LL_MATCH_IS_NULL)
         .map_err(Into::into)
 }
 
@@ -342,7 +352,7 @@ fn match_int_range<'ctx, 'hir>(
         .int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
     cg.mcg
         .builder
-        .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
+        .build_and(ge_lo, lt_hi, labels::LL_MATCH_AND)
         .map_err(Into::into)
 }
 
@@ -383,7 +393,7 @@ fn coerce_to_int_type<'ctx, 'hir>(
     }
     cg.mcg
         .builder
-        .build_int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_EQ)
+        .build_int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_COERCE)
         .map_err(Into::into)
 }
 

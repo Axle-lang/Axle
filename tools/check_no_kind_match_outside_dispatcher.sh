@@ -33,7 +33,7 @@ WHITELIST=(
     'crates/axle_codegen/src/hir_codegen/concurrency/spawn.rs'
     'crates/axle_codegen/src/hir_codegen/mem/index/gep.rs'
     'crates/axle_codegen/src/hir_codegen/mem/index/receiver.rs'
-    'crates/axle_codegen/src/hir_codegen/loops/range.rs'
+    'crates/axle_codegen/src/hir_codegen/loops/range/compare.rs'
     'crates/axle_codegen/src/hir_codegen/expr/args.rs'
 )
 

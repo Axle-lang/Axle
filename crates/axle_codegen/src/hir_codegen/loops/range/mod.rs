@@ -9,49 +9,73 @@
 use super::metadata;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::dispatch_stmt::lower_block;
-use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::slot::LocalSlot;
-use crate::hir_codegen::{LoopContext, ProgramCodegen};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_codegen_kernel::expect_int;
 use axle_hir::{HirBlock, HirExpr};
 use inkwell::values::{BasicValueEnum, IntValue};
 
-/// Emit `i = i + 1` on the for-of-range induction with both `nsw`
-/// and `nuw` flags.
+mod compare;
+use compare::{emit_range_compare, unpack_range_pattern, RangeCompare};
+
+/// Whether the induction step may carry the `nuw` (no-unsigned-wrap)
+/// flag. Only sound when sema proved both range bounds ≥ 0
+/// (`RangeSignedness::BothNonNeg`): a range that can start negative
+/// (`for i of -5..5`) steps through `-1 → 0`, i.e. `add (0xFFFF_FFFF),
+/// 1`, an unsigned wrap that `nuw` would turn into poison — and the
+/// header then branches on that poison (immediate UB). The signed
+/// `nsw` flag stays sound under the `hi < TYPE_MAX` precondition
+/// regardless of bound sign, so it is applied unconditionally.
+#[derive(Clone, Copy)]
+enum InductionNuw {
+    /// Both bounds proven non-negative → `nuw` is sound.
+    Allowed,
+    /// Bounds may be negative → `nsw` only.
+    Forbidden,
+}
+
+/// Emit `i = i + 1` on the for-of-range induction with `nsw`, and
+/// `nuw` only when `nuw == InductionNuw::Allowed`.
 ///
 /// Range semantics: the effective interval is `[lo, hi)` for an
 /// exclusive `lo..hi` and `[lo, hi]` for an inclusive `lo..=hi`.
-/// **Precondition for the overflow flags**: `hi < TYPE_MAX` of the
+/// **Precondition for the `nsw` flag**: `hi < TYPE_MAX` of the
 /// element type. The post-increment runs once past the last in-range
 /// value (`hi` exclusive, or `hi + 1` after the inclusive `hi`); with
 /// `hi == TYPE_MAX` on an inclusive range that final `+ 1` would
-/// overflow and `nsw nuw` makes the result poison. Sema's
-/// `range_check` is the layer that would reject a literal inclusive
-/// range reaching the type's max; for non-literal bounds the case is
-/// statically undecidable and the precondition is the caller's
-/// contract. inkwell exposes `nsw_add` and `nuw_add` separately; we
-/// run `nsw_add` first then patch on `nuw` via `LLVMSetNUW` so the
-/// resulting instruction carries both flags. Without `nuw`,
-/// IndVarSimplify can't pick the canonical i64 widening — clang/rust
-/// emit `add nuw nsw` here too.
+/// overflow and `nsw` makes the result poison. Sema's `range_check`
+/// is the layer that would reject a literal inclusive range reaching
+/// the type's max; for non-literal bounds the case is statically
+/// undecidable and the precondition is the caller's contract.
+/// **`nuw` is gated on `both_bounds_nonneg`**: the comparison predicate
+/// (`emit_range_compare`) already drops to signed `SLT`/`SLE` for a
+/// range that can start negative, so the increment must match — a
+/// `nuw` on `-1 + 1` poisons the phi and the header branch reads
+/// poison. inkwell exposes `nsw_add` and `nuw_add` separately; we run
+/// `nsw_add` first then patch on `nuw` via `LLVMSetNUW`. When `nuw` is
+/// allowed the instruction carries both flags (as clang/rust emit
+/// here), which lets IndVarSimplify pick the canonical i64 widening.
 fn build_induction_inc<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     i_int: IntValue<'ctx>,
     one: IntValue<'ctx>,
+    nuw: InductionNuw,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let next = cg
         .mcg
         .builder
         .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
-    // SAFETY: `next` is a fresh add instruction we own — inkwell's
-    // `build_int_nsw_add` always returns an add — and setting an
-    // additional flag is a pure annotation that doesn't change the
-    // result type or ABI.
-    unsafe {
-        use inkwell::llvm_sys::core::LLVMSetNUW;
-        use inkwell::values::AsValueRef;
-        LLVMSetNUW(next.as_value_ref(), 1);
+    if let InductionNuw::Allowed = nuw {
+        // SAFETY: `next` is a fresh add instruction we own — inkwell's
+        // `build_int_nsw_add` always returns an add — and setting an
+        // additional flag is a pure annotation that doesn't change the
+        // result type or ABI.
+        unsafe {
+            use inkwell::llvm_sys::core::LLVMSetNUW;
+            use inkwell::values::AsValueRef;
+            LLVMSetNUW(next.as_value_ref(), 1);
+        }
     }
     Ok(next)
 }
@@ -112,6 +136,15 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // only when both `lo` and `hi` are provably ≥ 0, which is exactly
     // when the unsigned loop predicate (`ULT`/`ULE`) is sound.
     let both_bounds_nonneg = matches!(range.signedness, axle_hir::RangeSignedness::BothNonNeg);
+    // The induction step mirrors the comparison predicate's signedness:
+    // `nuw` is sound only when both bounds are proven ≥ 0. A range that
+    // can start negative steps through `-1 → 0` and a `nuw` add there
+    // poisons the phi (and the header branches on that poison — UB).
+    let induction_nuw = if both_bounds_nonneg {
+        InductionNuw::Allowed
+    } else {
+        InductionNuw::Forbidden
+    };
 
     // Sema marks the for-of induction variable `Const` (mutate
     // check, Phase 2.4) — it's bound once per iteration and never
@@ -184,10 +217,17 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // body itself; otherwise it's the dedicated update block.
     let (next_value, increment_bb) = match update_bb {
         Some(ub) => (
-            emit_range_update(cg, ub, i_value, header_bb, vectorize_hint)?,
+            emit_range_update(cg, ub, i_value, header_bb, vectorize_hint, induction_nuw)?,
             ub,
         ),
-        None => emit_range_increment_in_body_tail(cg, body_bb, i_value, header_bb, vectorize_hint)?,
+        None => emit_range_increment_in_body_tail(
+            cg,
+            body_bb,
+            i_value,
+            header_bb,
+            vectorize_hint,
+            induction_nuw,
+        )?,
     };
 
     // Phi can only be wired once both predecessors exist —
@@ -211,69 +251,6 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     Ok(())
 }
 
-/// Step 1 — destructure for-of pattern + RangeBinary iterable.
-/// Sema must only route a RangeBinary to this lowering, so a
-/// non-Range iterable is a sema bug surfaced as Internal.
-fn unpack_range_pattern<'a>(
-    pattern: &axle_hir::HirForPattern,
-    iterable: &'a HirExpr,
-) -> Result<(axle_hir::LocalId, &'a axle_hir::HirRangeBinary), CodegenError> {
-    use axle_hir::{HirExprKind, HirForPattern};
-    let local_id = match pattern {
-        HirForPattern::Identifier(id) => *id,
-        HirForPattern::Destructure(_) => {
-            return Err(internal_err(msg::FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED));
-        }
-    };
-    let range = match &iterable.kind {
-        HirExprKind::RangeBinary(r) => r,
-        _ => {
-            return Err(internal_err(msg::FOR_OF_RANGE_NOT_RANGEBINARY));
-        }
-    };
-    Ok((local_id, range))
-}
-
-/// Header step — emit `i < hi` (or `i <= hi`) in the current
-/// block and branch to `body_bb` / `exit_bb`. The phi for `i` was
-/// already created by the caller; we just consume its SSA value.
-/// The shape of a range-loop bounds test: the induction value, the
-/// element type, the upper bound, the two target blocks, and the two
-/// flags (inclusivity + signedness) that pick the LLVM predicate.
-/// Grouped so the seven shape parameters travel as one named unit.
-struct RangeCompare<'ctx, 'a> {
-    i_value: BasicValueEnum<'ctx>,
-    elem_ty: &'a axle_hir::HirType,
-    hi_expr: &'a HirExpr,
-    inclusive: bool,
-    body_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    both_bounds_nonneg: bool,
-}
-
-fn emit_range_compare<'ctx, 'hir, 'a>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cmp: RangeCompare<'ctx, 'a>,
-) -> Result<(), CodegenError> {
-    let hi_val = cg.lower_expr(cmp.hi_expr)?;
-    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
-    let pred = match (cmp.inclusive, cmp.both_bounds_nonneg) {
-        (true, true) => inkwell::IntPredicate::ULE,
-        (true, false) => inkwell::IntPredicate::SLE,
-        (false, true) => inkwell::IntPredicate::ULT,
-        (false, false) => inkwell::IntPredicate::SLT,
-    };
-    let cond = cg.ir().int_compare(
-        pred,
-        expect_int(cmp.i_value, "range induction value is an integer")?,
-        expect_int(hi_val, "range upper bound is an integer")?,
-        labels::LL_LOOP_IND_CMP,
-    )?;
-    let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;
-    branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
-    Ok(())
-}
-
 /// Step 5 — body BB: push the loop context (so `break`/`continue`
 /// land on the right BBs), lower the body. Does **not** emit the
 /// trailing branch on its own — the caller decides whether the
@@ -290,27 +267,14 @@ fn emit_range_body<'ctx, 'hir>(
     exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.ir().position(body_bb);
-    let cleanup_depth = cg.current_cleanup_depth();
-    let defer_depth = cg.current_defer_depth();
-    let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
-    let finally_depth = cg.current_finally_depth();
-    cg.state.scopes.loop_stack.push(LoopContext {
-        continue_block: continue_target,
-        break_block: exit_bb,
-        cleanup_depth,
-        defer_depth,
-        ffi_string_depth,
-        finally_depth,
-        // Range-driven for-of / for-in lower outside `HirLoopBuilder`
-        // and carry no per-iteration arena mark. Sema's
-        // `loop_arena_scope` keeps `arena_per_iteration = false` on
-        // `ForOf` precisely because this lowering can't honour it, so
-        // `None` here matches the stamped flag rather than dropping a
-        // promised reset. Per-iteration reset would mirror
-        // `HirLoopBuilder::build` (emit_arena_mark before the body,
-        // reset on every exit edge).
-        arena_mark: None,
-    });
+    // Range-driven for-of / for-in lower outside `HirLoopBuilder` and
+    // carry no per-iteration arena mark (`arena_mark: None`). Sema's
+    // `loop_arena_scope` keeps `arena_per_iteration = false` on `ForOf`
+    // precisely because this lowering can't honour it, so `None` here
+    // matches the stamped flag rather than dropping a promised reset.
+    // Per-iteration reset would mirror `HirLoopBuilder::build`
+    // (emit_arena_mark before the body, reset on every exit edge).
+    let ffi_string_depth = cg.push_loop_context(continue_target, exit_bb, None);
     lower_block(cg, body)?;
     // Free this iteration's owned FFI strings before the back-edge, as
     // break / continue do — else the slot is overwritten next iteration
@@ -345,12 +309,13 @@ fn emit_range_update<'ctx, 'hir>(
     i_value: BasicValueEnum<'ctx>,
     header_bb: inkwell::basic_block::BasicBlock<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
+    nuw: InductionNuw,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Close the body's fall-through if it's still open — the body
     // lowering does not emit its own trailing branch.
     cg.branch_if_live(update_bb)?;
     cg.ir().position(update_bb);
-    emit_latch(cg, i_value, header_bb, vectorize_hint)
+    emit_latch(cg, i_value, header_bb, vectorize_hint, nuw)
 }
 
 /// Emit `next = i + 1` and the unconditional back-edge to `header_bb`
@@ -362,10 +327,11 @@ fn emit_latch<'ctx, 'hir>(
     i_value: BasicValueEnum<'ctx>,
     header_bb: inkwell::basic_block::BasicBlock<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
+    nuw: InductionNuw,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i_int = expect_int(i_value, "range induction value is an integer")?;
     let one = i_int.get_type().const_int(1, false);
-    let next = build_induction_inc(cg, i_int, one)?;
+    let next = build_induction_inc(cg, i_int, one, nuw)?;
     let latch_br = cg.ir().br(header_bb)?;
     if let Some(hint) = vectorize_hint {
         metadata::attach_loop_metadata(cg, latch_br, hint)?;
@@ -404,6 +370,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     i_value: BasicValueEnum<'ctx>,
     header_bb: inkwell::basic_block::BasicBlock<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
+    nuw: InductionNuw,
 ) -> Result<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>), CodegenError> {
     // Body lowering may have moved the builder to a downstream BB
     // (e.g. through an `if` merge). The increment must land on the
@@ -421,10 +388,10 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
         let function = cg.current_function()?;
         let dead_bb = cg.ir().append_in(function, labels::LL_FOR_UPDATE_DEAD);
         cg.ir().position(dead_bb);
-        let next = emit_latch(cg, i_value, header_bb, vectorize_hint)?;
+        let next = emit_latch(cg, i_value, header_bb, vectorize_hint, nuw)?;
         return Ok((next, dead_bb));
     }
 
-    let next = emit_latch(cg, i_value, header_bb, vectorize_hint)?;
+    let next = emit_latch(cg, i_value, header_bb, vectorize_hint, nuw)?;
     Ok((next, increment_bb))
 }

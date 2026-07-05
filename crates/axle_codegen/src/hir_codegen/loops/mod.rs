@@ -3,12 +3,12 @@
 //! [`HirLoopBuilder`] captures the variation as [`LoopShape`] and
 //! runs the shared plumbing in one place: allocate basic blocks,
 //! seed the pre-header branch, position on the condition block,
-//! push a [`LoopContext`], lower the body, conditionally branch
+//! push a `LoopContext` (via `push_loop_context`), lower the body,
+//! conditionally branch
 //! back, land on the exit block.
 
 use super::dispatch_stmt::lower_block;
 use super::optimization::metadata::branch_weights::{self, BranchProfile};
-use super::LoopContext;
 use super::ProgramCodegen;
 use super::{alloc, dispatch_stmt};
 use crate::error::{internal_err, msg, CodegenError};
@@ -147,24 +147,12 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::DoWhile => header_bb, // header is the cond block here
             LoopShape::For => update_bb.unwrap_or(header_bb),
         };
-        let cleanup_depth = cg.current_cleanup_depth();
-        let defer_depth = cg.current_defer_depth();
-        let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
-        let finally_depth = cg.current_finally_depth();
         let arena_mark = if arena_per_iteration {
             Some(alloc::arena_inline::emit_arena_mark(cg)?)
         } else {
             None
         };
-        cg.state.scopes.loop_stack.push(LoopContext {
-            continue_block: continue_target,
-            break_block: exit_bb,
-            cleanup_depth,
-            defer_depth,
-            ffi_string_depth,
-            finally_depth,
-            arena_mark,
-        });
+        let ffi_string_depth = cg.push_loop_context(continue_target, exit_bb, arena_mark);
         lower_block(cg, body)?;
         // End-of-iteration cleanups before the back-edge, as break /
         // continue do in `stmt::break_continue`.

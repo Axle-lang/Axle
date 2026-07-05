@@ -20,14 +20,19 @@ use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
 /// `a..b` / `a..=b` — emit a `{ T start, T end, i1 inclusive }`
-/// struct value.
+/// struct value. The element type is peeled from `range_ty`'s
+/// `Range(elem)` payload (stamped by sema) here rather than in the
+/// dispatcher, keeping the dispatcher a pure router.
 pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lo: &HirExpr,
     hi: &HirExpr,
     inclusive: bool,
-    elem_ty: &HirType,
+    range_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let elem_ty = range_ty
+        .range_elem()
+        .ok_or_else(|| internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE))?;
     let elem_ll = cg.mcg.type_mapper.map(elem_ty)?;
     let bool_ll = cg.context.bool_type().as_basic_type_enum();
     let struct_ty = cg.context.struct_type(&[elem_ll, elem_ll, bool_ll], false);
@@ -45,7 +50,7 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     // that's IR we don't have to emit, at -O1 mem2reg would dissolve
     // it anyway. Falls through to the runtime path when either bound
     // depends on a runtime value (function arg, loop var, …).
-    if let Some(folded) = try_const_range(cg, lo_v, hi_v, inc_v) {
+    if let Some(folded) = try_const_range(struct_ty, lo_v, hi_v, inc_v) {
         return Ok(folded);
     }
 
@@ -76,13 +81,14 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
 }
 
 /// Returns a folded `Range<T>` const struct value when all three
-/// fields are LLVM constants. The struct type built here mirrors
-/// the runtime path bit-for-bit, so consumers (loop lowering,
-/// function args carrying a `Range<T>`) see the same shape either
-/// way. Returns `None` when any field is a non-const SSA value;
-/// the caller then runs the alloca/store/load fallback.
-fn try_const_range<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+/// fields are LLVM constants. Reuses the exact `struct_ty` the runtime
+/// path built (`{ T, T, i1 }`), so the const and runtime layouts cannot
+/// drift and consumers (loop lowering, function args carrying a
+/// `Range<T>`) see the same shape either way. Returns `None` when any
+/// field is a non-const SSA value; the caller then runs the
+/// alloca/store/load fallback.
+fn try_const_range<'ctx>(
+    struct_ty: inkwell::types::StructType<'ctx>,
     lo: BasicValueEnum<'ctx>,
     hi: BasicValueEnum<'ctx>,
     inc: inkwell::values::IntValue<'ctx>,
@@ -92,10 +98,6 @@ fn try_const_range<'ctx, 'hir>(
     if !inc.is_const() {
         return None;
     }
-    let struct_ty = cg.context.struct_type(
-        &[lo.get_type(), hi.get_type(), inc.get_type().into()],
-        false,
-    );
     let s = struct_ty.const_named_struct(&[lo_const, hi_const, inc.into()]);
     Some(s.into())
 }
