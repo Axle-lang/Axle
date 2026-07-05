@@ -88,14 +88,27 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// allocators (`sizeof(T)` is an `i64`).
     ///
     /// The declared argument width is taken from the *value* passed in,
-    /// not from the runtime symbol's canonical C signature. The caller
-    /// is therefore responsible for handing over a value whose width
-    /// matches the runtime — e.g. allocator size arguments are `usize`
-    /// (`i64` on a 64-bit target), so the site must `sext`/`zext` a
-    /// narrower count up first. A mismatch is caught structurally by
-    /// `declare_runtime_fn`'s signature-conflict guard as soon as a
-    /// second site declares the same symbol with a different width.
+    /// not from the runtime symbol's canonical C signature. Every runtime
+    /// primitive that takes an integer takes a `size_t` (allocator byte
+    /// sizes), an arena mark, or an array index / length — all `i64` on
+    /// the 64-bit target ABI. `declare_runtime_fn`'s signature-conflict
+    /// guard only catches a width drift once a *second* site redeclares
+    /// the same symbol with a different width; the first site to declare a
+    /// symbol silently pins whatever width it hands over. The debug guard
+    /// below pins the canonical width so a narrow value (a missing
+    /// `sext`/`zext`) fails loudly in debug instead of declaring the
+    /// symbol at the wrong width and corrupting an allocation size.
     pub(in crate::hir_codegen) fn arg_int(self, v: inkwell::values::IntValue<'ctx>) -> Self {
+        // A future runtime symbol that genuinely takes a narrower integer
+        // should extend this helper (add a widthed shortcut) rather than
+        // route a non-i64 value through the size_t path.
+        debug_assert!(
+            v.get_type() == self.cg.context.i64_type(),
+            "RuntimeCall::arg_int: runtime integer arguments are i64 (size_t / \
+             index / length) on the target ABI; got a {}-bit value — the call \
+             site must widen it before handing it to a runtime primitive",
+            v.get_type().get_bit_width()
+        );
         let ty = v.get_type();
         self.arg(
             BasicMetadataValueEnum::IntValue(v),

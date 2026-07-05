@@ -153,6 +153,13 @@ pub(in crate::hir_codegen) fn scalar_byte_size(
                 None
             }
         }
+        // Every pointer is 8 bytes on the 64-bit target — matches
+        // `array::alloc::static_size_bytes` and sema's
+        // `HirType::storage_size_bytes`, so a pointer-element array folds
+        // its `count * sizeof(elem)` extent to a literal on all three
+        // paths rather than diverging (this path previously returned
+        // `None` and fell back to the `ptrtoint sizeof` constexpr).
+        BasicTypeEnum::PointerType(_) => Some(8),
         _ => None,
     }
 }
@@ -215,4 +222,55 @@ fn emit_loop_fill<'ctx, 'hir>(
 
     cg.ir().position(exit_bb);
     Ok(())
+}
+
+#[cfg(test)]
+mod size_inclusion_tests {
+    use super::super::alloc::static_size_bytes;
+    use super::scalar_byte_size;
+    use axle_hir::HirType;
+    use inkwell::context::Context;
+    use inkwell::types::BasicTypeEnum;
+    use inkwell::AddressSpace;
+
+    /// Sema ⊆ codegen: every primitive byte size sema computes via
+    /// `HirType::storage_size_bytes` must be reproduced *identically* by
+    /// BOTH codegen tables (`static_size_bytes` and `scalar_byte_size`).
+    /// A divergence here is exactly the miscompile the unified tables
+    /// exist to prevent — a fill / alloc byte extent that disagrees with
+    /// the size sema used to route the allocation tier. The pointer row
+    /// is the gap this guard closes: `scalar_byte_size` used to return
+    /// `None` for a pointer element while the other two returned 8.
+    #[test]
+    fn test_codegen_size_tables_match_sema_storage_size_bytes() {
+        let ctx = Context::create();
+        let ptr = ctx.ptr_type(AddressSpace::default());
+        // Each row pairs a primitive `HirType` sema can size with the
+        // LLVM `BasicTypeEnum` codegen lowers it to.
+        let cases: [(HirType, BasicTypeEnum); 9] = [
+            (HirType::I8, ctx.i8_type().into()),
+            (HirType::Bool, ctx.i8_type().into()),
+            (HirType::I16, ctx.i16_type().into()),
+            (HirType::I32, ctx.i32_type().into()),
+            (HirType::Char, ctx.i32_type().into()),
+            (HirType::F32, ctx.f32_type().into()),
+            (HirType::I64, ctx.i64_type().into()),
+            (HirType::F64, ctx.f64_type().into()),
+            (HirType::Ptr(None), ptr.into()),
+        ];
+        for (hir_ty, ll_ty) in &cases {
+            let sema = hir_ty.storage_size_bytes();
+            assert!(sema.is_some(), "test setup: sema must size {hir_ty:?}");
+            assert_eq!(
+                static_size_bytes(*ll_ty),
+                sema,
+                "static_size_bytes diverges from sema storage_size_bytes for {hir_ty:?}"
+            );
+            assert_eq!(
+                scalar_byte_size(*ll_ty),
+                sema,
+                "scalar_byte_size diverges from sema storage_size_bytes for {hir_ty:?}"
+            );
+        }
+    }
 }

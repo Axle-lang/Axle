@@ -300,6 +300,11 @@ pub const FOR_OF_RANGE_INDUCTION_UNBOUND: &str =
     "for_of_range: induction local must be bound when lowering the loop exit";
 pub const FOR_OF_RANGE_ELEM_NOT_INTEGER: &str =
     "for_of_range: range element type is not an integer — sema's hir_checks::range_check (E0518) must reject a floating-point for-of range before codegen";
+pub const FOR_OF_RANGE_ARENA_PER_ITERATION: &str =
+    "for_of_range: sema stamped arena_per_iteration=true on a ForOf, but the range \
+     lowering engine emits no per-iteration arena mark/reset — loop_arena_scope keeps \
+     ForOf at false because this engine cannot honour it; a true value would silently \
+     leak the arena on every iteration, so it is refused loudly instead";
 
 /// `set_metadata` for `!llvm.loop` failed — wraps the inkwell error
 /// so the diagnostic carries the underlying cause.

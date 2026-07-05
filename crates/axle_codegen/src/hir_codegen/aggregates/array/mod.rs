@@ -29,9 +29,11 @@ pub(in crate::hir_codegen) use repeat::array_repeat;
 // fast path).
 pub(in crate::hir_codegen) use fill::scalar_byte_size;
 
-// The static element-storage byte size (pointer-aware, unlike
-// `scalar_byte_size`) is reused by `mem::malloc_array` to fold a
-// constant-count dynamic-array allocation to a single literal byte
-// size — LLVM 18 rejects `mul`/`add` constant expressions in bitcode,
-// so the header arithmetic must stay literal.
+// The static element-storage byte size is reused by
+// `mem::malloc_array` to fold a constant-count dynamic-array allocation
+// to a single literal byte size — LLVM 18 rejects `mul`/`add` constant
+// expressions in bitcode, so the header arithmetic must stay literal.
+// It agrees with `scalar_byte_size` and sema's
+// `HirType::storage_size_bytes` on every primitive (a `fill::tests`
+// guard locks the inclusion).
 pub(in crate::hir_codegen) use alloc::static_size_bytes;

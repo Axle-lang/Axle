@@ -312,6 +312,18 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
     use axle_hir::HirType;
     match &fo.iterable.ty {
         HirType::Range(elem_ty) => {
+            // The range engine (`range::for_of_range`) lowers outside
+            // `HirLoopBuilder` and emits no per-iteration arena mark /
+            // reset. Sema's `loop_arena_scope` keeps `arena_per_iteration
+            // = false` on every `ForOf` precisely because this engine
+            // cannot honour it. Reading the stamped field here turns that
+            // cross-crate contract into a mechanical guard: a future sema
+            // pass that ever stamps `true` on a `ForOf` fails loudly here
+            // instead of silently dropping the promised reset and leaking
+            // the arena each iteration.
+            if fo.meta.arena_per_iteration {
+                return Err(internal_err(msg::FOR_OF_RANGE_ARENA_PER_ITERATION));
+            }
             // Sema has already combined the source-level `@vectorize`
             // hint with the heuristic detectors (small-trip + nested →
             // disable, non-affine indexed read → boost) into one
