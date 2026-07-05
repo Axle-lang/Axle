@@ -125,11 +125,7 @@ impl Walker<'_> {
         // dtor-then-`libc::free` at the raw pointer (no header offset).
         // Reached only for bindings `handle_stmt` registered with a real
         // heap init, so the `free` is the sole release.
-        let nullable = matches!(
-            &local_ty,
-            HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapOwned(_))
-        );
-        if nullable || matches!(&local_ty, HirType::HeapOwned(_)) {
+        if let Some(nullable) = super::drop_owned_object_nullable(&local_ty) {
             let class_id = local_ty
                 .peel_class_id()
                 .filter(|c| self.destructors.contains(c));

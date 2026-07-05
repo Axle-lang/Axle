@@ -49,9 +49,13 @@ Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 
 **Generic stdlib collections — owned element teardown.**
 A `HashMap` / `HashSet` / `ArrayList` synthesises a field-freeing destructor
-per monomorphised instance (`hir_builder::synth_dtor`). The backing arrays are
-carried from the stdlib build with an abstract `TypeParam` element, so the
-per-instance classification is re-derived once the element type is concrete:
+per monomorphised instance (`hir_builder::synth_dtor`). The raw template
+(`type_params` non-empty) gets no synthesised destructor — it is never
+instantiated as a value, so a dtor over its `TypeParam`-element backing could
+never run; only the concrete instantiations (empty `type_params`) do. The
+backing arrays are carried from the stdlib build with an abstract `TypeParam`
+element, so the per-instance classification is re-derived once the element type
+is concrete:
 
 - A `Shared<U>[]` backing field frees each live slot via `RefcountDec` (the
   matching per-store `RefcountInc` is inserted by

@@ -30,6 +30,7 @@ mod dimension;
 mod peel;
 mod tier;
 
+pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
 pub use tier::Tier;
 
 use crate::ids::{ArenaId, TypeId};
@@ -170,6 +171,22 @@ pub enum HirType {
     /// instead of cascading follow-up errors. Codegen must never see
     /// it — it would have bailed out before then.
     Error,
+}
+
+impl HirType {
+    /// The owning-pointer shape of a class receiver:
+    /// `HeapOwned<User(class)>`.
+    ///
+    /// This is the ABI form every `self`/`this` receiver and every
+    /// synthesised destructor parameter carries — a class instance
+    /// crosses a call boundary by owning pointer, never by value.
+    /// Centralised so the receiver-passing convention has one home:
+    /// were it to change, the synthesised-dtor receiver, the field
+    /// cleanup receiver, and the `self`-param builder all move together
+    /// instead of drifting site by site.
+    pub fn heap_owned_class(class: TypeId) -> Self {
+        HirType::HeapOwned(Box::new(HirType::User(class)))
+    }
 }
 
 #[cfg(test)]

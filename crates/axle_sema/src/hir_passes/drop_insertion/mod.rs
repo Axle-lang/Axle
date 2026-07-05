@@ -130,10 +130,21 @@ fn is_heap_array(ty: &HirType) -> bool {
 /// at the raw pointer. `HeapShared` (refcounted) and arrays are handled
 /// by their own paths.
 fn is_drop_owned_object(ty: &HirType) -> bool {
+    drop_owned_object_nullable(ty).is_some()
+}
+
+/// The `nullable` teardown flag for a drop-owned heap object, or `None`
+/// when `ty` is not one. `Some(false)` for a plain `HeapOwned<T>`;
+/// `Some(true)` for a `Nullable<HeapOwned<T>>` (the value
+/// `Shared::try_unwrap` recovers, whose free is guarded by a null
+/// check). One classification consumed by both the registration side
+/// ([`is_drop_owned_object`]) and the emission side (`emit_dec`), so the
+/// two phases cannot disagree on what counts as a drop-owned object.
+fn drop_owned_object_nullable(ty: &HirType) -> Option<bool> {
     match ty {
-        HirType::HeapOwned(_) => true,
-        HirType::Nullable(inner) => matches!(inner.as_ref(), HirType::HeapOwned(_)),
-        _ => false,
+        HirType::HeapOwned(_) => Some(false),
+        HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapOwned(_)) => Some(true),
+        _ => None,
     }
 }
 

@@ -98,7 +98,7 @@ pub(super) fn field_cleanup_stmt(
     let receiver = HirExpr::new(
         ids.fresh(),
         span,
-        HirType::HeapOwned(Box::new(HirType::User(class_id))),
+        HirType::heap_owned_class(class_id),
         HirExprKind::Param(ParamId::new(0)),
     );
     let field_expr = HirExpr::new(

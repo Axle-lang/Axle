@@ -274,12 +274,26 @@ fn plan_for_class(
     chain_base: Option<TypeId>,
 ) -> Option<DtorPlan> {
     let HirTypeDef::Class {
-        name, fields, span, ..
+        name,
+        fields,
+        span,
+        type_params,
+        ..
     } = def
     else {
         return None;
     };
     if explicit.contains(&tid) {
+        return None;
+    }
+    // A generic *template* (`class ArrayList<T>`, `type_params` non-empty)
+    // is never instantiated as a value: only its monomorphised copies
+    // (empty `type_params`, concrete `type_args`) are constructed and
+    // dropped. Synthesising a dtor for the raw template would classify a
+    // `T[]` field on a `TypeParam` element — a cleanup that can never run
+    // — and pollute the destructor registry `drop_insertion`/escape read.
+    // Skip it: the concrete instantiations still get their own dtors.
+    if !type_params.is_empty() {
         return None;
     }
     // `fields` is the base-first FLATTENED layout (`prepend_base_fields`);
@@ -365,7 +379,7 @@ fn base_dtor_chain_stmt(
     let this = HirExpr::new(
         ids.fresh(),
         span,
-        HirType::HeapOwned(Box::new(HirType::User(class_id))),
+        HirType::heap_owned_class(class_id),
         HirExprKind::Param(self_param),
     );
     HirStmt::new(

@@ -1,6 +1,6 @@
 //! Expression-level walker for the ownership lattice.
 
-use super::walk_block;
+use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
     apply_call_consume, apply_lvalue_write, check_readable, key_of,
 };
@@ -139,11 +139,13 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::TypeCheck(c) => walk_expr(t, &c.expr, state),
         HirExprKind::Ternary(c) => {
             walk_expr(t, &c.cond, state);
-            // Branch-clone — same shape as the if-stmt above.
+            // Branch-clone — same shape and arm-local hygiene as the
+            // if-stmt above (`walk_branch_body` forgets each arm's own
+            // block locals before the meet).
             let mut then_s = state.clone();
-            walk_expr(t, &c.then_expr, &mut then_s);
+            walk_branch_body(t, &c.then_expr, &mut then_s);
             let mut else_s = state.clone();
-            walk_expr(t, &c.else_expr, &mut else_s);
+            walk_branch_body(t, &c.else_expr, &mut else_s);
             *state = then_s.meet(&else_s);
         }
 
@@ -184,20 +186,21 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             walk_expr(t, &m.scrutinee, state);
             // Branch-clone per arm and meet the post-states so a
             // consume in one arm is widened to MaybeConsumed
-            // across the merge — same shape as If / Ternary.
-            let mut merged: Option<State> = None;
-            for arm in &m.arms {
-                let mut arm_state = state.clone();
-                if let Some(g) = &arm.guard {
-                    walk_expr(t, g, &mut arm_state);
-                }
-                walk_expr(t, &arm.body, &mut arm_state);
-                merged = Some(match merged {
-                    None => arm_state,
-                    Some(prev) => prev.meet(&arm_state),
-                });
-            }
-            if let Some(out) = merged {
+            // across the merge — same shape and arm-local hygiene as
+            // If / Ternary.
+            let posts: Vec<State> = m
+                .arms
+                .iter()
+                .map(|arm| {
+                    let mut arm_state = state.clone();
+                    if let Some(g) = &arm.guard {
+                        walk_expr(t, g, &mut arm_state);
+                    }
+                    walk_branch_body(t, &arm.body, &mut arm_state);
+                    arm_state
+                })
+                .collect();
+            if let Some(out) = meet_all(posts) {
                 *state = out;
             }
         }
@@ -205,16 +208,16 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // Mutually-exclusive type branches (only one survives
             // instantiation); meet the post-states like `Match`, but the
             // discriminant is a type so there is no scrutinee or guard.
-            let mut merged: Option<State> = None;
-            for arm in &m.arms {
-                let mut arm_state = state.clone();
-                walk_expr(t, &arm.body, &mut arm_state);
-                merged = Some(match merged {
-                    None => arm_state,
-                    Some(prev) => prev.meet(&arm_state),
-                });
-            }
-            if let Some(out) = merged {
+            let posts: Vec<State> = m
+                .arms
+                .iter()
+                .map(|arm| {
+                    let mut arm_state = state.clone();
+                    walk_branch_body(t, &arm.body, &mut arm_state);
+                    arm_state
+                })
+                .collect();
+            if let Some(out) = meet_all(posts) {
                 *state = out;
             }
         }
@@ -258,7 +261,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // `Ternary` / `Match` above.
             walk_expr(t, &nc.lhs, state);
             let mut rhs_state = state.clone();
-            walk_expr(t, &nc.rhs, &mut rhs_state);
+            walk_branch_body(t, &nc.rhs, &mut rhs_state);
             *state = state.meet(&rhs_state);
         }
         HirExprKind::Error => {} // sema diagnostic already emitted

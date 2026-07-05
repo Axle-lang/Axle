@@ -19,7 +19,7 @@ mod stmt;
 
 use super::state::State;
 use super::tracker::Tracker;
-use axle_hir::HirBlock;
+use axle_hir::{HirBlock, HirExpr, HirExprKind};
 
 pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
     // Defers introduced inside the block stack onto a fresh frame ;
@@ -49,6 +49,31 @@ pub(crate) fn walk_scoped_block(t: &mut Tracker<'_>, block: &HirBlock, state: &m
     let mut locals: Vec<u32> = Vec::new();
     branches::collect_block_locals(block, &mut locals);
     state.forget_local_keys(&locals);
+}
+
+/// Walk a branch-arm expression into `state`, then forget any locals
+/// the arm's own block scope declared. A binding introduced inside one
+/// alternative of a `match` / `ternary` / `null-coalesce` does not
+/// escape it, so a later `meet` must not observe it — the exact
+/// arm-local hygiene the `if` statement gets from [`walk_scoped_block`],
+/// applied uniformly to the expression-level joins (flow-lattice.md).
+/// Non-block arm bodies declare no locals, so the forget is a no-op.
+pub(crate) fn walk_branch_body(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
+    expr::walk_expr(t, expr, state);
+    if let HirExprKind::Block(b) = &expr.kind {
+        let mut locals: Vec<u32> = Vec::new();
+        branches::collect_block_locals(b, &mut locals);
+        state.forget_local_keys(&locals);
+    }
+}
+
+/// Meet a sequence of branch post-states into their join. `None` for an
+/// empty sequence (a `match` with zero arms — the caller then leaves the
+/// entry state untouched). One shared fold so every multi-arm join
+/// (`match`, `match-type`, `try`/`catch`) collapses through the same
+/// `meet` reduction rather than re-spelling the accumulator by hand.
+pub(crate) fn meet_all(branches: impl IntoIterator<Item = State>) -> Option<State> {
+    branches.into_iter().reduce(|acc, s| acc.meet(&s))
 }
 
 /// Walk a popped deferred frame LIFO. Each deferred body gets its
