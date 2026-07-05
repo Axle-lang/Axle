@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0513
+// A `borrowed` (default) reference laundered through a `match` arm whose
+// body is a *block* still escapes: the arm body lowers to a value-`Block`
+// whose tail expression becomes the arm's value, so a borrow returned via
+// `match k { _ => { b } }` dangles exactly as a bare `return b` would.
+// `for_each_branch` reports the block arm but stops at its boundary; the
+// return-position walk must descend the block's tail to flag the borrow.
+class Box {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn pick(b : Box, k : i32) : Box {
+    return match k {
+        0 => { b; },   // arm body is a value-block; its tail `b` is a borrow
+        _ => { b; },   // E0513: the borrow escapes via the block tail
+    };
+}
+
+fn main() : i32 {
+    let x = new Box(5);
+    return pick(x, 0).n;
+}

@@ -37,6 +37,7 @@
 mod arena;
 mod collector;
 mod origin;
+pub(crate) mod positions;
 mod promoter;
 #[cfg(test)]
 mod tests;

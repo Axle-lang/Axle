@@ -8,7 +8,7 @@
 //! owner freeing a given buffer exactly once. Split out of `handle_stmt`
 //! because this per-binding reasoning is the densest part of the walker.
 
-use super::collectors::peel_to_local;
+use super::collectors::{init_reads_projection, peel_to_local};
 use super::{classify_array_buffer_init, is_drop_owned_object, is_heap_array, Walker};
 use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType};
 
@@ -84,27 +84,36 @@ impl Walker<'_> {
         let is_weak = matches!(decl.ty, HirType::HeapWeak(_));
         if is_heap_array(&decl.ty) {
             // A dynamic `T[]` buffer (the `FreeArray` path) is a single-owner
-            // libc backing: freed once no matter how many local names reach
-            // it. `OriginMap` is blind to array buffers (a `T[]` comes from a
-            // `Call` or an alias, never an alloc node it tracks), so the
-            // aliasing notion must be the same one the *reassignment* defuse
-            // uses — `peel_to_local` + `owned_array_locals`. Apply the full
-            // anti-double-free triplet, symmetric with the `DropArray` path
-            // (`register_owned_object_cleanup`): an alias of an already-owned
-            // buffer (`let a = b`), a `moved_out` local (passed `own`), and an
-            // `explicit_freed` local (`free(a)`) all already free the buffer,
-            // so a second `FreeArray` here would double-free.
-            let is_alias = decl
-                .init
-                .as_ref()
+            // libc backing: freed once no matter how many local names reach it.
+            // Skip a binding that does not own the backing — a second
+            // `FreeArray` of a buffer another owner already frees would
+            // double-free. Four such shapes, symmetric with the `DropArray`
+            // path (`register_owned_object_cleanup`):
+            //   - a bare `let b = a` re-bind of an already-owned local
+            //     (`peel_to_local` + `owned_array_locals`; `OriginMap` is blind
+            //     to array buffers, so this is the notion the reassignment
+            //     defuse shares),
+            //   - a projection `let b = obj.buf` / `arr[i]` reading a
+            //     container-owned `T[]` field/element (freed by the container's
+            //     synthesised destructor — `peel_to_local` returns `None` here,
+            //     so without the projection check `b` was wrongly a fresh owner),
+            //   - a `moved_out` local (passed `own` — the callee frees it),
+            //   - an `explicit_freed` local (`free(a)`).
+            let init = decl.init.as_ref();
+            let is_alias = init
                 .and_then(peel_to_local)
-                .is_some_and(|src| self.owned_array_locals.contains(&src));
-            let skip = is_alias
-                || self.moved_out.contains(&decl.local)
-                || self.explicit_freed.contains(&decl.local);
-            if !skip {
+                .is_some_and(|src| self.owned_array_locals.contains(&src))
+                || init.is_some_and(init_reads_projection);
+            let moved_or_freed =
+                self.moved_out.contains(&decl.local) || self.explicit_freed.contains(&decl.local);
+            if !is_alias && !moved_or_freed {
                 self.owned_array_locals.insert(decl.local);
                 self.register_cleanup(decl.local);
+            } else if init.is_some_and(init_reads_projection) && !moved_or_freed {
+                // A projection alias still claims the slot (no cleanup) so a
+                // downstream `let c = b` re-bind collapses onto it rather than
+                // re-registering its own free of the container-owned buffer.
+                self.owned_array_locals.insert(decl.local);
             }
         } else if is_strong_shared {
             // The strong-refcount bindings are the opposite of a single-owner
@@ -128,14 +137,24 @@ impl Walker<'_> {
             // buffer — `peel_to_local` + `owned_weak_locals` — so an alias of
             // an already-owned weak reuses the existing `WeakDec` and the
             // slot is decremented exactly once.
-            let is_alias = decl
-                .init
-                .as_ref()
+            let init = decl.init.as_ref();
+            // A bare `let w2 = w1` re-bind of an already-owned weak, or a
+            // projection `let w2 = obj.weakField` reading a container-owned
+            // `Weak<T>` field (released by the container's synthesised
+            // `WeakDec`): neither owns the weak slot, so neither emits a
+            // second `WeakDec` — a per-alias dec has no `WeakInc` to balance
+            // it, so a second would underflow the weak count (double-free).
+            let is_alias = init
                 .and_then(peel_to_local)
-                .is_some_and(|src| self.owned_weak_locals.contains(&src));
+                .is_some_and(|src| self.owned_weak_locals.contains(&src))
+                || init.is_some_and(init_reads_projection);
             if !is_alias {
                 self.owned_weak_locals.insert(decl.local);
                 self.register_cleanup(decl.local);
+            } else if init.is_some_and(init_reads_projection) {
+                // Claim the slot (no dec) so a downstream `let w3 = w2`
+                // re-bind collapses onto it instead of re-registering.
+                self.owned_weak_locals.insert(decl.local);
             }
         }
         out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));

@@ -40,8 +40,8 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, HirType, LocalId,
+    ControlFlowRef, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 use std::collections::HashSet;
 
@@ -78,6 +78,51 @@ fn collect_candidate_reads(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut 
     for id in axle_hir::collect_local_reads(expr) {
         if candidates.contains(&id.0) {
             out.insert(id.0);
+        }
+    }
+}
+
+/// Disqualify every candidate whose value reaches an *escaping value
+/// position* — a returned expression or a block tail — through the
+/// control-flow branch structure. A candidate escapes when, peeling the
+/// runtime branch choices (`Ternary` arms, `??` operands, `Match` /
+/// `MatchType` arm bodies) and block tails, a leaf is a bare
+/// `Local(candidate)`: its buffer then leaves the scope, so a scope-exit
+/// `axle_string_free` would double-free (the caller now owns it) or dangle.
+///
+/// A candidate merely *read* inside a computation (`s.byteAt(0)`,
+/// `"x" + s`) never surfaces as a leaf and stays freeable — the concat
+/// runtime allocates a fresh buffer and `s` does not itself escape. The
+/// branch enumeration is the shared [`ControlFlowRef::for_each_branch`]
+/// classifier (the same value-out set the escape / arena walks use), so a
+/// new control-flow variant breaks this match at compile time.
+fn disqualify_escaping_value(expr: &HirExpr, candidates: &HashSet<u32>, out: &mut HashSet<u32>) {
+    if let HirExprKind::Local(LocalId(id)) = expr.kind {
+        if candidates.contains(&id) {
+            out.insert(id);
+        }
+        return;
+    }
+    let Some(cf) = expr.as_control_flow() else {
+        return;
+    };
+    match cf {
+        // A block's value is its tail `result`, which `for_each_branch`
+        // does not report (it is handled at the block level); peel it here
+        // so a returned block whose tail forwards the candidate is caught.
+        ControlFlowRef::Block(b) => {
+            if let Some(tail) = b.result.as_deref() {
+                disqualify_escaping_value(tail, candidates, out);
+            }
+        }
+        // Every runtime value-out branch is a position the candidate can
+        // leave through — recurse into each. Enumerated (no wildcard) so a
+        // new control-flow variant forces a decision here.
+        ControlFlowRef::Ternary(_)
+        | ControlFlowRef::Match(_)
+        | ControlFlowRef::MatchType(_)
+        | ControlFlowRef::NullCoalesce(_) => {
+            cf.for_each_branch(|branch| disqualify_escaping_value(branch, candidates, out));
         }
     }
 }
@@ -247,25 +292,35 @@ fn disqualified_locals(
     impl<'a> HirVisit for Disqualifier<'a> {
         fn visit_block(&mut self, block: &HirBlock) {
             // A block tail (`result`) propagates its value to the
-            // enclosing context — including the function body whose
-            // tail becomes the implicit return. Treat any block
-            // whose tail is a plain `Local(candidate)` the same as
-            // an explicit `return local;`: ownership leaves the
-            // scope and we must not double-free.
+            // enclosing context — including the function body whose tail
+            // becomes the implicit return. Any candidate reaching the tail,
+            // directly or behind a ternary / match / null-coalesce / nested
+            // block, escapes the scope like an explicit `return`: ownership
+            // leaves and we must not double-free.
             if let Some(tail) = block.result.as_ref() {
-                if let HirExprKind::Local(LocalId(id)) = tail.kind {
-                    if self.candidates.contains(&id) {
-                        self.out.insert(id);
-                    }
-                }
+                disqualify_escaping_value(tail, self.candidates, &mut self.out);
             }
             walk_hir_block(self, block);
         }
         fn visit_stmt(&mut self, stmt: &HirStmt) {
+            // An explicit `return <expr>` transfers its value to the caller.
+            // Peel any control-flow branch structure so a candidate returned
+            // through a ternary / match / null-coalesce (`return c ? s : t`)
+            // is disqualified, not only a bare `return s`.
             if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-                if let HirExprKind::Local(LocalId(id)) = e.kind {
-                    if self.candidates.contains(&id) {
-                        self.out.insert(id);
+                disqualify_escaping_value(e, self.candidates, &mut self.out);
+            }
+            // `let o = s;` — a bare local-to-local rebind. `o` aliases the
+            // same buffer and may itself escape (be returned, stored, moved)
+            // without `o` ever being a candidate (its `Local(s)` initialiser
+            // is not an owning producer), so the alias is invisible to the
+            // rest of this pass. Disqualify the source `s` — the same
+            // conservative move treatment as the `out = seg` assignment
+            // rebind in `visit_expr`.
+            if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+                if let Some(HirExprKind::Local(LocalId(id))) = decl.init.as_ref().map(|e| &e.kind) {
+                    if self.candidates.contains(id) {
+                        self.out.insert(*id);
                     }
                 }
             }
@@ -366,9 +421,9 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFunction, HirLValue, HirLocal, HirNodeId, HirParameter, HirStmt, HirStmtKind,
-        HirVariableDecl, TypeId,
+        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirConditional, HirExpr,
+        HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId, HirNullCoalesce, HirParameter,
+        HirStmt, HirStmtKind, HirVariableDecl, StringId, TypeId,
     };
 
     fn sp() -> Span {
@@ -720,6 +775,156 @@ mod tests {
         assert!(
             prog.functions[2].locals[0].owns_ffi_string,
             "a String passed to a borrowed parameter stays owned by this scope"
+        );
+    }
+
+    /// A `String`-typed expression carrying a throwaway node id.
+    fn str_expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(20), sp(), HirType::String, kind)
+    }
+
+    /// `fn f() : string { let s0 : string = native(); <stmts> }` with `s0`
+    /// declared as local 0 (a native `String` producer, so a candidate) plus
+    /// any `extra_locals`. Runs `compute` and reports whether `s0` ended up
+    /// flagged `owns_ffi_string`.
+    fn s0_flagged_after(stmts: Vec<HirStmt>, extra_locals: Vec<HirLocal>) -> bool {
+        let mut prog = HirProgram::new();
+        prog.push_function(dummy_fn(
+            "axle_native_cwd",
+            HirBlock::new(vec![], sp()),
+            true,
+            HirType::String,
+        ));
+        let mut body_stmts = vec![local_decl_stmt(
+            0,
+            call_expr(0, HirType::String),
+            HirType::String,
+        )];
+        body_stmts.extend(stmts);
+        let body = HirBlock::new(body_stmts, sp());
+        let mut user = dummy_fn("f", body, false, HirType::String);
+        user.locals.push(user_local(0, HirType::String));
+        for l in extra_locals {
+            user.locals.push(l);
+        }
+        prog.push_function(user);
+        compute(&mut prog);
+        prog.functions[1].locals[0].owns_ffi_string
+    }
+
+    fn bool_lit() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(21),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
+    }
+
+    fn local_str(id: u32) -> HirExpr {
+        str_expr(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    fn str_lit() -> HirExpr {
+        str_expr(HirExprKind::StringLiteral(StringId::new(0)))
+    }
+
+    fn ret(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Return(Some(e)), sp())
+    }
+
+    /// `return cond ? s0 : "lit";` — the owned buffer leaves the scope
+    /// through a ternary branch, so `s0` must NOT be flagged (a scope-exit
+    /// free would release a value the caller now owns).
+    #[test]
+    fn returned_via_ternary_not_flagged() {
+        let ternary = str_expr(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(bool_lit()),
+            then_expr: Box::new(local_str(0)),
+            else_expr: Box::new(str_lit()),
+        }));
+        assert!(
+            !s0_flagged_after(vec![ret(ternary)], vec![]),
+            "a String returned through a ternary branch must not be freed at scope exit"
+        );
+    }
+
+    /// `return s0 ?? other;` — the owned buffer leaves through the `??`
+    /// left operand, so `s0` must NOT be flagged.
+    #[test]
+    fn returned_via_null_coalesce_not_flagged() {
+        let nc = str_expr(HirExprKind::NullCoalesce(HirNullCoalesce {
+            lhs: Box::new(local_str(0)),
+            rhs: Box::new(str_lit()),
+        }));
+        assert!(
+            !s0_flagged_after(vec![ret(nc)], vec![]),
+            "a String returned through `??` must not be freed at scope exit"
+        );
+    }
+
+    /// The function body tail is itself a ternary forwarding `s0` — the
+    /// implicit return escapes it, so `s0` must NOT be flagged.
+    #[test]
+    fn tail_conditional_not_flagged() {
+        let mut prog = HirProgram::new();
+        prog.push_function(dummy_fn(
+            "axle_native_cwd",
+            HirBlock::new(vec![], sp()),
+            true,
+            HirType::String,
+        ));
+        let ternary = str_expr(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(bool_lit()),
+            then_expr: Box::new(local_str(0)),
+            else_expr: Box::new(str_lit()),
+        }));
+        let body = HirBlock::with_result(
+            vec![local_decl_stmt(
+                0,
+                call_expr(0, HirType::String),
+                HirType::String,
+            )],
+            ternary,
+            sp(),
+        );
+        let mut user = dummy_fn("f", body, false, HirType::String);
+        user.locals.push(user_local(0, HirType::String));
+        prog.push_function(user);
+        compute(&mut prog);
+        assert!(
+            !prog.functions[1].locals[0].owns_ffi_string,
+            "a String forwarded through a block-tail ternary must not be freed at scope exit"
+        );
+    }
+
+    /// `let o = s0; return o;` — the rebind aliases the buffer into `o`
+    /// (not itself a candidate) and returns it. `s0` must NOT be flagged, or
+    /// the scope-exit free double-frees against the caller's own free.
+    #[test]
+    fn rebind_then_returned_not_flagged() {
+        let rebind = local_decl_stmt(1, local_str(0), HirType::String);
+        assert!(
+            !s0_flagged_after(
+                vec![rebind, ret(local_str(1))],
+                vec![user_local(1, HirType::String)],
+            ),
+            "a String aliased into another local and returned must not be freed at scope exit"
+        );
+    }
+
+    /// Negative: a candidate merely *read* inside a returned computation
+    /// (`return "x" + s0`) is consumed by the concat runtime, which
+    /// allocates a fresh buffer — `s0` itself does not escape and stays
+    /// flagged for its scope-exit free.
+    #[test]
+    fn read_in_returned_concat_stays_flagged() {
+        let concat = str_expr(HirExprKind::StringConcat {
+            parts: vec![str_lit(), local_str(0)],
+        });
+        assert!(
+            s0_flagged_after(vec![ret(concat)], vec![]),
+            "a String read by a concat (not escaping) stays owned by this scope"
         );
     }
 }

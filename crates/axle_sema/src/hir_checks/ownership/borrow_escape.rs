@@ -70,6 +70,7 @@
 //!   stamped elsewhere and threading it here would only *relax* the rule.
 
 use crate::error::SemanticError;
+use crate::hir_passes::escape::positions;
 use axle_common::OwnershipKind;
 use axle_hir::naming::SELF_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -180,30 +181,19 @@ impl BorrowEscapeVisitor<'_> {
     /// Flag a borrow escaping through a return position (explicit `return`
     /// or the function-body tail expression). When the returned expression
     /// is control flow in value position (`cond ? a : b`, an `if`/`match`/
-    /// `??` whose branches are the value), each branch is itself a return
-    /// position: recurse so a borrow laundered through a conditional escapes
-    /// exactly as a bare `return <borrow>` would. A value `Block`'s tail is
-    /// not a runtime branch (`for_each_branch` does not report it); the
-    /// generic walk descends into the block, and the block's own tail is a
-    /// `visit_expr` covered by the store positions.
+    /// `??` whose branches are the value, or a value-`Block` — a `match` arm
+    /// whose body is a block), each value-out sub-expression is itself a
+    /// return position: recurse through [`positions::for_each_value_out`] so a
+    /// borrow laundered through a conditional *or* a block tail escapes exactly
+    /// as a bare `return <borrow>` would. `for_each_value_out` descends the
+    /// value-`Block` tail that `ControlFlowRef::for_each_branch` omits, which
+    /// is what closes the Block-tail escape (a borrow returned via a
+    /// block-bodied `match` arm).
     fn flag_if_returned(&mut self, expr: &HirExpr) {
-        if let Some(cf) = expr.as_control_flow() {
-            cf.for_each_branch(|sub| self.flag_if_returned(sub));
+        if positions::for_each_value_out(expr, |sub| self.flag_if_returned(sub)) {
             return;
         }
         self.flag_if_borrow(expr, "returned");
-    }
-}
-
-/// The escape phrasing for an assignment target that outlives the call,
-/// or `None` for a target that does not (a bare `Local`/`Param` rebind
-/// stays inside the frame, so storing a borrow there cannot dangle).
-fn escape_via(target: &HirLValue) -> Option<&'static str> {
-    match target {
-        HirLValue::Field { .. } => Some("stored in a field"),
-        HirLValue::Index { .. } => Some("stored in an array element"),
-        HirLValue::Deref(_) => Some("stored through a pointer"),
-        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => None,
     }
 }
 
@@ -241,7 +231,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // `borrowed` parameter can hold today, so that position is
         // unreachable in surface syntax.)
         if let HirExprKind::Assign(a) = &expr.kind {
-            if let Some(via) = escape_via(&a.target) {
+            if let Some(via) = positions::classify_escape(&a.target).diagnostic_via() {
                 // A `Shared<T>` value stored into a *field* or an
                 // *array element* is co-ownership, not an escaping borrow:
                 // `refcount_balance::balance_assign` rides a strong-count inc
@@ -285,7 +275,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // (`escape_via` returns `None`) and never establishes a clean
         // alias, so no alias-tracking is needed here.
         if let HirExprKind::Compound(c) = &expr.kind {
-            if let Some(via) = escape_via(&c.target) {
+            if let Some(via) = positions::classify_escape(&c.target).diagnostic_via() {
                 self.flag_if_borrow(&c.value, via);
             }
         }

@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// A class's owned `T[]` field is freed by the synthesised `Obj::__dtor`
+// (`FreeArray` at the field pointer). Aliasing that field into a local via
+// a projection init (`let b = obj.buf`) must NOT register a second
+// scope-exit `FreeArray` for `b`: `peel_to_local` returns `None` for the
+// field read, so before the projection-alias fix `b` was mistaken for a
+// fresh owner and freed the shared libc buffer a second time — a
+// double-free (STATUS_HEAP_CORRUPTION). Exit 0 proves a single release.
+class Obj {
+    buf : i32[];
+
+    constructor() {
+        this.buf = malloc<i32>(4);
+        this.buf[0] = 7;
+    }
+}
+
+fn main() : i32 {
+    let obj : Obj = new Obj();
+    let b : i32[] = obj.buf; // projection alias of the owned field buffer
+    return b[0] - 7;         // 0
+}
