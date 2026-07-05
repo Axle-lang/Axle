@@ -25,6 +25,7 @@
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::static_size_bytes;
+use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -70,10 +71,13 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     }
     let count = widen_count_to_i64(cg, count_raw)?;
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-    let total = array_total_bytes(cg, count, elem_ty)?;
+    // The tier's allocator/deallocator pairing and its `[cap|len]` header
+    // prefix both come from the single `resolve_tier` table (CONV-001/005).
+    let ops = resolve_tier(strategy)?;
+    let total = array_total_bytes(cg, count, elem_ty, ops.header_size)?;
     // `total` is the exact byte request. The header is laid out by
     // hand below; alignment tracks the real element type.
-    let base = emit_buffer_alloc(cg, strategy, total, elem_ty)?;
+    let base = emit_buffer_alloc(cg, strategy, &ops, total, elem_ty)?;
     // An owning-element array (sema-stamped `zero_data`) must have its data
     // zeroed: `malloc` leaves it uninitialised and the header writes
     // `length = count`, so the scope-exit per-element `RefcountDec` / dtor
@@ -90,47 +94,47 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
 
 /// Allocate the raw `[ header | data ]` buffer for the sema-stamped
 /// tier. `HugeAlloc` routes through `__axle_runtime_huge_alloc(i64)`
-/// so the buffer is freed by the matching `__axle_runtime_huge_free`
-/// (`munmap` on Linux) sema pairs at scope exit. Every other stamped
-/// tier goes through the shared `malloc(i64)` choke point so the module
-/// carries one `malloc` signature — `malloc<T>(count)` is never a
-/// calloc / huge-calloc site (the data is uninitialised by contract,
-/// only the header prefix is written), and the stack / shared / arena /
-/// FFI tiers never back a dynamic heap array, so they too collapse to
-/// libc malloc rather than re-deriving a tier codegen has no business
-/// inventing.
+/// (freed by the matching `__axle_runtime_huge_free` / `munmap`);
+/// `LibcMalloc` through the shared `malloc(i64)` choke point so the
+/// module carries one `malloc` signature.
+///
+/// `malloc<T>(count)` is an uninitialised 1-arg heap allocation: only
+/// the malloc-family tiers back it. [`resolve_tier`] supplies the huge
+/// allocator symbol and rejects the storage-only tiers (stack / arena /
+/// FFI); a calloc / shared tier at this site is a sema/codegen drift,
+/// refused with a typed error rather than collapsed to libc malloc —
+/// which would mismatch the paired scope-exit free and silently corrupt
+/// the heap (CONV-001).
 fn emit_buffer_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     strategy: HirAllocStrategy,
+    ops: &TierOps,
     total: IntValue<'ctx>,
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    // Enumerated (no wildcard) so a future `HirAllocStrategy` variant
-    // forces an explicit decision here rather than silently defaulting
-    // to libc malloc and risking a deallocator mismatch with the paired
-    // scope-exit free.
-    let use_huge = match strategy {
-        HirAllocStrategy::HugeAlloc => true,
-        HirAllocStrategy::LibcMalloc
-        | HirAllocStrategy::LibcCalloc
+    match strategy {
+        HirAllocStrategy::HugeAlloc => {
+            let i64_ty = cg.context.i64_type();
+            let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
+            let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
+            let site = cg.ir().call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
+            Ok(expect_ptr(
+                llvm_helpers::call_site_basic(site)
+                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
+                "huge-alloc runtime fn returns the buffer pointer",
+            )?)
+        }
+        HirAllocStrategy::LibcMalloc => cg.emit_libc_malloc(total, elem_ty),
+        // Calloc / shared tiers own a valid allocator but not for an
+        // uninitialised `malloc<T>(n)`; the storage-only tiers were
+        // already refused by `resolve_tier`. Both are sema drift here.
+        HirAllocStrategy::LibcCalloc
         | HirAllocStrategy::HugeCalloc
-        | HirAllocStrategy::StackAlloca
         | HirAllocStrategy::SharedAlloc
+        | HirAllocStrategy::StackAlloca
         | HirAllocStrategy::ArenaBump
-        | HirAllocStrategy::StdlibFfiHandle => false,
-    };
-    if use_huge {
-        let i64_ty = cg.context.i64_type();
-        let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-        let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty)?;
-        let site = cg.ir().call(huge, &[total.into()], labels::LL_MALLOC_ARR)?;
-        return Ok(expect_ptr(
-            llvm_helpers::call_site_basic(site)
-                .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?,
-            "huge-alloc runtime fn returns the buffer pointer",
-        )?);
+        | HirAllocStrategy::StdlibFfiHandle => Err(internal_err(msg::MALLOC_ARRAY_UNEXPECTED_TIER)),
     }
-    cg.emit_libc_malloc(total, elem_ty)
 }
 
 /// Sign-extend a `malloc<T>(count)` count to the i64 width used for the
@@ -150,7 +154,9 @@ fn widen_count_to_i64<'ctx, 'hir>(
         .build_int_s_extend(count, i64_ty, labels::LL_ARR_COUNT_I64)?)
 }
 
-/// `ARRAY_HEADER_SIZE + count * sizeof(elem)`, as an i64 value.
+/// `header + count * sizeof(elem)`, as an i64 value, where `header` is
+/// the tier's `[capacity|length]` prefix byte count (`resolve_tier`'s
+/// `header_size`).
 ///
 /// When both the count and the element storage size are statically
 /// known the whole byte count folds to one literal: LLVM rejects
@@ -163,6 +169,7 @@ fn array_total_bytes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count: inkwell::values::IntValue<'ctx>,
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    header: u64,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let elem_size = static_size_bytes(elem_ty);
@@ -173,7 +180,7 @@ fn array_total_bytes<'ctx, 'hir>(
     if let (Some(count_const), Some(sz)) = (count.get_zero_extended_constant(), elem_size) {
         let bytes = count_const
             .checked_mul(sz)
-            .and_then(|data| data.checked_add(ARRAY_HEADER_SIZE))
+            .and_then(|data| data.checked_add(header))
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_SIZE_OVERFLOW))?;
         return Ok(i64_ty.const_int(bytes, false));
     }
@@ -183,7 +190,7 @@ fn array_total_bytes<'ctx, 'hir>(
             .size_of()
             .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
     };
-    emit_checked_total_bytes(cg, count, size_v, Some(ARRAY_HEADER_SIZE))
+    emit_checked_total_bytes(cg, count, size_v, Some(header))
 }
 
 /// Dynamic-count byte size `count * sizeof(T) (+ header)`, computed with

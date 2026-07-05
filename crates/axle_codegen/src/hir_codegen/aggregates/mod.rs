@@ -18,12 +18,14 @@
 
 pub(in crate::hir_codegen) mod array;
 mod enum_ctor;
+mod enum_layout;
 mod scoped_path;
 mod this_expr;
 mod tuple;
 
 pub(super) use array::{array_init, array_repeat};
 pub(super) use enum_ctor::enum_ctor;
+pub(in crate::hir_codegen) use enum_layout::variant_payload_struct;
 pub(super) use scoped_path::scoped_path;
 pub(super) use this_expr::this_expr;
 pub(super) use tuple::{tuple_access, tuple_init};
@@ -323,11 +325,14 @@ mod tests {
 
     /// Helper: build a single-statement function `fn mk(): HeapOwned<T>
     /// { return T[count](value); }` and return its compiled module IR.
+    /// `fill_byte` is the sema-stamped byte the test provides for its
+    /// chosen `value` — codegen reads it (it does not re-classify).
     fn compile_repeat_ir(
         elem_ty: HirType,
         value: HirExprKind,
         count: i64,
         strategy: axle_hir::HirAllocStrategy,
+        fill_byte: Option<u8>,
     ) -> String {
         let count_e = HirExpr::new(
             HirNodeId::new(0),
@@ -345,6 +350,7 @@ mod tests {
                 count: Box::new(count_e),
                 uninit_ok: false,
                 strategy,
+                fill_byte,
             },
         );
         let f = HirFunction {
@@ -380,6 +386,7 @@ mod tests {
             HirExprKind::BoolLiteral(false),
             500,
             axle_hir::HirAllocStrategy::StackAlloca,
+            Some(0),
         );
         assert!(
             ir.contains("alloca [500 x i8]"),
@@ -409,6 +416,7 @@ mod tests {
             HirExprKind::BoolLiteral(false),
             40_000,
             axle_hir::HirAllocStrategy::LibcCalloc,
+            Some(0),
         );
         assert!(
             ir.contains("@calloc"),
@@ -443,6 +451,8 @@ mod tests {
             HirType::I32,
             HirExprKind::IntLiteral(count),
         );
+        // `uninit_ok` skips the fill entirely, so its byte is irrelevant.
+        let fill_byte = None;
         let value_e = HirExpr::new(HirNodeId::new(0), Span::dummy(), elem_ty.clone(), value);
         let repeat = HirExpr::new(
             HirNodeId::new(0),
@@ -453,6 +463,7 @@ mod tests {
                 count: Box::new(count_e),
                 uninit_ok,
                 strategy,
+                fill_byte,
             },
         );
         let f = HirFunction {
@@ -488,6 +499,7 @@ mod tests {
             HirExprKind::IntLiteral(0),
             1_000_000,
             axle_hir::HirAllocStrategy::HugeCalloc,
+            Some(0),
         );
         assert!(
             ir.contains("@__axle_runtime_huge_calloc"),
@@ -512,6 +524,7 @@ mod tests {
             HirExprKind::IntLiteral(0x0102_0304),
             1_000_000,
             axle_hir::HirAllocStrategy::HugeAlloc,
+            None,
         );
         assert!(
             ir.contains("@__axle_runtime_huge_alloc"),
@@ -536,6 +549,7 @@ mod tests {
             HirExprKind::IntLiteral(0x0102_0304),
             40_000,
             axle_hir::HirAllocStrategy::LibcMalloc,
+            None,
         );
         assert!(
             ir.contains("@malloc("),
@@ -604,6 +618,8 @@ mod tests {
                 count: Box::new(count_e),
                 uninit_ok: false,
                 strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                // Rejected on the strategy before any fill is emitted.
+                fill_byte: None,
             },
         );
         let f = HirFunction {

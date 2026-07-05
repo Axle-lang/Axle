@@ -16,7 +16,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::{HirExpr, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, TypeId};
 use inkwell::types::{BasicType, BasicTypeEnum};
 use inkwell::values::BasicValueEnum;
 
@@ -80,19 +80,14 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
         let storage_ptr = cg
             .ir()
             .struct_gep(enum_st, slot, 1, labels::LL_ENUM_PAYLOAD_GEP)?;
-        // The union layout comes from the variant's DECLARED field types,
-        // mapped to LLVM exactly as the read path (`expr::match_enum`'s
-        // `variant_field_llvm_types`) does — one layout source, so a payload
-        // offset cannot drift between construction and destructuring. The
-        // lowered payload value already carries the declared field's LLVM type
-        // (sema type-checked the operand), so it stores into the slot the read
-        // path loads back from without a width coercion.
-        let decl_field_tys = declared_variant_field_types(cg, enum_ty, variant_index)?;
-        let field_tys: Vec<BasicTypeEnum<'ctx>> = decl_field_tys
-            .iter()
-            .map(|t| cg.mcg.type_mapper.map(t))
-            .collect::<Result<_, _>>()?;
-        let variant_st = cg.context.struct_type(&field_tys, false);
+        // The union layout comes from `variant_payload_struct` — the single
+        // shared derivation the read path (`expr::match_enum`) also GEPs
+        // through — so a payload offset cannot drift between construction and
+        // destructuring. The lowered payload value already carries the
+        // declared field's LLVM type (sema type-checked the operand), so it
+        // stores into the slot the read path loads back from without a width
+        // coercion.
+        let (variant_st, _field_tys) = super::variant_payload_struct(cg, enum_ty, variant_index)?;
         for (i, v) in payload.iter().enumerate() {
             let f_ptr =
                 cg.ir()
@@ -108,25 +103,6 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
             labels::LL_ENUM_CTOR_LOAD,
         )
         .map_err(Into::into)
-}
-
-/// The DECLARED payload field types of the variant at `variant_index`,
-/// in declaration order. This is the single layout source the read path
-/// (`expr::match_enum::variant_field_llvm_types`) also derives by index
-/// from `HirTypeDef::Enum`, so the write and read sides of the inline
-/// union select through the same sema-stamped index and cannot drift.
-fn declared_variant_field_types(
-    cg: &ProgramCodegen,
-    enum_ty: TypeId,
-    variant_index: u32,
-) -> Result<Vec<HirType>, CodegenError> {
-    let HirTypeDef::Enum { variants, .. } = cg.hir.type_def(enum_ty) else {
-        return Err(internal_err(msg::scoped_path_not_enum(enum_ty)));
-    };
-    variants
-        .get(variant_index as usize)
-        .map(|v| v.fields.clone())
-        .ok_or_else(|| internal_err(msg::enum_variant_index_oor(enum_ty, variant_index)))
 }
 
 #[cfg(test)]

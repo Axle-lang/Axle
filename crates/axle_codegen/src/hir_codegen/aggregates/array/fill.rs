@@ -8,9 +8,9 @@
 //! * `emit_loop_fill` — open-coded element loop fallback when the
 //!   fill value's bytes differ.
 //!
-//! `byte_replicable_fill_byte` classifies the value once for the
-//! caller so the orchestrator can pick the path without re-walking
-//! the SSA pattern.
+//! Which path runs is the sema-stamped `fill_byte` on the `ArrayRepeat`
+//! node (`Some(b)` ⇒ memset, `None` ⇒ loop): codegen reads the byte
+//! rather than re-classifying the lowered value (CONV-001).
 
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -215,69 +215,4 @@ fn emit_loop_fill<'ctx, 'hir>(
 
     cg.ir().position(exit_bb);
     Ok(())
-}
-
-/// If `value` is a constant whose bit pattern is the same byte
-/// repeated across its full width, return that byte as an `i8`
-/// constant ready for `build_memset`. Returns `None` for
-/// non-constants or constants whose bytes differ.
-///
-/// Exhaustive test cases: all-zeros (any width, integer or float),
-/// all-ones (i8 0xFF, i32 0xFFFFFFFF, …), `i8 0x42`. Excluded:
-/// `i32 0x12345678` (bytes differ), `-0.0` (sign bit set in the top
-/// byte — not byte-replicable). Float-zero acceptance must stay in
-/// lockstep with `axle_sema::hir_analyses::alloc_routing::strategy::
-/// byte_replicable_fill_byte`, otherwise sema picks `StackAlloca`
-/// for a `f64[N] = f64[N]` site that codegen can't honour.
-pub(super) fn byte_replicable_fill_byte<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-) -> Option<IntValue<'ctx>> {
-    let int_val = match value {
-        BasicValueEnum::IntValue(iv) => iv,
-        BasicValueEnum::PointerValue(pv) if pv.is_null() => {
-            return Some(cg.context.i8_type().const_zero());
-        }
-        BasicValueEnum::FloatValue(fv) => {
-            // Only `+0.0` is byte-replicable (all bits zero). `-0.0`
-            // carries the sign bit in its top byte; NaN / Inf / any
-            // non-zero literal differ across bytes too. inkwell
-            // exposes the constant value via `get_constant()`; the
-            // bool it returns is the "loses information" flag from
-            // `LLVMConstRealGetDouble`, which we don't care about.
-            let (val, _lossy) = fv.get_constant()?;
-            if val == 0.0 && !val.is_sign_negative() {
-                return Some(cg.context.i8_type().const_zero());
-            }
-            return None;
-        }
-        _ => return None,
-    };
-    if !int_val.is_const() {
-        return None;
-    }
-    let raw = int_val.get_zero_extended_constant()?;
-    let width = int_val.get_type().get_bit_width();
-    if width == 0 || width > 64 {
-        return None;
-    }
-    let lowest_byte = raw & 0xFF;
-    let bytes = (width / 8).max(1);
-    // Reconstruct the value from the lowest byte tiled `bytes`
-    // times — if that matches `raw` (masked to `width` bits), the
-    // bit pattern is byte-replicable.
-    let mut tiled: u64 = 0;
-    for i in 0..bytes {
-        tiled |= lowest_byte << (i * 8);
-    }
-    let mask: u64 = if width >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << width) - 1
-    };
-    if (raw & mask) == (tiled & mask) {
-        Some(cg.context.i8_type().const_int(lowest_byte, false))
-    } else {
-        None
-    }
 }

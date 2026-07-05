@@ -182,6 +182,16 @@ pub const ARRAY_REPEAT_CALLOC_FAILED: &str =
     "array_repeat: sema picked LibcCalloc/HugeCalloc but try_calloc_buffer rejected the count/size";
 pub const ARRAY_REPEAT_UNEXPECTED_STRATEGY: &str =
     "array_repeat: sema stamped a strategy variant that cannot occur on an ArrayRepeat node";
+pub const TIER_RESOLVER_NON_HEAP_STRATEGY: &str =
+    "resolve_tier: a stack / arena / stdlib-FFI strategy has no runtime allocator+deallocator \
+     symbol pair and cannot reach a dynamic heap-buffer site — sema stamped the wrong tier";
+pub const MALLOC_ARRAY_UNEXPECTED_TIER: &str =
+    "malloc_array buffer alloc: sema stamped a calloc / shared tier on an uninitialised \
+     malloc<T>(n) site, which only accepts the malloc-family tiers (malloc / huge_alloc)";
+pub const MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
+    "malloc_array_buffer: the huge tier reached the dynamic-count fallback, but sema stamps \
+     HugeAlloc only for constant counts — freeing a libc-malloc'd buffer with munmap would corrupt \
+     the heap, so the mismatch is refused instead of collapsed to libc";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
 pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =

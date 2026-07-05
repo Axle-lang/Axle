@@ -150,6 +150,9 @@ pub(crate) fn array_repeat_with_target(
             count: Box::new(hir_count),
             uninit_ok: false,
             strategy: axle_hir::HirAllocStrategy::default(),
+            // Stamped by `alloc_routing` alongside `strategy`; unresolved
+            // until then.
+            fill_byte: None,
         },
     )
 }

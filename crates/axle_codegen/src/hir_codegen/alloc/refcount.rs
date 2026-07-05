@@ -28,8 +28,15 @@ use axle_codegen_kernel::expect_int;
 use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, TypeId};
 use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::IntPredicate;
+
+/// Strong count the runtime's `axle_refcount_decrement` returns when the
+/// count just reached zero — i.e. the caller held the **last** strong
+/// reference and now owns the drop. The `shared-refcount.md` contract
+/// (`decrement` returns 1 on last drop) lives here as one named sentinel
+/// rather than a bare `1` compared at three drop sites.
+pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 = 1;
 
 /// `RefcountInc { class_id, inner }` — emit
 /// `axle_refcount_increment(ptr)` then return the pointer
@@ -61,44 +68,80 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let ptr = val.expect_pointer("refcount_dec")?;
-    emit_dec_with_drop(cg, ptr, class_id)?;
+    emit_refcount_dec_with_drop(cg, ptr, class_id)?;
     Ok(val)
 }
 
-fn emit_dec_with_drop<'ctx, 'hir>(
+/// Emit `axle_refcount_decrement(ptr)` and compare the returned strong
+/// count against [`REFCOUNT_LAST_DROP`], yielding the `i1` "this was the
+/// last strong reference" predicate. The shared prologue of every
+/// dec-then-drop site — the single-object drop and the `FreeArray`
+/// per-slot walk (through [`emit_refcount_dec_with_drop`]) and the
+/// `Shared::try_unwrap` recovery — so the drop sentinel is compared in
+/// exactly one place.
+///
+/// # Errors
+/// [`internal_err`](crate::error::internal_err) when the runtime call
+/// returns no value (a signature mismatch on `axle_refcount_decrement`).
+pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: PointerValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i32_ty = cg.context.i32_type();
+    let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
+    let dec_ret = expect_int(
+        RuntimeCall::new(
+            cg,
+            &dec_sym,
+            RuntimeReturn::Basic(i32_ty.as_basic_type_enum()),
+        )
+        .arg_ptr(ptr)
+        .build(labels::LL_REFCOUNT_DEC)?
+        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?,
+        "axle_refcount_decrement returns the new i32 strong count",
+    )?;
+    let sentinel = i32_ty.const_int(REFCOUNT_LAST_DROP, false);
+    Ok(cg.ir().int_compare(
+        IntPredicate::EQ,
+        dec_ret,
+        sentinel,
+        labels::LL_REFCOUNT_IS_ZERO,
+    )?)
+}
+
+/// The dec-then-conditional-drop diamond documented in the module header:
+/// decrement the strong count and, on the last-strong drop, invoke the
+/// class destructor (when `class_id` is `Some` and one is registered)
+/// then release the storage via `axle_shared_free`. The single emitter
+/// behind `RefcountDec` (single object) and the `FreeArray` per-slot walk
+/// (`Shared<U>` element), so the memory-critical last-drop sequence lives
+/// in one place and cannot drift between the two.
+///
+/// # Errors
+/// Propagates the decrement / destructor resolution and IR-assembly
+/// failures.
+pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,
     class_id: Option<TypeId>,
 ) -> Result<(), CodegenError> {
-    let i32_ty = cg.context.i32_type().as_basic_type_enum();
-    let i32_int_ty = cg.context.i32_type();
-    let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
+    let is_last = emit_dec_is_last(cg, ptr)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
-
-    let dec_ret = expect_int(
-        RuntimeCall::new(cg, &dec_sym, RuntimeReturn::Basic(i32_ty))
-            .arg_ptr(ptr)
-            .build(labels::LL_REFCOUNT_DEC)?
-            .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?,
-        "refcount_dec: runtime returns the new i32 count",
-    )?;
 
     let parent_fn = cg
         .ir()
         .insert_block()
         .and_then(|bb| bb.get_parent())
         .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-
     let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
     let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
-
-    let one = i32_int_ty.const_int(1, false);
-    let is_zero =
-        cg.ir()
-            .int_compare(IntPredicate::EQ, dec_ret, one, labels::LL_REFCOUNT_IS_ZERO)?;
-    cg.ir().cond_br(is_zero, drop_bb, end_bb)?;
+    cg.ir().cond_br(is_last, drop_bb, end_bb)?;
 
     cg.ir().position(drop_bb);
+    // Run the class destructor before releasing the storage —
+    // `axle_shared_free` frees the block but never invokes the user dtor,
+    // so without this an owning element's RAII resources leak on the last
+    // drop.
     if let Some(class_id) = class_id {
         if let Some(&dtor_fid) = cg.indices.destructors.get(&class_id) {
             let dtor_fn = cg.resolve_function(dtor_fid)?;

@@ -38,12 +38,11 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
+use axle_codegen_kernel::expect_ptr;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirNodeId, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
-use inkwell::IntPredicate;
 
 /// `Shared::wrap(own x)` — move the single-owner payload at `inner`
 /// into a fresh refcounted slot and reclaim the old buffer.
@@ -132,26 +131,16 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
         .lower_expr(inner)?
         .expect_pointer("Shared::try_unwrap source")?;
 
-    // The decrement IS the drop of this handle's reference. The runtime
-    // returns 1 when the count just reached zero — i.e. this was the
-    // last live strong reference.
-    let i32_ty = cg.context.i32_type().as_basic_type_enum();
-    let rc = expect_int(
-        RuntimeCall::new(cg, symbol::REFCOUNT_DECREMENT, RuntimeReturn::Basic(i32_ty))
-            .arg_ptr(shared)
-            .build_basic(labels::LL_REFCOUNT_DEC)?,
-        "axle_refcount_decrement returns an i32",
-    )?;
+    // The decrement IS the drop of this handle's reference. The shared
+    // dec-then-compare prologue yields `is_unique` — true when the strong
+    // count just reached zero (this was the last live strong reference).
+    let is_unique = super::refcount::emit_dec_is_last(cg, shared)?;
 
     let function = cg.current_function()?;
     let unique_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
     let shared_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_SHARED_BB);
     let end_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_END_BB);
 
-    let one = cg.context.i32_type().const_int(1, false);
-    let is_unique =
-        cg.ir()
-            .int_compare(IntPredicate::EQ, rc, one, labels::LL_TRY_UNWRAP_IS_UNIQUE)?;
     cg.ir().cond_br(is_unique, unique_bb, shared_bb)?;
 
     // Unique branch — we held the last reference. Copy the payload into

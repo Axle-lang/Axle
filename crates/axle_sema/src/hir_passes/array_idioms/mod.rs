@@ -429,6 +429,7 @@ mod tests {
                 count: Box::new(int_lit(count)),
                 uninit_ok,
                 strategy: HirAllocStrategy::default(),
+                fill_byte: None,
             },
         )
     }

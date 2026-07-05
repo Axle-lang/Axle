@@ -198,6 +198,15 @@ pub enum HirExprKind {
         /// `axle_sema::hir_analyses::alloc_routing::decide_array_repeat`.
         /// Codegen dispatches the alloc + fill emission on this variant.
         strategy: crate::HirAllocStrategy,
+        /// The repeating fill byte when `value` is a byte-replicable
+        /// constant (`Some(b)` ⇒ the buffer is filled with a single
+        /// `memset` of `b`), or `None` when the fill is not
+        /// byte-replicable (codegen emits the open-coded element loop
+        /// over `value`) or is elided (`uninit_ok`). Stamped by
+        /// `alloc_routing` alongside `strategy` so codegen reads the
+        /// byte instead of re-classifying the lowered value — one
+        /// byte-replicability decision, no sema↔codegen drift (CONV-001).
+        fill_byte: Option<u8>,
     },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),

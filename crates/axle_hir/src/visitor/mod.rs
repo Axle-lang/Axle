@@ -220,6 +220,7 @@ mod tests {
                 count: Box::new(leaf(4)),
                 uninit_ok: false,
                 strategy: crate::HirAllocStrategy::default(),
+                fill_byte: None,
             },
         );
         // NullCoalesce(lhs=AwaitTimeout, rhs=ArrayRepeat)
@@ -271,6 +272,7 @@ mod tests {
                 count: Box::new(leaf(2)),
                 uninit_ok: false,
                 strategy: crate::HirAllocStrategy::default(),
+                fill_byte: None,
             },
         );
         let mut c = IntCounter::default();

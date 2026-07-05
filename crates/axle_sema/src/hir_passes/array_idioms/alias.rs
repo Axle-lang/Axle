@@ -176,6 +176,7 @@ mod tests {
                 count: Box::new(expr(HirExprKind::IntLiteral(8), HirType::I64)),
                 uninit_ok: false,
                 strategy: HirAllocStrategy::default(),
+                fill_byte: None,
             },
             arr_ty(),
         )

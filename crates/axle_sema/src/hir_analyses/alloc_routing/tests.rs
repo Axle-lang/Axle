@@ -292,4 +292,74 @@ mod router {
         let e = route(HirExprKind::IntLiteral(7));
         assert!(matches!(e.kind, HirExprKind::IntLiteral(7)));
     }
+
+    fn int_lit(v: i64, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn array_repeat(value: HirExpr, count: HirExpr) -> HirExprKind {
+        HirExprKind::ArrayRepeat {
+            value: Box::new(value),
+            count: Box::new(count),
+            uninit_ok: false,
+            strategy: HirAllocStrategy::default(),
+            fill_byte: None,
+        }
+    }
+
+    #[test]
+    fn test_router_array_repeat_stamps_replicable_fill_byte() {
+        // `i32[8](0x12345678)` — bytes differ → not replicable. Codegen
+        // reads `None` and takes the open-coded loop-fill path.
+        let e = route(array_repeat(
+            int_lit(0x1234_5678, HirType::I32),
+            int_lit(8, HirType::I64),
+        ));
+        let HirExprKind::ArrayRepeat { fill_byte, .. } = e.kind else {
+            panic!("expected ArrayRepeat");
+        };
+        assert_eq!(fill_byte, None, "a non-byte-replicable fill stamps None");
+    }
+
+    #[test]
+    fn test_router_array_repeat_stamps_zero_fill_byte() {
+        // `i32[8](0)` — byte-replicable zero → `Some(0)`, the memset byte
+        // codegen reads instead of re-classifying the lowered value.
+        let e = route(array_repeat(
+            int_lit(0, HirType::I32),
+            int_lit(8, HirType::I64),
+        ));
+        let HirExprKind::ArrayRepeat {
+            fill_byte,
+            strategy,
+            ..
+        } = e.kind
+        else {
+            panic!("expected ArrayRepeat");
+        };
+        assert_eq!(fill_byte, Some(0), "a zero fill stamps the memset byte 0");
+        assert_eq!(strategy, HirAllocStrategy::StackAlloca);
+    }
+
+    #[test]
+    fn test_router_array_repeat_stamps_nonzero_replicable_fill_byte() {
+        // `i32[4](-1)` — bytes 0xFF×4 → replicable `Some(0xFF)`.
+        let e = route(array_repeat(
+            int_lit(-1, HirType::I32),
+            int_lit(4, HirType::I64),
+        ));
+        let HirExprKind::ArrayRepeat { fill_byte, .. } = e.kind else {
+            panic!("expected ArrayRepeat");
+        };
+        assert_eq!(
+            fill_byte,
+            Some(0xFF),
+            "0xFFFFFFFF is the byte 0xFF replicated"
+        );
+    }
 }

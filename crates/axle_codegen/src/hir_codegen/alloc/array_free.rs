@@ -27,6 +27,7 @@
 //! is `[ i64 capacity | i64 length ] [ T x capacity ]`.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
@@ -35,7 +36,6 @@ use axle_codegen_kernel::{expect_int, expect_ptr};
 use axle_common::abi::fn_name;
 use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{ArrayElementCleanup, HirExpr};
-use inkwell::types::BasicType;
 use inkwell::values::PointerValue;
 use inkwell::IntPredicate;
 
@@ -55,7 +55,7 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
         ArrayElementCleanup::RefcountDec(class) => {
             let class = *class;
             emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
-                emit_refcount_dec_slot(cg, class, slot_ptr)
+                super::refcount::emit_refcount_dec_with_drop(cg, slot_ptr, class)
             })?;
         }
         ArrayElementCleanup::DtorThenFree(class) => {
@@ -70,81 +70,15 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     }
 
     // The user-visible pointer sits past the `[ capacity | length ]`
-    // header; `free` must release the real libc base 16 bytes below it.
+    // header; the free must release the real libc base 16 bytes below it.
+    // A `FreeArray` carries no huge-tier size stamp — sema keeps huge
+    // owning-arrays on `DropArray` — so it releases the libc tier.
     let base = crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arr_ptr)?;
-    let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-    RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
-        .arg_ptr(base)
-        .build(labels::LL_FREE_CALL)?;
-    Ok(())
-}
-
-/// Per-slot `RefcountDec + drop` shape for `Shared<U>` elements.
-/// Mirrors `alloc::refcount::emit_dec_with_drop`: on the last-strong
-/// drop (`axle_refcount_decrement` returns `1`) it calls U's destructor
-/// — when `class` is `Some` and U has one registered — before
-/// `axle_shared_free(slot)`. The runtime's `axle_shared_free` only
-/// releases storage and never runs a user destructor, so the dtor call
-/// must come from here or U's RAII resources leak on the array's last
-/// owning drop.
-pub(in crate::hir_codegen) fn emit_refcount_dec_slot<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    class: Option<axle_hir::TypeId>,
-    slot_ptr: PointerValue<'ctx>,
-) -> Result<(), CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
-    let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
-
-    let dec_ret = expect_int(
-        RuntimeCall::new(
-            cg,
-            &dec_sym,
-            RuntimeReturn::Basic(i32_ty.as_basic_type_enum()),
-        )
-        .arg_ptr(slot_ptr)
-        .build(labels::LL_REFCOUNT_DEC)?
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?,
-        "axle_refcount_decrement returns the i32 strong count",
-    )?;
-
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
-    let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
-
-    let one = i32_ty.const_int(1, false);
-    let is_zero =
-        cg.ir()
-            .int_compare(IntPredicate::EQ, dec_ret, one, labels::LL_REFCOUNT_IS_ZERO)?;
-    cg.ir().cond_br(is_zero, drop_bb, end_bb)?;
-
-    cg.ir().position(drop_bb);
-    // Run U's destructor before releasing the storage — `axle_shared_free`
-    // frees the block but never invokes the user dtor, so without this the
-    // element's RAII resources leak on the array's last owning drop. Mirrors
-    // the single-object path in `alloc::refcount::emit_dec_with_drop`.
-    if let Some(class) = class {
-        if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
-            let dtor_fn = cg.resolve_function(dtor_fid)?;
-            cg.ir()
-                .call(dtor_fn, &[slot_ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
-        }
-    }
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
-        .arg_ptr(slot_ptr)
-        .build(labels::LL_REFCOUNT_FREE_CALL)?;
-    cg.ir().br(end_bb)?;
-
-    cg.ir().position(end_bb);
-    Ok(())
+    emit_buffer_free(cg, base, None)
 }
 
 /// Per-slot `axle_string_free` for an owned `string` element. The mirror
-/// of [`emit_refcount_dec_slot`] without the last-strong / dtor branch: a
+/// of the per-slot refcount drop without the last-strong / dtor branch: a
 /// `string` carries no refcount header and no user destructor, so the slot
 /// is released in one call. The walk only reaches this for a non-null slot
 /// (its null-skip), and the runtime's `axle_string_free` no-ops on a

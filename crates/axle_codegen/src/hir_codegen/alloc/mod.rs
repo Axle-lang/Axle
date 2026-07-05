@@ -11,6 +11,7 @@ pub mod free;
 pub mod heap;
 pub mod refcount;
 pub mod stack;
+pub mod tier_resolver;
 pub mod transitions;
 
 #[cfg(test)]

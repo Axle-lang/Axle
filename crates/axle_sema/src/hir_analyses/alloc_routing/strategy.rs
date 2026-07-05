@@ -116,10 +116,13 @@ pub(super) fn const_count(expr: &HirExpr) -> Option<u64> {
 }
 
 /// Extract the repeating byte of a constant fill value, or `None` for
-/// non-constant / non-replicable patterns. The byte pattern must match
-/// what the runtime fill emits so [`decide_array_repeat`] picks the
-/// correct stack/calloc/malloc tier.
-fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
+/// non-constant / non-replicable patterns. This is the single
+/// byte-replicability decision: its result is stamped on the
+/// `ArrayRepeat` node's `fill_byte` field and codegen reads it to pick
+/// the `memset` fast path vs the open-coded element loop — it does not
+/// re-classify the lowered value (CONV-001). It also feeds
+/// [`decide_array_repeat`]'s stack/calloc/malloc tier choice.
+pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
     let (raw, width) = match &value.kind {
         HirExprKind::IntLiteral(n) => (*n as u64, value.ty.storage_bit_width()?),
         HirExprKind::BoolLiteral(b) => (if *b { 1 } else { 0 }, 8),
@@ -127,10 +130,9 @@ fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
         // IEEE-754 quirk: `+0.0 == -0.0` is `true`, but the two
         // values have different bit patterns (the sign bit lives in
         // the top byte of `-0.0`). Only `+0.0` is byte-replicable —
-        // gating with `is_sign_negative` matches codegen's
-        // `byte_replicable_fill_byte` for `FloatValue`. Without this
-        // gate sema would stamp `StackAlloca` on a `f64[N](-0.0)`
-        // site that codegen rejects as not byte-replicable.
+        // gating with `is_sign_negative`. Without this gate sema would
+        // stamp a non-`None` `fill_byte` (and `StackAlloca`) on a
+        // `f64[N](-0.0)` site whose bytes are not actually uniform.
         HirExprKind::FloatLiteral(f) if *f == 0.0 && !f.is_sign_negative() => {
             return Some(0);
         }
@@ -365,6 +367,7 @@ mod tests {
                 count: Box::new(count),
                 uninit_ok: false,
                 strategy: HirAllocStrategy::LibcMalloc,
+                fill_byte: None,
             },
         )
     }

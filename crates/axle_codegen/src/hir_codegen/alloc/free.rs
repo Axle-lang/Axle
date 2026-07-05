@@ -2,12 +2,11 @@
 //! `free` FFI symbol.
 
 use super::array_free;
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::tier_resolver::emit_buffer_free;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
-use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, TypeId};
 
 /// `free(expr)` — emit the libc `free(ptr)` FFI call. Sema is
@@ -30,11 +29,9 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
     } else {
         arg
     };
-    let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-    RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
-        .arg_ptr(arg)
-        .build(labels::LL_FREE_CALL)?;
-    Ok(())
+    // A user `free(expr)` carries no huge-tier size stamp — sema keeps
+    // huge owning-arrays on `DropArray` — so it releases the libc tier.
+    emit_buffer_free(cg, arg, None)
 }
 
 /// `DropOwnedObject { class_id, ptr, nullable }` — compiler-inserted
@@ -92,21 +89,5 @@ pub(in crate::hir_codegen) fn lower_drop_array<'ctx, 'hir>(
     } else {
         arr_ptr
     };
-    match free_size {
-        Some(n) => {
-            let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
-            let size = cg.context.i64_type().const_int(n, false);
-            RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
-                .arg_ptr(base)
-                .arg_int(size)
-                .build(labels::LL_HUGE_FREE_CALL)?;
-        }
-        None => {
-            let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-            RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
-                .arg_ptr(base)
-                .build(labels::LL_FREE_CALL)?;
-        }
-    }
-    Ok(())
+    emit_buffer_free(cg, base, free_size)
 }
