@@ -46,21 +46,25 @@ chain) appearing in `axle_hir::naming::CHECKED_EXCEPTION_NAMES`
 the `is_checked` helper); the `RuntimeException` / `Error` families
 propagate freely. Coverage is **polymorphic**: catching (or declaring)
 a parent covers every descendant, because the check walks the thrown
-class's `base` chain (`thrown_name_chain`) and matches any name in the
-active catch frames or the function's own error set
+class's `base` id-chain (`thrown_id_chain`) and matches any `TypeId` in
+the active catch frames or the function's own error set
 (`is_covered_chain`). A non-class / non-throwable thrown or caught value
 is rejected with **E0001** (`throw_non_exception` / `catch_non_throwable`,
 gated by `class_is_throwable`).
 
-> **Invariant — name-based coverage ≡ id-based catch.** This check decides
-> coverage by **name** (`HashSet<String>` of `extends`-chain names,
-> `is_covered_chain`), while codegen decides *capture* by **TypeId**
-> (`HirProgram::catch_closure`, see
+> **Invariant — id-based coverage ≡ id-based catch.** This check decides
+> coverage by **`TypeId`** (the thrown class's `base` id-chain via
+> `thrown_id_chain` / `is_covered_chain`), aligned with codegen's *capture*
+> by **TypeId** (`HirProgram::catch_closure`, see
 > [`codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
-> The two models of identity must stay equivalent: any throw sema accepts as
-> covered must be captured by the matching catch at runtime, and vice versa.
-> They coincide today because the `class_is_throwable(id)` gate filters both
-> `throw` and `catch` upstream of the name match, and a cross-module
+> Keying coverage on the id rather than the simple class name closes the
+> cross-module aliasing hole: two exception classes sharing a simple name in
+> two crates no longer cover one another, so sema's verdict cannot diverge
+> from codegen's id-based dispatch. The checked-family classification
+> (`is_checked`, over `thrown_name_chain`) stays name-based because it gates
+> only the lenient stdlib path and never decides catch coverage.
+> The models coincide because the `class_is_throwable(id)` gate filters both
+> `throw` and `catch` upstream of the match, and a cross-module
 > stdlib↔user throw is reconciled by `axle_native_throw(name, …)`. A user
 > subtype of a stdlib exception caught by a parent
 > (`exception MyIO extends IOException` caught by `catch e : Exception`) is the

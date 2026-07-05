@@ -43,6 +43,13 @@ use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmt
 /// `Ptr`, SIMD `Vec`, first-class `Function`, `Range`, `Nullable`,
 /// nested `Task` / `Future`, unresolved `TypeParam`) has no defined
 /// transport and is rejected with E0729.
+///
+/// This predicate is the sema gate for the codegen widen/narrow set: any
+/// type it admits must round-trip through
+/// `axle_codegen::hir_codegen::concurrency::thunk::widen_value_to_i64` and
+/// `…::await_op::narrow_i64_to_hir_type`. A reviewer adding a portable
+/// type on the codegen side must extend this match in lock-step, or the
+/// program is E0729-clean yet miscompiles on the `into_int_value` narrow.
 fn handle_type_is_portable(ty: &HirType) -> bool {
     match ty {
         HirType::I8
@@ -92,34 +99,20 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             in_async_body: f.is_async,
             loop_depth: 0,
             protected: None,
+            has_suspension: false,
         };
         if f.is_async && f.name == MAIN {
             v.errors.push(SemanticError::async_main(f.span));
         }
+        // The single body walk gates the async rules and records whether a
+        // suspension was seen (`has_suspension`).
+        walk_hir_block(&mut v, &f.body);
         // E0723 (async main) is the primary diagnosis for `async fn main`;
         // don't also fire E0726 (no suspension) on the same function.
-        if f.is_async && f.name != MAIN && !block_has_suspension(&f.body) {
+        if f.is_async && f.name != MAIN && !v.has_suspension {
             v.errors.push(SemanticError::async_without_await(f.span));
         }
-        walk_hir_block(&mut v, &f.body);
     });
-}
-
-/// `true` when the body contains at least one suspension point —
-/// an `await` (which `task.join()` also lowers to) or a `.timeout(ms)`.
-fn block_has_suspension(body: &axle_hir::HirBlock) -> bool {
-    struct Finder(bool);
-    impl HirVisit for Finder {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(e.kind, HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)) {
-                self.0 = true;
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut f = Finder(false);
-    walk_hir_block(&mut f, body);
-    f.0
 }
 
 struct AsyncRules<'a> {
@@ -130,6 +123,10 @@ struct AsyncRules<'a> {
     /// The innermost protected construct's display name, when inside
     /// one (`defer` / `try` / `synchronized`).
     protected: Option<&'static str>,
+    /// Set the first time an `await` / `.timeout(ms)` suspension is seen
+    /// in an async body — so the E0726 "no suspension" verdict is reached
+    /// in this single walk rather than a separate pre-scan of the body.
+    has_suspension: bool,
 }
 
 impl HirVisit for AsyncRules<'_> {
@@ -195,6 +192,8 @@ impl HirVisit for AsyncRules<'_> {
                 // structured loop, and a protected scope would replay its
                 // cleanup at the suspend. Gate both the same way.
                 HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
+                    // The body suspends at least once — E0726 will not fire.
+                    self.has_suspension = true;
                     if self.loop_depth > 0 {
                         self.errors
                             .push(SemanticError::async_await_in_loop(expr.span));

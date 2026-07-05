@@ -180,10 +180,23 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 return;
             }
             HirStmtKind::ForLoop(fl) => {
+                // `init` runs exactly once, before the loop.
+                if let Some(init) = &fl.init {
+                    self.visit_stmt(init);
+                }
                 if let Some(cond) = &fl.condition {
                     self.visit_expr(cond);
                 }
-                self.visit_loop_body(&fl.body);
+                // `body` and `update` both run on every iteration, so they
+                // replay together twice: a handle drained on iteration 1
+                // (in the body or by an `update` like `t.join()`) is then
+                // re-observed as already-consumed on iteration 2 (E0510).
+                for _ in 0..2 {
+                    self.visit_block(&fl.body);
+                    if let Some(upd) = &fl.update {
+                        self.visit_expr(upd);
+                    }
+                }
                 return;
             }
             HirStmtKind::ForOf(fo) => {

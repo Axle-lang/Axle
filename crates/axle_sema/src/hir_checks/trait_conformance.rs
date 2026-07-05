@@ -524,7 +524,10 @@ mod tests {
         let mut p = HirProgram::new();
         // More direct parents than `MAX_INHERITANCE_DEPTH` (a *depth* cap that
         // must not bound the closure's *width*), each declaring one method.
-        let count = axle_common::limits::MAX_INHERITANCE_DEPTH + 4;
+        // Any margin ≥ 1 exercises the "width exceeds the depth cap" case;
+        // 4 gives a comfortable buffer without inflating the fixture.
+        const WIDTH_MARGIN: usize = 4;
+        let count = axle_common::limits::MAX_INHERITANCE_DEPTH + WIDTH_MARGIN;
         let mut parents = Vec::new();
         for i in 0..count {
             let m = contract(&format!("m{i}"), vec![], HirType::I32);
