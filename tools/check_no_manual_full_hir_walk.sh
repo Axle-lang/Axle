@@ -62,7 +62,7 @@ ALLOWLIST=(
     'crates/axle_sema/src/hir_analyses/tail_call.rs'
     # Per-loop arena-scope: threads a per-scope visible-locals set,
     # cloning it per loop body.
-    'crates/axle_sema/src/hir_analyses/loop_arena_scope.rs'
+    'crates/axle_sema/src/hir_analyses/loop_arena_scope/mod.rs'
     # Loop-shape: `stmt_has_outer_continue` deliberately returns false
     # at nested-loop boundaries (each swallows its own `continue`).
     'crates/axle_sema/src/hir_analyses/loop_shape.rs'
