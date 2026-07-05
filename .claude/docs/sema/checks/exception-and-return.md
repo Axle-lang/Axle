@@ -18,6 +18,14 @@ of every `HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc` site
 against the ctor's `!` set. Without this a constructor's checked
 exception would be silently bypassed at every `new` site.
 
+A call through a **trait-typed receiver** (`HirCallTarget::TraitMethod`)
+has no single static callee, but the trait *contract* declares the method's
+`!` set — the union every implementer must honour. `check_trait_method_throws`
+reads the contract's `throws` off `HirTypeDef::Trait` and runs the same
+coverage check (`check_throws_set`, shared with the direct-call / `new` paths),
+so a checked exception cannot cross a trait-typed call unhandled even though the
+concrete body is selected only at runtime by `__type_id`.
+
 A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a
 `throw` (or a call to a throwing callee) inside it must be covered by an
@@ -58,8 +66,8 @@ gated by `class_is_throwable`).
 > by **TypeId** (`HirProgram::catch_closure`, see
 > [`codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
 > Keying coverage on the id rather than the simple class name closes the
-> cross-module aliasing hole: two exception classes sharing a simple name in
-> two crates no longer cover one another, so sema's verdict cannot diverge
+> cross-module aliasing hole: two exception classes that share a simple name
+> across crates do not cover one another, so sema's verdict cannot diverge
 > from codegen's id-based dispatch. The checked-family classification
 > (`is_checked`, over `thrown_name_chain`) stays name-based because it gates
 > only the lenient stdlib path and never decides catch coverage.
@@ -70,6 +78,17 @@ gated by `class_is_throwable`).
 > (`exception MyIO extends IOException` caught by `catch e : Exception`) is the
 > seam where the two could drift; `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
 > pins it.
+
+The one place throws are compared **by name, not by `TypeId`**, is trait
+conformance: `trait_conformance.rs`'s `impl_throws_within_contract` checks that
+an implementing method throws no *more* checked exceptions than the trait
+contract's `throws` set promises. It reuses `exception_check`'s name-chain
+primitives (`thrown_name_chain` / `is_checked`) deliberately — a stdlib trait
+synthesised from `stdlib_meta.bin` / `runtime_meta.bin` resolves its `throws`
+names to fresh `TypeId`s distinct from the ones the implementing class resolves,
+so a `TypeId` comparison would spuriously reject every conforming stdlib impl
+(the synthesized-exception distinct-`TypeId` landmine). Coverage keying stays
+id-based; only this implementer-vs-contract subset comparison is name-based.
 
 ### Owned-local release on the propagation edge
 

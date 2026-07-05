@@ -89,8 +89,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    may_throw · tail_call · call_effects · purity           │
 │    termination · cold_fn · arena_usage · ctor_init         │
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
-│    loop_unroll · index_signedness · main_signature         │
-│    tail_expr · param_abi_attrs · load_abi_attrs            │
+│    loop_unroll · index_signedness · scalar_signedness      │
+│    main_signature · tail_expr · param_abi_attrs            │
+│    load_abi_attrs                                          │
 │    inline_decision · subclass_closure · trait_vtables      │
 │    trait_box_synth · template_body · intrinsic_lowering    │
 ├────────────────────────────────────────────────────────────┤

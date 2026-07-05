@@ -99,6 +99,25 @@ This is **not** a roadmap item to fix — running per-object dtors would defeat 
   iteration's footprint rather than growing across the loop. The two
   primitives are exposed by the runtime (`axle_runtime/src/arena.rs`).
 
+  The escape verdict keys on allocation **origin**, not on the `ArenaRef`
+  type. Auto-promotion (`escape::arena::promote`) rewrites a
+  `HeapAlloc` to `ArenaAlloc` but keeps the value's original
+  `.ty = HeapOwned<T>` annotation, so a type-only test is blind to every
+  auto-promoted arena value — the dominant case. `loop_arena_scope`
+  therefore first collects the body's arena-origin locals
+  (`collect_arena_origin_locals`): a value is arena when it flows from an
+  `ArenaAlloc` node, peeling a `Cast` / `Local` / `Field` / `SafeField` /
+  `Index` / `Deref` / `AddrOf` chain back to it (or carries the explicit
+  `HirType::ArenaRef`). The `Checker` (`loop_arena_scope/checker.rs`) then
+  disqualifies the loop when any arena value is returned/thrown, passed to
+  a call, embedded in an aggregate (`StructInit` / `ArrayInit` /
+  `TupleInit` / `EnumCtor` / `ArrayRepeat`), taken by `&`, laundered
+  through a `Cast`, or assigned through any lvalue other than a body-local
+  (a field / index / deref / param / outer-in-frame local). Without the
+  origin gate a value smuggled to an outer-in-frame local via `prev = cur`
+  would be freed by the per-iteration reset then read on the next
+  iteration — a use-after-free.
+
   A `for-of` loop is the exception: it lowers through `loops::for_of_range`,
   which builds its induction phi outside `HirLoopBuilder` and carries no
   per-iteration mark. Sema therefore stamps `arena_per_iteration = false`

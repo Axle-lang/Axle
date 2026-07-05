@@ -11,6 +11,13 @@ call void @llvm.lifetime.start.p0(i64 <size>, ptr %slot)
 call void @llvm.lifetime.end.p0(i64 <size>, ptr %slot)
 ```
 
+Both markers are declared through the one shared helper
+`declare_lifetime_intrinsic(context, module, name)` (memoised on
+`module.get_function`), called with `INTR_LIFETIME_START` /
+`INTR_LIFETIME_END`. Those two spellings are aliases of
+`labels::LL_INTR_LIFETIME_START` / `LL_INTR_LIFETIME_END` — the
+intrinsic name lives once in `labels.rs`, not as a per-module literal.
+
 ## Granularity
 
 **Function-scope** today: `start` is emitted right after the alloca in the entry block, `end` is emitted right before each `ret` / `unreachable`.

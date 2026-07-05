@@ -23,20 +23,35 @@ them:
   (`LL_ARENA_FAST_BB` / `LL_ARENA_SLOW_BB` / `LL_ARENA_DONE_BB`, …).
 - **Control flow** — `LL_IF_*` / `LL_IFX_*` (`if`-expr), `LL_WHILE_*`,
   `LL_FOR_*`, `LL_DO_*`, `LL_LOOP_*`, `LL_LOGIC_*` (short-circuit).
-- **Match / trait dispatch** — `LL_MATCH_*`, `LL_TRAIT_*` (the
+- **Match / trait dispatch** — `LL_MATCH_*` (`LL_MATCH_MERGE` /
+  `_SLOT` / `_EQ` / `_VAL` / `_BIND` / `_NONEXHAUSTIVE_ABORT`, plus the
+  guard-combinator blocks `LL_MATCH_AND` / `LL_MATCH_OR` /
+  `LL_MATCH_IS_NULL` / `LL_MATCH_COERCE` for arm-guard AND/OR chains,
+  null tests, and value coercion), `LL_TRAIT_*` (the
   RTTI `switch` on the receiver's `__type_id`: `LL_TRAIT_TAG_LOAD`,
   `LL_TRAIT_DISPATCH_{SLOT,MERGE,DEFAULT,VAL}`, the per-implementor
   `ll_trait_case(i)` factory, and `LL_TRAIT_DISPATCH_ABORT` for the
   vtable-drift trap on the default arm).
+- **Nullable** — `LL_NULLABLE_*` (`_PRESENT` / `_VALUE` / `_IS_NULL`
+  for the present/null diamond; `_BOTH_PRESENT` / `_NEITHER` / `_SELECT`
+  for two-operand nullable combines; `_STREQ` / `_STREQ_MERGE` for
+  nullable-string equality).
 - **Exceptions** — `LL_TRY_*` (try/catch dispatch), `LL_POST_CALL_*`
-  (post-call unwind check), `LL_THROW_*`.
+  (post-call unwind check), `LL_THROW_*`. The three exception-poll
+  call-result names sit with the post-call probe:
+  `LL_HAS_EXCEPTION_CALL` (`axle_has_exception()` i1),
+  `LL_CLASS_ID_LOAD_CALL` (`axle_current_exception_class_id()`,
+  non-clearing), `LL_TAKE_EXCEPTION_CALL` (`axle_take_exception()`,
+  clears both runtime slots).
 - **Safe-field `?.`** — `LL_SAFE_*` (null-guard diamond).
 - **Refcount / ownership** — `LL_REFCOUNT_*`, `LL_SHARE_WRAP_FREE`,
   `LL_TRY_UNWRAP_*`, `LL_DOWNGRADE` / `LL_UPGRADE` / `LL_WEAK_DEC`,
   `LL_DROP_OWNED_*`, `LL_DROP_ENUM_*`, `LL_RECLAIM_*` (the
   `ReclaimSlot` null-check / cleanup / continuation blocks).
 - **Aggregates** — `LL_TUPLE_*`, `LL_ENUM_*`, `LL_ARR_*` (array layout,
-  fill loop, element cleanup), `LL_STRUCT_*`.
+  fill loop, element cleanup), `LL_STRUCT_*`, and
+  `LL_ARRAY_ARG_PTR_LOAD` (the backing-pointer load for a static-array
+  argument passed by pointer).
 - **Arithmetic / casts** — `LL_ADD` … `LL_FREM`, `LL_ICMP` / `LL_FCMP`,
   `LL_AND` … `LL_ASHR`, `LL_SEXT` … `LL_BITCAST`.
 
@@ -69,6 +84,38 @@ intrinsics (`ll_cttz_intrinsic` / `ll_ctlz_intrinsic` /
 `ll_ctpop_intrinsic` / `ll_abs_intrinsic`), and the saturating
 float→int (`ll_fptosi_sat_intrinsic`) — so an intrinsic spelling is
 never assembled ad hoc at a lowering site.
+
+The non-parametric intrinsic names sit here too, as `LL_INTR_*`
+constants — `LL_INTR_ASSUME` (`llvm.assume`), `LL_INTR_LIFETIME_START` /
+`LL_INTR_LIFETIME_END` (`llvm.lifetime.{start,end}.p0`),
+`LL_INTR_MEMCPY_INLINE_I64` (`llvm.memcpy.inline.p0.p0.i64`). The
+optimisation-intrinsic emitters
+(`optimization::intrinsics::{assume,lifetime,memcpy_inline}`) forward to
+these rather than spelling the symbol as a per-module const, so one file
+answers "what LLVM intrinsics does codegen declare".
+
+## Adjacent string SSOTs (not LLVM labels)
+
+Two other string families codegen emits are centralised in their own
+homes rather than inline, on the same anti-drift principle:
+
+- **`!llvm.loop` metadata strings** — the property names and the
+  self-reference placeholder live in `axle_common::abi::loop_hints`
+  (`KIND_LLVM_LOOP`, `VECTORIZE_ENABLE`, … and `LOOP_ID_PLACEHOLDER`,
+  the string handed to inkwell for slot 0 of a fresh loop MDTuple before
+  it is patched into a `distinct` self-reference). Kept ABI-side so the
+  strings codegen emits match the ones LLVM's loop passes look for.
+- **Runtime-abort message strings** baked into the binary via
+  `axle_panic_msg`:
+  - The division divisor-guard messages (scalar + vector, zero-divisor
+    and `INT_MIN / -1` overflow) live in
+    `hir_codegen::ops::guard_msg` — the scalar (`arith.rs`) and
+    lane-wise (`vector_div_guard.rs`) guards phrase the identical
+    failure through the one module.
+  - The array-alloc guard messages (`ARRAY_ALLOC_SIZE_OVERFLOW_MSG`,
+    `ARRAY_ALLOC_COUNT_NONPOSITIVE_MSG`) live in `axle_common::abi`,
+    the single source for the `size overflow` / `count must be > 0`
+    abort strings.
 
 ## Why centralise
 

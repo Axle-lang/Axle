@@ -168,8 +168,31 @@ values.
 The block-scoped caches must be cleared on each
 `position_at_end(new_bb)`. Otherwise cached reads would survive
 across a BB boundary that makes them invalid. `load_cache_block`
-tracks the current BB; the helper that moves the builder clears the
-caches when the field changes.
+tracks the current BB; block rotation flushes every per-block cache
+through the single entry point
+`ctx::block_caches::BlockCacheRegistry::rotate_for_new_block()`, which
+enumerates the per-block cache family in one place (guarded by the
+`rotate_clears_all_per_block_caches` test, so adding a new per-block
+cache means adding one line there — the flush can never drift from the
+membership).
+
+`ProgramCodegen::clear_local_load_cache` — the alias-leaking-call
+invalidation (`cg.clear_local_load_cache()` after a call that could
+`realloc` or write through an aliased pointer) — **delegates** to
+`rotate_for_new_block()` and then additionally clears the one
+function-scoped pointer cache (`heap_ptr_cache_fn`), the only entry
+that outlives a plain block change but is still suspect after a leak.
+
+## Function return-type promotion — no whole-function clone
+
+`functions::return_policy::effective_return_type` reads sema's
+pre-stamped `HirFunction::effective_return_type` (`Cow::Borrowed`). The
+only fallback — a test fixture that bypassed `main_signature::run` and
+left the field at its `Unit` default — calls the canonical promoter
+`HirFunction::promoted_effective_return_type()` (`Cow::Owned`), which
+recomputes the promoted type from the signature fields alone. There is
+no whole-`HirFunction` clone on this path; the promotion rule lives in
+exactly one place on `HirFunction` and codegen only reads it.
 
 ## See also
 

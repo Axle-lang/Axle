@@ -57,16 +57,31 @@ template class from the carried bodies, then monomorphises per concrete arg:
 
 1. **Rebuild the template** — `stdlib_class::generic_template` reconstructs the
    class's methods as real `HirFunction`s from each `generic_body` (a
-   non-native body, not the old `is_native`-stub) and registers them.
+   non-native body, not the old `is_native`-stub), rebinding each method's
+   `HirFunctionKind` onto the user class through the shared
+   `instantiate::rebind_kind_class` helper, and registers them.
 2. **Remap build-relative ids → user program** —
    `stdlib_class::body_remap::remap_stdlib_body` drives the shared
    `axle_hir::HirTypeIdRewrite` with hash-map closures built from the
    `generic_body_refs` name tables, rewriting every id site: `TypeId` (in
    `HirType`, alloc strategies, field/struct-init origins, type-checks, cast
    targets, match-type arms, …), `FunctionId` call targets, `StringId`
-   literals, and re-allocates `HirNodeId`s fresh. Self-method calls are
-   `HirCallTarget::Method { class, .. }` slots, retargeted by
-   `body_remap::MethodSlotRemapper` against the instance's method table.
+   literals, and re-allocates `HirNodeId`s fresh. An unmapped `StringId` or
+   `FunctionId` (a `stdlib_meta.bin`-vs-compiler drift) is **not** left at
+   identity: `remap_stdlib_body` returns an `IdDrift` that `generic_template`
+   surfaces as a typed `stdlib_metadata_id_drift` diagnostic, because a
+   surviving stdlib-relative id would index the wrong user-table entry — a
+   wrong string literal or an out-of-range read (CONV-001). (An unmapped
+   `TypeId` *does* stay at identity — `build_type_map` drops names it cannot
+   resolve — because a stale class id is caught downstream by assignability /
+   well-formedness; hardening that into a loud failure is tracked in
+   `remaining.md`.) Self-method calls are `HirCallTarget::Method { class, .. }`
+   slots, retargeted by `body_remap::MethodSlotRemapper` against the instance's
+   method table; that stdlib→user slot map is matched by method *name*, and a
+   duplicate short name (reachable only on `stdlib_meta.bin` drift, since member
+   uniqueness is not enforced for synthesised classes) raises a typed
+   `stdlib_template_slot_name_collision` diagnostic rather than silently
+   overwriting a slot and mis-dispatching every internal call.
 3. **Monomorphise** — `instantiate::BodySubstituter` substitutes
    `TypeParam(i) → concrete_arg[i]` and `User(template) → User(instance)` over
    the remapped body (a `match type` fold prepass, then the same shared

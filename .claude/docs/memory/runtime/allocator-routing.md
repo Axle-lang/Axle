@@ -39,8 +39,15 @@ a byte-replicable fill ≤ 32 KiB → `StackAlloca` ; a zero fill →
 `LibcCalloc` / `HugeCalloc` ; otherwise `LibcMalloc` / `HugeAlloc`
 (huge above 2 MiB). For `MallocArray` it also stamps a
 `MallocRuntimeCheck` (`None` for a literal-positive count,
-`RequireNonZero` otherwise). The `ArrayRepeat` path is dispatched on
-the stamped strategy in `aggregates/array/repeat.rs`. The
+`RequireNonZero` otherwise). For `ArrayRepeat` the pass **also** stamps
+the byte-replicable fill byte alongside the tier —
+`fill_byte : Option<u8>`, `Some(b)` when the lowered fill value is
+byte-replicable (via `strategy::byte_replicable_fill_byte`), `None` for a
+`uninit_ok` buffer that skips the fill entirely. Codegen reads that field
+(`aggregates/array/{repeat,fill}.rs`) to pick the memset-vs-loop fill path
+instead of re-deriving byte-replicability from the value — the array
+counterpart of the CONV-001 stamp discipline. The `ArrayRepeat` path is
+dispatched on the stamped strategy in `aggregates/array/repeat.rs`. The
 single-object class `*Alloc` variants default to `LibcMalloc` /
 `SharedAlloc` / `ArenaBump` and lower through `lower_alloc` as
 described below.

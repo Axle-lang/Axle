@@ -102,6 +102,19 @@ On completion, exception or cancel, the scheduler calls
 back to `frame_pool`. This is the SSOT for frame cleanup — it runs on every
 exit path so a string built inside an `async fn` is never leaked.
 
+**Known limitation — heap-owned frame local leaks on mid-suspend cancel.**
+The frame teardown descriptor (`async_owned_string_fields`, stamped by
+`async_lowering::frame`) enumerates only the frame's **FFI-string** fields.
+A heap-owned class or array local hoisted onto the frame and live across an
+`await` therefore leaks when the future is cancelled (`axle_future_cancel`,
+e.g. after a `.timeout(ms)` deadline): the frame is a headerless `Struct`
+with no synthesised destructor, and the state-machine arms' drop statements
+never run on a mid-suspend cancel. Normal completion is unaffected (the
+arms' drops run). Closing it needs either a teardown list generalised to
+every heap-owned frame field or an `async_check` gate rejecting such a local
+live across a suspension (which needs a liveness-across-await analysis);
+tracked in [`../../roadmap/remaining.md`](../../roadmap/remaining.md).
+
 ---
 
 ## Suspension and re-entry
@@ -139,6 +152,22 @@ polls via `emit_post_call_unwind_check` in `await_op.rs`). A bare
 `try`/`catch` around an `await` catches it inline (E0722 narrowed). See [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md).
 
 ---
+
+## Double-await check (E0510)
+
+A `Task<T>` / `Future<T>` handle is a one-shot consumable, drained on its
+first `await` (or `.join()`). `hir_checks::double_await` walks each function
+with branch- and loop-aware state: `if` arms are joined by intersecting
+their exit sets, and a loop **replays its body** once over the same
+`awaited` state, so a handle awaited on iteration 1 is re-observed as
+already-consumed on iteration 2 and reports **E0510**.
+
+The replay covers every clause of a C-style `for` loop, not just the body:
+`init` is walked once (it runs before the loop), while `condition`, `body`
+and `update` replay **twice** together. A double-await introduced by the
+`update` clause (e.g. `for (…; …; t.join())`) is therefore caught, matching
+the two-iteration execution. A `(code, span)` dedup keeps a genuine
+single-iteration double-await from being double-reported by the replay.
 
 ## `Async::sleep` and timers
 

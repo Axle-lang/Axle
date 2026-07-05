@@ -10,19 +10,19 @@ Two paths:
 
 Sema produces `HirExprKind::HeapAlloc` by default. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites it to `HirExprKind::StackAlloc` for any alloc that doesn't reach an **escape position**:
 
-- Returned from the function (return / throw payload)
-- Passed to a callee that could retain it (`own` param, `Shared<T>` arg, unknown parameter)
-- Stored in a struct field
-- Placed in a collection
+- Returned from the function (return / throw payload) or a block tail
+- Passed to a callee that could retain it (`own` param, unknown target, or any argument of an `async` callee) — a borrow / `mut` param of a known synchronous callee does not retain
+- Stored in a struct field, or moved into an enum payload (`EnumCtor`)
+- Placed in a collection (`ArrayInit` / `TupleInit` / `ArrayRepeat`)
 - Bound to a `try-resources`
-- Materialised as a `Ternary` / `If` branch
-- Passed to `spawn` (auto-promoted to shared)
+- Materialised as a value-position branch of a conditional (`Ternary` / `If` / `Match` arm / `??`)
+- Passed to `spawn` (crosses the task boundary), or consumed by `Shared::wrap(own x)`
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays on the stack.
 
 ### 2. Byte-replicable threshold for `T[N]`
 
-The stack-alloc byte threshold lives in `axle_common::limits::STACK_ALLOC_BYTES_MAX` (32 KiB). Fixed-size arrays below it, with a byte-replicable initialiser (zero, or a pattern that repeats cleanly across element bytes), get an entry-block `alloca` + a single `@llvm.memset` instead of a `malloc` round-trip. Sema (`hir_analyses::alloc_routing`) stamps the stack-vs-heap decision; codegen emits it from the `aggregates/array/` module.
+The stack-alloc byte threshold lives in `axle_common::limits::STACK_ALLOC_BYTES_MAX` (32 KiB). Fixed-size arrays below it, with a byte-replicable initialiser (zero, or a pattern that repeats cleanly across element bytes), get an entry-block `alloca` + a single `@llvm.memset` instead of a `malloc` round-trip. Sema (`hir_analyses::alloc_routing`) stamps the stack-vs-heap decision on the `ArrayRepeat`'s `HirAllocStrategy` and the concrete fill byte on its `fill_byte` field; codegen reads both from the `aggregates/array/` module and never re-derives byte-replicability.
 
 - `i32[1024]` (4 KiB, byte-rep with `0`) → stack ✅
 - `i32[10_000]` (40 KiB) → heap, over threshold

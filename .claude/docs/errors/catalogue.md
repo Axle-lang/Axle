@@ -23,10 +23,15 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0016 | Field not found on type |
 | E0017 | Undefined namespace |
 | E0018 | Callee expression is not callable |
-| E0019 | Division by zero (literal RHS) |
+| E0019 | Division / modulo by a **literal-zero** divisor — integer `0` **and** float `0.0`, both caught at compile time. A float `_ / 0.0` is a compile error, not an IEEE ±Inf/NaN producer: codegen's float-div guard traps a runtime float-zero divisor, so the literal case is rejected for consistency with that trap. A non-literal zero divisor is not analysed statically; it traps at runtime through the same codegen guard (integer and float alike). `division_by_zero` in `error::msg::arith`. |
 | E0021 | Unreachable code after a terminator |
 
 **Retired in this range** : E0007, E0011, E0012 (constructor helpers no pass calls) and E0020 (an unminted gap, kept for symmetry with the E0021 unreachable diagnostic). E0010 is active — the definite-assignment rule (read of a possibly-uninitialised local).
+
+Two more shape gates in this family carry the generic **E0001** code rather than a dedicated slot:
+
+- **Division / modulo overflow** — a literal `INT_MIN / -1` (or `% -1`) for the promoted target type: the mathematical quotient (`INT_MAX + 1`) does not fit and LLVM `sdiv` / `srem` produce a poison value, so `division_overflow` (`error::msg::arith`) rejects it at sema.
+- **Void-operand arithmetic** — a `void`-typed operand (typically a call to a no-return-type function) used in an arithmetic expression is reported non-numeric through `arithmetic_non_numeric`, mirroring the cast path's void-operand rejection (`cast_void_operand` / `cast_void_call_operand`).
 
 ## Abstract classes & methods (E0022-E0025) — **retired**
 
@@ -196,7 +201,7 @@ Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into 
 
 | Code | Trigger |
 |---|---|
-| E0292 | `@vectorize(width: N)` requests a lane width the target CPU cannot execute — `N` exceeds the host's (or `--target`'s) maximum lane count. Raised by `vectorize_width_unsupported` in `error::msg::flow`; the hint suggests dropping the width, lowering it, or passing a `--target` whose feature set covers it. |
+| E0292 | `@vectorize(width: N)` requests a lane width the target CPU cannot execute — `N` exceeds the host's (or `--target`'s) maximum lane count. Raised by `vectorize_width_unsupported` in `error::msg::simd`; the hint suggests dropping the width, lowering it, or passing a `--target` whose feature set covers it. |
 
 ## SIMD vector method dispatch (E0714-E0718, E0727)
 
@@ -263,6 +268,22 @@ Monomorphisation-time rejections at the instantiation / call site. E0601 is mint
 - A checked exception that escapes a **trait-typed call** is **E0005** — the call site enforces the trait method's declared `!` set exactly like a direct call.
 
 E0607 is earmarked for a future non-dyn-compatible `dyn Trait` diagnostic (the `dyn` fat-pointer itself is resolved-by-design — see `roadmap/remaining.md`). A value typed as a trait with **zero implementing classes** — whose empty `trait_vtables` could ICE at codegen — is caught upstream by **E0605**.
+
+## Internal invariants (E0001)
+
+When a compiler stage observes state an earlier pass should have prepared, it surfaces a **compiler-bug** diagnostic through the normal channel (all under the generic **E0001** code) rather than aborting the process — so a tooling change that skips a pass shows up as a real error. These are *not* user-programming errors; each ends with "this is a compiler bug — please report it" (or, for the stdlib-metadata family, "rebuild the stdlib"). They live in `error::msg::internal`:
+
+| Factory | Surfaced when |
+|---|---|
+| `pre_pass_missing` | a declaration a pre-registration pass should have registered is absent |
+| `field_layouts_missing` / `cleanup_local_type_missing` | a type / local table fell out of sync with a later pass |
+| `drop_insertion_scope_imbalance` / `pass_schedule_invalid` | per-block push/pop or pass-order discipline drifted |
+| `stdlib_metadata_unknown_type` / `stdlib_metadata_missing` / `stdlib_metadata_id_drift` | the compiled `stdlib_meta.bin` is out of sync with the running compiler (id tables / injected metadata) |
+| `stdlib_template_slot_name_collision` | two methods share a short name while remapping a generic stdlib template's method slots — internal `this.m(…)` calls would mis-dispatch |
+| `instantiation_shape_invalid` / `generic_method_clone_failed` / `builtin_generic_wrapper_desync` | a generic-instantiation invariant broke |
+| `inferred_leaked_into_hir` / `pointer_peel_failed` / `invalid_compound_operator` / `vector_literal_construct_as_method` | a residual node reached a stage that a prior pass should have resolved / rejected |
+
+One genuinely user-facing shape gate also rides E0001 rather than a dedicated slot: **`or_pattern_binding`** (`error::msg::flow`) — a binding inside an or-pattern branch (`Some(x) | None`) leaves the local uninitialised on the non-matching branches, so it is rejected with a "split the binding into its own arm" hint.
 
 ## Codegen errors
 

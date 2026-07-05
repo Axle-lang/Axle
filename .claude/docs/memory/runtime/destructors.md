@@ -11,12 +11,23 @@ A class with a `drop()` member compiles to a synthetic `ClassName::__dtor(self)`
 A class that **owns heap fields** (`T[]`, `Shared<U>`, `HeapOwned<U>`,
 `Weak<U>`) but declares no `drop()` gets one synthesised by
 `hir_builder::synth_dtor` — a `Destructor`-kind `HirFunction` that frees
-each owned field (`synth_dtor::owned_field_cleanup` maps a
-`HeapOwned<class>` field to `FieldCleanup::DropObject`, invoking the
-field class's own `__dtor` when it has one, else a plain `Free`). The
-pass runs **after** `freeze()` (fresh `FunctionId`s, no index shift) and
-**before** any check, because escape / arena promotion and the drop
-passes read the destructor registry.
+each owned field, in **reverse declaration order** (LIFO, mirroring
+scope-exit cleanup), then chains to the base dtor.
+`synth_dtor::owned_field_cleanup` maps each owned field to its release
+shape: a dynamic `T[]` → `FreeArray`, a `Shared<U>` → `RefcountDec`, a
+`Weak<U>` → `WeakDec`, and a single-object `HeapOwned<class>` →
+`FieldCleanup::DropObject` — a `DropOwnedObject { nullable: true }` that
+invokes the field class's own `__dtor` when it has one (then `free`), or a
+plain null-safe `Free` when it does not. The `nullable: true` guard runs
+the dtor+free behind `ptr != null`: a `HeapOwned<T>` field whose
+constructor left it unset is zero-initialised to null by `zero_init` when
+`ctor_inits_all` is false, so an unguarded `<T>::__dtor(null)` would
+dereference null; the guard is a no-op on a genuinely-set field. The
+synthesised body's `self` receiver is typed `HirType::heap_owned_class`
+(a pointer, like every method), so the `StackDtor` / refcount-drop call
+sites pass the object pointer. The pass runs **after** `freeze()` (fresh
+`FunctionId`s, no index shift) and **before** any check, because escape /
+arena promotion and the drop passes read the destructor registry.
 
 A subclass's layout is flattened (`class B extends A` stores
 `[A's fields…, B's own…]`), and destruction follows the

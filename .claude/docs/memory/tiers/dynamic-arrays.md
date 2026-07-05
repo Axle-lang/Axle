@@ -144,20 +144,28 @@ fields. A class that stores `T[]` (or `Shared<U>`) fields and declares
 no explicit `drop()` would therefore leak those buffers when an
 instance is destroyed. `hir_builder::synth_dtor` closes that gap: for
 every such class it appends a `Destructor`-kind `HirFunction` whose
-body frees each owned field — a `HirStmtKind::FreeArray { ptr:
-this.field, element_cleanup }` per `T[]` field (reusing the same
-element classification as the local-cleanup walk), a `RefcountDec` per
-`Shared<U>` field. The receiver crosses the ABI as a pointer
-(`HeapOwned<User(class)>`), like every method, so the StackDtor /
-refcount-drop call sites can pass the object pointer. A class with an
-explicit destructor is left untouched (the registry allows one dtor
-per class; the explicit body owns its cleanup). The pass runs after
-the naming table is frozen — the appended function takes a fresh
-`FunctionId`, shifting no existing id. Single-object `HeapOwned<T>`
-fields, multi-level inheritance, and **stdlib handle classes** (whose
-`new` returns an opaque FFI handle, so the synthesised dtor is never
-invoked from user code) are out of scope here — see
-`.claude/roadmap/remaining.md`.
+body frees each owned field, in reverse declaration order — a
+`HirStmtKind::FreeArray { ptr: this.field, element_cleanup }` per `T[]`
+field (reusing the same element classification as the local-cleanup
+walk), a `RefcountDec` per `Shared<U>` field, a null-guarded
+`DropOwnedObject { nullable: true }` per single-object `HeapOwned<U>`
+field (`<U>::__dtor` then `free` when `U` has a dtor, else a bare null-safe
+`Free`), and a `WeakDec` per `Weak<U>` field. The receiver crosses the
+ABI as a pointer (typed `HirType::heap_owned_class`), like every method,
+so the StackDtor / refcount-drop call sites can pass the object pointer.
+Multi-level inheritance is handled by chaining: each dtor releases its
+class's own flattened-layout fields, then tail-invokes the nearest
+ancestor dtor (`StackDtor`, dtor-only) — a POD subclass of a
+dtor-bearing base still gets a chain-only dtor. A class with an explicit
+destructor keeps its user body (the registry allows one dtor per class;
+the explicit body owns its own field cleanup), with the base-chain
+statement appended as its tail. The pass runs after the naming table is
+frozen — the appended function takes a fresh `FunctionId`, shifting no
+existing id. A generic template (`type_params` non-empty) is skipped —
+only its monomorphised instantiations get dtors. **Stdlib handle
+classes** (whose `new` returns an opaque FFI handle, so a synthesised
+dtor would never be invoked from user code) remain the one genuine gap —
+see `.claude/roadmap/remaining.md`.
 
 ## Inline `T[N]` stored into a `T[]` slot — the header routing
 

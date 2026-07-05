@@ -137,12 +137,49 @@ patterns. Both carry sema-stamped fields codegen reads :
 
 Codegen GEPs with negative offset to access the header (`arr.length`).
 
-## Array free — `alloc/array_free.rs`
+## Array free — `alloc/array_free.rs` + `alloc/tier_resolver.rs`
 
-Two HIR shapes reach codegen for dynamic-array release :
+Every dynamic-array backing buffer is released through the single
+tier-correct emitter `tier_resolver::emit_buffer_free(cg, base,
+free_size)` — the free-side mirror of `resolve_tier`'s deallocator
+column. `base` is the real allocation base (header already adjusted by
+the caller); `free_size: Option<u64>` is the sema-stamped tier
+discriminator, so codegen never re-derives the tier from a recomputed
+size (CONV-001):
 
-- `HirStmtKind::Free(ptr)` — POD element type. Lowered as a single `libc::free(ptr)`.
-- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`), then `libc::free(arr)` once the walk completes.
+- `Some(n)` — the mmap'd huge tier: `__axle_runtime_huge_free(base, n)`
+  unmaps the exact original byte size.
+- `None` — the libc tier: `libc::free(base)`.
+
+Three HIR shapes reach it :
+
+- `HirStmtKind::Free(ptr)` — POD element type. `emit_buffer_free(base, None)`.
+- `HirStmtKind::DropArray { ptr, has_header, free_size }` — tier-correct
+  scope-exit release. `base` is `ptr - ARRAY_HEADER_SIZE` when
+  `has_header`, else `ptr` (`T[N](v)` carries no header); then
+  `emit_buffer_free(base, free_size)`.
+- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`), then `emit_buffer_free(base, None)` once the walk completes.
+
+`resolve_tier` refuses the storage-only strategies (`StackAlloca` /
+`ArenaBump` / `StdlibFfiHandle`) with a typed `internal_err` — they own
+no runtime buffer symbol and must never reach a heap-buffer free site.
+
+## Primitive byte-size table — single SSOT
+
+`aggregates/array/alloc.rs::static_size_bytes` is the **one** codegen
+table mapping a primitive `BasicTypeEnum` to its storage byte size
+(`i1→1`, `i32→4`, pointer→8 on the 64-bit target; aggregates return
+`None` → the dynamic `size_of` fallback). `scalar_align_bytes` is a
+**derived view** of that same table (byte size filtered to a
+power-of-two, else `1`), so the memset/memcpy size and alignment can
+never drift. Every size/align consumer — array alloc, fill, the
+memset/memcpy idiom — reads these two; there is no parallel
+`scalar_byte_size`. `array/fill.rs` carries a debug-only invariant
+asserting `static_size_bytes` equals sema's `storage_size_bytes` and
+that `scalar_align_bytes` matches. An `[a, b, c]` literal
+(`array/init.rs`) likewise carries a `debug_assert_eq!` that the stamped
+`[N x T]` length equals `elements.len()` — defence in depth for the
+`[0, i]` GEP addressing.
 
 ## Slot reclaim — `mem/reclaim_slot.rs`
 

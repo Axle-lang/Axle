@@ -7,13 +7,54 @@
 ```
 loops/
 ├── mod.rs            — HirLoopBuilder + while / do-while lowering
-├── range.rs          — for-of-range specialised (zext / sext from
-│                       HirIndexExpr.idx_signedness)
+├── range/            — for-of-range specialised
+│   ├── mod.rs        — for_of_range: phi-driven induction, nuw/nsw step
+│   └── compare.rs    — unpack_range_pattern + emit_range_compare (predicate table)
 ├── idiom.rs          — ArrayFill / ArrayCopy emission (memset / memcpy)
 └── metadata.rs       — attach !llvm.loop at latch
 ```
 
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
+Both the while/do-while builder (`mod.rs`) and the range lowering
+(`range/mod.rs`) register their loop targets through the shared
+`cg.push_loop_context(continue_target, exit_bb, arena_mark)`, so
+`break` / `continue` and the per-iteration arena mark resolve the same
+way in both paths.
+
+## For-of-range induction — `nsw` / `nuw` step
+
+`range/mod.rs` carries the induction variable `i` as a phi-driven SSA
+value (`i = lo; while i < hi { body; i += 1; }`) — no alloca, matching
+the shape `mem2reg` produces at -O1+. The post-increment
+(`build_induction_inc`) applies wrap flags gated on the sema-stamped
+`range.signedness`:
+
+- **`nsw` (no-signed-wrap)** — applied **unconditionally**, sound under
+  the `hi < TYPE_MAX` precondition (`hir_checks::range_check` rejects a
+  literal inclusive range reaching the type max; non-literal bounds are
+  the caller's contract).
+- **`nuw` (no-unsigned-wrap)** — applied **only** when sema stamped
+  `RangeSignedness::BothNonNeg` (`InductionNuw::Allowed`). A range that
+  can start negative (`for i of -5..5`) steps through `-1 → 0`
+  (`add 0xFFFF_FFFF, 1`), an unsigned wrap that `nuw` would poison; the
+  header then branches on that poison — immediate UB. `nsw_add` is
+  emitted first, then `LLVMSetNUW` patches the flag on when allowed.
+
+The comparison predicate (`compare.rs::emit_range_compare`) mirrors the
+same gate — a `(inclusive, both_bounds_nonneg)` table picks the LLVM
+predicate:
+
+| inclusive | both_bounds_nonneg | predicate |
+|---|---|---|
+| `false` | `true`  | `ULT` |
+| `false` | `false` | `SLT` |
+| `true`  | `true`  | `ULE` |
+| `true`  | `false` | `SLE` |
+
+So the step's signedness and the header test's signedness stay in
+lock-step: a negative-capable range uses signed compare **and** drops
+`nuw` on the step. The loop-continuation branch weight is attached to
+the header conditional branch.
 
 ## `HirLoopBuilder`
 

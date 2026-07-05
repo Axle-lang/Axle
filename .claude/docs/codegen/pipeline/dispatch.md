@@ -116,7 +116,7 @@ dispatcher stays a strict one-statement-in / one-shape-out transcriber.
 | Array alloc | `MallocArray(m)` | `mem::malloc_array` (reads `strategy`, `runtime_check`) |
 | Refcount | `RefcountInc` `RefcountDec` | `refcount::refcount_inc` / `refcount_dec` |
 | Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
-| Range value | `RangeBinary(r)` | `range_value::range_binary` (elem from `expr.ty.range_elem()`) |
+| Range value | `RangeBinary(r)` | `range_value::range_binary` (passed `expr.ty`; peels `range_elem()` itself so the dispatcher stays a pure router) |
 | String concat | `StringConcat` | `strings::string_concat` |
 | Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `TaskIsAlive` `FutureIsDone` | `concurrency::*` |
 | Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
@@ -175,7 +175,11 @@ LLVM auto-vectorises it into an AVX-512 `or`-reduction tree).
 ### Faithful-libm intrinsic redirect
 
 Before the normal `HirCallTarget::Function(id)` path, `calls::lower_call`
-reads `callee.intrinsic` (stamped by sema's `intrinsic_lowering`, see
+reads the callee's `intrinsic` field via the fallible
+`cg.hir.try_function(id)` lookup (never raw `id.0` indexing, which would
+panic on an out-of-range id — a drift surfaces as `None` and falls
+through to the normal path). The `intrinsic` field is stamped by sema's
+`intrinsic_lowering` (see
 [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)).
 When `Some(kind)`, it routes to `ops::float_intrinsic`, which emits
 `@llvm.<op>.f64` (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) on the
@@ -230,9 +234,15 @@ only in these files:
 - `assignment/mod.rs` — lvalue routing
 - `concurrency/spawn.rs` — spawn-arg shape
 - `mem/index/gep.rs`, `mem/index/receiver.rs` — index addressing unpackers
-- `loops/range.rs` — range-iterable unpacker
+- `loops/range/compare.rs` — range-iterable unpacker (`unpack_range_pattern`)
 - `expr/args.rs` — addressing unpacker (resolves the backing-storage
   pointer of a static-array argument)
+
+The static-array-by-pointer decision the addressing unpackers make
+(`args.rs`, `mem/index/{gep,receiver}.rs`) rides the single
+`HirType::is_static_array()` predicate rather than an open-coded
+`match` on the type shape — one source of truth for "this argument is a
+fixed `T[N]` passed by its backing pointer".
 
 Any other `match &x.kind` fails the watchdog: move the decision into a
 sema analysis (stamp a HIR field) and read the field here, or extend the

@@ -58,7 +58,11 @@ hold owned `string` values — the runtime frees those at `Done`-cleanup.
 The offset table is emitted as a constant global named via
 `labels::ll_frame_owned_str_offsets(resume_fid)`. The frame layout
 (word-0 `__state`, then params, locals, pend slots) is sema's contract
-— codegen GEPs the indices it is given. The resume
+— codegen GEPs the indices it is given. When an owned-string field index
+resolves to no byte offset in the LLVM frame struct — sema's and
+codegen's frame layouts have drifted — the lowering bails with a typed
+`internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE)` rather than
+emitting a bad table. The resume
 function is the rewritten `async fn` itself: its `i64 (ptr)` LLVM
 signature falls out of `effective_return_type = I64` + the sole
 `HeapOwned` frame param; a suspension `return;` produces `ret i64 0`
@@ -113,7 +117,22 @@ reaches the merge exception-free.
 Thunk results, resume returns and both awaits share one convention:
 scalars sext/zext, floats bitcast through f64, pointers
 ptrtoint/inttoptr, composites boxed via `axle_spawn_args_alloc` and
-unboxed+freed on the consumption side.
+unboxed+freed on the consumption side. On the thunk's composite-box
+path a `None` result — the target returned void yet the HIR result type
+is composite — bails with `internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE)`
+(sema's async return-type gate E0729 should already have rejected it).
+
+## Known limitation — `spawn new Class()` with a throwing ctor
+
+A `spawn new Class()` whose constructor throws leaks the libc-malloc'd
+`self_ptr`. The spawn result is `HeapOwned(User(id))`, which widens
+through `widen_value_to_i64` (`build_ptr_to_int`) with **no** exception
+poll after the ctor call in `thunk.rs::emit_ctor_alloc_call`, so a
+throwing ctor never frees the allocation. A correct fix gates a
+`symbol::FREE` on `axle_has_exception()` immediately after the ctor call
+(a CFG-diamond change carrying S1 double-free risk). Tracked in
+[`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §"leak"
+(F-01); deferred.
 
 ## See also
 
