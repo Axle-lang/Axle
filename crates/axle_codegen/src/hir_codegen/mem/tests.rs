@@ -41,6 +41,7 @@ fn struct_init_and_field_access_compile() {
             },
         ],
         implements: vec![],
+        methods: vec![],
         span: Span::dummy(),
     });
     let init = HirExpr::new(

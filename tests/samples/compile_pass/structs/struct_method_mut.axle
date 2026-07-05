@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A `mut self` method mutates a field through the receiver, and the write
+// is visible on the caller's binding afterwards: the receiver is passed by
+// pointer to the caller's storage (a struct is a value type, so the call
+// site takes the address of the local). Value semantics still hold — a
+// separate struct is unaffected.
+
+struct Counter {
+    value : i32;
+
+    fn bump(mut self) {
+        this.value = this.value + 1;
+    }
+
+    fn add(mut self, delta : i32) {
+        this.value = this.value + delta;
+    }
+
+    fn get(self) : i32 {
+        return this.value;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = Counter { value: 10 };
+    let other : Counter = Counter { value: 100 };
+
+    c.bump();            // 11
+    if (c.get() != 11) { return 1; }
+    if (c.value != 11) { return 2; }  // visible via direct field read too
+
+    c.add(4);            // 15
+    if (c.value != 15) { return 3; }
+
+    // A distinct struct is untouched by mutations through `c`.
+    if (other.value != 100) { return 4; }
+
+    return 0;
+}

@@ -11,6 +11,7 @@ use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, MethodI
 use super::resolution::{resolve_method, resolve_overload};
 use super::return_ty::fn_return_type;
 use super::signature::check_call_signature_subst;
+use super::struct_receiver::value_receiver_as_ptr;
 use super::{primitives, shared_call, task_methods, vector_builtins, weak_call};
 
 /// Lower `obj.method(args)` (or static-style `ClassName.method(args)`)
@@ -407,7 +408,7 @@ fn finish_method_call(
         user_hir_args
     } else {
         let recv = match receiver {
-            ReceiverSource::Value(r) => r,
+            ReceiverSource::Value(r) => value_receiver_as_ptr(ctx, r),
             ReceiverSource::SynthAlloc(cid) => ctx.make_expr(
                 span,
                 HirType::User(cid),

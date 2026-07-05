@@ -1,12 +1,13 @@
 //! `StructDecl` → `HirTypeDef::Struct` lowering.
 
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use axle_ast::declaration::StructDecl;
 use axle_diagnostics::Span;
-use axle_hir::{HirField, HirTypeDef, TypeId};
+use axle_hir::{FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
 use super::{diagnose_duplicate_fields, lower_field, record_field_layout_with_vis};
+use std::collections::HashMap;
 
 pub(in crate::hir_builder) fn struct_def(
     ctx: &mut LowerCtx,
@@ -50,10 +51,51 @@ pub(in crate::hir_builder) fn struct_def(
             }
         })
         .collect();
+    let (methods, method_table) = build_struct_method_table(ctx, id, decl);
+    ctx.naming.sigs.method_tables.insert(id, method_table);
     HirTypeDef::Struct {
         name: decl.name.clone(),
         fields,
         implements,
+        methods,
         span,
     }
+}
+
+/// Pair each inherent struct method with the `FunctionId` reserved by
+/// `preregister_ids::on_struct` (declaration-order-aligned in
+/// `class_method_decl_fids`), producing the method-id list (`MethodId.0`
+/// indexes it) and the name → `MethodEntry` overload table codegen and
+/// method resolution consult. Mirrors the class path's
+/// `lower_class_members`, minus the field / ctor / dtor members a struct
+/// never has.
+fn build_struct_method_table(
+    ctx: &LowerCtx,
+    id: TypeId,
+    decl: &StructDecl,
+) -> (Vec<FunctionId>, HashMap<String, Vec<MethodEntry>>) {
+    let fids: Vec<FunctionId> = ctx
+        .naming
+        .sigs
+        .class_method_decl_fids
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    let mut method_ids: Vec<FunctionId> = Vec::new();
+    let mut method_table: HashMap<String, Vec<MethodEntry>> = HashMap::new();
+    for (pos, m) in decl.methods.iter().enumerate() {
+        let Some(fid) = fids.get(pos).copied() else {
+            continue;
+        };
+        let meth_id = MethodId::new(method_ids.len() as u32);
+        method_ids.push(fid);
+        method_table
+            .entry(m.name.clone())
+            .or_default()
+            .push(MethodEntry {
+                method: meth_id,
+                function: fid,
+            });
+    }
+    (method_ids, method_table)
 }

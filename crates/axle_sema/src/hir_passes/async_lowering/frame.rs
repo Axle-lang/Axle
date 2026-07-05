@@ -130,6 +130,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
         name,
         fields,
         implements: Vec::new(),
+        methods: Vec::new(),
         span,
     });
     FrameLayout {

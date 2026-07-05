@@ -72,6 +72,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         };
         let def = type_def::struct_def(ctx, id, s, span);
         ctx.program.set_type(id, def);
+        lower_struct_methods(ctx, s, id, span);
     }
 
     fn on_class(
@@ -253,6 +254,47 @@ fn lower_method(
         span,
     );
     ctx.program.set_function(reserved, hf);
+}
+
+/// Lower each inherent struct method into the `FunctionId` reserved for
+/// its declaration position (`class_method_decl_fids`, declaration-order
+/// aligned with `decl.methods`). Mirrors [`lower_class_members`] for the
+/// method-only struct body. A method whose first parameter is the `self`
+/// receiver becomes an instance method (pointer self, `this` bound);
+/// otherwise it is a receiver-less associated function dispatched via
+/// `StructName::assoc(...)`.
+fn lower_struct_methods(
+    ctx: &mut LowerCtx,
+    s: &axle_ast::declaration::StructDecl,
+    id: axle_hir::TypeId,
+    span: Span,
+) {
+    let fids: Vec<axle_hir::FunctionId> = ctx
+        .naming
+        .sigs
+        .class_method_decl_fids
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    for (pos, fd) in s.methods.iter().enumerate() {
+        let Some(reserved) = fids.get(pos).copied() else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &pre_pass_label::method(&naming::qualify(&s.name, &fd.name)),
+                span,
+            ));
+            continue;
+        };
+        let hf = function::convert_struct_method(
+            ctx,
+            &function::MethodCtx {
+                class_name: &s.name,
+                class_type_id: id,
+            },
+            fd,
+            span,
+        );
+        ctx.program.set_function(reserved, hf);
+    }
 }
 
 /// Lower a class constructor into its reserved slot, resolved through

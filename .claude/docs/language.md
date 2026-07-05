@@ -283,17 +283,24 @@ ancestor) is always a safe reinterpret and needs no `is`.
 
 ## Structs
 
-A `struct` is a **value type**: a plain aggregate of named fields with no
-identity, no constructor, no methods, and no inheritance.
+A `struct` is a **value type**: an aggregate of named fields with no
+identity and no inheritance. It may declare **inherent methods** and
+associated functions in its body; dispatch is always static (a direct
+call — no vtable, no RTTI tag).
 
 ```axle
 struct Point {
     x: i32,
     y: i32,
+
+    fn new(x : i32, y : i32) : Point { return Point { x: x, y: y }; } // associated fn
+    fn sum(self) : i32 { return this.x + this.y; }                    // read receiver
+    fn shift(mut self, dx : i32) { this.x = this.x + dx; }            // mutating receiver
 }
 
-let p : Point = Point { x: 3, y: 4 };   // struct literal
-let s : i32   = p.x + p.y;              // field read
+let p : Point = Point::new(3, 4);       // associated fn, called on the type
+let s : i32   = p.sum();                // instance method, value receiver
+p.shift(10);                            // `mut self` — the write is visible on `p`
 ```
 
 - **Value semantics.** Assigning a struct, passing it to a function, or
@@ -306,11 +313,25 @@ let s : i32   = p.x + p.y;              // field read
   `Struct { … }` literal.
 - A struct is laid out inline (no heap allocation, no refcount); it is the
   right shape for small POD bundles. Reach for a `class` when you need a
-  constructor, methods, identity, or inheritance.
+  constructor, identity, or inheritance.
+- **Methods.** An **instance method** names its receiver as the first
+  parameter — `self` (read borrow), `mut self` (writes visible to the
+  caller), or `own self` (consume) — and refers to the struct through
+  `this` in the body. Because a struct is a value type, the receiver is
+  passed by pointer to the caller's storage, which is what makes a
+  `mut self` write visible on the caller's binding. A method with **no**
+  `self` receiver is an **associated function**, called on the type
+  (`Point::new(…)`); it typically builds and returns a struct literal.
+  Calling a method the struct does not declare is E0015 (method not
+  found), the same code the class path emits. Structs implementing a
+  trait / conforming to a contract is a separate, later feature —
+  inherent methods only for now.
 
-The behaviour is pinned by the 12 samples under
+The behaviour is pinned by the samples under
 `tests/samples/compile_pass/structs/` (value semantics, copy
-independence, nested field writes, whole-field replacement).
+independence, nested field writes, whole-field replacement) plus
+`struct_method_value.axle`, `struct_method_mut.axle`, and
+`struct_assoc_fn.axle` for the method forms.
 
 ## Traits
 

@@ -24,6 +24,14 @@ pub enum HirTypeDef {
         fields: Vec<HirField>,
         /// Traits this struct implements.
         implements: Vec<TypeId>,
+        /// Inherent method ids declared in the struct body (bodies live
+        /// as top-level `HirFunction` entries after sema synthesis, one
+        /// per declaration position). `MethodId.0` indexes this vec —
+        /// the same contract the `Class` variant carries. A struct is a
+        /// value type with static dispatch: the receiver is passed by
+        /// pointer to the caller's storage (so a `mut self` write is
+        /// visible), never through a vtable or RTTI tag.
+        methods: Vec<FunctionId>,
         /// Span of the type identifier in the source declaration.
         /// Used by LSP goto-definition / outline so navigation lands
         /// on `struct Foo` rather than the first field.

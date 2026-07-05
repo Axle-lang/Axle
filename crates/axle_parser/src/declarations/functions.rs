@@ -175,6 +175,30 @@ impl Parser {
                 let noalias = self.match_param_noalias_annotation();
 
                 let ownership = self.parse_ownership_prefix();
+
+                // Struct-method receiver: a bare `self` / `mut self` /
+                // `own self` at the first parameter position. A receiver
+                // carries no `: type` annotation, so a `self` not followed
+                // by `:` is the receiver form; a `self : T` parameter stays
+                // an ordinary parameter. It is encoded as a `self`-named
+                // parameter with the `Inferred` sentinel type — sema's
+                // struct-method lowering recognises that pair, strips it,
+                // and injects the pointer receiver.
+                if params.is_empty() && self.is_self_receiver() {
+                    self.advance(); // consume `self`
+                    params.push(Parameter {
+                        name: "self".to_string(),
+                        param_type: AxleType::Inferred,
+                        ownership,
+                        span: param_start,
+                        noalias,
+                    });
+                    if !self.match_token(&Token::Comma) {
+                        break;
+                    }
+                    continue;
+                }
+
                 let name = self.expect_identifier()?;
                 self.expect(Token::Colon)?;
                 let param_type = self.parse_type()?;
@@ -194,6 +218,15 @@ impl Parser {
         }
 
         Ok(params)
+    }
+
+    /// `true` when the cursor is on a struct-method receiver: the
+    /// identifier `self` not followed by a `:` type annotation. A
+    /// `self : T` parameter (an ordinary parameter that happens to be
+    /// named `self`) is deliberately excluded.
+    fn is_self_receiver(&self) -> bool {
+        matches!(self.peek(), Token::Identifier(s) if s == "self")
+            && !matches!(self.peek_ahead(1), Token::Colon)
     }
 
     /// Consume the optional `mut` / `own` prefix on a parameter

@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 7
+// An associated function declares no `self` receiver and is called through
+// the struct name (`Point::new(...)`). It acts as a constructor-style
+// factory: it builds and returns a struct literal by value.
+
+struct Point {
+    x : i32;
+    y : i32;
+
+    fn new(x : i32, y : i32) : Point {
+        return Point { x: x, y: y };
+    }
+
+    fn origin() : Point {
+        return Point { x: 0, y: 0 };
+    }
+
+    fn sum(self) : i32 {
+        return this.x + this.y;
+    }
+}
+
+fn main() : i32 {
+    let p : Point = Point::new(3, 4);
+    let o : Point = Point::origin();
+
+    Console::println(p.sum());   // 7
+    Console::println(o.sum());   // 0
+
+    if (p.x != 3) { exit(1); }
+    if (p.y != 4) { exit(2); }
+    if (p.sum() != 7) { exit(3); }
+    if (o.sum() != 0) { exit(4); }
+
+    return 7;
+}

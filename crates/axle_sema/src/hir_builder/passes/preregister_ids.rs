@@ -42,6 +42,7 @@ impl RegisterVisitor<'_> {
             name: name.to_string(),
             fields: Vec::new(),
             implements: Vec::new(),
+            methods: Vec::new(),
             span,
         };
         let id = ctx.program.push_type(placeholder);
@@ -118,6 +119,26 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         span: Span,
     ) {
         self.register_type_name(ctx, &s.name, span);
+        // Reserve a `FunctionId` for every inherent struct method, mirroring
+        // `on_class`. The per-declaration-position fids are the dispatch
+        // source of truth (`class_method_decl_fids`), so an overload set does
+        // not collapse onto the last IdTable write. Struct methods are static
+        // free functions at the LLVM level (value receiver passed by pointer),
+        // so the reserved slot is filled by pass 3's `on_struct` body lowering.
+        let Some(id) = ctx.naming.ids.lookup_type(&s.name) else {
+            return;
+        };
+        for m in &s.methods {
+            let qualified = naming::qualify(&s.name, &m.name);
+            let fid = self.take_fn(ctx, &qualified, span);
+            ctx.naming.ids.insert_function(qualified, fid);
+            ctx.naming
+                .sigs
+                .class_method_decl_fids
+                .entry(id)
+                .or_default()
+                .push(fid);
+        }
     }
 
     fn on_class(

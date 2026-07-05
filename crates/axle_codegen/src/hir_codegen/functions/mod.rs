@@ -94,6 +94,7 @@ mod tests {
                 span: Span::dummy(),
             }],
             implements: vec![],
+            methods: vec![],
             span: Span::dummy(),
         });
         let arena_id = axle_hir::ArenaId::new(0);
@@ -308,6 +309,7 @@ mod tests {
                 span: Span::dummy(),
             }],
             implements: vec![],
+            methods: vec![],
             span: Span::dummy(),
         });
         hir.add_stdlib_handle_class(handle_ty);

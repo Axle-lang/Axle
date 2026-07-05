@@ -172,6 +172,7 @@ mod tests {
                 name: "Point".into(),
                 fields: vec![],
                 implements: vec![],
+                methods: vec![],
                 span: axle_diagnostics::Span::dummy(),
             },
         )];
