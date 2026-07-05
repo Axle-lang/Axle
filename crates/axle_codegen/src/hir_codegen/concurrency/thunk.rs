@@ -135,7 +135,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 
         // box path: box the composite value, branch to merge
         cg.ir().position(box_bb);
-        let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
+        let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE))?;
         let boxed = box_composite_result(cg, composite_val, &result_ty)?;
         let box_end = cg
             .ir()
@@ -317,11 +317,13 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         (Some(v), HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }) => {
             box_composite_result(cg, v, result_ty)
         }
-        // Explicitly enumerate remaining `HirType` shapes so a new
-        // variant fails to compile here rather than silently matching
-        // this arm. Sema's async return-type gate (E0729) rejects any
-        // non-portable handle type upstream, so an (value-kind, type)
-        // mismatch reaching here is a sema ↔ thunk drift.
+        // Catch-all for any `(value kind, HirType)` pair the arms above
+        // don't handle. The pair space is open, so this is a wildcard
+        // that surfaces a typed internal error rather than a
+        // compile-forced enumeration. Sema's async return-type gate
+        // (E0729) rejects any non-portable handle type upstream, so a
+        // mismatch reaching here is a sema ↔ thunk drift, not a
+        // user-facing feature gap.
         (Some(_v), _other) => Err(internal_err(msg::spawn_widen_value_unmatched(
             std::any::type_name_of_val(&value),
             result_ty,

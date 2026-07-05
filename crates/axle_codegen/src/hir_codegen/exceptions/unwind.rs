@@ -58,10 +58,10 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
     Ok(())
 }
 
-/// Re-arm the exception held in SSA, emit the standard cleanup chain
-/// (synchronized unlocks, defers, arena reset), then close the block
-/// with `emit_unwind_terminator`. Used by the post-call polling check
-/// when no try-scope is active.
+/// Emit the standard cleanup chain (synchronized unlocks, defers,
+/// arena reset), re-arm the exception held in SSA via `__axle_throw`,
+/// then close the block with `emit_unwind_terminator`. Used by the
+/// post-call polling check when no try-scope is active.
 ///
 /// The caller takes the exception into SSA *before* running any active
 /// `finally` (so a call inside a `finally` cannot re-observe a pending
@@ -114,19 +114,11 @@ pub(super) fn rethrow_exception<'ctx, 'hir>(
         cg.emit_cleanups_above_depth(outer.cleanup_depth)?;
         return outer.store_and_branch(cg, value, class_id);
     }
-    // Propagation path. Stash via `__axle_throw` then run the
-    // standard cleanup chain + unwind terminator. For `main` this
-    // is `axle_unhandled_exception + unreachable`; for any other
-    // function it is `return undef` so the caller's polling check
-    // picks the exception up frame by frame.
-    unwind_chain::run(cg)?;
-    let i32_ty = cg.context.i32_type();
-    RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
-        .arg_ptr(value)
-        .arg(
-            inkwell::values::BasicMetadataValueEnum::IntValue(class_id),
-            inkwell::types::BasicMetadataTypeEnum::IntType(i32_ty),
-        )
-        .build(labels::LL_THROW_CALL)?;
-    emit_unwind_terminator(cg)
+    // Propagation path (no outer try): identical to the standalone
+    // post-call propagation — run the cleanup chain, re-stash via
+    // `__axle_throw`, then emit the unwind terminator (for `main`,
+    // `axle_unhandled_exception + unreachable`; otherwise `return undef`
+    // so the caller's polling check picks the exception up frame by
+    // frame). Sharing the one helper keeps the two paths from drifting.
+    emit_unwind_propagation(cg, value, class_id)
 }

@@ -55,7 +55,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
             symbol::HAS_EXCEPTION,
             RuntimeReturn::Basic(bool_ty.into()),
         )
-        .build_basic(labels::LL_THROW_CALL)?,
+        .build_basic(labels::LL_HAS_EXCEPTION_CALL)?,
         "axle_has_exception returns a bool (i1)",
     )?;
 
@@ -150,7 +150,7 @@ fn take_exception_into_ssa<'ctx>(
             symbol::CURRENT_EXCEPTION_CLASS_ID,
             RuntimeReturn::Basic(i32_ty.into()),
         )
-        .build_basic(labels::LL_THROW_CALL)?,
+        .build_basic(labels::LL_CLASS_ID_LOAD_CALL)?,
         "current exception class id is an i32",
     )?;
     let ptr_val = expect_ptr(
@@ -159,7 +159,7 @@ fn take_exception_into_ssa<'ctx>(
             symbol::TAKE_EXCEPTION,
             RuntimeReturn::Basic(ptr_ty.into()),
         )
-        .build_basic(labels::LL_THROW_CALL)?,
+        .build_basic(labels::LL_TAKE_EXCEPTION_CALL)?,
         "take_exception returns the exception pointer",
     )?;
     Ok((ptr_val, class_val))

@@ -82,6 +82,10 @@ pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
     let site = cg
         .ir()
         .call(alive_fn, &[handle.into()], labels::LL_TASK_IS_ALIVE)?;
+    // Non-throwing by design: `axle_task_is_alive` only reads the task
+    // state from the task_table, never raising. No `emit_post_call_unwind_check`
+    // is emitted — unlike the consuming `await`/`join` verbs, this peek
+    // cannot leave an exception in the thread slot.
     cg.call_basic_value(site, "axle_task_is_alive must return an i1")
 }
 
@@ -99,6 +103,10 @@ pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
     let site = cg
         .ir()
         .call(is_done_fn, &[handle.into()], labels::LL_FUTURE_IS_DONE)?;
+    // Non-throwing by design: `axle_future_is_done` only reads the
+    // readiness flag off the handle without driving the machine, never
+    // raising. No `emit_post_call_unwind_check` is emitted — this peek
+    // cannot leave an exception in the thread slot.
     cg.call_basic_value(site, "axle_future_is_done must return an i1")
 }
 

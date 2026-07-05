@@ -154,7 +154,7 @@ fn owned_string_offsets_global<'ctx, 'hir>(
                     // fail loudly instead of substituting it.
                     let off = td
                         .offset_of_element(&frame_st, idx)
-                        .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
+                        .ok_or_else(|| internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE))?;
                     Ok(i64_ty.const_int(off, false))
                 })
                 .collect::<Result<Vec<_>, CodegenError>>()?;
