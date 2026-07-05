@@ -93,8 +93,7 @@ pub(crate) fn cast(
     // shape (numeric widen / truncate, pointer-pointer, …).
     let kind = match classify_user_cast(ctx, &source.ty, &to) {
         Some(UserCastVerdict::Reject(reason)) => {
-            let from_p = ctx.pretty_type(&source.ty);
-            let to_p = ctx.pretty_type(&to);
+            let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
             match reason {
                 UserCastReject::Downcast => ctx.err(
                     crate::error::SemanticError::downcast_without_is_proof(&from_p, &to_p, span),
@@ -112,8 +111,7 @@ pub(crate) fn cast(
     // diagnostic rather than a silent LLVM bitcast — return an
     // error-typed node so downstream passes don't cascade.
     let Some(kind) = kind else {
-        let from_p = ctx.pretty_type(&source.ty);
-        let to_p = ctx.pretty_type(&to);
+        let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
         ctx.err(crate::error::SemanticError::invalid_cast(
             &from_p, &to_p, span,
         ));
@@ -136,8 +134,7 @@ pub(crate) fn cast(
     // (rejected) and `compile_pass/types/s08_implicit_numeric_widening_ok.axle`
     // (lossless widenings still accepted).
     if matches!(kind, CastKind::FloatToInt) && !ctx.is_stdlib_module {
-        let from_p = ctx.pretty_type(&source.ty);
-        let to_p = ctx.pretty_type(&to);
+        let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
         ctx.err(crate::error::SemanticError::float_to_int_cast_forbidden(
             &from_p, &to_p, span,
         ));

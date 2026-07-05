@@ -447,6 +447,14 @@ impl LowerCtx {
         crate::pretty::pretty_type(&self.program.types, ty)
     }
 
+    /// Render a `(from, to)` type pair for a cast / coercion diagnostic —
+    /// the paired form of [`pretty_type`], so a rejection site that names
+    /// both ends reads `let (from_p, to_p) = ctx.pretty_pair(&a, &b);`
+    /// rather than two separate calls.
+    pub(crate) fn pretty_pair(&self, from: &HirType, to: &HirType) -> (String, String) {
+        (self.pretty_type(from), self.pretty_type(to))
+    }
+
     /// Drain the per-function `current_locals` buffer. Called at the
     /// end of `function::convert_*` when assembling the `HirFunction`.
     pub(crate) fn take_current_locals(&mut self) -> Vec<HirLocal> {

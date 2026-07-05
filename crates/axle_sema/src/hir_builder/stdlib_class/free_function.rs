@@ -151,7 +151,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     };
     // Skip class methods (shape "Class.method") — those are
     // handled by the class-synthesis path.
-    if export.name.contains('.') {
+    if axle_hir::naming::is_qualified_method_key(&export.name) {
         return false;
     }
     let ffi_symbol = ffi_symbol_for(&module_path, &export);

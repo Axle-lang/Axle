@@ -10,6 +10,20 @@
 
 use super::HirType;
 
+/// The four mono-dimension tags used to mangle a generic instantiation's
+/// element ABI (`ArrayList$i64`, `HashMap$string$i64`, …). The SSOT both
+/// [`HirType::mono_dimension`] (primitive → tag) and the sema helper
+/// `stdlib_class::instantiate::mono_dimension_in` (class → `i64`) emit,
+/// so the two paths can never disagree on the spelling of a dimension.
+pub const MONO_DIM_I32: &str = "i32";
+/// Mono-dimension tag for 64-bit-wide values (`i64`, and every class
+/// id — handle or heap pointer — via `mono_dimension_in`).
+pub const MONO_DIM_I64: &str = "i64";
+/// Mono-dimension tag for floating-point values (`f32` / `f64`).
+pub const MONO_DIM_F64: &str = "f64";
+/// Mono-dimension tag for `String` (crosses as `AxleString`).
+pub const MONO_DIM_STRING: &str = "string";
+
 impl HirType {
     /// Element type of a bare `HirType::Array { elem, .. }` — returns
     /// `None` for pointer-wrapped arrays and non-array types. Strict
@@ -114,11 +128,11 @@ impl HirType {
     pub fn mono_dimension(&self) -> Option<&'static str> {
         match self {
             HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool | HirType::Char => {
-                Some("i32")
+                Some(MONO_DIM_I32)
             }
-            HirType::I64 => Some("i64"),
-            HirType::F32 | HirType::F64 => Some("f64"),
-            HirType::String => Some("string"),
+            HirType::I64 => Some(MONO_DIM_I64),
+            HirType::F32 | HirType::F64 => Some(MONO_DIM_F64),
+            HirType::String => Some(MONO_DIM_STRING),
             // Class types collapse to `"i64"` — both `i64`-handle
             // stdlib classes and heap-allocated user classes are
             // 64-bit values at the ABI level. This primitive-only

@@ -203,6 +203,37 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
     }
 }
 
+/// Rebind a method-shaped function `kind` onto `class_id`, carrying the
+/// `self_param` slot through unchanged. `Free` has no class to rebind.
+///
+/// Shared by the two paths that reparent a carried function body onto a
+/// concrete class: the generic-template reconstruction
+/// (`generic_template`) and the per-instance method clone
+/// (`method_clone`). Exhaustive (no `_` arm), so a new `HirFunctionKind`
+/// breaks both callers at compile time.
+pub(crate) fn rebind_kind_class(
+    kind: axle_hir::HirFunctionKind,
+    class_id: TypeId,
+) -> axle_hir::HirFunctionKind {
+    use axle_hir::HirFunctionKind;
+    match kind {
+        HirFunctionKind::Method { self_param, .. } => HirFunctionKind::Method {
+            class: class_id,
+            self_param,
+        },
+        HirFunctionKind::StaticMethod { .. } => HirFunctionKind::StaticMethod { class: class_id },
+        HirFunctionKind::Constructor { self_param, .. } => HirFunctionKind::Constructor {
+            class: class_id,
+            self_param,
+        },
+        HirFunctionKind::Destructor { self_param, .. } => HirFunctionKind::Destructor {
+            class: class_id,
+            self_param,
+        },
+        HirFunctionKind::Free => HirFunctionKind::Free,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -56,16 +56,13 @@ pub(super) fn convert_pattern(
                 convert_variant_pattern(ctx, name, &[], scrutinee_ty, span)
             }
             None => {
-                let local = ctx.alloc_local_id();
-                ctx.fn_ctx.scope.declare(
-                    name.clone(),
-                    Symbol {
-                        kind: SymbolKind::Local(local),
-                        ty: scrutinee_ty.clone(),
-                        mutability: Mutability::Mutable,
-                    },
+                let local = declare_pattern_local(
+                    ctx,
+                    name,
+                    scrutinee_ty.clone(),
+                    Mutability::Mutable,
+                    span,
                 );
-                ctx.push_local(local, name, scrutinee_ty.clone(), span);
                 HirPattern::Binding(local)
             }
         },
@@ -107,6 +104,31 @@ pub(super) fn convert_pattern(
             convert_struct_pattern(ctx, name, fields, scrutinee_ty, span)
         }
     }
+}
+
+/// Declare a fresh pattern binding: allocate a `LocalId`, register it in
+/// the current scope under `name` (so the arm body resolves references to
+/// it) and push it onto `current_locals` at `ty`. The single point for the
+/// root-`Binding` and payload-binder allocation triple — a binding shape
+/// change (extra scope bookkeeping, a new `HirLocal` field) lands once.
+fn declare_pattern_local(
+    ctx: &mut LowerCtx,
+    name: &str,
+    ty: HirType,
+    mutability: Mutability,
+    span: Span,
+) -> LocalId {
+    let local = ctx.alloc_local_id();
+    ctx.fn_ctx.scope.declare(
+        name.to_string(),
+        Symbol {
+            kind: SymbolKind::Local(local),
+            ty: ty.clone(),
+            mutability,
+        },
+    );
+    ctx.push_local(local, name, ty, span);
+    local
 }
 
 /// If `name` (in pattern position) resolves to a `const` of a type that
@@ -288,17 +310,8 @@ fn bind_payload_locals(
         .zip(field_tys)
         .enumerate()
         .map(|(i, (bind_name, field_ty))| {
-            let field_ty = field_ty.clone();
-            let local = ctx.alloc_local_id();
-            ctx.fn_ctx.scope.declare(
-                bind_name.clone(),
-                Symbol {
-                    kind: SymbolKind::Local(local),
-                    ty: field_ty.clone(),
-                    mutability: Mutability::Mutable,
-                },
-            );
-            ctx.push_local(local, bind_name, field_ty, span);
+            let local =
+                declare_pattern_local(ctx, bind_name, field_ty.clone(), Mutability::Mutable, span);
             (i as u32, local)
         })
         .collect()

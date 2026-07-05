@@ -39,6 +39,28 @@ fn ctor_self_param(ctx: &LowerCtx, class_id: TypeId, self_id: ParamId, span: Spa
     }
 }
 
+/// The `method_tables` key under which a synthesised ctor is registered.
+///
+/// One decision point for every ctor synthesiser so the dual-key
+/// convention can never silently disagree across the ctor forms. A
+/// **handle class** (`i64`-backed) has no mangled `__ctor` — only a
+/// native `_new` symbol — so its ctor is keyed under
+/// `stdlib_naming::CTOR_METHOD_KEY` (`"new"`), the slot
+/// `ctor_check::ctor_user_param_types_on`'s fallback probes. Every
+/// other class (exception roots, body-bearing regular heap classes,
+/// generic reconstructions) keys under `naming::CTOR_NAME` (`"__ctor"`),
+/// the slot `invoke_ctor` / `check_ctor_signature` consult. Deciding by
+/// handle-class-ness here mirrors [`ctor_self_param`]: a heap ctor
+/// mistakenly keyed under `"new"` (or vice versa) would make
+/// `new Class(args)` unresolvable.
+fn ctor_table_key(ctx: &LowerCtx, class_id: TypeId) -> &'static str {
+    if ctx.program.stdlib_handle_classes.contains(&class_id) {
+        axle_common::abi::stdlib_naming::CTOR_METHOD_KEY
+    } else {
+        axle_hir::naming::CTOR_NAME
+    }
+}
+
 /// Synthesise a constructor for a stdlib handle class that maps
 /// directly to `__axle_stdlib_<module>_<Class>_new(args)`.
 /// Signature is inferred from the `<lowerFirst(name)>New` factory
@@ -117,12 +139,13 @@ pub(super) fn register_synthetic_ctor(
         method: MethodId::new(method_idx),
         function: fid,
     };
+    let ctor_key = ctor_table_key(ctx, class_id).to_string();
     ctx.naming
         .sigs
         .method_tables
         .entry(class_id)
         .or_default()
-        .entry(axle_common::abi::stdlib_naming::CTOR_METHOD_KEY.to_string())
+        .entry(ctor_key)
         .or_default()
         .push(entry);
     Some(fid)
@@ -217,12 +240,13 @@ pub(super) fn register_exception_ctor(
             .insert_function(axle_hir::naming::ctor_of(class_name), fid);
         fid
     });
+    let ctor_key = ctor_table_key(ctx, class_id).to_string();
     ctx.naming
         .sigs
         .method_tables
         .entry(class_id)
         .or_default()
-        .entry(axle_hir::naming::CTOR_NAME.to_string())
+        .entry(ctor_key)
         .or_default()
         .push(MethodEntry {
             method: MethodId::new(method_idx),
@@ -243,12 +267,13 @@ pub(super) fn register_ctor_table_entry(
     method_idx: u32,
     fid: FunctionId,
 ) {
+    let ctor_key = ctor_table_key(ctx, class_id).to_string();
     ctx.naming
         .sigs
         .method_tables
         .entry(class_id)
         .or_default()
-        .entry(axle_hir::naming::CTOR_NAME.to_string())
+        .entry(ctor_key)
         .or_default()
         .push(MethodEntry {
             method: MethodId::new(method_idx),
@@ -331,12 +356,13 @@ pub(super) fn register_external_ctor(
             .insert_function(axle_hir::naming::ctor_of(class_name), fid);
         fid
     });
+    let ctor_key = ctor_table_key(ctx, class_id).to_string();
     ctx.naming
         .sigs
         .method_tables
         .entry(class_id)
         .or_default()
-        .entry(axle_hir::naming::CTOR_NAME.to_string())
+        .entry(ctor_key)
         .or_default()
         .push(MethodEntry {
             method: MethodId::new(method_idx),
@@ -400,12 +426,13 @@ pub(super) fn register_empty_ctor(
             .insert_function(axle_hir::naming::ctor_of(class_name), fid);
         fid
     });
+    let ctor_key = ctor_table_key(ctx, class_id).to_string();
     ctx.naming
         .sigs
         .method_tables
         .entry(class_id)
         .or_default()
-        .entry(axle_hir::naming::CTOR_NAME.to_string())
+        .entry(ctor_key)
         .or_default()
         .push(MethodEntry {
             method: MethodId::new(method_idx),
