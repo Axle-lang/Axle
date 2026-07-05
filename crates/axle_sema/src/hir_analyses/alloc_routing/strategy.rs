@@ -20,7 +20,7 @@
 //! Shared / arena / FFI-handle allocations always route to their
 //! dedicated variant.
 
-use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
+use axle_common::limits::{ARRAY_HEADER_SIZE, HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, MallocRuntimeCheck};
 
 /// Scope-exit drop plan for a heap **array buffer** local — the
@@ -109,7 +109,7 @@ fn buffer_drop(
 /// Whether an allocation of `total_bytes` routes to the huge-page
 /// allocator.
 pub(super) fn use_huge_allocator(total_bytes: u64) -> bool {
-    total_bytes >= axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES
+    total_bytes >= HUGE_PAGE_MIN_BYTES
 }
 
 /// Extract a non-negative constant count from a HIR expression

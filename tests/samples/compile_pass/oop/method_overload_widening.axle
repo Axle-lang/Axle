@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// Overload resolution must consider numeric widening, preferring the
+// overload an `i32` argument widens into over an unrelated one. `take`
+// has an `i64` and a `string` overload; `take(41)` (the literal is not a
+// `string`) must resolve to `take(i64)` by widening the `i32` argument,
+// not fall through to the first-declared overload by name.
+//
+// Before the widening/scoring fix, exact match failed both overloads and
+// resolution fell back to the first-by-name overload, which could pick
+// `take(string)` and mis-type the call.
+//
+// exit code 101 on a wrong value.
+
+class Box {
+    tag : i32;
+
+    constructor() {
+        this.tag = 0;
+    }
+    fn take(x : i64) : i64 {
+        return x + 1;
+    }
+    fn take(s : string) : i64 {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let b : Box = new Box();
+    let r : i64 = b.take(41);
+    if (r != 42) { exit(101); }
+    return 0;
+}

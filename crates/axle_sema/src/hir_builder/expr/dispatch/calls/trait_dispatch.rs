@@ -70,7 +70,7 @@ pub(super) fn trait_method_call(
     }
 
     let mut user_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    check_contract_args(ctx, &contract, &mut user_args);
+    check_contract_args(ctx, &contract, &mut user_args, span);
 
     // The receiver leads the HIR arg list so codegen has the object
     // pointer whose `__type_id` selects the concrete row in
@@ -128,11 +128,21 @@ fn resolve_in_trait_closure(
 /// trait `contract` (whose `params` carry no implicit `self`).
 /// Emits `wrong_argument_count` / `argument_type_mismatch` rather than
 /// failing the whole call, so one bad arg surfaces one diagnostic.
-fn check_contract_args(ctx: &mut LowerCtx, contract: &HirTraitMethod, user_args: &mut [HirExpr]) {
+///
+/// `call_span` is the call site: it is the arity-error fallback when no
+/// argument is present (a zero-arg call to a one-param method), so the
+/// diagnostic points at the offending call, not the trait declaration in
+/// another file.
+fn check_contract_args(
+    ctx: &mut LowerCtx,
+    contract: &HirTraitMethod,
+    user_args: &mut [HirExpr],
+    call_span: Span,
+) {
     let expected = contract.params.len();
     let found = user_args.len();
     if expected != found {
-        let span = user_args.first().map(|a| a.span).unwrap_or(contract.span);
+        let span = user_args.first().map(|a| a.span).unwrap_or(call_span);
         ctx.err(SemanticError::wrong_argument_count(expected, found, span));
         return;
     }

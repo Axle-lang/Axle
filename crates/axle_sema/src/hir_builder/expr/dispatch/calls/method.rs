@@ -271,10 +271,11 @@ fn is_static_receiver(ctx: &LowerCtx, name: &str) -> bool {
 
 /// Static-style call on a bare identifier that names a class /
 /// intrinsic / builtin / vector type — `Console::println(…)`,
-/// `Shared::wrap(x)`, `f32x8::splat(0.0)`, `Math::sqrt(x)`. Shared by
-/// the `ClassName.method()` (dot) and `ClassName::method()` (`::`) call
-/// forms; returns `None` when `name` is not a static receiver so the
-/// caller can fall through to value-receiver dispatch.
+/// `Shared::wrap(x)`, `f32x8::splat(0.0)`, `Math::sqrt(x)`. Reached only
+/// from the `::` scoped-path form (`method_call` rejects a `.` on a static
+/// receiver with a migration hint). Returns `None` when `name` is not a
+/// static receiver so the caller can fall through to value-receiver
+/// dispatch.
 pub(crate) fn static_identifier_call(
     ctx: &mut LowerCtx,
     name: &str,
@@ -347,12 +348,13 @@ pub(crate) fn static_identifier_call(
     None
 }
 
-/// `ClassName.method(args)` — static-style dispatch. Desugars to
-/// `(new ClassName()).method(args)` : a fresh zero-arg
-/// allocation drives the receiver, the regular method dispatch
-/// handles the rest. Allocation is cheap (an i32 handle) and the
-/// underlying class methods (e.g. `Console`) ignore the handle
-/// since they act on process-wide stdio state.
+/// `ClassName::method(args)` — static-style dispatch. A resolved
+/// `static fn` takes the user args verbatim; an instance method desugars
+/// to `(new ClassName()).method(args)`, where a fresh zero-arg allocation
+/// drives the receiver and the regular method dispatch handles the rest.
+/// Allocation is cheap (an i32 handle) and the underlying class methods
+/// (e.g. `Console`) ignore the handle since they act on process-wide
+/// stdio state.
 fn static_method_call(
     ctx: &mut LowerCtx,
     class_id: TypeId,
@@ -374,7 +376,11 @@ fn static_method_call(
         None => {
             let recv_ty = ctx.pretty_type(&HirType::User(class_id));
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
-            ctx.walk_args_for_errors(args);
+            // The args were already lowered into `user_hir_args` above (each
+            // visited for nested errors, its NodeId minted). Re-walking `args`
+            // here would re-lower the same AST, doubling every nested-arg
+            // diagnostic and inflating the NodeId counter — so nothing is
+            // re-converted; `user_hir_args` is simply dropped.
             return ctx.make_error(span, HirType::Unit);
         }
     };

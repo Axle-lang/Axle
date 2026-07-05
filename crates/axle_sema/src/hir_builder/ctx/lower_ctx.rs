@@ -341,6 +341,16 @@ impl LowerCtx {
     /// Allocate a fresh [`HirNodeId`] and produce an `HirExpr::Error`
     /// placeholder — used when an expression cannot be lowered
     /// (undefined type, missing symbol, …).
+    ///
+    /// `ty` is the *recovery* type the placeholder advertises to the
+    /// surrounding lowering, not a claim that the node holds a value. It
+    /// is `HirType::Error` / `HirType::Unit` on most paths, but a recovery
+    /// site deliberately passes the type the context expects (a cast's
+    /// target `to`, an enum/namespace `User(id)`, `String`, `Bool`, …) so
+    /// the enclosing expression type-checks against the intended shape
+    /// instead of cascading a second diagnostic off an `Error` type. The
+    /// node itself is `HirExprKind::Error`, so codegen never reads it as a
+    /// real value regardless of the advertised type.
     pub(crate) fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }

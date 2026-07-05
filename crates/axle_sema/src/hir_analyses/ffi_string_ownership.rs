@@ -19,6 +19,17 @@
 //! now owns (return transfers ownership). A broader set demands an
 //! explicit ownership-transfer analysis.
 //!
+//! ## Loop-body candidates leak per iteration
+//!
+//! A candidate declared in a loop body (`let s = native()` inside a
+//! `for`/`while`) is flagged like any other, but codegen emits a
+//! single scope-exit `axle_string_free` at the end of the enclosing
+//! *function*, not per iteration. A body run N times therefore mallocs
+//! N buffers into the one `LocalId` slot and frees only the last —
+//! the earlier N-1 leak. The direction is memory-safe (a bounded
+//! leak, never a double-free); tightening it to a per-block free is a
+//! codegen scope-exit concern, not a fact this pass stamps.
+//!
 //! ## Move into a callee `own` parameter
 //!
 //! A candidate passed as a direct argument to an **`own`** parameter

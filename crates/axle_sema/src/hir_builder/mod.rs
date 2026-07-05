@@ -139,13 +139,9 @@ impl<'a> AnalyzeOptions<'a> {
     /// `throws` clauses but not declared in the same file.
     pub fn for_stdlib() -> Self {
         Self {
-            stdlib_meta: None,
             is_stdlib_module: true,
-            inline_trivial: true,
-            simd_capabilities: None,
             require_main: false,
-            strict_error_model: false,
-            profiler: None,
+            ..Self::default()
         }
     }
 
@@ -155,12 +151,7 @@ impl<'a> AnalyzeOptions<'a> {
     pub fn with_stdlib(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
         Self {
             stdlib_meta: Some(meta),
-            is_stdlib_module: false,
-            inline_trivial: true,
-            simd_capabilities: None,
-            require_main: true,
-            strict_error_model: false,
-            profiler: None,
+            ..Self::default()
         }
     }
 
@@ -174,12 +165,7 @@ impl<'a> AnalyzeOptions<'a> {
     pub fn for_stdlib_with(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
         Self {
             stdlib_meta: Some(meta),
-            is_stdlib_module: true,
-            inline_trivial: true,
-            simd_capabilities: None,
-            require_main: false,
-            strict_error_model: false,
-            profiler: None,
+            ..Self::for_stdlib()
         }
     }
 

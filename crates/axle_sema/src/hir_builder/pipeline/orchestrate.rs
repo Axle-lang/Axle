@@ -145,72 +145,84 @@ impl<'a> SemaPipeline<'a> {
         self.errors = self.ctx.take_errors();
 
         if self.errors.is_empty() {
-            // Destructor synthesis must precede `stamp_crate_symbols`: mangling
-            // only rewrites functions present when it runs, so stamping first
-            // leaves synthesised dtors unmangled (`Foo::__dtor`) — two dependency
-            // crates with a homonymous heap-field class then collide at link (or
-            // silently fuse onto one dtor that frees the wrong layout).
-            timed(prof, "synth-destructors", 1, || {
-                self.synthesize_destructors()
-            });
-            // Retarget primitive-receiver `TraitMethod` calls left by generic
-            // instantiation (`Caller<i32>`'s `item.mark()`) to the primitive's
-            // static `impl Self` body (a primitive has no RTTI header for trait
-            // dispatch). After instantiation (lowering), before the safety walkers.
-            timed(prof, "prim-bound-dispatch", 1, || {
-                transforms::prim_bound_dispatch::run(&mut self.ctx.program)
-            });
-            if self.multi {
-                timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
-            }
-            self.run_pre_check();
-            // Mark which user functions transfer ownership of a built string
-            // to their caller. Must precede both `materialize-temps` (which
-            // hoists such a call out of a concat) and `ffi_string_ownership`
-            // (which frees a local bound to one). Computed on the original
-            // HIR — materialising temps never changes a return-path's shape.
-            timed(self.prof, "returns-owned-string", 1, || {
-                crate::hir_analyses::returns_owned_string::compute(&mut self.ctx.program)
-            });
-            // Hoist nested owned-string temporaries into named bindings
-            // before the cleanup passes run, so the FFI-string ownership
-            // analysis frees them instead of leaking the temporary. Pure
-            // structural rewrite — must precede `run_blocking_checks`
-            // (drop-insertion) and `run_analyses` (ffi_string_ownership).
-            timed(self.prof, "materialize-temps", 1, || {
-                transforms::materialize_temps::run(&mut self.ctx.program)
-            });
-            // The strict `!`/`?` error model is the contract for user
-            // code; stdlib modules keep the transitional `throws`
-            // spelling (and declare-only propagation) since their own
-            // surface is the `throws`/`!` alias either way. An explicit
-            // opt-in can still force it on (used by focused tests).
-            self.ctx.program.strict_error_model =
-                self.ctx.strict_error_model || !self.ctx.is_stdlib_module;
-            self.run_blocking_checks();
-            // FFI-string ownership MUST run before async lowering: it matches
-            // `let x : String = <native call>`, but lowering rewrites that into a
-            // frame-field store the matcher can't see. Flagging the locals here
-            // lets `async_lowering` free them at completion / cancel (else every
-            // owned string in an `async fn` leaks). Read-only, so safe before the
-            // post-check gate even on a HIR a blocking check has rejected.
-            self.run_ffi_string_ownership();
-
-            // Once a blocking check reports an error the HIR is known invalid:
-            // the late phases assume invariants those checks establish, so they
-            // run only when `self.errors` is empty — a rejected program would
-            // waste work at best and trip a debug-assert at worst.
-            if self.errors.is_empty() {
-                self.lower_async();
-                self.run_post_check();
-                self.run_analyses();
-                self.assert_invariants();
-                self.run_value_trait_check();
-            }
+            self.run_on_clean_program();
         }
         sort_errors(&mut self.errors);
         let errors = std::mem::take(&mut self.errors);
         (self.ctx.program, errors)
+    }
+
+    /// The post-lowering sequence that runs only when lowering produced a
+    /// clean program (no errors). Order is load-bearing — the comments on
+    /// each step pin why it sits where it does; keep the two internal gates
+    /// (`self.multi` for workspace symbol stamping, and the inner
+    /// `self.errors.is_empty()` re-check after the blocking checks) exactly
+    /// where they are. Split out of `run_recovering` so the driver stays a
+    /// short lower → freeze → gate → finish skeleton.
+    fn run_on_clean_program(&mut self) {
+        let prof = self.prof;
+        // Destructor synthesis must precede `stamp_crate_symbols`: mangling
+        // only rewrites functions present when it runs, so stamping first
+        // leaves synthesised dtors unmangled (`Foo::__dtor`) — two dependency
+        // crates with a homonymous heap-field class then collide at link (or
+        // silently fuse onto one dtor that frees the wrong layout).
+        timed(prof, "synth-destructors", 1, || {
+            self.synthesize_destructors()
+        });
+        // Retarget primitive-receiver `TraitMethod` calls left by generic
+        // instantiation (`Caller<i32>`'s `item.mark()`) to the primitive's
+        // static `impl Self` body (a primitive has no RTTI header for trait
+        // dispatch). After instantiation (lowering), before the safety walkers.
+        timed(prof, "prim-bound-dispatch", 1, || {
+            transforms::prim_bound_dispatch::run(&mut self.ctx.program)
+        });
+        if self.multi {
+            timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
+        }
+        self.run_pre_check();
+        // Mark which user functions transfer ownership of a built string
+        // to their caller. Must precede both `materialize-temps` (which
+        // hoists such a call out of a concat) and `ffi_string_ownership`
+        // (which frees a local bound to one). Computed on the original
+        // HIR — materialising temps never changes a return-path's shape.
+        timed(self.prof, "returns-owned-string", 1, || {
+            crate::hir_analyses::returns_owned_string::compute(&mut self.ctx.program)
+        });
+        // Hoist nested owned-string temporaries into named bindings
+        // before the cleanup passes run, so the FFI-string ownership
+        // analysis frees them instead of leaking the temporary. Pure
+        // structural rewrite — must precede `run_blocking_checks`
+        // (drop-insertion) and `run_analyses` (ffi_string_ownership).
+        timed(self.prof, "materialize-temps", 1, || {
+            transforms::materialize_temps::run(&mut self.ctx.program)
+        });
+        // The strict `!`/`?` error model is the contract for user
+        // code; stdlib modules keep the transitional `throws`
+        // spelling (and declare-only propagation) since their own
+        // surface is the `throws`/`!` alias either way. An explicit
+        // opt-in can still force it on (used by focused tests).
+        self.ctx.program.strict_error_model =
+            self.ctx.strict_error_model || !self.ctx.is_stdlib_module;
+        self.run_blocking_checks();
+        // FFI-string ownership MUST run before async lowering: it matches
+        // `let x : String = <native call>`, but lowering rewrites that into a
+        // frame-field store the matcher can't see. Flagging the locals here
+        // lets `async_lowering` free them at completion / cancel (else every
+        // owned string in an `async fn` leaks). Read-only, so safe before the
+        // post-check gate even on a HIR a blocking check has rejected.
+        self.run_ffi_string_ownership();
+
+        // Once a blocking check reports an error the HIR is known invalid:
+        // the late phases assume invariants those checks establish, so they
+        // run only when `self.errors` is empty — a rejected program would
+        // waste work at best and trip a debug-assert at worst.
+        if self.errors.is_empty() {
+            self.lower_async();
+            self.run_post_check();
+            self.run_analyses();
+            self.assert_invariants();
+            self.run_value_trait_check();
+        }
     }
 
     /// Freeze the name → id tables (Phase 2 must not mutate them) and

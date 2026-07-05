@@ -232,9 +232,10 @@ fn for_iterator(
 }
 
 /// Peel an iterable type (`Range<T>`, `Array<T>`, `HeapOwned<T>`,
-/// `Borrow<T>`) to its element type. Unknown shapes fall back to
-/// `Unit` — matches the pre-refactor behaviour, and keeps the HIR
-/// codegen honest until the iterator protocol lands.
+/// `Borrow<T>`) to its element type. An unknown iterable shape falls
+/// back to `Unit` until the iterator protocol lands; the loop body's
+/// index checks then take the silent-accept path rather than binding a
+/// wrong element type.
 fn element_type_of(ty: &HirType) -> HirType {
     match ty {
         HirType::Range(inner) => (**inner).clone(),

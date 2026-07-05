@@ -73,6 +73,12 @@ impl LowerCtx {
     /// `name` is not a method of any stdlib class. Read straight off the
     /// metadata's per-class method lists, so it tracks the stdlib surface
     /// with no hard-coded class or method names.
+    ///
+    /// This is a linear scan over every stdlib module's classes' method
+    /// lists, run only on the cold path — a bare-import alias that resolves
+    /// to neither a free fn nor a builtin. If it ever shows up hot (e.g.
+    /// under LSP completion), replace it with a `method_name → class` index
+    /// built once in `stdlib_meta`.
     fn stdlib_method_home(&self, name: &str) -> Option<String> {
         self.stdlib_meta
             .modules

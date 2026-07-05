@@ -6,7 +6,8 @@
 //! mutates both uses `&mut NamingCache`.
 //!
 //! - [`IdTable`] — phase 1 output: top-level name → id maps. Filled
-//!   by `passes::preregister_ids`, read-only afterwards.
+//!   by `passes::preregister_ids`, grown by nested-function lowering,
+//!   then frozen at the end of phase 1 (read-only after `freeze()`).
 //! - [`SignatureTable`] — phase 2 output: shape (field layout,
 //!   method tables, class-vs-struct marker) keyed by `TypeId`.
 //!   Filled by `passes::preregister_signatures` /
@@ -41,10 +42,12 @@ pub(crate) struct MethodEntry {
 
 /// Phase-1 output: maps every top-level *name* to its identifier.
 ///
-/// Filled exactly once by `passes::preregister_ids` and treated as
-/// read-only afterwards. The four maps answer: "does this name
-/// exist, and what id does it resolve to?". They never grow once
-/// the pre-pass returns.
+/// Filled by `passes::preregister_ids` for every top-level item, then
+/// grown during phase-1 body lowering by nested-function lowering
+/// (`stmt::lower_nested_function` inserts each nested `fn`'s
+/// `name → FunctionId`). Frozen by [`IdTable::freeze`] at the end of
+/// phase 1, after which it is genuinely read-only. The maps answer:
+/// "does this name exist, and what id does it resolve to?".
 ///
 /// A `frozen` flag is flipped by [`IdTable::freeze`] at the end of
 /// the pre-passes. Every post-freeze insertion trips an
@@ -70,7 +73,7 @@ struct NameMaps {
     /// Top-level `let`/`const` global → `(GlobalId, declared_ty)`.
     globals_by_name: HashMap<String, (GlobalId, HirType)>,
     /// Mirror of `types_by_name`'s value set for O(1) `contains_local_type_id`.
-    type_ids: HashSet<u32>,
+    type_ids: HashSet<TypeId>,
 }
 
 /// Phase-1 output: maps every top-level *name* to its identifier.
@@ -197,7 +200,7 @@ impl IdTable {
         self.assert_unfrozen(&format!("insert_type({:?})", name));
         let m = self.writable();
         m.types_by_name.insert(name, id);
-        m.type_ids.insert(id.0);
+        m.type_ids.insert(id);
     }
 
     /// Insert `name → id` and return `true` when the name was
@@ -207,7 +210,7 @@ impl IdTable {
         let taken = self.local.types_by_name.contains_key(&name)
             || self.base.types_by_name.contains_key(&name);
         let m = self.writable();
-        m.type_ids.insert(id.0);
+        m.type_ids.insert(id);
         m.types_by_name.insert(name, id);
         taken
     }
@@ -279,7 +282,7 @@ impl IdTable {
     /// granted only to the owning unit (single-crate `base` is empty, so
     /// `local` is the whole set there).
     pub(crate) fn contains_local_type_id(&self, id: TypeId) -> bool {
-        self.local.type_ids.contains(&id.0)
+        self.local.type_ids.contains(&id)
     }
 
     /// Look up `name` across **every** top-level identifier map (both

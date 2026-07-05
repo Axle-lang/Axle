@@ -45,12 +45,10 @@ impl HirVisitMut for LoopAnnotator {
                 dw.meta.unroll_directive = decide_no_induction(dw.meta.vectorize_hint, &dw.body);
             }
             HirStmtKind::ForLoop(fl) => {
-                // C-style for loops take the source hint directly;
-                // the strided-scatter detector does not run here.
-                fl.meta.unroll_directive = match fl.meta.vectorize_hint {
-                    Some(h) => LoopUnrollDirective::Source(h),
-                    None => LoopUnrollDirective::Inherit,
-                };
+                // A C-style `for` has no for-of induction local, so the
+                // random-access/small-unroll combo never applies; the
+                // strided-scatter shape does not need one and still runs.
+                fl.meta.unroll_directive = decide_no_induction(fl.meta.vectorize_hint, &fl.body);
             }
             HirStmtKind::ForOf(fo) => {
                 let induction = match &fo.pattern {
