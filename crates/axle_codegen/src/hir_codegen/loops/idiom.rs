@@ -67,7 +67,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
     // is the element's byte size for primitive scalars (i32 → 4,
     // i64 → 8, f64 → 8, …). Pass that through so LLVM can widen
     // the lowered memset to vector stores ; aggregates fall back to 1.
-    let align = array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
+    let align = array::scalar_align_bytes(storage_ty);
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
     let dst = offset_buffer(cg, buffer, start_offset_bytes)?;
@@ -91,7 +91,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     // Same natural-alignment logic as `emit_memset_for_range` —
     // both arrays carry the same element type so a single align
     // value applies to both `dst` and `src`.
-    let align = array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
+    let align = array::scalar_align_bytes(storage_ty);
     let dst_buffer = resolve_array_buffer_ptr(cg, dst_recv)?;
     let src_buffer = resolve_array_buffer_ptr(cg, src_recv)?;
     if is_same_buffer(dst_buffer, src_buffer) {
@@ -208,7 +208,7 @@ fn compute_byte_extent<'ctx, 'hir>(
     // `count_const <= 0`; this guards the runtime-bounds path that
     // sema's `array_idioms` does not gate.
     let count = clamp_count_nonneg(cg, count)?;
-    if let Some(s) = array::scalar_byte_size(elem_storage_ty) {
+    if let Some(s) = array::static_size_bytes(elem_storage_ty) {
         if let (Some(lo_const), Some(count_const)) = (
             lo_i64.get_sign_extended_constant(),
             count.get_sign_extended_constant(),

@@ -24,16 +24,13 @@ mod repeat;
 pub(in crate::hir_codegen) use init::array_init;
 pub(in crate::hir_codegen) use repeat::array_repeat;
 
-// Public to other codegen modules (loops/idiom uses it to fold
-// `count * sizeof(elem)` to a literal in the for-of-range memset
-// fast path).
-pub(in crate::hir_codegen) use fill::scalar_byte_size;
-
-// The static element-storage byte size is reused by
-// `mem::malloc_array` to fold a constant-count dynamic-array allocation
-// to a single literal byte size — LLVM 18 rejects `mul`/`add` constant
-// expressions in bitcode, so the header arithmetic must stay literal.
-// It agrees with `scalar_byte_size` and sema's
+// The static element-storage byte size is the single primitive-size
+// table, reused by `mem::malloc_array` to fold a constant-count
+// dynamic-array allocation to one literal byte size (LLVM 18 rejects
+// `mul`/`add` constant expressions in bitcode, so the header arithmetic
+// must stay literal) and by `loops::idiom` to fold `count * sizeof(elem)`
+// in the for-of-range memset fast path. It agrees with sema's
 // `HirType::storage_size_bytes` on every primitive (a `fill::tests`
-// guard locks the inclusion).
-pub(in crate::hir_codegen) use alloc::static_size_bytes;
+// guard locks the inclusion). `scalar_align_bytes` is the derived
+// power-of-two alignment view of the same table.
+pub(in crate::hir_codegen) use alloc::{scalar_align_bytes, static_size_bytes};

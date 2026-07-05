@@ -85,11 +85,11 @@ fn emit_memset_fill<'ctx, 'hir>(
     // memset lowering can widen to vector stores ; aggregates fall
     // back to align 1 — LLVM can still widen when it proves the
     // buffer's provenance, but it has nothing to start from.
-    let align = scalar_byte_size(elem_ty).unwrap_or(1) as u32;
+    let align = super::alloc::scalar_align_bytes(elem_ty);
 
     if let (Some(c), Some(s)) = (
         count.get_zero_extended_constant(),
-        scalar_byte_size(elem_ty),
+        super::alloc::static_size_bytes(elem_ty),
     ) {
         let total = i64_ty.const_int(c.saturating_mul(s), false);
         cg.ir().memset(buffer, align, byte, total)?;
@@ -111,57 +111,6 @@ fn emit_memset_fill<'ctx, 'hir>(
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
     cg.ir().memset(buffer, align, byte, total_bytes)?;
     Ok(())
-}
-
-/// Concrete byte size of a primitive LLVM type, when known at codegen
-/// time without going through the `ptrtoint sizeof` constexpr.
-/// Returns `None` for aggregates / pointers / vector types whose
-/// layout is data-layout dependent and best left to the LLVM optimiser.
-///
-/// Shared with `loops::idiom::compute_byte_extent` so the for-of-range
-/// memset path also folds `count * sizeof(elem)` to a literal when both
-/// are statically known. Without this, every memset emits the
-/// `mul (i64 ptrtoint (...))` constexpr that LLVM only fully resolves
-/// past the early simplification passes.
-pub(in crate::hir_codegen) fn scalar_byte_size(
-    ty: inkwell::types::BasicTypeEnum<'_>,
-) -> Option<u64> {
-    use inkwell::types::BasicTypeEnum;
-    match ty {
-        BasicTypeEnum::IntType(it) => {
-            // LLVM stores `iN` in `(N + 7) / 8` bytes, padded up to
-            // the next power of two for store width. Match LLVM's
-            // standard alloc-size rounding.
-            let bits = it.get_bit_width();
-            Some(match bits {
-                1 | 8 => 1,
-                16 => 2,
-                32 => 4,
-                64 => 8,
-                _ => return None,
-            })
-        }
-        BasicTypeEnum::FloatType(ft) => {
-            // inkwell 0.9 doesn't expose `get_bit_width` on FloatType;
-            // identify via context-equality with the canonical f32/f64.
-            let ctx_ref = ft.get_context();
-            if ft == ctx_ref.f32_type() {
-                Some(4)
-            } else if ft == ctx_ref.f64_type() {
-                Some(8)
-            } else {
-                None
-            }
-        }
-        // Every pointer is 8 bytes on the 64-bit target — matches
-        // `array::alloc::static_size_bytes` and sema's
-        // `HirType::storage_size_bytes`, so a pointer-element array folds
-        // its `count * sizeof(elem)` extent to a literal on all three
-        // paths rather than diverging (this path previously returned
-        // `None` and fell back to the `ptrtoint sizeof` constexpr).
-        BasicTypeEnum::PointerType(_) => Some(8),
-        _ => None,
-    }
 }
 
 /// Fallback: open-coded fill loop for values that aren't a single
@@ -226,8 +175,7 @@ fn emit_loop_fill<'ctx, 'hir>(
 
 #[cfg(test)]
 mod size_inclusion_tests {
-    use super::super::alloc::static_size_bytes;
-    use super::scalar_byte_size;
+    use super::super::alloc::{scalar_align_bytes, static_size_bytes};
     use axle_hir::HirType;
     use inkwell::context::Context;
     use inkwell::types::BasicTypeEnum;
@@ -235,14 +183,13 @@ mod size_inclusion_tests {
 
     /// Sema ⊆ codegen: every primitive byte size sema computes via
     /// `HirType::storage_size_bytes` must be reproduced *identically* by
-    /// BOTH codegen tables (`static_size_bytes` and `scalar_byte_size`).
-    /// A divergence here is exactly the miscompile the unified tables
-    /// exist to prevent — a fill / alloc byte extent that disagrees with
-    /// the size sema used to route the allocation tier. The pointer row
-    /// is the gap this guard closes: `scalar_byte_size` used to return
-    /// `None` for a pointer element while the other two returned 8.
+    /// the single codegen size table `static_size_bytes` (fill, alloc
+    /// and `loops::idiom` all read it, so a fill/alloc byte extent can no
+    /// longer disagree with the size sema used to route the tier). The
+    /// derived `scalar_align_bytes` view must equal that byte size for
+    /// every primitive (all size to a power of two).
     #[test]
-    fn test_codegen_size_tables_match_sema_storage_size_bytes() {
+    fn test_codegen_size_table_matches_sema_storage_size_bytes() {
         let ctx = Context::create();
         let ptr = ctx.ptr_type(AddressSpace::default());
         // Each row pairs a primitive `HirType` sema can size with the
@@ -266,10 +213,12 @@ mod size_inclusion_tests {
                 sema,
                 "static_size_bytes diverges from sema storage_size_bytes for {hir_ty:?}"
             );
+            // The alignment view is the same value for every primitive
+            // (each sizes to a power of two).
             assert_eq!(
-                scalar_byte_size(*ll_ty),
+                Some(u64::from(scalar_align_bytes(*ll_ty))),
                 sema,
-                "scalar_byte_size diverges from sema storage_size_bytes for {hir_ty:?}"
+                "scalar_align_bytes diverges from the size table for {hir_ty:?}"
             );
         }
     }

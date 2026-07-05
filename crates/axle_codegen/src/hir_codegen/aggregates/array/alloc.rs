@@ -389,3 +389,22 @@ pub(in crate::hir_codegen) fn static_size_bytes(
         ArrayType(_) | StructType(_) | VectorType(_) | ScalableVectorType(_) => None,
     }
 }
+
+/// Natural memset/memcpy alignment (bytes) of a primitive element,
+/// derived from the single [`static_size_bytes`] size table so the two
+/// can never drift. A primitive scalar's natural alignment equals its
+/// byte size, but the LLVM `memset` / `memcpy` alignment operand must be
+/// a power of two: every Axle scalar (`i1/i8/i16/i32/i64`, `f32/f64`,
+/// pointer) already sizes to `1/2/4/8`, so the power-of-two filter is a
+/// mechanical guard, not a live case — a non-power-of-two width (never
+/// produced today) safely falls back to `1` rather than handing LLVM an
+/// invalid alignment. Aggregates return `1` (LLVM widens from provenance
+/// when it can).
+pub(in crate::hir_codegen) fn scalar_align_bytes(
+    elem_ty: inkwell::types::BasicTypeEnum<'_>,
+) -> u32 {
+    static_size_bytes(elem_ty)
+        .filter(|s| s.is_power_of_two())
+        .map(|s| s as u32)
+        .unwrap_or(1)
+}
