@@ -320,7 +320,12 @@ pub enum Token {
     )]
     FloatLiteral(f64),
 
+    // Two delimiters lex to the same `StringLiteral`: the classic
+    // double-quote form and the TS-style backtick template form. Both feed
+    // the same `${…}` interpolation engine in the parser; the backtick form
+    // additionally spans newlines, so a multi-line template keeps its breaks.
     #[regex(r#""([^"\\]|\\.)*""#, crate::literals::parse_string)]
+    #[regex(r"`([^`\\]|\\.)*`", crate::literals::parse_string)]
     StringLiteral(String),
 
     #[regex(r"'([^'\\]|\\.)'", crate::literals::parse_char)]
