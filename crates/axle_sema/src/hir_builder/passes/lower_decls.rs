@@ -171,6 +171,10 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         let def = type_def::enum_def(ctx, id, e, span);
         ctx.program.set_type(id, def);
         lower_enum_methods(ctx, e, id, span);
+        // Fill each defaulted trait method the enum omits, into the
+        // `FunctionId` pass 1 reserved for it. Runs after the enum's own
+        // methods so a default calling `this.<method>()` resolves.
+        type_def::fill_enum_default_bodies(ctx, e, id, &self.traits, span);
     }
 
     fn on_type_alias(

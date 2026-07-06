@@ -113,10 +113,15 @@ dispatches the box exactly like a class — **unchanged, zero ABI change**.
 Additive: class→trait stays zero-cost, and a throwable box never arises (the
 box is a plain class, so E0609 is unaffected).
 
-A struct trait **default** grafts exactly like a class default
-(`type_def::trait_default_value`): pass 1 reserves a pointer-receiver
-`FunctionId` for each omitted defaulted method, pass 3 lowers its body against
-the struct; the box shim then reaches it through `trait_default_impl_for`.
+A struct or enum trait **default** grafts exactly like a class default
+(`type_def::trait_default_value`): pass 1 reserves a `FunctionId` for each
+omitted defaulted method, pass 3 lowers its body against the implementer; the
+box shim then reaches it through `trait_default_impl_for`. The two value kinds
+differ only in the grafted body's receiver shape — a **struct** takes `self` by
+pointer (`convert_default_method`, like an inherent struct method), an **enum**
+**by value** (`convert_default_method_value`, so `match this` in the default
+reads the variant tag) — and the shim passes the receiver in whichever shape
+that body's own `self` slot declares.
 Only value types whose fields / payloads are trivially-copyable scalars are
 boxed (`is_copy_safe_value`) — a value owning a resource would risk a
 double-free on the box copy, so it is not boxed.

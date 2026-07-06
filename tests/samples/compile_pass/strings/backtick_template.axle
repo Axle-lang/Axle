@@ -1,8 +1,17 @@
+// EXPECTED_EXIT: 42
 // Backtick template strings lex and parse as ordinary string literals — the
-// TS-familiar delimiter, feeding the same machinery as a double-quoted string.
-fn main() : void {
+// TS-familiar delimiter, feeding the same machinery as a double-quoted string,
+// including `${…}` interpolation (resolved by the parser, not the lexer) and
+// `+` concatenation.
+fn main() : i32 {
     let name : string = `World`;
     let greeting : string = `Hello, ` + name + `!`;
     Console::println(greeting);
-    Console::println(`done`);
+
+    // `${…}` interpolation inside a backtick behaves exactly as in a
+    // double-quoted string: the embedded expression is evaluated and rendered.
+    let n : i32 = 42;
+    Console::println(`the answer is ${n}`);
+
+    return n;
 }

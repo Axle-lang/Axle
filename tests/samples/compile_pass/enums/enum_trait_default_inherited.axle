@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 7
+// A trait default body grafts onto an enum implementer just as it does onto a
+// struct or class — but with a by-value receiver, since an enum is a value
+// type. `Shape` provides only `base`, so the omitted `describe` inherits the
+// trait's default (`this.base() + 1`), lowered against `Shape` with `this` as
+// the enum value itself. Dispatched through an `Area`-typed slot, the box shim
+// passes the boxed enum by value to the grafted default, which calls back into
+// `Shape.base` — whose `match this` reads the variant tag. Circle → 6, +1 = 7.
+trait Area {
+    fn base() : i32;
+
+    fn describe() : i32 {
+        return this.base() + 1;
+    }
+}
+
+enum Shape : Area {
+    Circle,
+    Square,
+
+    fn base(self) : i32 {
+        return match this {
+            Shape::Circle => 6,
+            Shape::Square => 4,
+        };
+    }
+}
+
+fn use_area(a : Area) : i32 {
+    return a.describe();
+}
+
+fn main() : i32 {
+    let c : Shape = Shape::Circle;
+    return use_area(c);
+}

@@ -32,7 +32,8 @@ pub(in crate::hir_builder) use trait_default::{
     fill_trait_default_bodies, reserve_trait_default_grafts,
 };
 pub(in crate::hir_builder) use trait_default_value::{
-    fill_struct_default_bodies, reserve_struct_default_grafts,
+    fill_enum_default_bodies, fill_struct_default_bodies, reserve_enum_default_grafts,
+    reserve_struct_default_grafts,
 };
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 

@@ -258,6 +258,9 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
                 .or_default()
                 .push(fid);
         }
+        // A defaulted trait method the enum omits is grafted as its own
+        // (by-value-receiver) body — the enum mirror of the struct graft.
+        type_def::reserve_enum_default_grafts(ctx, e, id, &self.traits, span);
     }
 
     fn on_type_alias(

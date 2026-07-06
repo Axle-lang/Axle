@@ -346,6 +346,35 @@ pub(crate) fn convert_default_method(
         .build(default_body)
 }
 
+/// Lower a trait's default method body grafted onto an implementing enum
+/// `enum_type_id` that omitted the method. An enum is a value type, so — unlike
+/// [`convert_default_method`]'s pointer receiver — the receiver is injected **by
+/// value** (`with_value_self`, exactly as [`convert_enum_method`] does for an
+/// inherent enum method): `this` in the default body resolves to a `Param` read
+/// of the enum value, so `match this` reads the variant tag directly. The
+/// value→trait box shim detects the by-value `self` slot and tail-calls it with
+/// the loaded boxed enum as the receiver.
+pub(crate) fn convert_default_method_value(
+    ctx: &mut LowerCtx,
+    key: &str,
+    enum_type_id: TypeId,
+    method: &TraitMethod,
+    default_body: &AstBlock,
+    span: Span,
+) -> HirFunction {
+    let return_type = resolve_type(ctx, &method.return_type, span);
+    let throws = resolve_throws(ctx, &method.throws, span);
+    HirFunctionBuilder::new(ctx, key.to_string(), span)
+        .with_value_self(HirType::User(enum_type_id))
+        .with_params(&method.params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        // `Method` kind (like `convert_enum_method`) so `this` binds to the
+        // by-value receiver; the box shim dispatches it as a free `Function`.
+        .with_kind(KindTemplate::Method(enum_type_id))
+        .build(default_body)
+}
+
 pub(crate) fn convert_constructor(
     ctx: &mut LowerCtx,
     class_name: &str,
