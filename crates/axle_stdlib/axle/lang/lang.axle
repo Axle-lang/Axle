@@ -112,7 +112,7 @@ exception ParseException {}
  * override `rank()`; those that omit it inherit this default.
  */
 trait Rankable {
-    fn rank() : i32 {
+    fn rank(self) : i32 {
         return 0;
     }
 }
@@ -121,6 +121,6 @@ trait Rankable {
 class DefaultRankable : Rankable {
     handle : i32;
     constructor() {
-        this.handle = 0;
+        self.handle = 0;
     }
 }

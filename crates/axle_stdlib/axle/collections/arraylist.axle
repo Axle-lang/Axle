@@ -37,27 +37,27 @@ class ArrayList<T> {
      */
     constructor() {
         const INITIAL_CAPACITY : i64 = 8;
-        this.cap = INITIAL_CAPACITY;
-        this.len = 0;
-        this.data = malloc<T>(INITIAL_CAPACITY);
+        self.cap = INITIAL_CAPACITY;
+        self.len = 0;
+        self.data = malloc<T>(INITIAL_CAPACITY);
     }
 
     /** Number of elements currently stored. */
-    fn size() : i32 {
-        return this.len as i32;
+    fn size(self) : i32 {
+        return self.len as i32;
     }
 
     /** True when the list holds no elements. */
-    fn isEmpty() : bool {
-        return this.len == 0;
+    fn isEmpty(self) : bool {
+        return self.len == 0;
     }
 
     /**
      * Drop every element. Resets the length to zero but keeps the
      * backing buffer, so subsequent `add`s reuse the existing capacity.
      */
-    fn clear() : void {
-        this.len = 0;
+    fn clear(mut self) : void {
+        self.len = 0;
     }
 
     /**
@@ -68,14 +68,14 @@ class ArrayList<T> {
      * @param newCap  size of the replacement buffer, in elements; must
      *                be ≥ the current length so every live slot copies
      */
-    fn __growTo(newCap : i64) : void {
-        let oldData : T[] = this.data;
-        this.data = malloc<T>(newCap);
-        this.cap = newCap;
+    fn __growTo(mut self, newCap : i64) : void {
+        let oldData : T[] = self.data;
+        self.data = malloc<T>(newCap);
+        self.cap = newCap;
 
         let i : i64 = 0;
-        while (i < this.len) {
-            this.data[i] = oldData[i];
+        while (i < self.len) {
+            self.data[i] = oldData[i];
             i = i + 1;
         }
     }
@@ -88,12 +88,12 @@ class ArrayList<T> {
      * @param value  element to append after the current last slot
      * @return `true` — the append always changes the list
      */
-    fn add(value : T) : bool {
-        if (this.len >= this.cap) {
-            this.__growTo(this.cap * 2);
+    fn add(mut self, value : T) : bool {
+        if (self.len >= self.cap) {
+            self.__growTo(self.cap * 2);
         }
-        this.data[this.len] = value;
-        this.len = this.len + 1;
+        self.data[self.len] = value;
+        self.len = self.len + 1;
         return true;
     }
 
@@ -103,11 +103,11 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to read
      */
-    fn get(index : i32) : T | null {
-        if (index < 0 || (index as i64) >= this.len) {
+    fn get(self, index : i32) : T | null {
+        if (index < 0 || (index as i64) >= self.len) {
             return null;
         }
-        return this.data[index as i64];
+        return self.data[index as i64];
     }
 
     /**
@@ -117,13 +117,13 @@ class ArrayList<T> {
      * @param index  zero-based position to overwrite; must be in `[0, size)`
      * @param value  replacement element stored at `index`
      */
-    fn set(index : i32, value : T) : T ! IndexOutOfBoundsException {
-        if (index < 0 || (index as i64) >= this.len) {
+    fn set(mut self, index : i32, value : T) : T ! IndexOutOfBoundsException {
+        if (index < 0 || (index as i64) >= self.len) {
             throw IndexOutOfBoundsException("ArrayList.set: index out of bounds");
         }
         let slot : i64 = index as i64;
-        let previous : T = this.data[slot];
-        this.data[slot] = value;
+        let previous : T = self.data[slot];
+        self.data[slot] = value;
         return previous;
     }
 
@@ -134,12 +134,12 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to drop; must be in `[0, size)`
      */
-    fn removeAt(index : i32) : T ! IndexOutOfBoundsException {
-        if (index < 0 || (index as i64) >= this.len) {
+    fn removeAt(mut self, index : i32) : T ! IndexOutOfBoundsException {
+        if (index < 0 || (index as i64) >= self.len) {
             throw IndexOutOfBoundsException("ArrayList.removeAt: index out of bounds");
         }
         let slot : i64 = index as i64;
-        let removed : T = this.data[slot];
+        let removed : T = self.data[slot];
 
         // Compact into a fresh buffer rather than shifting in place. An
         // in-place left-shift (`data[i] = data[i+1]`) leaves the old last
@@ -151,18 +151,18 @@ class ArrayList<T> {
         // buffer free without a per-element decrement (a move) leaves exactly
         // one live reference per element; `removed` carries the sole reference
         // to the element leaving the list.
-        let oldData : T[] = this.data;
-        this.data = malloc<T>(this.cap);
+        let oldData : T[] = self.data;
+        self.data = malloc<T>(self.cap);
         let w : i64 = 0;
         let rd : i64 = 0;
-        while (rd < this.len) {
+        while (rd < self.len) {
             if (rd != slot) {
-                this.data[w] = oldData[rd];
+                self.data[w] = oldData[rd];
                 w = w + 1;
             }
             rd = rd + 1;
         }
-        this.len = this.len - 1;
+        self.len = self.len - 1;
         return removed;
     }
 
@@ -171,10 +171,10 @@ class ArrayList<T> {
      *
      * @param value  element to search for; matched by `==`
      */
-    fn indexOf(value : T) : i32 {
+    fn indexOf(self, value : T) : i32 {
         let i : i64 = 0;
-        while (i < this.len) {
-            if (this.data[i] == value) { return i as i32; }
+        while (i < self.len) {
+            if (self.data[i] == value) { return i as i32; }
             i = i + 1;
         }
         return -1;
@@ -186,7 +186,7 @@ class ArrayList<T> {
      *
      * @param value  element to test for membership; matched by `==`
      */
-    fn contains(value : T) : bool {
-        return this.indexOf(value) >= 0;
+    fn contains(self, value : T) : bool {
+        return self.indexOf(value) >= 0;
     }
 }

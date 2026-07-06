@@ -25,8 +25,8 @@ class Pair<A, B> {
      * @param second  value stored in the `second` field
      */
     constructor(first : A, second : B) {
-        this.first = first;
-        this.second = second;
+        self.first = first;
+        self.second = second;
     }
 }
 
@@ -51,18 +51,18 @@ class Optional<T> {
      * @param v         the held value; ignored placeholder when `present` is false
      */
     constructor(present : bool, v : T) {
-        this.has = present;
-        this.value = v;
+        self.has = present;
+        self.value = v;
     }
 
     /** `true` when this holds a value. */
-    fn isPresent() : bool {
-        return this.has;
+    fn isPresent(self) : bool {
+        return self.has;
     }
 
     /** `true` when this is empty (absent value). */
-    fn isEmpty() : bool {
-        return !this.has;
+    fn isEmpty(self) : bool {
+        return !self.has;
     }
 
     /**
@@ -71,8 +71,8 @@ class Optional<T> {
      * @param fallback   value returned when this Optional is empty
      * @return the contained value when present, otherwise `fallback`
      */
-    fn orElse(fallback : T) : T {
-        if (this.has) { return this.value; }
+    fn orElse(self, fallback : T) : T {
+        if (self.has) { return self.value; }
         return fallback;
     }
 }
