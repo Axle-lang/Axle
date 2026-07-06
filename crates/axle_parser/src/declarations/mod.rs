@@ -161,7 +161,7 @@ impl Parser {
                 | Token::Try
                 | Token::Defer
                 | Token::Unsafe
-                | Token::This
+                | Token::SelfKw
                 | Token::Super
                 | Token::New
                 | Token::Spawn

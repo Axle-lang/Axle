@@ -122,45 +122,60 @@ pub(crate) fn convert(
     })
 }
 
-/// Build a `HirFunction` for one `ClassMember::Method`. The
-/// resulting function is named `{ClassName}.{methodName}` so
-/// cross-module class methods don't collide at LLVM-link time,
-/// and carries an implicit `self : HeapOwned<ClassType>` as its
-/// first parameter, bound to `ParamId(0)` so `HirExprKind::This`
-/// resolves to it via `cg.params[&0]` on the codegen side.
+/// Build a `HirFunction` for one `ClassMember::Method`. The resulting
+/// function is named `{ClassName}.{methodName}` so cross-module class
+/// methods don't collide at LLVM-link time.
+///
+/// A method is an **instance method** iff it declares a leading `self` /
+/// `mut self` / `own self` receiver (encoded by the parser as a
+/// `self`-named, `AxleType::Inferred` param carrying the declared
+/// `OwnershipKind`). The receiver is stripped from the user params and
+/// re-injected as an implicit `self : HeapOwned<ClassType>` bound to
+/// `ParamId(0)` — carrying the declared ownership so the receiver
+/// const-correctness check (`self` read-only, `mut self` writable) can
+/// read it. A method with **no** `self` receiver (or an explicit
+/// `static fn`) is an **associated function**: no receiver, dispatched
+/// through the class (`Class::assoc(...)`).
 ///
 /// For `native fn` methods the body is parsed but never emitted:
-/// codegen treats it as an extern declaration whose LLVM name
-/// matches the mangled FFI symbol set by the post-sema
-/// `rewrite_native_names` pass in the stdlib build script.
+/// codegen treats it as an extern declaration whose LLVM name matches
+/// the mangled FFI symbol set by the post-sema `rewrite_native_names`
+/// pass in the stdlib build script.
 pub(crate) fn convert_method(
     ctx: &mut LowerCtx,
     mc: &MethodCtx<'_>,
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
+    let is_instance = has_self_receiver(decl) && !decl.is_static;
+    // Strip the receiver from the user-visible params: an instance
+    // method's real arguments start after `self`.
+    let user_params: &[axle_ast::declaration::Parameter] = if is_instance {
+        &decl.params[1..]
+    } else {
+        &decl.params
+    };
+    let self_ownership = if is_instance {
+        decl.params[0].ownership
+    } else {
+        axle_ast::OwnershipKind::Borrowed
+    };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let mut builder =
-        HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
-            .with_params(&decl.params)
-            .with_return_type(return_type)
-            .with_throws(throws)
-            .async_flag(decl.is_async)
-            .native_flag(decl.is_native)
-            .inline_flag(decl.is_inline)
-            .pin_class(mc.class_type_id);
-    // `static fn` declared inside a class body: no implicit `self`,
-    // no `with_self` injection. Call-site dispatch in
-    // `expr::dispatch::calls::method::static_method_call` skips the
-    // receiver synthesis so the IR call passes exactly the user
-    // args. Instance methods keep their leading `self` param.
-    builder = if decl.is_static {
-        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
-    } else {
+    let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
+        .with_params(user_params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        .async_flag(decl.is_async)
+        .native_flag(decl.is_native)
+        .inline_flag(decl.is_inline)
+        .pin_class(mc.class_type_id);
+    let builder = if is_instance {
         builder
-            .with_self(mc.class_type_id, true)
+            .with_self(mc.class_type_id, true, self_ownership)
             .with_kind(KindTemplate::Method(mc.class_type_id))
+    } else {
+        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
     };
     builder.build(&decl.body)
 }
@@ -208,9 +223,14 @@ pub(crate) fn convert_struct_method(
         .native_flag(decl.is_native)
         .inline_flag(decl.is_inline)
         .pin_class(mc.class_type_id);
+    let self_ownership = if is_instance {
+        decl.params[0].ownership
+    } else {
+        axle_ast::OwnershipKind::Borrowed
+    };
     let builder = if is_instance {
         builder
-            .with_self(mc.class_type_id, true)
+            .with_self(mc.class_type_id, true, self_ownership)
             .with_kind(KindTemplate::Method(mc.class_type_id))
     } else {
         builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
@@ -334,7 +354,7 @@ pub(crate) fn convert_default_method(
     let return_type = resolve_type(ctx, &method.return_type, span);
     let throws = resolve_throws(ctx, &method.throws, span);
     HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_self(class_type_id, true)
+        .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
         .with_params(&method.params)
         .with_return_type(return_type)
         .with_throws(throws)
@@ -395,7 +415,10 @@ pub(crate) fn convert_constructor(
     };
     let throws = resolve_throws(ctx, &decl.throws, span);
     HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
-        .with_self(class_type_id, true)
+        // A constructor initialises the fresh object — an implicitly mutable
+        // receiver (it writes every field), never subject to the `self`
+        // read-only rule.
+        .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
         .with_params(&decl.params)
         .with_return_type(HirType::Unit)
         .with_throws(throws)
@@ -431,7 +454,9 @@ pub(crate) fn convert_destructor(
         }
     };
     HirFunctionBuilder::new(ctx, naming::dtor_of(class_name), span)
-        .with_self(class_type_id, true)
+        // The destructor finalises the object — an implicitly mutable
+        // receiver, never subject to the `self` read-only rule.
+        .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
         .with_return_type(HirType::Unit)
         .pin_class(class_type_id)
         .with_kind(KindTemplate::Destructor(class_type_id))

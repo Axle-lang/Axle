@@ -188,9 +188,9 @@ impl Parser {
                 self.advance();
                 Ok(axle_lexer::token::kw::NEW.to_string())
             }
-            Token::This => {
+            Token::SelfKw => {
                 self.advance();
-                Ok(axle_lexer::token::kw::THIS.to_string())
+                Ok(axle_lexer::token::kw::SELF.to_string())
             }
             _ => Err(ParseError::new(
                 crate::messages::expected_identifier(&self.peek()),

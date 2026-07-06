@@ -56,7 +56,7 @@ pub const KEYWORDS: &[&str] = &[
     "pub",
     // OOP
     "new",
-    "this",
+    "self",
     "super",
     "constructor",
     "drop",

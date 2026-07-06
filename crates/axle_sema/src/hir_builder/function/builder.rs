@@ -98,6 +98,10 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
 struct SelfBinding {
     class_type_id: TypeId,
     pin_self_param: bool,
+    /// Declared receiver ownership (`self` → `Borrowed`, `mut self` →
+    /// `Mutable`, `own self` → `Owned`). Stamped on the injected receiver
+    /// param so the receiver const-correctness check reads it.
+    ownership: axle_common::OwnershipKind,
 }
 
 impl<'a> HirFunctionBuilder<'a> {
@@ -157,10 +161,12 @@ impl<'a> HirFunctionBuilder<'a> {
         mut self,
         class_type_id: TypeId,
         pin_self_param: bool,
+        ownership: axle_common::OwnershipKind,
     ) -> Self {
         self.self_class = Some(SelfBinding {
             class_type_id,
             pin_self_param,
+            ownership,
         });
         self
     }
@@ -270,6 +276,10 @@ impl<'a> HirFunctionBuilder<'a> {
                 // pointer shape the body emits comes from `self_ptr`.
                 let p = HirParameter {
                     id,
+                    // Carry the declared receiver ownership (`self` /
+                    // `mut self` / `own self`) so the receiver
+                    // const-correctness check reads it off the param.
+                    ownership: binding.ownership,
                     ..HirParameter::self_ptr(binding.class_type_id, span)
                 };
                 ctx.fn_ctx.scope.declare(

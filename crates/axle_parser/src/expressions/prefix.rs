@@ -41,7 +41,7 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::NullLiteral, start))
             }
-            Token::This => {
+            Token::SelfKw => {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::This, start))
             }

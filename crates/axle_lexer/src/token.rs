@@ -91,8 +91,8 @@ pub enum Token {
     // === KEYWORDS: OOP ===
     #[token("new")]
     New,
-    #[token("this")]
-    This,
+    #[token("self")]
+    SelfKw,
     #[token("super")]
     Super,
     #[token("constructor")]
@@ -381,7 +381,7 @@ pub mod kw {
     pub const CONST: &str = "const";
     pub const USE: &str = "use";
     pub const NEW: &str = "new";
-    pub const THIS: &str = "this";
+    pub const SELF: &str = "self";
     pub const SUPER: &str = "super";
     pub const PTR: &str = "ptr";
     pub const SHARED: &str = "shared";
@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(single(kw::CONST), Token::Const);
         assert_eq!(single(kw::USE), Token::Use);
         assert_eq!(single(kw::NEW), Token::New);
-        assert_eq!(single(kw::THIS), Token::This);
+        assert_eq!(single(kw::SELF), Token::SelfKw);
         assert_eq!(single(kw::SUPER), Token::Super);
         assert_eq!(single(kw::PTR), Token::Ptr);
         assert_eq!(single(kw::SHARED), Token::Shared);
