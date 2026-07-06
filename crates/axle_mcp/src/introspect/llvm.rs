@@ -1,0 +1,207 @@
+//! Layer: L4 — Handlers.
+//!
+//! Filtered LLVM IR. Codegen produces the `.ll` in memory, then this
+//! module answers a query instead of returning the whole module:
+//! `summary` (per-function instruction/block counts), `fn:<name>` (one
+//! `define` block), `grep:<pattern>` (matching lines with line numbers —
+//! the "occurrences" view), or `full` (bounded). The token-economy core.
+//!
+//! Entry: `render(unit, mode, opt, budget)`.
+
+use crate::compile::{codegen_fail, make_compiler, Unit};
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
+use crate::introspect::{clamp, Budget};
+use axle_codegen::OptLevel;
+use serde_json::{json, Value};
+
+/// Emit the IR, then route to the requested view. Codegen failure yields
+/// a `DOMAIN` verdict with the codegen diagnostics.
+pub fn render(unit: &Unit, mode: &str, opt: OptLevel, budget: &Budget) -> Envelope {
+    let ir = match make_compiler("mcp", opt).compile_hir_to_ir_str(&unit.hir) {
+        Ok(ir) => ir,
+        Err(errors) => return codegen_fail(&errors, &unit.source),
+    };
+
+    if mode.is_empty() || mode == "summary" {
+        return summary(&ir);
+    }
+    if let Some(name) = mode.strip_prefix("fn:") {
+        return one_function(&ir, name);
+    }
+    if let Some(pattern) = mode.strip_prefix("grep:") {
+        return grep(&ir, pattern, budget.grep_max);
+    }
+    if mode == "full" {
+        return full(&ir, budget);
+    }
+    Envelope::new(
+        Verdict::Fail,
+        format!(
+            "unknown llvm mode `{mode}` (expected: summary | fn:<name> | grep:<pattern> | full)"
+        ),
+    )
+    .with_error(ErrorInfo::tool(
+        "E_BAD_MODE",
+        format!("unknown llvm mode `{mode}`"),
+    ))
+}
+
+/// A single function's approximate shape from the textual IR.
+struct FnIr {
+    name: String,
+    instructions: usize,
+    blocks: usize,
+}
+
+/// The `@symbol` a `define` line declares (handles quoted symbols).
+fn extract_symbol(line: &str) -> Option<String> {
+    let at = line.find('@')?;
+    let rest = &line[at + 1..];
+    if let Some(stripped) = rest.strip_prefix('"') {
+        let end = stripped.find('"')?;
+        return Some(stripped[..end].to_string());
+    }
+    let end = rest
+        .find(|c: char| c == '(' || c.is_whitespace())
+        .unwrap_or(rest.len());
+    Some(rest[..end].to_string())
+}
+
+/// A basic-block label sits at column 0 inside a `define` body;
+/// instructions are indented.
+fn is_label_line(line: &str) -> bool {
+    !line.is_empty() && !line.starts_with(' ') && !line.starts_with('\t')
+}
+
+/// A module-level global definition (`@name = …`).
+fn is_global_line(line: &str) -> bool {
+    line.starts_with('@') && line.contains(" = ")
+}
+
+fn scan_functions(ir: &str) -> Vec<FnIr> {
+    let mut out = Vec::new();
+    let mut current: Option<FnIr> = None;
+    for line in ir.lines() {
+        if line.starts_with("define") {
+            if let Some(f) = current.take() {
+                out.push(f);
+            }
+            current = Some(FnIr {
+                name: extract_symbol(line).unwrap_or_default(),
+                instructions: 0,
+                blocks: 1,
+            });
+            continue;
+        }
+        if line == "}" {
+            if let Some(f) = current.take() {
+                out.push(f);
+            }
+            continue;
+        }
+        if let Some(f) = current.as_mut() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            if is_label_line(line) {
+                f.blocks += 1;
+            } else {
+                f.instructions += 1;
+            }
+        }
+    }
+    if let Some(f) = current.take() {
+        out.push(f);
+    }
+    out
+}
+
+fn summary(ir: &str) -> Envelope {
+    let functions = scan_functions(ir);
+    let total_lines = ir.lines().count();
+    let globals = ir.lines().filter(|l| is_global_line(l)).count();
+    let fjson: Vec<Value> = functions
+        .iter()
+        .map(|f| {
+            json!({
+                "name": f.name,
+                "instructions": f.instructions,
+                "blocks": f.blocks,
+            })
+        })
+        .collect();
+    Envelope::pass(format!(
+        "{} define(s), {total_lines} IR line(s)",
+        functions.len()
+    ))
+    .with_data(json!({
+        "functions": fjson,
+        "globals": globals,
+        "total_lines": total_lines,
+    }))
+}
+
+fn one_function(ir: &str, name: &str) -> Envelope {
+    let lines: Vec<&str> = ir.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].starts_with("define") {
+            if let Some(symbol) = extract_symbol(lines[i]) {
+                if symbol == name || symbol.contains(name) {
+                    let mut j = i;
+                    while j < lines.len() && lines[j] != "}" {
+                        j += 1;
+                    }
+                    let end = (j + 1).min(lines.len());
+                    let block = lines[i..end].join("\n");
+                    return Envelope::pass(format!("IR of `{symbol}`"))
+                        .with_data(json!({ "llvm": block, "symbol": symbol }));
+                }
+            }
+        }
+        i += 1;
+    }
+    Envelope::new(Verdict::Empty, format!("no IR function matches `{name}`"))
+}
+
+fn grep(ir: &str, pattern: &str, grep_max: usize) -> Envelope {
+    if pattern.is_empty() {
+        return Envelope::new(Verdict::Fail, "empty grep pattern".to_string())
+            .with_error(ErrorInfo::tool("E_BAD_MODE", "empty grep pattern"));
+    }
+    let mut hits: Vec<Value> = Vec::new();
+    let mut total = 0usize;
+    for (i, line) in ir.lines().enumerate() {
+        if line.contains(pattern) {
+            total += 1;
+            if hits.len() < grep_max {
+                hits.push(json!({ "line": i + 1, "text": line.trim_end() }));
+            }
+        }
+    }
+    let truncated = total > hits.len();
+    let verdict = if total == 0 {
+        Verdict::Empty
+    } else {
+        Verdict::Pass
+    };
+    let summary = if truncated {
+        format!(
+            "{total} occurrence(s) of `{pattern}`, {} returned",
+            hits.len()
+        )
+    } else {
+        format!("{total} occurrence(s) of `{pattern}`")
+    };
+    Envelope::new(verdict, summary)
+        .with_data(json!({ "pattern": pattern, "matches": hits, "total": total }))
+        .truncated(truncated)
+}
+
+fn full(ir: &str, budget: &Budget) -> Envelope {
+    let (text, truncated) = clamp(ir, budget.full_bytes);
+    Envelope::pass(format!("full IR — {} line(s)", ir.lines().count()))
+        .with_data(json!({ "llvm": text }))
+        .truncated(truncated)
+}

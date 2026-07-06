@@ -20,6 +20,7 @@ members = [
     "crates/axle_lsp",
     "crates/axle_bench",
     "crates/axle_doc",
+    "crates/axle_mcp",
 ]
 # Nightly-only cargo-fuzz crate — see crates/axle_fuzz/README.md.
 # Kept outside the workspace so `cargo build --workspace` on stable

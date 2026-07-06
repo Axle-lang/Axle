@@ -1,0 +1,90 @@
+//! Layer: L4 — Handlers.
+//!
+//! Filtered AST view, symmetric to [`super::hir`] but one stage earlier
+//! (lex + parse only): `summary` lists top-level declarations as
+//! `{name, kind}`; `decl:<name>` debug-prints one declaration; `full`
+//! returns the bounded `{:#?}` dump. Useful to diagnose a parse- or
+//! lowering-level surprise before sema.
+//!
+//! Entry: `render(program, mode, budget)`.
+
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
+use crate::introspect::{clamp, Budget};
+use axle_ast::{Declaration, DeclarationKind, Program};
+use serde_json::{json, Value};
+
+/// The `(name, kind)` of a top-level declaration. `Use` has no name.
+fn name_kind(kind: &DeclarationKind) -> (Option<&str>, &'static str) {
+    match kind {
+        DeclarationKind::Function(f) => (Some(f.name.as_str()), "function"),
+        DeclarationKind::Variable(v) => (Some(v.name.as_str()), "variable"),
+        DeclarationKind::Struct(s) => (Some(s.name.as_str()), "struct"),
+        DeclarationKind::Class(c) => (Some(c.name.as_str()), "class"),
+        DeclarationKind::Trait(t) => (Some(t.name.as_str()), "trait"),
+        DeclarationKind::Enum(e) => (Some(e.name.as_str()), "enum"),
+        DeclarationKind::TypeAlias(a) => (Some(a.name.as_str()), "type_alias"),
+        DeclarationKind::Use(_) => (None, "use"),
+    }
+}
+
+/// Route an AST query to its mode. An empty mode defaults to `summary`.
+pub fn render(program: &Program, mode: &str, budget: &Budget) -> Envelope {
+    if mode.is_empty() || mode == "summary" {
+        return summary(program);
+    }
+    if let Some(name) = mode.strip_prefix("decl:") {
+        return one_decl(program, name);
+    }
+    if mode == "full" {
+        return full(program, budget);
+    }
+    Envelope::new(
+        Verdict::Fail,
+        format!("unknown ast mode `{mode}` (expected: summary | decl:<name> | full)"),
+    )
+    .with_error(ErrorInfo::tool(
+        "E_BAD_MODE",
+        format!("unknown ast mode `{mode}`"),
+    ))
+}
+
+fn summary(program: &Program) -> Envelope {
+    let decls: Vec<Value> = program
+        .declarations
+        .iter()
+        .map(|d| {
+            let (name, kind) = name_kind(&d.kind);
+            json!({ "name": name, "kind": kind })
+        })
+        .collect();
+    Envelope::pass(format!("{} declaration(s)", decls.len()))
+        .with_data(json!({ "declarations": decls }))
+}
+
+fn one_decl(program: &Program, name: &str) -> Envelope {
+    let found = program
+        .declarations
+        .iter()
+        .find(|d| name_kind(&d.kind).0 == Some(name));
+    match found {
+        Some(decl) => Envelope::pass(format!("AST of `{name}`"))
+            .with_data(json!({ "ast": format_decl(decl) })),
+        None => Envelope::new(Verdict::Empty, format!("no declaration `{name}`")),
+    }
+}
+
+fn full(program: &Program, budget: &Budget) -> Envelope {
+    let dump = format!("{program:#?}");
+    let (text, truncated) = clamp(&dump, budget.full_bytes);
+    Envelope::pass(format!(
+        "full AST — {} declaration(s)",
+        program.declarations.len()
+    ))
+    .with_data(json!({ "ast": text }))
+    .truncated(truncated)
+}
+
+fn format_decl(decl: &Declaration) -> String {
+    format!("{decl:#?}")
+}
