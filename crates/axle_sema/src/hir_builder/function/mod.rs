@@ -299,6 +299,22 @@ fn has_self_receiver(decl: &AstFunctionDecl) -> bool {
     })
 }
 
+/// The user-visible params of a trait method — its declared params with a
+/// leading `self` / `mut self` receiver stripped (the caller injects the
+/// receiver separately). A trait instance-method contract is spelled
+/// `fn f(self, …)`; the parser encodes the receiver as the `self`-named,
+/// `AxleType::Inferred` sentinel.
+fn trait_method_user_params(method: &TraitMethod) -> &[axle_ast::declaration::Parameter] {
+    let has_receiver = method.params.first().is_some_and(|p| {
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred)
+    });
+    if has_receiver {
+        &method.params[1..]
+    } else {
+        &method.params
+    }
+}
+
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
 /// `{Class}::__ctor`. Shape matches `convert_method`: a leading
 /// `self : HeapOwned<ClassType>` bound to `Param(0)` so
@@ -330,7 +346,7 @@ pub(crate) fn convert_impl_self_method(
     let throws = resolve_throws(ctx, &method.throws, span);
     HirFunctionBuilder::new(ctx, key.to_string(), span)
         .with_value_self(receiver)
-        .with_params(&method.params)
+        .with_params(trait_method_user_params(method))
         .with_return_type(return_type)
         .with_throws(throws)
         .build(body)
@@ -355,7 +371,7 @@ pub(crate) fn convert_default_method(
     let throws = resolve_throws(ctx, &method.throws, span);
     HirFunctionBuilder::new(ctx, key.to_string(), span)
         .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
-        .with_params(&method.params)
+        .with_params(trait_method_user_params(method))
         .with_return_type(return_type)
         .with_throws(throws)
         .pin_class(class_type_id)
@@ -386,7 +402,7 @@ pub(crate) fn convert_default_method_value(
     let throws = resolve_throws(ctx, &method.throws, span);
     HirFunctionBuilder::new(ctx, key.to_string(), span)
         .with_value_self(HirType::User(enum_type_id))
-        .with_params(&method.params)
+        .with_params(trait_method_user_params(method))
         .with_return_type(return_type)
         .with_throws(throws)
         // `Method` kind (like `convert_enum_method`) so `this` binds to the

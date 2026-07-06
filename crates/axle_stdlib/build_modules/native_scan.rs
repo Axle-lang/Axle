@@ -380,11 +380,19 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
                 for m in &c.members {
                     if let axle_ast::ClassMember::Method(fd) = m {
                         if fd.is_native {
+                            // A leading `self` / `mut self` receiver (the
+                            // parser's `self`-named, `Inferred` sentinel) is
+                            // NOT a user param — the handle-based instance ABI
+                            // prepends `handle : i64`, not the `self` pointer.
+                            let has_self = fd.params.first().is_some_and(|p| {
+                                p.name == "self"
+                                    && matches!(p.param_type, axle_ast::AxleType::Inferred)
+                            });
                             out.push(NativeFnRef {
                                 class: Some((c.name.clone(), arity)),
                                 method: fd.name.clone(),
                                 is_static: fd.is_static,
-                                user_param_count: fd.params.len(),
+                                user_param_count: fd.params.len() - usize::from(has_self),
                             });
                         }
                     }

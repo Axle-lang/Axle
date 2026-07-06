@@ -9,14 +9,21 @@ class Object {
     handle : i32;
 }
 
+// NOTE: `Throwable` / `Exception` / `Error` are the roots of the throwable
+// hierarchy and MUST be plain `class`, not `exception`: the `exception`
+// keyword implicitly derives `Exception` when it names no base
+// (`parse_exception_decl`), so declaring these roots as `exception` forms an
+// inheritance cycle (`Throwable → Exception → Throwable`, E0032). The stdlib
+// exception cascade (`exception RuntimeException : Exception`, …) derives
+// from `Exception` here.
 class Throwable {
     message : string;
 
     constructor(m : string) {
-        this.message = m;
+        self.message = m;
     }
-    fn getMessage() : string {
-        return this.message;
+    fn getMessage(self) : string {
+        return self.message;
     }
 }
 
@@ -34,13 +41,13 @@ class Throwable {
 // `e.message` reads.
 class Exception : Throwable {
     constructor(m : string) {
-        this.message = m;
+        self.message = m;
     }
 }
 
 class Error : Throwable {
     constructor(m : string) {
-        this.message = m;
+        self.message = m;
     }
 }
 
@@ -51,7 +58,7 @@ class Error : Throwable {
 // The trait is documentary: there is no runtime dispatch on the
 // trait itself — callers invoke `close()` on the concrete type.
 trait Closeable {
-    fn close() : void ! IOException;
+    fn close(self) : void ! IOException;
 }
 
 // `@derive(...)` capability traits. Each backs one derivable: a class
@@ -67,26 +74,26 @@ trait Closeable {
 
 // Structural equality — `equals` is `true` when every field matches.
 trait Eq {
-    fn equals(other : Eq) : bool;
+    fn equals(self, other : Eq) : bool;
 }
 
 // Total order — `compareTo` returns -1 / 0 / 1 by lexicographic
 // field comparison.
 trait Ord {
-    fn compareTo(other : Ord) : i32;
+    fn compareTo(self, other : Ord) : i32;
 }
 
 // Hashing — `hashCode` folds the fields into a 64-bit hash.
 trait Hashable {
-    fn hashCode() : i64;
+    fn hashCode(self) : i64;
 }
 
 // Rendering — `toString` produces a readable `Class(f1, f2, …)` form.
 trait ToString {
-    fn toString() : string;
+    fn toString(self) : string;
 }
 
 // Shallow copy — `clone` rebuilds the receiver through its constructor.
 trait Clone {
-    fn clone() : Clone;
+    fn clone(self) : Clone;
 }

@@ -848,18 +848,25 @@ fn function_export(
     use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef, Visibility};
     let mut params: Vec<HirTypeRef> = Vec::new();
     let mut param_names: Vec<String> = Vec::new();
+    // A leading `self` / `mut self` receiver (the parser's `self`-named,
+    // `Inferred`-typed sentinel) is NOT a user param — the synthetic receiver
+    // is prepended below. Skipping it avoids both a double `self` and an
+    // `Inferred` type falling through to the `<unmodeled>` sentinel.
+    let has_self = f.params.first().is_some_and(|p| {
+        p.name == axle_hir::naming::SELF_PARAM_NAME
+            && matches!(p.param_type, axle_ast::AxleType::Inferred)
+    });
+    let user_params = if has_self { &f.params[1..] } else { &f.params[..] };
+    // Prepend the synthetic receiver only for a genuine instance method — one
+    // that declares `self` and is not `static` (matching `convert_method`).
     if let Some(class) = receiver {
-        if !f.is_static {
+        if has_self && !f.is_static {
             params.push(HirTypeRef::User(class.to_string()));
             param_names.push(axle_hir::naming::SELF_PARAM_NAME.to_string());
         }
     }
-    params.extend(
-        f.params
-            .iter()
-            .map(|p| ast_type_to_shallow_ref(&p.param_type)),
-    );
-    param_names.extend(f.params.iter().map(|p| p.name.clone()));
+    params.extend(user_params.iter().map(|p| ast_type_to_shallow_ref(&p.param_type)));
+    param_names.extend(user_params.iter().map(|p| p.name.clone()));
     HirFunctionExport {
         name,
         params,

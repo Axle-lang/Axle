@@ -144,16 +144,26 @@ impl Parser {
         span: Span,
     ) {
         let ret = Statement::new(StatementKind::Return(Some(body_expr)), span, self.next_id());
-        let params = match other_ty {
-            Some(ty) => vec![Parameter {
+        // A derived method is an instance method that only reads `self` (its
+        // `self.field` comparisons) — so it declares a read-only `self`
+        // receiver, encoded as the parser's `self`-named, `Inferred`-typed
+        // sentinel, matching a migrated trait contract (`fn equals(self, …)`).
+        let mut params = vec![Parameter {
+            name: "self".to_string(),
+            param_type: AxleType::Inferred,
+            ownership: OwnershipKind::Borrowed,
+            span,
+            noalias: false,
+        }];
+        if let Some(ty) = other_ty {
+            params.push(Parameter {
                 name: "other".to_string(),
                 param_type: ty,
                 ownership: OwnershipKind::Borrowed,
                 span,
                 noalias: false,
-            }],
-            None => vec![],
-        };
+            });
+        }
         let method = FunctionDecl {
             name: name.to_string(),
             params,
