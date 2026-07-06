@@ -114,8 +114,8 @@ class Account {
     id      : i32,
     balance : i32,
     constructor(id : i32, initial : i32) {
-        this.id = id;
-        this.balance = initial;
+        self.id = id;
+        self.balance = initial;
     }
 }
 
@@ -189,20 +189,20 @@ class Cache {
     data  : HashMap<string, string>,
 
     constructor() {
-        this.rw   = new ReadWriteLock();
-        this.data = new HashMap<string, string>();
+        self.rw   = new ReadWriteLock();
+        self.data = new HashMap<string, string>();
     }
 
-    fn get(key : string) : string | null {
-        this.rw.readLock();
-        defer this.rw.readUnlock();
-        return this.data.get(key);         // null on a miss
+    fn get(self, key : string) : string | null {
+        self.rw.readLock();
+        defer self.rw.readUnlock();
+        return self.data.get(key);         // null on a miss
     }
 
-    fn put(key : string, value : string) : void {
-        this.rw.writeLock();
-        defer this.rw.writeUnlock();
-        this.data.put(key, value);
+    fn put(self, key : string, value : string) : void {
+        self.rw.writeLock();
+        defer self.rw.writeUnlock();
+        self.data.put(key, value);
     }
 }
 ```

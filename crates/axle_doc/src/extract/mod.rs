@@ -174,8 +174,8 @@ mod tests {
         // `constructor`, and methods all render like a class.
         let src = "exception Foo : IOException {\n\
                    code : i32,\n\
-                   constructor(code : i32) { this.code = code; }\n\
-                   fn detail() : i32 { return this.code; }\n}";
+                   constructor(code : i32) { self.code = code; }\n\
+                   fn detail(self) : i32 { return self.code; }\n}";
         let module = extract_module("std/test", src).expect("extract");
         assert_eq!(module.classes.len(), 1, "exception renders as one class");
         let class = &module.classes[0];

@@ -36,7 +36,7 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
     ),
     (
         "class",
-        "class ${1:Name} {\n\t${2:field} : ${3:i32},\n\n\tconstructor(${4:args}) {\n\t\tthis.${2:field} = ${5:value};\n\t}\n\n\t$0\n}",
+        "class ${1:Name} {\n\t${2:field} : ${3:i32},\n\n\tconstructor(${4:args}) {\n\t\tself.${2:field} = ${5:value};\n\t}\n\n\t$0\n}",
         "Class with one field + constructor.",
     ),
     (
@@ -154,7 +154,7 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
     ),
     (
         "gclass",
-        "class ${1:Name}<${2:T}> {\n\t${3:value} : ${2:T},\n\n\tconstructor(${4:v} : ${2:T}) {\n\t\tthis.${3:value} = ${4:v};\n\t}\n\n\t$0\n}",
+        "class ${1:Name}<${2:T}> {\n\t${3:value} : ${2:T},\n\n\tconstructor(${4:v} : ${2:T}) {\n\t\tself.${3:value} = ${4:v};\n\t}\n\n\t$0\n}",
         "Generic class with one field + constructor.",
     ),
     (

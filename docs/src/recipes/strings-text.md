@@ -224,7 +224,7 @@ API surface :
 | `clear()` | reset the buffer for reuse |
 | `reverse()` | in-place reverse |
 
-All `append*` methods return `this` so you can chain :
+All `append*` methods return `self` so you can chain :
 
 ```axle
 let s : string = new StringBuilder()

@@ -26,7 +26,7 @@ class Holder<T> {
     constructor(c : i32) { self.count = c; }
 
     when T : Printable {
-        fn boosted() : i32 {
+        fn boosted(self) : i32 {
             return self.count + 2;
         }
     }

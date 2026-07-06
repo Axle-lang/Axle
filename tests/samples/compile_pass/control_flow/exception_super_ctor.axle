@@ -17,7 +17,7 @@ exception ConfigError : AppError {
         super(message);
         self.line = line;
     }
-    fn isFatal() : bool {
+    fn isFatal(self) : bool {
         return self.line > 100;
     }
 }

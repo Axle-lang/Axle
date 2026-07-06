@@ -290,7 +290,7 @@ mod destructor_tests {
                fn push(x : T) { return; } \
                when T: Ord + Hashable { \
                  fn sort() { return; } \
-                 fn max() : T { return this.get(0); } \
+                 fn max(self) : T { return self.get(0); } \
                } \
              }",
         )

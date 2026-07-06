@@ -78,7 +78,7 @@ mod tests {
     fn test_exception_decl_desugars_to_class_extending_exception() {
         let DeclarationKind::Class(c) = parse_decl(
             "exception NotFound { code : i32, msg : string, \
-             constructor(code : i32, msg : string) { this.code = code; this.msg = msg; } \
+             constructor(code : i32, msg : string) { self.code = code; self.msg = msg; } \
              fn tag() : i32 { return 1; } }",
         ) else {
             panic!("expected a desugared class");
@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn test_exception_body_constructor_kept() {
         let DeclarationKind::Class(c) = parse_decl(
-            "exception BadInput : AppError { constructor(message : string) { this.message = message; } }",
+            "exception BadInput : AppError { constructor(message : string) { self.message = message; } }",
         ) else {
             panic!("expected a desugared class");
         };

@@ -315,6 +315,21 @@ fn trait_method_user_params(method: &TraitMethod) -> &[axle_ast::declaration::Pa
     }
 }
 
+/// The declared receiver ownership of a trait method (`self` → `Borrowed`,
+/// `mut self` → `Mutable`, `own self` → `Owned`); `Borrowed` when the contract
+/// declares no receiver. A grafted default inherits it so the receiver
+/// const-correctness check treats the graft exactly as the contract intends.
+fn trait_method_self_ownership(method: &TraitMethod) -> axle_ast::OwnershipKind {
+    method
+        .params
+        .first()
+        .filter(|p| {
+            p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred)
+        })
+        .map(|p| p.ownership)
+        .unwrap_or(axle_ast::OwnershipKind::Borrowed)
+}
+
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
 /// `{Class}::__ctor`. Shape matches `convert_method`: a leading
 /// `self : HeapOwned<ClassType>` bound to `Param(0)` so
@@ -370,7 +385,7 @@ pub(crate) fn convert_default_method(
     let return_type = resolve_type(ctx, &method.return_type, span);
     let throws = resolve_throws(ctx, &method.throws, span);
     HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_self(class_type_id, true, axle_ast::OwnershipKind::Mutable)
+        .with_self(class_type_id, true, trait_method_self_ownership(method))
         .with_params(trait_method_user_params(method))
         .with_return_type(return_type)
         .with_throws(throws)

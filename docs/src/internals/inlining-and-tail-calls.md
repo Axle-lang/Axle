@@ -130,7 +130,7 @@ gate.
   entry instead of a `call`+`ret` pair, and the `RSP` register
   doesn't grow across iterations.
 - A method body that's a one-line forwarder
-  (`fn size() : i32 { return this.len; }`) doesn't show up as a
+  (`fn size(self) : i32 { return self.len; }`) doesn't show up as a
   call in the disassembly — LLVM inlines it everywhere. The
   generated IR contains the field load directly at every call
   site.

@@ -8,9 +8,10 @@ trait Marker {
     }
 }
 
-// The `i32 => markI32` delegate desugars to `markI32(this)`, so the target
-// takes an `i32` self (keeps the failure on the bound — E0601 — not arity).
-fn markI32(self : i32) : i32 {
+// The `i32 => markI32` delegate desugars to `markI32(self)`, so the target
+// takes the value receiver as an `i32` (keeps the failure on the bound —
+// E0601 — not arity).
+fn markI32(v : i32) : i32 {
     return 1;
 }
 

@@ -11,7 +11,7 @@ trait Marker {
 
 // A delegate target receives the value-self first (the `impl Self` branch
 // `i32 => markI32` desugars to `markI32(this)`), so it takes an `i32` self.
-fn markI32(self : i32) : i32 {
+fn markI32(v : i32) : i32 {
     return 1;
 }
 

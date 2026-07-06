@@ -91,9 +91,18 @@ pub(in crate::hir_builder) fn resolve_impl_self_types(
 /// AST, so it type-checks (and reports arity / return mismatches) like any
 /// other call once lowered through the value-self path.
 fn delegate_body(method: &TraitMethod, g: &str, span: Span) -> AstBlock {
-    let mut args = Vec::with_capacity(method.params.len() + 1);
+    // Skip a leading `self` receiver: it is forwarded as `self` (the value
+    // receiver) below, not as a named user argument.
+    let user_params = if method.params.first().is_some_and(|p| {
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
+    }) {
+        &method.params[1..]
+    } else {
+        &method.params[..]
+    };
+    let mut args = Vec::with_capacity(user_params.len() + 1);
     args.push(Expression::new(ExpressionKind::This, span, NodeId::new(0)));
-    for p in &method.params {
+    for p in user_params {
         args.push(Expression::new(
             ExpressionKind::Identifier(p.name.clone()),
             span,

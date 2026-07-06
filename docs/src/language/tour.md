@@ -22,15 +22,15 @@ fn add(a : i32, b : i32) : i32 {     // free function
 class Counter {
     value : i32,                     // field
     constructor(initial : i32) {
-        this.value = initial;
+        self.value = initial;
     }
-    fn bump(delta : i32) : i32 {     // method
-        return this.value + delta;
+    fn bump(self, delta : i32) : i32 {     // method
+        return self.value + delta;
     }
 }
 
 trait Greeter {                  // trait — the capability contract
-    fn greet(name : string) : string;   // classes opt in via `: Greeter`
+    fn greet(self, name : string) : string;   // classes opt in via `: Greeter`
 }
 
 @derive(Eq, ToString)                // synthesises `equals` + `toString`
@@ -38,8 +38,8 @@ class Point {
     x : i32,
     y : i32,
     constructor(x : i32, y : i32) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
 }
 
@@ -232,9 +232,9 @@ type parameter, folded to the matching branch per instantiation:
 class Tag<T> {
     v : T,
     constructor(v : T) {
-        this.v = v;
+        self.v = v;
     }
-    fn name() : string {
+    fn name(self) : string {
         return match type T {
             i32    => "integer",
             f64    => "float",
@@ -339,13 +339,13 @@ class Account {
     readonly id  : i64,          // assignable only in the constructor
 
     constructor(owner : string, id : i64) {
-        this.owner = owner;
-        this.balance = 0;
-        this.id = id;            // ✓ readonly write — inside the ctor
+        self.owner = owner;
+        self.balance = 0;
+        self.id = id;            // ✓ readonly write — inside the ctor
     }
 
-    fn deposit(amount : i64) : void {
-        this.balance = this.balance + amount;
+    fn deposit(mut self, amount : i64) : void {
+        self.balance = self.balance + amount;
     }
 
     static fn open(owner : string) : Account {
@@ -422,7 +422,7 @@ exception NotFound {
     path : string,                       // `message` is inherited
     constructor(path : string) {
         super("not found: " + path);     // forward the message
-        this.path = path;
+        self.path = path;
     }
 }
 
@@ -565,7 +565,7 @@ fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
 
 The four building blocks — `native fn`, `@link_name`, `ptr<T>` /
 `ptr`, and `unsafe { }` — are covered in the dedicated
-[FFI page](../interop/ffi.md). `static fn` (class method without `this`)
+[FFI page](../interop/ffi.md). `static fn` (class method with no `self` receiver)
 is the recommended home for FFI wrappers that conceptually belong
 to a class.
 

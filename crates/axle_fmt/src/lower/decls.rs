@@ -131,9 +131,16 @@ pub fn params_doc(cx: &LowerCtx, params: &[Parameter]) -> Doc {
 }
 
 /// One parameter: optional `@noalias`, ownership prefix, `name : type`.
+///
+/// The method receiver — the `self` keyword the parser encodes as a
+/// `self`-named parameter with the `Inferred` sentinel type — renders as a
+/// bare `self` (with its ownership prefix), carrying no `: type` annotation.
 fn param_doc(p: &Parameter) -> Doc {
     let noalias = if p.noalias { "@noalias " } else { "" };
     let own = ownership_prefix(&p.ownership);
+    if p.name == SELF_RECEIVER_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred) {
+        return text(format!("{}{}{}", noalias, own, p.name));
+    }
     text(format!(
         "{}{}{} : {}",
         noalias,
@@ -142,6 +149,9 @@ fn param_doc(p: &Parameter) -> Doc {
         type_str(&p.param_type)
     ))
 }
+
+/// The parser-side name of the method receiver keyword (`self`).
+const SELF_RECEIVER_NAME: &str = "self";
 
 /// The `mut ` / `own ` prefix that precedes a by-value or mutable-borrow
 /// parameter name; the empty string for a plain borrow.

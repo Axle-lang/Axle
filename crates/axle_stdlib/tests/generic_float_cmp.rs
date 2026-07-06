@@ -56,8 +56,8 @@ fn test_generic_eq_i64_instantiation_still_lowers() {
     let src = r#"
         class Box<T> {
             value : T,
-            constructor(v : T) { this.value = v; }
-            fn matches(other : T) : bool { return this.value == other; }
+            constructor(v : T) { self.value = v; }
+            fn matches(self, other : T) : bool { return self.value == other; }
         }
         fn main() : i32 {
             let b : Box<i64> = new Box<i64>(7);

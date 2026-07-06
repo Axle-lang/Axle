@@ -47,7 +47,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::NullLiteral => text("null"),
         ExpressionKind::StringInterpolation(parts) => interpolation(cx, parts),
         ExpressionKind::Identifier(name) => text(name.clone()),
-        ExpressionKind::This => text("this"),
+        ExpressionKind::This => text("self"),
         ExpressionKind::Binary { left, op, right } => binary(cx, left, op, right),
         ExpressionKind::Unary { op, operand } => {
             concat(vec![text(unary_sym(op)), sub(cx, operand, 27, false)])

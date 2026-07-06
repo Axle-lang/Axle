@@ -40,7 +40,7 @@ const MAX_LINES : i32 = 1000;
 
 // 3. Types (traits before classes that implement them)
 trait Encoder {
-    fn encode(s : string) : string;
+    fn encode(self, s : string) : string;
 }
 
 class Base64 : Encoder {
@@ -208,13 +208,13 @@ single primitive operation :
 class Counter {
     value : i32,
     constructor() {
-        this.value = 0;
+        self.value = 0;
     }
-    fn bump() : void {
-        this.value = this.value + 1;
+    fn bump(mut self) : void {
+        self.value = self.value + 1;
     }
-    fn read() : i32 {
-        return this.value;
+    fn read(self) : i32 {
+        return self.value;
     }
 }
 
@@ -299,19 +299,19 @@ class User {
 
     // 2. Constructor(s)
     constructor(id : i64, name : string, own role : Role) {
-        this.id = id;
-        this.name = name;
-        this.role = role;
+        self.id = id;
+        self.name = name;
+        self.role = role;
     }
 
     // 3. Query methods (no side effects)
-    fn isAdmin() : bool {
-        return this.role == Role::ADMIN;
+    fn isAdmin(self) : bool {
+        return self.role == Role::ADMIN;
     }
 
     // 4. Mutators
-    fn rename(newName : string) : void {
-        this.name = newName;
+    fn rename(mut self, newName : string) : void {
+        self.name = newName;
     }
 }
 ```
