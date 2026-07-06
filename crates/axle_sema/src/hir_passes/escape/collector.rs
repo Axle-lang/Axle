@@ -273,6 +273,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     self.mark_if_heap(x);
                 }
             }
+            // A heap array literal stores each element into a heap buffer that
+            // outlives the current frame — the elements escape into it exactly
+            // as an `ArrayInit`'s do.
+            HirExprKind::HeapArrayInit { elements, .. } => {
+                for x in elements {
+                    self.mark_if_heap(x);
+                }
+            }
             HirExprKind::ArrayRepeat { value, .. } => {
                 self.mark_if_heap(value);
             }

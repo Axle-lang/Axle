@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 84
+// A scalar array literal targeting a dynamic `T[]` slot is materialised on the
+// heap with a `[capacity|length]` header, so it can be passed to a `T[]`
+// parameter (bounds-checked off the header) and returned across a call
+// (ownership transfers to the caller, freed exactly once — no leak, no
+// double-free). `sum([10,20,30]) = 60`, `sum(make()) = 24`, 60 + 24 = 84.
+fn sum(a : i32[], n : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 0..n) {
+        s = s + a[i];
+    }
+    return s;
+}
+
+fn make() : i32[] {
+    return [7, 8, 9];   // heap `T[]` returned — the caller owns and frees it
+}
+
+fn main() : i32 {
+    let xs : i32[] = [10, 20, 30];
+    let a : i32 = sum(xs, 3);      // pass a heap literal to a `T[]` param → 60
+    let b : i32 = sum(make(), 3);  // pass a returned heap array           → 24
+    return a + b;                  // 84
+}

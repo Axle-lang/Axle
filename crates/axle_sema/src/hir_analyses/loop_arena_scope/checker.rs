@@ -123,6 +123,12 @@ impl<'a> HirVisit for Checker<'a> {
                 self.escapes = true;
                 return;
             }
+            HirExprKind::HeapArrayInit { elements, .. }
+                if elements.iter().any(|e| self.is_arena_value(e)) =>
+            {
+                self.escapes = true;
+                return;
+            }
             HirExprKind::EnumCtor { payload, .. }
                 if payload.iter().any(|e| self.is_arena_value(e)) =>
             {
@@ -184,6 +190,7 @@ impl<'a> HirVisit for Checker<'a> {
             | HirExprKind::MallocArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }

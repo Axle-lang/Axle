@@ -18,9 +18,11 @@
 
 mod alloc;
 mod fill;
+mod heap_init;
 mod init;
 mod repeat;
 
+pub(in crate::hir_codegen) use heap_init::heap_array_init;
 pub(in crate::hir_codegen) use init::array_init;
 pub(in crate::hir_codegen) use repeat::array_repeat;
 

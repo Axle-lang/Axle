@@ -261,6 +261,7 @@ impl HirVisit for AsyncRules<'_> {
                 | HirExprKind::StructInit(_)
                 | HirExprKind::EnumCtor { .. }
                 | HirExprKind::ArrayInit(_)
+                | HirExprKind::HeapArrayInit { .. }
                 | HirExprKind::TupleInit(_)
                 | HirExprKind::ArrayRepeat { .. }
                 | HirExprKind::Assign(_)

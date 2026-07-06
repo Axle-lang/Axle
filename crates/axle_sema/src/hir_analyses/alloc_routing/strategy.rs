@@ -71,6 +71,19 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
             m.elem.storage_size_bytes(),
             true,
         ),
+        // A dynamic `T[]` literal is a header-bearing libc-heap buffer whose
+        // free base is `ptr - ARRAY_HEADER_SIZE`, exactly like `malloc<T>(n)`.
+        // Its element count is the literal length; sema restricts it to
+        // scalar / trait elements (no per-slot cleanup), so `DropArray` frees
+        // the buffer once with no per-element teardown.
+        HirExprKind::HeapArrayInit {
+            elements, strategy, ..
+        } => buffer_drop(
+            *strategy,
+            Some(elements.len() as u64),
+            init.ty.array_element().and_then(|e| e.storage_size_bytes()),
+            true,
+        ),
         _ => None,
     }
 }

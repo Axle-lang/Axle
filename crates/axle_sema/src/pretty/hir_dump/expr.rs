@@ -121,6 +121,16 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             write_expr(out, program, value);
             out.push(')');
         }
+        HirExprKind::HeapArrayInit { elements, .. } => {
+            out.push_str("heap[");
+            for (i, el) in elements.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_expr(out, program, el);
+            }
+            out.push(']');
+        }
         HirExprKind::TupleInit(elems) => {
             out.push('(');
             for (i, el) in elems.iter().enumerate() {

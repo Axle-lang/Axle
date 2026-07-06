@@ -163,6 +163,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::Unary(_)
             | HirExprKind::Call(_)
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }

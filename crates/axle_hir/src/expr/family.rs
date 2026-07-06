@@ -94,7 +94,8 @@ impl HirExprKind {
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::SharedAlloc(_)
             | HirExprKind::MallocArray(_)
-            | HirExprKind::ArrayRepeat { .. } => ExprFamily::Alloc,
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::HeapArrayInit { .. } => ExprFamily::Alloc,
 
             HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)

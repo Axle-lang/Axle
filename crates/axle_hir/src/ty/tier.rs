@@ -90,6 +90,7 @@ impl HirExpr {
             | HirExprKind::MallocArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::TupleAccess { .. }

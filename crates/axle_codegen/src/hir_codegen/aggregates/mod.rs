@@ -25,7 +25,7 @@ mod scoped_path;
 mod this_expr;
 mod tuple;
 
-pub(super) use array::{array_init, array_repeat};
+pub(super) use array::{array_init, array_repeat, heap_array_init};
 pub(in crate::hir_codegen) use enum_boundary::{
     coerce_enum_boundary, is_user_enum, unwrap_enum_tag,
 };

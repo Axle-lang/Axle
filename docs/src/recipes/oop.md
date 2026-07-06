@@ -561,19 +561,28 @@ implement the queried trait. A proven `is` narrows the binding to that trait
 view, so its methods resolve and dispatch by RTTI.
 
 A `dyn Trait[]` is a **heterogeneous** array — each element may be a different
-concrete implementer, stored behind the trait view:
+concrete implementer, stored behind the trait view. A `dyn Trait[]` (or any
+scalar `T[]`) literal is a **dynamic array**: it is materialised on the heap
+with a length header, so it can be passed to a `T[]` parameter and returned
+across a call (bounds-checked and freed off its header):
 
 ```axle
-let g : Goblin = new Goblin();     // Goblin : Mob
-let b : Bat    = new Bat();        // Bat : Mob, Flies
-let mobs : dyn Mob[] = [g, b];     // heterogeneous — mixed concrete types
-
-for (i of 0..2) {
-    let m : dyn Mob = mobs[i];
-    m.hit();                       // Mob contract — every element has it
-    if (m is Flies) {              // does this element's concrete type fly?
-        (m as Flies).flee();       // proven → dyn Flies view, Flies dispatch
+fn shockwave(mobs : dyn Mob[], n : i32) : void {
+    for (i of 0..n) {
+        let m : dyn Mob = mobs[i];
+        m.hit();                       // Mob contract — every element has it
+        if (m is Flies) {              // does this element's concrete type fly?
+            (m as Flies).flee();       // proven → dyn Flies view, Flies dispatch
+        }
     }
+}
+
+fn main() : i32 {
+    let g : Goblin = new Goblin();     // Goblin : Mob
+    let b : Bat    = new Bat();        // Bat : Mob, Flies
+    let mobs : dyn Mob[] = [g, b];     // heterogeneous — mixed concrete types
+    shockwave(mobs, 2);
+    return 0;
 }
 ```
 
@@ -581,6 +590,12 @@ As with the class downcast, `m as Flies` is accepted only where a covering
 `is Flies` has proven it — an unproven capability downcast is E0001. A
 statically-known capability (a class to a trait it implements, a sub-trait to
 its super-trait) is always a free reinterpret and needs no `is`.
+
+> A heap `T[]` literal is currently offered for **scalar** and **trait-object**
+> element types. An array of owning objects (a class with a destructor, a
+> `Shared<U>`, an owned `string`) keeps the fixed-size inline form and cannot
+> yet cross a call — its per-element teardown across the boundary is tracked in
+> the roadmap.
 
 ## Generics
 

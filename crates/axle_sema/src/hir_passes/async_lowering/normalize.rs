@@ -192,6 +192,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         HirExprKind::Index(i) => vec![&mut i.receiver, &mut i.idx],
         HirExprKind::TupleAccess { base, .. } => vec![base],
         HirExprKind::TupleInit(els) | HirExprKind::ArrayInit(els) => els.iter_mut().collect(),
+        HirExprKind::HeapArrayInit { elements, .. } => elements.iter_mut().collect(),
         HirExprKind::StructInit(s) => s.fields.iter_mut().map(|f| &mut f.value).collect(),
         HirExprKind::TaskIsAlive(t) => vec![t],
         // `.timeout(ms)` itself stays inline (it is not segmented — see

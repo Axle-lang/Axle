@@ -338,6 +338,7 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             | HirExprKind::StructInit(_)
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::Assign(_)

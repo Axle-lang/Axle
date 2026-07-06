@@ -22,7 +22,7 @@ use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType, HirTypeDef};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
-    array_init_with_target(ctx, elements, None, span)
+    array_init_with_target(ctx, elements, None, false, span)
 }
 
 /// Lower an `[a, b, c]` array literal, optionally coercing each element
@@ -43,6 +43,7 @@ pub(crate) fn array_init_with_target(
     ctx: &mut LowerCtx,
     elements: &[AstExpression],
     target_elem: Option<&HirType>,
+    dynamic: bool,
     span: Span,
 ) -> HirExpr {
     let mut hir_elems: Vec<HirExpr> = elements
@@ -56,11 +57,7 @@ pub(crate) fn array_init_with_target(
     // the trait is the shared one).
     if let Some(trait_ty) = target_elem.filter(|t| is_trait_object(ctx, t)) {
         coerce_trait_elements(ctx, &mut hir_elems, trait_ty);
-        let ty = HirType::Array {
-            elem: Box::new(trait_ty.clone()),
-            size: ArraySize::Static(hir_elems.len() as u64),
-        };
-        return ctx.make_expr(span, ty, HirExprKind::ArrayInit(hir_elems));
+        return finish_array(ctx, hir_elems, trait_ty.clone(), dynamic, span);
     }
 
     let elem_ty = hir_elems
@@ -77,11 +74,68 @@ pub(crate) fn array_init_with_target(
             ctx.err(SemanticError::array_heterogeneous(&first, &found, e.span));
         }
     }
+    finish_array(ctx, hir_elems, elem_ty, dynamic, span)
+}
+
+/// Build the array-literal HIR node. The default is the headerless inline
+/// `ArrayInit` typed `Array { Static(N) }` (stack-promotable). When the literal
+/// **targets a dynamic `T[]` slot** (`dynamic`) and the element type carries no
+/// per-slot cleanup — a scalar or a trait object — it becomes a heap
+/// `HeapArrayInit` typed `Array { Dynamic }` instead: a `[capacity|length]`-
+/// headered buffer that flows into a `T[]` parameter / field and is freed once
+/// off its header at scope exit. An owning element type (a class with a
+/// destructor, `Shared<U>`, an owned `string`) needs a per-element teardown the
+/// heap-literal free does not emit, so it keeps the inline `Static` form.
+fn finish_array(
+    ctx: &mut LowerCtx,
+    hir_elems: Vec<HirExpr>,
+    elem_ty: HirType,
+    dynamic: bool,
+    span: Span,
+) -> HirExpr {
+    if dynamic && is_heapable_elem(ctx, &elem_ty) {
+        let ty = HirType::Array {
+            elem: Box::new(elem_ty),
+            size: ArraySize::Dynamic,
+        };
+        return ctx.make_expr(
+            span,
+            ty,
+            HirExprKind::HeapArrayInit {
+                elements: hir_elems,
+                strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            },
+        );
+    }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
         size: ArraySize::Static(hir_elems.len() as u64),
     };
     ctx.make_expr(span, ty, HirExprKind::ArrayInit(hir_elems))
+}
+
+/// A dynamic `T[]` literal is materialised on the heap only for element types
+/// with no per-slot cleanup: a scalar (copied) or a trait object (whose box is
+/// conservatively leaked, independent of the array buffer). Those free the
+/// buffer once with no double-free of the elements. Every other element type
+/// keeps the inline `Static` form (see [`finish_array`]).
+fn is_heapable_elem(ctx: &LowerCtx, elem: &HirType) -> bool {
+    is_scalar_elem(elem) || is_trait_object(ctx, elem)
+}
+
+/// The scalar (POD) element types — no drop glue, no per-slot cleanup.
+fn is_scalar_elem(elem: &HirType) -> bool {
+    matches!(
+        elem,
+        HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+    )
 }
 
 /// `true` when `ty` is a bare trait reference — the element type of a

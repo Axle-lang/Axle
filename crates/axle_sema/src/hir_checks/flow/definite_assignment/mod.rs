@@ -398,6 +398,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirExprKind::StructInit(_)
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::TupleInit(_)
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::Spawn(_)

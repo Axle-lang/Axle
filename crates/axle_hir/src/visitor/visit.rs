@@ -296,6 +296,11 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(e);
             }
         }
+        HirExprKind::HeapArrayInit { elements, .. } => {
+            for e in elements {
+                v.visit_expr(e);
+            }
+        }
         HirExprKind::ArrayRepeat {
             value,
             count,
