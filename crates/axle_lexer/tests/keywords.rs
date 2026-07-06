@@ -140,9 +140,9 @@ fn test_use_path_tokenisation() {
 
 #[test]
 fn test_oop_keywords() {
-    let tokens = tokenize("new this super constructor").unwrap();
+    let tokens = tokenize("new self super constructor").unwrap();
     assert_eq!(tokens[0].token, Token::New);
-    assert_eq!(tokens[1].token, Token::This);
+    assert_eq!(tokens[1].token, Token::SelfKw);
     assert_eq!(tokens[2].token, Token::Super);
     assert_eq!(tokens[3].token, Token::Constructor);
 }

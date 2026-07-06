@@ -273,7 +273,7 @@ mod tests {
             kw::CONST,
             kw::USE,
             kw::NEW,
-            kw::THIS,
+            kw::SELF,
             kw::SUPER,
             kw::PTR,
             kw::SHARED,

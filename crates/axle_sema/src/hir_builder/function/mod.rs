@@ -713,6 +713,18 @@ mod tests {
         );
     }
 
+    /// The `self` / `mut self` receiver sentinel the parser emits: a leading
+    /// `self`-named param of the `Inferred` type carrying the declared ownership.
+    fn self_receiver(ownership: OwnershipKind) -> Parameter {
+        Parameter {
+            name: naming::SELF_PARAM_NAME.into(),
+            param_type: AxleType::Inferred,
+            ownership,
+            span: sp(),
+            noalias: false,
+        }
+    }
+
     #[test]
     fn test_convert_method_instance_injects_self_param() {
         let mut ctx = LowerCtx::new();
@@ -721,11 +733,19 @@ mod tests {
             class_name: "C",
             class_type_id: cid,
         };
-        let m = decl("greet", vec![], AxleType::Void, Block::empty(sp()));
+        // A method declaring a `self` receiver is an instance method.
+        let m = decl(
+            "greet",
+            vec![self_receiver(OwnershipKind::Borrowed)],
+            AxleType::Void,
+            Block::empty(sp()),
+        );
         let hf = convert_method(&mut ctx, &mc, &m, sp());
         assert!(matches!(hf.kind, HirFunctionKind::Method { .. }));
-        // The implicit `self` is param 0, carried as the pointer form.
+        // The receiver is stripped and re-injected as param 0, pointer form,
+        // carrying the declared `self` (Borrowed) ownership.
         assert_eq!(hf.params[0].name, naming::SELF_PARAM_NAME);
+        assert_eq!(hf.params[0].ownership, OwnershipKind::Borrowed);
         assert_eq!(
             hf.params[0].ty,
             HirType::HeapOwned(Box::new(HirType::User(cid)))
