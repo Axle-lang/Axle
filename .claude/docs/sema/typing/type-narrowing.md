@@ -128,11 +128,15 @@ test and the reinterpret work with no special case.
 - No inter-procedural tracking.
 - No smart-cast on fields (a narrowed field requires an intermediate local).
 - The proof is dropped on any reassignment, not refined by it.
-- A `dyn Trait[]` is built and consumed **in the same scope**: the
-  argument-passing assignability path requires exact array-type equality, and
-  a `dyn Trait[]` literal's element representation does not yet match a
-  `dyn Trait[]` parameter's, so passing one to a function is rejected (a
-  same-type-looking mismatch). Iterate the array where it is built.
+- A `dyn Trait[]` built from a literal is consumed **in the same scope**. An
+  array literal lowers to a fixed-size (`Static`) array — a headerless inline
+  buffer — whereas a `T[]` parameter is a heap buffer carrying a
+  `[ capacity | length ]` header that a bounds-checked index reads at
+  `ptr - 8`. Reinterpreting the former as the latter would read a bogus
+  length, so a `Static → Dynamic` array flow is rejected across a call
+  (`E0001`, `expected T[], found T[N]`). Passing an array to a function needs
+  a real heap dynamic array, not a literal; iterate the literal where it is
+  built.
 
 ## See also
 

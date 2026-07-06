@@ -151,6 +151,14 @@ fn pointer_wrapper_compatible(
 ///   constructor `T[count]` / `T[count](value)` whose result type
 ///   is `HeapOwned<T>`. Lets `let arr : T[N] = T[N]` promote the
 ///   local to the heap form.
+///
+/// It is deliberately **init-only**: a static array cannot flow into a
+/// `T[]` argument / return slot. A `T[]` value is a heap buffer whose
+/// `[ capacity | length ]` header (`ptr - 8`) a `Checked` index reads
+/// to bounds-guard the access (see `hir_codegen::mem::index::gep`); a
+/// static array carries no such header, so reinterpreting one as `T[]`
+/// would read a bogus length. Passing an array across a call requires a
+/// real heap dynamic array, not a headerless inline one.
 fn array_compatible_for_init(
     from: &HirType,
     to: &HirType,

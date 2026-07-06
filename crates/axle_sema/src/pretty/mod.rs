@@ -79,7 +79,13 @@ fn pretty_with(
         // spelling `void?`.
         HirType::Nullable(inner) if matches!(**inner, HirType::Unit) => "null".into(),
         HirType::Nullable(inner) => format!("{}?", rec(inner)),
-        HirType::Array { elem, .. } => format!("Array<{}>", rec(elem)),
+        // Render arrays in source form so the fixed-size and dynamic
+        // shapes are distinguishable (`i32[3]` vs `i32[]`) — a diagnostic
+        // comparing the two must not print an identical `Array<i32>` twice.
+        HirType::Array { elem, size } => match size {
+            axle_hir::ArraySize::Static(n) => format!("{}[{}]", rec(elem), n),
+            axle_hir::ArraySize::Dynamic => format!("{}[]", rec(elem)),
+        },
         HirType::Tuple(elems) => {
             let parts: Vec<String> = elems.iter().map(&rec).collect();
             format!("({})", parts.join(", "))
