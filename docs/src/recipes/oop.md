@@ -376,6 +376,63 @@ Use `dyn Trait` when you want to make the dynamic dispatch explicit
 in a signature, or to match conventions in a codebase that prefers the
 `dyn` prefix.
 
+### Value types implementing traits — `struct` / `enum`
+
+Traits are not a class-only capability. A `struct` and an `enum` are value
+types (no RTTI header, never heap-allocated on their own), yet each may
+declare **inherent methods** and **implement a trait** with the same `: Trait`
+clause a class uses. Conformance is verified identically (E0026 for a missing
+contract method, E0029 for a signature mismatch).
+
+```axle
+trait Area {
+    fn area() : i32;
+}
+
+struct Rect : Area {
+    w : i32,
+    h : i32,
+
+    fn area(self) : i32 {                 // inherent method, `self` receiver
+        return this.w * this.h;
+    }
+}
+
+enum Shape : Area {
+    Circle(i32),
+    Square(i32),
+
+    fn area(self) : i32 {
+        return match this {               // enum receiver is the value itself
+            Shape::Circle(r) => r * r,
+            Shape::Square(s) => s * s,
+        };
+    }
+}
+
+fn total(a : Area) : i32 {                // trait-typed slot — dynamic dispatch
+    return a.area();
+}
+```
+
+When a value type flows into a trait-typed slot it is **boxed**: the compiler
+wraps it in a tiny tagged class-box whose leading `__type_id` names the
+concrete type, so the same RTTI-backed dispatch a class uses works unchanged.
+A struct receiver crosses by pointer, an enum by value — matching how its
+inherent methods take `self`.
+
+**Trait defaults are grafted onto value types too.** A struct or enum that
+omits a defaulted trait method inherits the trait's body (lowered against the
+implementer: a struct with its pointer receiver, an enum with its by-value
+receiver, so `match this` in the default reads the variant tag). The behaviour
+is pinned by `struct_implements_trait.axle`, `enum_implements_trait.axle`, and
+`enum_trait_default_inherited.axle` under `tests/samples/compile_pass/`.
+
+> Only value types whose fields / payloads are trivially-copyable are boxed
+> today — a value that owns a resource (a heap string, an owning pointer)
+> would risk a double-free on the box copy, so it is rejected at the trait
+> boundary rather than boxed.
+
 ### `when T : Bound` — conditional method groups
 
 A `when` block gates a group of methods on a generic: the methods exist on
@@ -494,6 +551,36 @@ if (b is Dog) {
     return d.barks;
 }
 ```
+
+### Cross-trait tests — capability narrowing
+
+`is` / `as` also work **between traits**. A value held as one trait (or a
+base class) can be queried at runtime for a *different* trait capability: the
+test asks whether the value's concrete type is in the set of types that
+implement the queried trait. A proven `is` narrows the binding to that trait
+view, so its methods resolve and dispatch by RTTI.
+
+A `dyn Trait[]` is a **heterogeneous** array — each element may be a different
+concrete implementer, stored behind the trait view:
+
+```axle
+let g : Goblin = new Goblin();     // Goblin : Mob
+let b : Bat    = new Bat();        // Bat : Mob, Flies
+let mobs : dyn Mob[] = [g, b];     // heterogeneous — mixed concrete types
+
+for (i of 0..2) {
+    let m : dyn Mob = mobs[i];
+    m.hit();                       // Mob contract — every element has it
+    if (m is Flies) {              // does this element's concrete type fly?
+        (m as Flies).flee();       // proven → dyn Flies view, Flies dispatch
+    }
+}
+```
+
+As with the class downcast, `m as Flies` is accepted only where a covering
+`is Flies` has proven it — an unproven capability downcast is E0001. A
+statically-known capability (a class to a trait it implements, a sub-trait to
+its super-trait) is always a free reinterpret and needs no `is`.
 
 ## Generics
 

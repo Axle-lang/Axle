@@ -87,13 +87,12 @@ A value typed as one trait (`dyn Mob`) — or a base class — can be queried
 at runtime for a **different** trait capability:
 
 ```axle
-fn shockwave(mobs : dyn Mob[]) {
-    for (i of 0..n) {
-        let m : dyn Mob = mobs[i];
-        m.hit();                     // Mob contract — static trait dispatch
-        if (m is Flies) {            // does m's concrete type implement Flies?
-            (m as Flies).flee();     // proven → dyn Flies view, Flies dispatch
-        }
+// `mobs` is a heterogeneous local `dyn Mob[]` (built here, iterated here).
+for (i of 0..n) {
+    let m : dyn Mob = mobs[i];
+    m.hit();                     // Mob contract — static trait dispatch
+    if (m is Flies) {            // does m's concrete type implement Flies?
+        (m as Flies).flee();     // proven → dyn Flies view, Flies dispatch
     }
 }
 ```
@@ -129,6 +128,11 @@ test and the reinterpret work with no special case.
 - No inter-procedural tracking.
 - No smart-cast on fields (a narrowed field requires an intermediate local).
 - The proof is dropped on any reassignment, not refined by it.
+- A `dyn Trait[]` is built and consumed **in the same scope**: the
+  argument-passing assignability path requires exact array-type equality, and
+  a `dyn Trait[]` literal's element representation does not yet match a
+  `dyn Trait[]` parameter's, so passing one to a function is rejected (a
+  same-type-looking mismatch). Iterate the array where it is built.
 
 ## See also
 

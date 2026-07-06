@@ -43,6 +43,29 @@ distinct union type `T | null` (see below), which works over every
 primitive — a value primitive (`i32`, `f64`, …) wrapped in `T | null`
 carries a present flag so a stored `0` is never confused with `null`.
 
+### String literals
+
+A `string` literal has two interchangeable spellings that lex to the **same**
+token and feed the same machinery — the classic double-quote form and the
+TS-style backtick form:
+
+```axle
+let a : string = "hello";
+let b : string = `hello`;             // identical token to "hello"
+```
+
+Both support `${…}` **interpolation** — the embedded expression is evaluated
+and rendered inline (resolved by the parser, not the lexer):
+
+```axle
+let n : i32 = 42;
+Console::println("the answer is ${n}");
+Console::println(`the answer is ${n}`);   // same result
+```
+
+The only difference: a backtick literal additionally **spans newlines**, so a
+multi-line template keeps its line breaks verbatim.
+
 ### Numeric conversions (`as`)
 `x as T` converts between numeric types: integer widen / narrow,
 int→float, and float widen / narrow. **A float→int conversion via `as`
@@ -323,9 +346,11 @@ p.shift(10);                            // `mut self` — the write is visible o
   `self` receiver is an **associated function**, called on the type
   (`Point::new(…)`); it typically builds and returns a struct literal.
   Calling a method the struct does not declare is E0015 (method not
-  found), the same code the class path emits. Structs implementing a
-  trait / conforming to a contract is a separate, later feature —
-  inherent methods only for now.
+  found), the same code the class path emits. A struct also **implements a
+  trait** with a `: Trait` clause: it satisfies the contract through its
+  inherent methods (or a grafted trait default) and reaches a trait-typed
+  slot by being boxed into a tagged class-box whose `__type_id` drives
+  dispatch (see the *Traits* section).
 
 The behaviour is pinned by the samples under
 `tests/samples/compile_pass/structs/` (value semantics, copy
@@ -516,12 +541,17 @@ let a : i32   = s.area();             // instance method, value receiver
 - A method with **no** `self` receiver is an **associated function**, called
   on the type (`Shape::unit()`); it typically builds and returns a variant.
 - Calling a method the enum does not declare is E0015 (method not found),
-  the same code the struct / class paths emit. Enums conforming to a trait
-  is a separate, later feature — inherent methods only for now.
+  the same code the struct / class paths emit.
+- **Trait conformance.** An enum also **implements a trait** with a `: Trait`
+  clause. It satisfies the contract through its inherent methods (or a
+  grafted trait default, lowered with the same by-value receiver); flowing
+  into a trait-typed slot boxes the enum into a tagged class-box whose
+  `__type_id` drives dynamic dispatch (see the *Traits* section).
 
 The method forms are pinned by `enum_method_match_this.axle`,
-`enum_assoc_fn.axle`, and `enum_method_mut.axle` under
-`tests/samples/compile_pass/enums/`.
+`enum_assoc_fn.axle`, and `enum_method_mut.axle`; trait conformance by
+`enum_implements_trait.axle` and `enum_trait_default_inherited.axle`, all
+under `tests/samples/compile_pass/enums/`.
 
 ## Operators
 

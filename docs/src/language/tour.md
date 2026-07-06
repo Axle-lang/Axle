@@ -118,6 +118,16 @@ Task<T>         result of `spawn expr` — consumed with `.join()`
 ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
 ```
 
+A `string` literal has two interchangeable spellings — the classic
+double-quote and the TS-style backtick — that lex to the same token and
+both support `${…}` interpolation:
+
+```axle
+let name = "Ada";
+Console::println("hi ${name}");      // hi Ada
+Console::println(`hi ${name}`);      // identical; backticks also span newlines
+```
+
 ## Variables
 
 Two declaration forms:
