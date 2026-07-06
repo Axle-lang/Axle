@@ -16,15 +16,15 @@
   );
 
   const classId = (c) => 'class-' + c.name.toLowerCase();
-  const ifaceId = (i) => 'interface-' + i.name.toLowerCase();
+  const traitId = (i) => 'trait-' + i.name.toLowerCase();
 
   const toc = $derived.by(() => {
     const items = [];
     if (mod.freeFunctions?.length)
       items.push({ id: 'free-functions', label: $t(K.page.module.freeFunctions) });
     for (const c of mod.classes ?? []) items.push({ id: classId(c), label: 'class ' + c.name });
-    for (const i of mod.interfaces ?? [])
-      items.push({ id: ifaceId(i), label: 'interface ' + i.name });
+    for (const i of mod.traits ?? [])
+      items.push({ id: traitId(i), label: 'trait ' + i.name });
     return items;
   });
 </script>
@@ -84,16 +84,16 @@
     {/if}
   {/each}
 
-  {#each mod.interfaces ?? [] as i}
+  {#each mod.traits ?? [] as i}
     <h2
-      id={ifaceId(i)}
+      id={traitId(i)}
       class="mt-12 text-[20px] font-semibold tracking-tight flex items-center gap-2 scroll-mt-20"
     >
       <span
         class="inline-grid h-6 w-6 place-items-center rounded-md bg-[#7c3aed]/12 text-[#7c3aed] dark:text-[#c4b5fd] dark:bg-[#c4b5fd]/12 text-[12px] font-mono font-bold"
-        >I</span
+        >T</span
       >
-      interface <span class="font-mono">{i.name}{i.generics}</span>
+      trait <span class="font-mono">{i.name}{i.generics}</span>
     </h2>
     {#if i.description}
       <p class="mt-3 text-[15px] leading-[1.7] text-muted whitespace-pre-line">{@html i.description}</p>
