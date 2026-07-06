@@ -14,12 +14,12 @@ class Box {
     n    : i32;
 
     constructor(v : i32) {
-        this.data = malloc<i32>(4);
-        this.data[0] = v;
-        this.n = v;
+        self.data = malloc<i32>(4);
+        self.data[0] = v;
+        self.n = v;
     }
-    fn peek() : i32 {
-        return this.n;
+    fn peek(self) : i32 {
+        return self.n;
     }
 }
 

@@ -4,12 +4,12 @@
 // `read`, so a call through a `Reader`-typed receiver would dispatch to
 // nothing — rejected at compile time.
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
 
 class Mem : Reader {
     v : i32,
-    constructor(v : i32) { this.v = v; }
+    constructor(v : i32) { self.v = v; }
 }
 
 fn main() : i32 {

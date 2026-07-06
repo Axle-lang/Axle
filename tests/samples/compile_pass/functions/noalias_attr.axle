@@ -12,8 +12,8 @@ class Pair {
     b : i32;
 
     constructor(a : i32, b : i32) {
-        this.a = a;
-        this.b = b;
+        self.a = a;
+        self.b = b;
     }
 }
 

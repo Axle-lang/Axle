@@ -7,21 +7,21 @@
 // the dispatch default arm and abort. Rejected at the bound: declare
 // `:`. (Adding `: Printable` to `Label` makes this legal.)
 trait Printable {
-    fn show() : string;
-    fn print() : void {
-        Console::println(this.show());
+    fn show(self) : string;
+    fn print(self) : void {
+        Console::println(self.show());
     }
 }
 
 class Label {
     text : string,
-    constructor(t : string) { this.text = t; }
-    fn show() : string { return this.text; }
+    constructor(t : string) { self.text = t; }
+    fn show(self) : string { return self.text; }
 }
 
 class Holder<T: Printable> {
     item : T,
-    constructor(item : T) { this.item = item; }
+    constructor(item : T) { self.item = item; }
 }
 
 fn use_it(h : Holder<Label>) : i32 {

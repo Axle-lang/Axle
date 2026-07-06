@@ -4,7 +4,7 @@
 // obligation as for a class. `Cat` omits `sound`, so a call through a
 // `Speaks`-typed receiver would dispatch to nothing: rejected with E0026.
 trait Speaks {
-    fn sound() : i32;
+    fn sound(self) : i32;
 }
 
 struct Cat : Speaks {

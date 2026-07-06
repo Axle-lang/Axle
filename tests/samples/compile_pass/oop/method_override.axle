@@ -5,10 +5,10 @@
 // unchanged.
 
 class Block {
-    fn surface() : i32 {
+    fn surface(self) : i32 {
         return 0;
     }
-    fn rank() : i32 {
+    fn rank(self) : i32 {
         return 10;
     }
 }
@@ -17,9 +17,9 @@ class Dirt : Block {
     depth : i32;
 
     constructor(depth : i32) {
-        this.depth = depth;
+        self.depth = depth;
     }
-    fn surface() : i32 {
+    fn surface(self) : i32 {
         return 1;
     }
 }
@@ -28,9 +28,9 @@ class Grass : Block {
     blades : i32;
 
     constructor(blades : i32) {
-        this.blades = blades;
+        self.blades = blades;
     }
-    fn surface() : i32 {
+    fn surface(self) : i32 {
         return 2;
     }
 }

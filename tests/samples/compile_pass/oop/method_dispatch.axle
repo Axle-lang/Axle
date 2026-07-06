@@ -6,17 +6,17 @@ class Accumulator {
     total : i32;
 
     constructor(start : i32) {
-        this.total = start;
+        self.total = start;
     }
-    fn add(x : i32) : i32 {
-        this.total = this.total + x;
-        return this.total;
+    fn add(mut self, x : i32) : i32 {
+        self.total = self.total + x;
+        return self.total;
     }
-    fn times(factor : i32) : i32 {
-        return this.total * factor;
+    fn times(self, factor : i32) : i32 {
+        return self.total * factor;
     }
-    fn reset() : void {
-        this.total = 0;
+    fn reset(mut self) : void {
+        self.total = 0;
     }
 }
 

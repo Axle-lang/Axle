@@ -3,7 +3,7 @@
 // prepends a receiver with no parameter slot for it to land in. `Bad.read` is
 // static, so it does not honour `Reader.read` — E0029.
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
 class Bad : Reader {
     constructor() {}

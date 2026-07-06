@@ -6,13 +6,13 @@
 // exceptions than it promised is rejected (the by-name throws-coverage
 // check on trait conformance).
 trait Reader {
-    fn read() : i32 ! IOException;
+    fn read(self) : i32 ! IOException;
 }
 
 class Parser : Reader {
     constructor() {}
 
-    fn read() : i32 ! ParseException {
+    fn read(self) : i32 ! ParseException {
         throw ParseException("bad input");
     }
 }

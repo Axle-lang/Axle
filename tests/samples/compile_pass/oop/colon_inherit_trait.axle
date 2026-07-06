@@ -3,17 +3,17 @@
 // classifies `Drawable` (not a class) as a trait, so `Square` satisfies
 // it and dispatches through a `Drawable`-typed receiver. 3*3 = 9.
 trait Drawable {
-    fn draw() : i32;
+    fn draw(self) : i32;
 }
 
 class Square : Drawable {
     side : i32;
 
     constructor(side : i32) {
-        this.side = side;
+        self.side = side;
     }
-    fn draw() : i32 {
-        return this.side * this.side;
+    fn draw(self) : i32 {
+        return self.side * self.side;
     }
 }
 

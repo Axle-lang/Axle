@@ -77,11 +77,11 @@ fn test_trait_declaration() {
 /// `r : Reader` typechecks even though no class method table is consulted.
 #[test]
 fn test_trait_typed_receiver_resolves_contract_method() {
-    let src = "trait Reader { fn read() : i32; } \
+    let src = "trait Reader { fn read(self) : i32; } \
                class Mem : Reader { \
                    v : i32, \
-                   constructor(v : i32) { this.v = v; } \
-                   fn read() : i32 { return this.v; } \
+                   constructor(v : i32) { self.v = v; } \
+                   fn read(self) : i32 { return self.v; } \
                } \
                fn use_reader(r : Reader) : i32 { return r.read(); } \
                fn main() : void { let m : Mem = new Mem(1); let _ = use_reader(m); }";
@@ -96,11 +96,11 @@ fn test_trait_typed_receiver_resolves_contract_method() {
 /// table it never had (E0030).
 #[test]
 fn test_trait_typed_receiver_unknown_method_rejected() {
-    let src = "trait Reader { fn read() : i32; } \
+    let src = "trait Reader { fn read(self) : i32; } \
                class Mem : Reader { \
                    v : i32, \
-                   constructor(v : i32) { this.v = v; } \
-                   fn read() : i32 { return this.v; } \
+                   constructor(v : i32) { self.v = v; } \
+                   fn read(self) : i32 { return self.v; } \
                } \
                fn use_reader(r : Reader) : i32 { return r.write(); } \
                fn main() : void { let m : Mem = new Mem(1); let _ = use_reader(m); }";

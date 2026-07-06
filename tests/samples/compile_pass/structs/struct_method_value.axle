@@ -9,11 +9,11 @@ struct Rect {
     h : i32;
 
     fn area(self) : i32 {
-        return this.w * this.h;
+        return self.w * self.h;
     }
 
     fn perimeter(self) : i32 {
-        return 2 * (this.w + this.h);
+        return 2 * (self.w + self.h);
     }
 }
 

@@ -16,10 +16,10 @@ class Box {
     value : i32;
 
     constructor(value : i32) {
-        this.value = value;
+        self.value = value;
     }
-    inline fn doubled() : i32 {
-        return this.value * 2;
+    inline fn doubled(self) : i32 {
+        return self.value * 2;
     }
 }
 

@@ -17,7 +17,7 @@ class Animal {
     legs : i32;
 
     constructor(l : i32) {
-        this.legs = l;
+        self.legs = l;
     }
 }
 
@@ -25,7 +25,7 @@ class Dog : Animal {
     barks : i32;
 
     constructor(b : i32) {
-        this.barks = b;
+        self.barks = b;
     }
 }
 
@@ -33,7 +33,7 @@ class Cat {
     meows : i32;
 
     constructor(m : i32) {
-        this.meows = m;
+        self.meows = m;
     }
 }
 

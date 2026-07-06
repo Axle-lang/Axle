@@ -5,17 +5,17 @@
 // element-type check fires the same E0001 a heterogeneous literal raises,
 // worded against the trait.
 trait Draw {
-    fn f() : i32;
+    fn f(self) : i32;
 }
 
 class A : Draw {
     v : i32;
 
     constructor(v : i32) {
-        this.v = v;
+        self.v = v;
     }
-    fn f() : i32 {
-        return this.v;
+    fn f(self) : i32 {
+        return self.v;
     }
 }
 
@@ -23,7 +23,7 @@ class NotDraw {
     g : i32;
 
     constructor(g : i32) {
-        this.g = g;
+        self.g = g;
     }
 }
 

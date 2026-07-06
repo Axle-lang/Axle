@@ -4,14 +4,14 @@
 // a body that disagrees with the contract — conformance re-checks the full base
 // chain and rejects the override with E0029.
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
 class Base : Reader {
     constructor() {}
-    fn read() : i32 { return 1; }
+    fn read(self) : i32 { return 1; }
 }
 class Derived : Base {
     constructor() {}
-    fn read() : i64 { return 2; }
+    fn read(self) : i64 { return 2; }
 }
 fn main() : i32 { return 0; }

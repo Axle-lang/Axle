@@ -10,7 +10,7 @@ class Greeter {
     // Static-like behaviour: returns a stable handle callers can
     // cross-reference. The method doesn't access `this.*` so it works
     // regardless of which derived class holds the receiver.
-    fn handle() : i32 {
+    fn handle(self) : i32 {
         return 7;
     }
 }
@@ -19,7 +19,7 @@ class Bot : Greeter {
     value : i32;
 
     constructor(v : i32) {
-        this.value = v;
+        self.value = v;
     }
 }
 

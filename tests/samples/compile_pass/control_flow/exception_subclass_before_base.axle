@@ -11,7 +11,7 @@ exception Derived : Base {
 
     constructor(message : string, extra : i32) {
         super(message);
-        this.extra = extra;
+        self.extra = extra;
     }
 }
 
@@ -20,7 +20,7 @@ exception Base {
 
     constructor(message : string) {
         super(message);
-        this.base = 7;
+        self.base = 7;
     }
 }
 

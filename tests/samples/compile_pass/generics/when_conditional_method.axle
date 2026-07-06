@@ -12,22 +12,22 @@
 // safe — `Holder<Label>` never allocates a `Label` at runtime.
 
 trait Printable {
-    fn show() : string;
+    fn show(self) : string;
 }
 
 class Label : Printable {
     text : string,
-    constructor(t : string) { this.text = t; }
-    fn show() : string { return this.text; }
+    constructor(t : string) { self.text = t; }
+    fn show(self) : string { return self.text; }
 }
 
 class Holder<T> {
     count : i32,
-    constructor(c : i32) { this.count = c; }
+    constructor(c : i32) { self.count = c; }
 
     when T : Printable {
         fn boosted() : i32 {
-            return this.count + 2;
+            return self.count + 2;
         }
     }
 }

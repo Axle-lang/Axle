@@ -40,60 +40,60 @@ class Level {
     constructor() {
         let w : i32 = levelWidth;
         let h : i32 = levelHeight;
-        this.grid = malloc<i32>(w * h);
+        self.grid = malloc<i32>(w * h);
         let i : i32 = 0;
         while (i < w * h) {
-            this.grid[i] = Tile::Empty as i32;
+            self.grid[i] = Tile::Empty as i32;
             i = i + 1;
         }
-        this.buildGround();
-        this.buildPipes();
-        this.buildBlocks();
-        this.buildCoins();
-        this.buildFlag();
+        self.buildGround();
+        self.buildPipes();
+        self.buildBlocks();
+        self.buildCoins();
+        self.buildFlag();
     }
 
     /** Tile at `(x, y)`: a wall off the left/right edges, air above and below. */
-    fn at(x : i32, y : i32) : Tile {
+    fn at(self, x : i32, y : i32) : Tile {
         if (x < 0 || x >= levelWidth) { return Tile::Ground; }
         if (y < 0 || y >= levelHeight) { return Tile::Empty; }
-        return tileOf(this.grid[y * levelWidth + x]);
+        return tileOf(self.grid[y * levelWidth + x]);
     }
 
     /** Paint tile `t` at `(x, y)`, ignoring out-of-bounds writes. */
-    fn setTile(x : i32, y : i32, t : Tile) : void {
+    fn setTile(mut self, x : i32, y : i32, t : Tile) : void {
         if (x >= 0 && x < levelWidth && y >= 0 && y < levelHeight) {
-            this.grid[y * levelWidth + x] = t as i32;
+            self.grid[y * levelWidth + x] = t as i32;
         }
     }
 
     /** Any solid tile in column `col` over rows `rTop..rBot`? */
-    fn solidRow(col : i32, rTop : i32, rBot : i32) : bool {
+    fn solidRow(self, col : i32, rTop : i32, rBot : i32) : bool {
         let r : i32 = rTop;
         while (r <= rBot) {
-            if (isSolid(this.at(col, r))) { return true; }
+            if (isSolid(self.at(col, r))) { return true; }
             r = r + 1;
         }
         return false;
     }
 
     /** Any solid tile in row `row` over cols `cLeft..cRight`? */
-    fn solidCol(row : i32, cLeft : i32, cRight : i32) : bool {
+    fn solidCol(self, row : i32, cLeft : i32, cRight : i32) : bool {
         let c : i32 = cLeft;
         while (c <= cRight) {
-            if (isSolid(this.at(c, row))) { return true; }
+            if (isSolid(self.at(c, row))) { return true; }
             c = c + 1;
         }
         return false;
     }
 
     /** Fill a rectangle of cells with tile `t` (inclusive bounds). */
-    fn fill(x0 : i32, y0 : i32, x1 : i32, y1 : i32, t : Tile) : void {
+    fn fill(mut self, x0 : i32, y0 : i32, x1 : i32, y1 : i32, t : Tile) : void {
         let y : i32 = y0;
         while (y <= y1) {
             let x : i32 = x0;
             while (x <= x1) {
-                this.setTile(x, y, t);
+                self.setTile(x, y, t);
                 x = x + 1;
             }
             y = y + 1;
@@ -101,63 +101,63 @@ class Level {
     }
 
     /** Two ground rows along the bottom, broken by four-wide pits. */
-    fn buildGround() : void {
+    fn buildGround(mut self) : void {
         let w : i32 = levelWidth;
         let h : i32 = levelHeight;
         let x : i32 = 0;
         while (x < w) {
             let pit : bool = (x >= 30 && x <= 33) || (x >= 66 && x <= 69) || (x >= 108 && x <= 111);
             if (!pit) {
-                this.setTile(x, h - 2, Tile::Ground);
-                this.setTile(x, h - 1, Tile::Ground);
+                self.setTile(x, h - 2, Tile::Ground);
+                self.setTile(x, h - 1, Tile::Ground);
             }
             x = x + 1;
         }
     }
 
     /** Two-cell-wide, two-tall pipes standing on the ground. */
-    fn buildPipes() : void {
+    fn buildPipes(mut self) : void {
         let h : i32 = levelHeight;
-        this.fill(18, h - 4, 19, h - 3, Tile::Pipe);
-        this.fill(48, h - 4, 49, h - 3, Tile::Pipe);
-        this.fill(90, h - 4, 91, h - 3, Tile::Pipe);
-        this.fill(130, h - 4, 131, h - 3, Tile::Pipe);
+        self.fill(18, h - 4, 19, h - 3, Tile::Pipe);
+        self.fill(48, h - 4, 49, h - 3, Tile::Pipe);
+        self.fill(90, h - 4, 91, h - 3, Tile::Pipe);
+        self.fill(130, h - 4, 131, h - 3, Tile::Pipe);
     }
 
     /** Floating `?` blocks and bricks to bump from below. */
-    fn buildBlocks() : void {
+    fn buildBlocks(mut self) : void {
         let r : i32 = levelHeight - 6; // a comfortable jump above the floor
-        this.setTile(10, r, Tile::Question);
-        this.setTile(12, r, Tile::Brick);
-        this.setTile(13, r, Tile::Question);
-        this.setTile(14, r, Tile::Brick);
-        this.setTile(42, r, Tile::Question);
-        this.setTile(58, r, Tile::Brick);
-        this.setTile(59, r, Tile::Question);
-        this.setTile(60, r, Tile::Brick);
-        this.setTile(85, r, Tile::Question);
-        this.setTile(120, r, Tile::Question);
-        this.setTile(121, r, Tile::Brick);
-        this.setTile(122, r, Tile::Question);
+        self.setTile(10, r, Tile::Question);
+        self.setTile(12, r, Tile::Brick);
+        self.setTile(13, r, Tile::Question);
+        self.setTile(14, r, Tile::Brick);
+        self.setTile(42, r, Tile::Question);
+        self.setTile(58, r, Tile::Brick);
+        self.setTile(59, r, Tile::Question);
+        self.setTile(60, r, Tile::Brick);
+        self.setTile(85, r, Tile::Question);
+        self.setTile(120, r, Tile::Question);
+        self.setTile(121, r, Tile::Brick);
+        self.setTile(122, r, Tile::Question);
     }
 
     /** Coins to collect, including arcs over the pits. */
-    fn buildCoins() : void {
+    fn buildCoins(mut self) : void {
         let r : i32 = levelHeight - 8;
-        this.setTile(10, r, Tile::Coin);
-        this.setTile(13, r, Tile::Coin);
-        this.fill(31, levelHeight - 5, 32, levelHeight - 5, Tile::Coin); // over pit 1
-        this.setTile(42, r, Tile::Coin);
-        this.fill(67, levelHeight - 5, 68, levelHeight - 5, Tile::Coin); // over pit 2
-        this.setTile(85, r, Tile::Coin);
-        this.fill(109, levelHeight - 5, 110, levelHeight - 5, Tile::Coin); // over pit 3
-        this.setTile(121, r, Tile::Coin);
+        self.setTile(10, r, Tile::Coin);
+        self.setTile(13, r, Tile::Coin);
+        self.fill(31, levelHeight - 5, 32, levelHeight - 5, Tile::Coin); // over pit 1
+        self.setTile(42, r, Tile::Coin);
+        self.fill(67, levelHeight - 5, 68, levelHeight - 5, Tile::Coin); // over pit 2
+        self.setTile(85, r, Tile::Coin);
+        self.fill(109, levelHeight - 5, 110, levelHeight - 5, Tile::Coin); // over pit 3
+        self.setTile(121, r, Tile::Coin);
     }
 
     /** The goal flag near the right end. */
-    fn buildFlag() : void {
+    fn buildFlag(mut self) : void {
         let h : i32 = levelHeight;
         let fx : i32 = levelWidth - 8;
-        this.fill(fx, 4, fx, h - 3, Tile::Flag);
+        self.fill(fx, 4, fx, h - 3, Tile::Flag);
     }
 }

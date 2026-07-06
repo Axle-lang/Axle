@@ -29,7 +29,7 @@ The module also exposes two safe FFI bridges its own string builders use to mate
 ### `class StringBuilder`
 
 Pure-Axle growable UTF-8 byte buffer (`data : i8[]` over `libc_malloc`,
-plus `len` / `cap`; no native shim). Mutators return `this`.
+plus `len` / `cap`; no native shim). Mutators return `self`.
 
 | Method | Signature |
 |---|---|

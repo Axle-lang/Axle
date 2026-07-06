@@ -27,7 +27,7 @@ binding (and every local that directly aliases one via `let r = p`):
 | Escape position | Example | Verdict |
 |---|---|---|
 | Return the binding | `return p;` | E0513 (`returned`) |
-| Store into a field | `this.f = p;` / `obj.f = p;` | E0513 (`stored in a field`) |
+| Store into a field | `self.f = p;` / `obj.f = p;` | E0513 (`stored in a field`) |
 | Store into an array element | `arr[i] = p;` | E0513 (`stored in an array element`) |
 | Store through a pointer | `*q = p;` | E0513 (`stored through a pointer`) |
 
@@ -54,7 +54,7 @@ fn bad(b : Box) : Box {
 ## Two deliberate exemptions (keep it non-breaking)
 
 1. **The receiver `self` is never a borrow binding here.** `self` is
-   `OwnershipKind::Borrowed`, but returning `this` for method chaining
+   `OwnershipKind::Borrowed`, but returning `self` for method chaining
    (the builder pattern — pervasive in the stdlib's `StringBuilder`) is
    sound: the caller owns the receiver and gets back a reference to its
    own live object. Keyed on the param name `naming::SELF_PARAM_NAME`.
@@ -63,7 +63,7 @@ fn bad(b : Box) : Box {
    `Nullable` of those). A `borrowed i32`, `string`, `TypeParam`, or raw
    `ptr<T>` is passed by value — returning or storing it copies the value,
    never a dangling pointer. (Excluding `TypeParam` is what keeps generic
-   constructors like `Pair<K,V> { constructor(k:K){ this.key = k } }`
+   constructors like `Pair<K,V> { constructor(k:K){ self.key = k } }`
    legal — the template body's `k` is a `TypeParam`, not a reference.)
 
 ## Limit (honest)
@@ -80,8 +80,8 @@ The reachable, common dangling shapes (return / field-store / array-store
 
 `tests/samples/compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned}.axle`
 → E0513. `tests/samples/compile_pass/ownership/{copy_value_out_of_borrow,return_this_chaining}.axle`
-lock the two exemptions (value-copy-out stays legal; `return this` stays
-legal). The stdlib's 26 `return this` sites are the end-to-end guard.
+lock the two exemptions (value-copy-out stays legal; `return self` stays
+legal). The stdlib's 26 `return self` sites are the end-to-end guard.
 
 ## See also
 

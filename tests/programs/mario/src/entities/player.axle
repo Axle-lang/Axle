@@ -34,115 +34,115 @@ class Player {
 
     /** Place the player at subunit position `(sx, sy)`, at rest. */
     constructor(sx : i32, sy : i32) {
-        this.x = sx;
-        this.y = sy;
-        this.vx = 0;
-        this.vy = 0;
-        this.onGround = false;
-        this.alive = true;
-        this.bonkX = -1;
-        this.bonkY = -1;
+        self.x = sx;
+        self.y = sy;
+        self.vx = 0;
+        self.vy = 0;
+        self.onGround = false;
+        self.alive = true;
+        self.bonkX = -1;
+        self.bonkY = -1;
     }
 
     /** Reset to `(sx, sy)` at rest (used on respawn). */
-    fn placeAt(sx : i32, sy : i32) : void {
-        this.x = sx;
-        this.y = sy;
-        this.vx = 0;
-        this.vy = 0;
-        this.onGround = false;
+    fn placeAt(mut self, sx : i32, sy : i32) : void {
+        self.x = sx;
+        self.y = sy;
+        self.vx = 0;
+        self.vy = 0;
+        self.onGround = false;
     }
 
     /** Accelerate toward `dir` (-1/0/+1); `0` coasts to a stop. */
-    fn accelerate(dir : i32) : void {
+    fn accelerate(mut self, dir : i32) : void {
         if (dir != 0) {
-            this.vx = this.vx + moveAccel * dir;
-            if (this.vx > maxRun) { this.vx = maxRun; }
-            if (this.vx < 0 - maxRun) {
-                this.vx = 0 - maxRun;
+            self.vx = self.vx + moveAccel * dir;
+            if (self.vx > maxRun) { self.vx = maxRun; }
+            if (self.vx < 0 - maxRun) {
+                self.vx = 0 - maxRun;
             }
-        } else if (this.vx > 0) {
-            this.vx = this.vx - friction;
-            if (this.vx < 0) { this.vx = 0; }
-        } else if (this.vx < 0) {
-            this.vx = this.vx + friction;
-            if (this.vx > 0) { this.vx = 0; }
+        } else if (self.vx > 0) {
+            self.vx = self.vx - friction;
+            if (self.vx < 0) { self.vx = 0; }
+        } else if (self.vx < 0) {
+            self.vx = self.vx + friction;
+            if (self.vx > 0) { self.vx = 0; }
         }
     }
 
     /** Launch into a jump. The world gates this on coyote time. */
-    fn forceJump() : void {
-        this.vy = 0 - jumpVel;
-        this.onGround = false;
+    fn forceJump(mut self) : void {
+        self.vy = 0 - jumpVel;
+        self.onGround = false;
     }
 
     /** One frame of gravity; clears the grounded flag until a landing. */
-    fn applyGravity() : void {
-        this.onGround = false;
-        this.vy = this.vy + gravity;
-        if (this.vy > maxFall) { this.vy = maxFall; }
+    fn applyGravity(mut self) : void {
+        self.onGround = false;
+        self.vy = self.vy + gravity;
+        if (self.vy > maxFall) { self.vy = maxFall; }
     }
 
     /** Bounce upward after stomping an enemy. */
-    fn bounce() : void {
-        this.vy = 0 - stompBounce;
+    fn bounce(mut self) : void {
+        self.vy = 0 - stompBounce;
     }
 
     /** Apply `vx`, then snap the box out of any wall entered. */
-    fn stepX(level : Level) : void {
+    fn stepX(mut self, level : Level) : void {
         let cell : i32 = fp;
         let pw : i32 = playerW * cell;
         let ph : i32 = playerH * cell;
-        this.x = this.x + this.vx;
-        if (this.x < 0) {
-            this.x = 0;
-            this.vx = 0;
+        self.x = self.x + self.vx;
+        if (self.x < 0) {
+            self.x = 0;
+            self.vx = 0;
         }
-        let top : i32 = this.y / cell;
-        let bot : i32 = (this.y + ph - 1) / cell;
-        if (this.vx > 0) {
-            let right : i32 = (this.x + pw - 1) / cell;
+        let top : i32 = self.y / cell;
+        let bot : i32 = (self.y + ph - 1) / cell;
+        if (self.vx > 0) {
+            let right : i32 = (self.x + pw - 1) / cell;
             if (level.solidRow(right, top, bot)) {
-                this.x = right * cell - pw;
-                this.vx = 0;
+                self.x = right * cell - pw;
+                self.vx = 0;
             }
-        } else if (this.vx < 0) {
-            let left : i32 = this.x / cell;
+        } else if (self.vx < 0) {
+            let left : i32 = self.x / cell;
             if (level.solidRow(left, top, bot)) {
-                this.x = (left + 1) * cell;
-                this.vx = 0;
+                self.x = (left + 1) * cell;
+                self.vx = 0;
             }
         }
     }
 
     /** Apply `vy`, then land or bonk; a head bonk records the tile. */
-    fn stepY(level : Level) : void {
+    fn stepY(mut self, level : Level) : void {
         let cell : i32 = fp;
         let pw : i32 = playerW * cell;
         let ph : i32 = playerH * cell;
-        this.y = this.y + this.vy;
-        let left : i32 = this.x / cell;
-        let right : i32 = (this.x + pw - 1) / cell;
-        this.bonkX = -1;
-        this.bonkY = -1;
-        if (this.vy > 0) {
-            let bottom : i32 = (this.y + ph - 1) / cell;
+        self.y = self.y + self.vy;
+        let left : i32 = self.x / cell;
+        let right : i32 = (self.x + pw - 1) / cell;
+        self.bonkX = -1;
+        self.bonkY = -1;
+        if (self.vy > 0) {
+            let bottom : i32 = (self.y + ph - 1) / cell;
             if (level.solidCol(bottom, left, right)) {
-                this.y = bottom * cell - ph;
-                this.vy = 0;
-                this.onGround = true;
+                self.y = bottom * cell - ph;
+                self.vy = 0;
+                self.onGround = true;
             }
-        } else if (this.vy < 0) {
-            let topr : i32 = this.y / cell;
+        } else if (self.vy < 0) {
+            let topr : i32 = self.y / cell;
             if (level.solidCol(topr, left, right)) {
-                this.y = (topr + 1) * cell;
-                this.vy = 0;
+                self.y = (topr + 1) * cell;
+                self.vy = 0;
                 if (isSolid(level.at(left, topr))) {
-                    this.bonkX = left;
+                    self.bonkX = left;
                 } else {
-                    this.bonkX = right;
+                    self.bonkX = right;
                 }
-                this.bonkY = topr;
+                self.bonkY = topr;
             }
         }
     }

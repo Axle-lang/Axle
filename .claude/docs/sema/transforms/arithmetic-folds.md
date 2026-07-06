@@ -35,7 +35,7 @@ Doesn't touch expressions with a single non-literal operand.
 | `!!b` | `b` |
 
 The purity gate (`is_side_effect_free`) accepts only literals / locals /
-params / `this` and pure-arith trees over them; it refuses `Field` /
+params / `self` and pure-arith trees over them; it refuses `Field` /
 `Index` / `Call` / `Unary`. It guards the rewrites that *drop* an
 operand: `x % 1 → 0` may only erase a pure `x` (an impure one might carry
 a bound check or call), `c ? x : x → x` may only drop a pure `c`, and

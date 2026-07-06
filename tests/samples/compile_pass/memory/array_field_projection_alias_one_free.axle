@@ -10,8 +10,8 @@ class Obj {
     buf : i32[];
 
     constructor() {
-        this.buf = malloc<i32>(4);
-        this.buf[0] = 7;
+        self.buf = malloc<i32>(4);
+        self.buf[0] = 7;
     }
 }
 

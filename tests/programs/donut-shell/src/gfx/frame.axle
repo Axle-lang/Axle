@@ -36,18 +36,18 @@ class Frame {
 
     /** Allocate both buffers for the configured screen and clear them. */
     constructor() {
-        this.n = screenW * screenH;
-        this.zbuf = malloc<f64>(this.n);
-        this.lum = malloc<i32>(this.n);
-        this.clear();
+        self.n = screenW * screenH;
+        self.zbuf = malloc<f64>(self.n);
+        self.lum = malloc<i32>(self.n);
+        self.clear();
     }
 
     /** Reset the buffers for a new frame. */
-    fn clear() : void {
+    fn clear(mut self) : void {
         let i : i32 = 0;
-        while (i < this.n) {
-            this.zbuf[i] = 0.0;
-            this.lum[i] = 0 - 1;
+        while (i < self.n) {
+            self.zbuf[i] = 0.0;
+            self.lum[i] = 0 - 1;
             i = i + 1;
         }
     }
@@ -56,7 +56,7 @@ class Frame {
      * Rasterise the torus rotated by `a` (about X) and `b` (about Z)
      * into the buffers, depth-tested.
      */
-    fn renderTorus(a : f64, b : f64) : void {
+    fn renderTorus(mut self, a : f64, b : f64) : void {
         let w : i32 = screenW;
         let h : i32 = screenH;
         let sA : f64 = Math::sin(a);
@@ -95,12 +95,12 @@ class Frame {
 
                 if (lum > 0.0 && xp >= 0 && xp < w && yp >= 0 && yp < h) {
                     let idx : i32 = yp * w + xp;
-                    if (ooz > this.zbuf[idx]) {
-                        this.zbuf[idx] = ooz;
+                    if (ooz > self.zbuf[idx]) {
+                        self.zbuf[idx] = ooz;
                         let li : i32 = Math::floorToInt(lum * 8.0) as i32;
                         if (li < 0) { li = 0; }
                         if (li > 11) { li = 11; }
-                        this.lum[idx] = li;
+                        self.lum[idx] = li;
                     }
                 }
                 phi = phi + phiStep;
@@ -110,7 +110,7 @@ class Frame {
     }
 
     /** Paint the brightness buffer as one coloured frame. */
-    fn draw() : void {
+    fn draw(self) : void {
         let w : i32 = screenW;
         let h : i32 = screenH;
         let sb : StringBuilder = new StringBuilder();
@@ -118,7 +118,7 @@ class Frame {
         while (y < h) {
             let x : i32 = 0;
             while (x < w) {
-                let li : i32 = this.lum[y * w + x];
+                let li : i32 = self.lum[y * w + x];
                 if (li < 0) {
                     sb.append(" ");
                 } else {

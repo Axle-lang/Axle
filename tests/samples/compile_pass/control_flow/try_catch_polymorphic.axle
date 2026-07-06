@@ -19,7 +19,7 @@ exception BadInput : AppError {
 
     constructor(message : string, detail : i32) {
         super(message);
-        this.detail = detail;
+        self.detail = detail;
     }
 }
 

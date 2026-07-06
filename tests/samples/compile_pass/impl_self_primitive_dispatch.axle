@@ -6,9 +6,9 @@
 // and a method call on that primitive (`x.double()`) dispatches statically
 // to it. No codegen change: the impl-Self method is an ordinary function.
 trait Doubler {
-    fn double() : i32;
+    fn double(self) : i32;
     impl Self {
-        i32 => this * 2,
+        i32 => self * 2,
     }
 }
 

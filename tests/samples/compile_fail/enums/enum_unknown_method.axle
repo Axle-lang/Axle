@@ -8,7 +8,7 @@ enum Light {
     Green,
 
     fn code(self) : i32 {
-        return match this {
+        return match self {
             Light::Red => 0,
             Light::Green => 1,
         };

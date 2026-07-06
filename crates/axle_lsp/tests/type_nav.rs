@@ -27,7 +27,7 @@ fn col_of(src: &str, line: u32, needle: &str) -> u32 {
 #[test]
 fn type_definition_jumps_to_value_class() {
     let src = "\
-class Point { x : i32, fn get() : i32 { return this.x; } }
+class Point { x : i32, fn get(self) : i32 { return self.x; } }
 fn main() : void { let p = new Point(); p.get(); }
 ";
     let doc = doc_with(src);
@@ -44,8 +44,8 @@ fn main() : void { let p = new Point(); p.get(); }
 #[test]
 fn implementation_finds_subtype() {
     let src = "\
-class Greeter { fn handle() : i32 { return 7; } }
-class Bot : Greeter { value : i32, constructor(v : i32) { this.value = v; } }
+class Greeter { fn handle(self) : i32 { return 7; } }
+class Bot : Greeter { value : i32, constructor(v : i32) { self.value = v; } }
 fn use_g(g : Greeter) : void { g.handle(); }
 ";
     let doc = doc_with(src);

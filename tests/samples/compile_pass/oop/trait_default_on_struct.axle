@@ -5,10 +5,10 @@
 // receiver. Dispatched through a `Greeter`-typed slot, the box shim reaches
 // the grafted default, which calls back into `Bot.base`. 6 + 1 = 7.
 trait Greeter {
-    fn base() : i32;
+    fn base(self) : i32;
 
-    fn greet() : i32 {
-        return this.base() + 1;
+    fn greet(self) : i32 {
+        return self.base() + 1;
     }
 }
 
@@ -16,7 +16,7 @@ struct Bot : Greeter {
     v : i32;
 
     fn base(self) : i32 {
-        return this.v;
+        return self.v;
     }
 }
 

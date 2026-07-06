@@ -15,10 +15,10 @@ exception ConfigError : AppError {
 
     constructor(line : i32, message : string) {
         super(message);
-        this.line = line;
+        self.line = line;
     }
     fn isFatal() : bool {
-        return this.line > 100;
+        return self.line > 100;
     }
 }
 

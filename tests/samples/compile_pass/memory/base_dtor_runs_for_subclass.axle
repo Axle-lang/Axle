@@ -15,11 +15,11 @@ class Loud {
     cell : i64;
 
     constructor(c : i64) {
-        this.cell = c;
+        self.cell = c;
     }
     drop() {
         unsafe {
-            let p : ptr<i32> = this.cell as ptr<i32>;
+            let p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -30,7 +30,7 @@ class Quiet : Loud {
 
     constructor(c : i64) {
         super(c);
-        this.tag = 7;
+        self.tag = 7;
     }
 }
 

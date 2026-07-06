@@ -6,7 +6,7 @@
 // each branch.
 class Box {
     n: i32,
-    constructor(v: i32) { this.n = v; }
+    constructor(v: i32) { self.n = v; }
 }
 
 fn pick(a : Box, b : Box) : Box {

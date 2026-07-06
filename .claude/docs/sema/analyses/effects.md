@@ -60,7 +60,7 @@ pub struct PurityInfo {
 ```
 
 Today sema's classifier is conservative — a function that's purely
-arithmetic over locals + params + literals + `this` (plus
+arithmetic over locals + params + literals + `self` (plus
 `Return(maybe_pure_expr)`) maps to `None`; anything else falls back to
 `Unknown`. The richer variants (`ReadOnly`, `WriteOnly`, `ArgMem*`)
 are reserved for the deeper walker that will land alongside the

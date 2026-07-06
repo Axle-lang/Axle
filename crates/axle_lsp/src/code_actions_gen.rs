@@ -167,7 +167,7 @@ fn generate_constructor(
         .join(", ");
     let assigns = fields
         .iter()
-        .map(|f| format!("        this.{} = {};", f.name, f.name))
+        .map(|f| format!("        self.{} = {};", f.name, f.name))
         .collect::<Vec<_>>()
         .join("\n");
     let text = format!("\n    constructor({params}) {{\n{assigns}\n    }}\n");

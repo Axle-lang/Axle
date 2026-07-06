@@ -13,10 +13,10 @@ use std::ffi::libc::mem::libc_free;
 
 class Guard {
     cell : i64;
-    constructor(c : i64) { this.cell = c; }
+    constructor(c : i64) { self.cell = c; }
     drop() {
         unsafe {
-            let p : ptr<i32> = this.cell as ptr<i32>;
+            let p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -24,9 +24,9 @@ class Guard {
 
 class Box {
     slot : Shared<Guard>[];
-    constructor() { this.slot = malloc<Shared<Guard>>(2); }
-    fn put(g : Shared<Guard>) {
-        this.slot[0] = g;
+    constructor() { self.slot = malloc<Shared<Guard>>(2); }
+    fn put(mut self, g : Shared<Guard>) {
+        self.slot[0] = g;
     }
 }
 

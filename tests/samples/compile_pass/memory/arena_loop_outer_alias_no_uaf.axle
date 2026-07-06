@@ -21,7 +21,7 @@ class Wrap {
     value : i64;
 
     constructor(v : i64) {
-        this.value = v;
+        self.value = v;
     }
 }
 

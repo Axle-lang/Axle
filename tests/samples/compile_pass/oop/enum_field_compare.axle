@@ -19,13 +19,13 @@ class User {
     role : Role;
 
     constructor(own role : Role) {
-        this.role = role;
+        self.role = role;
     }
-    fn isAdmin() : bool {
-        return this.role == Role::ADMIN;
+    fn isAdmin(self) : bool {
+        return self.role == Role::ADMIN;
     }
-    fn sameRoleAs(other : User) : bool {
-        return this.role == other.role;
+    fn sameRoleAs(self, other : User) : bool {
+        return self.role == other.role;
     }
 }
 

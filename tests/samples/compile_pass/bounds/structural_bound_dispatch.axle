@@ -5,17 +5,17 @@
 // structural-satisfaction graft supplies it. The sibling `structural_bound_ok`
 // only checks the bound; this one exercises the dispatch the row backs.
 trait Sized {
-    fn size() : i32;
+    fn size(self) : i32;
 }
 class Box {
     n : i32;
-    constructor(n : i32) { this.n = n; }
-    fn size() : i32 { return this.n; }
+    constructor(n : i32) { self.n = n; }
+    fn size(self) : i32 { return self.n; }
 }
 class Holder<T : Sized> {
     value : T;
-    constructor(own value : T) { this.value = value; }
-    fn measure() : i32 { return this.value.size(); }
+    constructor(own value : T) { self.value = value; }
+    fn measure(self) : i32 { return self.value.size(); }
 }
 fn main() : i32 {
     let h : Holder<Box> = new Holder<Box>(new Box(7));

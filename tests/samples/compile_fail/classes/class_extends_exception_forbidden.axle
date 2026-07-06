@@ -4,7 +4,7 @@
 class MyError : Exception {
     code: i32,
     constructor(c: i32) {
-        this.code = c;
+        self.code = c;
     }
 }
 

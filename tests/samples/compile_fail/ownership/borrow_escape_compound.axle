@@ -11,15 +11,15 @@
 // isolation (exactly one E0513, on `it`).
 class Node {
     n: i32,
-    constructor(v: i32) { this.n = v; }
+    constructor(v: i32) { self.n = v; }
 }
 
 class Holder {
     item: Node,
-    constructor(own seed : Node) { this.item = seed; }
+    constructor(own seed : Node) { self.item = seed; }
 
-    fn stash(it : Node) : void {
-        this.item += it;   // E0513: the borrow `it` is stored in a field
+    fn stash(mut self, it : Node) : void {
+        self.item += it;   // E0513: the borrow `it` is stored in a field
     }
 }
 

@@ -22,11 +22,11 @@ const SRC: &str = "\
 class Engine {
   power : i32,
   %
-  fn rev() : i32 { return this.power; }
+  fn rev(self) : i32 { return self.power; }
 }
 class Car {
   engine : Engine,
-  fn go() : i32 {
+  fn go(self) : i32 {
     let e : Engine = new Engine();
     return e.rev();
   }

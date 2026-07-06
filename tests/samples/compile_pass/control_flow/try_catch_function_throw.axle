@@ -9,7 +9,7 @@ exception MyError {
 
     constructor(message : string, code : i32) {
         super(message);
-        this.code = code;
+        self.code = code;
     }
 }
 

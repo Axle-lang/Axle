@@ -6,10 +6,10 @@
 class Counter {
     value : i32,
     constructor(start : i32) {
-        this.value = start;
+        self.value = start;
     }
-    fn scale(factor : i32) : i32 {
-        return this.value * factor;
+    fn scale(self, factor : i32) : i32 {
+        return self.value * factor;
     }
 }
 

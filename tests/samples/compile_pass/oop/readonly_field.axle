@@ -8,14 +8,14 @@ class Counter {
     count          : i32;
 
     constructor(start : i32) {
-        this.start = start; // OK: readonly write inside the ctor
-        this.count = start;
+        self.start = start; // OK: readonly write inside the ctor
+        self.count = start;
     }
-    fn advance() : void {
-        this.count = this.count + 1; // plain field — writable anywhere
+    fn advance(mut self) : void {
+        self.count = self.count + 1; // plain field — writable anywhere
     }
-    fn delta() : i32 {
-        return this.count - this.start; // readonly field read — always fine
+    fn delta(self) : i32 {
+        return self.count - self.start; // readonly field read — always fine
     }
 }
 

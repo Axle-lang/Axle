@@ -7,10 +7,10 @@ class Counter {
     value : i32;
 
     constructor(initial : i32) {
-        this.value = initial;
+        self.value = initial;
     }
-    fn add(delta : i32) : i32 {
-        return this.value + delta;
+    fn add(self, delta : i32) : i32 {
+        return self.value + delta;
     }
 }
 

@@ -61,7 +61,7 @@ A field-bearing stdlib class is synthesised in one of three shapes:
   `__axle_stdlib_<stem>_C_<m>(handle, …)`. Backed by Rust `#[axle_native]`.
 - **Exception heap class** — in the Throwable hierarchy (`is_exception_heap`).
   A heap struct; `register_exception_ctor` synthesises a real
-  `this.message = message` ctor body so `super(message)` links.
+  `self.message = message` ctor body so `super(message)` links.
 - **Regular heap class** — has fields **and** at least one Axle-body method
   (`is_native == false`, body compiled into `stdlib.bc`). Not a handle: the
   instance is a heap struct pointer, `new C()` runs the standard

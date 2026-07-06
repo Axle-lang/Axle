@@ -3,7 +3,7 @@
 // covers it: `Marker` lists `i32`, so `Tagged<i32>` passes `<K: Marker>`
 // even though `i32` has no class `:`.
 trait Marker {
-    fn mark() : i32;
+    fn mark(self) : i32;
     impl Self {
         i32 => markI32,
     }
@@ -19,7 +19,7 @@ class Tagged<K : Marker> {
     v : K;
 
     constructor(v : K) {
-        this.v = v;
+        self.v = v;
     }
 }
 

@@ -138,7 +138,7 @@ confined".
 |---|---|
 | `pub` | **The sole visibility keyword.** On a top-level item (`fn` / `struct` / `class` / `enum` / `const`) it exports the item **across the crate boundary**; without it an item is crate-private (visible only within its own crate). On a field it is the public marker; the absence of `pub` is private. The Java-style `public` / `private` / `protected` spellings are not keywords. See [Crates & workspaces](#crates--workspaces). |
 | `static` | Class-level (not instance) |
-| `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
+| `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
@@ -234,14 +234,15 @@ class MyClass : Parent, Iface1, Iface2 {
 
     constructor(x : i32) {
         super(0);
-        this.field = x;
+        self.field = x;
     }
 
     drop() {
         // destructor
     }
 
-    fn method(p : T) : R { ... }
+    fn method(self, p : T) : R { ... }
+    fn mutate(mut self, p : T) { ... }
     static fn factory() : MyClass { ... }
 }
 ```
@@ -255,6 +256,14 @@ class MyClass : Parent, Iface1, Iface2 {
   parameters). The compiler still synthesises per-field cleanup; the
   `drop()` body runs first. A class with no `drop()` relies entirely on
   the synthesised destructor.
+- **Instance methods name their receiver as the first parameter** —
+  `self` (a read-only borrow of the instance), `mut self` (writes to
+  fields are visible on the caller's binding), or `own self` (consumes
+  the instance). The body refers to the instance through `self`; `self`
+  is read-only unless the method declares `mut self`. Constructors and
+  `drop()` keep an implicit mutable receiver (their bodies use `self`
+  and may write fields). A method with **no** `self` receiver is a
+  **static** (class-level) member, called on the type with `::`.
 - Static members with one-time init guard. **Static access uses `::`**, not
   `.`: `Console::println(…)`, `Math::sqrt(x)`, `MyClass::staticMethod(…)`.
   A static member reached with `.` is **E0027** (the `.` operator is for
@@ -317,8 +326,8 @@ struct Point {
     y: i32,
 
     fn new(x : i32, y : i32) : Point { return Point { x: x, y: y }; } // associated fn
-    fn sum(self) : i32 { return this.x + this.y; }                    // read receiver
-    fn shift(mut self, dx : i32) { this.x = this.x + dx; }            // mutating receiver
+    fn sum(self) : i32 { return self.x + self.y; }                    // read receiver
+    fn shift(mut self, dx : i32) { self.x = self.x + dx; }            // mutating receiver
 }
 
 let p : Point = Point::new(3, 4);       // associated fn, called on the type
@@ -340,7 +349,8 @@ p.shift(10);                            // `mut self` — the write is visible o
 - **Methods.** An **instance method** names its receiver as the first
   parameter — `self` (read borrow), `mut self` (writes visible to the
   caller), or `own self` (consume) — and refers to the struct through
-  `this` in the body. Because a struct is a value type, the receiver is
+  `self` in the body. `self` is read-only unless the method declares
+  `mut self`. Because a struct is a value type, the receiver is
   passed by pointer to the caller's storage, which is what makes a
   `mut self` write visible on the caller's binding. A method with **no**
   `self` receiver is an **associated function**, called on the type
@@ -369,15 +379,15 @@ that equips types it owns (primitives, stdlib) with the capability without a
 
 ```axle
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
 class Mem : Reader {                 // class Mem : Reader, Other for more supertypes
     v : i32,
     constructor(v : i32) {
-        this.v = v;
+        self.v = v;
     }
-    fn read() : i32 {
-        return this.v;
+    fn read(self) : i32 {
+        return self.v;
     }
 }
 // dynamic dispatch
@@ -423,9 +433,9 @@ free function — switching on a type parameter in scope:
 class Tag<T> {
     v : T,
     constructor(v : T) {
-        this.v = v;
+        self.v = v;
     }
-    fn tag() : i32 {
+    fn tag(self) : i32 {
         return match type T { i32 => 1, f64 => 2, _ => 0 };
     }
 }
@@ -445,8 +455,8 @@ class Point {
     x : i32,
     y : i32,
     constructor(x : i32, y : i32) {
-        this.x = x;
-        this.y = y;
+        self.x = x;
+        self.y = y;
     }
 }
 ```
@@ -518,7 +528,7 @@ enum Shape {
     Rect(i32, i32),
 
     fn area(self) : i32 {
-        return match this {           // `this` is the enum value
+        return match self {           // `self` is the enum value
             Shape::Circle(r) => r * r,
             Shape::Rect(w, h) => w * h,
         };
@@ -533,10 +543,11 @@ let a : i32   = s.area();             // instance method, value receiver
 
 - **Methods.** An **instance method** names its receiver as the first
   parameter — `self`, `mut self`, or `own self` — and refers to the enum
-  through `this`. Because an enum is a value type, the receiver is passed
-  **by value**: `this` is the enum value itself, so `match this` dispatches
+  through `self`; `self` is read-only unless the method declares `mut self`.
+  Because an enum is a value type, the receiver is passed
+  **by value**: `self` is the enum value itself, so `match self` dispatches
   on the receiver's variant with no pointer to dereference. A `mut self`
-  body therefore mutates the callee's local copy only (reassigning `this`
+  body therefore mutates the callee's local copy only (reassigning `self`
   is not an lvalue); a transforming method returns a new value instead.
 - A method with **no** `self` receiver is an **associated function**, called
   on the type (`Shape::unit()`); it typically builds and returns a variant.
@@ -667,7 +678,7 @@ exception NotFound {
     path : string,                       // own field; `message` is inherited
     constructor(path : string) {
         super("not found: " + path);     // forward the message to Exception
-        this.path = path;
+        self.path = path;
     }
 }
 exception BadInput : RuntimeException {         // subclass another exception
@@ -679,10 +690,10 @@ exception Timeout {
     ms : i64,
     constructor(message : string, ms : i64) {
         super(message);
-        this.ms = ms;
+        self.ms = ms;
     }
-    fn seconds() : i64 {
-        return this.ms / 1000;
+    fn seconds(self) : i64 {
+        return self.ms / 1000;
     }
 }
 ```

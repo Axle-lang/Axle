@@ -5,7 +5,7 @@
 // the boxed enum by value to the inherent `area`, whose `match this` reads
 // the variant. `compute` dispatches dynamically; `Circle(5)` → 5*5 = 25.
 trait Area {
-    fn area() : i32;
+    fn area(self) : i32;
 }
 
 enum Shape : Area {
@@ -13,7 +13,7 @@ enum Shape : Area {
     Rect(i32, i32),
 
     fn area(self) : i32 {
-        return match this {
+        return match self {
             Shape::Circle(r) => r * r,
             Shape::Rect(w, h) => w * h,
         };

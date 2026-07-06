@@ -6,7 +6,7 @@
 class Widget {
     id: i32,
     constructor(v: i32) {
-        this.id = v;
+        self.id = v;
     }
 }
 

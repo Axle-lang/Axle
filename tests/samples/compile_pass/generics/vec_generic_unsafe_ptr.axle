@@ -15,38 +15,38 @@ class Vec<T> {
 
     constructor() {
         unsafe {
-            this.data = libc_malloc(128) as i64;
+            self.data = libc_malloc(128) as i64;
         }
-        this.len = 0;
-        this.cap = 16;
+        self.len = 0;
+        self.cap = 16;
     }
-    fn size() : i32 {
-        return this.len;
+    fn size(self) : i32 {
+        return self.len;
     }
-    fn add(value : T) : void {
-        if (this.len >= this.cap) {
-            this.cap = this.cap * 2;
+    fn add(mut self, value : T) : void {
+        if (self.len >= self.cap) {
+            self.cap = self.cap * 2;
             unsafe {
-                this.data = libc_realloc(this.data as ptr, (this.cap as i64) * 8) as i64;
+                self.data = libc_realloc(self.data as ptr, (self.cap as i64) * 8) as i64;
             }
         }
         unsafe {
-            let slot : ptr<T> = (this.data + (this.len as i64) * 8) as ptr<T>;
+            let slot : ptr<T> = (self.data + (self.len as i64) * 8) as ptr<T>;
             *slot = value;
         }
-        this.len = this.len + 1;
+        self.len = self.len + 1;
     }
-    fn get(index : i32) : T {
+    fn get(self, index : i32) : T {
         unsafe {
-            let slot : ptr<T> = (this.data + (index as i64) * 8) as ptr<T>;
+            let slot : ptr<T> = (self.data + (index as i64) * 8) as ptr<T>;
             return *slot;
         }
     }
-    fn dispose() : void {
+    fn dispose(mut self) : void {
         unsafe {
-            libc_free(this.data as ptr);
+            libc_free(self.data as ptr);
         }
-        this.data = 0;
+        self.data = 0;
     }
 }
 

@@ -15,7 +15,7 @@ enum Direction {
     }
 
     fn index(self) : i32 {
-        return match this {
+        return match self {
             Direction::North => 0,
             Direction::East => 1,
             Direction::South => 2,

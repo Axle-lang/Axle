@@ -98,7 +98,7 @@ return, or a store into a field / array element / through a pointer
 (`obj.f = b`, `arr[i] = b`, `*p = b`) surfaces **E0513** (a value laundered
 through a value-position conditional is destructured into its branches, so each
 is itself a return position). The receiver `self` is exempt (builder-pattern
-`return this`), and a `Shared<T>` stored into a field / element is co-ownership,
+`return self`), and a `Shared<T>` stored into a field / element is co-ownership,
 not an escape.
 
 Which parameter types the check tracks is the exhaustive `is_escapable_ref`

@@ -26,7 +26,7 @@ instance). The trait surface carries:
   (`type_def::fill_trait_default_bodies`, from `lower_decls::on_class`) lowers
   the AST default body against the class into that reserved id
   (`convert_default_method`, a `Method`-kind free function pinned on the class
-  so `this.…` resolves). **Static dispatch** (concrete receiver) falls back
+  so `self.…` resolves). **Static dispatch** (concrete receiver) falls back
   through `trait_fallback::try_trait_default_method` → `HirCallTarget::Function`.
   **Dynamic dispatch** (trait-typed receiver) works because the graft fid fills
   the omitted contract slot in `program.trait_vtables`
@@ -44,7 +44,7 @@ instance). The trait surface carries:
   and **delegation** forms each lower (pass 1 `preregister_ids` reserves a
   slot, pass 3 `trait_def::lower_impl_self_bodies` fills it) into a free
   function recorded in `program.impl_self_methods`; a delegation `i32 => g`
-  desugars to `{ return g(this, <method params>); }`. A direct call on a
+  desugars to `{ return g(self, <method params>); }`. A direct call on a
   concrete primitive (`(42).double()`) dispatches statically to that function.
   Only `unsupported` is non-callable (it satisfies a bound but lowers to no
   method).
@@ -119,7 +119,7 @@ omitted defaulted method, pass 3 lowers its body against the implementer; the
 box shim then reaches it through `trait_default_impl_for`. The two value kinds
 differ only in the grafted body's receiver shape — a **struct** takes `self` by
 pointer (`convert_default_method`, like an inherent struct method), an **enum**
-**by value** (`convert_default_method_value`, so `match this` in the default
+**by value** (`convert_default_method_value`, so `match self` in the default
 reads the variant tag) — and the shim passes the receiver in whichever shape
 that body's own `self` slot declares.
 Only value types whose fields / payloads are trivially-copyable scalars are
@@ -190,7 +190,7 @@ across two independent `HirProgram`s:
 - **FunctionId** (free-function call targets) → by qualified name.
 - **StringId** (`StringLiteral`, e.g. a `throw` message) → re-interned into
   the user program's string table.
-- **MethodId** (internal `this.method(…)` call *slots*) → re-mapped in a
+- **MethodId** (internal `self.method(…)` call *slots*) → re-mapped in a
   post-backfill pass (`remap_template_method_slots`): the ctor sits in the
   stdlib slot table but is filtered + appended on the user side, so the slots
   shift. `HirNodeId`s are re-allocated.
@@ -230,7 +230,7 @@ satisfies the trait by any of three paths:
    producing an incomplete row.
 
 A bound the argument cannot satisfy is **E0601**. A bound's methods are
-**callable through the type parameter**: `this.v.mark()` where `v : T`
+**callable through the type parameter**: `self.v.mark()` where `v : T`
 resolves against the bound contract via
 `calls::trait_fallback::try_bound_param_method` and dispatches to the type
 argument's method (`HirCallTarget::TraitMethod` — a class argument dispatches

@@ -6,7 +6,7 @@
 // concrete-scrutinee path), so no unresolved `match type` node reaches codegen.
 class W<T> {
     constructor() {}
-    fn pick() : i32 {
+    fn pick(self) : i32 {
         return match type T {
             i64 => 8,
         };

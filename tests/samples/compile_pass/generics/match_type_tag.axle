@@ -12,9 +12,9 @@ class Tagged<T> {
     value : T;
 
     constructor(v : T) {
-        this.value = v;
+        self.value = v;
     }
-    fn tag() : i32 {
+    fn tag(self) : i32 {
         return match type T {
             i32 => 1,
             i64 => 2,

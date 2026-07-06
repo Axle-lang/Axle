@@ -7,16 +7,16 @@
 // with the grafted default, so this dispatches instead of hitting an empty
 // row (which previously ICE'd in codegen). 3*2+1 = 7.
 trait Counter {
-    fn base() : i32;
-    fn doubled() : i32 {
-        return this.base() * 2 + 1;
+    fn base(self) : i32;
+    fn doubled(self) : i32 {
+        return self.base() * 2 + 1;
     }
 }
 
 class C : Counter {
     n : i32,
-    constructor(n : i32) { this.n = n; }
-    fn base() : i32 { return this.n; }
+    constructor(n : i32) { self.n = n; }
+    fn base(self) : i32 { return self.n; }
 }
 
 fn run(c : Counter) : i32 {

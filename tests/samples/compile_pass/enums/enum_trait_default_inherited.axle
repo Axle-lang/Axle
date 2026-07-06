@@ -7,10 +7,10 @@
 // passes the boxed enum by value to the grafted default, which calls back into
 // `Shape.base` — whose `match this` reads the variant tag. Circle → 6, +1 = 7.
 trait Area {
-    fn base() : i32;
+    fn base(self) : i32;
 
-    fn describe() : i32 {
-        return this.base() + 1;
+    fn describe(self) : i32 {
+        return self.base() + 1;
     }
 }
 
@@ -19,7 +19,7 @@ enum Shape : Area {
     Square,
 
     fn base(self) : i32 {
-        return match this {
+        return match self {
             Shape::Circle => 6,
             Shape::Square => 4,
         };

@@ -13,28 +13,28 @@
 // total: 7 + 30 = 37
 
 trait Mob {
-    fn power() : i32;
+    fn power(self) : i32;
 }
 
 trait Flies {
-    fn flee() : i32;
+    fn flee(self) : i32;
 }
 
 class Bird : Mob, Flies {
     constructor() {}
-    fn power() : i32 { return 1; }
-    fn flee() : i32 { return 10; }
+    fn power(self) : i32 { return 1; }
+    fn flee(self) : i32 { return 10; }
 }
 
 class Goblin : Mob {
     constructor() {}
-    fn power() : i32 { return 2; }
+    fn power(self) : i32 { return 2; }
 }
 
 class Bat : Mob, Flies {
     constructor() {}
-    fn power() : i32 { return 4; }
-    fn flee() : i32 { return 20; }
+    fn power(self) : i32 { return 4; }
+    fn flee(self) : i32 { return 20; }
 }
 
 fn main() : i32 {

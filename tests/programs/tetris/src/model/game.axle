@@ -36,21 +36,21 @@ class Game : World {
 
     /** A fresh game with the first piece spawned. */
     constructor() {
-        this.board = new Board();
-        this.nextType = pieceFromIndex(nextRangeI32(0, 7));
-        this.score = 0;
-        this.lines = 0;
-        this.over = false;
-        this.ptype = PieceKind::I;
-        this.rot = 0;
-        this.px = 0;
-        this.py = 0;
-        this.gravity = 0;
-        this.spawnPiece();
+        self.board = new Board();
+        self.nextType = pieceFromIndex(nextRangeI32(0, 7));
+        self.score = 0;
+        self.lines = 0;
+        self.over = false;
+        self.ptype = PieceKind::I;
+        self.rot = 0;
+        self.px = 0;
+        self.py = 0;
+        self.gravity = 0;
+        self.spawnPiece();
     }
 
     /** Whether `(kind, rot)` at `(x, y)` overlaps a wall or a locked cell. */
-    fn collides(kind : PieceKind, rot : i32, x : i32, y : i32) : bool {
+    fn collides(self, kind : PieceKind, rot : i32, x : i32, y : i32) : bool {
         let idx : i32 = 0;
         while (idx < 4) {
             let cx : i32 = x + pieceCellCol(kind, rot, idx);
@@ -58,7 +58,7 @@ class Game : World {
             if (cx < 0 || cx >= boardWidth || cy < 0 || cy >= boardHeight) {
                 return true;
             }
-            if (this.board.occupied(cx, cy)) {
+            if (self.board.occupied(cx, cy)) {
                 return true;
             }
             idx = idx + 1;
@@ -67,112 +67,112 @@ class Game : World {
     }
 
     /** Bring in the queued piece; flag game over if it can't be placed. */
-    fn spawnPiece() : void {
-        this.ptype = this.nextType;
-        this.rot = 0;
-        this.px = boardWidth / 2 - 2;
-        this.py = 0;
-        this.nextType = pieceFromIndex(nextRangeI32(0, 7));
-        if (this.collides(this.ptype, this.rot, this.px, this.py)) {
-            this.over = true;
+    fn spawnPiece(mut self) : void {
+        self.ptype = self.nextType;
+        self.rot = 0;
+        self.px = boardWidth / 2 - 2;
+        self.py = 0;
+        self.nextType = pieceFromIndex(nextRangeI32(0, 7));
+        if (self.collides(self.ptype, self.rot, self.px, self.py)) {
+            self.over = true;
         }
     }
 
     /** Try to shift the piece; returns whether it moved. */
-    fn moveBy(dx : i32, dy : i32) : bool {
-        if (!this.collides(this.ptype, this.rot, this.px + dx, this.py + dy)) {
-            this.px = this.px + dx;
-            this.py = this.py + dy;
+    fn moveBy(mut self, dx : i32, dy : i32) : bool {
+        if (!self.collides(self.ptype, self.rot, self.px + dx, self.py + dy)) {
+            self.px = self.px + dx;
+            self.py = self.py + dy;
             return true;
         }
         return false;
     }
 
     /** Rotate clockwise, nudging sideways (wall kick) if blocked. */
-    fn rotate() : void {
-        let nr : i32 = (this.rot + 1) % 4;
-        if (!this.collides(this.ptype, nr, this.px, this.py)) {
-            this.rot = nr;
+    fn rotate(mut self) : void {
+        let nr : i32 = (self.rot + 1) % 4;
+        if (!self.collides(self.ptype, nr, self.px, self.py)) {
+            self.rot = nr;
             return;
         }
-        if (!this.collides(this.ptype, nr, this.px - 1, this.py)) {
-            this.px = this.px - 1;
-            this.rot = nr;
+        if (!self.collides(self.ptype, nr, self.px - 1, self.py)) {
+            self.px = self.px - 1;
+            self.rot = nr;
             return;
         }
-        if (!this.collides(this.ptype, nr, this.px + 1, this.py)) {
-            this.px = this.px + 1;
-            this.rot = nr;
+        if (!self.collides(self.ptype, nr, self.px + 1, self.py)) {
+            self.px = self.px + 1;
+            self.rot = nr;
             return;
         }
-        if (!this.collides(this.ptype, nr, this.px - 2, this.py)) {
-            this.px = this.px - 2;
-            this.rot = nr;
+        if (!self.collides(self.ptype, nr, self.px - 2, self.py)) {
+            self.px = self.px - 2;
+            self.rot = nr;
             return;
         }
-        if (!this.collides(this.ptype, nr, this.px + 2, this.py)) {
-            this.px = this.px + 2;
-            this.rot = nr;
+        if (!self.collides(self.ptype, nr, self.px + 2, self.py)) {
+            self.px = self.px + 2;
+            self.rot = nr;
         }
     }
 
     /** Stamp the piece into the well, clear lines, and spawn the next. */
-    fn lockPiece() : void {
+    fn lockPiece(mut self) : void {
         let idx : i32 = 0;
         while (idx < 4) {
-            let cx : i32 = this.px + pieceCellCol(this.ptype, this.rot, idx);
-            let cy : i32 = this.py + pieceCellRow(this.ptype, this.rot, idx);
-            this.board.setCell(cx, cy, pieceColor(this.ptype) as i32);
+            let cx : i32 = self.px + pieceCellCol(self.ptype, self.rot, idx);
+            let cy : i32 = self.py + pieceCellRow(self.ptype, self.rot, idx);
+            self.board.setCell(cx, cy, pieceColor(self.ptype) as i32);
             idx = idx + 1;
         }
-        let n : i32 = this.board.clearLines();
+        let n : i32 = self.board.clearLines();
         if (n > 0) {
-            this.lines = this.lines + n;
-            this.score = this.score + scoreForLines(n);
+            self.lines = self.lines + n;
+            self.score = self.score + scoreForLines(n);
         }
-        this.spawnPiece();
+        self.spawnPiece();
     }
 
     /** Fall one row; lock in place if it can't. */
-    fn softDrop() : void {
-        if (!this.moveBy(0, 1)) {
-            this.lockPiece();
+    fn softDrop(mut self) : void {
+        if (!self.moveBy(0, 1)) {
+            self.lockPiece();
         }
     }
 
     /** Drop straight to the bottom and lock. */
-    fn hardDrop() : void {
-        while (this.moveBy(0, 1)) {}
-        this.lockPiece();
+    fn hardDrop(mut self) : void {
+        while (self.moveBy(0, 1)) {}
+        self.lockPiece();
     }
 
     /** Colour to draw at `(x, y)`: the falling piece overrides the well. */
-    fn cellColorAt(x : i32, y : i32) : Color {
+    fn cellColorAt(self, x : i32, y : i32) : Color {
         let idx : i32 = 0;
         while (idx < 4) {
-            let cx : i32 = this.px + pieceCellCol(this.ptype, this.rot, idx);
-            let cy : i32 = this.py + pieceCellRow(this.ptype, this.rot, idx);
+            let cx : i32 = self.px + pieceCellCol(self.ptype, self.rot, idx);
+            let cy : i32 = self.py + pieceCellRow(self.ptype, self.rot, idx);
             if (cx == x && cy == y) {
-                return pieceColor(this.ptype);
+                return pieceColor(self.ptype);
             }
             idx = idx + 1;
         }
-        return colorOf(this.board.at(x, y));
+        return colorOf(self.board.at(x, y));
     }
 
     /** Route a steering command to the piece; quit / idle are no-ops here. */
-    fn applyCommand(a : Action) : void {
+    fn applyCommand(mut self, a : Action) : void {
         match a {
-            Action::Left => { let _ = this.moveBy(-1, 0); }
-            Action::Right => { let _ = this.moveBy(1, 0); }
-            Action::Rotate => { this.rotate(); }
+            Action::Left => { let _ = self.moveBy(-1, 0); }
+            Action::Right => { let _ = self.moveBy(1, 0); }
+            Action::Rotate => { self.rotate(); }
             Action::Soft => {
-                this.softDrop();
-                this.gravity = 0;
+                self.softDrop();
+                self.gravity = 0;
             }
             Action::Hard => {
-                this.hardDrop();
-                this.gravity = 0;
+                self.hardDrop();
+                self.gravity = 0;
             }
             Action::None => {}
             Action::Quit => {}
@@ -180,16 +180,16 @@ class Game : World {
     }
 
     /** Advance one frame: apply gravity once the counter tops out. */
-    fn step() : void {
-        this.gravity = this.gravity + 1;
-        if (this.gravity >= gravityFrames) {
-            this.softDrop();
-            this.gravity = 0;
+    fn step(mut self) : void {
+        self.gravity = self.gravity + 1;
+        if (self.gravity >= gravityFrames) {
+            self.softDrop();
+            self.gravity = 0;
         }
     }
 
     /** Whether the well has topped out. */
-    fn finished() : bool {
-        return this.over;
+    fn finished(self) : bool {
+        return self.over;
     }
 }

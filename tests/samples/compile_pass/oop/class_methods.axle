@@ -5,13 +5,13 @@ class Counter {
     value : i32;
 
     constructor(initial : i32) {
-        this.value = initial;
+        self.value = initial;
     }
-    fn bump() : i32 {
-        this.value = this.value + 1;
-        return this.value;
+    fn bump(mut self) : i32 {
+        self.value = self.value + 1;
+        return self.value;
     }
-    fn double() : i32 {
+    fn double(self) : i32 {
         return value + value;
     }
 }

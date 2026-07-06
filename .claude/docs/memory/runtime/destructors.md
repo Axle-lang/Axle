@@ -46,7 +46,7 @@ class Buffer {
     handle : i32,
 
     drop() {
-        close(this.handle);
+        close(self.handle);
     }
 }
 ```

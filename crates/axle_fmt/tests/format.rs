@@ -35,12 +35,12 @@ fn test_function_with_params_is_normalised() {
 fn test_class_with_field_and_method_lays_out() {
     // A blank line separates the field block from the methods, even though
     // the source glued them together.
-    let src = "class Point{x:i32 y:i32 fn sum():i32{return this.x+this.y;}}\n";
+    let src = "class Point{x:i32 y:i32 fn sum(self):i32{return self.x+self.y;}}\n";
     let out = fmt(src);
     let expected = "class Point {\n    \
         x : i32;\n    \
         y : i32;\n\n    \
-        fn sum() : i32 {\n        return this.x + this.y;\n    }\n}\n";
+        fn sum(self) : i32 {\n        return self.x + self.y;\n    }\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out, "class formatting is idempotent");
 }
@@ -197,10 +197,10 @@ fn test_trailing_comments_skip_alignment_when_too_ragged() {
 fn test_class_blank_line_inserted_between_fields_and_methods() {
     // The author wrote no blank line between the last field and the first
     // method; the formatter inserts one and is idempotent.
-    let src = "class C {\n    a : i32;\n    fn m() : i32 { return this.a; }\n}\n";
+    let src = "class C {\n    a : i32;\n    fn m(self) : i32 { return self.a; }\n}\n";
     let out = fmt(src);
     assert!(
-        out.contains("    a : i32;\n\n    fn m()"),
+        out.contains("    a : i32;\n\n    fn m(self)"),
         "a blank line separates fields from methods: {out:?}"
     );
     assert_eq!(fmt(&out), out, "the inserted blank is idempotent");

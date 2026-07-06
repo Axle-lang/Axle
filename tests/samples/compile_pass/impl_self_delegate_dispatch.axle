@@ -6,7 +6,7 @@
 // (The inline-expression and block branch forms are covered by
 // `impl_self_primitive_dispatch.axle` and `arrow_arm_syntax.axle`.)
 trait Adder {
-    fn addTo(n : i32) : i32;
+    fn addTo(self, n : i32) : i32;
     impl Self {
         i32 => addImpl,
     }

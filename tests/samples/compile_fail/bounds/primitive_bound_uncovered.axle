@@ -2,7 +2,7 @@
 // `Marker`'s `impl Self` table covers only `i32`, so `Tagged<f64>` does
 // not satisfy `<K: Marker>` — the bound is rejected at instantiation.
 trait Marker {
-    fn mark() : i32;
+    fn mark(self) : i32;
     impl Self {
         i32 => markI32,
     }
@@ -16,7 +16,7 @@ fn markI32(self : i32) : i32 {
 
 class Tagged<K: Marker> {
     v : K,
-    constructor(v : K) { this.v = v; }
+    constructor(v : K) { self.v = v; }
 }
 
 fn use_it(t : Tagged<f64>) : i32 {

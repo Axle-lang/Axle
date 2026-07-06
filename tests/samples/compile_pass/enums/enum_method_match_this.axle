@@ -9,7 +9,7 @@ enum Shape {
     Rect(i32, i32),
 
     fn area(self) : i32 {
-        return match this {
+        return match self {
             Shape::Circle(r) => r * r,
             Shape::Rect(w, h) => w * h,
         };

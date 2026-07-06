@@ -6,8 +6,8 @@ class Pair {
     b : i32;
 
     constructor(first : i32, second : i32) {
-        this.a = first;
-        this.b = second;
+        self.a = first;
+        self.b = second;
     }
 }
 

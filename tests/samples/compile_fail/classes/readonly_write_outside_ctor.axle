@@ -6,11 +6,11 @@ class Box {
     readonly value : i32,
 
     constructor(value : i32) {
-        this.value = value;   // OK
+        self.value = value;   // OK
     }
 
-    fn reset() : void {
-        this.value = 0;       // E0004: readonly write outside the constructor
+    fn reset(mut self) : void {
+        self.value = 0;       // E0004: readonly write outside the constructor
     }
 }
 

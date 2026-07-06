@@ -11,8 +11,8 @@
 
 class Box<T> {
     value : T,
-    constructor(v : T) { this.value = v; }
-    fn get() : T { return this.value; }
+    constructor(v : T) { self.value = v; }
+    fn get(self) : T { return self.value; }
 }
 
 class IntBox : Box<i32> {

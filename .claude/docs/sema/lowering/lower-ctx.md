@@ -44,7 +44,7 @@ Survives the whole sema run.
 | `current_locals: Vec<HirLocal>` | locals introduced by the function being converted; drained into the resulting `HirFunction` at the end of assembly |
 | `current_class: Option<TypeId>` | `Some(_)` while lowering a method/ctor/dtor body |
 | `current_self_param: Option<ParamId>` | `ParamId` of the implicit `self` |
-| `current_ctor_class: Option<TypeId>` | `Some(_)` only while lowering a **constructor** body; lets `lvalue::convert` permit `readonly`-field writes on `this` in the ctor and reject them everywhere else |
+| `current_ctor_class: Option<TypeId>` | `Some(_)` only while lowering a **constructor** body; lets `lvalue::convert` permit `readonly`-field writes on `self` in the ctor and reject them everywhere else |
 | `current_value_self: Option<(ParamId, HirType)>` | by-value `Self` receiver while lowering a trait `impl Self` body for a primitive |
 | `bounds_scope: BoundsScope` | compile-time integer-range table |
 | `null_scope: NullScope` | null-narrowing table |

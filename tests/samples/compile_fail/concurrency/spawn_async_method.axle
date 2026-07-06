@@ -4,7 +4,7 @@
 // are gated. The method-receiver target must hit the same E0724 gate.
 
 class Worker {
-    async fn job(x : i32) : i32 {
+    async fn job(self, x : i32) : i32 {
         return x;
     }
 }

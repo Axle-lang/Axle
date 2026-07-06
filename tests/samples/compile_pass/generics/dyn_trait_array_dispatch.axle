@@ -9,17 +9,17 @@
 // receiver coming from the array index. Sum = 10 (Widget) + 20 (Panel) +
 // 12 (Shape::Dot 12) = 42.
 trait Draw {
-    fn f() : i32;
+    fn f(self) : i32;
 }
 
 class Widget : Draw {
     v : i32;
 
     constructor(v : i32) {
-        this.v = v;
+        self.v = v;
     }
-    fn f() : i32 {
-        return this.v;
+    fn f(self) : i32 {
+        return self.v;
     }
 }
 
@@ -27,7 +27,7 @@ struct Panel : Draw {
     w : i32;
 
     fn f(self) : i32 {
-        return this.w;
+        return self.w;
     }
 }
 
@@ -36,7 +36,7 @@ enum Shape : Draw {
     Box(i32, i32),
 
     fn f(self) : i32 {
-        return match this {
+        return match self {
             Shape::Dot(r) => r,
             Shape::Box(w, h) => w * h,
         };

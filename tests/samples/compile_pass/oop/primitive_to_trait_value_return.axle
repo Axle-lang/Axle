@@ -14,7 +14,7 @@
 // free); single-free under escape awaits an owned-trait representation.
 
 trait D {
-    fn d() : i32;
+    fn d(self) : i32;
     impl Self {
         i32 => 5,
     }

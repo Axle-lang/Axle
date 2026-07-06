@@ -22,12 +22,12 @@ class Bag2 {
 
     constructor() {
         unsafe {
-            this.buf = libc_malloc(16) as i64;
+            self.buf = libc_malloc(16) as i64;
         }
     }
     drop() {
         unsafe {
-            libc_free(this.buf as ptr);
+            libc_free(self.buf as ptr);
         }
     }
 }

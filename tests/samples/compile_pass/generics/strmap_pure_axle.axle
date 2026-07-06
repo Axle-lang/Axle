@@ -12,72 +12,72 @@ class StrMap {
     len    : i32;
 
     constructor() {
-        this.cap = 16;
-        this.len = 0;
-        this.keys = malloc<string>(16);
-        this.values = malloc<i32>(16);
-        this.states = malloc<i32>(16);
+        self.cap = 16;
+        self.len = 0;
+        self.keys = malloc<string>(16);
+        self.values = malloc<i32>(16);
+        self.states = malloc<i32>(16);
         let i : i32 = 0;
         while (i < 16) {
-            this.states[i] = 0;
+            self.states[i] = 0;
             i = i + 1;
         }
     }
-    fn size() : i32 {
-        return this.len;
+    fn size(self) : i32 {
+        return self.len;
     }
-    fn isEmpty() : bool {
-        return this.len == 0;
+    fn isEmpty(self) : bool {
+        return self.len == 0;
     }
-    fn rehashInto(new_cap : i32) : void {
-        let old_cap : i32 = this.cap;
-        let old_keys : string[] = this.keys;
-        let old_values : i32[] = this.values;
-        let old_states : i32[] = this.states;
-        this.cap = new_cap;
-        this.len = 0;
-        this.keys = malloc<string>(new_cap);
-        this.values = malloc<i32>(new_cap);
-        this.states = malloc<i32>(new_cap);
+    fn rehashInto(mut self, new_cap : i32) : void {
+        let old_cap : i32 = self.cap;
+        let old_keys : string[] = self.keys;
+        let old_values : i32[] = self.values;
+        let old_states : i32[] = self.states;
+        self.cap = new_cap;
+        self.len = 0;
+        self.keys = malloc<string>(new_cap);
+        self.values = malloc<i32>(new_cap);
+        self.states = malloc<i32>(new_cap);
         let j : i32 = 0;
         while (j < new_cap) {
-            this.states[j] = 0;
+            self.states[j] = 0;
             j = j + 1;
         }
         let r : i32 = 0;
         while (r < old_cap) {
             if (old_states[r] == 1) {
-                this.put(old_keys[r], old_values[r]);
+                self.put(old_keys[r], old_values[r]);
             }
             r = r + 1;
         }
     }
-    fn put(key : string, value : i32) : void {
-        if ((this.len * 4) >= (this.cap * 3)) {
-            this.rehashInto(this.cap * 2);
+    fn put(mut self, key : string, value : i32) : void {
+        if ((self.len * 4) >= (self.cap * 3)) {
+            self.rehashInto(self.cap * 2);
         }
         let h : i64 = fnv1aBytes(key);
-        let mask : i32 = this.cap - 1;
+        let mask : i32 = self.cap - 1;
         let i : i32 = (h as i32) & mask;
         let tomb : i32 = 0 - 1;
         let probed : i32 = 0;
-        while (probed < this.cap) {
-            let st : i32 = this.states[i];
+        while (probed < self.cap) {
+            let st : i32 = self.states[i];
             if (st == 0) {
                 let insert_at : i32 = i;
                 if (tomb >= 0) { insert_at = tomb; }
-                this.keys[insert_at] = key;
-                this.values[insert_at] = value;
-                this.states[insert_at] = 1;
-                this.len = this.len + 1;
+                self.keys[insert_at] = key;
+                self.values[insert_at] = value;
+                self.states[insert_at] = 1;
+                self.len = self.len + 1;
                 return;
             }
             if (st == 2) {
                 if (tomb < 0) { tomb = i; }
             }
             if (st == 1) {
-                if (this.keys[i].equals(key)) {
-                    this.values[i] = value;
+                if (self.keys[i].equals(key)) {
+                    self.values[i] = value;
                     return;
                 }
             }
@@ -85,17 +85,17 @@ class StrMap {
             probed = probed + 1;
         }
     }
-    fn get(key : string) : i32 {
+    fn get(self, key : string) : i32 {
         let h : i64 = fnv1aBytes(key);
-        let mask : i32 = this.cap - 1;
+        let mask : i32 = self.cap - 1;
         let i : i32 = (h as i32) & mask;
         let probed : i32 = 0;
-        while (probed < this.cap) {
-            let st : i32 = this.states[i];
+        while (probed < self.cap) {
+            let st : i32 = self.states[i];
             if (st == 0) { return 0 - 1; }
             if (st == 1) {
-                if (this.keys[i].equals(key)) {
-                    return this.values[i];
+                if (self.keys[i].equals(key)) {
+                    return self.values[i];
                 }
             }
             i = (i + 1) & mask;
@@ -103,34 +103,34 @@ class StrMap {
         }
         return 0 - 1;
     }
-    fn containsKey(key : string) : bool {
+    fn containsKey(self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);
-        let mask : i32 = this.cap - 1;
+        let mask : i32 = self.cap - 1;
         let i : i32 = (h as i32) & mask;
         let probed : i32 = 0;
-        while (probed < this.cap) {
-            let st : i32 = this.states[i];
+        while (probed < self.cap) {
+            let st : i32 = self.states[i];
             if (st == 0) { return false; }
             if (st == 1) {
-                if (this.keys[i].equals(key)) { return true; }
+                if (self.keys[i].equals(key)) { return true; }
             }
             i = (i + 1) & mask;
             probed = probed + 1;
         }
         return false;
     }
-    fn removeKey(key : string) : bool {
+    fn removeKey(mut self, key : string) : bool {
         let h : i64 = fnv1aBytes(key);
-        let mask : i32 = this.cap - 1;
+        let mask : i32 = self.cap - 1;
         let i : i32 = (h as i32) & mask;
         let probed : i32 = 0;
-        while (probed < this.cap) {
-            let st : i32 = this.states[i];
+        while (probed < self.cap) {
+            let st : i32 = self.states[i];
             if (st == 0) { return false; }
             if (st == 1) {
-                if (this.keys[i].equals(key)) {
-                    this.states[i] = 2;
-                    this.len = this.len - 1;
+                if (self.keys[i].equals(key)) {
+                    self.states[i] = 2;
+                    self.len = self.len - 1;
                     return true;
                 }
             }

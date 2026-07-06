@@ -8,12 +8,12 @@
 exception BaseErr {}
 
 trait Greet {
-    fn greet() : i32;
+    fn greet(self) : i32;
 }
 
 class Boom : BaseErr, Greet {
     constructor() {}
-    fn greet() : i32 { return 1; }
+    fn greet(self) : i32 { return 1; }
 }
 
 fn main() : i32 {

@@ -6,13 +6,13 @@
 // it as `own`.
 class Node {
     n: i32,
-    constructor(v: i32) { this.n = v; }
+    constructor(v: i32) { self.n = v; }
 }
 
 class Holder {
     item: Node,
     constructor(it : Node) {
-        this.item = it;   // E0513: the borrow `it` is stored in a field
+        self.item = it;   // E0513: the borrow `it` is stored in a field
     }
 }
 

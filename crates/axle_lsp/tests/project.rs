@@ -157,7 +157,7 @@ fn cross_file_hover_surfaces_sibling_type_doc() {
     // in `main` must recover the doc from the sibling, not only same-file.
     fs::write(
         src.join("world/game.axle"),
-        "/** A game. */\nclass Game {\n  score : i32,\n  constructor() { this.score = 0; }\n}\n",
+        "/** A game. */\nclass Game {\n  score : i32,\n  constructor() { self.score = 0; }\n}\n",
     )
     .unwrap();
     let main = src.join("main.axle");

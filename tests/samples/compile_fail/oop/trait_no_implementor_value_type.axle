@@ -5,7 +5,7 @@
 // typed as `Logger` has no dispatch row to land on — codegen would reach an
 // empty table and ICE. Using it as a parameter type is rejected in sema.
 trait Logger {
-    fn log() : i32;
+    fn log(self) : i32;
 }
 
 fn use_it(l : Logger) : i32 {

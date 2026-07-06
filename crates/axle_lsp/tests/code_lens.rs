@@ -64,7 +64,7 @@ fn test_code_lens_counts_instance_method_references() {
     // `at` is an instance method called once (`b.at(1)`). Instance-method
     // calls lower to `HirCallTarget::Method`, so a lens keyed on the bare
     // function id used to match zero call sites and read "no references".
-    let src = "class Board {\n    w : i32\n    fn at(x : i32) : i32 { return this.w + x; }\n}\nfn helper(b : Board) : i32 { return b.at(1); }\n";
+    let src = "class Board {\n    w : i32\n    fn at(self, x : i32) : i32 { return self.w + x; }\n}\nfn helper(b : Board) : i32 { return b.at(1); }\n";
     let doc = doc_with(src);
     let lenses = code_lens::code_lens(&doc, &uri());
     // The `at` method header sits on line 2.
@@ -89,7 +89,7 @@ fn test_code_lens_far_method_anchors_on_its_own_line() {
         vec!["1"; 120].join(" + ")
     );
     let src = format!(
-        "class Big {{\n    w : i32\n    {}\n    fn far(x : i32) : i32 {{ return this.w + x; }}\n}}\n",
+        "class Big {{\n    w : i32\n    {}\n    fn far(self, x : i32) : i32 {{ return self.w + x; }}\n}}\n",
         pad
     );
     let far_line = src[..src.find("fn far").unwrap()].matches('\n').count() as u32;

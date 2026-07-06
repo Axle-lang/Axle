@@ -19,7 +19,7 @@ let total = cse0 + cse0;            // computed once
 A subexpression is a candidate only when:
 
 - It is a **non-trivial pure-arithmetic tree** — `Unary` / `ArithBinary`
-  / `BitBinary` / `CmpBinary` over locals / params / `this` / literals.
+  / `BitBinary` / `CmpBinary` over locals / params / `self` / literals.
   No memory reads, calls, or allocations.
 - It contains **no `Div` / `Mod`**, so materialising it once before the
   first use never moves a divide-by-zero trap.

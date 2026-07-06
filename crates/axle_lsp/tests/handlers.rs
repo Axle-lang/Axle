@@ -359,9 +359,9 @@ fn pos_after(source: &str, needle: &str) -> Position {
 
 const BOX_SRC: &str = "class Box {\n\
   v : i32,\n\
-  constructor() { this.v = 0; }\n\
+  constructor() { self.v = 0; }\n\
   static fn make() : i32 { return 1; }\n\
-  fn get() : i32 { return this.v; }\n\
+  fn get(self) : i32 { return self.v; }\n\
 }\n\
 fn main() : void {\n\
   let b : Box = new Box();\n\
@@ -468,7 +468,7 @@ fn scoped_completion_on_unknown_namespace_does_not_flood() {
 #[test]
 fn hover_on_class_name_and_typed_variable_shows_axle_doc() {
     use tower_lsp::lsp_types::HoverContents;
-    let src = "/** A 2D point. */\nclass Point {\n  x : i32,\n  constructor(x : i32) { this.x = x; }\n}\nfn main() : void {\n  let p : Point = new Point(3);\n}\n";
+    let src = "/** A 2D point. */\nclass Point {\n  x : i32,\n  constructor(x : i32) { self.x = x; }\n}\nfn main() : void {\n  let p : Point = new Point(3);\n}\n";
     let doc = doc_with(src);
     let text = |p| match hover::hover_at(&doc, p).map(|h| h.contents) {
         Some(HoverContents::Markup(m)) => m.value,

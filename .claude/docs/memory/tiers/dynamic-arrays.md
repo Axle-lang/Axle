@@ -66,7 +66,7 @@ because it is a *move*: `__rehashInto` copies each key/value slot old →
 new (an `Index`-valued store, never re-owned) and the old buffer is freed
 **bare** — a `DropArray` / `FreeArray(None)` with no per-slot walk — so
 each payload lives in exactly one buffer, and only the current
-`this.keys` / `this.values` / `this.data` buffer frees its slots at
+`self.keys` / `self.values` / `self.data` buffer frees its slots at
 collection drop.
 
 ## Bounds safety
@@ -145,7 +145,7 @@ no explicit `drop()` would therefore leak those buffers when an
 instance is destroyed. `hir_builder::synth_dtor` closes that gap: for
 every such class it appends a `Destructor`-kind `HirFunction` whose
 body frees each owned field, in reverse declaration order — a
-`HirStmtKind::FreeArray { ptr: this.field, element_cleanup }` per `T[]`
+`HirStmtKind::FreeArray { ptr: self.field, element_cleanup }` per `T[]`
 field (reusing the same element classification as the local-cleanup
 walk), a `RefcountDec` per `Shared<U>` field, a null-guarded
 `DropOwnedObject { nullable: true }` per single-object `HeapOwned<U>`
@@ -175,7 +175,7 @@ free base is `ptr - ARRAY_HEADER_SIZE` and a `Checked` index reads the
 length at `ptr - 8`. A **local** `let x : T[] = T[N]` is safe because
 `promote_array_size` demotes the binding to the headerless `HeapOwned<T>`
 form, whose scope-exit `DropArray` frees at `ptr` (no header). A **field**
-is never demoted — `this.buf = i32[200]` stores the inline constructor's
+is never demoted — `self.buf = i32[200]` stores the inline constructor's
 value into a genuine `T[]` slot.
 
 An inline `T[N]` is otherwise headerless, and for a small / byte-replicable

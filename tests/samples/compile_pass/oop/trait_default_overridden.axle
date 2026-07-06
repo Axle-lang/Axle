@@ -4,14 +4,14 @@
 // 1, but `C` overrides it to return 9, so `c.val()` runs the class's own
 // method (the override wins; no default is grafted when the class provides it).
 trait Counter {
-    fn val() : i32 {
+    fn val(self) : i32 {
         return 1;
     }
 }
 
 class C : Counter {
     constructor() {}
-    fn val() : i32 {
+    fn val(self) : i32 {
         return 9;
     }
 }

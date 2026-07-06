@@ -13,7 +13,7 @@
 
 class Res {
     tag : i32;
-    constructor(t : i32) { this.tag = t; }
+    constructor(t : i32) { self.tag = t; }
 }
 
 async fn risky(n : i32) : i32 ! ArithmeticException {

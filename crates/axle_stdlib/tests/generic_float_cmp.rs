@@ -34,9 +34,9 @@ fn test_generic_eq_f64_instantiation_lowers_to_bitcode() {
     let src = r#"
         class Box<T> {
             value : T,
-            constructor(v : T) { this.value = v; }
-            fn matches(other : T) : bool { return this.value == other; }
-            fn differs(other : T) : bool { return this.value != other; }
+            constructor(v : T) { self.value = v; }
+            fn matches(self, other : T) : bool { return self.value == other; }
+            fn differs(self, other : T) : bool { return self.value != other; }
         }
         fn main() : i32 {
             let b : Box<f64> = new Box<f64>(1.5);

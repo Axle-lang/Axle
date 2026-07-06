@@ -18,7 +18,7 @@ class Holder {
     tag : Tagged;
 
     constructor() {
-        this.tag = Tagged::Named("hi");
+        self.tag = Tagged::Named("hi");
     }
 }
 

@@ -16,10 +16,10 @@ use std::ffi::libc::mem::libc_free;
 
 class Point {
     cell : i64;
-    constructor(c : i64) { this.cell = c; }
+    constructor(c : i64) { self.cell = c; }
     drop() {
         unsafe {
-            let p : ptr<i32> = this.cell as ptr<i32>;
+            let p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -28,7 +28,7 @@ class Point {
 class Box {
     item : Shared<Point>;
     constructor(p : Shared<Point>) {
-        this.item = p;
+        self.item = p;
     }
 }
 

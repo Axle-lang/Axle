@@ -8,7 +8,7 @@ class Animal {
     legs : i32;
 
     constructor(legs : i32) {
-        this.legs = legs;
+        self.legs = legs;
     }
 }
 
@@ -17,7 +17,7 @@ class Dog : Animal {
 
     constructor(barks : i32) {
         super(4);
-        this.barks = barks;
+        self.barks = barks;
     }
 }
 

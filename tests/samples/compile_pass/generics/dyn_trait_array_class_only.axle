@@ -7,17 +7,17 @@
 // `[N x ptr]` literal owns nothing). Iterating dispatches `.f()` off each
 // element's `__type_id`. Sum = 5 (A) + 20 (B: 10 * 2) = 25.
 trait Draw {
-    fn f() : i32;
+    fn f(self) : i32;
 }
 
 class A : Draw {
     v : i32;
 
     constructor(v : i32) {
-        this.v = v;
+        self.v = v;
     }
-    fn f() : i32 {
-        return this.v;
+    fn f(self) : i32 {
+        return self.v;
     }
 }
 
@@ -25,10 +25,10 @@ class B : Draw {
     v : i32;
 
     constructor(v : i32) {
-        this.v = v;
+        self.v = v;
     }
-    fn f() : i32 {
-        return this.v * 2;
+    fn f(self) : i32 {
+        return self.v * 2;
     }
 }
 

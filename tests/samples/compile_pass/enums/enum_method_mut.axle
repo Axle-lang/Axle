@@ -13,7 +13,7 @@ enum Switch {
 
     fn toggled(mut self) : Switch {
         // A local holds the transformed value; the result is returned by value.
-        let flipped : Switch = match this {
+        let flipped : Switch = match self {
             Switch::Off => Switch::On,
             Switch::On => Switch::Off,
         };
@@ -21,7 +21,7 @@ enum Switch {
     }
 
     fn code(self) : i32 {
-        return match this {
+        return match self {
             Switch::Off => 0,
             Switch::On => 1,
         };

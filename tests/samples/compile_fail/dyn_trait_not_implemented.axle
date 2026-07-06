@@ -5,12 +5,12 @@
 // call site — the same conformance barrier the plain trait-typed
 // parameter enforces.
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
 
 class NotAReader {
     constructor() {}
-    fn other() : i32 { return 1; }
+    fn other(self) : i32 { return 1; }
 }
 
 fn use_reader(r : dyn Reader) : i32 {

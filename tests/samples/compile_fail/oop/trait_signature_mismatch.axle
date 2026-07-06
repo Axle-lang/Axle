@@ -4,13 +4,13 @@
 // signature the trait declares, or the RTTI-backed dispatch would
 // return the wrong shape.
 trait Reader {
-    fn read() : i32;
+    fn read(self) : i32;
 }
 
 class Mem : Reader {
     v : i32,
-    constructor(v : i32) { this.v = v; }
-    fn read() : i64 { return 0; }
+    constructor(v : i32) { self.v = v; }
+    fn read(self) : i64 { return 0; }
 }
 
 fn main() : i32 {

@@ -128,7 +128,7 @@ exhaustiveness (`expr::ctrl::match_expr`).
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |
 | E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
 | E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
-| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `this` for chaining is sound). See [`../sema/checks/borrow-escape.md`](../sema/checks/borrow-escape.md). |
+| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `self` for chaining is sound). See [`../sema/checks/borrow-escape.md`](../sema/checks/borrow-escape.md). |
 
 **Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement; defined in `axle_diagnostics::ErrorCode` but no factory mints them. E0512 — the variant exists in `error::code::ErrorCode` but no factory mints it: `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely, because the cleanup pass emits the matching per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed.
 
@@ -279,7 +279,7 @@ When a compiler stage observes state an earlier pass should have prepared, it su
 | `field_layouts_missing` / `cleanup_local_type_missing` | a type / local table fell out of sync with a later pass |
 | `drop_insertion_scope_imbalance` / `pass_schedule_invalid` | per-block push/pop or pass-order discipline drifted |
 | `stdlib_metadata_unknown_type` / `stdlib_metadata_missing` / `stdlib_metadata_id_drift` | the compiled `stdlib_meta.bin` is out of sync with the running compiler (id tables / injected metadata) |
-| `stdlib_template_slot_name_collision` | two methods share a short name while remapping a generic stdlib template's method slots — internal `this.m(…)` calls would mis-dispatch |
+| `stdlib_template_slot_name_collision` | two methods share a short name while remapping a generic stdlib template's method slots — internal `self.m(…)` calls would mis-dispatch |
 | `instantiation_shape_invalid` / `generic_method_clone_failed` / `builtin_generic_wrapper_desync` | a generic-instantiation invariant broke |
 | `inferred_leaked_into_hir` / `pointer_peel_failed` / `invalid_compound_operator` / `vector_literal_construct_as_method` | a residual node reached a stage that a prior pass should have resolved / rejected |
 
