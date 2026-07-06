@@ -63,23 +63,23 @@ impl HirVisit for ReceiverChecker<'_> {
         match &expr.kind {
             // A write whose target roots at the receiver is a mutation of a
             // read-only `self`.
-            HirExprKind::Assign(a) => {
-                if self.roots_at_receiver_lv(&a.target) {
-                    self.errors
-                        .push(SemanticError::receiver_readonly_write(self.in_method, expr.span));
-                }
+            HirExprKind::Assign(a) if self.roots_at_receiver_lv(&a.target) => {
+                self.errors.push(SemanticError::receiver_readonly_write(
+                    self.in_method,
+                    expr.span,
+                ));
             }
-            HirExprKind::Compound(c) => {
-                if self.roots_at_receiver_lv(&c.target) {
-                    self.errors
-                        .push(SemanticError::receiver_readonly_write(self.in_method, expr.span));
-                }
+            HirExprKind::Compound(c) if self.roots_at_receiver_lv(&c.target) => {
+                self.errors.push(SemanticError::receiver_readonly_write(
+                    self.in_method,
+                    expr.span,
+                ));
             }
-            HirExprKind::IncDec(i) => {
-                if self.roots_at_receiver_lv(&i.target) {
-                    self.errors
-                        .push(SemanticError::receiver_readonly_write(self.in_method, expr.span));
-                }
+            HirExprKind::IncDec(i) if self.roots_at_receiver_lv(&i.target) => {
+                self.errors.push(SemanticError::receiver_readonly_write(
+                    self.in_method,
+                    expr.span,
+                ));
             }
             // Calling a `mut self` / `own self` method with the receiver as the
             // call's receiver mutates it transitively.
@@ -88,18 +88,19 @@ impl HirVisit for ReceiverChecker<'_> {
                     if let Some(recv_arg) = call.args.first() {
                         if self.expr_roots_at_receiver(recv_arg) {
                             let callee = self.program.function(fid);
-                            let mutates = callee
-                                .params
-                                .first()
-                                .is_some_and(|p| {
-                                    p.name == SELF_PARAM_NAME
-                                        && matches!(
-                                            p.ownership,
-                                            OwnershipKind::Mutable | OwnershipKind::Owned
-                                        )
-                                });
+                            let mutates = callee.params.first().is_some_and(|p| {
+                                p.name == SELF_PARAM_NAME
+                                    && matches!(
+                                        p.ownership,
+                                        OwnershipKind::Mutable | OwnershipKind::Owned
+                                    )
+                            });
                             if mutates {
-                                self.errors.push(SemanticError::receiver_readonly_call(self.in_method, &callee.name, expr.span));
+                                self.errors.push(SemanticError::receiver_readonly_call(
+                                    self.in_method,
+                                    &callee.name,
+                                    expr.span,
+                                ));
                             }
                         }
                     }

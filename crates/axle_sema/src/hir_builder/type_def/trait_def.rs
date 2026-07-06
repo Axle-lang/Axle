@@ -35,9 +35,9 @@ fn lower_contract_method(
     // is likewise stripped by `convert_method`). A trait instance-method
     // contract is spelled `fn f(self) : T;`; the receiver is the parser's
     // `self`-named, `Inferred`-typed sentinel.
-    let has_receiver = params
-        .first()
-        .is_some_and(|p| p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred));
+    let has_receiver = params.first().is_some_and(|p| {
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
+    });
     let user_params = if has_receiver { &params[1..] } else { params };
     let params = user_params
         .iter()

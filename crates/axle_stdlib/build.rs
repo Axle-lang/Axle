@@ -856,7 +856,11 @@ fn function_export(
         p.name == axle_hir::naming::SELF_PARAM_NAME
             && matches!(p.param_type, axle_ast::AxleType::Inferred)
     });
-    let user_params = if has_self { &f.params[1..] } else { &f.params[..] };
+    let user_params = if has_self {
+        &f.params[1..]
+    } else {
+        &f.params[..]
+    };
     // Prepend the synthetic receiver only for a genuine instance method — one
     // that declares `self` and is not `static` (matching `convert_method`).
     if let Some(class) = receiver {
@@ -865,7 +869,11 @@ fn function_export(
             param_names.push(axle_hir::naming::SELF_PARAM_NAME.to_string());
         }
     }
-    params.extend(user_params.iter().map(|p| ast_type_to_shallow_ref(&p.param_type)));
+    params.extend(
+        user_params
+            .iter()
+            .map(|p| ast_type_to_shallow_ref(&p.param_type)),
+    );
     param_names.extend(user_params.iter().map(|p| p.name.clone()));
     HirFunctionExport {
         name,

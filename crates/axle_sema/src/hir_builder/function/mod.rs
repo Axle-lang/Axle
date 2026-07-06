@@ -23,12 +23,17 @@
 
 pub(super) mod builder;
 pub(super) mod lower_param;
+mod trait_methods;
+
+pub(crate) use trait_methods::{
+    convert_default_method, convert_default_method_value, convert_impl_self_method,
+};
 
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
 use crate::error::SemanticError;
 use axle_ast::declaration::{
-    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl, TraitMethod,
+    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl,
 };
 use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
@@ -299,133 +304,16 @@ fn has_self_receiver(decl: &AstFunctionDecl) -> bool {
     })
 }
 
-/// The user-visible params of a trait method — its declared params with a
-/// leading `self` / `mut self` receiver stripped (the caller injects the
-/// receiver separately). A trait instance-method contract is spelled
-/// `fn f(self, …)`; the parser encodes the receiver as the `self`-named,
-/// `AxleType::Inferred` sentinel.
-fn trait_method_user_params(method: &TraitMethod) -> &[axle_ast::declaration::Parameter] {
-    let has_receiver = method.params.first().is_some_and(|p| {
-        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred)
-    });
-    if has_receiver {
-        &method.params[1..]
-    } else {
-        &method.params
-    }
-}
-
-/// The declared receiver ownership of a trait method (`self` → `Borrowed`,
-/// `mut self` → `Mutable`, `own self` → `Owned`); `Borrowed` when the contract
-/// declares no receiver. A grafted default inherits it so the receiver
-/// const-correctness check treats the graft exactly as the contract intends.
-fn trait_method_self_ownership(method: &TraitMethod) -> axle_ast::OwnershipKind {
-    method
-        .params
-        .first()
-        .filter(|p| {
-            p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred)
-        })
-        .map(|p| p.ownership)
-        .unwrap_or(axle_ast::OwnershipKind::Borrowed)
-}
-
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
 /// `{Class}::__ctor`. Shape matches `convert_method`: a leading
-/// `self : HeapOwned<ClassType>` bound to `Param(0)` so
-/// `HirExprKind::This` resolves via `cg.params[&0]` in the
-/// codegen, followed by the user-declared arguments. The body is
-/// lowered with `ctx.fn_ctx.current_class` pinned so `this.field` and
-/// bare-name self-field references work inside the body.
+/// `self : HeapOwned<ClassType>` bound to `Param(0)` so `HirExprKind::This`
+/// resolves via `cg.params[&0]` in the codegen, followed by the user-declared
+/// arguments. The body is lowered with `ctx.fn_ctx.current_class` pinned so
+/// `self.field` and bare-name self-field references work inside the body.
 ///
-/// Super-call arguments are lowered as `HirStmtKind::SuperCall`
-/// statements inside the body (see `stmt::misc::super_call`); they
-/// do not appear in the function signature.
-/// Lower a trait `impl Self` branch into a free `HirFunction` keyed by
-/// `key`, with the receiver injected as a leading by-value `self` parameter
-/// (referenced as `this` in the body) followed by the trait method's own
-/// parameters. The signature mirrors the single trait method (`method`);
-/// the body is the branch's expression/block. Used by
-/// [`crate::hir_builder::type_def::lower_impl_self_bodies`] so a concrete
-/// receiver — notably a primitive — can dispatch the trait method as an
-/// ordinary static call.
-pub(crate) fn convert_impl_self_method(
-    ctx: &mut LowerCtx,
-    key: &str,
-    receiver: HirType,
-    method: &TraitMethod,
-    body: &AstBlock,
-    span: Span,
-) -> HirFunction {
-    let return_type = resolve_type(ctx, &method.return_type, span);
-    let throws = resolve_throws(ctx, &method.throws, span);
-    HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_value_self(receiver)
-        .with_params(trait_method_user_params(method))
-        .with_return_type(return_type)
-        .with_throws(throws)
-        .build(body)
-}
-
-/// Lower a trait's default method body grafted onto an implementing class
-/// `class_type_id` that omitted the method. The synthesised function takes
-/// an implicit `self : HeapOwned<User(class)>` and is `pin`ned on the class,
-/// so the default body's `this.<method>()` / `this.<field>` references
-/// resolve against the implementing class (the same mechanism a real class
-/// method uses). The call site dispatches it as a free `Function` with the
-/// receiver prepended (see `try_trait_default_method`).
-pub(crate) fn convert_default_method(
-    ctx: &mut LowerCtx,
-    key: &str,
-    class_type_id: TypeId,
-    method: &TraitMethod,
-    default_body: &AstBlock,
-    span: Span,
-) -> HirFunction {
-    let return_type = resolve_type(ctx, &method.return_type, span);
-    let throws = resolve_throws(ctx, &method.throws, span);
-    HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_self(class_type_id, true, trait_method_self_ownership(method))
-        .with_params(trait_method_user_params(method))
-        .with_return_type(return_type)
-        .with_throws(throws)
-        .pin_class(class_type_id)
-        // `Method` kind (like `convert_method`) so codegen binds the leading
-        // `self` to `Param(0)` and `this` resolves; the call site dispatches
-        // it as a free `Function` with the receiver passed as that param.
-        .with_kind(KindTemplate::Method(class_type_id))
-        .build(default_body)
-}
-
-/// Lower a trait's default method body grafted onto an implementing enum
-/// `enum_type_id` that omitted the method. An enum is a value type, so — unlike
-/// [`convert_default_method`]'s pointer receiver — the receiver is injected **by
-/// value** (`with_value_self`, exactly as [`convert_enum_method`] does for an
-/// inherent enum method): `this` in the default body resolves to a `Param` read
-/// of the enum value, so `match this` reads the variant tag directly. The
-/// value→trait box shim detects the by-value `self` slot and tail-calls it with
-/// the loaded boxed enum as the receiver.
-pub(crate) fn convert_default_method_value(
-    ctx: &mut LowerCtx,
-    key: &str,
-    enum_type_id: TypeId,
-    method: &TraitMethod,
-    default_body: &AstBlock,
-    span: Span,
-) -> HirFunction {
-    let return_type = resolve_type(ctx, &method.return_type, span);
-    let throws = resolve_throws(ctx, &method.throws, span);
-    HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_value_self(HirType::User(enum_type_id))
-        .with_params(trait_method_user_params(method))
-        .with_return_type(return_type)
-        .with_throws(throws)
-        // `Method` kind (like `convert_enum_method`) so `this` binds to the
-        // by-value receiver; the box shim dispatches it as a free `Function`.
-        .with_kind(KindTemplate::Method(enum_type_id))
-        .build(default_body)
-}
-
+/// Super-call arguments are lowered as `HirStmtKind::SuperCall` statements
+/// inside the body (see `stmt::misc::super_call`); they do not appear in the
+/// function signature.
 pub(crate) fn convert_constructor(
     ctx: &mut LowerCtx,
     class_name: &str,
