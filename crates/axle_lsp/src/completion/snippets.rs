@@ -41,7 +41,7 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
     ),
     (
         "trait",
-        "trait ${1:Name} {\n\tfn ${2:method}(${3:args}) : ${4:void};$0\n}",
+        "trait ${1:Name} {\n\tfn ${2:method}(self${3:, args}) : ${4:void};$0\n}",
         "Trait declaration (capability contract).",
     ),
     (

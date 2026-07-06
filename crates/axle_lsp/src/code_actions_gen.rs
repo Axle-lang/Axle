@@ -211,11 +211,17 @@ fn implement_methods(
             if existing.contains(m.name.as_str()) {
                 continue;
             }
-            let params = m
-                .params
-                .iter()
-                .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
-                .map(|p| format!("{} : {}", p.name, render::render_type(hir, &p.ty)))
+            // Every trait instance method declares an explicit `self`
+            // receiver; the generated stub leads with `self` (read-only — an
+            // empty body mutates nothing) followed by the contract's user
+            // params (the receiver was already stripped from `m.params`).
+            let params = std::iter::once("self".to_string())
+                .chain(
+                    m.params
+                        .iter()
+                        .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+                        .map(|p| format!("{} : {}", p.name, render::render_type(hir, &p.ty))),
+                )
                 .collect::<Vec<_>>()
                 .join(", ");
             let ret = render::render_type(hir, &m.return_type);

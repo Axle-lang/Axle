@@ -100,12 +100,13 @@ exhaustiveness (`expr::ctrl::match_expr`).
 | `variant_pattern_arity` | a variant pattern binding the wrong field count |
 | `match_not_exhaustive_enum` | a `match` missing variants (names the gap) |
 
-## Ownership declaration (E0281-E0282)
+## Ownership declaration (E0281-E0283)
 
 | Code | Trigger |
 |---|---|
 | E0281 | `mut<T>` parameter declared but never mutated |
 | E0282 | *(retired, never minted)* refcount op on non-`Shared<T>` operand — the variant is reserved in `error/code.rs` but no factory raises it; `axle_diagnostics` aliases the legacy name onto E0503 |
+| E0283 | mutation through a read-only `self` receiver — a field write, or a call to a `mut self` / `own self` method, in a method declared `self` (not `mut self`). Declare the method `mut self` to write the receiver. Raised by `hir_checks::ownership::receiver_mut`; constructors / destructors carry an implicitly mutable receiver and are exempt |
 
 **Retired** : E0280 (`own<T>` consumed twice, counter-based) — superseded by the branch-aware flow walker E0501. The legacy name resolves through `axle_diagnostics::ErrorCode::legacy_name` so old snapshot tests and external references keep working.
 
