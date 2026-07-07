@@ -135,8 +135,8 @@ pub enum HirExprKind {
         discriminant: i64,
         payload: Vec<HirExpr>,
     },
-    /// `this` / `self`.
-    This,
+    /// `self` — the method/constructor receiver.
+    SelfExpr,
 
     // === Operators (partitioned by family) ===
     ArithBinary(HirArithBinary),

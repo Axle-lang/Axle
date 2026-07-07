@@ -93,7 +93,7 @@ impl IntrinsicLowering {
 ///
 /// This enum lets codegen avoid *parsing* the function name
 /// (`Class::method` / `Class::__ctor`) to recover the containing class
-/// — and avoids re-deriving `current_this` from the parameter list.
+/// — and avoids re-deriving `current_self` from the parameter list.
 /// The `self_param` for methods, constructors, and destructors lives
 /// directly on the kind.
 ///
@@ -273,8 +273,8 @@ pub struct HirFunction {
     /// Codegen reads the flag at every `new T(args)` site to decide
     /// whether the pre-ctor `memset(self, 0)` can be skipped — saves
     /// a memset per heap allocation when the ctor is provably
-    /// total. Conservative: only top-level `this.field = value`
-    /// statements count (no `if cond { this.x = 1 }` paths). Class
+    /// total. Conservative: only top-level `self.field = value`
+    /// statements count (no `if cond { self.x = 1 }` paths). Class
     /// hierarchies (any `base` set) and zero-field structs always
     /// stay `false`.
     pub ctor_inits_all: bool,

@@ -78,7 +78,7 @@ impl HirExpr {
             | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::EnumCtor { .. }
-            | HirExprKind::This
+            | HirExprKind::SelfExpr
             | HirExprKind::ArithBinary(_)
             | HirExprKind::CmpBinary(_)
             | HirExprKind::LogicBinary(_)

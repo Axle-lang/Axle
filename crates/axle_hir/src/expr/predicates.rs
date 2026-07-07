@@ -35,17 +35,17 @@ impl HirExpr {
     }
 
     /// `true` when `self` is a pure-leaf reference — a `Local`,
-    /// `Param`, or `This`. A rewrite may duplicate or drop one of
+    /// `Param`, or `SelfExpr`. A rewrite may duplicate or drop one of
     /// these without re-ordering a side effect.
     pub fn is_pure_leaf(&self) -> bool {
         matches!(
             self.kind,
-            HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::This
+            HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
         )
     }
 
     /// `true` when `self` and `other` denote the same pure-leaf value:
-    /// the same `Local` / `Param` / `This`, or an equal `IntLiteral` /
+    /// the same `Local` / `Param` / `SelfExpr`, or an equal `IntLiteral` /
     /// `BoolLiteral` / `CharLiteral` / `StringLiteral` — every leaf
     /// whose payload is `Eq`.
     ///
@@ -60,7 +60,7 @@ impl HirExpr {
         match (&self.kind, &other.kind) {
             (HirExprKind::Local(a), HirExprKind::Local(b)) => a == b,
             (HirExprKind::Param(a), HirExprKind::Param(b)) => a == b,
-            (HirExprKind::This, HirExprKind::This) => true,
+            (HirExprKind::SelfExpr, HirExprKind::SelfExpr) => true,
             (HirExprKind::IntLiteral(a), HirExprKind::IntLiteral(b)) => a == b,
             (HirExprKind::BoolLiteral(a), HirExprKind::BoolLiteral(b)) => a == b,
             (HirExprKind::CharLiteral(a), HirExprKind::CharLiteral(b)) => a == b,
@@ -70,7 +70,7 @@ impl HirExpr {
     }
 
     /// `true` iff `self` is a side-effect-free arithmetic / read tree
-    /// over locals, params, literals, and `this`. The accepted shape
+    /// over locals, params, literals, and `self`. The accepted shape
     /// is recursive over `Unary` / `ArithBinary` / `CmpBinary` /
     /// `BitBinary` operands; everything else (`Call`, allocations,
     /// `Index` / `Field`, branches, …) returns `false`.
@@ -114,7 +114,7 @@ impl HirExpr {
             | HirExprKind::NullLiteral
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
-            | HirExprKind::This => true,
+            | HirExprKind::SelfExpr => true,
             // Memory reads — read-only iff the read sub-expressions are.
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.receiver.is_read_only_expr(),
             HirExprKind::Index(i) => i.receiver.is_read_only_expr() && i.idx.is_read_only_expr(),
@@ -184,7 +184,7 @@ impl HirExpr {
     /// - `None` — `self` is **outside** the trivial-leaf whitelist;
     ///   callers reject the whole expression.
     /// - `Some(vec![])` — pure leaf (literal / `Local` / `Param` /
-    ///   `This`); no children to recurse into.
+    ///   `SelfExpr`); no children to recurse into.
     /// - `Some(...)` — recursive case (`Unary`, `ArithBinary`,
     ///   `CmpBinary`, `BitBinary`); children to descend into.
     ///
@@ -199,7 +199,7 @@ impl HirExpr {
             | HirExprKind::CharLiteral(_)
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
-            | HirExprKind::This => Some(Vec::new()),
+            | HirExprKind::SelfExpr => Some(Vec::new()),
             HirExprKind::Unary(u) => Some(vec![&u.operand]),
             HirExprKind::ArithBinary(ab) => Some(vec![&ab.lhs, &ab.rhs]),
             HirExprKind::CmpBinary(cb) => Some(vec![&cb.lhs, &cb.rhs]),
@@ -275,7 +275,7 @@ impl HirExpr {
             | HirExprKind::CharLiteral(_)
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
-            | HirExprKind::This => Some(Vec::new()),
+            | HirExprKind::SelfExpr => Some(Vec::new()),
             HirExprKind::Unary(u) => Some(vec![&mut u.operand]),
             HirExprKind::ArithBinary(ab) => Some(vec![&mut ab.lhs, &mut ab.rhs]),
             HirExprKind::CmpBinary(cb) => Some(vec![&mut cb.lhs, &mut cb.rhs]),

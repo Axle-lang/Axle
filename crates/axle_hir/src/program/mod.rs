@@ -95,14 +95,15 @@ pub struct HirProgram {
     /// can't accidentally smuggle a non-handle TypeId into the
     /// set and break the i32-vs-pointer ABI.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
-    /// TypeIds of stdlib-synthesised classes in the `Throwable`
-    /// hierarchy. A separate marker is needed because synthesised
-    /// stdlib classes carry `base: None` (their parent's fields are
-    /// flattened into the child's layout), so the chain walker can't
-    /// distinguish them from a user-declared bare class that happens
-    /// to share a name. Populated by
-    /// `axle_sema::stdlib_class::synthesize`; consumed by
-    /// [`Self::class_is_throwable`].
+    /// TypeIds of the *stdlib-synthesised* exception types (a subset of
+    /// all [`HirTypeDef::Exception`] types — user exceptions are excluded).
+    /// Throwability itself is the `Exception` variant ([`Self::class_is_throwable`]);
+    /// this narrower set marks only the stdlib ones, whose local `TypeId`
+    /// differs from the user program's for the same class. Codegen's
+    /// `throw` lowering reads it to route a stdlib-exception throw through
+    /// the runtime's name→id registry (`axle_native_throw`) instead of the
+    /// raw id, so a `catch` matches across the crate boundary. Populated by
+    /// `axle_sema::stdlib_class::synthesize`.
     pub stdlib_exception_classes: std::collections::HashSet<TypeId>,
     /// Next available `HirNodeId` value. Sema's `LowerCtx` mints ids
     /// during AST→HIR conversion; this field is the high-water mark

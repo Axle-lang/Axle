@@ -77,6 +77,28 @@ pub enum HirTypeDef {
         /// Span of the class identifier in the source declaration.
         span: Span,
     },
+    /// A throwable type declared with the `exception` keyword. Structurally
+    /// a heap aggregate (name / base / fields / methods, same carrier shape
+    /// as `Class`), but a **distinct circuit**: it is never dispatched by
+    /// reading its RTTI tag, its hierarchy is rooted at `Throwable` (not
+    /// `Object`), catch matching rides its own `subclass_closure`, and its
+    /// layout keeps the trailing `__type_id` so `message` stays at offset 0
+    /// (the runtime `ExceptionPayload` ABI). Sema stamps this variant from
+    /// `ClassDecl::is_exception`; `HirProgram::class_is_throwable` is the
+    /// single, authoritative test for it. Non-generic by convention.
+    Exception {
+        name: String,
+        /// Parent exception. `None` only for the root `Throwable`.
+        base: Option<TypeId>,
+        /// Traits declared after the base in `exception E : Base, Trait`.
+        traits: Vec<TypeId>,
+        fields: Vec<HirField>,
+        /// Method ids (bodies live as top-level `HirFunction` entries after
+        /// sema synthesis), same contract as `Class::methods`.
+        methods: Vec<FunctionId>,
+        /// Span of the exception identifier in the source declaration.
+        span: Span,
+    },
     Trait {
         name: String,
         /// Method signatures the trait requires.
@@ -107,7 +129,7 @@ pub enum HirTypeDef {
         /// declaration position). `MethodId.0` indexes this vec — the same
         /// contract the `Struct` / `Class` variants carry. An enum is a value
         /// type with static dispatch: the receiver is the enum value passed
-        /// by value (`this` reads it directly, so `match this` sees the
+        /// by value (`self` reads it directly, so `match this` sees the
         /// variant), never through a vtable or RTTI tag.
         methods: Vec<FunctionId>,
         /// Span of the enum identifier in the source declaration.

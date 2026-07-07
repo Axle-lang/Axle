@@ -222,7 +222,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::Local(_)
         | HirExprKind::Param(_)
         | HirExprKind::Global(_)
-        | HirExprKind::This
+        | HirExprKind::SelfExpr
         | HirExprKind::Lambda(_)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}

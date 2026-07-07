@@ -47,7 +47,7 @@ pub fn ctor_of(class: &str) -> String {
 /// `"__ctor"` (ctor / dtor, `::` separator). A bare name is returned
 /// unchanged. The SSOT both the stdlib build (slot-name table) and
 /// user-side synthesis (method-slot remap) key on, so a generic class's
-/// internal `this.method(…)` calls resolve to the same slot on both sides.
+/// internal `self.method(…)` calls resolve to the same slot on both sides.
 pub fn short_method_name(full: &str) -> &str {
     if let Some((_, m)) = full.rsplit_once('.') {
         m
@@ -116,7 +116,7 @@ pub const INTERNAL_PREFIX: &str = "__";
 /// Used on both sides of the sema/codegen boundary so the two always
 /// agree on the same spelling — the param is named `self` when
 /// constructed in `hir_builder::function` and matched verbatim in
-/// `hir_codegen::functions` to locate `current_this`.
+/// `hir_codegen::functions` to locate `current_self`.
 pub const SELF_PARAM_NAME: &str = "self";
 
 /// Built-in single-arg generic wrapper: `Task<T>` — thread-based
@@ -279,14 +279,16 @@ pub const CHECKED_EXCEPTION_NAMES: &[&str] = &[
     "TimeoutException",
 ];
 
-/// Canonical names of the throwable stdlib classes — the
+/// Canonical names of the throwable stdlib types — the
 /// [`EXCEPTION_CLASS_ROOTS`] roots plus every concrete subclass
 /// declared under `std::lang::lang`. Used only by
-/// `axle_sema::stdlib_class::synthesize` to mark a synthesised class
-/// as throwable when its `extends` chain can't be resolved across
-/// the stdlib / runtime crate boundary (the runtime hosts the roots).
-/// User code is checked id-based via
-/// `HirProgram::stdlib_exception_classes`, not by name.
+/// `axle_sema::stdlib_class::synthesize` to stamp a synthesised type as
+/// the [`HirTypeDef::Exception`] variant when its `extends` chain can't
+/// be resolved across the stdlib / runtime crate boundary (the runtime
+/// hosts the roots). Throwability everywhere else is the variant itself
+/// ([`HirProgram::class_is_throwable`]), never a name match.
+///
+/// [`HirTypeDef::Exception`]: crate::HirTypeDef
 pub const STDLIB_EXCEPTION_NAMES: &[&str] = &[
     "Object",
     "Throwable",

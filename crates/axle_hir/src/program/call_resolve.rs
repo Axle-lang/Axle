@@ -46,7 +46,9 @@ impl HirProgram {
     /// consumer resolving *every* class's ctor builds a batch
     /// `name → FunctionId` index once instead (see `hir_analyses::may_throw`).
     pub fn resolve_ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
-        let HirTypeDef::Class { name, .. } = self.type_def(class) else {
+        let (HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. }) =
+            self.type_def(class)
+        else {
             return None;
         };
         let qualified = crate::naming::ctor_of(name);
@@ -66,9 +68,10 @@ impl HirProgram {
             HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => {
                 implements
             }
-            HirTypeDef::Class { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
-                return Vec::new()
-            }
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. } => return Vec::new(),
         };
         let mut out: Vec<TypeId> = Vec::new();
         for &i in implements {
@@ -84,9 +87,10 @@ impl HirProgram {
     pub fn resolve_value_method_fid(&self, id: TypeId, method: &str) -> Option<FunctionId> {
         let methods = match self.type_def(id) {
             HirTypeDef::Struct { methods, .. } | HirTypeDef::Enum { methods, .. } => methods,
-            HirTypeDef::Class { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
-                return None
-            }
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. } => return None,
         };
         methods.iter().copied().find(|&fid| {
             let name = &self.function(fid).name;

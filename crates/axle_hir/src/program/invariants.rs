@@ -68,7 +68,8 @@ impl HirProgram {
         for (tid, def) in &self.types {
             match def {
                 HirTypeDef::Struct { name, fields, .. }
-                | HirTypeDef::Class { name, fields, .. } => {
+                | HirTypeDef::Class { name, fields, .. }
+                | HirTypeDef::Exception { name, fields, .. } => {
                     for fld in fields {
                         assert_ty_no_error(&fld.ty, || {
                             format!("type `{}` (TypeId({})) field `{}`", name, tid.0, fld.name)
@@ -147,7 +148,7 @@ impl HirProgram {
     /// construction to catch dangling references early.
     pub fn validate_references(&self) {
         for (type_id, def) in &self.types {
-            if let HirTypeDef::Class { methods, .. } = def {
+            if let HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } = def {
                 for &mid in methods {
                     assert!(
                         (mid.0 as usize) < self.functions.len(),
