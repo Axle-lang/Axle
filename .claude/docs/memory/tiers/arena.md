@@ -100,22 +100,46 @@ Post-`escape_promote` HIR:
 let p : Pair* = stack Pair(arena Wrap(param#0), arena Wrap((param#0 + 1)));
 ```
 
-### Limitation: the owned object graph stays on the heap
+### The owned object graph — promoted via constructor inlining
 
-A container that **owns** its children (`a : Wrap` as a field) does not
-reach the arena, and neither do the children. Two independent guards:
+A container that **owns** its children (`a : Wrap` as a field) *does*
+reach the arena, together with its children. The children are allocated
+inside the constructor, where the write target is `self` — a receiver
+parameter — so the per-function frame-escape walker would treat them as
+escaping and keep them on the heap. Two guards blocked promotion: the
+container earns a *synthesised* destructor (the promoter skips every
+class with a dtor), and the child store goes through a `Param` receiver.
 
-1. Owning a heap field earns the class a *synthesised* destructor, and
-   the promoter skips every class with a destructor — an arena pointer
-   handed to `libc::free` would be fatal.
-2. Storing an owned child into `self.a` inside the constructor writes
-   through a `Param` receiver, which the frame-escape fixpoint treats
-   as escaping. Passing the child as a plain borrow instead is rejected
-   upstream by the borrow-escape check (**E0513**).
+The `axle_sema::hir_passes::ctor_inline` pre-check pass lifts both at
+once. At a `let p = new C(pure args)` site whose class `C` is a base-less
+**synth-only-dtor** container with a straight-line constructor (one
+`self.field = new LeafChild(...)` or pure-leaf per field), it splices the
+constructor body in as explicit statements:
 
-So `class Pair { a : Wrap; b : Wrap; }` allocates its `Wrap`s with
-`malloc` and frees them one by one in `Pair::__dtor`. Lifting this is
-tracked in [`../../../roadmap/remaining.md`](../../../roadmap/remaining.md).
+```
+let p : Pair* = stack Pair();          // ctor call elided (recorded site)
+p.a = arena Wrap(v1);                    // self → local receiver
+p.b = arena Wrap(v2);                    // promoted by the existing pass
+```
+
+`self` becomes the container local, so `p.a = new Wrap(...)` is a store
+through a **local** receiver — the intra-function pattern the existing
+arena promotion already handles. The escape pass's guard lift ties each
+single-assignment owned-heap child to the (scope-local) container and
+promotes it to `ArenaAlloc`; when **every** owned field is promoted, the
+container is recorded in `HirProgram::arena_container_bindings` and
+`drop_insertion` **elides** its `StackDtor`. Promotion of every child ⟺
+elision of the destructor is one atomic fact — no `libc::free` ever
+reaches an arena child (the invariant: *an arena object is never reached
+by a `libc::free`*). A child that itself owns heap (a nested container),
+a user-dtor class, a reassigned field, or an escaping container all keep
+the heap path unchanged.
+
+The un-inlined `C::__ctor` stays in the program: an escaping
+`new C(...)` (returned / stored / thrown) still calls it and frees on the
+normal `dtor + free` path. Measured on
+`tests/bench/memory/arena_micro/arena_micro.axle` (`-O0`): 2 `malloc` +
+2 `free` per iteration → **0**, ~14% faster with far lower variance.
 
 ## When codegen emits the mark and the rewind
 

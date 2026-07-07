@@ -25,11 +25,8 @@ read-only-ness, capture) et sur la *position de retour*.
 
 | Prio | Finding | Attribut manquant | Fait sema porteur |
 |---|---|---|---|
-| **P1** | F1 | `dereferenceable(N)` sur params pointeur non-null | `is_nonnull_pointer` + pointee sizé |
-| **P1** | F2 | `readonly` sur params `borrow<T>` | `OwnershipKind::Borrowed` |
-| **P1** | F3 | `nocapture` sur params `borrow<T>` | sémantique borrow (ne survit pas l'appel) — *à confirmer* |
-| **P2** | F4 | `align N` sur params pointeur | alignement datalayout du pointee |
-| **P2** | F5 | `nonnull` en **position retour** (fn renvoyant `own/shared/borrow<T>`) | `is_nonnull_pointer(effective_return_type)` |
+| **P1 ⚠ UNSOUND** | F2 | `readonly` sur params `borrow<T>` | ~~`OwnershipKind::Borrowed`~~ — **insuffisant, voir note** |
+| **P1 ⚠** | F3 | `nocapture` sur params `borrow<T>` | escape (E0513) — sûr pour les *escapable-ref*, PAS pour `Array`/`Function`/… |
 | **P2** | F6 | `memory(argmem: read/write)` (raffinement) | purity ne produit jamais `ArgMem*` |
 | **P3** | F7 | `noalias` + `dereferenceable` en position retour (alloc fraîche) | retour `own<T>` unique — *à confirmer* |
 | **P3** | F8 | `hot` (pas de `@hot`/`hot_functions`) | annotation source absente |
@@ -44,136 +41,36 @@ en annexe (commentaires `declare.rs` / `runtime_attrs.rs` périmés vs code).
 
 ## Findings
 
-### [P1] — **param_attrs/nullness.rs:35-53**, `dereferenceable(N)` jamais émis sur les params pointeur non-null
+> **Résolus (retirés de ce fichier).**
+> - **F1 `dereferenceable(N)` param** — implémenté (`param_attrs::dereferenceable`) :
+>   `dereferenceable(size_of(pointee))` stampé sur les params `own`/`shared`/
+>   `borrow`/`arenaref<Class>` non-null (pointee = classe sizée résolue via
+>   `resolve_struct_type` + le nouvel oracle kernel `AbiLayout`). `weak<T>`
+>   **exclu** (payload potentiellement libéré ⇒ non-déréférençable), primitifs/
+>   `String`/`Array` skippés (`peel_class_id → None`). Vérifié en IR
+>   (`dereferenceable(8)` sur un `Box` param + le `this` du ctor).
+> - **F5 `nonnull` retour** — implémenté (`return_attrs`) : `nonnull` + `noundef`
+>   en position retour quand `is_nonnull_pointer(effective_return_type)`.
+> - **F4 `align N` param** — implémenté à côté de `dereferenceable` dans
+>   `param_attrs::dereferenceable` : `align align_of(pointee)` (via
+>   `AbiLayout::abi_alignment`, gardé `> 1`) sur les mêmes params classe non-null.
+>   Vérifié en IR (`align 4 dereferenceable(8)` sur un `Box` param).
+>
+> ⚠️ **F2 `readonly` / F3 `nocapture` — NON implémentés, réévalués UNSOUND en
+> l'état.** Le fait porteur supposé (`Borrowed` = lecture seule / n'échappe pas)
+> est **aspirationnel, pas appliqué** : (1) `self` est toujours `Borrowed` mais
+> une méthode mute `this.field` (écriture *à travers* le pointeur self) ;
+> (2) un param `Borrowed` classe/struct est librement mutable —
+> `fn f(p : Point) { p.x = 5 }` est **accepté** (sema pose tout param `Mutable`,
+> aucun check ne rejette l'écriture). Donc `readonly` sur un `Borrowed` écrit =
+> **miscompile**. `readonly` correct exige une analyse « writes-through »
+> dédiée (remonter chaque lvalue d'écriture Field/Index/Deref jusqu'à la racine
+> param). `nocapture` n'est sûr que pour les formes *escapable-ref* que E0513
+> traque (exclure `Array`/`Function`/`Task`/`Future`/`Ptr`). Les deux passent
+> en **backlog feature-scale**, pas en projection simple.
 
-- **Attribut manquant** : `dereferenceable(N)` (et `dereferenceable_or_null(N)`
-  pour `Nullable<T>`) sur chaque slot pointeur. L'applier `nullness::apply`
-  pose `nonnull` + `noundef` mais s'arrête là ; le commentaire
-  (`nullness.rs:11-13`) note explicitement que `dereferenceable` est *différé*
-  « it requires `size_of(T)` ». L'API existe pourtant déjà :
-  `attr::api::add_param_dereferenceable` (`ctx/attr/api.rs:150-166`,
-  marquée `#[allow(dead_code)]` — *aucun call site*) et la constante
-  `PARAM_DEREFERENCEABLE` (`ctx/attr/names.rs:33`).
-- **Fait sema qui l'autorise** : `HirType::is_nonnull_pointer()` (le prédicat
-  SSOT lu par `param_abi_attrs::derive`, `param_abi_attrs.rs:129`) garantit que
-  `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>` pointent vers
-  un `T` **complet et alloué**. Pour un pointee de layout fixe, exactement
-  `size_of(T)` octets sont déréférençables. `size_of(T)` est calculable côté
-  codegen via le `type_mapper` que `declare.rs:24-27` utilise déjà pour bâtir
-  la signature. Donc : `nonnull` (déjà stampé `abi_attrs.nonnull`) + layout
-  connu ⇒ `dereferenceable(size_of(T))`. Pour `Nullable<T>` :
-  `dereferenceable_or_null(size_of(T))`.
-- **Gain attendu** : LLVM peut **hisser et spéculer les loads** depuis le param
-  hors d'une boucle (LICM) sans avoir à prouver la déréférençabilité — c'est
-  précisément le déblocage que vise la doc (`attrs-param.md:49` : « let LLVM
-  hoist loads from these params out of loops, CSE between loads/stores, and
-  vectorise copies »). Sans `dereferenceable`, un `for i { use(p.field) }` ne
-  peut hoister le `load p.field` car LLVM ignore si `p` est lisible sur tout le
-  domaine. C'est le manque param le plus net et le plus sûr.
-- **Périmètre/garde** : ne s'applique qu'aux pointees **sizés** (struct user,
-  primitive boxée). Un `Array { .. }` (pointeur sur premier élément, taille
-  dynamique) ⇒ pas de `N` statique, on s'abstient. `String` idem.
-- **Réf** : `attrs-param.md:13-14`, `api.rs:146-166`, `param_abi_attrs.rs:129`.
 
----
 
-### [P1] — **param_attrs/ (aucun applier `readonly`)** vs **param_abi_attrs.rs:67-73**, `readonly` jamais émis sur les params `borrow<T>`
-
-- **Attribut manquant** : `readonly` en **position paramètre** sur les pointeurs
-  passés par borrow immuable. Aucun applier ne l'émet — `param_attrs/mod.rs`
-  ne câble que `annotated` (noalias) et `nullness` (nonnull/noundef) ; il
-  n'existe ni constante `PARAM_READONLY` dans `ctx/attr/names.rs` (lignes 30-33
-  : seulement `nonnull`/`noundef`/`noalias`/`dereferenceable`) ni champ
-  `readonly` dans `ParamAbiAttrs` (`axle_hir/.../binding.rs:77-103` — 3 champs).
-  La doc le liste pourtant comme attendu : `attrs-param.md:15` « `readonly` —
-  borrowed params (read-only) — ownership keyword ».
-- **Fait sema qui l'autorise** : `HirParameter.ownership: OwnershipKind`
-  (`binding.rs:34-52`) porte `Owned` / `Borrowed` / `Mutable`. Un
-  `OwnershipKind::Borrowed` est un emprunt **immuable** : la fonction appelée
-  n'écrit jamais à travers ce pointeur. `param_abi_attrs::run` a déjà l'enum en
-  main (`param_abi_attrs.rs:70`, il s'en sert pour la règle structurelle
-  `noalias`) — il pourrait stamper un `readonly` au même endroit. La sémantique
-  LLVM de `readonly`-param est *par-pointeur* (la fonction n'écrit pas via CET
-  argument, même si elle écrit la même mémoire via un alias), donc compatible
-  avec le fait qu'Axle ne rejette pas l'aliasing mutable.
-- **Gain attendu** : LLVM apprend que l'appelé **ne clobbe pas** la mémoire
-  pointée via ce param ⇒ il peut **CSE / hoister des loads autour de l'appel**
-  et garder en registre une valeur lue avant l'appel. Sur une hot path
-  `f(borrow data); use(data.x)` répétée, élimine les recharges défensives.
-  Combiné à F1 (`dereferenceable`) c'est le couple « load hoist + no-clobber ».
-- **Réf** : `attrs-param.md:15`, `param_abi_attrs.rs:67-73`,
-  `binding.rs:34-52`.
-
----
-
-### [P1] — **param_attrs/ (aucun applier `nocapture`)**, `nocapture` jamais émis
-
-- **Attribut manquant** : `nocapture` en position paramètre. Aucune constante
-  `PARAM_NOCAPTURE` (`names.rs:30-33`), aucun applier. La doc l'annonce comme
-  « (future) » adossé à l'escape analysis (`attrs-param.md:12`).
-- **Fait sema qui l'autorise** : la sémantique du borrow. Un
-  `OwnershipKind::Borrowed` (`binding.rs:34-52`) est un emprunt dont la durée de
-  vie **ne dépasse pas l'appel** — il n'est pas censé être stocké dans une
-  structure heap ou renvoyé. Si Axle interdit la capture d'un borrow (à vérifier
-  contre les règles de borrow du `memory/ownership`), alors `nocapture` est
-  prouvable sur tout param `Borrowed` pointeur. **L'escape analysis existante
-  ne stampe RIEN au niveau paramètre** : `hir_passes/escape/mod.rs` ne suit que
-  les nœuds `HeapAlloc` (collecte ligne ~209, `promote_stack_allocations`
-  ligne ~181) pour la promotion stack/arène, jamais une info par-paramètre.
-- **Gain attendu** : `nocapture` est l'un des attributs les plus puissants pour
-  l'alias analysis — il dit que le pointeur ne « fuit » pas au-delà de l'appel,
-  ce qui débloque le **store-to-load forwarding à travers l'appel**, la
-  promotion d'allocas du *caller* en registres (mem2reg/SROA) malgré le passage
-  par adresse, et la DCE de stores morts. Très rentable quand un appelant fait
-  `let buf = …; f(borrow buf); buf.x = …` : sans `nocapture`, LLVM suppose que
-  `f` a pu mémoriser `&buf` et bloque toute optimisation locale de `buf`.
-- **à confirmer** : que le système de types Axle interdit bien de stocker /
-  renvoyer un `borrow` (sinon `nocapture` serait unsound). Pour `own<T>` (la
-  fonction prend possession et peut stocker) ⇒ **pas** `nocapture`.
-- **Réf** : `attrs-param.md:12`, `escape/mod.rs:181-227`, `binding.rs:34-52`.
-
----
-
-### [P2] — **param_attrs/nullness.rs (pas d'align)** + **names.rs:30-33**, `align N` jamais émis sur les params pointeur
-
-- **Attribut manquant** : `align N` en position paramètre. Pas de constante
-  `PARAM_ALIGN`, pas d'API `add_param_align`. Listé attendu :
-  `attrs-param.md:17` « `align N` — pointer params with known alignment —
-  datalayout lookup ».
-- **Fait sema qui l'autorise** : sous opaque pointers LLVM 18, le type pointé
-  est **effacé du type du pointeur** — LLVM ne connaît plus l'alignement ABI du
-  pointee sauf si on le stampe. L'alignement de `T` est déterministe via le
-  datalayout (même source que le `type_mapper` de `declare.rs:24-27`). Pour tout
-  param `nonnull` (`abi_attrs.nonnull`), `align align_of(T)` est sain.
-- **Gain attendu** : permet à LLVM d'émettre des **load/store alignés** et de
-  **vectoriser** sans préambule de scalarisation pour alignement inconnu ; sans
-  l'info, le LoadStoreVectorizer suppose le pire et retombe sur le chemin
-  scalaire. Complète F1/F2 sur la même hot path de boucle.
-- **Réf** : `attrs-param.md:17`, `declare.rs:64-65`.
-
----
-
-### [P2] — **functions/declare.rs:200-213** (`apply_nounwind_if_pure`) / **return_policy.rs:23-35**, `nonnull` jamais posé en **position retour**
-
-- **Attribut manquant** : `nonnull` (position `AttributeLoc::Return`) sur les
-  fonctions user dont le type de retour est un pointeur non-null
-  (`own/shared/weak/borrow/arenaref<T>`). `add_return_enum` existe
-  (`api.rs:171-183`) mais n'est appelé **que** par `runtime_attrs` pour
-  `RET_NOALIAS` sur les allocateurs (`runtime_attrs.rs:409-411`). Aucun chemin
-  user-fn ne pose d'attribut retour : `declare.rs` n'appelle jamais
-  `add_return_enum`.
-- **Fait sema qui l'autorise** : `effective_return_type(f)` (déjà calculé
-  `declare.rs:21`, lu de `f.effective_return_type`) passé à
-  `HirType::is_nonnull_pointer()` — le **même prédicat SSOT** que pour les
-  params (`param_abi_attrs.rs:129`). Une fn renvoyant `HeapOwned<T>` ne renvoie
-  jamais null (un empty est une erreur de typage, cf. `attrs-param.md:24-32`).
-- **Gain attendu** : **élimination des null-checks au site d'appel**. Tout
-  `let p = make(); if p == null { … }` (ou les guards implicites de déréf) se
-  replie : LLVM prouve `p != null` ⇒ suppression de branche, meilleure
-  prédiction, dévirtualisation/inline plus agressif derrière.
-- **Réf** : `api.rs:171-183`, `return_policy.rs:23-35`, `param_abi_attrs.rs:129`.
-
----
 
 ### [P2] — **functions/declare.rs:148** (`add_fn_memory_effect`) ↔ **purity.rs:54-71**, `memory(argmem: …)` jamais produit (raffinement)
 
@@ -302,44 +199,33 @@ Aucun attribut clairement **unsound** relevé. Points vérifiés :
 
 ---
 
-## Annexe — drifts de doc (CONV-035, hors-perf mais relevés)
+## Annexe — drifts de doc (CONV-035) — **résolus**
 
-1. **`declare.rs:116-121`** : le commentaire de `apply_purity_attrs` affirme que
-   le pré-pass « only carries entries that classify as `MemoryEffect::None`
-   today ». **Périmé** : `purity::classify_function` produit aussi `ReadOnly`
-   (`purity.rs:59-62`) et `declare.rs:148` émet `memory(read)` en conséquence.
-   À corriger pour ne pas induire en erreur un futur lecteur (le mentionner pèse
-   sur F6 : `ReadOnly` *est* déjà exploité).
-2. **`runtime_attrs.rs:8-11`** : le `//!` dit que `memory(...)` est omis « because
-   inkwell 0.9 has no builder for it ». **Périmé** : `apply_set`
-   (`runtime_attrs.rs:424-430`) appelle bien `add_fn_memory_effect` pour le flag
-   `readonly`. Idem `RuntimeAttrSet.readonly` doc (`runtime_attrs.rs:71-76`).
+Les deux commentaires périmés relevés ici (`declare.rs` `apply_purity_attrs`
+prétendant que la purity ne porte que `MemoryEffect::None` / `readnone`, et le
+`//!` + doc de champ de `runtime_attrs.rs` prétendant que `memory(...)` est omis
+faute de builder inkwell) ont été **corrigés** : les docs décrivent désormais le
+`add_fn_memory_effect` typé LLVM 18 réellement émis.
 
 ---
 
 ## Synthèse priorisée
 
-1. **F1 `dereferenceable(N)` (P1)** — le gain le plus net et le plus sûr :
-   API déjà présente (`add_param_dereferenceable`, dead-code), fait porteur
-   = `nonnull` déjà stampé + `size_of(T)` accessible via `type_mapper`.
-   Débloque le hoist de loads (LICM) sur toute boucle déréférençant un param.
-2. **F2 `readonly` param (P1)** — `OwnershipKind::Borrowed` est déjà en main
-   dans `param_abi_attrs::run` ; ajoute un 4ᵉ booléen à `ParamAbiAttrs` + un
-   applier. Débloque CSE/hoist de loads autour des appels (no-clobber).
-3. **F3 `nocapture` param (P1)** — même fait porteur (borrow non-capturé,
-   *à confirmer*) ; le plus fort pour l'alias-analysis du caller (SROA/mem2reg
-   d'allocas passées par adresse). Conditionné à la règle de capture du borrow.
-4. **F4 `align N` (P2)** + **F5 `nonnull` retour (P2)** — petits ajouts,
-   `is_nonnull_pointer` réutilisé en position retour, datalayout pour l'align ;
-   vectorisation alignée + suppression de null-checks au site d'appel.
-5. **F6 `memory(argmem:…)` (P2)** — raffinement de purity (le packer LLVM est
+> **Implémentés : F1 `dereferenceable(N)`, F4 `align N`, F5 `nonnull` retour**
+> (voir la note en tête de §Findings). Restent ci-dessous les manques ouverts.
+
+1. **F2 `readonly` / F3 `nocapture` (P1) — feature-scale, requièrent une
+   analyse dédiée.** `Borrowed` n'implique NI immutabilité (self + params
+   classe mutent à travers le pointeur) NI non-capture universelle. `readonly`
+   exige une analyse « writes-through » ; `nocapture` doit se restreindre aux
+   formes *escapable-ref* (E0513). À ne PAS émettre en projection naïve = UB.
+2. **F6 `memory(argmem:…)` (P2)** — raffinement de purity (le packer LLVM est
    déjà prêt, `api.rs:106-107`) : mod/ref plus fin pour les helpers purs.
-6. **F7-F10 (P3)** — retour `noalias`/`deref` (sous preuve d'alloc fraîche),
+3. **F7-F10 (P3)** — retour `noalias`/`deref` (sous preuve d'alloc fraîche),
    `hot`, `writeonly`, `mustprogress` dissocié : valeur réelle mais plus locale,
    ou dépendant d'une nouvelle surface (annotation/analyse).
 
-> **Règle d'or respectée** : chaque attribut proposé est adossé à un fait
-> stampable en sema (ownership keyword, `is_nonnull_pointer`, layout, purity).
-> Les deux propositions à risque (`noalias` retour move-through, `nocapture`
-> borrow) sont marquées *à confirmer* et ne doivent pas être émises sans la
-> preuve sema correspondante — un attribut non prouvé = UB.
+> **Règle d'or (renforcée par F2/F3)** : un attribut est adossé à un fait
+> *effectivement appliqué* en sema, pas à un fait *documenté*. Le doc
+> `OwnershipKind::Borrowed = "read-only"` est aspirationnel ; l'émettre en
+> `readonly` LLVM sans preuve « n'écrit pas à travers » est un miscompile.

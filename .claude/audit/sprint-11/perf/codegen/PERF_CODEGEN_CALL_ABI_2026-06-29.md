@@ -162,39 +162,27 @@ branch profile — read `hir_codegen/expr/exceptions.rs` /
 
 ---
 
-### [P2] — **functions/declare.rs:64-65** (no return-value `noalias`/`nonnull` on ctors/allocators)
+### [P2 (reliquat `noalias` retour)] — **functions/declare.rs** (return-value `noalias` on fresh allocs)
 
-**Surcoût.** `declare.rs` stamps **parameter**-position attributes only:
-`annotated::apply` (param `noalias`) and `nullness::apply` (param
-`nonnull`/`noundef`), both reading `abi_attrs` off the params
-(lines 64-65). The attribute *names* exist for the return position
-(`attr::names` exposes a return `noalias`, per the inventory) but no pass
-wires them onto a function's return slot. A constructor / heap-allocating
-helper returns a **fresh, non-null, unaliased** pointer; without `noalias`
-+ `nonnull` on the return:
+> Le volet **`nonnull`** (et `noundef`) en position retour est **résolu** :
+> `return_attrs::apply` le stampe quand `is_nonnull_pointer(effective_return)`
+> (vérifié en IR sur une factory renvoyant `own Box`). Ne subsiste que le
+> volet **`noalias` retour** pour les allocations *fraîches*.
 
-- every downstream `if obj == null` guard (and the implicit ones the
-  runtime/codegen insert) stays live instead of folding to `false`;
-- alias analysis can't prove the fresh object doesn't alias existing
-  pointers, blocking store-forwarding of a field written right after
-  construction and reloaded.
+**Surcoût.** Un constructeur / helper allouant renvoie un pointeur **frais et
+non-aliasé** ; sans `noalias` en position retour, l'analyse d'alias ne peut pas
+prouver que l'objet frais n'aliase aucun pointeur vivant, ce qui bloque le
+store-forwarding d'un champ écrit juste après construction puis relu.
 
-**Fix.** A sema analysis (`*_abi_attrs` / a `returns_fresh_alloc` fact on
-`HirCallTarget::Constructor` and on allocator-shaped natives) stamps the
-return-slot `noalias nonnull`; `declare.rs` reads it and calls the
-existing return-attr API alongside `nullness::apply`. Pure projection of
-sema's stamp — codegen derives no nullness/aliasing fact from the HIR type
-(CONV-001).
+**Fix.** Un fait sema `returns_fresh_alloc` (sur `HirCallTarget::Constructor` et
+les natifs allocateurs) stampe le `noalias` retour ; `declare.rs` le lit et
+appelle `add_return_enum(RET_NOALIAS)` à côté de `return_attrs::apply`. Pure
+projection d'un stamp sema — pas de fait dérivé de la forme HIR (CONV-001). À
+distinguer du `nonnull` retour déjà câblé : `noalias` exige la preuve de
+fraîcheur (un retour move-through aliaserait un pointeur passé par l'appelant).
 
-**Gain attendu.** Small-to-moderate on construction-heavy code (drops the
-post-alloc null check + unlocks field store-forwarding). Confirm with
-`--emit=llvm`: the `define` of a ctor should carry `noalias nonnull` on
-its result and the caller should drop the null branch.
-
-**(à confirmer)** that `nullness::apply` / `annotated::apply` are
-param-only and no return-attr is emitted — read
-`hir_codegen/optimization/param_attrs/{annotated,nullness}.rs`. Ref:
-`functions/declare.rs:56-65`.
+**Gain attendu.** Small-to-moderate on construction-heavy code (unlocks field
+store-forwarding on a freshly-built object).
 
 ---
 
@@ -331,9 +319,10 @@ on the `tail` hint. Ref: `expr/calls.rs:103-156`.
    (`calls.rs:148-154`). Cheap, sound, keeps throw-dispatch off the hot
    path — *if* not already attached (à confirmer in `exceptions.rs`).
 
-4. **[P2] Return-slot `noalias`/`nonnull` on ctors/allocators**
-   (`declare.rs:64-65`). Drops post-alloc null checks + unlocks
-   field store-forwarding; pure sema-stamp projection.
+4. **[P2] Return-slot `noalias` on fresh allocs** (`declare.rs`). The
+   `nonnull`/`noundef` half is **done** (`return_attrs`); only the
+   fresh-alloc `noalias` remains, needing a `returns_fresh_alloc` sema
+   stamp. Unlocks field store-forwarding on a freshly-built object.
 
 5. **[P2] `byval`/`sret` for large value records**
    (`types.rs:344-357`). Honest expectation: bounded — LLVM's backend

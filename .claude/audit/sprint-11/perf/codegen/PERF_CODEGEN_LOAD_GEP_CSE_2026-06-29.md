@@ -46,61 +46,24 @@ staleness :
 
 ## Findings
 
-### [P1] — **mem/field.rs:35-39** (vs `mem/index/read.rs:43-57`)
+### [P1 — RÉSOLU] — **mem/field.rs** (store-forwarding des lectures de champ)
 
-**Redondance.** Le chemin lecture de champ réutilise le **GEP** via
-`cached_struct_field_gep` (field_gep.rs) mais émet **toujours** un
-`load` :
+**Implémenté.** `field()` consulte désormais un cache de charge **dédié aux
+champs** avant le `typed_load` et le seed après : `cg.cached_field_load(gep)`
+/ `cg.seed_field_load(gep, loaded)` (`ctx/cache_api.rs`). Un `this.x` relu
+plusieurs fois dans un bloc émet **un** `load` (vérifié en IR : `twice()` →
+un seul `%f.load` alimentant `add %f.load, %f.load`).
 
-```
-let gep = cached_struct_field_gep(cg, st, recv_ptr, index, …);   // CSE OK
-let loaded = cg.typed_load(llvm_ty, gep, result_ty, …);          // jamais forwardé
-```
-
-Il ne consulte pas `cg.cached_gep_value(gep)` et n'appelle pas
-`cg.seed_gep_value_from_load(gep, loaded)`. Le chemin tableau, lui, fait
-exactement les deux (`read.rs:43` lookup, `read.rs:56` seed). Conséquence :
-dans un même bloc, `this.x + this.x`, `p.a * p.a`, ou un champ relu
-plusieurs fois dans un corps de méthode émet **un `load` par occurrence**,
-alors que `arr[i] + arr[i]` n'en émet qu'un. Le GEP étant identique
-(`recv_ptr` stable pour un récepteur pointeur-like → `base` identique dans
-`GepCacheKey`), seule la charge est dupliquée.
-
-C'est précisément l'angle « battre clang -O0 » : mem2reg/GVN nettoient ça
-à -O1+, mais l'IR pré-optimisé d'Axle doit arriver propre au backend ; le
-chemin tableau honore déjà ce contrat, les champs non.
-
-**Fix.** Symétriser `field()` sur `read::index` : avant le `typed_load`,
-`if let Some(v) = cg.cached_gep_value(gep) { return Ok(v); }` ; après le
-load, `cg.seed_gep_value_from_load(gep, loaded)`. Le `gep_value_cache` est
-déjà invalidé par `invalidate_all_gep_values` (écritures `Field`/`Deref`),
-par `clear_local_load_cache` (appels) et par la rotation BB — même régime
-que les charges tableau, donc l'ossature de sûreté existe déjà.
-
-**Gain attendu.** Élimine les charges de champ redondantes par bloc : code
-champ-lourd (`this.<field>` répété en boucle/méthode, getters chaînés)
-voit son IR rétrécir d'autant. Compile plus rapide (moins d'instructions à
-porter jusqu'au backend) **et** meilleur runtime à -O0/-O1.
-
-**Risque-correctness : MOYEN — à valider avant d'implémenter.** Le
-`gep_value_cache` stocke par contrat des valeurs **storage-typed**
-(`read.rs:46-47` seed le `raw` pré-`narrow_to_hir` ; doc `cache_api.rs:204-213`).
-`field()` charge en revanche directement au type HIR
-(`type_mapper.map(result_ty)`, field.rs:36), sans narrow. Tant que les
-clés GEP champ et tableau restent disjointes (un GEP de champ et un GEP
-d'index n'ont jamais le même SSA `as_value_ref`), un slot « champ » ne
-contient que des valeurs champ → cohérent côté lecture champ. **MAIS** si
-le chemin d'écriture de champ (`assignment` lvalue `Field`) appelle
-`record_gep_value` avec une valeur storage-typed, une lecture de champ
-`Bool`/`Char` (storage i8 vs HIR i1) lirait une largeur erronée. À
-confirmer : le store de champ alimente-t-il `gep_value_cache`, et avec
-quel typage (à confirmer — chemin `assignment` hors périmètre lu). Fix sûr
-si doute : cache de charge **dédié aux champs** (clé = SSA GEP) plutôt que
-de partager `gep_value_cache`, supprimant tout couplage storage/HIR.
-
-**Ref.** `mem/field.rs:35-39` ; `mem/index/read.rs:43-57` ;
-`ctx/cache_api.rs:204-267` (`cached_gep_value` / `seed_gep_value_from_load`
-/ `record_gep_value` / `invalidate_all_gep_values`).
+Le risque de typage relevé (storage-typed vs HIR-typed) est levé en
+**n'utilisant pas** `gep_value_cache` (storage-typed, réservé aux
+tableaux) : le nouveau `field_load_cache` stocke la valeur **au type HIR**
+(le chemin champ charge à `map(result_ty)`), et il est **read-only**
+(seed sur load, jamais sur store) — donc aucun couplage avec le chemin
+d'écriture. Invalidation : rotation BB + appels (via `rotate_for_new_block`)
+et stores `Field`/`Deref` (via `invalidate_all_gep_values`). Vérifié en IR
+qu'un store de champ intercalé force bien un reload (`mutate_between()` →
+deux loads, résultat correct). Test `rotate_clears_all_per_block_caches`
+étendu au nouveau cache.
 
 ---
 
@@ -141,6 +104,18 @@ précédent ferait sauter un `Checked` réel).
 ---
 
 ### [P2] — **mem/index/gep.rs:247-264** (`load_dynamic_array_len`)
+
+> **Tenté puis reverté (round 2).** Un cache par-bloc clé `base_ptr` est
+> **inefficace** ici : la garde de bornes (`emit_bounds_trap`) émet un
+> `cond_br` qui *scinde le bloc* entre `arr[i]` et `arr[j]`, donc la
+> rotation vide le cache entre deux accès gardés (vérifié en IR : 2 charges
+> de `length` subsistent). Le rendre **fonction-scope** serait **unsound**
+> sur branches disjointes (`if(c){a[0]}else{a[1]}` — la valeur SSA cachée ne
+> domine pas l'usage → échec `module.verify()`). Un fix correct exige un
+> hoist de la charge `length` dans le bloc d'entrée (modèle `heap_ptr_cache_fn`)
+> — disproportionné pour un gain **-O0 uniquement** (LLVM CSE déjà la charge
+> via `!invariant.load` dès `-O1`). Déféré. _Constat original ci-dessous._
+
 
 **Redondance.** Pour un tableau **dynamique** `T[]` indexé `Checked`, chaque
 appel à `compute_index_gep` qui retombe sur la branche `is_dynamic_array`
@@ -304,7 +279,7 @@ réels) contre une régression de correction lors d'une future extension.
 
 | Prio | Lieu | Redondance | Fix | Gain | Risque |
 |---|---|---|---|---|---|
-| **P1** | `mem/field.rs:35-39` | charge de champ ré-émise (pas de store-forwarding, asymétrie vs `read::index`) | symétriser sur `read::index` (`cached_gep_value`+`seed_gep_value_from_load`) **ou** cache de charge champ dédié | charges de champ redondantes éliminées par bloc (`this.x` ×N → 1) | **MOYEN** : typage storage vs HIR + chemin store de champ (à confirmer) |
+| ~~P1~~ **RÉSOLU** | `mem/field.rs` | charge de champ ré-émise | cache de charge champ **dédié** HIR-typed, read-only (`cached_field_load`/`seed_field_load`) | `this.x` ×N → 1 load/bloc (vérifié IR) | levé : cache dédié, pas de couplage storage/HIR ni store-side |
 | P2 | `mem/index/gep.rs:166-176,213` | bounds guard `Checked` dupliqué pour index répété | **sema** : `check_index_access` élision par dominance → stamp `Elided` | gardes runtime + blocs dupliqués supprimés (`a[i] op= …`) | FAIBLE (sema) / ÉLEVÉ si tenté en codegen |
 | P2 | `mem/index/gep.rs:247-264` | `length` de tableau dynamique rechargée par accès | cache par-bloc clé `base_ptr` (ou `gep_value_cache` sur GEP header) | 1 charge `length` / bloc au lieu de N | FAIBLE (invariant + invalidation existante) |
 | P2 | `mem/field.rs:56-137` | `obj?.field` matérialise slot+branche même si non-null prouvé | **sema** : nonnull-narrowing réécrit `SafeField`→`Field` | slot+3 blocs+branche+reload supprimés par maillon | FAIBLE (sema, preuve déjà calculée) |
@@ -312,12 +287,10 @@ réels) contre une régression de correction lors d'une future extension.
 | P3 | `mem/field.rs:31-35` | récepteur rvalue re-spillé → `base` instable → CSE GEP ratée | cache du ptr spillé par nœud, ou matérialisation sema | 1 spill+GEP / temporaire multi-champs | FAIBLE |
 | P3 | `ctx/cache_api.rs:179-195,269-334` | fragilité : sûreté fn-scope/pending-store = hooks manuels | garde mécanique (test/assert) façon `rotate_clears_all_per_block_caches` | protège les gains existants | N/A (durcissement) |
 
-**Ligne directrice.** Le seul gain perf « pur codegen » sain et immédiat
-est **P1** (le store-forwarding champ existe déjà côté tableau — c'est une
-symétrisation, pas une nouvelle politique de cache), sous réserve de lever
-le risque de typage (préférer un cache de charge champ **dédié** si le
-chemin store de champ ne narrow pas de façon cohérente). Les autres gains
-de premier ordre (**P2** garde dupliquée, **P2** `obj?.field`) sont des
-**faits manquants à stamper en sema** (CONV-001), pas des hacks codegen :
-respecter ça protège l'avantage « IR pré-optimisé » d'Axle au lieu de
-rouvrir des trous de correction déjà identifiés dans `gep.rs`.
+**Ligne directrice.** Le gain « pur codegen » **P1 est implémenté** (cache
+de charge champ dédié, HIR-typed, read-only — le risque de typage a été levé
+en ne partageant PAS `gep_value_cache`). Les gains de premier ordre restants
+(**P2** garde dupliquée, **P2** `obj?.field`) sont des **faits manquants à
+stamper en sema** (CONV-001), pas des hacks codegen : respecter ça protège
+l'avantage « IR pré-optimisé » d'Axle au lieu de rouvrir des trous de
+correction déjà identifiés dans `gep.rs`.
