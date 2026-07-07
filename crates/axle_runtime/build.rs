@@ -394,6 +394,7 @@ fn validate_axle(path: &std::path::Path) -> Result<(), String> {
 fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
     hir.types.get(id.0 as usize).map(|(_, def)| match def {
         axle_hir::HirTypeDef::Class { name, .. }
+        | axle_hir::HirTypeDef::Exception { name, .. }
         | axle_hir::HirTypeDef::Struct { name, .. }
         | axle_hir::HirTypeDef::Trait { name, .. }
         | axle_hir::HirTypeDef::Enum { name, .. }

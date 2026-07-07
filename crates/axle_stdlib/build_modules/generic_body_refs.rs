@@ -191,7 +191,7 @@ impl<'a> axle_hir::visitor::HirVisit for BodyRefCollector<'a> {
             | K::Local(_)
             | K::Param(_)
             | K::Index(_)
-            | K::This
+            | K::SelfExpr
             | K::ArithBinary(_)
             | K::LogicBinary(_)
             | K::BitBinary(_)

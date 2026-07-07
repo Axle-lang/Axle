@@ -210,7 +210,7 @@ mod tests {
         // evolves, this sample (and the walker) must follow.
         let src = "exception Foo : IOException {
                    code : i32,
-                   constructor(code : i32) { this.code = code; }
+                   constructor(code : i32) { self.code = code; }
 }";
         let tokens = axle_lexer::tokenize(src).expect("lex");
         axle_parser::Parser::new(tokens)
