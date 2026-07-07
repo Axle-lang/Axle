@@ -42,7 +42,7 @@ use axle_hir::{
     StringElemOwnership, TypeId,
 };
 
-mod field_cleanup;
+pub(crate) mod field_cleanup;
 
 use field_cleanup::{field_cleanup_stmt, is_owned_heap_field, owned_field_cleanup, OwnedField};
 

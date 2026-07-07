@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 7
+// Reclaim-on-reassignment safety: when an owned field's value is aliased
+// into a live local (`let alias = self.buf`), the field is NOT reclaim-
+// eligible — freeing the old buffer at `self.buf = …` would dangle `alias`.
+// The pass conservatively skips the reclaim (a bounded leak, memory-safe),
+// so reading `alias` after the reassignment is a valid read of a live
+// buffer, never a use-after-free. A clean exit 7 proves no dangling free.
+
+class Holder {
+    buf : i8[];
+
+    constructor() {
+        self.buf = malloc<i8>(8);
+        self.buf[0] = 7 as i8;
+    }
+
+    fn swap_and_read_old(mut self) : i8 {
+        let alias : i8[] = self.buf;
+        self.buf = malloc<i8>(16);
+        return alias[0];
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    let old_first : i8 = h.swap_and_read_old();
+    return old_first as i32;
+}

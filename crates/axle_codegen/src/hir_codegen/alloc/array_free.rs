@@ -50,6 +50,26 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("free_array")?;
 
+    // Null guard: the element walk reads the length header and the base free
+    // computes `arr_ptr - 16` — both are UB on a null buffer. A null slot is
+    // reachable (a zero-init'd never-set array field, or a reclaim of an
+    // owned-array slot before its first store), so skip the whole teardown
+    // when `arr_ptr` is null. `libc::free(NULL)` alone would be a no-op, but
+    // the header GEP is not, hence the guard rather than relying on `free`.
+    let parent_fn = cg
+        .ir()
+        .insert_block()
+        .and_then(|bb| bb.get_parent())
+        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
+    let work_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_WORK_BB);
+    let done_bb = cg.ir().append_in(parent_fn, labels::LL_ARR_FREE_DONE_BB);
+    let is_null = cg
+        .mcg
+        .builder
+        .build_is_null(arr_ptr, labels::LL_ARR_FREE_GUARD_NULL)?;
+    cg.ir().cond_br(is_null, done_bb, work_bb)?;
+
+    cg.ir().position(work_bb);
     match element_cleanup {
         ArrayElementCleanup::None => {}
         ArrayElementCleanup::RefcountDec(class) => {
@@ -74,7 +94,13 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     // A `FreeArray` carries no huge-tier size stamp — sema keeps huge
     // owning-arrays on `DropArray` — so it releases the libc tier.
     let base = crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arr_ptr)?;
-    emit_buffer_free(cg, base, None)
+    emit_buffer_free(cg, base, None)?;
+    if !cg.current_block_is_terminated() {
+        cg.ir().br(done_bb)?;
+    }
+
+    cg.ir().position(done_bb);
+    Ok(())
 }
 
 /// Per-slot `axle_string_free` for an owned `string` element. The mirror

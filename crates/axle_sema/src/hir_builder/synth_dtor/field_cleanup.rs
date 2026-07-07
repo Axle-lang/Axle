@@ -23,7 +23,7 @@ use axle_hir::{
 /// [`StringElemOwnership::Owned`] (each live slot is `FreeString`d); a
 /// plain user `string[]` field passes [`StringElemOwnership::Borrowed`]
 /// and its elements are left alone.
-pub(super) fn owned_field_cleanup(
+pub(crate) fn owned_field_cleanup(
     ty: &HirType,
     has_dtor: &HashSet<TypeId>,
     string_elems: StringElemOwnership,
@@ -62,12 +62,13 @@ pub(super) fn owned_field_cleanup(
 /// actual per-field cleanup cannot drift: the Some/None decision depends
 /// only on the type variant, not on `has_dtor` / `string_elems` (those
 /// shape the cleanup *payload*, never its presence).
-pub(super) fn is_owned_heap_field(ty: &HirType) -> bool {
+pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
     owned_field_cleanup(ty, &HashSet::new(), StringElemOwnership::Borrowed).is_some()
 }
 
 /// The cleanup statement shape for one owned field.
-pub(super) enum FieldCleanup {
+#[derive(Clone)]
+pub(crate) enum FieldCleanup {
     FreeArray(ArrayElementCleanup),
     RefcountDec,
     /// Single-object `HeapOwned<T>` field — `libc::free` (and the
@@ -78,10 +79,10 @@ pub(super) enum FieldCleanup {
 }
 
 /// One field to release: its layout index and the cleanup shape.
-pub(super) struct OwnedField {
-    pub(super) index: u32,
-    pub(super) ty: HirType,
-    pub(super) cleanup: FieldCleanup,
+pub(crate) struct OwnedField {
+    pub(crate) index: u32,
+    pub(crate) ty: HirType,
+    pub(crate) cleanup: FieldCleanup,
 }
 
 /// The cleanup statement for one owned field: `FreeArray { self.field }`
@@ -89,7 +90,7 @@ pub(super) struct OwnedField {
 /// The `self.field` receiver is the `self` parameter — the same shape
 /// `access::self_field_ref` builds for implicit field access, so
 /// codegen resolves the field GEP from the layout index.
-pub(super) fn field_cleanup_stmt(
+pub(crate) fn field_cleanup_stmt(
     ids: &mut NodeIdAllocator,
     class_id: TypeId,
     span: axle_diagnostics::Span,
@@ -101,6 +102,21 @@ pub(super) fn field_cleanup_stmt(
         HirType::heap_owned_class(class_id),
         HirExprKind::Param(ParamId::new(0)),
     );
+    field_cleanup_stmt_with_receiver(ids, receiver, class_id, span, field)
+}
+
+/// Like [`field_cleanup_stmt`] but for an arbitrary receiver expression
+/// (already node-id-refreshed by the caller) instead of the implicit
+/// `self` parameter. Used by the reassignment-reclaim pass to release the
+/// *old* value of `receiver.field` at a `receiver.field = …` store, where
+/// the receiver is the store's own receiver, not `Param(0)`.
+pub(crate) fn field_cleanup_stmt_with_receiver(
+    ids: &mut NodeIdAllocator,
+    receiver: HirExpr,
+    class_id: TypeId,
+    span: axle_diagnostics::Span,
+    field: &OwnedField,
+) -> HirStmt {
     let field_expr = HirExpr::new(
         ids.fresh(),
         span,

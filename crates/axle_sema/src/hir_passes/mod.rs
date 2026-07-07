@@ -20,6 +20,7 @@ pub mod monotonic_break;
 pub mod peephole;
 pub mod pipeline;
 pub mod prim_bound_dispatch;
+pub mod reclaim_reassign;
 pub mod refcount_balance;
 pub mod return_widening;
 pub mod self_tail_call;

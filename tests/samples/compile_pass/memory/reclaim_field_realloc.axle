@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 42
+// Reclaim-on-reassignment: a class that reallocates its owned `i8[]` field
+// repeatedly must free the OLD buffer on each `self.buf = …` store, without
+// a double-free. Run 100k iterations — a double-free (or a use-after-free of
+// the freed buffer) crashes the process; a clean exit 42 proves the reclaim
+// releases each superseded buffer exactly once and the destructor releases
+// only the final one.
+//
+// The `self.buf[0] = …` write reads a value out of the field (the buffer
+// pointer for indexing) but does not alias it into a longer-lived binding,
+// so the field stays reclaim-eligible.
+
+class Grower {
+    buf : i8[];
+
+    constructor() {
+        self.buf = malloc<i8>(4);
+    }
+
+    fn grow(mut self) : void {
+        let bigger : i8[] = malloc<i8>(64);
+        self.buf = bigger;
+    }
+
+    fn touch(mut self) : void {
+        self.buf[0] = 1 as i8;
+    }
+}
+
+fn main() : i32 {
+    let g : Grower = new Grower();
+    let i : i32 = 0;
+    while (i < 100000) {
+        g.grow();
+        g.touch();
+        i = i + 1;
+    }
+    return 42;
+}

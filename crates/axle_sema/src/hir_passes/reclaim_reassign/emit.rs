@@ -1,0 +1,117 @@
+//! Reclaim emission — splice a cleanup of the old field value before each
+//! eligible `receiver.field = V` store.
+//!
+//! Rides the `HirStmtRewrite` walk (the same ins-before-store mechanism as
+//! `element_ownership`'s element reclaim): on an eligible field-assignment
+//! statement, the old value's cleanup statement — the exact shape the
+//! destructor emits, built via [`field_cleanup_stmt_with_receiver`] on a
+//! fresh-node-id clone of the store's receiver — is pushed into the output
+//! before the store itself.
+//!
+//! The receiver is re-read for the reclaim, so it must be a **pure place**
+//! (no call / side effect); an impure receiver is skipped (leak-safe)
+//! rather than double-evaluated.
+
+use super::eligibility::FieldPlan;
+use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
+use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    NodeIdAllocator,
+};
+
+/// Insert the reclaim before every eligible owned-field reassignment in
+/// every non-native, non-destructor function.
+pub(super) fn rewrite_program(program: &mut HirProgram, plan: &FieldPlan) {
+    let mut ids = program.take_node_id_allocator();
+    for f in program.functions.iter_mut() {
+        // A destructor already releases `self`'s fields at teardown; a
+        // reclaim there would double-free. Native shims carry no HIR body.
+        if f.is_native || matches!(f.kind, HirFunctionKind::Destructor { .. }) {
+            continue;
+        }
+        let mut emitter = Emitter {
+            plan,
+            ids: &mut ids,
+        };
+        emitter.rewrite_block(&mut f.body);
+    }
+    program.restore_node_id_allocator(ids);
+}
+
+struct Emitter<'a> {
+    plan: &'a FieldPlan,
+    ids: &'a mut NodeIdAllocator,
+}
+
+impl Emitter<'_> {
+    /// The reclaim statement for a store into `target`, or `None` when the
+    /// target is not an eligible field or its receiver is not a pure place.
+    fn reclaim_for(&mut self, target: &HirLValue, span: axle_diagnostics::Span) -> Option<HirStmt> {
+        let HirLValue::Field {
+            receiver,
+            index,
+            origin,
+        } = target
+        else {
+            return None;
+        };
+        if !is_pure_place(receiver) {
+            return None;
+        }
+        let info = self.plan.lookup(*origin, *index)?;
+        let mut recv = (**receiver).clone();
+        axle_hir::refresh_subtree_ids(&mut recv, self.ids);
+        let field = OwnedField {
+            index: *index,
+            ty: info.ty.clone(),
+            cleanup: info.cleanup.clone(),
+        };
+        Some(field_cleanup_stmt_with_receiver(
+            self.ids, recv, *origin, span, &field,
+        ))
+    }
+}
+
+impl HirStmtRewrite for Emitter<'_> {
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        walk_block_rewrite(self, block);
+        // A field store in the block's tail position (`fn grow(){ …;
+        // self.data = bigger }` — the last expression of a value/void
+        // block) is not an `Expression` statement, so it never reaches
+        // `rewrite_stmt`. Prepend the reclaim as the block's final
+        // statement: it runs immediately before the tail assign evaluates,
+        // freeing the old value before the store overwrites it.
+        if let Some(result) = block.result.as_deref() {
+            if let HirExprKind::Assign(a) = &result.kind {
+                if let Some(reclaim) = self.reclaim_for(&a.target, result.span) {
+                    block.stmts.push(reclaim);
+                }
+            }
+        }
+    }
+
+    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let HirStmtKind::Expression(e) = &stmt.kind {
+            if let HirExprKind::Assign(a) = &e.kind {
+                if let Some(reclaim) = self.reclaim_for(&a.target, stmt.span) {
+                    out.push(reclaim);
+                }
+            }
+        }
+        walk_stmt_rewrite(self, stmt, out);
+    }
+}
+
+/// `true` when re-reading `expr` has no observable effect — a bare
+/// receiver (`self` / a parameter / a local) or a field projection chain of
+/// one. Excludes calls, indexing, and derefs (a side effect or an
+/// unrepeatable read), so the reclaim never double-evaluates a receiver.
+fn is_pure_place(expr: &HirExpr) -> bool {
+    match &expr.kind {
+        HirExprKind::SelfExpr | HirExprKind::Param(_) | HirExprKind::Local(_) => true,
+        HirExprKind::Field(fe) | HirExprKind::SafeField(fe) => is_pure_place(&fe.receiver),
+        HirExprKind::Cast(c) => is_pure_place(&c.expr),
+        _ => false,
+    }
+}
