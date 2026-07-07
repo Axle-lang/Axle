@@ -1,10 +1,15 @@
-//! `dereferenceable(N)` parameter attribute — lowering only.
+//! Pointee-layout parameter attributes (`dereferenceable(N)` + `align`)
+//! — lowering only.
 //!
 //! Complements [`super::nullness`] (which stamps `nonnull` / `noundef`):
 //! where a pointer param is both `nonnull` and addresses a *sized, live*
-//! value, `dereferenceable(size_of(pointee))` tells LLVM the whole
-//! pointee is readable, so it may hoist / CSE / speculate loads through
-//! the pointer (LICM) without proving derefability itself.
+//! value, this applier reads the pointee's layout off the kernel
+//! [`crate::hir_codegen::ProgramCodegen::abi_layout`] oracle and stamps
+//! `dereferenceable(size_of(pointee))` (the whole pointee is readable, so
+//! LLVM may hoist / CSE / speculate loads through it — LICM) plus
+//! `align(align_of(pointee))` (aligned loads/stores + vectorisation,
+//! since opaque pointers erased the pointee alignment). Both are pure
+//! projections of the same sized-live-pointee fact — no extra sema.
 //!
 //! ## Soundness — why only own / shared / borrow / arenaref of a class
 //!
@@ -73,6 +78,16 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         let n = layout.abi_size(&st);
         if n > 0 {
             attr::api::add_param_dereferenceable(cg.context, llvm_fn, i, n);
+        }
+        // `align align_of(pointee)` on the same slot — under opaque
+        // pointers LLVM has erased the pointee type, so without this it
+        // assumes the worst alignment and scalarises. The allocators
+        // return storage aligned to at least the type's ABI alignment, so
+        // it is a sound lower bound. `> 1` only: 0/1 is the trivial ABI
+        // default LLVM already assumes.
+        let align = u64::from(layout.abi_alignment(&st));
+        if align > 1 {
+            attr::api::add_param_align(cg.context, llvm_fn, i, align);
         }
     }
 }

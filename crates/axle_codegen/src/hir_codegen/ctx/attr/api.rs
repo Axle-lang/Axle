@@ -162,6 +162,31 @@ pub(in crate::hir_codegen) fn add_param_dereferenceable<'ctx>(
     llvm_fn.add_attribute(AttributeLoc::Param(index as u32), attr);
 }
 
+/// Attach `align(n)` on parameter `index` — the pointer is known to be
+/// `n`-byte aligned, so LLVM may emit aligned loads/stores and vectorise
+/// through it without a scalarisation preamble for unknown alignment.
+/// Like `dereferenceable`, `align` is integer-valued, so the byte count
+/// rides the attribute's `u64` value.
+///
+/// Silently no-ops when the LLVM build doesn't expose the attribute. The
+/// caller must pass a true lower bound on the pointer's alignment (the
+/// pointee type's ABI alignment, which the allocators honour) — an
+/// over-stated alignment is UB on the first misaligned access.
+pub(in crate::hir_codegen) fn add_param_align<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    index: usize,
+    n: u64,
+) {
+    let kind = Attribute::get_named_enum_kind_id(names::PARAM_ALIGN);
+    debug_assert!(kind != 0, "LLVM build does not expose `align`");
+    if kind == 0 {
+        return;
+    }
+    let attr = context.create_enum_attribute(kind, n);
+    llvm_fn.add_attribute(AttributeLoc::Param(index as u32), attr);
+}
+
 /// Attach an enum-kind attribute (`noalias`, `nonnull`, `noundef`, …)
 /// on the return position of `llvm_fn`. Used for the libc allocator FFI
 /// declarations whose return pointer is provably distinct (`noalias`)
